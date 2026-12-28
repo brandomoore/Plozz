@@ -20,6 +20,46 @@ SPEC = importlib.util.spec_from_file_location("freshness_sync", TOOLS / "l10n-sy
 SYNC = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SYNC)
 
+PACKAGING_SPEC = importlib.util.spec_from_file_location("packaging_strings", TOOLS / "compile-localizations.py")
+PACKAGING = importlib.util.module_from_spec(PACKAGING_SPEC)
+PACKAGING_SPEC.loader.exec_module(PACKAGING)
+
+
+class PackagedStringTests(unittest.TestCase):
+    def test_only_unused_stale_phrases_are_omitted_and_reuse_restores_them(self):
+        stale = {"extractionState": "stale", "localizations": {"fr": {}}}
+        strings = dict.fromkeys(["Old label", "Siri prompt", "%lld items", "day.title", "Two\nlines here"], stale)
+        strings["Current label"] = {}
+        strings["Explicit key"] = {"extractionState": "stale", "localizations": {"en": {}}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "App").mkdir()
+            source = root / "App/Intent.swift"
+            source.write_text('requestConfirmation(dialog: "Siri prompt")')
+            result = PACKAGING.release_strings(strings, root)
+            self.assertEqual(set(result), set(strings) - {"Old label"})
+            self.assertIn("Old label", strings)
+            source.write_text('Text("""\n  Old label\n  """); requestConfirmation(dialog: "Siri prompt")')
+            self.assertEqual(PACKAGING.release_strings(strings, root), strings)
+
+    def test_only_active_widget_sources_and_architectures_contribute_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            objects = Path(directory)
+            for arch in ("arm64", "x86_64"):
+                folder = objects / arch
+                folder.mkdir()
+                (folder / "Widgets.SwiftFileList").write_text('"/My App/Widgets/Card.swift"\n')
+                for source in ("Card", "Removed"):
+                    (folder / f"{source}.stringsdata").write_text(json.dumps({
+                        "tables": {"Localizable": [{"key": f"{source}-{arch}"}, {"key": "%@ left"}]}
+                    }))
+            self.assertEqual(PACKAGING.widget_keys(objects, ["arm64"]), {"Card-arm64", "%@ left"})
+            self.assertEqual(PACKAGING.widget_keys(objects, ["arm64", "x86_64"]),
+                             {"Card-arm64", "Card-x86_64", "%@ left"})
+            (objects / "arm64/Card.stringsdata").unlink()
+            with self.assertRaises(FileNotFoundError):
+                PACKAGING.widget_keys(objects, ["arm64"])
+
 
 class ExtractionFreshnessTests(unittest.TestCase):
     def setUp(self):
@@ -160,7 +200,8 @@ class ExtractionFreshnessTests(unittest.TestCase):
     def test_malformed_partial_or_missing_receipt_is_not_evidence(self):
         self.record()
         good = json.loads(self.receipt.path.read_text())
-        for record in ("broken", "null", '{"platforms":["tvos"]}', json.dumps({**good, "schemaVersion": 2})):
+        for record in ("broken", "null", '{"platforms":["tvos"]}', json.dumps({**good, "schemaVersion": 2}),
+                       json.dumps({**good, "platforms": ["ios", "tvos"]})):
             self.receipt.path.write_text(record)
             self.assertFalse(self.matches())
         self.receipt.invalidate()
@@ -355,7 +396,17 @@ class ExtractionFreshnessTests(unittest.TestCase):
         result, build, _, _ = self.execute(self.args())
         self.assertEqual(result, 0)
         build.assert_called_once()
+        self.assertEqual(build.call_args.args[0], ["ios", "macos", "tvos"])
         self.assertTrue(self.matches())
+
+    def test_mac_extraction_build_uses_native_unsigned_scheme(self):
+        with patch.object(SYNC.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            SYNC.build_for_extraction(["macos"], quiet=True)
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("-scheme") + 1], "PlozzMac")
+        self.assertEqual(command[command.index("-destination") + 1], "generic/platform=macOS")
+        self.assertIn("SWIFT_EMIT_LOC_STRINGS=YES", command)
+        self.assertIn("CODE_SIGNING_ALLOWED=NO", command)
 
     def test_failing_build_invalidates_old_receipt_before_attempt(self):
         self.record()
@@ -368,6 +419,7 @@ class ExtractionFreshnessTests(unittest.TestCase):
 
     def test_partial_and_unsafe_no_build_cannot_seed_a_complete_receipt(self):
         for args in (self.args(platform="tvos", reuse_if_unchanged=False),
+                     self.args(platform="macos", reuse_if_unchanged=False),
                      self.args(no_build=True, reuse_if_unchanged=False)):
             with self.subTest(args=args):
                 self.record()
@@ -375,6 +427,30 @@ class ExtractionFreshnessTests(unittest.TestCase):
                 self.assertEqual(result, 0)
                 self.assertFalse(self.receipt.path.exists())
                 self.assertFalse(sync.call_args.kwargs["allow_stale"])
+
+    def test_partial_build_excludes_other_sdks_and_full_sync_requires_mac_shell(self):
+        def emit(configuration, module, folder="Sources"):
+            source = self.write(f"{folder}/{module}/View.swift", 'Text("Example")')
+            return self.write(
+                f".build/extraction/Build/Intermediates.noindex/Plozz.build/{configuration}/"
+                f"{module}.build/Objects-normal/arm64/View.stringsdata",
+                json.dumps({"source": str(source), "tables": {"Localizable": [{"key": module}]}}),
+            )
+        ios = emit("Debug-iphonesimulator", "AppShelliOS")
+        widget = emit("Debug-iphonesimulator", "Widget", "Widgets")
+        tv = emit("Debug-appletvsimulator", "AppShell")
+        shared = emit("Debug", "CoreModels")
+        emit("Debug", "MacPresentationTests", "Tests")
+        emit("Debug", "Vendor", ".build/checkouts")
+        with patch.object(SYNC, "REPO", self.root), patch.object(SYNC, "DERIVED", self.derived):
+            with self.assertRaisesRegex(freshness.FreshnessError, "AppShellMac"):
+                SYNC.collect_stringsdata("arm64", sorted(SYNC.PLATFORMS))
+            mac = emit("Debug", "AppShellMac")
+            self.assertCountEqual(SYNC.collect_stringsdata("arm64", ["macos"]), [mac, shared])
+            self.assertCountEqual(SYNC.collect_stringsdata("arm64", sorted(SYNC.PLATFORMS)), [ios, tv, mac, shared, widget])
+            mac.write_text("{")
+            with self.assertRaisesRegex(freshness.FreshnessError, "Unreadable"):
+                SYNC.collect_stringsdata("arm64", sorted(SYNC.PLATFORMS))
 
     def test_out_of_date_check_restores_catalog_and_does_not_cache_success(self):
         before = self.catalog.read_text()

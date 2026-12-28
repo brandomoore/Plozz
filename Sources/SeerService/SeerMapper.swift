@@ -25,6 +25,32 @@ enum SeerMapper {
         return URL(string: "\(tmdbImageBase)\(size)\(normalized)")
     }
 
+    static func episodeStillURL(path: String?) -> URL? {
+        guard let path, !path.isEmpty else { return nil }
+        guard let url = URL(string: path), !path.hasPrefix("//") else { return nil }
+        if url.scheme == nil { return imageURL(path: path, size: "w500") }
+        guard url.scheme == "https", let host = url.host,
+              ["image.tmdb.org", "artworks.thetvdb.com"].contains(host),
+              url.user == nil, url.password == nil, url.port == nil else { return nil }
+        return url
+    }
+
+    static func episodeIDNamespace(
+        for season: SeerSeasonDetails, requestedSeason: Int, seriesTMDbID: Int, seriesTVDbID: Int?
+    ) -> ProviderIDNamespace? {
+        guard season.episodes.allSatisfy({ $0.showId == nil || $0.showId == seriesTMDbID }) else { return nil }
+        // Seerr 3.5.2's TVDB adapter emits the series TVDB ID, an empty name
+        // and the episode count as seasonNumber, even when count == requestedSeason.
+        if season.name == "", let tvdbID = season.externalIds?.tvdbId, tvdbID > 0,
+           !season.episodes.isEmpty, season.seasonNumber == season.episodes.count {
+            guard seriesTVDbID == nil || seriesTVDbID == tvdbID,
+                  season.episodes.allSatisfy({ $0.showId == seriesTMDbID && $0.seasonNumber == requestedSeason })
+            else { return nil }
+            return .tvdb
+        }
+        return season.seasonNumber == requestedSeason ? .tmdb : nil
+    }
+
     /// The stable `MediaItem.id` for a Seerr title. TMDB movie and TV identifiers
     /// occupy separate namespaces, so kind must be included to keep discovery
     /// slides and their artwork/request state uniquely addressable.
@@ -60,6 +86,7 @@ enum SeerMapper {
         // would make the hero show a dead "Play" for something you don't have. A
         // present-but-unrecognized status also falls back to `.unknown`.
         let status = result.mediaInfo?.status.flatMap(MediaAvailabilityStatus.init(rawValue:)) ?? .unknown
+        let transfer = result.mediaInfo?.downloadStatus.map(downloadActivity)
 
         return MediaItem(
             id: itemID(tmdbID: result.id, kind: kind),
@@ -77,33 +104,33 @@ enum SeerMapper {
             providerIDs: ["Tmdb": String(result.id)],
             availability: status,
             locallyValidatedPlayableSource: false,
-            downloadProgress: downloadProgress(from: result.mediaInfo?.downloadStatus),
-            hasRequestDownloadActivity: result.mediaInfo?.downloadStatus.map { !$0.isEmpty }
+            downloadProgress: transfer?.progress,
+            hasRequestDownloadActivity: transfer?.hasActivity
         )
     }
 
-    /// Aggregate fetched fraction across a title's active download queue items:
-    /// `Σ(size - sizeLeft) / Σ size`. Returns `nil` when nothing is downloading,
-    /// no usable sizes are reported (queued but size unknown), OR the fetched
-    /// fraction wouldn't yet display as at least 1% — a just-grabbed item reports
-    /// `sizeLeft ≈ size` (≈0%), which should read as "Requested" rather than a
-    /// stuck "Downloading 0%". Never returns `1` (a fully-fetched title reports as
-    /// available, not downloading), so a non-nil result is always a live `1...99%`.
-    static func downloadProgress(from items: [SeerDownloadingItem]?) -> Double? {
-        guard let items, !items.isEmpty else { return nil }
+    /// Seerr can retain a finished transfer even after library import. Queue
+    /// membership alone proves neither an active download nor a playable copy.
+    private static func downloadActivity(_ items: [SeerDownloadingItem]) -> (hasActivity: Bool, progress: Double?) {
+        var hasActivity = false
         var totalSize = 0.0
         var totalLeft = 0.0
         for item in items {
-            guard let size = item.size, size > 0 else { continue }
-            let left = max(0, min(size, item.sizeLeft ?? size))
+            let status = item.status?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard status != "completed", status != "failed" else { continue }
+            if let size = item.size, size > 0, item.sizeLeft == 0 { continue }
+            hasActivity = true
+            // Older payloads omit status. Keep their measured progress, but
+            // don't turn a paused or queued row's byte counts into a live ring.
+            guard status == nil || status == "downloading",
+                  let size = item.size, size > 0, let left = item.sizeLeft, left >= 0 else { continue }
             totalSize += size
-            totalLeft += left
+            totalLeft += min(size, left)
         }
-        guard totalSize > 0 else { return nil }
+        guard totalSize > 0 else { return (hasActivity, nil) }
         let fraction = (totalSize - totalLeft) / totalSize
-        // Below ~0.5% rounds to "0%" — treat that as not-yet-downloading.
-        guard fraction >= 0.005 else { return nil }
-        return min(0.999, fraction)
+        // Don't announce 0% before a transfer gets going, or 100% while bytes remain.
+        return (hasActivity, fraction >= 0.005 ? min(0.99, fraction) : nil)
     }
 
     /// Maps a page of results to `MediaItem`s, dropping people/unmappable
@@ -114,14 +141,33 @@ enum SeerMapper {
         return Array(mapped.prefix(limit))
     }
 
+    private static func trailerVideoID(in details: SeerMediaDetails) -> String? {
+        var teaser: String?
+        for video in details.relatedVideos where video.site == "YouTube" {
+            guard let key = video.key, MediaItem.youTubeVideoID(fromURL: key) == key else { continue }
+            if video.type == "Trailer" { return key }
+            if video.type == "Teaser", teaser == nil { teaser = key }
+        }
+        return teaser
+    }
+
     /// Combines TMDB's complete numbered-season list with Seerr's tracked-season
     /// statuses. A numbered season absent from `mediaInfo.seasons` is untracked and
     /// therefore requestable (`unknown`). Specials (season 0) stay out of Plozz's
     /// simple request picker.
     static func requestAvailability(from details: SeerMediaDetails) -> MediaRequestAvailability {
+        let transfer = downloadActivity(details.mediaInfo?.downloadStatus ?? [])
         var titles: [Int: String] = [:]
         var premiereDates: [Int: Date] = [:]
+        var posters: [Int: URL] = [:]
+        var episodeCounts: [Int: Int] = [:]
         for season in details.seasons where season.seasonNumber > 0 {
+            if let count = season.episodeCount, count > 0 {
+                episodeCounts[season.seasonNumber] = max(count, episodeCounts[season.seasonNumber] ?? 0)
+            }
+            if posters[season.seasonNumber] == nil {
+                posters[season.seasonNumber] = imageURL(path: season.posterPath, size: posterSize)
+            }
             let title = season.name?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
                 ?? "Season \(season.seasonNumber)"
             if titles[season.seasonNumber] == nil
@@ -152,6 +198,9 @@ enum SeerMapper {
             guard let requestStatus = request.status,
                   let parentWorkflow = requestWorkflow(from: requestStatus)
             else { continue }
+            // Seerr ignores completed parent requests when checking for duplicates.
+            // A completed child of a still-open request remains reserved.
+            guard parentWorkflow != .completed else { continue }
             for season in request.seasons {
                 guard season.seasonNumber > 0 else { continue }
                 if titles[season.seasonNumber] == nil {
@@ -187,6 +236,15 @@ enum SeerMapper {
             .sorted()
             .map { number in
                 let coverage = tracked[number] ?? .unknown
+                let airedThrough: Int?
+                if let last = details.lastEpisodeToAir, last.seasonNumber == number {
+                    airedThrough = last.episodeNumber.flatMap { episode in
+                        episode > 0 && episodeCounts[number].map({ episode <= $0 }) != false ? episode : nil
+                    }
+                } else {
+                    // Owning the entire catalog season is sufficient even without an air schedule.
+                    airedThrough = episodeCounts[number]
+                }
                 let workflow = coverage == .available ? nil : requestStatuses[number]
                 let status: MediaAvailabilityStatus
                 if coverage.isRequestable {
@@ -204,16 +262,20 @@ enum SeerMapper {
                     status: status,
                     requestFailed: workflow == .failed,
                     requestStatus: workflow,
+                    posterURL: posters[number],
+                    episodesToCover: airedThrough,
                     premiereDate: premiereDates[number],
                     // The queue is title-wide. Without season attribution, do not
                     // claim any requested season is only waiting for its release.
-                    hasDownloadActivity: details.mediaInfo?.downloadStatus?.isEmpty == false
+                    hasDownloadActivity: transfer.hasActivity
                 )
             }
         return MediaRequestAvailability(
             status: details.mediaInfo?.status.flatMap(MediaAvailabilityStatus.init(rawValue:)) ?? .unknown,
-            downloadProgress: downloadProgress(from: details.mediaInfo?.downloadStatus),
-            hasDownloadActivity: details.mediaInfo?.downloadStatus?.isEmpty == false,
+            downloadProgress: transfer.progress,
+            hasDownloadActivity: transfer.hasActivity,
+            seriesPosterURL: imageURL(path: details.posterPath, size: posterSize),
+            youTubeTrailerVideoID: trailerVideoID(in: details),
             seasons: seasons
         )
     }
@@ -280,16 +342,7 @@ enum SeerMapper {
     /// parses either a current `seer:<kind>:<id>` or legacy `seer:<id>` synthetic
     /// id. `nil` when neither yields an integer.
     static func tmdbID(for item: MediaItem) -> Int? {
-        if let raw = item.providerID(.tmdb), let value = Int(raw) {
-            return value
-        }
-        if item.id.hasPrefix("seer:"),
-           let raw = item.id.split(separator: ":").last,
-           let value = Int(raw)
-        {
-            return value
-        }
-        return nil
+        item.requestTMDbID
     }
 }
 

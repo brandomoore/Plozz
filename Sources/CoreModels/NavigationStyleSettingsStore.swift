@@ -13,12 +13,16 @@ public protocol NavigationStyleSettingsStoring: Sendable {
     func save(_ style: NavigationStyle)
     func loadPreventsAccidentalExit() -> Bool
     func savePreventsAccidentalExit(_ preventsExit: Bool)
+    func loadShowsDiscoverInSearch() -> Bool
+    func saveShowsDiscoverInSearch(_ showsDiscover: Bool)
 }
 
 public final class NavigationStyleSettingsStore: NavigationStyleSettingsStoring, @unchecked Sendable {
+    static let discoverInSearchKey = "com.plozz.search.showsDiscover"
     private let defaults: UserDefaults
     private let styleKey: String
     private let preventsAccidentalExitKey: String
+    private let discoverKey: String
 
     /// - Parameter namespace: per-profile scope. `nil` (the default/primary
     ///   profile) uses the legacy un-suffixed key (`NavigationStyle.storageKey`);
@@ -26,6 +30,7 @@ public final class NavigationStyleSettingsStore: NavigationStyleSettingsStoring,
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.styleKey = SettingsKey.scoped(NavigationStyle.storageKey, namespace: namespace)
+        self.discoverKey = SettingsKey.scoped(Self.discoverInSearchKey, namespace: namespace)
         self.preventsAccidentalExitKey = SettingsKey.scoped(
             "preventsAccidentalExit",
             namespace: namespace
@@ -50,6 +55,14 @@ public final class NavigationStyleSettingsStore: NavigationStyleSettingsStoring,
 
     public func savePreventsAccidentalExit(_ preventsExit: Bool) {
         defaults.set(preventsExit, forKey: preventsAccidentalExitKey)
+    }
+
+    public func loadShowsDiscoverInSearch() -> Bool {
+        defaults.object(forKey: discoverKey) as? Bool ?? true
+    }
+
+    public func saveShowsDiscoverInSearch(_ showsDiscover: Bool) {
+        defaults.set(showsDiscover, forKey: discoverKey)
     }
 }
 
@@ -85,26 +98,31 @@ public final class NavigationStyleSettingsModel {
     public private(set) var discoveredAccountIDs: Set<String>
     public private(set) var offlineAccountIDs: Set<String> = []
     @ObservationIgnored private var discoveryAllowed: @MainActor () -> Bool = { true }
-    @ObservationIgnored private var seerrConfigured: @MainActor () -> Bool = { false }
 
     public var allowsDiscover: Bool { discoveryAllowed() }
 
-    public func setDiscoveryPolicy(
-        allowed: @escaping @MainActor () -> Bool,
-        isSeerrConfigured: @escaping @MainActor () -> Bool
-    ) {
+    // Hiding the retired Discover tab was a layout choice, not a Search opt-out.
+    private var discoverInSearchPreference: Bool
+    public var showsDiscoverInSearch: Bool {
+        get { allowsDiscover && discoverInSearchPreference }
+        set {
+            guard allowsDiscover, newValue != discoverInSearchPreference else { return }
+            discoverInSearchPreference = newValue
+            store.saveShowsDiscoverInSearch(newValue)
+        }
+    }
+
+    public func setDiscoveryPolicy(_ allowed: @escaping @MainActor () -> Bool) {
         discoveryAllowed = allowed
-        seerrConfigured = isSeerrConfigured
     }
 
     public func availableNavigationKeys(_ keys: [String]) -> [String] {
-        keys.filter { $0 != NavigationLibraryLayout.discoverKey || allowsDiscover }
+        keys.filter { $0 != NavigationLibraryLayout.discoverKey }
     }
 
     private func resolvedHiddenKeys(_ additional: Set<String>) -> Set<String> {
         var hidden = automaticallyHiddenKeys.union(additional)
         hidden.remove(NavigationLibraryLayout.discoverKey)
-        if !seerrConfigured() { hidden.insert(NavigationLibraryLayout.discoverKey) }
         return hidden
     }
 
@@ -158,6 +176,7 @@ public final class NavigationStyleSettingsModel {
         self.layoutStore = layoutStore
         self.style = store.load()
         self.preventsAccidentalExit = store.loadPreventsAccidentalExit()
+        self.discoverInSearchPreference = store.loadShowsDiscoverInSearch()
         self.libraryLayout = layoutStore.load()
         self.librariesSnapshotStore = librariesSnapshotStore
         let libraries = librariesSnapshotStore?.load() ?? []
@@ -174,7 +193,7 @@ public final class NavigationStyleSettingsModel {
         let libraries = NavigationContentAvailability.reconcileLibraries(
             discovered: discovered,
             unreachableAccountIDs: unreachableAccountIDs.filter {
-                failures[$0]?.requiresSignIn != true && failures[$0] != .accessRestricted
+                failures[$0]?.deniesLibraryAccess != true
             },
             remembered: contentLibraries
         ).filter { accountIDs.contains($0.accountID) }

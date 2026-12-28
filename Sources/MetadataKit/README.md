@@ -6,16 +6,31 @@ Configured app-level metadata keys ship with maintainer builds; a user's own
 TMDB key is an optional override, not a prerequisite. No external provider is
 load-bearing.
 
+A series lookup uses the show's premiere year when available. It does not use a
+season or episode's air year as the premiere year. For network shares, the series
+name can carry that year in the folder or before the episode number in the filename;
+an explicit provider ID takes precedence over a name-and-year lookup.
+The share scanner rechecks existing filenames once after this naming change.
+It keeps unrelated cached matches and their retry budgets. When a movie's parsed
+identity changes or a series splits, only the affected online matches need to be
+looked up again; local artwork and NFO metadata remain authoritative.
+If episode titles or numbers change while a lookup is running, the catalog drops
+the outdated result. A new TVDB title search uses the corrected episode evidence.
+
 ## Responsibility
 
+- `RelatedTitlesLoader` — binds public recommendations to verified native
+  copies in the current library scope. The platform shells share the same
+  cache, lookup budget and cancellation policy; `FeatureHomeCore` re-exports
+  the original type names. See [Related loading](../../docs/feature-home/detail-and-playback.md#related-loading).
 - `ArtworkRouter` — the single front door for resolving external art.
   Classifies a `MediaItem` (anime / movie / tvShow / music), runs an
   ordered, content-type-specific fallback chain of providers, and memoizes
   the resolved URL in `MetadataDiskCache`.
 - `ContentClassification` — turns a `MediaItem` into a routable
   `ContentType` using provider-supplied genre / external-id hints.
-  Its upscaling selector preserves explicit choices and maps Automatic to
-  Animation for anime identities or animation genres/tags, otherwise Standard.
+  Its upscaling selector preserves explicit choices and keeps Automatic's
+  resolution limit while selecting the animation scaler for anime identities or animation genres/tags.
   An episode may use its exact, same-account series metadata. This is metadata
   classification, not visual analysis or reliable separation of drawn and CGI
   animation; Standard remains an explicit override. Format eligibility belongs
@@ -33,10 +48,18 @@ load-bearing.
   - **Music artwork** (`MusicArtworkProviders`) — Deezer artist
     `picture_xl` + Cover Art Archive / MusicBrainz album covers.
   - **TMDb** (`TMDbMetadataProvider`) — optional Tier-2 source for backdrops
-    / posters / per-episode stills / logos, used only when configured.
-- `MetadataDiskCache` — small persistent KV cache for resolved URLs so a
-  library is enriched with a one-time burst of calls, then effectively
-  none.
+    / posters / per-episode stills / logos, used only when configured. Within
+    each language tier, wide heroes prefer HD originals before comparing votes.
+- `MetadataDiskCache` — caches both resolved artwork URLs and provider misses.
+  Lookups publish their answers in memory immediately. One writer batches
+  changes for 250 ms from the first pending lookup, then saves the latest
+  snapshot. Continuous browsing cannot restart the window. Ordinary `store`,
+  clear and budget changes bypass the window and wait for a write attempt.
+  Eviction continues while lookups arrive, but never removes a newer answer
+  for the same key or applies a budget that is no longer in effect.
+  A failed disk write does not undo in-memory budget eviction. The next flush
+  or mutation retries the latest snapshot; there is no background retry loop.
+  If the app exits before a lookup is saved, the next launch can refetch it.
 - `MetadataHTTP` — internal lightweight `URLSession` transport for enrichment.
 - `DetailMetadataResolver` — fills missing descriptions, cast, directors, writers, producers, composers, studios,
   genres and confirmed title facts after a provider's full detail response, using the same pipeline on
@@ -198,12 +221,45 @@ accuracy or compatibility between different releases of a title.
 ## Discovery sources
 
 The dedicated Discover destination uses `TMDbDiscoveryProvider.browse` when
-Seerr is not configured. Its five paginated feeds are separate from Home's
-recent-release selection: upcoming movies and first series premieres retain
-future dates. Public candidates do not prove local playback access.
-`AppRuntime.DiscoverRuntime` shares Home's live library-identity verification
-before the page applies Available now or Hide watched. These profile-specific
+Seerr is not configured. Search → Discover requests one catalog page per row,
+with at most two initial rows loading concurrently and no per-title ranking calls.
+Popular Movies favors releases from the last 180 days; Popular Series covers
+shows that premiered in the last five years. The public series query requires
+an episode in the last two weeks, so returning seasons compete with premieres.
+Seerr's browse API supports the premiere window but not the episode window.
+Both use TMDb popularity within those pools, with at least 70 movie votes or
+50 series votes and a 6/10 average.
+Older returning series can still appear in daily Trending. Upcoming covers the
+next 90 days and does not require votes. News and talk shows stay searchable
+but are omitted from these entertainment charts.
+
+The public movie query uses release dates in the device region. For series,
+one production from the region can enter the first six cards without displacing
+the top five. This is a market relevance signal, not regional viewing data or a
+restriction to the display language. Entries without posters and very low-vote
+daily trends follow established candidates. Within each page, a known original
+language different from the viewer's app language incurs a five-position penalty.
+Japanese-language animation and unknown languages keep their catalog priority.
+This changes Discover order only, not text-search results or audio selection.
+Connected Seerr retains its own catalog settings, localization and request
+status; its upcoming endpoint has no
+upper date filter, so Plozz filters each returned page and stops on a page with
+no eligible candidates rather than scanning ahead. No external charts are
+scraped at runtime. Public candidates do not prove local playback access.
+`DiscoveryBrowseKit.DiscoverRuntime` shares Home's live library-identity verification
+before the page applies the mutually exclusive Available now / Not in your
+library filters. Hide watched works with either. These profile-specific
 results are never written to the public metadata cache.
+
+Chart comparisons should use like-for-like categories: [JustWatch](https://www.justwatch.com/us/streaming-charts)
+measures streaming interest in a market, [Netflix](https://www.netflix.com/tudum/top10)
+reports weekly viewing on its own service, and [Rotten Tomatoes](https://www.rottentomatoes.com/browse/movies_at_home/)
+separates at-home movies from theatrical releases. None is a universal quality
+score. To compare changes, launch the tvOS focus host with `--discover-fixture
+--embedded-discover` and `SIMCTL_CHILD_PLOZZ_LIVE_DISCOVER_APP` pointing to a
+local, configured Plozz bundle. The fixture reports the actual first ten titles
+in each row and time to the first visible card; set `-AppleLocale en_US` or
+`en_DE` to compare markets without changing the display language.
 
 Featured defaults to a two-calendar-year release window. Full dates use a rolling
 cutoff; year-only metadata retains the boundary year rather than inventing a

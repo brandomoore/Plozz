@@ -7,16 +7,20 @@ public enum PlaybackDiagnosticReport: Equatable, Sendable {
     case setup(IPTVSetupDiagnostic)
     case playback(LiveChannelFailureReport)
     case library(LibraryLoadDiagnostic)
+    case seasonEpisodes(SeasonEpisodeRosterFailure, httpStatus: Int?)
+    case homeSection(HomeSectionIssue.Reason, provider: ProviderKind?)
     case onDemand(
         error: StreamingQualityError, provider: ProviderKind, engine: PlaybackEngineKind?,
         stage: Stage, negotiatedCodec: DirectPlayVideoCodec? = nil,
-        retryCodec: DirectPlayVideoCodec? = nil
+        retryCodec: DirectPlayVideoCodec? = nil, networkFile: NetworkFilePlaybackEvidence? = nil
     )
 
     public var message: LocalizedStringResource? {
         switch self {
         case .library: return nil
-        case .onDemand(let error, _, _, _, _, _): return error.userMessage
+        case .seasonEpisodes(let failure, _): return failure.message
+        case .homeSection(let reason, _): return reason.explanation
+        case .onDemand(let error, _, _, _, _, _, _): return error.userMessage
         case .playback(let report): return report.message
         case .setup(let diagnostic):
             guard diagnostic.outcome == .failed, let failure = diagnostic.failure else { return nil }
@@ -41,7 +45,23 @@ public enum PlaybackDiagnosticReport: Equatable, Sendable {
         func number(_ key: String, _ value: Int?) { field(key, value.map(String.init)) }
         switch self {
         case .library: break
-        case .onDemand(let error, let provider, let engine, let stage, let codec, let retryCodec):
+        case .seasonEpisodes(let failure, let status):
+            fields[0] = "format=plozz-season-episodes-1"
+            field("source", "seerr")
+            field("operation", "seasonEpisodes")
+            field("reason", failure.rawValue)
+            number("http_status", status)
+        case .homeSection(let reason, let provider):
+            fields[0] = "format=plozz-home-section-1"
+            field("operation", "homeSection")
+            field("provider", provider?.rawValue)
+            switch reason {
+            case .failed(let error): field("reason", HandoffDiagnostics.errorCode(error))
+            case .notReturned: field("reason", "notReturned")
+            case .sourceUnavailable: field("reason", "sourceUnavailable")
+            case .empty: field("reason", "empty")
+            }
+        case .onDemand(let error, let provider, let engine, let stage, let codec, let retryCodec, let networkFile):
             fields[0] = "format=plozz-playback-1"
             field("operation", "playback")
             field("content", "onDemand")
@@ -51,6 +71,7 @@ public enum PlaybackDiagnosticReport: Equatable, Sendable {
             field("failure", error.diagnosticCode)
             field("negotiated_codec", codec?.rawValue)
             field("retried_codec", retryCodec?.rawValue)
+            if let networkFile { fields += networkFile.supportFields }
             if case .playback(let failure) = error {
                 field("reason", failure.kind.rawValue)
                 field("engine_failure", failure.engineFailure?.rawValue)

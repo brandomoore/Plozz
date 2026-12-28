@@ -201,6 +201,34 @@ final class HeroCuratorTests: XCTestCase {
         XCTAssertEqual(result[0].ratings.map(\.source), [.tmdb])
     }
 
+    func testFourSlideBannerBackfillsWhenTwoSourcesResolveToOneTitle() async {
+        let curator = HeroCurator()
+        let result = await curator.curateResult(
+            settings: settings(sources: [.watchlist, .recentlyAdded], maxItems: 4),
+            continueWatching: [], watchlist: [item("saved"), item("another"), item("spare")],
+            recentlyAdded: [item("recent"), item("new")]
+        )
+        XCTAssertEqual(result.items.map(\.id), ["saved", "recent", "another", "new"])
+        var batches: [[String]] = []
+        let enriched = await curator.enrichingLineup(result) { items in
+            batches.append(items.map(\.id))
+            return items.map { item in
+                var enriched = item
+                if ["saved", "recent"].contains(item.id) { enriched.providerIDs["Tmdb"] = "42" }
+                return enriched
+            }
+        }
+        XCTAssertEqual(batches, [["saved", "recent", "another", "new"], ["spare"]])
+        XCTAssertEqual(curator.deduplicating(enriched).map(\.id), ["saved", "another", "new", "spare"])
+
+        batches.removeAll()
+        _ = await curator.enrichingLineup(result) { items in
+            batches.append(items.map(\.id))
+            return items
+        }
+        XCTAssertEqual(batches, [["saved", "recent", "another", "new"]])
+    }
+
     func testFinalDedupeMergesIdentityBridgeTransitively() {
         let tmdbOnly = MediaItem(
             id: "tmdb-copy",
@@ -550,6 +578,44 @@ final class HeroCuratorTests: XCTestCase {
 
         // The surviving even-indexed titles, in source order, capped at maxItems.
         XCTAssertEqual(result.map(\.id), ["item-0", "item-2", "item-4", "item-6", "item-8", "item-10"])
+    }
+
+    func testOpeningSlideDoesNotRequestOtherPreviewsOnceItsArtworkLoads() async {
+        let calls = ArtworkCalls()
+        let result = await HeroCurator().curate(
+            settings: settings(sources: [.recentlyAdded], maxItems: 1),
+            continueWatching: [], watchlist: [], recentlyAdded: [item("first"), item("next")],
+            artworkValidator: { urls in
+                if let url = urls.first { await calls.record(url.lastPathComponent) }
+                return true
+            }
+        )
+        let requests = await calls.ids
+        XCTAssertEqual(requests, ["first.jpg"])
+        XCTAssertEqual(result.map(\.id), ["first"])
+    }
+
+    func testRotatingWatchlistOpenerRanksWithoutValidatingTheFullPool() async {
+        var configured = settings(sources: [.watchlist], maxItems: 1)
+        configured.watchlistDiscoveryEnabled = true
+        let saved = [item("first"), item("next")]
+        let freshness = HeroFreshnessSnapshot(sessionSeed: 12)
+        let calls = ArtworkCalls()
+        let opening = await HeroCurator().curateResult(
+            settings: configured, continueWatching: [], watchlist: saved,
+            freshness: freshness, preparesCandidatePool: false,
+            artworkValidator: { urls in
+                if let url = urls.first { await calls.record(url.lastPathComponent) }
+                return true
+            }
+        )
+        let full = await HeroCurator().curateResult(
+            settings: configured, continueWatching: [], watchlist: saved, freshness: freshness
+        )
+        let requests = await calls.ids
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(opening.items, full.items)
+        XCTAssertEqual(full.candidatePool.buckets.first?.items.count, 2)
     }
 
     func testArtworkResolutionStopsOnceSourceCanFillHero() async {
@@ -1639,6 +1705,31 @@ final class HomeHeroDisplayResolverTests: XCTestCase {
         )
 
         XCTAssertEqual(resolved.map(\.id), ["a"])
+    }
+
+    func testRecentOpenerIgnoresLowerRowsButRetiresForNewHistoryOrServer() {
+        let settings = settings(sources: [.continueWatching, .recentlyAdded, .watchlist], hideWatched: true)
+        let recent = item("42").taggingSource("a")
+        let opening = key(settings, content: .init(latest: [recent])).openingKey(for: .recentlyAdded)
+        XCTAssertTrue(opening.canRetainLineup(for: key(settings, content: .init(latest: [recent], watchlist: [item("saved")]))))
+        XCTAssertFalse(opening.canRetainLineup(for: key(settings, content: .init(continueWatching: [item("resume")], latest: [recent]))))
+        XCTAssertFalse(opening.canRetainLineup(for: key(settings, content: .init(latest: [item("42").taggingSource("b")]))))
+    }
+
+    func testProvisionalResumeSlideRetiresIfItsLivePositionDisappears() {
+        let settings = settings(sources: [.continueWatching, .recentlyAdded], hideWatched: true)
+        let resume = item("resume")
+        let runtime = HomeHeroRuntimeState()
+        runtime.items = [resume]
+        runtime.completedKey = HeroRecomputeKey(
+            content: .init(continueWatching: [resume]), settings: settings,
+            randomLibraries: [], awaitingLiveHome: true
+        ).openingKey(for: .continueWatching)
+        let current = key(settings, content: .init(latest: [item("other")]))
+        XCTAssertTrue(HomeHeroDisplayResolver.resolve(
+            runtime: runtime, key: current, settings: settings, continueWatching: [],
+            watchlist: [], curator: HeroCurator()
+        ).isEmpty)
     }
 }
 

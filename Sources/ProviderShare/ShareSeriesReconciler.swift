@@ -65,14 +65,23 @@ struct ShareSeriesReconciler {
         guard !candidates.isEmpty else { return Outcome(ok: true, mergedCanonicalIDs: mergedCanonicalIDs) }
 
         let myTitle = seriesDisplayTitle(forKey: key)
+        candidates = candidates.filter { ShareTitleSimilarity.titlesNearlyIdentical(myTitle, seriesDisplayTitle(forKey: $0)) }
+        if ShareCatalogID.seriesIdentityYear(key) == nil,
+           Set(candidates.compactMap(ShareCatalogID.seriesIdentityYear)).count > 1 {
+            return Outcome(ok: true, mergedCanonicalIDs: [])
+        }
+        var current = key
         for other in candidates {
-            let otherTitle = seriesDisplayTitle(forKey: other)
-            guard ShareTitleSimilarity.titlesNearlyIdentical(myTitle, otherTitle) else { continue }
-            let (canonical, loser) = chooseCanonicalSeries(key, other, resolvedTitle: resolvedTitle)
+            // A title-search provider can give both remakes the same id. Never
+            // let that undo the explicit years that kept their files apart.
+            if let year = ShareCatalogID.seriesIdentityYear(current),
+               let otherYear = ShareCatalogID.seriesIdentityYear(other), year != otherYear { continue }
+            let (canonical, loser) = chooseCanonicalSeries(current, other, resolvedTitle: resolvedTitle)
             switch mergeSeries(loser: loser, into: canonical) {
             case .noop:
                 continue
             case .merged:
+                current = canonical
                 mergedCanonicalIDs.append(ShareCatalogID.series(canonical))
             case .failed:
                 return Outcome(ok: false, mergedCanonicalIDs: mergedCanonicalIDs)
@@ -119,6 +128,10 @@ struct ShareSeriesReconciler {
     /// the resolved canonical name; else more episodes; else the lexicographically
     /// smaller key (stable). Returns `(canonical, loser)`.
     private func chooseCanonicalSeries(_ a: String, _ b: String, resolvedTitle: String?) -> (String, String) {
+        // Keep the year after absorbing an undated copy, so it cannot become
+        // a bridge to a second, differently dated series on a later pass.
+        if ShareCatalogID.seriesIdentityYear(a) != nil, ShareCatalogID.seriesIdentityYear(b) == nil { return (a, b) }
+        if ShareCatalogID.seriesIdentityYear(b) != nil, ShareCatalogID.seriesIdentityYear(a) == nil { return (b, a) }
         if let resolved = resolvedTitle.map({ MediaItemIdentity.normalizedTitle($0) }), !resolved.isEmpty {
             let na = MediaItemIdentity.normalizedTitle(seriesDisplayTitle(forKey: a))
             let nb = MediaItemIdentity.normalizedTitle(seriesDisplayTitle(forKey: b))

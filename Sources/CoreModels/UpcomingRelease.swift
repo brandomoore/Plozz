@@ -16,6 +16,21 @@ public enum UpcomingReleaseKind: String, CaseIterable, Codable, Hashable, Sendab
     case episode, digital
 }
 
+public enum UpcomingHomeCategory: String, CaseIterable, Codable, Sendable {
+    case movies, seriesPremieres, seasonPremieres, otherEpisodes
+
+    public static let all = Set(allCases)
+
+    public var title: LocalizedStringResource {
+        switch self {
+        case .movies: "Movies"
+        case .seriesPremieres: "Series premieres"
+        case .seasonPremieres: "Season premieres"
+        case .otherEpisodes: "Other episodes"
+        }
+    }
+}
+
 /// An announced release, not a promise that the media is in a server library.
 /// `item` is always the real title used by the existing detail navigation.
 public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
@@ -28,6 +43,8 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
     public var interests: Set<UpcomingInterest>
     public let episodes: [UpcomingEpisode]
     public let regionCode: String?
+    // Scoped to this season/day batch, not the series. The calendar keeps every episode.
+    private var excludedHomeNumbers: Set<Int>?
 
     public init(
         id: String, titleKey: String, item: MediaItem, date: Date,
@@ -44,6 +61,42 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
         self.interests = interests
         self.episodes = episodes
         self.regionCode = regionCode
+    }
+
+    var homeCategory: UpcomingHomeCategory {
+        if kind == .digital { return .movies }
+        if episodes.contains(where: { $0.absoluteEpisodeNumber == 1 || ($0.seasonNumber == 1 && $0.episodeNumber == 1) }) {
+            return .seriesPremieres
+        }
+        return episodes.contains { $0.episodeNumber == 1 } ? .seasonPremieres : .otherEpisodes
+    }
+
+    public mutating func excludeFromHome(_ presence: EpisodePresenceIndex) {
+        let numbers = episodes.compactMap { episode in
+            presence.presentItem(for: episode) == nil ? nil : episode.episodeNumber ?? episode.absoluteEpisodeNumber
+        }
+        if !numbers.isEmpty { excludedHomeNumbers = Set(numbers) }
+    }
+
+    public mutating func retainHomeExclusions(from other: Self) {
+        guard id == other.id, let numbers = other.excludedHomeNumbers else { return }
+        excludedHomeNumbers = (excludedHomeNumbers ?? []).union(numbers)
+    }
+
+    fileprivate func homeRelease(now: Date) -> Self? {
+        guard kind == .episode, !episodes.isEmpty else { return self }
+        let remaining = episodes.filter { episode in
+            if episode.datePrecision == .dateAndTime, episode.airDate <= now { return false }
+            guard let number = episode.episodeNumber ?? episode.absoluteEpisodeNumber else { return true }
+            return excludedHomeNumbers?.contains(number) != true
+        }
+        guard let first = remaining.first else { return nil }
+        guard remaining.count != episodes.count else { return self }
+        return Self(
+            id: id, titleKey: titleKey, item: item, date: first.airDate,
+            datePrecision: remaining.count == 1 ? first.datePrecision : .dateOnly,
+            kind: kind, interests: interests, episodes: remaining, regionCode: regionCode
+        )
     }
 
     public var subtitle: LocalizedStringResource? {
@@ -74,6 +127,14 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
     }
 
     public var posterSubtitle: LocalizedStringResource? {
+        if kind == .episode, episodes.count == 1, let episode = episodes.first {
+            if episode.absoluteEpisodeNumber == 1 || (episode.episodeNumber == 1 && episode.seasonNumber == 1) {
+                return "Series premiere"
+            }
+            if episode.episodeNumber == 1, let season = episode.seasonNumber, season > 1 {
+                return "Season \(season) premiere"
+            }
+        }
         guard kind == .episode, let season = episodes.first?.seasonNumber else { return subtitle }
         if episodes.count > 1 {
             return LocalizedStringResource(
@@ -88,6 +149,17 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
             )
         }
         return subtitle
+    }
+
+    public var isOpeningBatch: Bool {
+        episodes.count > 1 && episodes.compactMap { $0.episodeNumber ?? $0.absoluteEpisodeNumber }.sorted() == Array(1...episodes.count)
+    }
+
+    public var cardCue: LocalizedStringResource {
+        if isOpeningBatch {
+            return "First \(episodes.count) episodes"
+        }
+        return posterSubtitle ?? "Digital"
     }
 
     public static func titleKey(for item: MediaItem) -> String {
@@ -123,10 +195,7 @@ public struct UpcomingFilters: Equatable, Codable, Sendable {
         if mediaType == .shows && release.kind != .episode { return false }
         if mediaType == .movies && release.kind == .episode { return false }
         if hideWatchedMovies && release.item.kind == .movie && release.item.isPlayed { return false }
-        if premieresOnly && release.kind == .episode {
-            return release.episodes.contains { $0.episodeNumber == 1 || $0.absoluteEpisodeNumber == 1 }
-        }
-        return true
+        return !premieresOnly || release.homeCategory != .otherEpisodes
     }
 }
 
@@ -141,6 +210,7 @@ public enum UpcomingReleaseBuilder {
                     existing.item = release.item
                 }
                 existing.interests.formUnion(release.interests)
+                existing.retainHomeExclusions(from: release)
                 merged[key] = existing
             } else {
                 merged[key] = release
@@ -207,16 +277,94 @@ public enum UpcomingReleaseBuilder {
         ]
     }
 
-    public static func home(
+}
+
+public struct UpcomingHomeReleases: Sendable {
+    private let candidates: [UpcomingRelease]
+    private let limit: Int
+
+    public var upcoming: [UpcomingRelease] { releases(including: UpcomingHomeCategory.all) }
+    // Previously saved custom collection sources may still reference Coming Soon.
+    public var comingSoon: [UpcomingRelease] { releases(including: [.movies, .seriesPremieres, .seasonPremieres]) }
+
+    public func sourceItems(for kind: HomeGlobalRow, visibility: HomeLibraryVisibility) -> [MediaItem] {
+        switch kind {
+        case .comingSoon: comingSoon.map(\.item)
+        case .upcoming: releases(including: visibility.upcomingCategories(for: .global(.upcoming))).map(\.item)
+        default: []
+        }
+    }
+
+    public init(
         _ releases: [UpcomingRelease], hiddenTitles: Set<String> = [],
+        continuingEpisodes: [MediaItem] = [],
         now: Date = Date(), calendar: Calendar = .current, limit: Int = 20
-    ) -> [UpcomingRelease] {
+    ) {
+        self.limit = limit
         let today = calendar.startOfDay(for: now)
-        var seen = Set<String>()
-        return Array(
-            releases.sorted { $0.date < $1.date }.filter {
-                $0.date >= today && !hiddenTitles.contains($0.titleKey)
-                    && seen.insert($0.titleKey).inserted
-            }.prefix(max(0, limit)))
+        var seenTitles = Set<String>()
+        let continuing = ContinuingSeries(episodes: continuingEpisodes)
+        let eligible = releases.compactMap { release -> UpcomingRelease? in
+            guard release.date >= today, !hiddenTitles.contains(release.titleKey),
+                  !continuing.contains(release.item) else { return nil }
+            return release.homeRelease(now: now)
+        }
+        candidates = eligible.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }.filter { release in
+            // Excluding premieres must not surface episode two of a show that hasn't premiered.
+            let isNext = seenTitles.insert(release.titleKey).inserted
+            return isNext || release.homeCategory != .otherEpisodes
+        }
+    }
+
+    public func releases(including categories: Set<UpcomingHomeCategory>) -> [UpcomingRelease] {
+        guard limit > 0, !categories.isEmpty else { return [] }
+        var result: [UpcomingRelease] = [], seen = Set<String>()
+        for release in candidates where categories.contains(release.homeCategory) && seen.insert(release.titleKey).inserted {
+            result.append(release)
+            if result.count == limit { break }
+        }
+        return result
+    }
+
+    /// Date-only listings have no broadcast time: recheck on entering and leaving their local air day.
+    public func nextEpisodeBoundary(
+        after now: Date, including categories: Set<UpcomingHomeCategory>, calendar: Calendar = .current
+    ) -> Date? {
+        let visible = releases(including: categories)
+        return visible.flatMap(\.episodes).compactMap { episode -> Date? in
+            if episode.datePrecision == .dateAndTime { return episode.airDate > now ? episode.airDate : nil }
+            guard let day = calendar.dateInterval(of: .day, for: episode.airDate) else { return nil }
+            return day.start > now ? day.start : day.end > now ? day.end : nil
+        }.min()
+    }
+
+    private struct ContinuingSeries {
+        var sources = Set<MediaItemSourceIdentity>()
+        var parentsByID: [MediaIdentity: [[MediaIdentity]]] = [:]
+
+        init(episodes: [MediaItem]) {
+            for episode in episodes where episode.kind == .episode && episode.locallyValidatedPlayableSource {
+                if let account = episode.sourceAccountID, let parent = episode.seriesID {
+                    sources.insert(.init(accountID: account, itemID: parent))
+                }
+                let ids = MediaItemIdentity.seriesIdentities(for: episode)
+                for id in ids { parentsByID[id, default: []].append(ids) }
+            }
+        }
+
+        func contains(_ series: MediaItem) -> Bool {
+            guard series.kind == .series else { return false }
+            if let account = series.sourceAccountID, sources.contains(.init(accountID: account, itemID: series.id)) {
+                return true
+            }
+            if series.sources.contains(where: {
+                $0.kind == .series && sources.contains(.init(accountID: $0.accountID, itemID: $0.itemID))
+            }) { return true }
+            guard !parentsByID.isEmpty else { return false }
+            let ids = MediaItemIdentity.identities(for: series)
+            return ids.contains { id in
+                parentsByID[id]?.contains { !MediaItemIdentity.externalIdentitiesConflict(ids, $0) } == true
+            }
+        }
     }
 }

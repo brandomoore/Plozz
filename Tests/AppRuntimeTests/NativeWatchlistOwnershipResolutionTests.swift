@@ -1,8 +1,31 @@
 import CoreModels
 import XCTest
 @testable import AppRuntime
+@testable import TrackerRuntime
 
 final class NativeWatchlistOwnershipResolutionTests: XCTestCase {
+    func testNativeFavoriteRefreshesChangedArtworkButDiscoverDoesNotReplaceLibraryArt() async throws {
+        for kind in [ProviderKind.jellyfin, .emby, .silo, .plex] {
+            let alias = MediaAliasID()
+            let source = MediaSourceRef(accountID: "account", itemID: "42", kind: .movie, providerKind: kind)
+            let destination = try XCTUnwrap(WatchlistDestinationID(rawValue: "provider.account"))
+            let binding = try XCTUnwrap(MediaAliasProviderBindingKey(
+                providerKind: kind, accountDescriptorID: "account", providerItemID: kind == .plex ? "global" : "42"
+            ))
+            let entry = try XCTUnwrap(WatchlistDestinationEntry(
+                kind: .movie, externalIDs: [],
+                binding: try XCTUnwrap(.init(destinationID: destination, opaqueValue: binding.providerItemID)),
+                corroboratedProviderBinding: binding,
+                presentation: .init(title: "Movie", artworkURL: "https://provider.example/new")
+            ))
+            let cached = WatchlistLibraryCopy(source: source, presentation: .init(title: "Movie", artworkURL: "https://provider.example/old"))
+            let result = await NativeWatchlistOwnershipResolution.resolve([(alias, entry)], known: [alias: cached]) {
+                WatchlistLibraryCopy(source: source, presentation: $0.presentation)
+            }
+            XCTAssertEqual(result[0]?.presentation, kind == .plex ? cached.presentation : entry.presentation)
+        }
+    }
+
     func testResolutionIsBoundedAndPreservesEntryOrder() async throws {
         let probe = OwnershipResolutionProbe()
         let destinationID = try XCTUnwrap(

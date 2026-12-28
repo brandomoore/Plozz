@@ -43,16 +43,34 @@ public enum PropfindXMLParser {
         limits: PropfindParseLimits = .default,
         includeSelfEntry: Bool = false
     ) throws -> [WebDAVEntry] {
-        guard data.count <= limits.maxResponseBytes else {
-            throw TransportError.responseTooLarge(limitBytes: limits.maxResponseBytes)
-        }
         return try runParser(
             data: data,
             root: root,
             requestPath: requestPath,
             limits: limits,
             includeSelfEntry: includeSelfEntry
+        ).entries
+    }
+
+    static func validateCollection(data: Data, root: WebDAVRoot, requestPath: String) throws {
+        let result = try runParser(
+            data: data, root: root, requestPath: requestPath, limits: .default, includeSelfEntry: true
         )
+        let selfEntries = result.entries.filter {
+            WebDAVPathPolicy.isSelfEntry(resolvedPath: $0.resolvedPath, requestPath: requestPath)
+        }
+        if selfEntries.count == 1, selfEntries[0].isCollection { return }
+
+        // Some servers ignore Depth:0 and list only the members. This can prove
+        // a folder is browsable, never the identity or metadata of a file.
+        let parent = requestPath.split(separator: "/")
+        guard selfEntries.isEmpty, result.allResponsesHaveResourceType, !result.entries.isEmpty,
+              result.entries.allSatisfy({ entry in
+                  let parts = entry.resolvedPath.split(separator: "/")
+                  return parts.count == parent.count + 1 && parts.starts(with: parent)
+              }) else {
+            throw TransportError.malformedMultistatus(reason: "configured WebDAV root is not a proven collection")
+        }
     }
 
     /// Parses a multistatus response from a stream (e.g. a large response
@@ -77,7 +95,7 @@ public enum PropfindXMLParser {
             requestPath: requestPath,
             limits: limits,
             includeSelfEntry: includeSelfEntry
-        )
+        ).entries
     }
 
     private static func runParser(
@@ -86,7 +104,10 @@ public enum PropfindXMLParser {
         requestPath: String,
         limits: PropfindParseLimits,
         includeSelfEntry: Bool
-    ) throws -> [WebDAVEntry] {
+    ) throws -> MultistatusParserDelegate {
+        guard data.count <= limits.maxResponseBytes else {
+            throw TransportError.responseTooLarge(limitBytes: limits.maxResponseBytes)
+        }
         let parser = XMLParser(data: data)
         return try runParser(
             parser: parser,
@@ -105,7 +126,7 @@ public enum PropfindXMLParser {
         requestPath: String,
         limits: PropfindParseLimits,
         includeSelfEntry: Bool
-    ) throws -> [WebDAVEntry] {
+    ) throws -> MultistatusParserDelegate {
         let delegate = MultistatusParserDelegate(
             root: root,
             requestPath: requestPath,
@@ -140,7 +161,7 @@ public enum PropfindXMLParser {
                     + " modifiedDiscarded=\(delegate.discardedModificationCount) entries=\(delegate.entries.count)"
             )
         }
-        return delegate.entries
+        return delegate
     }
 }
 
@@ -211,6 +232,7 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
     private var responseCount = 0
     private(set) var duplicateCount = 0
     private(set) var discardedModificationCount = 0
+    private(set) var allResponsesHaveResourceType = true
     private(set) var limitError: TransportError?
     private(set) var policyError: TransportError?
     private(set) var documentError: TransportError?
@@ -227,6 +249,7 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
     private var currentETag: ETag?
     private var currentContentType: String?
     private var currentResponseStatusIsSuccess: Bool?
+    private var currentHasResourceType = false
 
     // Per-<propstat> staging state. RFC 4918 orders `<prop>` *before*
     // `<status>` inside a `<propstat>`, so a property's value is known
@@ -235,6 +258,7 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
     // fields once `</propstat>` closes and the status is known to be 2xx —
     // never committed speculatively during `<prop>` parsing itself.
     private var pendingIsCollection = false
+    private var pendingHasResourceType = false
     private var pendingContentLength: Int64?
     private var pendingLastModified: Date?
     private var pendingETag: ETag?
@@ -271,6 +295,8 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
             resetResponseState()
         case ["multistatus", "response", "propstat"]:
             resetPendingPropstatState()
+        case ["multistatus", "response", "propstat", "prop", "resourcetype"]:
+            pendingHasResourceType = true
         case ["multistatus", "response", "propstat", "prop", "resourcetype", "collection"]:
             pendingIsCollection = true
         default:
@@ -360,11 +386,13 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
         currentETag = nil
         currentContentType = nil
         currentResponseStatusIsSuccess = nil
+        currentHasResourceType = false
         resetPendingPropstatState()
     }
 
     private func resetPendingPropstatState() {
         pendingIsCollection = false
+        pendingHasResourceType = false
         pendingContentLength = nil
         pendingLastModified = nil
         pendingETag = nil
@@ -383,6 +411,7 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
         defer { resetPendingPropstatState() }
         guard pendingPropstatStatusIsSuccess else { return }
 
+        if pendingHasResourceType { currentHasResourceType = true }
         if pendingIsCollection { currentIsCollection = true }
         if let pendingContentLength { currentContentLength = pendingContentLength }
         if let pendingLastModified { currentLastModified = pendingLastModified }
@@ -393,8 +422,11 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
     private func finishCurrentResponse(parser: XMLParser) {
         defer { resetResponseState() }
 
-        guard let href = currentHref, !href.isEmpty else { return }
-        guard currentResponseStatusIsSuccess != false else { return }
+        guard let href = currentHref, !href.isEmpty, currentResponseStatusIsSuccess != false else {
+            allResponsesHaveResourceType = false
+            return
+        }
+        if !currentHasResourceType { allResponsesHaveResourceType = false }
         let resolvedPath: String
         do {
             resolvedPath = try WebDAVPathPolicy.resolve(href: href, root: root, requestPath: requestPath)

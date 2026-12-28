@@ -14,6 +14,7 @@ final class CollectionSectionTests: XCTestCase {
         XCTAssertEqual(restored.titleLogo, .on)
         XCTAssertEqual(restored.collectionSources.first?.collectionID, "collection")
         XCTAssertEqual(restored.sources.count, 1)
+        XCTAssertFalse(restored.rotatesDaily)
         XCTAssertTrue(restored.query.isDefault)
         XCTAssertEqual(try JSONDecoder().decode(CollectionSection.self, from: JSONEncoder().encode(restored)), restored)
     }
@@ -36,6 +37,42 @@ final class CollectionSectionTests: XCTestCase {
         XCTAssertEqual(model.visibility.collectionSections, [combined])
         XCTAssertThrowsError(try model.saveCollectionSection(.init(sources: []), catalog: .init(libraries: [])))
         XCTAssertEqual(model.visibility.collectionSections, [combined])
+    }
+
+    func testRotationRetainsEverySelectionAndTheManualHeadingAcrossReloads() throws {
+        let selected = section.sources + [HomeContentSource(home: .watchlist)]
+        let rotating = CollectionSection(name: "Favorites", sources: selected, rotatesDaily: true)
+        let restored = try JSONDecoder().decode(CollectionSection.self, from: JSONEncoder().encode(rotating))
+        XCTAssertTrue(restored.rotatesDaily)
+        XCTAssertEqual(restored.sources, selected)
+        XCTAssertEqual(restored.name, "Favorites")
+        XCTAssertEqual(restored.rowID, rotating.rowID)
+    }
+
+    @MainActor
+    func testProfileTransferPreservesMDBListChoicesWithoutCopyingTheDailyPresentation() throws {
+        let suite = "MDBListRows.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults, namespace: "original"))
+        var list = HomeContentSource(mdbList: .init(id: 42, title: "Weekend picks"))
+        list.includesUnavailableTitles = true
+        let row = CollectionSection(
+            sources: [list, .init(home: .watchlist)], query: .init(media: .movies), rotatesDaily: true
+        )
+        let catalog = HomeSectionCatalog(libraries: [])
+        try model.saveCollectionSection(row, catalog: catalog)
+        model.setShufflesRowsDaily(true)
+        model.setRowPinned(row.rowID, pinned: true)
+        let snapshot = ProfileSettingsTransfer.capture(namespace: "original", defaults: defaults)
+        ProfileSettingsTransfer.apply(snapshot, namespace: "destination", defaults: defaults)
+        let restored = HomeLibraryVisibilityStore(defaults: defaults, namespace: "destination").load()
+        XCTAssertEqual(restored.collectionSections, [row])
+        XCTAssertEqual(catalog.sections(in: restored).enabled, catalog.sections(in: model.visibility).enabled)
+        XCTAssertTrue(restored.isRowPinned(row.rowID))
+        XCTAssertTrue(restored.shufflesRowsDaily)
+        XCTAssertEqual(ProfileSettingsTransfer.capture(namespace: "destination", defaults: defaults), snapshot)
+        XCTAssertTrue(HomeLibraryVisibilityStore(defaults: defaults).load().collectionSections.isEmpty)
     }
 
     func testSourceIdentityIncludesViewerAndFeedButNotDisplayName() {

@@ -159,51 +159,16 @@ struct PlayerSongCard: View {
     }
 }
 
-struct SongServiceLink: Identifiable, Equatable {
-    enum Service: String {
-        case spotify, appleMusic, youtubeMusic, amazonMusic, deezer, tidal
-
-        var title: LocalizedStringResource {
-            switch self {
-            case .appleMusic: "Apple Music"
-            case .spotify: "Search Spotify"
-            case .youtubeMusic: "Search YouTube Music"
-            case .amazonMusic: "Search Amazon Music"
-            case .deezer: "Search Deezer"
-            case .tidal: "Search TIDAL"
-            }
+extension SongServiceLink.Service {
+    var image: Image {
+        switch self {
+        case .appleMusic: Image("SongAppleMusic", bundle: .module)
+        case .spotify: Image("SongSpotify", bundle: .module)
+        case .youtubeMusic: Image("SongYouTubeMusic", bundle: .module)
+        case .amazonMusic: Image(systemName: "music.note")
+        case .deezer: Image("SongDeezer", bundle: .module)
+        case .tidal: Image("SongTidal", bundle: .module)
         }
-
-        var image: Image {
-            switch self {
-            case .appleMusic: Image("SongAppleMusic", bundle: .module)
-            case .spotify: Image("SongSpotify", bundle: .module)
-            case .youtubeMusic: Image("SongYouTubeMusic", bundle: .module)
-            case .amazonMusic: Image(systemName: "music.note")
-            case .deezer: Image("SongDeezer", bundle: .module)
-            case .tidal: Image("SongTidal", bundle: .module)
-            }
-        }
-    }
-    let service: Service
-    let url: URL
-    var id: Service { service }
-
-    static func links(for song: SongMatch) -> [Self] {
-        let query = [song.title, song.artist].compactMap { $0 }.joined(separator: " ")
-        var youtube = URLComponents(string: "https://music.youtube.com/search")!
-        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        youtube.percentEncodedQueryItems = [
-            URLQueryItem(name: "q", value: query.addingPercentEncoding(withAllowedCharacters: unreserved))
-        ]
-        return [
-            Self(service: .spotify, url: URL(string: "https://open.spotify.com/search")!.appending(component: query)),
-            song.appleMusicURL.map { Self(service: .appleMusic, url: $0) },
-            Self(service: .youtubeMusic, url: youtube.url!),
-            Self(service: .amazonMusic, url: URL(string: "https://music.amazon.com/search")!.appending(component: query)),
-            Self(service: .deezer, url: URL(string: "https://www.deezer.com/search")!.appending(component: query)),
-            Self(service: .tidal, url: URL(string: "https://listen.tidal.com/search")!.appending(component: query))
-        ].compactMap { $0 }
     }
 }
 

@@ -40,14 +40,18 @@ module PlozzTestflightPipeline
   end
 
   class << self
-    def job(name:, app_identifier:, platform:, ipa:, version:, build_number:, notes:, group:,
+    def job(name:, app_identifier:, platform:, ipa: nil, pkg: nil, version:, build_number:, notes:, group:,
             release_version: nil, release_id: nil)
+      artifact = { ipa: ipa, pkg: pkg }.compact
+      expected = platform == "osx" ? :pkg : :ipa
+      raise "#{name}: expected only a #{expected} artifact" unless artifact.keys == [expected]
+
       {
         name: name,
         release_version: release_version,
         release_id: release_id,
         options: {
-          app_identifier: app_identifier, app_platform: platform, ipa: ipa,
+          app_identifier: app_identifier, app_platform: platform, **artifact,
           app_version: version, build_number: build_number.to_s, changelog: notes,
           distribute_external: true, groups: [group], notify_external_testers: true,
           submit_beta_review: true, skip_waiting_for_build_processing: false,
@@ -59,23 +63,36 @@ module PlozzTestflightPipeline
     end
 
     def validate_jobs!(jobs, analyser: nil)
-      require "fastlane_core/ipa_file_analyser" unless analyser
-      analyser ||= FastlaneCore::IpaFileAnalyser
       jobs.each do |job|
         options = job.fetch(:options)
-        ipa = options.fetch(:ipa)
-        raise "#{job.fetch(:name)}: missing signed IPA #{ipa}" unless File.file?(ipa)
+        mac = options.fetch(:app_platform) == "osx"
+        format = mac ? :pkg : :ipa
+        file = options.fetch(format)
+        raise "#{job.fetch(:name)}: missing signed #{format.upcase} #{file}" unless File.file?(file)
+        inspector = analyser || if mac
+                                  require "fastlane_core/pkg_file_analyser"
+                                  FastlaneCore::PkgFileAnalyser
+                                else
+                                  require "fastlane_core/ipa_file_analyser"
+                                  FastlaneCore::IpaFileAnalyser
+                                end
 
         {
           fetch_app_identifier: :app_identifier, fetch_app_platform: :app_platform,
           fetch_app_version: :app_version, fetch_app_build: :build_number
         }.each do |method, key|
-          actual = analyser.public_send(method, ipa).to_s
+          actual = inspector.public_send(method, file).to_s
           expected = options.fetch(key).to_s
-          raise "#{job.fetch(:name)}: IPA #{key} #{actual.inspect} != approved #{expected.inspect}" unless actual == expected
+          raise "#{job.fetch(:name)}: #{format.upcase} #{key} #{actual.inspect} != approved #{expected.inspect}" unless actual == expected
         end
-        if job[:release_version] || job[:release_id]
-          plist = analyser.fetch_info_plist_file(ipa)
+        if mac
+          validator = File.expand_path("../tools/validate-mac-package.py", __dir__)
+          unless system("python3", validator, file, options.fetch(:app_identifier), options.fetch(:app_version),
+                        options.fetch(:build_number), job.fetch(:release_version), job.fetch(:release_id))
+            raise "macOS: exported package failed release validation"
+          end
+        elsif job[:release_version] || job[:release_id]
+          plist = inspector.fetch_info_plist_file(file)
           {
             "PlozzReleaseVersion" => job.fetch(:release_version),
             "PlozzReleaseID" => job.fetch(:release_id)
@@ -308,7 +325,8 @@ module PlozzTestflightPipeline
             define_method(:wait_for_build_processing_to_be_complete) do |*arguments|
               update.call("uploaded")
               build = super(*arguments)
-              unless build.app_version == options.fetch(:app_version) && build.version == options.fetch(:build_number)
+              unless build.app_version == options.fetch(:app_version) && build.version == options.fetch(:build_number) &&
+                     (options[:app_platform] != "osx" || build.platform == "MAC_OS")
                 raise ValidationFailure, "uploaded_build_mismatch"
               end
               update.call("processed", "build_id" => build.id, "processing_state" => build.processing_state)

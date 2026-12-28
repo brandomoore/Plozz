@@ -7,9 +7,7 @@ import UIKit
 
 @testable import FeaturePlayback
 
-/// tvOS delivers the Siri Remote's Play/Pause as a Now Playing command while video
-/// plays and as a press while paused. Both are the viewer's input, and one press
-/// must never be acted on twice.
+/// A Siri Remote press must act once, regardless of delivery route.
 @MainActor
 final class RemotePlayPauseInputTests: XCTestCase {
 
@@ -68,6 +66,33 @@ final class RemotePlayPauseInputTests: XCTestCase {
 
     #if canImport(UIKit)
     #if os(tvOS)
+    func testRemoteButtonResumesWithoutAUIKitPressAndDropsBothEchoes() {
+        let (controller, model, toggles) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.intendsPause = true
+        model.isPaused = true
+        controller.handleRemoteButton()
+        XCTAssertFalse(model.isPaused)
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertFalse(model.remotePlayPause.admit(.systemCommand))
+        controller.handlePlayPause()
+        XCTAssertEqual(toggles.count, 1)
+    }
+
+    func testRemoteButtonDoesNotUndoSystemPauseOrResumeDuringScrubbing() {
+        let (controller, model, toggles) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.isPaused = true
+        controller.handleRemoteButton()
+        model.intendsPause = true
+        model.isScrubbing = true
+        controller.handleRemoteButton()
+        model.isScrubbing = false
+        XCTAssertTrue(model.remotePlayPause.admit(.systemCommand))
+        controller.handleRemoteButton()
+        XCTAssertEqual(toggles.count, 0)
+    }
+
     func testPlaybackFocusSurfaceIsNotAnAncestorOfControlArtwork() throws {
         let (controller, _, _) = makeInput()
         defer { controller.viewDidDisappear(false) }
@@ -94,6 +119,42 @@ final class RemotePlayPauseInputTests: XCTestCase {
         model.remotePlayPause.onSystemCommand?()
         XCTAssertTrue(model.controlsVisible, "Pausing from the remote shows the controls")
         XCTAssertEqual(toggles.count, 0, "The view model already applied the command")
+    }
+
+    func testUpNextNeverAdvancesAndOnlyActualCreditsCanAutoSkip() {
+        for mode in [SkipIntrosMode.off, .on, .autoInstant, .autoDelay] {
+            let model = PlayerControlsModel()
+            model.duration = 300
+            model.upNextCard.info = .init(item: .init(id: "next", title: "Next", kind: .episode),
+                                          showName: Text(verbatim: "Show"), metaLine: nil,
+                                          thumbnailURLs: [], blurThumbnail: false)
+            model.skipSegments.segments = [.init(id: "credits", kind: .credits, start: 280, end: 290)]
+            model.skipModes = .init(base: mode, automaticDelay: 3)
+            var skippedTo: [TimeInterval] = []
+            func skip() {
+                if let segment = model.activeSkipSegment {
+                    skippedTo.append(segment.end)
+                    model.skipSegments.dismissedSegmentID = segment.id
+                }
+            }
+            var actions = PlayerActions()
+            actions.skipSegment = skip
+            actions.autoSkipSegment = skip
+            actions.playUpNext = { XCTFail("An offer or a skip must not start another episode") }
+            let controller = PlayerInputViewController(engine: RemoteInputSpyEngine(), model: model, actions: actions)
+            controller.loadViewIfNeeded()
+            defer { controller.viewDidDisappear(false) }
+            model.currentSeconds = 270
+            controller.evaluateSkipPresentation()
+            XCTAssertTrue(model.upNextCard.isPresenting)
+            XCTAssertTrue(skippedTo.isEmpty)
+            for time in [280.0, 283, 295] {
+                model.currentSeconds = time
+                controller.evaluateSkipPresentation()
+            }
+            XCTAssertEqual(skippedTo, mode == .autoInstant || mode == .autoDelay ? [290] : [])
+            XCTAssertTrue(model.upNextCard.isPresenting, "The preview still offers Play Next")
+        }
     }
 
     func testContainerWithoutSharedTransportLeavesSystemPlayPauseToItsOverlay() {

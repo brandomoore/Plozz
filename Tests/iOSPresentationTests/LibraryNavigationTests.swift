@@ -2,7 +2,9 @@
 import CoreModels
 import CoreUI
 import FeatureAuth
+@testable import FeatureMusic
 @testable import FeatureHomeCore
+@testable import HomeBrowseKit
 import SwiftUI
 import UIKit
 import Vision
@@ -12,6 +14,327 @@ import XCTest
 
 @MainActor
 final class LibraryNavigationTests: XCTestCase {
+    func testFirstWidgetPublicationEnrichesLaterRowsWhenFirstTwoThumbnailsAreWarm() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = HomeWidgetStore(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try makeApp(homeWidgetStore: store)
+        let scope = try XCTUnwrap(app.homeWidgetScope)
+        app.homeWidgets.authorize(scope)
+        let bytes = UIGraphicsImageRenderer(size: .init(width: 16, height: 9)).pngData { ctx in
+            UIColor.purple.setFill()
+            ctx.fill(.init(x: 0, y: 0, width: 16, height: 9))
+        }
+        let films = try (0..<5).map { index in
+            MediaItem(id: "film-\(index)", title: "Film \(index)", kind: .movie, posterURL: try cacheWidgetImageResponse(bytes))
+        }
+        for film in films.prefix(2) {
+            let image = await ArtworkImageCache.shared.image(for: try XCTUnwrap(film.posterURL), variant: .landscapeCard)
+            XCTAssertNotNil(image)
+        }
+        let warm = await PlozziOSHomeWidgetCards.make(watching: films, upcoming: [], appModel: app, allowsArtworkFetch: false)
+        XCTAssertEqual(warm.watching.map { $0.artwork != nil }, [true, true, false, false, false])
+        await app.homeWidgets.publish(.init(scope: scope, watching: films, upcoming: nil, language: "en"), appModel: app)
+        let saved = try XCTUnwrap(store.loadCurrent())
+        XCTAssertEqual(saved.watching.map(\.title), films.map(\.title))
+        XCTAssertTrue(saved.watching.allSatisfy { $0.artwork != nil })
+    }
+
+    func testWidgetPublishesAdmittedProfileDespiteUnrelatedPINsAndRevokesForActivePIN() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = HomeWidgetStore(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try makeApp(homeWidgetStore: store)
+        let profile = app.profiles.activeProfile
+        let binding = PlexHomeUserBinding(homeUserID: "other", name: "Other", requiresPIN: true)
+        app.profiles.update(profile.settingHomeUserBinding(binding, forPlexAccount: "inactive-plex"))
+        app.profiles.setParentalPIN(try XCTUnwrap(ParentalPIN.make(pin: "1234", iterations: 1)))
+        let scope = try XCTUnwrap(app.homeWidgetScope)
+        app.homeWidgets.authorize(scope)
+        let film = MediaItem(id: "film", title: "From my library", kind: .movie, sourceAccountID: "jellyfin")
+        await app.homeWidgets.publish(.init(scope: scope, watching: [film], upcoming: nil, language: "en"), appModel: app)
+        let before = try XCTUnwrap(store.loadCurrent())
+        let picker = ShelfProvider(shelf: .watching)
+        XCTAssertEqual(picker.entry(snapshot: before, now: .now, family: .systemMedium).items.first?.title, film.title)
+
+        app.profiles.update(profile.settingHomeUserBinding(binding, forPlexAccount: "plex"))
+        XCTAssertNil(app.homeWidgetScope)
+        app.homeWidgets.authorize(app.homeWidgetScope)
+        XCTAssertTrue(picker.entry(snapshot: store.loadCurrent(), now: .now, family: .systemMedium).items.isEmpty)
+    }
+
+    func testEnablingTrackerHistoryRevokesPublishedServerWidgetCards() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = HomeWidgetStore(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try makeApp(homeWidgetStore: store)
+        let playback = app.settings.playback
+        let previous = playback.settings.trackerOnlyWatchHistory
+        defer { playback.settings.trackerOnlyWatchHistory = previous }
+        playback.settings.trackerOnlyWatchHistory = false
+        let serverScope = try XCTUnwrap(app.homeWidgetScope)
+        app.homeWidgets.authorize(serverScope)
+        let film = MediaItem(id: "film", title: "Server resume", kind: .movie, sourceAccountID: "jellyfin")
+        let input = PlozziOSHomeWidgetPublisher.Input(scope: serverScope, watching: [film], upcoming: nil, language: "en")
+        await app.homeWidgets.publish(input, appModel: app)
+        XCTAssertEqual(store.loadCurrent()?.watching.first?.title, film.title)
+        playback.settings.trackerOnlyWatchHistory = true
+        XCTAssertNotEqual(app.homeWidgetScope, serverScope)
+        app.homeWidgets.authorize(app.homeWidgetScope)
+        await app.homeWidgets.publish(input, appModel: app)
+        XCTAssertNil(store.loadCurrent())
+    }
+
+    func testWidgetWithholdsHistoryWhileLeavingAKidsProfileNeedsParentalApproval() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = try makeApp(homeWidgetStore: HomeWidgetStore(directory: directory))
+        let adult = app.profiles.activeProfile
+        let kid = app.profiles.add(name: "Kids", activeAccountIDs: ["jellyfin"], isAwaitingSetup: false, isKidsProfile: true)
+        app.profiles.setParentalPIN(try XCTUnwrap(ParentalPIN.make(pin: "1234", iterations: 1)))
+        app.profiles.select(kid.id)
+        app.accountsProviders.reloadAccounts()
+        XCTAssertNotNil(app.homeWidgetScope)
+        app.selectProfile(adult.id)
+        XCTAssertNotNil(app.parentalSwitch)
+        XCTAssertNil(app.homeWidgetScope)
+    }
+
+    func testWidgetPublisherReplacesCatalogOnlyReleaseAndRevokesItWhenSpoilerPolicyChanges() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = HomeWidgetStore(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try makeApp(homeWidgetStore: store)
+        let scope = try XCTUnwrap(app.homeWidgetScope)
+        app.homeWidgets.authorize(scope)
+        let announced = MediaItem(id: "announcement", title: "Winter Tide", kind: .movie,
+                                  locallyValidatedPlayableSource: false)
+        let release = UpcomingRelease(id: "winter", titleKey: "winter", item: announced,
+                                      date: .now.addingTimeInterval(86_400), datePrecision: .dateOnly,
+                                      kind: .digital, interests: [.watchlist])
+        await app.homeWidgets.publish(.init(scope: scope, watching: [], upcoming: [release], language: "en"), appModel: app)
+        let snapshot = try XCTUnwrap(store.loadCurrent())
+        let entry = try XCTUnwrap(ShelfProvider(shelf: .upcoming)
+            .timeline(snapshot: snapshot, now: .now, family: .systemMedium).entries.first?.items.first)
+        let tap = try XCTUnwrap(entry.link)
+        XCTAssertEqual(snapshot.route(for: tap, authorizedScope: app.homeWidgetScope),
+                       .upcoming(PlozziOSHomeWidgetCards.upcomingID(release)))
+        XCTAssertNil(snapshot.upcoming.first?.destination)
+        await app.homeWidgets.publish(.init(scope: scope, watching: nil, upcoming: [], language: "en"), appModel: app)
+        XCTAssertEqual(store.loadCurrent()?.upcoming, [])
+        XCTAssertNil(store.loadCurrent()?.route(for: tap, authorizedScope: scope))
+
+        let original = app.settings.spoilers.settings
+        defer { app.settings.spoilers.settings = original }
+        app.settings.spoilers.settings.isEnabled.toggle()
+        XCTAssertNotEqual(scope, app.homeWidgetScope)
+        app.homeWidgets.authorize(app.homeWidgetScope)
+        XCTAssertNil(store.loadCurrent())
+        XCTAssertNil(snapshot.route(for: tap, authorizedScope: app.homeWidgetScope))
+    }
+
+    func testWidgetTapRequiresItsPublishingViewerAndOpensAuthorizedDetail() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = HomeWidgetStore(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try makeApp(homeWidgetStore: store)
+        let scope = try XCTUnwrap(app.homeWidgetScope)
+        let account = try XCTUnwrap(app.accountsProviders.resolvedActiveAccounts.first { $0.account.id == "plex" })
+        let url = try XCTUnwrap(MediaDeepLink.itemURL(accountID: account.account.mediaLinkSourceID, itemID: "4242"))
+        let tap = try XCTUnwrap(HomeWidgetStore.link(scope: scope, cardID: "watching-film"))
+        let card = HomeWidgetCard(id: "watching-film", title: "Lighthouse", destination: url)
+        app.homeWidgets.authorize(scope)
+        let old = HomeWidgetSnapshot(scope: scope, updatedAt: .now, watching: [card], upcoming: [])
+        XCTAssertTrue(try store.install(store.stage(old), scope: scope))
+        let fresh = try XCTUnwrap(store.loadCurrent())
+        XCTAssertEqual(fresh.route(for: tap, authorizedScope: app.homeWidgetScope), .watching(url))
+        try await assertLinkShowsDetail(XCTUnwrap(MediaDeepLink.parse(url)), app: app, expectedTitle: "Lighthouse")
+
+        let pending = try store.stage(old)
+        defer { try? FileManager.default.removeItem(at: pending) }
+        app.homeWidgets.authorize(nil)
+        XCTAssertNil(store.loadCurrent())
+        XCTAssertFalse(try store.install(pending, scope: scope))
+        XCTAssertNil(fresh.route(for: tap, authorizedScope: nil))
+        XCTAssertNil(fresh.route(for: tap, authorizedScope: "different-viewer"))
+        XCTAssertNil(fresh.route(for: tap, authorizedScope: scope, now: fresh.expiresAt))
+    }
+
+    func testItemLinkWaitsForAdmissionThenShowsTheChosenServersDetail() async throws {
+        let fixture = LibraryNavigationFixture()
+        let app = try makeApp(fixture: fixture)
+        let accounts = app.accountsProviders.resolvedActiveAccounts.map(\.account)
+        let owner = try XCTUnwrap(accounts.first { $0.id == "plex" })
+        let url = try XCTUnwrap(MediaDeepLink.itemURL(accountID: owner.mediaLinkSourceID, itemID: "4242"))
+        try await assertLinkShowsDetail(XCTUnwrap(MediaDeepLink.parse(url)), app: app, expectedTitle: "Lighthouse")
+    }
+
+    func testTMDBEpisodeLinkOpensEpisodeAsTheSubjectWithoutLeavingSearch() async throws {
+        let app = try makeApp(fixture: .init(hasLinkedShow: true))
+        let url = try XCTUnwrap(URL(string: "plozz://tmdb/tv/42-2-3"))
+        try await assertLinkShowsDetail(XCTUnwrap(MediaDeepLink.parse(url)), app: app, expectedTitle: "Moonrise")
+    }
+
+    func testSpokenSearchOpensSearchAndSubmitsToTheCurrentLibrary() async throws {
+        let fixture = LibraryNavigationFixture()
+        let app = try makeApp(fixture: fixture)
+        let voice = SiriMediaSession.shared
+        let previousSource = voice.source
+        voice.source = app
+        defer { voice.source = previousSource }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let host = UIHostingController(rootView: makeShell(app: app)
+            .environment(app).environment(app.settings.playback).environment(app.settings.homeVisibility)
+            .environment(app.settings.navigation).environment(PlozziOSSidebarGeometryModel())
+            .environment(HeroTrailerController()).environment(\.themePalette, .dark)
+            .environment(\.scenePhase, .active)
+            .environment(\.locale, Locale(identifier: "en")))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await waitUntil(window: window, timeout: .seconds(15)) { self.tabController(in: host)?.delegate != nil }
+        let searched = expectation(description: "Dictated query reached the selected profile's provider")
+        await fixture.observeSearch(searched)
+        try voice.openSpokenSearch("  Lighthouse 2026  ")
+        await fulfillment(of: [searched], timeout: 8)
+        let tabs = try XCTUnwrap(tabController(in: host))
+        XCTAssertEqual(tabs.selectedTab?.title ?? tabs.selectedViewController?.tabBarItem.title, "Search")
+        XCTAssertNil(voice.search)
+    }
+
+    func testSpokenSeasonReviewResolvesTheShowBeforeCheckingSeerr() async throws {
+        let app = try makeApp(fixture: .init(hasLinkedShow: true))
+        try await assertLinkShowsDetail(.spokenTitle("Night Sky", action: .reviewMissingSeasons), app: app,
+                                       expectedTitle: "Connect Seerr in Settings")
+    }
+
+    func testClosingSiriPlayerReturnsToTitleDetailWithoutReplaying() async throws {
+        let fixture = LibraryNavigationFixture()
+        let app = try makeApp(fixture: fixture)
+        try await assertLinkShowsDetail(.spokenTitle("Lighthouse 2026", action: .play), app: app,
+                                       expectedTitle: "Lighthouse", closePlayer: { player in
+            let replay = self.expectation(description: "Siri lookup repeated after closing player")
+            replay.isInverted = true
+            await fixture.observeSearch(replay)
+            player.orientation.close()
+            await self.fulfillment(of: [replay], timeout: 1.5)
+        })
+    }
+
+    private func assertLinkShowsDetail(
+        _ link: MediaDeepLink, app: PlozziOSAppModel, expectedTitle: String,
+        closePlayer: ((PlozziOSOrientationHostingController) async -> Void)? = nil
+    ) async throws {
+        var inbox = PlozziOSMediaLinkInbox()
+        let cold = PlozziOSMediaLinkInbox.Context(viewer: "viewer", scope: nil, ready: false)
+        inbox.receive(link, context: cold)
+        XCTAssertNil(inbox.take(in: cold))
+        let scope = PlozziOSMediaLinkRequest.Scope(
+            authorization: app.accountsProviders.liveTVAuthorizationID, identity: app.navigationLibrariesScopeKey, hiddenLibraries: []
+        )
+        let request = try XCTUnwrap(inbox.take(in: .init(viewer: "viewer", scope: scope, ready: true)))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let route = HostedMediaLink()
+        let host = UIHostingController(rootView:
+            PlozziOSTabShell(
+                appModel: app, homeViewModelBox: LazyViewState<HomeViewModel>(), onAddServer: {},
+                showingSettings: .constant(false), showingProfileSwitcher: .constant(false),
+                deferredPairingURL: .constant(nil), presentedMediaLink: Binding(get: { route.request }, set: { route.request = $0 }),
+                mediaLinkIsCurrent: { route.request?.id == $0.id }, systemColorScheme: .dark
+            )
+                .environment(app)
+                .environment(app.settings.playback)
+                .environment(app.settings.homeVisibility)
+                .environment(app.settings.navigation)
+                .environment(PlozziOSSidebarGeometryModel())
+                .environment(HeroTrailerController())
+                .environment(\.themePalette, .dark)
+                .environment(\.locale, Locale(identifier: "en"))
+        )
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await waitUntil(window: window, timeout: .seconds(25)) { self.tabController(in: host)?.delegate != nil }
+        let tabs = try XCTUnwrap(tabController(in: host))
+        if let search = tabs.tabs.first(where: { $0.title == "Search" }) {
+            let previous = tabs.selectedTab
+            XCTAssertNotEqual(tabs.delegate?.tabBarController?(tabs, shouldSelectTab: search), false)
+            tabs.selectedTab = search
+            tabs.delegate?.tabBarController?(tabs, didSelectTab: search, previousTab: previous)
+        } else {
+            let search = try XCTUnwrap(tabs.viewControllers?.first { $0.tabBarItem.title == "Search" })
+            XCTAssertNotEqual(tabs.delegate?.tabBarController?(tabs, shouldSelect: search), false)
+            tabs.selectedViewController = search
+            tabs.delegate?.tabBarController?(tabs, didSelect: search)
+        }
+        XCTAssertEqual(tabs.selectedTab?.title ?? tabs.selectedViewController?.tabBarItem.title, "Search")
+        route.request = request
+        try await waitUntil(window: window, timeout: .seconds(25)) { host.presentedViewController?.viewIfLoaded?.window != nil }
+        let destination = try XCTUnwrap(host.presentedViewController)
+        if let closePlayer {
+            try await waitUntil(window: window, timeout: .seconds(15)) {
+                destination.presentedViewController is PlozziOSOrientationHostingController
+            }
+            let player = try XCTUnwrap(destination.presentedViewController as? PlozziOSOrientationHostingController)
+            await closePlayer(player)
+            try await waitUntil(window: window) { destination.presentedViewController == nil }
+            XCTAssertIdentical(route.request, request)
+            XCTAssertIdentical(host.presentedViewController, destination)
+        }
+        let cover = try XCTUnwrap(destination.viewIfLoaded)
+        let deadline = ContinuousClock.now + .seconds(12)
+        var visibleText: [String] = []
+        repeat {
+            try await Task.sleep(for: .milliseconds(50))
+            cover.layoutIfNeeded()
+            let capture = UIGraphicsImageRenderer(bounds: cover.bounds).image { _ in
+                cover.drawHierarchy(in: cover.bounds, afterScreenUpdates: true)
+            }
+            let text = VNRecognizeTextRequest()
+            try VNImageRequestHandler(cgImage: XCTUnwrap(capture.cgImage)).perform([text])
+            visibleText = text.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+            if visibleText.contains(where: { $0.localizedCaseInsensitiveContains(expectedTitle) }) {
+                let evidence = XCTAttachment(image: capture)
+                evidence.name = "media-link-selected-source-detail"
+                evidence.lifetime = .keepAlways
+                add(evidence)
+                XCTAssertEqual(tabs.selectedTab?.title ?? tabs.selectedViewController?.tabBarItem.title, "Search")
+                return
+            }
+        } while ContinuousClock.now < deadline
+        XCTFail("The linked detail did not show \(expectedTitle). Visible text: \(visibleText)")
+    }
+
+    func testPendingFileLinkRejectsChangedViewer() throws {
+        let url = try XCTUnwrap(MediaDeepLink.itemURL(accountID: "stable-local-b", itemID: "edition", versionID: "file"))
+        let viewer = PlozziOSMediaLinkRequest.Scope(authorization: "first", identity: "user", hiddenLibraries: [])
+        var inbox = PlozziOSMediaLinkInbox()
+        inbox.receive(try XCTUnwrap(MediaDeepLink.parse(url)), context: .init(viewer: "user", scope: viewer, ready: false))
+        XCTAssertNil(inbox.take(in: .init(viewer: "user", scope: viewer, ready: false)))
+        XCTAssertNil(inbox.take(in: .init(viewer: "user", scope: .init(authorization: "new", identity: "user", hiddenLibraries: []), ready: true)))
+        XCTAssertNil(inbox.take(in: .init(viewer: "user", scope: viewer, ready: true)))
+    }
+
+    func testMediaLinkEpisodeCanInheritOnlyItsOwnParentsVisibleLibrary() {
+        let show = MediaItem(id: "show", title: "Series", kind: .series, sourceAccountID: "a", libraryID: "allowed")
+        var episode = MediaItem(id: "episode", title: "Episode", kind: .episode, seriesID: "show", sourceAccountID: "a")
+        let scope = LibraryMatchScope(accountIDs: ["a", "b"], disabledKeys: ["a:hidden"])
+        XCTAssertTrue(scope.allowsPlaybackTarget(episode, for: show))
+        episode.libraryID = "hidden"
+        XCTAssertFalse(scope.allowsPlaybackTarget(episode, for: show))
+        episode.libraryID = nil
+        episode.seriesID = "other"
+        XCTAssertFalse(scope.allowsPlaybackTarget(episode, for: show))
+        episode.libraryID = "allowed"
+        XCTAssertFalse(scope.allowsPlaybackTarget(episode, for: show))
+        episode.seriesID = "show"
+        episode.sourceAccountID = "b"
+        XCTAssertFalse(scope.allowsPlaybackTarget(episode, for: show))
+    }
+
     func testUpcomingVisibilityFollowsActiveProfileAndAllowsExplicitShowWithoutSources() throws {
         let app = try makeApp()
         XCTAssertTrue(PlozziOSTabShell.configuredDestinations(appModel: app).contains(.upcoming))
@@ -567,7 +890,8 @@ final class LibraryNavigationTests: XCTestCase {
     private func makeApp(
         fixture: LibraryNavigationFixture = LibraryNavigationFixture(),
         usesDuplicateLibraryNames: Bool = false,
-        extraServers: Int = 0
+        extraServers: Int = 0,
+        homeWidgetStore: HomeWidgetStore? = nil
     ) throws -> PlozziOSAppModel {
         let suite = "LibraryNavigationTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -576,7 +900,7 @@ final class LibraryNavigationTests: XCTestCase {
         let profiles = ProfileStore(defaults: defaults)
         let app = PlozziOSAppModel(
             appAdmissionStore: AppAdmissionStore(defaults: defaults),
-            accountStore: store, profileStore: profiles
+            accountStore: store, profileStore: profiles, homeWidgetStore: homeWidgetStore
         )
         let profile = app.profiles.add(name: "Libraries fixture", isAwaitingSetup: false)
         app.profiles.select(profile.id)
@@ -658,8 +982,8 @@ final class LibraryNavigationTests: XCTestCase {
         }
     }
 
-    private func waitUntil(window: UIWindow, condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
+    private func waitUntil(window: UIWindow, timeout: Duration = .seconds(5), condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + timeout
         repeat {
             window.layoutIfNeeded()
             if condition() { return }
@@ -678,6 +1002,10 @@ final class LibraryNavigationTests: XCTestCase {
     }
 }
 
+@MainActor @Observable private final class HostedMediaLink {
+    var request: PlozziOSMediaLinkRequest?
+}
+
 private struct LibraryNavigationProvider: MediaProvider {
     let session: UserSession
     let library: MediaLibrary
@@ -688,13 +1016,44 @@ private struct LibraryNavigationProvider: MediaProvider {
     }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
-    func item(id: String) async throws -> MediaItem { throw AppError.notFound }
-    func children(of itemID: String) async throws -> [MediaItem] { [] }
+    func item(id: String) async throws -> MediaItem {
+        if session.server.id == "jellyfin", fixture.hasLinkedShow, let item = linkedItems.first(where: { $0.id == id }) {
+            return item
+        }
+        guard session.server.id == "plex", id == "4242" else { throw AppError.notFound }
+        return MediaItem(id: id, title: "Lighthouse", kind: .movie, productionYear: 2026,
+                         allowsTitleBasedMetadataMatching: false, libraryID: library.id)
+    }
+    private var linkedItems: [MediaItem] {
+        [
+            MediaItem(id: "show", title: "Night Sky", kind: .series, providerIDs: ["Tmdb": "42"],
+                      allowsTitleBasedMetadataMatching: false, libraryID: library.id),
+            MediaItem(id: "season", title: "Season 2", kind: .season, seasonNumber: 2, seriesID: "show"),
+            MediaItem(id: "episode", title: "Moonrise", kind: .episode, parentTitle: "Night Sky",
+                      seasonNumber: 2, episodeNumber: 3, seriesID: "show", seasonID: "season",
+                      allowsTitleBasedMetadataMatching: false, libraryID: library.id)
+        ]
+    }
+    func children(of itemID: String) async throws -> [MediaItem] {
+        guard session.server.id == "jellyfin", fixture.hasLinkedShow else { return [] }
+        return linkedItems.filter { $0.kind == .season ? $0.seriesID == itemID : $0.seasonID == itemID }
+    }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         await fixture.recordBrowse(accountID: session.server.id, containerID: containerID)
+        if fixture.hasLinkedShow, session.server.id == "jellyfin", containerID == library.id {
+            return .init(items: page.startIndex == 0 ? linkedItems.filter { $0.kind == .series } : [],
+                         startIndex: page.startIndex, totalCount: 1)
+        }
         return .init(items: [], startIndex: 0, totalCount: 0)
     }
-    func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
+    func search(query: String, limit: Int) async throws -> [MediaItem] {
+        if query == "Night Sky", fixture.hasLinkedShow, session.server.id == "jellyfin" {
+            return linkedItems.filter { $0.kind == .series }
+        }
+        guard query == "Lighthouse 2026", session.server.id == "plex" else { return [] }
+        await fixture.recordSearch()
+        return [try await item(id: "4242")]
+    }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
@@ -702,14 +1061,21 @@ private struct LibraryNavigationProvider: MediaProvider {
 
 private actor LibraryNavigationFixture {
     let libraryCount: Int
+    let hasLinkedShow: Bool
     private var failure: AppError?
     private var started: XCTestExpectation?
     private var continuation: CheckedContinuation<Void, Never>?
     private var allPaused = false
     private var allContinuations: [CheckedContinuation<Void, Never>] = []
     private(set) var browseRequests: [String] = []
+    private var onSearch: XCTestExpectation?
+    func observeSearch(_ expectation: XCTestExpectation) { onSearch = expectation }
+    func recordSearch() { onSearch?.fulfill(); onSearch = nil }
 
-    init(libraryCount: Int = 1) { self.libraryCount = libraryCount }
+    init(libraryCount: Int = 1, hasLinkedShow: Bool = false) {
+        self.libraryCount = libraryCount
+        self.hasLinkedShow = hasLinkedShow
+    }
     func setFailure(_ failure: AppError?) { self.failure = failure }
     func pause(started: XCTestExpectation) { self.started = started }
     func resume() { continuation?.resume(); continuation = nil }

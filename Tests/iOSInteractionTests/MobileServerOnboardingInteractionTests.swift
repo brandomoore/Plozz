@@ -6,6 +6,60 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testEmbyConnectAddsOnlyTheChosenLinkedServer() {
+        let app = launch("emby-connect")
+        defer { app.terminate() }
+        app.buttons["emby-connect-sign-in"].tap()
+        XCTAssertTrue(app.staticTexts["connection-code"].waitForExistence(timeout: 6))
+        let server = app.buttons["emby-connect-server-living-room"]
+        XCTAssertTrue(server.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["emby-connect-server-other"].exists)
+        server.tap()
+        let result = app.staticTexts["onboarding-completed"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertEqual(result.label, "Added: living-room")
+    }
+
+    func testPlexSetupRecoveryAndEmbyUseTheSameMobileLinkLayout() {
+        let app = launch("plex")
+        defer { app.terminate() }
+        let plexButton = app.buttons["Open Plex to link"]
+        XCTAssertTrue(plexButton.waitForExistence(timeout: 8))
+        let buttonBounds = plexButton.frame
+        let code = app.staticTexts["connection-code"]
+        XCTAssertTrue(code.exists)
+        let codeY = code.frame.midY
+        attach(app, name: "Plex-setup-link")
+        app.terminate()
+
+        app.launchArguments = ["--onboarding-page=plex-recovery"]
+        app.launch()
+        let signInAgain = app.buttons["plex-recovery-sign-in"]
+        signInAgain.tap()
+        XCTAssertTrue(plexButton.waitForExistence(timeout: 8))
+        XCTAssertEqual(plexButton.frame, buttonBounds)
+        XCTAssertEqual(code.frame.midY, codeY, accuracy: 1)
+        XCTAssertTrue(app.descendants(matching: .any)["connection-code-countdown"].exists)
+        attach(app, name: "Plex-reconnect-link")
+        app.navigationBars.buttons["Back"].tap()
+        XCTAssertTrue(signInAgain.waitForExistence(timeout: 5))
+        app.terminate()
+
+        app.launchArguments = ["--onboarding-page=emby-waiting"]
+        app.launch()
+        app.buttons["emby-connect-sign-in"].tap()
+        let embyButton = app.buttons["Open Emby Connect"]
+        XCTAssertTrue(embyButton.waitForExistence(timeout: 8))
+        XCTAssertEqual(embyButton.frame.width, buttonBounds.width, accuracy: 1)
+        XCTAssertEqual(embyButton.frame.height, buttonBounds.height, accuracy: 1)
+        XCTAssertTrue(code.exists)
+        XCTAssertTrue(app.staticTexts["Waiting for approval…"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["connection-code-countdown"].exists)
+        attach(app, name: "Emby-setup-link")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["emby-connect-sign-in"].waitForExistence(timeout: 5))
+    }
+
     func testFirstLaunchKeepsPrimaryProvidersAndMusicSignInReachable() throws {
         let app = launch("welcome")
         defer { app.terminate() }
@@ -95,8 +149,7 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         for page in ["home-empty", "home-new", "sources", "libraries", "libraries-empty"] {
             let app = launch(page)
             defer { app.terminate() }
-            let identifier = page == "sources" ? "sources-add-source"
-                : page.hasPrefix("libraries") ? "libraries-add-source" : "home-add-source"
+            let identifier = page.hasPrefix("home-") ? "home-add-source" : "sources-add-source"
             let add = app.buttons[identifier]
             XCTAssertTrue(add.waitForExistence(timeout: 8), page)
             if !add.isHittable { app.swipeUp() }
@@ -209,6 +262,32 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         }
     }
 
+    func testSiloKeypadReturnsToProfilesAndRetriesOnTheFourthDigit() {
+        let app = launch("silo-pin")
+        defer { app.terminate() }
+        let sam = app.buttons["silo-profile-sam"]
+        XCTAssertTrue(sam.waitForExistence(timeout: 10))
+        sam.tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "Cancel").count, 1)
+        cancel.tap()
+        XCTAssertTrue(sam.waitForExistence(timeout: 5))
+        sam.tap()
+        for digit in 0...9 { XCTAssertTrue(app.buttons[String(digit)].isHittable) }
+        XCTAssertFalse(app.buttons["Continue"].exists)
+        XCTAssertFalse(app.secureTextFields.firstMatch.exists)
+        let wrong = app.staticTexts["That profile PIN did not match. Try again."]
+        for _ in 0..<3 { app.buttons["0"].tap() }
+        XCTAssertFalse(wrong.exists)
+        app.buttons["0"].tap()
+        XCTAssertTrue(wrong.waitForExistence(timeout: 5))
+        for digit in ["0", "2", "4", "6"] { app.buttons[digit].tap() }
+        let completion = app.staticTexts["onboarding-completed"]
+        XCTAssertTrue(completion.waitForExistence(timeout: 5))
+        XCTAssertEqual(completion.label, "Added: fixture:sam")
+    }
+
     func testProviderChoiceBackAndSeededAddress() throws {
         let app = launch("chooser")
         defer { app.terminate() }
@@ -318,11 +397,15 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["add-server-provider-jellyfin"].waitForExistence(timeout: 5))
     }
 
-    func testQuickConnectSwitchesToPasswordAndBack() throws {
-        let app = launch("quick")
+    func testConnectedServerOffersQuickConnectAndPasswordWithoutSavedAccountShortcut() throws {
+        let app = launch("discovery")
         defer { app.terminate() }
+        let server = app.buttons["discovered-server-living-room"]
+        XCTAssertTrue(server.waitForExistence(timeout: 5))
+        server.tap()
         let password = app.buttons["Use Password"]
         XCTAssertTrue(password.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Sign in as Alex"].exists)
         password.tap()
         XCTAssertTrue(app.textFields["server-sign-in-username"].waitForExistence(timeout: 5))
         app.buttons["Use Quick Connect"].tap()
@@ -432,18 +515,28 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["654321"].waitForExistence(timeout: 8))
     }
 
-    func testPlexPreselectsOwnedServersAndAddsOnlySelection() throws {
+    func testMultipleSavedAccountsDoNotAddAMenuToEitherSignInForm() {
+        let app = launch("saved-many")
+        defer { app.terminate() }
+        let password = app.buttons["Use Password"]
+        XCTAssertTrue(password.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Saved Sign-ins"].exists)
+        password.tap()
+        XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Saved Sign-ins"].exists)
+        XCTAssertTrue(app.buttons["Use Quick Connect"].exists)
+    }
+
+    func testPlexStartsWithNoServersSelectedAndAddsOnlyExplicitChoices() throws {
         let app = launch("plex-servers")
         defer { app.terminate() }
         let home = app.buttons["plex-server-home"]
         let studio = app.buttons["plex-server-studio"]
         let shared = app.buttons["plex-server-shared"]
         XCTAssertTrue(home.waitForExistence(timeout: 8))
-        XCTAssertTrue(home.isSelected)
-        XCTAssertTrue(studio.isSelected)
+        XCTAssertFalse(home.isSelected)
+        XCTAssertFalse(studio.isSelected)
         XCTAssertFalse(shared.isSelected)
-        home.tap()
-        studio.tap()
         XCTAssertFalse(app.buttons["plex-servers-continue"].isEnabled)
         home.tap()
         shared.tap()
@@ -453,10 +546,31 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["onboarding-completed"].label, "Added: home, shared")
     }
 
+    func testSingleOwnedPlexServerStillNeedsSelectionAndContinue() {
+        let app = launch("plex-servers", arguments: ["--one-plex-server"])
+        defer { app.terminate() }
+        let home = app.buttons["plex-server-home"]
+        let next = app.buttons["plex-servers-continue"]
+        let result = app.staticTexts["onboarding-completed"]
+        XCTAssertTrue(home.waitForExistence(timeout: 8))
+        XCTAssertFalse(home.isSelected)
+        XCTAssertFalse(next.isEnabled)
+        XCTAssertFalse(result.exists)
+        home.tap()
+        XCTAssertTrue(home.isSelected)
+        XCTAssertTrue(next.isEnabled)
+        XCTAssertFalse(result.exists)
+        next.tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertEqual(result.label, "Added: home")
+    }
+
     func testPlexCancelConfirmationPreservesSelectionWhenKept() throws {
         let app = launch("plex-servers")
         defer { app.terminate() }
-        XCTAssertTrue(app.buttons["plex-server-home"].waitForExistence(timeout: 8))
+        let studio = app.buttons["plex-server-studio"]
+        XCTAssertTrue(studio.waitForExistence(timeout: 8))
+        studio.tap()
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.buttons["Start Over"].waitForExistence(timeout: 5))
         attach(app, name: "Onboarding-plex-cancel-confirmation")
@@ -467,8 +581,9 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         } else {
             app.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.9)).tap()
         }
-        XCTAssertTrue(app.buttons["plex-server-home"].isSelected)
-        XCTAssertTrue(app.buttons["plex-server-studio"].isSelected)
+        XCTAssertFalse(app.buttons["plex-server-home"].isSelected)
+        XCTAssertTrue(studio.isSelected)
+        XCTAssertFalse(app.buttons["plex-server-shared"].isSelected)
     }
 
     private func renderedOutline(of button: XCUIElement, in app: XCUIApplication,

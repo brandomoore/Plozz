@@ -44,8 +44,7 @@ final class WatchProgressReporter {
     private let onTrackerPlayback: @Sendable (TrackerPlaybackSample) -> Void
     private let trackerSessionID = UUID()
     private var trackerStartedAt: Date?
-    private var trackerDuration: TimeInterval?
-    private var measuredFileDuration: (revision: String, seconds: TimeInterval)?
+    private var duration = WatchProgressDuration()
 
     private var checkpointTask: Task<Void, Never>?
     private var lastCheckpointPosition: TimeInterval = 0
@@ -63,6 +62,7 @@ final class WatchProgressReporter {
         let item: MediaItem
         let percent: Double
         let scrobble: Bool
+        let permitsSourceHistory: Bool
     }
 
     private final class PendingProgress {
@@ -97,7 +97,7 @@ final class WatchProgressReporter {
 
     func beginSession() {
         discardPendingProgress()
-        measuredFileDuration = nil
+        duration.beginSession()
         hasEnqueuedPlaybackStart = false
         pendingPlaybackStateReport = nil
         isEndingSession = false
@@ -159,8 +159,8 @@ final class WatchProgressReporter {
             playSessionID: request.playSessionID,
             positionSeconds: position,
             isPaused: isPaused,
-            durationSeconds: measuredFileDuration?.seconds ?? knownDuration,
-            measuredFileRevision: measuredFileDuration?.revision
+            durationSeconds: duration.measuredFile?.seconds ?? knownDuration,
+            measuredFileRevision: duration.measuredFile?.revision
         )
         let percent = WatchProgressMath.watchedPercent(
             position: position, engineDuration: knownDuration ?? 0, itemRuntime: nil
@@ -168,7 +168,8 @@ final class WatchProgressReporter {
         let report = Report(
             progress: progress, event: event, item: request.item, percent: percent,
             scrobble: scrobble && scrobblesLibraryItem
-                && !request.item.isExtra && !request.item.isTrailer && !request.item.isYouTubeTrailer
+                && !request.item.isExtra && !request.item.isTrailer && !request.item.isYouTubeTrailer,
+            permitsSourceHistory: provider.trackerWatchHistory?.enabled != true
         )
         if event == .progress, let pendingProgress {
             pendingProgress.entry.report = report
@@ -204,7 +205,9 @@ final class WatchProgressReporter {
                     + " session=\(HandoffDiagnostics.correlationID(progress.playSessionID)) event=\(event)"
             )
             do {
-                try await provider.reportPlayback(progress, event: event)
+                try await provider.reportVideoPlayback(
+                    progress, event: event, permitsSourceHistory: delivery.permitsSourceHistory
+                )
             } catch {
                 if event == .stop {
                     PlozzLog.playback.error("Final playback report failed.")
@@ -214,6 +217,7 @@ final class WatchProgressReporter {
             }
             if delivery.scrobble {
                 await scrobbler.scrobble(item: delivery.item, progress: delivery.percent, event: event)
+                if event == .stop { provider.trackerWatchHistory?.requestRefresh() }
             }
         }
         if let progressEntry { pendingProgress = (progressEntry, task) }
@@ -328,25 +332,14 @@ final class WatchProgressReporter {
     }
 
     private func captureTrackerDuration() {
-        let request = host?.reporterRequest
-        let revision: String?
-        if case .networkFile = request?.playbackSource {
-            revision = request?.sourceMetadata?.sourceRevision
-        } else {
-            revision = nil
-        }
-        if revision != measuredFileDuration?.revision { measuredFileDuration = nil }
-        if let duration = host?.reporterEngineDuration, duration.isFinite, duration > 0 {
-            trackerDuration = duration
-            if let revision { measuredFileDuration = (revision, duration) }
-        }
+        duration.capture(engineDuration: host?.reporterEngineDuration, request: host?.reporterRequest)
     }
 
     private func emitTrackerSample(item: MediaItem, position: TimeInterval, isFinal: Bool) {
         captureTrackerDuration()
         guard scrobblesLibraryItem, !item.isExtra, !item.isTrailer, !item.isYouTubeTrailer,
               item.kind == .movie || item.kind == .episode,
-              let trackerStartedAt, let trackerDuration, position > 1 else { return }
+              let trackerStartedAt, let trackerDuration = duration.measured, position > 1 else { return }
         do {
             onTrackerPlayback(try TrackerPlaybackSample(
                 sessionID: trackerSessionID, startedAt: trackerStartedAt, item: item,

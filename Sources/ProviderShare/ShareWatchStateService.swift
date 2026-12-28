@@ -12,17 +12,20 @@ import CoreNetworking
 /// mutable state of its own.
 struct ShareWatchStateService: Sendable {
     private let watchStore: ShareWatchStore
+    private let trackerWatchHistory: TrackerWatchHistory?
     private let catalog: @Sendable () async -> any ShareCatalogReading
     private let accountID: String
     private let usesCatalogClassification: Bool
 
     init(
         watchStore: ShareWatchStore,
+        trackerWatchHistory: TrackerWatchHistory? = nil,
         accountID: String,
         usesCatalogClassification: Bool = true,
         catalog: @escaping @Sendable () async -> any ShareCatalogReading
     ) {
         self.watchStore = watchStore
+        self.trackerWatchHistory = trackerWatchHistory
         self.accountID = accountID
         self.usesCatalogClassification = usesCatalogClassification
         self.catalog = catalog
@@ -33,15 +36,18 @@ struct ShareWatchStateService: Sendable {
     /// Overlay saved resume/played state onto a freshly-built item so the detail
     /// Play button shows "Resume" and cards show a checkmark / progress.
     func stamp(_ item: MediaItem) async -> MediaItem {
+        if let trackerWatchHistory, trackerWatchHistory.enabled { return trackerWatchHistory.project(item) }
         switch item.kind {
         case .folder, .collection:
             return item
         case .series, .season:
-            return await stampContainers([item])[0]
+            let result = await stampContainers([item])[0]
+            return trackerWatchHistory?.project(result) ?? result
         default:
             break
         }
-        return Self.stamped(item, with: await record(for: item.id))
+        let result = Self.stamped(item, with: await record(for: item.id))
+        return trackerWatchHistory?.project(result) ?? result
     }
 
     /// Tracker resume decisions use a fresh transport revision, never the UI's
@@ -55,9 +61,9 @@ struct ShareWatchStateService: Sendable {
         result.runtime = nil
         guard let path = Self.trackerFilePath(item),
               let measured = record?.duration, measured.isFinite, measured > 0,
-              let revision = record?.measuredFileRevision, !revision.isEmpty else { return result }
+              let revision = record?.measuredFileRevision, !revision.isEmpty else { return trackerWatchHistory?.project(result) ?? result }
         if try await currentRevision(path) == revision { result.runtime = measured }
-        return result
+        return trackerWatchHistory?.project(result) ?? result
     }
 
     static func trackerFilePath(_ item: MediaItem) -> String? {
@@ -77,6 +83,7 @@ struct ShareWatchStateService: Sendable {
     }
 
     func stamp(_ items: [MediaItem]) async -> [MediaItem] {
+        if let trackerWatchHistory, trackerWatchHistory.enabled { return items.map(trackerWatchHistory.project) }
         let playableIDs = items.compactMap { item -> String? in
             switch item.kind {
             case .folder, .collection, .series, .season: return nil
@@ -106,7 +113,9 @@ struct ShareWatchStateService: Sendable {
                 stamped.append(Self.stamped(item, with: records[canonical]))
             }
         }
-        return await stampContainers(stamped)
+        let result = await stampContainers(stamped)
+        if let trackerWatchHistory, trackerWatchHistory.enabled { return result.map(trackerWatchHistory.project) }
+        return result
     }
 
     /// Containers derive their state from indexed episode files, never a
@@ -149,7 +158,9 @@ struct ShareWatchStateService: Sendable {
                    let scope = ShareCatalogID.seasonComponents(forSeasonID: item.id) {
                     episodes = bySeason[scope.season].map { Array($0.values) } ?? []
                 } else {
-                    episodes = bySeason.values.flatMap { $0.values }
+                    episodes = bySeason.flatMap { season, records in
+                        season == 0 && bySeason.count > 1 ? [] : Array(records.values)
+                    }
                 }
                 result[index] = Self.stampedContainer(
                     item, episodes: episodes, keepingActiveRewatches: keepingActiveRewatches
@@ -162,6 +173,7 @@ struct ShareWatchStateService: Sendable {
     /// Indexed local reads only, for the bounded Home candidate window. All
     /// share transports use the same profile/account-scoped watch store.
     func stampRecentlyAdded(_ items: [MediaItem]) async throws -> [MediaItem] {
+        if let trackerWatchHistory, trackerWatchHistory.enabled { return items.map(trackerWatchHistory.project) }
         var result = items
         for index in result.indices {
             try Task.checkCancellation()
@@ -169,6 +181,7 @@ struct ShareWatchStateService: Sendable {
             result[index] = await stampContainers([result[index]], keepingActiveRewatches: true)[0]
         }
         try Task.checkCancellation()
+        if let trackerWatchHistory, trackerWatchHistory.enabled { return result.map(trackerWatchHistory.project) }
         return result
     }
 
@@ -187,6 +200,8 @@ struct ShareWatchStateService: Sendable {
         copy.isPlayed = played == episodes.count
         copy.playedPercentage = played > 0 ? Double(played) / Double(episodes.count) : nil
         copy.hasBeenPlayed = played > 0 || inProgress
+        if copy.librarySortValues == nil { copy.librarySortValues = .init() }
+        copy.librarySortValues?.episodeWatchRollup = true
         copy.lastPlayedAt = episodes.flatMap { $0 }.map(\.updatedAt).max()
         return copy
     }
@@ -213,10 +228,74 @@ struct ShareWatchStateService: Sendable {
 
     // MARK: Record lookup
 
+    /// Only hydrate the proposed successor, not every watched episode's art and metadata.
+    func nextUp(from records: [String: ShareWatchStore.Record], ignoringBriefResumes: Bool = true) async throws -> [MediaItem] {
+        guard usesCatalogClassification else { return [] }
+        let completed = records.compactMap { $0.value.played ? $0.key : nil }
+        guard !completed.isEmpty else { return [] }
+        let catalog = await catalog()
+        var suggestions: [MediaItem] = []
+        for key in await catalog.seriesKeys(containingFiles: completed) {
+            try Task.checkCancellation()
+            let files = await catalog.episodeWatchIdentities(seriesKey: key)
+            // Resume the active file instead, including when the viewer has hidden it.
+            var hasResume = false
+            for file in files {
+                guard let record = records[file.fileID], !record.played, record.position > 1 else { continue }
+                if !ignoringBriefResumes {
+                    hasResume = true
+                    break
+                }
+                // Only an offset between the policy's floor and ceiling depends
+                // on runtime. Use the same catalog-first duration as the resume card.
+                var duration = record.duration
+                let bounds = ContinueWatchingPolicy.resumeThresholdBounds
+                if (bounds.lowerBound..<bounds.upperBound).contains(record.position) {
+                    duration = await catalog.item(id: file.fileID)?.runtime ?? duration
+                }
+                if !ContinueWatchingPolicy.isBriefResume(record.position, duration: duration) {
+                    hasResume = true
+                    break
+                }
+            }
+            guard !hasResume else { continue }
+            let numbered = files.compactMap { file -> (season: Int, episode: Int, id: String)? in
+                guard file.season > 0, let episode = Int(file.logicalKey), episode > 0 else { return nil }
+                return (file.season, episode, file.fileID)
+            }.sorted { ($0.season, $0.episode, $0.id) < ($1.season, $1.episode, $1.id) }
+            let watched = numbered.compactMap { file -> (Int, Int, Date)? in
+                guard let record = records[file.id], record.played else { return nil }
+                return (file.season, file.episode, record.updatedAt)
+            }
+            guard let last = watched.max(by: { ($0.2, $0.0, $0.1) < ($1.2, $1.0, $1.1) }) else { continue }
+            let played = Set(watched.map { "\($0.0):\($0.1)" })
+            guard let next = numbered.first(where: {
+                ($0.season, $0.episode) > (last.0, last.1) && !played.contains("\($0.season):\($0.episode)")
+            }), !numbered.contains(where: {
+                $0.season == next.season && $0.episode == next.episode
+                    && records[$0.id]?.isDismissedFromContinueWatching == true
+            }), var item = await catalog.item(id: next.id) else { continue }
+            item.lastPlayedAt = last.2
+            suggestions.append(item)
+        }
+        return suggestions
+    }
+
     /// Full-history fold used only by Continue Watching, which inherently needs all
     /// resumable state before sorting/limiting.
     func allCanonicalRecords() async -> [String: ShareWatchStore.Record] {
-        let snapshot = await watchStore.recordsSnapshot()
+        await canonicalRecords(await watchStore.recordsSnapshot())
+    }
+
+    func confirmedCanonicalRecords() async throws -> [String: ShareWatchStore.Record] {
+        let records = try await watchStore.confirmedRecordsSnapshot()
+        // A partially indexed share can't prove that a watched episode has no successor.
+        if usesCatalogClassification, records.contains(where: { $0.value.played && ShareCatalogID.relPath(forFileID: $0.key) != nil }),
+           !(await catalog().hasCompletePlayableInventory()) { throw AppError.invalidResponse }
+        return await canonicalRecords(records)
+    }
+
+    private func canonicalRecords(_ snapshot: [String: ShareWatchStore.Record]) async -> [String: ShareWatchStore.Record] {
         let catalog = await self.catalog()
         var result: [String: ShareWatchStore.Record] = [:]
         for (id, record) in snapshot {
@@ -297,6 +376,7 @@ struct ShareWatchStateService: Sendable {
         switch event {
         case .progress, .pause, .stop:
             let id = await watchItemID(for: progress.itemID)
+            guard trackerWatchHistory?.enabled != true else { return }
             await watchStore.setResume(
                 progress.positionSeconds, itemID: id, capturedAt: Date(),
                 duration: progress.durationSeconds, measuredFileRevision: progress.measuredFileRevision
@@ -313,11 +393,14 @@ struct ShareWatchStateService: Sendable {
             if let key = ShareCatalogID.seriesKey(forSeriesID: itemID) ?? season?.seriesKey {
                 let identities = await catalog().episodeWatchIdentities(seriesKey: key)
                 let files = identities.filter { season == nil || $0.season == season?.season }.map(\.fileID)
+                guard trackerWatchHistory?.enabled != true else { return }
                 await watchStore.setPlayed(played, itemIDs: files, capturedAt: capturedAt)
                 return
             }
         }
-        await watchStore.setPlayed(played, itemID: await watchItemID(for: itemID), capturedAt: capturedAt)
+        let id = await watchItemID(for: itemID)
+        guard trackerWatchHistory?.enabled != true else { return }
+        await watchStore.setPlayed(played, itemID: id, capturedAt: capturedAt)
     }
 
     func setResumePosition(_ seconds: TimeInterval, itemID: String, capturedAt: Date) async {
@@ -330,15 +413,20 @@ struct ShareWatchStateService: Sendable {
             PlozzLog.playback.debug("share.clearResume container already handled by episode watch state")
             return
         }
-        await watchStore.setResume(seconds, itemID: await watchItemID(for: itemID), capturedAt: capturedAt)
+        let id = await watchItemID(for: itemID)
+        guard trackerWatchHistory?.enabled != true else { return }
+        await watchStore.setResume(seconds, itemID: id, capturedAt: capturedAt)
     }
 
     func dismissFromContinueWatching(itemID: String, at date: Date = Date()) async {
         guard await mayPersistWatchState(for: itemID) else { return }
-        await watchStore.dismissFromContinueWatching(itemID: await watchItemID(for: itemID), at: date)
+        let id = await watchItemID(for: itemID)
+        guard trackerWatchHistory?.enabled != true else { return }
+        await watchStore.dismissFromContinueWatching(itemID: id, at: date)
     }
 
     private func mayPersistWatchState(for itemID: String) async -> Bool {
+        guard trackerWatchHistory?.enabled != true else { return false }
         guard usesCatalogClassification else { return true }
         let stored = await catalog().extraResumeBehavior(fileID: itemID)
         return stored

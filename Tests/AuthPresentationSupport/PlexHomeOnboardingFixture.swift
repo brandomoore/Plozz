@@ -5,6 +5,7 @@ import SwiftUI
 struct PlexHomeOnboardingFixture: View {
     @State private var result: String?
     @State private var imported = false
+    @State private var importedLocalProfile: String?
 
     private var users: [PlexHomeUser] {
         let initial: [PlexHomeUser] = [
@@ -12,6 +13,7 @@ struct PlexHomeOnboardingFixture: View {
             .init(id: "child", name: "Sam", requiresPIN: false, isRestricted: true),
             .init(id: "guest", name: "Taylor", requiresPIN: false)
         ]
+        if ProcessInfo.processInfo.arguments.contains("--plex-home-single-user") { return [initial[0]] }
         guard ProcessInfo.processInfo.arguments.contains("--plex-home-long-list") else { return initial }
         return initial + (1...13).map {
             .init(id: "viewer-\($0)", name: String(format: "Viewer %02d", $0), requiresPIN: false)
@@ -24,12 +26,18 @@ struct PlexHomeOnboardingFixture: View {
                 Text(verbatim: result)
                     .accessibilityIdentifier("plex-home-result")
             } else {
-                PlexHomeOnboardingContent(users: users,
-                    reduceMotion: ProcessInfo.processInfo.arguments.contains("--plex-home-reduce-motion"), onImportAll: {
+                PlexHomeOnboardingContent(serverName: "Cedar House", users: users, existingUserIDs: ["parent"],
+                    profileChoices: ProcessInfo.processInfo.arguments.contains("--plex-home-shared-user")
+                        ? ["parent": ["first": "First viewer", "second": "Second viewer"]] : [:],
+                    reduceMotion: ProcessInfo.processInfo.arguments.contains("--plex-home-reduce-motion"), onImportAll: { choices in
                     imported = true
+                    importedLocalProfile = choices["parent"]
                     return .added
-                }) { user, addAll in
-                    result = addAll && !imported ? "incorrect-order" : "\(user.id):\(addAll ? "all" : "one")"
+                }) { user, addAll, choices in
+                    result = addAll != imported ? "incorrect-import" : "\(user.id):\(addAll ? "all" : "one")"
+                    if let id = choices["parent"] { result? += ":\(id)" }
+                    if addAll, importedLocalProfile != choices["parent"] { result = "incorrect-profile" }
+                    return true
                 }
             }
         }

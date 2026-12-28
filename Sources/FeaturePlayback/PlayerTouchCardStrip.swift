@@ -19,6 +19,7 @@ import CoreUI
 /// taps drive everything.
 @available(tvOS, unavailable, message: "tvOS drives this from PlayerControls, which owns the focus choreography")
 public struct PlayerTouchCardStrip: View {
+    @Environment(\.playerTabletopControls) private var tabletop
     private let model: PlayerControlsModel
     private let player: PlayerViewModel?
     private let onRestart: () -> Void
@@ -35,6 +36,7 @@ public struct PlayerTouchCardStrip: View {
     /// to this module, and exposing it would drag the transport's whole
     /// vocabulary into the app shells for no benefit.
     @State private var openPanel: PlayerControls.Category?
+    @State private var pendingTabRise: UUID?
     /// Required by the shared panels and deliberately inert here: nothing on a
     /// touch surface takes focus, so every control renders in its resting state.
     @FocusState private var focus: PlayerControls.FocusSlot?
@@ -44,17 +46,50 @@ public struct PlayerTouchCardStrip: View {
     /// layout. Measured rather than inferred from idiom or size class: an iPad
     /// window can be dragged to any width, and the card has to answer for the
     /// one it got.
+    @State private var stripWidth: CGFloat = 0
     /// The space the player has, which the HOST measures: this view is only as
     /// tall as its own content, so its height says nothing about how much of the
     /// screen a card may take.
     private let availableSize: CGSize
 
-    /// The curve the card opens and closes on, and therefore the curve the tab
-    /// row travels on.
-    private static let cardCurve: Animation = .easeInOut(duration: 0.24)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var cardCurve: Animation? {
+        tabletop && reduceMotion ? nil : .easeInOut(duration: 0.24)
+    }
+
+    private var panelTransition: AnyTransition {
+        .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity)
+    }
+
+    private func setPanel(_ panel: PlayerControls.Category?) {
+        if tabletop, !reduceMotion, !isCardOpen, let panel {
+            let rise = UUID()
+            pendingTabRise = rise
+            withAnimation(cardCurve) {
+                openPanel = panel
+                isCardOpen = true
+            } completion: {
+                // A dismissal or a new opening can interrupt the rise.
+                guard pendingTabRise == rise else { return }
+                withAnimation(.easeOut(duration: 0.14)) {
+                    pendingTabRise = nil
+                }
+            }
+            return
+        }
+        // Move the transport and the tab row in the same transaction.
+        withAnimation(cardCurve) {
+            if panel == nil { pendingTabRise = nil }
+            openPanel = panel
+            if tabletop { isCardOpen = panel != nil }
+        }
+    }
 
     private var metrics: PlayerCardMetrics {
-        .resolved(forWidth: availableSize.width, height: availableSize.height)
+        // A possible song match sets the height for the whole strip, not just Info.
+        let pairWidth = model.songRecognition.isAvailable ? stripWidth : nil
+        return .resolved(forWidth: availableSize.width, height: availableSize.height,
+                         infoPairWidth: pairWidth, tabletop: tabletop)
     }
 
     public init(
@@ -76,26 +111,28 @@ public struct PlayerTouchCardStrip: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: PlayerTouchLayout.cardSpacing) {
+        VStack(alignment: .leading, spacing: tabletop ? 0 : PlayerTouchLayout.cardSpacing) {
             tabRow
                 #if os(iOS)
                 .playerCameraSafeRow()
                 #endif
-            if let openPanel {
-                card(for: openPanel)
-                    .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .card)
-                    #if os(iOS)
-                    .playerCameraSafeRow()
-                    #endif
-                    // Grows upward out of the tabs, matching tvOS. The card is
-                    // laid out ABOVE its strip in the enclosing bottom-anchored
-                    // stack, so a bottom anchor is what makes it read as opening
-                    // from the tab rather than dropping onto it.
-                    .transition(
-                        .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity)
-                    )
+            if tabletop {
+                // Reserve the space during the rise so inserting the card cannot move the tabs.
+                Color.clear
+                    .frame(height: isCardOpen ? metrics.cardHeight + PlayerTouchLayout.cardSpacing : 0)
+                    .overlay(alignment: .top) {
+                        if let openPanel, isCardOpen, pendingTabRise == nil {
+                            panel(openPanel).padding(.top, PlayerTouchLayout.cardSpacing)
+                                .transition(reduceMotion ? .identity : panelTransition)
+                        }
+                    }
+                    .mask(Rectangle().padding(.horizontal, -PlayerTouchLayout.horizontalInset))
+            } else if let openPanel {
+                panel(openPanel)
+                    .transition(panelTransition)
             }
         }
+        .frame(maxHeight: tabletop && isCardOpen ? .infinity : nil, alignment: .bottom)
         // NO `.animation(_:value: openPanel)` here, and that is the fix rather
         // than an omission.
         //
@@ -113,20 +150,20 @@ public struct PlayerTouchCardStrip: View {
         //
         // `withAnimation` at each mutation opens a GLOBAL transaction instead,
         // which every dependent layout inherits — including the parent's.
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { stripWidth = $0 }
         .environment(\.playerCardMetrics, metrics)
         .environment(\.mediaBadgeScale, metrics.badgeScale)
         .task {
             if PlayerScreenshotHook.pendingPanel == .info {
                 PlayerScreenshotHook.pendingPanel = nil
-                openPanel = .info
+                setPanel(.info)
             }
         }
         // Kept in step both ways: this view decides WHICH tab is open, the host
         // only ever needs to know THAT one is, and to be able to close it.
         .onChange(of: openPanel) { _, panel in
-            let open = panel != nil
-            if isCardOpen != open { isCardOpen = open }
+            if !tabletop { isCardOpen = panel != nil }
             // Leaving the Cast tab by ANY route drops the person it was showing.
             //
             // `castDetailPerson` is owned out here so the panel can be rebuilt
@@ -147,12 +184,12 @@ public struct PlayerTouchCardStrip: View {
             // Dismissed from outside — a tap on the video. Same curve as opening,
             // and the same reason for the global transaction.
             if !open, openPanel != nil {
-                withAnimation(Self.cardCurve) { openPanel = nil }
+                setPanel(nil)
             }
         }
         .onChange(of: visibleTabs) { _, tabs in
             if let panel = openPanel, !tabs.contains(panel) {
-                withAnimation(Self.cardCurve) { openPanel = nil }
+                setPanel(nil)
             }
         }
     }
@@ -161,30 +198,56 @@ public struct PlayerTouchCardStrip: View {
         PlayerControls.Category.visibleCardTabs(model: model, player: player)
     }
 
+    @ViewBuilder
     private var tabRow: some View {
+        if let session = model.cinemaSession {
+            HStack(spacing: 8) {
+                if !visibleTabs.isEmpty {
+                    tabs.frame(minWidth: visibleTabs.count == 1 ? 64 : 128)
+                } else {
+                    Spacer(minLength: 0)
+                }
+                if !isCardOpen {
+                    PlayerCinemaButtons(session: session, focus: $focus)
+                        .layoutPriority(1)
+                        .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .tab("cinema"))
+                }
+            }
+        } else {
+            tabs
+        }
+    }
+
+    private var tabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                tab(.info, title: Text("Info"))
-                ForEach(visibleTabs.filter { $0 != .info }, id: \.self) { category in
+                ForEach(visibleTabs, id: \.self) { category in
                     tab(category, title: Text(category.title))
                         .accessibilityIdentifier(category.tabAccessibilityID)
                 }
-                Spacer(minLength: 20)
+                if !tabletop { Spacer(minLength: 20) }
             }
+            .frame(minWidth: tabletop ? tabWidth : nil)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .scrollClipDisabled()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tabWidth = $0 }
+        .scrollClipDisabled(model.cinemaSession == nil || isCardOpen)
     }
+
+    @State private var tabWidth: CGFloat = 0
 
     private func tab(_ category: PlayerControls.Category, title: Text) -> some View {
         Button {
             // Tapping the open tab closes it, so the same control both opens and
             // dismisses — there is no Menu button to fall back on here.
-            withAnimation(Self.cardCurve) {
-                openPanel = (openPanel == category) ? nil : category
-            }
+            setPanel(openPanel == category ? nil : category)
         } label: {
-            title
+            if tabletop {
+                title.fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 10)
+            } else {
+                title
+            }
         }
         .playerTouchTab(selected: openPanel == category)
         .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .tab(String(describing: category)))
@@ -198,6 +261,14 @@ public struct PlayerTouchCardStrip: View {
         .contentShape(Capsule(style: .continuous))
     }
 
+    private func panel(_ category: PlayerControls.Category) -> some View {
+        card(for: category)
+            .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .card)
+            #if os(iOS)
+            .playerCameraSafeRow()
+            #endif
+    }
+
     @ViewBuilder
     private func card(for category: PlayerControls.Category) -> some View {
         Group {
@@ -206,7 +277,7 @@ public struct PlayerTouchCardStrip: View {
                 if let player {
                     PlayerChapterPanel(model: model, spoilerSettings: player.spoilerSettings, focus: $focus) {
                         player.seekToChapter($0)
-                        withAnimation(Self.cardCurve) { openPanel = nil }
+                        setPanel(nil)
                     }
                 }
             case .cast:
@@ -235,8 +306,10 @@ public struct PlayerTouchCardStrip: View {
                     model: model,
                     actions: touchActions,
                     focus: $focus,
-                    onClose: { openPanel = nil }
+                    onClose: { setPanel(nil) }
                 )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("player-info-panel")
             }
         }
         .modifier(PlayerCardHeight(metrics: metrics))
@@ -280,6 +353,7 @@ public struct PlayerTouchScrubBar: View {
     private let duration: TimeInterval
     private let bufferedFraction: Double
     private let segments: [MediaSegment]
+    private let clipDurations: [TimeInterval]
     private let onScrub: (TimeInterval) -> Void
     private let onScrubbingChanged: (Bool) -> Void
     private let feedback: TouchFeedback
@@ -298,6 +372,7 @@ public struct PlayerTouchScrubBar: View {
         duration: TimeInterval,
         bufferedFraction: Double,
         segments: [MediaSegment] = [],
+        clipDurations: [TimeInterval] = [],
         onScrub: @escaping (TimeInterval) -> Void,
         onScrubbingChanged: @escaping (Bool) -> Void,
         feedback: TouchFeedback = .shared
@@ -306,6 +381,7 @@ public struct PlayerTouchScrubBar: View {
         self.duration = duration
         self.bufferedFraction = bufferedFraction
         self.segments = segments
+        self.clipDurations = clipDurations
         self.onScrub = onScrub
         self.onScrubbingChanged = onScrubbingChanged
         self.feedback = feedback
@@ -318,7 +394,8 @@ public struct PlayerTouchScrubBar: View {
 
             PlayerTouchScrubTrack(
                 width: width, progressFraction: fraction, bufferedFraction: bufferedFraction,
-                segments: segments, duration: duration, isTouching: isTouching
+                segments: segments, duration: duration, isTouching: isTouching,
+                clipDurations: clipDurations
             )
             .frame(maxHeight: .infinity, alignment: .center)
             .animation(.easeOut(duration: 0.12), value: isTouching)
@@ -366,6 +443,7 @@ struct PlayerTouchScrubTrack: View {
     let segments: [MediaSegment]
     let duration: TimeInterval
     let isTouching: Bool
+    var clipDurations: [TimeInterval] = []
     private static let restingHeight: CGFloat = 8
     private static let touchedHeight: CGFloat = 20
 
@@ -381,7 +459,7 @@ struct PlayerTouchScrubTrack: View {
         .mask {
             // The threshold stays fixed while the track expands on touch.
             PlayerSkipMarkerTrack(
-                segments: segments, duration: duration, height: height,
+                segments: segments, duration: duration, height: height, clipDurations: clipDurations,
                 minimumSectionWidth: Self.touchedHeight
             )
             .equatable()

@@ -93,7 +93,7 @@ final class PlaybackVersionChoiceTests: XCTestCase {
                 XCTAssertEqual(selected.selectedVersionID, full.versions[mode == .serverOrder ? 0 : 1].id)
             } else {
                 let prompt = try await pending()
-                XCTAssertEqual(prompt.versions.count, 2)
+                XCTAssertEqual(prompt.versions.map(\.id), full.versions.map(\.id))
                 XCTAssertEqual(prompt.needsIntroduction, mode == nil)
                 model.cancel()
                 await assertCancelled(task)
@@ -347,7 +347,7 @@ final class PlaybackVersionChoiceTests: XCTestCase {
                 video.versions[1], forTitle: DetailPlaybackSelection.versionPreferenceKey(for: video)
             )
             video.selectedVersionID = video.versions[1].id
-            XCTAssertEqual(PlayerVersionSelection.versions(for: video).first?.id, video.versions[1].id)
+            XCTAssertEqual(PlayerVersionSelection.versions(for: video).map(\.id), video.versions.map(\.id))
             let selected = try await start(video).value
             XCTAssertEqual(selected.selectedVersionID, video.versions[0].id)
             XCTAssertFalse(selected.explicitSourceSelection)
@@ -412,6 +412,70 @@ final class PlaybackVersionChoiceTests: XCTestCase {
         XCTAssertNil(model.prompt)
     }
 
+    private func preparedSource(
+        for item: MediaItem, streaming: StreamingPlaybackOptions? = nil,
+        externalPlayer: ExternalPlayerSettings = .init(), offline: (any OfflinePlaybackResolving)? = nil
+    ) async -> String? {
+        var opened = item
+        opened.versions = []
+        let file = await PlaybackFilePreparation.originalFile(
+            for: opened,
+            in: PreparedPlaybackInventory(versions: item.versions, defaultSourceID: item.versions[0].id) { source in
+                try? AuthenticatedHTTPPlaybackLocator(
+                    provider: .jellyfin, accountID: "server", credentialRevision: .init(), itemID: item.id,
+                    mediaSourceID: source, deliveryMode: .directFile,
+                    resource: AuthenticatedHTTPResource(pathBase: .configuredBaseURL, path: "Videos/file")
+                )
+            },
+            mode: settings.settings.versionSelectionMode, streaming: streaming, externalPlayer: externalPlayer,
+            preferences: preferences, offlineResolver: offline, capabilities: .default
+        )
+        return file?.mediaSourceID
+    }
+
+    func testPreparedFileIsTheOnePlayOpens() async throws {
+        let movie = item()
+        for mode in [PlaybackVersionSelectionMode.automatic, .serverOrder] {
+            settings.settings.versionSelectionMode = mode
+            for remembered in [nil, movie.versions[0].id] {
+                preferences.setPreferredVersionID(
+                    remembered, forTitle: DetailPlaybackSelection.versionPreferenceKey(for: movie)
+                )
+                let played = try await start(movie).value
+                let prepared = await preparedSource(for: movie)
+                XCTAssertEqual(prepared, played.selectedVersionID)
+                XCTAssertNotNil(prepared)
+            }
+        }
+        var single = movie
+        single.versions.removeLast()
+        let prepared = await preparedSource(for: single)
+        XCTAssertEqual(prepared, single.versions[0].id)
+    }
+
+    func testNothingIsPreparedWhenPlayCouldOpenSomethingElse() async throws {
+        struct Local: OfflinePlaybackResolving {
+            func localPlaybackURL(for item: MediaItem, versionID: String?) async -> URL? { URL(fileURLWithPath: "/file") }
+        }
+        let movie = item()
+        for mode in [PlaybackVersionSelectionMode?.none, .askEveryTime] {
+            settings.settings.versionSelectionMode = mode
+            let prepared = await preparedSource(for: movie)
+            XCTAssertNil(prepared)
+        }
+        settings.settings.versionSelectionMode = .automatic
+        let limited = await preparedSource(for: movie, streaming: .init(quality: .original, forceTranscoding: true))
+        XCTAssertNil(limited)
+        let external = await preparedSource(for: movie, externalPlayer: .init(player: .infuse))
+        XCTAssertNil(external)
+        let downloaded = await preparedSource(for: movie, offline: Local())
+        XCTAssertNil(downloaded)
+        var editions = movie
+        editions.sources = [.init(accountID: "server", itemID: "extended", kind: .movie, versions: movie.versions)]
+        let ambiguous = await preparedSource(for: editions)
+        XCTAssertNil(ambiguous)
+    }
+
     func testServerOrderPreselectionUsesTheActiveServersUnsortedInventory() throws {
         settings.settings.versionSelectionMode = .serverOrder
         let video = item()
@@ -422,7 +486,7 @@ final class PlaybackVersionChoiceTests: XCTestCase {
         let versions = DetailPlaybackSelection.versions(
             for: video, sources: [source], activeAccountID: source.accountID
         )
-        XCTAssertEqual(versions.first?.playbackMediaSourceID, "second")
+        XCTAssertEqual(versions.compactMap(\.playbackMediaSourceID), ["first", "second"])
         let selected = DetailPlaybackSelection.preferredVersionID(
             for: video, versions: versions, versionOverride: nil,
             preferences: preferences, capabilities: .default, sources: [source]

@@ -35,6 +35,8 @@ export GIT_CONFIG_PARAMETERS="'safe.bareRepository=all'"
 source tools/lib/apple-build-lease.sh
 acquire_apple_build_shared_lease plozz/tracker-connection-tests
 install_apple_build_lease_traps
+source tools/lib/local-build.sh
+lock_plozz_build tracker-connection-tests write
 mkdir -p "$PWD/.build"
 RUN="$(mktemp -d "$PWD/.build/tracker-connection.XXXXXX")"
 echo "Private evidence: $RUN"

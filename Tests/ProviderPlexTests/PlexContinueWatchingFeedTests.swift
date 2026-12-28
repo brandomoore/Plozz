@@ -61,6 +61,25 @@ final class PlexContinueWatchingFeedTests: XCTestCase {
         }
     }
 
+    func testRemovalEvidenceRejectsUnknownHubShapesAndDoesNotUseLegacyOnDeck() async throws {
+        for json in [#"{"MediaContainer":{}}"#, #"{"MediaContainer":{"size":1,"Hub":[{}]}}"#,
+                     #"{"MediaContainer":{"size":0,"totalSize":2}}"#] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/hubs/continueWatching/items", json: json)
+            stub.stub(pathSuffix: "/library/onDeck", json: copies)
+            do {
+                _ = try await provider(stub).completeWatchHistory()
+                XCTFail("An incomplete hub cannot confirm a dismissal")
+            } catch {
+                XCTAssertEqual(stub.sentPaths, ["/hubs/continueWatching/items"])
+            }
+        }
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/hubs/continueWatching/items", json: #"{"MediaContainer":{"size":0}}"#)
+        let empty = try await provider(stub).completeWatchHistory()
+        XCTAssertTrue(empty.isEmpty)
+    }
+
     func testSharedGUIDAcrossPagesDoesNotLookLikeARepeatedPage() async throws {
         for route in [Route.combinedHome, .nativeHome] {
             let stub = StubHTTPClient()

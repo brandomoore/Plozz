@@ -10,15 +10,56 @@ import XCTest
 
 @MainActor
 final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
+    func testStagedShowcaseDoesNotRebuildUnchangedRowsWhilePreparingNeighbors() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let model = FocusHeroModel()
+        let rows = (0..<8).map { index in
+            let item = MediaItem(id: "item-\(index)", title: "Movie \(index)", kind: .movie)
+            return FocusHeroRow(id: "row-\(index)", itemIDs: [item.id], leadItem: item, items: [item])
+        }
+        var builds: [String: Int] = [:]
+        var updates: [String: Int] = [:]
+        let measurement = FocusHeroLayoutMeasurement()
+        measurement.onShelfUpdate = { updates[$0, default: 0] += 1 }
+        let host = UIHostingController(rootView: FocusHeroScrollingRows(
+            rows: rows, model: model, rowContent: { row, _ in
+                builds[row.id, default: 0] += 1
+                return Text(verbatim: row.id).frame(height: 180)
+            }, onBackToTop: {}, stagesRowViews: true, allowsIdlePreparation: true
+        ).environment(\.focusHeroLayoutMeasurement, measurement))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        try await Fixture.waitUntil { window.layoutIfNeeded(); return model.motion.isRowAttached("row-3") }
+        XCTAssertFalse(model.motion.isRowAttached("row-7"))
+        model.activate(rows[0], in: rows)
+        try await Fixture.waitUntil { window.layoutIfNeeded(); return model.motion.isRowAttached("row-4") }
+        let beforeIdle = builds["row-0", default: 0]
+        let firstHostUpdates = updates["row-0", default: 0]
+        XCTAssertGreaterThan(beforeIdle, 0)
+        XCTAssertGreaterThan(firstHostUpdates, 0)
+        try await Fixture.waitUntil { window.layoutIfNeeded(); return model.motion.isRowAttached("row-7") }
+        XCTAssertEqual(builds["row-0"], beforeIdle, "Preparing distant shelves should not rebuild the first shelf.")
+        XCTAssertEqual(updates["row-0"], firstHostUpdates)
+        let beforeMove = builds["row-7", default: 0]
+        let lastHostUpdates = updates["row-7", default: 0]
+        XCTAssertEqual(model.motion.rowOffsets["row-0"], 0)
+        model.activate(rows[1], in: rows)
+        try await Fixture.waitUntil {
+            window.layoutIfNeeded()
+            return (model.motion.rowOffsets["row-0"] ?? 0) < 0
+        }
+        XCTAssertEqual(builds["row-7"], beforeMove, "Changing the active row should not rebuild a distant shelf.")
+        XCTAssertEqual(updates["row-7"], lastHostUpdates)
+    }
+
     func testShowcaseFocusDiscoveryFollowsAdjacentRowsAfterReorder() async throws {
-        throw XCTSkip(
-            "The production Home fixture no longer reaches the exact phased "
-                + "artwork/layout state this focus-discovery probe records; row focus "
-                + "is covered by the navigation and player hosted suites."
-        )
-        let fixture = try await Fixture.make()
+        let fixture = try await Fixture.make(presentForFocus: true)
         defer { fixture.close() }
-        try await fixture.prepare()
+        try await fixture.prepareFocus()
         var scannedRows = Set<String>()
         fixture.probe.measurement.onFocusScan = { id, _ in scannedRows.insert(id) }
         defer { fixture.probe.measurement.onFocusScan = nil }
@@ -64,9 +105,9 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
 
     func testPerformanceShowcaseFocusDiscovery() async throws {
         try PerformanceProbe.requireEnabled()
-        let fixture = try await Fixture.make()
+        let fixture = try await Fixture.make(presentForFocus: true)
         defer { fixture.close() }
-        try await fixture.prepare()
+        try await fixture.prepareFocus()
         try await PerformanceProbe.measure(self, scenario: "home-focus-discovery") {
             var scans = 0
             var queries = 0
@@ -96,7 +137,6 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         fixture.focusSystem.requestFocusUpdate(to: fixture.host)
         fixture.focusSystem.updateFocusIfNeeded()
         try await Fixture.waitUntil { fixture.focusSystem.focusedItem === first }
-        try await fixture.checkContentAndFocus()
     }
 
     func testPerformanceArtworkPublicationLayout() async throws {
@@ -413,19 +453,28 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         var focusSystem: UIFocusSystem!
 
         private init(scene: UIWindowScene, server: LibraryArtworkServer, state: ContentState,
-                     artwork: [FirstPaintArtwork]) {
+                     artwork: [FirstPaintArtwork], presentForFocus: Bool) async throws {
             self.server = server
             self.state = state
             self.artwork = artwork
             previous = scene.windows.first(where: \.isKeyWindow)
-            window = UIWindow(windowScene: scene)
-            window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
             host = Host(state: state, probe: probe)
-            window.rootViewController = host
-            window.makeKeyAndVisible()
+            if presentForFocus {
+                window = try XCTUnwrap(previous)
+                let presenter = try XCTUnwrap(window.rootViewController)
+                host.modalPresentationStyle = .fullScreen
+                await withCheckedContinuation { completed in
+                    presenter.present(host, animated: false) { completed.resume() }
+                }
+            } else {
+                window = UIWindow(windowScene: scene)
+                window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+                window.rootViewController = host
+                window.makeKeyAndVisible()
+            }
         }
 
-        static func make() async throws -> Fixture {
+        static func make(presentForFocus: Bool = false) async throws -> Fixture {
             try await waitUntil {
                 UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive }
             }
@@ -466,7 +515,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
                         _ = try XCTUnwrap(decoded, "Prewarm artwork before the measured publication boundary.")
                     }
                 }
-                return Fixture(
+                return try await Fixture(
                     scene: scene, server: server, state: ContentState(poster: poster, backdrop: redURL, logo: logo),
                     artwork: [
                         FirstPaintArtwork(
@@ -477,7 +526,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
                             image: try XCTUnwrap(ArtworkImageCache.shared.cachedImage(for: blueURL, variant: .heroBackdrop)),
                             reference: .remote(blueURL), variant: .heroBackdrop
                         )
-                    ]
+                    ], presentForFocus: presentForFocus
                 )
             } catch {
                 server.stop()
@@ -485,7 +534,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             }
         }
 
-        func prepare() async throws {
+        func prepareFocus() async throws {
             try await Self.waitUntil {
                 self.window.layoutIfNeeded()
                 return self.descendants(NativePosterButton.self, in: self.window)
@@ -497,6 +546,14 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             focusSystem.requestFocusUpdate(to: host)
             focusSystem.updateFocusIfNeeded()
             try await Self.waitUntil { self.focusSystem.focusedItem === first }
+            try await Self.waitUntil {
+                self.window.layoutIfNeeded()
+                return self.probe.rowSizes.count == self.state.rows.count
+            }
+        }
+
+        func prepare() async throws {
+            try await prepareFocus()
             try await Self.waitUntil {
                 self.window.layoutIfNeeded()
                 return self.probe.rowSizes.count == self.state.rows.count
@@ -713,9 +770,13 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         func close() {
             probe.artwork?.release(owner: owner)
             reporter = nil
-            window.isHidden = true
-            window.rootViewController = nil
-            previous?.makeKeyAndVisible()
+            if window === previous {
+                host.dismiss(animated: false)
+            } else {
+                window.isHidden = true
+                window.rootViewController = nil
+                previous?.makeKeyAndVisible()
+            }
             server.stop()
         }
     }

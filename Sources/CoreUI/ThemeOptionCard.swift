@@ -2,161 +2,6 @@
 import SwiftUI
 import CoreModels
 
-/// Fixed, theme-independent colours for a preview swatch. Deliberately NOT
-/// derived from `ThemePalette` or the environment colour scheme: a swatch is a
-/// *picture* of a theme, so it must always show that theme's own look no matter
-/// which theme is currently applied.
-struct ThemePreviewColors {
-    let palette: ThemePalette
-    let card: Color
-    let cardBorder: Color
-    let textPrimary: Color
-    let textSecondary: Color
-    let accent: Color
-
-    /// One fixed accent for every swatch, so the graphics never pick up the
-    /// app's (theme-tinted) accent.
-    static let accentBlue = Color(red: 0.20, green: 0.60, blue: 1.0)
-
-    static let light = ThemePreviewColors(
-        palette: .light,
-        card: Color(white: 0.99),
-        cardBorder: Color.black.opacity(0.10),
-        textPrimary: Color.black.opacity(0.80),
-        textSecondary: Color.black.opacity(0.42),
-        accent: accentBlue
-    )
-    static let dark = ThemePreviewColors(
-        palette: .dark,
-        card: Color(red: 0.26, green: 0.26, blue: 0.29),
-        cardBorder: Color.white.opacity(0.12),
-        textPrimary: Color.white.opacity(0.90),
-        textSecondary: Color.white.opacity(0.45),
-        accent: accentBlue
-    )
-    static let pureBlack = ThemePreviewColors(
-        palette: .pureBlack,
-        card: Color(white: 0.11),
-        cardBorder: Color.white.opacity(0.16),
-        textPrimary: Color.white.opacity(0.92),
-        textSecondary: Color.white.opacity(0.45),
-        accent: accentBlue
-    )
-}
-
-/// A tiny mock "Home screen" painted with a fixed `ThemePreviewColors`: a title
-/// bar and two wide poster tiles that fill the rest of the window. ~16pt of inset
-/// padding all round. Horizontal metrics scale with width; the tiles fill the
-/// remaining height, so they stay proportionate at the full onboarding size, the
-/// compact Settings size, and at half width (each side of the System split).
-private struct MiniPreview: View {
-    let colors: ThemePreviewColors
-    @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            let pad: CGFloat = 16
-            let contentW = w - pad * 2
-            let gap = max(6, w * 0.05)
-            let cardW = (contentW - gap) / 2
-            let barH = max(4, h * 0.05)
-            let titleGap = h * 0.07
-            let cardCorner = min(cardW, h) * 0.08
-
-            VStack(alignment: .leading, spacing: titleGap) {
-                // Faux title bar.
-                HStack(spacing: w * 0.03) {
-                    Capsule().fill(colors.accent).frame(width: w * 0.18, height: barH)
-                    Capsule().fill(colors.textSecondary).frame(width: w * 0.30, height: barH)
-                }
-                // Two wide poster tiles that fill the remaining height.
-                HStack(spacing: gap) {
-                    ForEach(0..<2, id: \.self) { index in
-                        RoundedRectangle(cornerRadius: cardCorner, style: .continuous)
-                            .fill(colors.card)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: cardCorner, style: .continuous)
-                                    .strokeBorder(colors.cardBorder, lineWidth: 1)
-                            )
-                            .frame(width: cardW)
-                            .overlay(alignment: .bottomLeading) {
-                                Capsule()
-                                    .fill(index == 0 ? colors.accent : colors.textSecondary)
-                                    .frame(width: cardW * 0.42, height: barH * 0.85)
-                                    .padding(w * 0.03)
-                            }
-                    }
-                }
-                .frame(maxHeight: .infinity)
-            }
-            .padding(pad)
-            .frame(width: w, height: h, alignment: .topLeading)
-            .background {
-                if gradientEnabled {
-                    // Render the shared mesh without registering a miniature tvOS backdrop viewport.
-                    AmbientGradientBackground.mesh(
-                        colors: AmbientGradientBackground.meshColors(tint: nil, palette: colors.palette)
-                    )
-                } else {
-                    colors.palette.backgroundBase
-                }
-            }
-        }
-    }
-}
-
-/// The per-theme preview graphic. Light, Dark, and Pure Black show their own fixed look;
-/// System is one UI split light | dark down the middle (so the centre poster
-/// card straddles the seam) to signal "follows your device." Fills whatever
-/// frame the caller gives it, so it scales for both the full onboarding card
-/// and the compact Settings card.
-public struct ThemeSwatch: View {
-    private let theme: AppTheme
-    private let cornerRadius: CGFloat
-
-    public init(theme: AppTheme, cornerRadius: CGFloat = 16) {
-        self.theme = theme
-        self.cornerRadius = cornerRadius
-    }
-
-    public var body: some View {
-        Group {
-            switch theme {
-            case .system:
-                // Both layers render the IDENTICAL full-width layout, then each is
-                // masked to its half so every element lines up exactly across the
-                // split. The light layer overruns the seam by 0.5pt (and sits under
-                // the dark layer) to avoid a hairline gap.
-                GeometryReader { geo in
-                    ZStack {
-                        MiniPreview(colors: .light)
-                            .mask(alignment: .leading) {
-                                Rectangle().frame(width: geo.size.width / 2 + 0.5)
-                            }
-                        MiniPreview(colors: .dark)
-                            .mask(alignment: .trailing) {
-                                Rectangle().frame(width: geo.size.width / 2)
-                            }
-                    }
-                }
-            case .light:
-                MiniPreview(colors: .light)
-            case .dark:
-                MiniPreview(colors: .dark)
-            case .pureBlack:
-                MiniPreview(colors: .pureBlack)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Color(white: 0.5).opacity(0.35), lineWidth: 1)
-        )
-    }
-}
-
 /// Focus + selection chrome for a theme card, mirroring `FocusableSettingsPanel`
 /// (Settings' About panel) and the profile tiles: a resting hairline border, an
 /// accent wash + ring when selected, and on focus a soft accent outline blooming
@@ -191,6 +36,7 @@ private struct ThemeCardButtonBody: View {
     let cornerRadius: CGFloat
     @Environment(\.isFocused) private var isFocused
     @Environment(\.settingsFormTextInset) private var textInset
+    @Environment(\.settingsContainedCornerRadius) private var containedCornerRadius
 
     private var isContained: Bool {
         #if os(tvOS)
@@ -201,7 +47,7 @@ private struct ThemeCardButtonBody: View {
     }
 
     private var corner: CGFloat {
-        isContained ? SettingsRowMetrics.formRowCornerRadius : cornerRadius
+        isContained ? containedCornerRadius : cornerRadius
     }
 
     var body: some View {

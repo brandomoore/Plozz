@@ -64,4 +64,41 @@ public struct OnboardingHeader: View {
         }
     }
 }
+
+#if os(tvOS)
+public struct ProfileSetupControls: ViewModifier {
+    private let back: (() -> Void)?
+    private let close: (() -> Void)?
+    @State private var enteredContent = false
+
+    public init(back: (() -> Void)?, close: (() -> Void)?) {
+        self.back = back
+        self.close = close
+    }
+
+    public func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                if let back {
+                    Button(action: back) { Label("Back", systemImage: "chevron.backward") }
+                }
+                Spacer()
+                if let close { Button("Close", action: close) }
+            }
+            .buttonStyle(.bordered)
+            .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
+            .focusSection()
+            .disabled(!enteredContent)
+            .onExitCommand(perform: back)
+
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .focusSection()
+                .background {
+                    NativeFocusRegionObserver(isEnabled: !enteredContent) { enteredContent = true }
+                }
+        }
+    }
+}
+#endif
 #endif

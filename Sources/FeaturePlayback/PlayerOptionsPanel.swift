@@ -55,6 +55,7 @@ struct PlayerOptionsPanel: View {
     /// a later one within the same menu (tracks ↔ Style) animates.
     @State private var measuredFor: Category?
     @State private var syncControlHasReceivedFocus = false
+    @State private var returningToCircadianLocationRow = false
 
     init(
         category: Category, model: PlayerControlsModel, palette: ThemePalette,
@@ -129,6 +130,21 @@ struct PlayerOptionsPanel: View {
             }
             #endif
             .onChange(of: model.subtitleStyleAdjustable) { _, _ in reconcileSubtitleScreen() }
+            .onChange(of: focus) { _, slot in
+                if returningToCircadianLocationRow, playbackScreen == .circadian,
+                   slot == .row(PlaybackOptionsPane.circadianLocationSlot) {
+                    returningToCircadianLocationRow = false
+                }
+            }
+            .onChange(of: enabledCircadianSchedule) { _, mode in
+                guard category == .playback, mode != .solar else { return }
+                returningToCircadianLocationRow = false
+                if playbackScreen == .circadianLocation {
+                    openPlaybackScreen(.circadian)
+                } else if playbackScreen == .circadian, mode == nil {
+                    restoreFocus(.row(PlaybackOptionsPane.circadianOffSlot))
+                }
+            }
             .onChange(of: backRequest) { _, _ in
                 if category == .subtitles, subtitleScreen != .tracks {
                     openSubtitleScreen(subtitleScreen.parent)
@@ -215,9 +231,13 @@ struct PlayerOptionsPanel: View {
             case .styleOutline, .styleBackground, .styleFileFormatting:
                 return .row(0)
             }
-        case .speed:
-            return .row(PlaybackOptionsPane.speedSlot)
         case .playback:
+            if playbackScreen == .circadian {
+                return .row(model.circadian?.settings.isEnabled == true ? PlaybackOptionsPane.circadianOnSlot : PlaybackOptionsPane.circadianOffSlot)
+            }
+            if playbackScreen == .circadianLocation {
+                return NightShiftRegion.sortedCatalog.firstIndex { $0.id == model.circadian?.region.id }.map { .row($0) }
+            }
             if playbackScreen == .version {
                 return .row(selectedRowIndex(for: .version, model: model))
             }
@@ -435,6 +455,10 @@ struct PlayerOptionsPanel: View {
                 height: min(bodyHeight, maximumBodyHeight),
                 alignment: .top
             )
+            // A scrolled city list or schedule must not carry its offset into
+            // the shorter parent menu when Back restores the entry row.
+            .id(category == .playback && (playbackScreen == .circadian || playbackScreen == .circadianLocation)
+                ? playbackScreen : nil)
         } else {
             // Pre-measurement (first frame of a fresh open — always the track list,
             // as the Style editor is only reached from it). Render the body as a plain
@@ -473,11 +497,12 @@ struct PlayerOptionsPanel: View {
         case .subtitles: subtitleBody
         case .audio:
             audioBody
-        case .playback, .speed:
+        case .playback:
             PlaybackOptionsPane(
                 model: model, zoom: videoZoom, palette: palette, actions: actions,
                 screen: playbackScreen, focus: $focus,
-                speedOnly: category == .speed, additionalRows: additionalPlaybackRows,
+                additionalRows: additionalPlaybackRows,
+                returningToLocation: returningToCircadianLocationRow,
                 openScreen: openPlaybackScreen
             )
         case .sync: SyncPaneView(model: model, actions: actions, focus: $focus)
@@ -513,7 +538,7 @@ struct PlayerOptionsPanel: View {
                 .focusEffectDisabled()
                 .focused($focus, equals: .subBack)
                 .accessibilityIdentifier("player-options-back")
-                .disabled(awaitingSyncControlFocus)
+                .disabled(awaitingSyncControlFocus || returningToCircadianLocationRow)
                 // Pull the chip past the header gutter so it hugs the panel's
                 // leading edge, concentric with the rounded corner.
                 .padding(.leading, -10)
@@ -592,6 +617,8 @@ struct PlayerOptionsPanel: View {
             switch playbackScreen {
             case .options: return category.title
             case .zoom: return "Zoom Mode"
+            case .circadian: return "Circadian Mode"
+            case .circadianLocation: return "Location"
             case .upscaling: return "Upscaling"
             case .version: return Category.version.title
             }
@@ -663,7 +690,11 @@ struct PlayerOptionsPanel: View {
             if rows.isEmpty {
                 emptyRow("No subtitles")
             } else {
+                #if os(tvOS)
+                PlayerMenuRowStack(rows: rows, palette: palette, focus: $focus, subtitleTracks: true)
+                #else
                 PlayerMenuRowStack(rows: rows, palette: palette, focus: $focus)
+                #endif
             }
             // The divider sets the download row apart; with nothing to download
             // it would only be a line under the last track.
@@ -703,18 +734,30 @@ struct PlayerOptionsPanel: View {
         .focused($focus, equals: .download)
     }
 
+    private var enabledCircadianSchedule: NightShiftScheduleMode? {
+        guard let settings = model.circadian?.settings, settings.isEnabled else { return nil }
+        return settings.scheduleMode
+    }
+
     private func openPlaybackScreen(_ screen: PlaybackScreen) {
         let previous = playbackScreen
+        // The city list has its own scroll host. Keep competing rows out of
+        // the return handoff until native focus lands on Location in the new host.
+        returningToCircadianLocationRow = screen == .circadian && previous == .circadianLocation
+            && enabledCircadianSchedule == .solar
         withAnimation(.easeInOut(duration: 0.28)) {
             playbackScreen = screen
         }
         if screen == .options {
             switch previous {
             case .zoom: restoreFocus(.row(PlaybackOptionsPane.zoomSlot))
+            case .circadian, .circadianLocation: restoreFocus(.row(PlaybackOptionsPane.circadianSlot))
             case .upscaling: restoreFocus(.row(PlaybackOptionsPane.upscalingSlot))
             case .version: restoreFocus(.row(PlaybackOptionsPane.versionSlot))
             case .options: restoreFocus(preferredFocus)
             }
+        } else if returningToCircadianLocationRow {
+            restoreFocus(.row(PlaybackOptionsPane.circadianLocationSlot))
         } else {
             restoreFocus(preferredFocus)
         }
@@ -933,6 +976,27 @@ struct PlayerOptionsPanel: View {
                 }
             ))
         }
+        if model.engineCapabilities.contains(.volumeBoost) {
+            let slot = -102
+            let boost = model.volumeBoost
+            let surround = model.engineCapabilities.contains(.surroundVolumeBoost)
+            let track = model.audioOptions.first(where: \.isSelected)?.id
+            let step: (Int) -> Void = { direction in
+                guard model.engineCapabilities.contains(.volumeBoost),
+                      model.engineCapabilities.contains(.surroundVolumeBoost) == surround,
+                      model.audioOptions.first(where: \.isSelected)?.id == track else { return }
+                actions.setVolumeBoost(model.volumeBoost.stepped(direction), surround)
+            }
+            let value = boost == .off ? Text("Off")
+                : Text(Double(boost.rawValue) / 100, format: .percent)
+            let option = PlayerOptionsRowSpec(slot: slot, title: "Volume Boost",
+                                              kind: .number(value: value, step: step))
+            adjustments.append(TrackRow(
+                id: slot, header: nil, title: Text(option.title), subtitle: nil,
+                isSelected: false, isToggle: false, submenu: option,
+                action: { step(1) }
+            ))
+        }
         if !adjustments.isEmpty, !rows.isEmpty { rows[0].startsSection = true }
         rows = adjustments + rows
         #endif
@@ -972,7 +1036,6 @@ struct PlayerOptionsPanel: View {
         case .audio:
             let rows = audioRows(model: model, actions: actions)
             return rows.first(where: { !$0.isToggle && $0.isSelected })?.id ?? rows.first?.id ?? 0
-        case .speed: return PlaybackOptionsPane.speedSlot
         case .playback:
             return PlaybackOptionsPane.rows(model: model, zoom: model.videoZoom, actions: actions, openScreen: { _ in }).first?.slot ?? 0
         case .sync:

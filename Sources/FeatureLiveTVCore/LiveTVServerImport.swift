@@ -4,21 +4,41 @@ import Foundation
 
 extension LiveTVPrototypeImportModel {
     public func restoreCachedServerCatalogs(into model: LiveTVPrototypeModel) async {
+        _ = await restoreCachedServerCatalogs(into: model, replacing: nil)
+    }
+
+    /// Accept an already fetched lineup through the same authorization and budget
+    /// checks as a local restore, without starting another discovery or guide load.
+    package func restoreCachedServerCatalogs(
+        into model: LiveTVPrototypeModel,
+        replacing replacement: (source: LiveTVServerSource, authorizationID: String, snapshot: ServerLiveTVCatalogSnapshot)?
+    ) async -> Bool {
         let request = serverRevision
         for source in configuration.servers where source.isEnabled {
+            if let replacement, replacement.source != source { continue }
             guard request == serverRevision, !Task.isCancelled,
-                  ensureCatalogAuthorization(into: model) else { return }
-            let sourceRevision = serverSourceRevisions[source.id, default: 0]
+                  ensureCatalogAuthorization(into: model) else { return false }
             guard let context = authorizedContext(for: source) else {
                 discardUnauthorizedSource(source.id, into: model)
                 continue
             }
             if serverSources.first(where: { $0.id == source.id })?.phase == .loading { continue }
-            if let cached = cachedServerCatalogs[source.id],
+            if let replacement {
+                guard replacement.authorizationID == context.authorizationID else { return false }
+                serverSourceRevisions[source.id, default: 0] &+= 1
+            }
+            let sourceRevision = serverSourceRevisions[source.id, default: 0]
+            if replacement == nil, let cached = cachedServerCatalogs[source.id],
                cached.authorizationID == context.authorizationID, cached.kind == context.kind,
                serverSources.first(where: { $0.id == source.id })?.phase == .loaded { continue }
             do {
-                guard let snapshot = try await context.provider.cachedLiveTVCatalog() else { continue }
+                let snapshot: ServerLiveTVCatalogSnapshot
+                if let replacement {
+                    snapshot = replacement.snapshot
+                } else {
+                    guard let saved = try await context.provider.cachedLiveTVCatalog() else { continue }
+                    snapshot = saved
+                }
                 try Task.checkCancellation()
                 guard acceptServerResult(
                     source, context: context, request: request, sourceRevision: sourceRevision, into: model
@@ -30,6 +50,10 @@ extension LiveTVPrototypeImportModel {
                     try await mapping.value
                 } onCancel: { mapping.cancel() }
                 try Task.checkCancellation()
+                if replacement != nil {
+                    await preparePublication(replacing: source.id, with: restored, into: model)
+                    try Task.checkCancellation()
+                }
                 guard acceptServerResult(
                     source, context: context, request: request, sourceRevision: sourceRevision, into: model
                 ) else { continue }
@@ -42,8 +66,10 @@ extension LiveTVPrototypeImportModel {
                     cachedServerCatalogs[source.id] = previous
                     throw error
                 }
+                if replacement != nil { removeServerGuideWindows(source.id) }
                 updateServerStatus(source.id) {
                     $0.phase = .loaded
+                    if replacement != nil { $0.guidePhase = .idle }
                     $0.failure = nil
                     $0.channelCount = snapshot.channels.count
                     $0.programCount = restored.programs.count
@@ -53,6 +79,7 @@ extension LiveTVPrototypeImportModel {
                     )
                     $0.guideFailure = restored.inlineGuideFailure
                 }
+                if replacement != nil { return true }
             } catch {
                 guard currentServerRequest(source, request: request, sourceRevision: sourceRevision),
                       !isCancellation(error) else { continue }
@@ -66,6 +93,7 @@ extension LiveTVPrototypeImportModel {
                 }
             }
         }
+        return replacement == nil
     }
 
     public func setServerEnabled(
@@ -107,12 +135,13 @@ extension LiveTVPrototypeImportModel {
         try publishPlaylists(into: model)
     }
 
-    public func reloadServers(into model: LiveTVPrototypeModel, forceRefresh: Bool = true) async {
-        _ = await reloadServersResult(into: model, forceRefresh: forceRefresh)
+    @discardableResult
+    public func reloadServers(into model: LiveTVPrototypeModel, forceRefresh: Bool = true) async -> ReloadResult {
+        await reloadServersResult(into: model, forceRefresh: forceRefresh)
     }
 
     func reloadServersResult(
-        into model: LiveTVPrototypeModel, forceRefresh: Bool, sourceID: String? = nil
+        into model: LiveTVPrototypeModel, forceRefresh: Bool, sourceID: String? = nil, warmGuides: Bool = true
     ) async -> ReloadResult {
         if let sourceID { serverSourceRevisions[sourceID, default: 0] &+= 1 }
         else { serverRevision &+= 1 }
@@ -135,7 +164,7 @@ extension LiveTVPrototypeImportModel {
             $0.isEnabled && (sourceID == nil || $0.id == sourceID)
         }
         var result = ReloadResult.completed
-        var pendingGuideDiscovery: [
+        var pendingGuides: [
             (source: LiveTVServerSource, context: LiveTVAuthorizedServerProvider,
              revision: Int, availability: ServerLiveTVAvailability)
         ] = []
@@ -166,8 +195,8 @@ extension LiveTVPrototypeImportModel {
             }
             do {
                 let started = Date()
-                let availability = try await forceRefresh
-                    ? context.provider.refreshLiveTVAvailability() : context.provider.liveTVAvailability()
+                let discovery = try await context.provider.discoverLiveTV(forceRefresh: forceRefresh)
+                let availability = discovery.availability
                 let availabilityElapsed = HandoffDiagnostics.ms(started)
                 try Task.checkCancellation()
                 guard acceptServerResult(
@@ -199,7 +228,7 @@ extension LiveTVPrototypeImportModel {
                 case .available, .unsupportedPlaybackMode:
                     break
                 }
-                let channels = try await context.provider.liveTVChannels()
+                let channels = try await discovery.lineup(from: context.provider)
                 let lineupElapsed = HandoffDiagnostics.ms(started)
                 try Task.checkCancellation()
                 guard acceptServerResult(
@@ -263,18 +292,9 @@ extension LiveTVPrototypeImportModel {
                     $0.lastRefresh = Date()
                     $0.guideFailure = catalog.inlineGuideFailure
                 }
-                guard !channels.isEmpty else { continue }
-                guard availability.supportsGuide else {
-                    pendingGuideDiscovery.append((source, context, sourceRevision, availability))
-                    continue
+                if !channels.isEmpty {
+                    pendingGuides.append((source, context, sourceRevision, availability))
                 }
-                let warmup = context.kind == .plex || context.provider.usesPerChannelLiveTVGuide
-                    ? Array(catalog.channels.prefix(Self.serverGuideWarmupChannelLimit)) : catalog.channels
-                let guideResult = await reloadServerGuidesResult(
-                    channelIDs: warmup.map(\.id), from: model.now, to: model.now.addingTimeInterval(21_600),
-                    into: model, force: true
-                )
-                result = result.merging(guideResult)
             } catch {
                 guard currentServerRequest(source, request: request, sourceRevision: sourceRevision) else {
                     continue
@@ -299,31 +319,38 @@ extension LiveTVPrototypeImportModel {
                 }
             }
         }
-        for pending in pendingGuideDiscovery {
-            guard !Task.isCancelled else { return .cancelled }
+        // Publish every lineup before a slow guide can block browsing another source.
+        for pending in pendingGuides {
+            guard request == serverRevision, !Task.isCancelled else { return .cancelled }
             let source = pending.source
             let context = pending.context
             guard acceptServerResult(
                 source, context: context, request: request, sourceRevision: pending.revision, into: model
             ) else { continue }
             do {
-                guard let supportsGuide = try await context.provider.completeLiveTVGuideDiscovery() else { continue }
-                try Task.checkCancellation()
-                guard acceptServerResult(
-                    source, context: context, request: request, sourceRevision: pending.revision, into: model
-                ), let catalog = cachedServerCatalogs[source.id] else { continue }
-                updateServerStatus(source.id) {
-                    $0.availability = .init(
-                        status: pending.availability.status,
-                        channelCount: catalog.channels.count, supportsGuide: supportsGuide
-                    )
+                if !pending.availability.supportsGuide {
+                    guard let supportsGuide = try await context.provider.completeLiveTVGuideDiscovery() else { continue }
+                    try Task.checkCancellation()
+                    guard acceptServerResult(
+                        source, context: context, request: request, sourceRevision: pending.revision, into: model
+                    ) else { continue }
+                    updateServerStatus(source.id) {
+                        $0.availability = .init(
+                            status: pending.availability.status, channelCount: $0.channelCount, supportsGuide: supportsGuide
+                        )
+                    }
+                    guard supportsGuide else { continue }
                 }
-                guard supportsGuide else { continue }
+                guard warmGuides, let catalog = cachedServerCatalogs[source.id] else { continue }
                 let warmup = context.kind == .plex || context.provider.usesPerChannelLiveTVGuide
                     ? Array(catalog.channels.prefix(Self.serverGuideWarmupChannelLimit)) : catalog.channels
+                // Match the grid's first block so either request can reuse the other's coverage.
+                let start = context.provider.usesPerChannelLiveTVGuide ? Self.guideStart(at: model.now) : model.now
+                // An explicit per-channel refresh already invalidated its windows at admission.
+                // Reuse coverage the viewport obtained while another guide was pending.
                 result = result.merging(await reloadServerGuidesResult(
-                    channelIDs: warmup.map(\.id), from: model.now, to: model.now.addingTimeInterval(21_600),
-                    into: model, force: true
+                    channelIDs: warmup.map(\.id), from: start, to: start.addingTimeInterval(21_600),
+                    into: model, force: !context.provider.usesPerChannelLiveTVGuide
                 ))
             } catch {
                 if isCancellation(error) { return .cancelled }

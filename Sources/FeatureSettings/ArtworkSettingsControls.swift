@@ -96,7 +96,7 @@ public struct ArtworkCustomizationView: View {
         #if os(tvOS)
         ArtworkArea.allCases.filter { $0 != .downloads }
         #else
-        ArtworkArea.allCases.filter { $0 != .topShelf && $0 != .music && $0 != .recommendedHero }
+        ArtworkArea.tabletAndDesktop
         #endif
     }
 

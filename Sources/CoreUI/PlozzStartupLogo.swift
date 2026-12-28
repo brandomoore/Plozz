@@ -96,25 +96,40 @@ enum PlozzStartupExpression: String, CaseIterable {
 }
 
 struct PlozzStartupLogoArtwork: View {
+    @Environment(\.plozzBrand) private var brand
+    @Environment(\.themePalette) private var palette
     let pose: PlozzStartupLogoMotion.Pose
     var expression: PlozzStartupExpression = .wink
 
     var body: some View {
         ZStack {
-            face("PlozzStartupSmile")
-            face(expression.assetName)
+            face(nil)
+                .opacity(brand == .classic ? 1 : 1 - max(pose.primaryOpacity, pose.secondaryOpacity))
+            face(expression)
                 .opacity(pose.primaryOpacity)
-            face(expression.next.assetName)
+            face(expression.next)
                 .opacity(pose.secondaryOpacity)
         }
         .rotationEffect(.degrees(pose.tilt + pose.turn))
     }
 
-    private func face(_ name: String) -> some View {
-        Image(name, bundle: .module)
+    private func face(_ expression: PlozzStartupExpression?) -> some View {
+        let image: Image
+        if brand == .classic {
+            image = Image(expression?.assetName ?? "PlozzStartupSmile", bundle: .module)
+        } else {
+            let role = switch expression {
+            case .wink: "Wink"
+            case .delight: "Delight"
+            case .surprise: "Surprised"
+            case nil: "Neutral"
+            }
+            image = brand.modernArtwork(role, isLight: palette.isLight)
+        }
+        return image
             .renderingMode(.original)
             .resizable()
-            .interpolation(.none)
+            .interpolation(brand == .classic ? .none : .high)
             .scaledToFit()
     }
 }

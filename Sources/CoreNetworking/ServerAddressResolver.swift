@@ -25,14 +25,16 @@ public final class ServerAddressResolver: Sendable {
     }
 
     private let baseURL: URL
+    private let verifiedCandidatesOnly: Bool
     public var addresses: [URL] { state.withLock { $0.addresses } }
     private let probe: Probe
     private let state: Mutex<State>
 
-    public init(baseURL: URL, alternatives: [URL], probe: @escaping Probe) {
+    public init(baseURL: URL, alternatives: [URL], verifiedCandidatesOnly: Bool = false, probe: @escaping Probe) {
         var seen = Set<URL>()
-        let addresses = ([baseURL] + alternatives).filter { seen.insert($0).inserted }
+        let addresses = ((verifiedCandidatesOnly ? [] : [baseURL]) + alternatives).filter { seen.insert($0).inserted }
         self.baseURL = baseURL
+        self.verifiedCandidatesOnly = verifiedCandidatesOnly
         self.probe = probe
         state = Mutex(State(addresses: addresses, current: baseURL))
     }
@@ -49,6 +51,7 @@ public final class ServerAddressResolver: Sendable {
     }
 
     fileprivate func confirmSuccessfulRequest(_ address: URL) {
+        guard !verifiedCandidatesOnly else { return }
         state.withLock {
             if $0.current == address, $0.confirmedAt == nil { $0.confirmedAt = Date() }
         }
@@ -71,7 +74,7 @@ public final class ServerAddressResolver: Sendable {
 
     public func updateAlternatives(_ alternatives: [URL]) {
         var seen = Set<URL>()
-        let addresses = ([baseURL] + alternatives).filter { seen.insert($0).inserted }
+        let addresses = ((verifiedCandidatesOnly ? [] : [baseURL]) + alternatives).filter { seen.insert($0).inserted }
         let previous = state.withLock { state -> Task<URL, Error>? in
             guard state.addresses != addresses else { return nil }
             let previous = state.flight?.task
@@ -84,7 +87,7 @@ public final class ServerAddressResolver: Sendable {
     private func resolveSnapshot(excluding failed: URL?) async throws -> URL {
         try Task.checkCancellation()
         let task = state.withLock { state -> Task<URL, Error> in
-            if state.addresses.count == 1, failed == nil {
+            if !verifiedCandidatesOnly, state.addresses.count == 1, failed == nil {
                 return Task { self.baseURL }
             }
             if failed == nil, let confirmedAt = state.confirmedAt,
@@ -129,7 +132,7 @@ public final class ServerAddressResolver: Sendable {
                     do {
                         // Give a reachable LAN route a short head start, not a
                         // full timeout that would delay every remote connection.
-                        if SourceLocalityClassifier.classify(url: address) != .local {
+                        if candidates.count > 1, SourceLocalityClassifier.classify(url: address) != .local {
                             try await Task.sleep(for: .milliseconds(300))
                         }
                         try Task.checkCancellation()

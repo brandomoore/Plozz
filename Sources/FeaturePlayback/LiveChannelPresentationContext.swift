@@ -11,6 +11,12 @@ public struct LiveChannelPresentationContext {
     public let isVisible: Bool
     public let showsControls: Bool
     public let intendsPlayback: Bool
+    /// True while the channel is playing sound only (radio). There is no video
+    /// to show in a Picture in Picture window, so it must never start one.
+    public let isAudioOnly: Bool
+    /// The profile's "Automatic Picture in Picture" setting.
+    public let automaticPictureInPictureEnabled: Bool
+    public let automaticPiP: AutomaticPictureInPictureHandoff
     public let hasSelectedSubtitle: Bool
     public let continuationChanged: @MainActor (Bool) -> Void
     public let restoreUI: @MainActor () async -> Bool

@@ -4,6 +4,32 @@ The connected account page on TV and mobile offers **Compare with server
 history**, using the shared reviewed import flow. Existing planning-list and
 playback integration remain separate.
 
+## Planning and playback writes
+
+Planning-list Add creates only an absent entry; Remove deletes only a confirmed
+`plan_to_watch` entry that is not being rewatched. Each attempt rechecks the
+exact authenticated anime detail, including on replay. An omitted
+`my_list_status` requires a complete authenticated list (see below); a missing
+field, failed page or missing rewatch flag cannot authorize a destructive write.
+A protected Add does not confirm planning membership or propagate removal on
+the next refresh. Removing an imported film checks the exact planning entry
+even if the import labeled it as a series. Queued work uses the latest token
+for the same profile and connection; changing either invalidates it.
+
+Playback uses an exact native or mapped catalog ID, never a title search. A stop
+at 80% or later can complete a movie or advance a series from absent, planning
+or watching. Earlier episodes do not rewind progress. Only ordinary first-season
+or explicitly absolute numbering qualifies; no later-season offsets or
+multi-episode counts are guessed. A known final episode can complete the title.
+Existing rewatch, completed, on-hold and dropped states are preserved.
+
+These are list mutations, not timestamped play records. Local watchlist,
+playback and reviewed export writes are serialized; MAL does not support a
+conditional PATCH or DELETE against the status read. Another client can still
+edit the entry between requests, and MAL owns completion-status side effects.
+
+## Read-only list progress
+
 The adapter reads `/users/@me` and every `/users/@me/animelist` page using the
 captured profile connection. It omits the status filter and requests `nsfw=true`
 because the default filtering can omit entries from the user's list. This does

@@ -14,8 +14,6 @@ public struct ICloudSetupUnavailableView: View {
         VStack(spacing: 24) {
             OnboardingHeader(Text("Unable to load settings"))
                 .accessibilityAddTraits(.isHeader)
-            Text("Try again to continue without changing your iCloud preference.")
-                .multilineTextAlignment(.center)
             Button("Retry", action: onRetry)
                 .plozzActionButton()
         }

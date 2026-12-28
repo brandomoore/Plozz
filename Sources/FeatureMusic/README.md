@@ -1,14 +1,31 @@
 # FeatureMusic
 
-Music browsing (artists / albums / tracks) and an app-scoped audio
-player that is **independent** of the full-screen video `PlayerViewModel`,
+Music browsing (artists / albums / songs) on **Apple TV, iPhone and iPad**, with
+an app-scoped audio player that is **independent** of the full-screen video `PlayerViewModel`,
 so audio keeps playing as the user navigates the rest of the app.
 The Music tab is integrated into the tvOS shell and, in development/TestFlight
 builds only, the iOS/iPadOS shell. App Store builds do not create the mobile
 music runtime or probe music libraries.
 
+Siri and Shortcuts use `SpokenMusicCatalog` for songs, albums, artists and
+playlists on Mac, Apple TV and music-enabled mobile builds. A saved selection
+is looked up again in its original viewer, account and visible library.
+Play Next and Add to Queue keep the current song and require the same account.
+Playback uses the existing stream resolver, lyrics preferences and play reporting.
+
+`MusicCopy` in CoreModels shares song labels, counts and playback failure text
+with native Mac. Mobile and Mac use `MusicTrack.linkedAlbum` and `linkedArtist`
+for the song menu. Each link keeps the source account and requires a nonblank
+provider ID.
+
+`MusicQueueOrder.step` drives transport and queue previews across platforms.
+Previous restarts after three seconds. Repeat One applies to natural ends, not
+manual skips. The player prerolls only a known, distinct queue occurrence;
+shuffled Repeat All chooses the next pass at the boundary.
+
 The mobile Music landing page puts its large title and the shell's shared circular
-profile button in one scrolling header. The header remains available during
+profile button in one scrolling header, unless the native vertical toolbar
+pins the profile to the rail. The header remains available during
 loading, empty, and failed states. Pushed music pages retain their own native
 navigation and actions.
 Header insets, action sizing and spacing come from
@@ -21,6 +38,19 @@ section spacing and scroll clearance. Album, playlist and recent-track captions
 use the shared poster typography; artist labels use the same title metrics while
 retaining their circular artwork.
 
+Browse grids request the next page within one viewport of the end, including
+when TV focus cannot reach the footer. Each source advances only after a
+successful page. A failed source can be retried without losing loaded cards
+or blocking other sources. Single-library artist grids keep the server's order.
+
+On Apple TV, the Music landing page keeps the root sidebar inset during pushes
+and returns so visible covers keep their size while the rail hides. Pushed
+pages use the full width. Album and playlist pages center the artwork, details, controls
+and optional Now Playing card together. The track list starts at the artwork's
+top edge under all three navigation styles. Selecting a song opens the shell's
+player directly. Back closes it without stopping playback; returning to a
+retained Music or Search page must not present it again.
+
 Development/TestFlight source selection also offers **Navidrome (Subsonic)**.
 It joins the same music browser and player without adding video destinations.
 Plex/Jellyfin/Emby music remains available through their normal account sign-in;
@@ -29,9 +59,10 @@ the additional entry is not required to enable it. See
 
 ## Responsibility
 
-- **Browse UI** — `MusicTabView`, `MusicScreens`, `MusicViewModels`,
-  `MusicAggregator`: artist / album / track screens that aggregate
-  across the active accounts via `MediaProvider`.
+- **Browse UI** — `MusicTabView` and `MusicScreens` use the shared
+  `FeatureMusicCore` landing and browse models. The Mac music library uses
+  the same landing loader and Recently Played merge, scoped to its selected
+  server and library.
 - **Audio engine** — `AudioPlaybackController`:
   - owns a single long-lived `AVQueuePlayer` + manually-managed queue so it
     can resolve each track's stream URL on demand and support shuffle /
@@ -60,6 +91,9 @@ the additional entry is not required to enable it. See
   missing, `MusicArtworkFallback` produces an async closure that asks
   `MetadataKit.ArtworkRouter` for a Deezer / Cover Art Archive image.
   One provider path, one cache.
+- **Cold landing.** While there is no usable snapshot, Music reserves the
+  profile's visible rails in order, with category pills, square covers, and
+  circular artist placeholders. A refresh keeps existing music on screen.
 
 ## Invariants
 
@@ -71,8 +105,10 @@ the additional entry is not required to enable it. See
   observe the same `AudioPlaybackController` injected at `AppShell`.
 - **Server art first.** `MetadataKit` art is a fallback, not the
   default.
-- **Dual-provider.** Browsing works against both Plex and Jellyfin via
-  `MediaProvider` / `JellyfinMusicProvider`.
+- **Capability-based sources.** Browsing detects optional `MusicProvider`
+  conformance on the resolved `MediaProvider` for Plex, Jellyfin and Emby, plus
+  Navidrome/Subsonic in development/TestFlight. A video, share or IPTV account
+  does not automatically provide a music library.
 - **Discovery failures are not empty libraries.** Retain cached availability for
   failed active accounts, while immediately applying disabled/removed accounts.
   Retry transient discovery failures twice (2s/8s); foreground activation and
@@ -85,7 +121,11 @@ the additional entry is not required to enable it. See
   superseded loads cannot publish/cache their fetch results; re-entering the
   page starts a fresh load even if an old cancelled request is still unwinding.
   Account, credential, profile and library-scope changes replace the retained
-  landing model instead of keeping its original provider context.
+  landing model instead of keeping its original provider context. A successful
+  refresh with no results clears retained rows and the matching disk snapshot.
+  A failed history read is not confirmation that the library is empty. Disk snapshots
+  and prewarming use the same identity, including the Plozz profile, server user,
+  Plex Home viewer and visible libraries. Older unscoped snapshots are discarded.
 - **Playlist occurrences are distinct.** Preserve authored order and repeated
   songs. `MusicTrack.playlistEntryID` identifies a loaded occurrence for selection
   and shuffle; `id` remains the provider media ID used for playback/reporting.
@@ -110,7 +150,9 @@ the additional entry is not required to enable it. See
 - **Metadata is not playback readiness.** Mobile system artwork loads off the
   transport path. Duration and artwork completions cannot publish across a newer
   selection; cancelled readiness waits exit instead of spinning until timeout.
-- **Queue edits preserve the playing occurrence.** Reordering uses final
+- **Queue edits preserve the playing occurrence.** `CoreModels.MusicQueueOrder`
+  assigns each insertion a distinct identity, even for identical tracks.
+  Reordering uses final
   positions relative to Up Next. Clearing history or upcoming tracks also
   updates the unshuffled order, and invalidates only the prepared next item.
 - **Mobile authorization is live.** Profile, server-user/credential, offline
@@ -141,11 +183,12 @@ The overlay stays outside that reservation so its position does not move.
 Both docks emphasize play/pause (30-point glyph) over previous/next (22 in the
 wide dock, 24 in the compact dock) and shuffle/repeat (18), without changing
 control spacing or hit regions.
-In tall regular-width windows, the expanded artwork, metadata, scrubber and
-transport form one vertically centered group with bounded internal spacing.
-Opening lyrics or the queue preserves that grouping in the player column;
-landscape and compact-width players retain their existing spacing. The utility
-row remains at the safe-area bottom.
+In regular-width windows the expanded player reserves space for the title,
+scrubber and transport, then gives them the same width as the largest square
+cover that fits. The group sits between the grabber and the output button,
+centered in portrait and slightly above center in landscape. Landscape allows a wider
+cover on larger windows. Pausing shrinks only the cover. The native AirPlay
+picker fills the output button’s 44-point target in the bottom utility row.
 Both dock sizes reuse the expanded player's scaling play/pause transition and
 press feedback. Play/pause retains its press scaling and haptics without a
 circular background highlight, in both the docks and expanded player.
@@ -244,7 +287,7 @@ uses generated silent audio and navigable track labels without connecting to a m
 - `AudioPlaybackController.swift` — the queue / session / remote-command
   / Now-Playing wiring.
 - `MusicArtworkFallback.swift` — how `MetadataKit` art is plugged in.
-- `MusicViewModels.swift` — screen state coordination.
+- [MusicViewModels.swift](../FeatureMusicCore/MusicViewModels.swift) — screen state coordination.
 
 ## AirPlay 2 / HomePod audio-drop recovery
 
@@ -256,28 +299,53 @@ retry, and the self-heal watchdog — are documented in
 [`docs/airplay-audio-recovery.md`](../../docs/airplay-audio-recovery.md). Read it
 before touching the transition/seek/recovery paths in `AudioPlaybackController`.
 
-## FLAC playback
+## FLAC and spatial music
 
-Plex and Jellyfin/Emby advertise native FLAC music playback. The shared
-`AudioPlaybackController` plays the original stream through `AVQueuePlayer`;
-server bandwidth limits can still require transcoding. Source format does not
-guarantee bit-perfect output: the audio session, output route, and receiver
-determine the output format.
+Plex, Jellyfin/Emby and Navidrome/Subsonic can deliver original stereo,
+high-resolution and multichannel FLAC, and native E-AC-3 (including JOC) in
+MP4/M4A or elementary EC3/EAC3 files. The server must index them as songs.
+Plex uses the authenticated part; Jellyfin/Emby negotiate Universal Audio with
+the existing bitrate limit; Subsonic requests the original with `format=raw`.
+Unsupported carriers such as TrueHD or Matroska use the existing server
+fallback where available. AAC/MP3 conversions do not carry JOC. Silo, shares
+and IPTV do not implement `MusicProvider`.
 
-`FLACMusicPlaybackHostedTests` runs in the tvOS hosted presentation suite. Synthetic
-stereo 16-bit/44.1 kHz and 24-bit/96 kHz fixtures cover local decoding, real HTTP
-byte-range playback (including extensionless universal-audio URLs), pause/resume,
-seek, manual queue changes, and natural end-of-track advancement. Assertions
-inspect the actual player clock and audio format, not just optimistic UI state.
-The test publisher mutes speaker output while retaining the real player/session.
-Provider tests separately verify authenticated original-file selection and
-native quality metadata. These checks do not establish physical-device or
-AirPlay output fidelity.
+`AudioPlaybackController` declares multichannel content on the long-form
+playback session. The same `AVQueuePlayer` handles preroll, seeking, background
+playback and AirPlay recovery. It leaves layout, resampling, spatial rendering
+and head tracking to the system and the listener's settings. A stereo route is
+not a reason to request a lossy server conversion. The quality display describes
+delivery, not bit-perfect output: provider predictions are refined from the
+playing track when available. The Now Playing badge below the scrubber uses
+only the detected stream: Atmos requires an explicit Atmos layout on E-AC-3;
+ordinary E-AC-3 shows its codec instead. FLAC, ALAC and linear PCM show
+Lossless. AAC, MP3, AC-3 and Opus show their codec, including after a server
+fallback. The badge clears on track changes. On Apple TV, track details
+separately show technical metadata when enabled.
 
-The shared `Tests/SubtitlePresentationSupport/Fixtures/music-flac-*.flac` tones
-contain no music or third-party recordings. Regenerate them with:
+Protocol references: [Amperfy's original vs. MP3 requests](https://github.com/BLeeEZ/amperfy/blob/dd74c681e812caa73802b6092f4b786b1bb38b3c/AmperfyKit/Api/Subsonic/SubsonicServerApi.swift#L357-L380),
+[Jellyfin Web's native audio profiles](https://github.com/jellyfin/jellyfin-web/blob/23b757caa784e28d195e3bed3e48c40e6075ee72/src/scripts/browserDeviceProfile.js#L812-L860)
+and [Media3's distinction between EC-3 and JOC](https://github.com/androidx/media/blob/8c6678b657ede1e7883fc164ef73ed483c7796c3/libraries/extractor/src/main/java/androidx/media3/extractor/Ac3Util.java#L253-L258).
+No decoder code is imported. See Apple's [multichannel session declaration](https://developer.apple.com/documentation/avfaudio/avaudiosession/setsupportsmultichannelcontent(_:))
+and [player item spatialization](https://developer.apple.com/documentation/avfoundation/avplayeritem/allowedaudiospatializationformats).
+
+`FLACMusicPlaybackHostedTests` runs in `PlozzFocusTests` and
+`PlozziOSPresentationTests`. It mutes the player before starting, reads decoded
+PCM from each FLAC channel and checks real clock progress, HTTP byte ranges,
+pause/resume, seeking, manual changes and natural advancement. A passthrough
+export of only the existing `live-boost-joc` fixture's audio track exercises
+extensionless HTTP playback and checks the player's spatial format list before
+advancing to an AAC fallback. These checks do not establish physical-device
+or AirPlay output fidelity. For a hardware check, play an album with stereo
+and 5.1 FLAC followed by a known JOC song, skip and seek, then change from
+speakers to AirPlay and back. Check route output independently of the badge.
+
+The shared FLAC tones and silent 5.1 E-AC-3 control contain no music or
+third-party recordings. Regenerate them with:
 
 ```sh
+ffmpeg -f lavfi -i 'anullsrc=r=48000:cl=5.1' -t 2 -c:a eac3 -b:a 96k -f mp4 Tests/SubtitlePresentationSupport/Fixtures/music-eac3-51.m4a
 ffmpeg -f lavfi -i 'sine=frequency=440:sample_rate=44100:duration=8' -ac 2 -c:a flac -sample_fmt s16 -map_metadata -1 Tests/SubtitlePresentationSupport/Fixtures/music-flac-16-44100.flac
 ffmpeg -f lavfi -i 'sine=frequency=660:sample_rate=96000:duration=8' -ac 2 -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -map_metadata -1 Tests/SubtitlePresentationSupport/Fixtures/music-flac-24-96000.flac
+ffmpeg -f lavfi -i 'aevalsrc=0.03125*sin(2*PI*100*t)|0.03125*sin(2*PI*120*t)|0.03125*sin(2*PI*125*t)|0.03125*sin(2*PI*50*t)|0.03125*sin(2*PI*150*t)|0.03125*sin(2*PI*160*t):s=96000:d=8:c=5.1' -af 'volume=enable=gt(t\,0.1):volume=0' -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -map_metadata -1 Tests/SubtitlePresentationSupport/Fixtures/music-flac-51-24-96000.flac
 ```

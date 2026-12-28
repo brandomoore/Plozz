@@ -316,7 +316,7 @@ enum HeroForegroundModelBuilder {
                 ? HeroContentPolicy.homeDescription(for: presentation)?.overviewPlainText
                 : nil,
             ratings: ratingPreferences.headerRatings(
-                from: item.ratings, isAnime: presentation.isAnime, hidesRatings: !ratingsVisible
+                from: item.ratings, kind: presentation.kind, isAnime: presentation.isAnime, hidesRatings: !ratingsVisible
             ),
             familyGuidanceAge: ratingPreferences.headerFamilyGuidanceAge(
                 from: presentation.familyGuidanceAge, hidesRatings: !ratingsVisible

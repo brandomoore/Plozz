@@ -1,5 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
+import TrackerSettingsUI
 import CoreModels
 import CoreNetworking
 import CoreUI
@@ -36,6 +37,7 @@ struct SeriesDetailView: View {
     let onSelectServer: ((MediaSourceRef) -> Void)?
     /// Opens another title from the Related row.
     let onSelectRelated: (MediaItem) -> Void
+    let onSelectTag: ((String, MediaItem) -> Void)?
     /// When the page was opened targeting a specific season, that season's id.
     let initialSeasonID: String?
     /// When the page was opened by tapping a specific episode, that episode. The
@@ -179,6 +181,7 @@ struct SeriesDetailView: View {
         onRequestSeasons: (([Int]) -> Void)? = nil,
         onSelectServer: ((MediaSourceRef) -> Void)? = nil,
         onSelectRelated: @escaping (MediaItem) -> Void = { _ in },
+        onSelectTag: ((String, MediaItem) -> Void)? = nil,
         initialSeasonID: String? = nil,
         initialEpisode: MediaItem? = nil,
         capabilities: MediaCapabilities = .detected(),
@@ -200,7 +203,13 @@ struct SeriesDetailView: View {
         self.onRequestSeasons = onRequestSeasons
         self.onSelectServer = onSelectServer
         self.onSelectRelated = onSelectRelated
+        self.onSelectTag = onSelectTag
         self.initialSeasonID = initialSeasonID
+        var initialEpisode = initialEpisode
+        let isLocalEpisode = initialEpisode?.sourceAccountID == series.sourceAccountID
+            && initialEpisode?.seriesID == series.id
+        // A different copy of the show can share numbering, not provider-local IDs.
+        if !isLocalEpisode { initialEpisode?.seasonID = nil }
         self.initialEpisode = initialEpisode
         self.capabilities = capabilities
         self.versionPreferences = versionPreferences
@@ -221,7 +230,7 @@ struct SeriesDetailView: View {
             )
                 ?? initialSeason ?? series
         )
-        _railTargetID = State(initialValue: initialEpisode?.id)
+        _railTargetID = State(initialValue: isLocalEpisode ? initialEpisode?.id : nil)
     }
 
     /// Scroll anchor for the hero, used to keep the page pinned to the top while
@@ -288,6 +297,16 @@ struct SeriesDetailView: View {
             // Background-warm nearby seasons so switching later is instant. A
             // single-season series has no neighbors, so this is a no-op there.
             .task(id: seasonSetKey) { await prewarmAllSeasons() }
+            #if os(tvOS)
+            .background {
+                if let detailEntrance {
+                    SeriesEntranceEarlyRelease(
+                        session: detailEntrance,
+                        contentReady: !currentEpisodes.isEmpty
+                    )
+                }
+            }
+            #endif
             // The hero holds a local copy of its item, so when a watched/watchlist
             // mutation broadcasts (e.g. from the hero's own Watched button), flip
             // the same flags on `heroItem` in place so the visible hero button
@@ -538,7 +557,11 @@ struct SeriesDetailView: View {
                             }
                         },
                         episodeContent: {
+                            let overviewRequest = viewModel.seasonOverviewRequest(for: selectedSeasonID)
                             episodeRail { revealBrowser(using: proxy) }
+                                .task(id: overviewRequest) {
+                                    await viewModel.fillSeasonOverviews(overviewRequest)
+                                }
                         }
                     )
                     .detailEntranceStage(.episodes)
@@ -574,6 +597,7 @@ struct SeriesDetailView: View {
                         relatedEntries: viewModel.relatedTitlesLoader?.entries ?? [],
                         relatedHasResolved: viewModel.relatedTitlesLoader?.hasResolved ?? true,
                         onSelectRelated: onSelectRelated,
+                        onSelectTag: onSelectTag,
                         extrasState: viewModel.extrasState,
                         onSelectExtra: { onPlay($0.playbackItem) },
                         onRetryExtras: {
@@ -592,16 +616,15 @@ struct SeriesDetailView: View {
                         // truthful for the focus engine at both ends. Resting it
                         // parks the extras below the fold (a show with no cast
                         // would otherwise expose its About block over the hero);
-                        // browsing it closes up so Related peeks directly under
+                        // browsing it closes up so the first lower row peeks under
                         // the episode rail. Neither the season bar nor the rail
                         // moves, so no reveal scroll is provoked either way.
                         .padding(.top, SeriesEpisodeBrowserLayout.extrasBrowsingGap)
                         // Parallax on top of the column's shared drop.
-                        .offset(
-                            y: recedeModel.isReceded
-                                ? 0
-                                : SeriesEpisodeBrowserLayout.extrasParallaxDrop
-                        )
+                        .modifier(SeriesRecedeOffset(
+                            recedeModel: recedeModel,
+                            restingOffset: SeriesEpisodeBrowserLayout.extrasParallaxDrop
+                        ))
                         .id(Self.extrasAnchorID)
                     }
                     }
@@ -612,11 +635,12 @@ struct SeriesDetailView: View {
                     // one column and must travel as one. Native focus can still
                     // request a reveal of these moving controls, so the outer
                     // scroll guard owns the page during this animation.
-                    .offset(
-                        y: recedeModel.isReceded
-                            ? 0
-                            : SeriesEpisodeBrowserLayout.browserRestDrop
-                    )
+                    // Read in a leaf modifier: a hero↔browser recede then
+                    // re-evaluates only this offset, never the page or its rail.
+                    .modifier(SeriesRecedeOffset(
+                        recedeModel: recedeModel,
+                        restingOffset: SeriesEpisodeBrowserLayout.browserRestDrop
+                    ))
                 }
                 .frame(minHeight: SeriesEpisodeBrowserLayout.screenHeightReference, alignment: .topLeading)
                 .padding(.bottom, showsLowerDetailContent ? PlozzTheme.Metrics.screenVerticalPadding : 0)
@@ -628,6 +652,7 @@ struct SeriesDetailView: View {
                 // sideways and shove focus off the left edge.
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .mdbListDetailRatings(for: series, spoilers: spoilerSettings)
             // The scroll view can focus a synthetic filler even while its real
             // controls are gated. Do not let early Down scroll through that gap.
             .scrollDisabled(holdsHeroFocusDuringEntrance)
@@ -807,7 +832,7 @@ struct SeriesDetailView: View {
         return ScrollViewReader { proxy in
             if seasons.isEmpty, showsSeasonEntry {
                 LoadingSeasonTab(isFocused: focusedSeasonID == Self.loadingSeasonID)
-                    .focusable(browserHoldsFocus || recedeModel.isReceded)
+                    .modifier(SeriesRecedeFocusable(recedeModel: recedeModel, browserHoldsFocus: browserHoldsFocus))
                     .focusEffectDisabled()
                     .focused($focusedSeasonID, equals: Self.loadingSeasonID)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -995,11 +1020,15 @@ struct SeriesDetailView: View {
         .accessibilityHint("View season statuses or request missing seasons")
         // Before the active season receives focus, remove this geometrically-near
         // trailing control so DOWN from the hero cannot skip the active season.
-        .disabled(!SeriesRequestFocusPolicy.accessoryEnabled(
-            hasOwnedSeasons: !seasons.isEmpty,
-            seasonBarEngaged: seasonBarEngaged,
-            hasRequestHandler: onRequestSeasons != nil
-        ) || !(browserHoldsFocus || recedeModel.isReceded))
+        .modifier(SeriesRecedeEnabled(
+            recedeModel: recedeModel,
+            browserHoldsFocus: browserHoldsFocus,
+            isEligible: SeriesRequestFocusPolicy.accessoryEnabled(
+                hasOwnedSeasons: !seasons.isEmpty,
+                seasonBarEngaged: seasonBarEngaged,
+                hasRequestHandler: onRequestSeasons != nil
+            )
+        ))
         .onChange(of: requestSeasonsFocused) { _, focused in
             if focused {
                 enterSeasonBrowser(onFocusEntered: onFocusEntered)
@@ -1055,9 +1084,9 @@ struct SeriesDetailView: View {
         let isSelected = activeID == season.id
         // The chip focus can land on while *entering* the bar: the active season,
         // falling back to the first one before a selection settles, so the bar is
-        // never momentarily unfocusable during initial load.
-        let isFocusable = (browserHoldsFocus || recedeModel.isReceded)
-            && (seasonBarEngaged || season.id == activeID)
+        // never momentarily unfocusable during initial load. The recede half of
+        // the gate is read by `SeriesRecedeEnabled`, not here.
+        let isEligible = seasonBarEngaged || season.id == activeID
         return SeasonWatchStateMenu(for: season) {
             select(season)
         } label: {
@@ -1087,7 +1116,9 @@ struct SeriesDetailView: View {
         }
         // Remove non-active seasons from the focus system until the bar is engaged,
         // so directional entry can only ever land on the active season (no snap).
-        .disabled(!isFocusable)
+        .modifier(SeriesRecedeEnabled(
+            recedeModel: recedeModel, browserHoldsFocus: browserHoldsFocus, isEligible: isEligible
+        ))
     }
 
     /// Selects `season`: marks it active and kicks off (cached) episode loading
@@ -1095,6 +1126,7 @@ struct SeriesDetailView: View {
     private func select(_ season: MediaItem, explicit: Bool = true) {
         if explicit { hasExplicitSeasonSelection = true }
         selectedSeasonID = season.id
+        viewModel.setActiveSeason(season.id)
         Task {
             await viewModel.loadEpisodes(for: season.id)
             updateRailTarget()
@@ -1122,7 +1154,8 @@ struct SeriesDetailView: View {
     private func episodeRail(onFocusEntered: @escaping () -> Void) -> some View {
         // Owned episodes first, then the season's not-yet-aired ones so a viewer can
         // see (and read about) the rest of the run without leaving the page.
-        let episodes = currentEpisodes + upcomingPlaceholders
+        let library = currentEpisodes
+        let episodes = library + upcomingPlaceholders
         // The episode focus should land on when entering the rail / where it
         // pre-scrolls. We use the STABLE `railTargetID` (updated only on open,
         // season change, or a cross-server switch) rather than the live
@@ -1138,10 +1171,11 @@ struct SeriesDetailView: View {
         // 50 when the id arrived — the apparent post-arrival "renegotiation".
         // Resolve the same fallback synchronously from the final episode pool so
         // the rail's very first frame already uses its permanent target.
-        let target = episodeEntryTarget(in: currentEpisodes)
+        let target = episodeEntryTarget(in: library)
         return SeriesEpisodeRailContent(
             title: railTitle,
             episodes: episodes,
+            diagnosticList: viewModel.episodeRailEvidence(for: series, seasonID: selectedSeasonID),
             spoilerSettings: spoilerSettings,
             targetID: target,
             focusResetToken: episodeRailResetToken,
@@ -1149,7 +1183,7 @@ struct SeriesDetailView: View {
             precedingContainerIDs: precedingSeasonIDs,
             episodeEntry: MediaRowEpisodeEntry(
                 phase: episodeEntryPhase,
-                // Returning through a different Related column must not replace
+                // Returning through a different lower-row column must not replace
                 // the browsed episode with the geometrically nearest card.
                 isActive: browserEntry == .hero || seasonBarEngaged || !browserHoldsFocus,
                 isEnabled: !holdsHeroFocusDuringEntrance,
@@ -1342,10 +1376,19 @@ struct SeriesDetailView: View {
     /// Episodes the rail should show: the selected season's loaded episodes, or
     /// the series' loose episodes when there are no season containers.
     private var currentEpisodes: [MediaItem] {
+        // Reads ONLY the selected season's state: a neighbouring prewarm writes
+        // its own `SeasonEpisodesState` and never invalidates this page.
         if let id = selectedSeasonID, let episodes = viewModel.episodes(for: id) {
             return episodes
         }
         return seasons.isEmpty ? stampedLooseEpisodes : []
+    }
+
+    /// The selected season's episodes from a live fetch; `nil` while only the
+    /// bounded snapshot (or nothing) is known.
+    private var liveCurrentEpisodes: [MediaItem]? {
+        if let id = selectedSeasonID { return viewModel.liveEpisodes(for: id) }
+        return seasons.isEmpty ? stampedLooseEpisodes : nil
     }
 
     /// The selected season's unaired episodes, as non-playable rail entries.
@@ -1537,12 +1580,16 @@ struct SeriesDetailView: View {
 
     private var playTarget: MediaItem? {
         if heroItem.kind == .episode { return viewModel.episodeWithEnrichedBadges(heroItem) }
+        // Require live episodes for automatic Play selection: the restored
+        // snapshot is bounded, so an unwatched episode past its cap would be
+        // missing and the wrong episode would play.
+        guard let liveEpisodes = liveCurrentEpisodes else { return nil }
         // The selection is the show — either nothing is watched or all of it is. Both
         // mean "start from the beginning", so offer the first episode rather than
         // `nextUp`, which returns the *finale* once everything is played.
-        let target = SeriesResume.isFinished(seasons: seasons, episodes: currentEpisodes)
-            ? currentEpisodes.first
-            : SeriesResume.nextUp(in: currentEpisodes)
+        let target = SeriesResume.isFinished(seasons: seasons, episodes: liveEpisodes)
+            ? liveEpisodes.first
+            : SeriesResume.nextUp(in: liveEpisodes)
         return target.map { viewModel.episodeWithEnrichedBadges($0) }
     }
 
@@ -1594,6 +1641,7 @@ struct SeriesDetailView: View {
             return
         }
         selectedSeasonID = id
+        viewModel.setActiveSeason(id)
         await viewModel.loadEpisodes(for: id)
         guard !Task.isCancelled, selectedSeasonID == id else { return }
         await resolveRestingHero(in: id)
@@ -1616,6 +1664,7 @@ struct SeriesDetailView: View {
             return
         }
         selectedSeasonID = seasonID
+        viewModel.setActiveSeason(seasonID)
         await viewModel.loadEpisodes(for: seasonID)
         let pool = viewModel.episodes(for: seasonID) ?? []
         let positional = (target.episode >= 1 && target.episode <= pool.count) ? pool[target.episode - 1] : nil
@@ -1633,11 +1682,10 @@ struct SeriesDetailView: View {
     /// *every* entry point (they all reach this via `prepareInitialSeason`). The
     /// entry points only differ in which hint they hand `SeriesDetailView`:
     ///
-    ///   • a tapped **episode** card (Continue Watching / Recently Added) →
-    ///     `EpisodeContextRoute` → `initialEpisode`;
+    ///   • More Info for a carousel **episode** → `initialEpisode`;
     ///   • a tapped **season** card / "Go to Season" → `SeasonContextRoute` /
     ///     `viewModel.preselectedSeasonID` → `initialSeasonID`;
-    ///   • a plain **series tile** (Library / Home / Search) → no season hint.
+    ///   • ordinary series or episode browsing → current provider resume, no explicit hint.
     ///
     /// Resolution order, most-specific first:
     ///   1. an already-settled selection (e.g. after a season-tab focus);
@@ -1691,9 +1739,7 @@ struct SeriesDetailView: View {
     /// there is not — either because nothing has been watched, or because all of
     /// it has and the pointer is stale.
     ///
-    /// A tapped episode outranks that. Arriving from Continue Watching is an
-    /// explicit request for *that* episode, so it is fronted even if the resume
-    /// point has since moved.
+    /// Explicit episode entry from a carousel slide outranks that resume point.
     ///
     /// Only ever resolves from an **authoritative** pool. A failed fetch caches an
     /// empty list, and acting on that would pin the show fallback with no playable
@@ -1759,6 +1805,7 @@ struct SeriesDetailView: View {
 private struct SeriesEpisodeRailContent: View {
     let title: Text?
     let episodes: [MediaItem]
+    let diagnosticList: EpisodeRailDiagnostic.List?
     let spoilerSettings: SpoilerSettings
     let targetID: String?
     let focusResetToken: Int
@@ -1769,8 +1816,16 @@ private struct SeriesEpisodeRailContent: View {
     let onFocusEntered: () -> Void
     let onSelect: (MediaItem) -> Void
 
+    private struct Evidence: Equatable {
+        let list: EpisodeRailDiagnostic.List
+        let library: Int
+        let upcoming: Int
+    }
+    @Environment(\.episodeRailDiagnostics) private var diagnostics
+    @State private var renderedEvidence: Evidence?
+
     var body: some View {
-        MediaRowView(
+        let row = MediaRowView(
             title: title,
             items: episodes,
             presentation: .episodeColumn,
@@ -1783,8 +1838,20 @@ private struct SeriesEpisodeRailContent: View {
             leadingInset: PlozzTheme.Metrics.heroLeadingPadding,
             onFocusEntered: onFocusEntered,
             episodeEntry: episodeEntry,
-            onSelect: onSelect
+            onSelect: { item in
+                diagnostics?.record(renderedEvidence.map {
+                    EpisodeRailDiagnostic(list: $0.list, libraryCards: $0.library, upcomingCards: $0.upcoming, selected: item)
+                })
+                onSelect(item)
+            }
         )
+        let evidence = diagnosticList.map { list in
+            let upcoming = row.items.lazy.filter(\.isUpcomingUnaired).count
+            return Evidence(list: list, library: row.items.count - upcoming, upcoming: upcoming)
+        }
+        // Equatable episode cards retain their action when only the surrounding rail changes.
+        return row
+        .onChange(of: evidence, initial: true) { _, value in renderedEvidence = value }
         .environment(\.plozzCardCaptionView, .episodes)
         .environment(\.plozzArtworkArea, .episodes)
         .mediaItemActionContext(
@@ -2014,5 +2081,67 @@ private struct SeasonChipFramesKey: PreferenceKey {
         value.merge(nextValue()) { _, new in new }
     }
 }
+
+/// Reads the recede state in its own body, so a hero↔browser recede
+/// re-evaluates this offset alone rather than `SeriesDetailView` and its rail.
+struct SeriesRecedeOffset: ViewModifier {
+    let recedeModel: SeriesHeroRecedeModel
+    let restingOffset: CGFloat
+
+    func body(content: Content) -> some View {
+        content.offset(y: recedeModel.isReceded ? 0 : restingOffset)
+    }
+}
+
+/// `.focusable` gate for browser controls that may take focus once the
+/// browser holds it or the hero has receded. Leaf-isolated like
+/// ``SeriesRecedeOffset``.
+struct SeriesRecedeFocusable: ViewModifier {
+    let recedeModel: SeriesHeroRecedeModel
+    let browserHoldsFocus: Bool
+
+    func body(content: Content) -> some View {
+        content.focusable(browserHoldsFocus || recedeModel.isReceded)
+    }
+}
+
+/// `.disabled` gate for browser controls: enabled only when `isEligible` and
+/// the browser holds focus or the hero has receded.
+struct SeriesRecedeEnabled: ViewModifier {
+    let recedeModel: SeriesHeroRecedeModel
+    let browserHoldsFocus: Bool
+    var isEligible: Bool = true
+
+    func body(content: Content) -> some View {
+        content.disabled(!(isEligible && (browserHoldsFocus || recedeModel.isReceded)))
+    }
+}
+
+#if os(tvOS)
+/// Unlocks navigation as soon as the entrance reaches `.controls` when the
+/// selected season's episodes are ready (a cached revisit or a fast load).
+/// The browser starts revealing with that unlock; the other stages keep playing. See
+/// ``TVDetailEntranceSession/releaseNavigation()``. Observes the session in its
+/// own body so stage changes never re-run the page.
+struct SeriesEntranceEarlyRelease: View {
+    let session: TVDetailEntranceSession
+    let contentReady: Bool
+
+    static func releasesNavigation(stage: DetailEntranceStage, contentReady: Bool) -> Bool {
+        contentReady && stage >= .controls
+    }
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .onChange(
+                of: Self.releasesNavigation(stage: session.stage, contentReady: contentReady),
+                initial: true
+            ) { _, releases in
+                if releases { session.releaseNavigation() }
+            }
+    }
+}
+#endif
 
 #endif

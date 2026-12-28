@@ -46,6 +46,37 @@ private final class FakePipelineProvider: MetadataEnrichmentProvider, @unchecked
 }
 
 final class PipelineShareResolverTests: XCTestCase {
+    func testDatedShareSeriesKeepsItsPremiereYearThroughTheProviderBoundary() async {
+        for (title, original, remake) in [("Dark Matter", 2015, 2024), ("Scrubs", 2001, 2026)] {
+            let http = MetadataDiscoveryHTTPClient { request in
+                let url = try XCTUnwrap(request.url)
+                XCTAssertEqual(url.path, "/search/shows")
+                let hits = [original, remake].map { year in
+                    """
+                    {"show":{"id":\(year),"name":"\(title)","premiered":"\(year)-01-01",
+                    "summary":"\(title) \(year)","image":{"original":"https://art.test/\(year).jpg"},
+                    "externals":{"thetvdb":\(year)}}}
+                    """
+                }
+                return (Data("[\(hits.joined(separator: ","))]".utf8),
+                        try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)))
+            }
+            let tvmaze = TVmazeEnrichmentProvider(client: TVmazeClient(http: http))
+            let resolver = PipelineShareResolver(pipeline: .init(providers: [tvmaze], config: flatConfig([.tvmaze])))
+            for year in [remake, original, 1990] {
+                let record = await resolver.resolve(.init(itemID: "series:\(year)", title: title, year: year,
+                                                          isMovie: false, isAnime: false))
+                if year == 1990 {
+                    XCTAssertFalse(record.isUsable, "Neither namesake matches this year")
+                } else {
+                    XCTAssertEqual(record.providerIDs["Tvdb"], String(year))
+                    XCTAssertEqual(record.overview, "\(title) \(year)")
+                    XCTAssertEqual(record.posterURL?.lastPathComponent, "\(year).jpg")
+                }
+            }
+        }
+    }
+
     func testRetainedResolverUsesLiveOrderAndNeverCallsNewlyDisabledProvider() async throws {
         let tvdbURL = try XCTUnwrap(URL(string: "https://art.example.test/tvdb.jpg"))
         let tmdbURL = try XCTUnwrap(URL(string: "https://art.example.test/tmdb.jpg"))

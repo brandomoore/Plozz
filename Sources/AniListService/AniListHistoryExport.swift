@@ -19,7 +19,7 @@ extension AniListClient {
         guard Self.supportsHistoryExport(item) else { throw TrackerHistoryExportError.unsupported }
         let aniListID = Self.exportID(item, .aniList)
         let malID = Self.exportID(item, .myAnimeList)
-        let result = try await exportMovie(
+        let result = try await listTarget(
             mediaID: aniListID, malID: malID, accessToken: accessToken, validateScope: validateScope
         )
         guard let media = result.Media,
@@ -34,7 +34,7 @@ extension AniListClient {
         _ target: AniListHistoryExportTarget, accessToken: String,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerHistoryExportState {
-        let result = try await exportMovie(
+        let result = try await listTarget(
             mediaID: target.mediaID, malID: nil, accessToken: accessToken, validateScope: validateScope
         )
         guard result.Viewer.id == target.userID else { throw TrackerHistoryError.scopeChanged }
@@ -46,6 +46,15 @@ extension AniListClient {
     }
 
     func exportMovieCompletion(
+        _ target: AniListHistoryExportTarget, accessToken: String,
+        authorize: @escaping @Sendable () async throws -> Void
+    ) async throws {
+        try await Self.mutationGate.runUnlessCancelled {
+            try await sendMovieCompletion(target, accessToken: accessToken, authorize: authorize)
+        }
+    }
+
+    private func sendMovieCompletion(
         _ target: AniListHistoryExportTarget, accessToken: String,
         authorize: @escaping @Sendable () async throws -> Void
     ) async throws {
@@ -103,20 +112,20 @@ extension AniListClient {
         item.providerID(namespace).flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil }
     }
 
-    private func exportMovie(
-        mediaID: Int?, malID: Int?, accessToken: String,
+    func listTarget(
+        mediaID: Int?, malID: Int?, kind: MediaItemKind? = .movie, accessToken: String,
         validateScope: @escaping @Sendable () async throws -> Void
-    ) async throws -> MovieExportResponse {
+    ) async throws -> AniListTargetResponse {
         let variables: [String: AniListVariable]
         if let mediaID, mediaID > 0 { variables = ["id": .int(mediaID)] }
         else if let malID, malID > 0 { variables = ["malId": .int(malID)] }
         else { throw TrackerHistoryExportError.unsupported }
-        let result: MovieExportResponse = try await historyQuery(
+        let result: AniListTargetResponse = try await historyQuery(
             """
             query ($id: Int, $malId: Int) {
               Viewer { id }
               Media(id: $id, idMal: $malId, type: ANIME) {
-                id idMal type format
+                id idMal type format episodes
                 mediaListEntry {
                   id userId mediaId status progress repeat score(format: POINT_10_DECIMAL) updatedAt
                   media { id idMal type format title { romaji english } }
@@ -127,17 +136,22 @@ extension AniListClient {
             variables: variables, accessToken: accessToken, validateScope: validateScope
         )
         guard result.Viewer.id > 0 else { throw TrackerHistoryError.invalidObservation }
-        guard let media = result.Media, media.type == "ANIME", media.format == "MOVIE" else {
+        guard let media = result.Media, media.type == "ANIME" else {
             throw TrackerHistoryExportError.unsupported
         }
-        guard media.id > 0, media.idMal.map({ $0 > 0 }) ?? true,
+        if let kind {
+            guard let format = media.format,
+                  kind == .movie ? format == "MOVIE" : ["TV", "TV_SHORT", "OVA", "ONA", "SPECIAL"].contains(format)
+            else { throw TrackerHistoryExportError.unsupported }
+        }
+        guard media.id > 0, media.episodes.map({ $0 > 0 }) ?? true, media.idMal.map({ $0 > 0 }) ?? true,
               mediaID.map({ $0 == media.id }) ?? true,
               malID.map({ $0 == media.idMal }) ?? true else {
             throw TrackerHistoryError.invalidObservation
         }
         if let entry = media.mediaListEntry {
             guard entry.userId == result.Viewer.id, entry.mediaId == media.id,
-                  entry.media.idMal == media.idMal, entry.media.format == "MOVIE" else {
+                  entry.media.idMal == media.idMal, entry.media.format == media.format else {
                 throw TrackerHistoryError.invalidObservation
             }
             _ = try entry.observation()
@@ -146,16 +160,17 @@ extension AniListClient {
     }
 }
 
-private struct MovieExportResponse: Decodable {
+struct AniListTargetResponse: Decodable {
     struct Owner: Decodable { let id: Int }
     struct MediaValue: Decodable {
         let id: Int
         let idMal: Int?
         let type: String
         let format: String?
+        let episodes: Int?
         let mediaListEntry: AniListHistoryEntry?
 
-        private enum CodingKeys: String, CodingKey { case id, idMal, type, format, mediaListEntry }
+        private enum CodingKeys: String, CodingKey { case id, idMal, type, format, episodes, mediaListEntry }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             guard values.contains(.mediaListEntry) else { throw TrackerHistoryError.incompleteSnapshot }
@@ -163,11 +178,21 @@ private struct MovieExportResponse: Decodable {
             idMal = try values.decodeIfPresent(Int.self, forKey: .idMal)
             type = try values.decode(String.self, forKey: .type)
             format = try values.decodeIfPresent(String.self, forKey: .format)
+            episodes = try values.decodeIfPresent(Int.self, forKey: .episodes)
             mediaListEntry = try values.decodeIfPresent(AniListHistoryEntry.self, forKey: .mediaListEntry)
         }
     }
     let Viewer: Owner
     let Media: MediaValue?
+
+    private enum CodingKeys: String, CodingKey { case Viewer, Media }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        guard values.contains(.Media) else { throw TrackerHistoryError.incompleteSnapshot }
+        Viewer = try values.decode(Owner.self, forKey: .Viewer)
+        Media = try values.decodeIfPresent(MediaValue.self, forKey: .Media)
+    }
 }
 
 private struct MovieExportAcknowledgement: Decodable {

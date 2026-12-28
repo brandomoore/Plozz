@@ -8,18 +8,7 @@ import XCTest
 
 @MainActor
 final class NativeGridMediaHostedTests: XCTestCase {
-    func testRealCollectionCellFocusEnlargesRenderedPosterWithoutProjectingCaption() async throws {
-        let scene = try XCTUnwrap(
-            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                .first { $0.activationState == .foregroundActive })
-        let previous = scene.windows.first(where: \.isKeyWindow)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-            previous?.makeKeyAndVisible()
-        }
+    private func cachedPosterURL() async throws -> URL {
         let url = URL(string: "https://native-grid-fixture.example.test/\(UUID().uuidString).png")!
         let image = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 300)).image {
             UIColor(red: 0.05, green: 0.25, blue: 0.9, alpha: 1).setFill()
@@ -37,6 +26,78 @@ final class NativeGridMediaHostedTests: XCTestCase {
             for: URLRequest(url: requestURL))
         let decoded = await ArtworkImageCache.shared.image(for: url, variant: .posterCard)
         XCTAssertNotNil(decoded)
+        return url
+    }
+
+    func testScrollingGridRevealsPrefetchedArtOnlyWhenReplacingAPlaceholder() async throws {
+        let url = try await cachedPosterURL()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let controller = GridController(style: .borderless, artworkURL: url, pendingIndex: 1)
+        window.rootViewController = controller
+        controller.view.backgroundColor = .red
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        window.layoutIfNeeded()
+        let collection = controller.collection
+        let ready = try XCTUnwrap(collection.cellForItem(at: IndexPath(item: 0, section: 0)))
+        let cell = try XCTUnwrap(collection.cellForItem(at: IndexPath(item: 1, section: 0)) as? NativeTVLibraryCell)
+        let key = PosterArtworkReveal.animationKey
+        let first = try XCTUnwrap(descendant(NativePosterImageView.self, in: ready))
+        XCTAssertNotNil(first.image)
+        XCTAssertNil(first.layer.animation(forKey: key), "A cached first frame must not fade.")
+        let artwork = try XCTUnwrap(descendant(NativePosterImageView.self, in: cell))
+        let placeholder = try XCTUnwrap(artwork.image)
+        // The middle stays inside the tile throughout the 100-point scroll.
+        let center = artwork.convert(CGPoint(x: artwork.bounds.midX, y: artwork.bounds.midY), to: window)
+        let tile = try renderedPosterPixel(in: window, at: center)
+        XCTAssertLessThan(abs(Int(tile[0]) - Int(tile[2])), 5, "Start on the gray placeholder, not the red page.")
+        collection.contentInset.bottom += 400
+        collection.setContentOffset(CGPoint(x: 0, y: 100), animated: true)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while collection.contentOffset.y <= 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(collection.isScrollAnimating)
+        cell.configure(
+            item: MediaItem(id: "late", title: "Late title", kind: .movie, posterURL: url),
+            spoilerSettings: .default, environment: controller.environment
+        )
+        cell.updateConfiguration(using: cell.configurationState)
+        cell.layoutIfNeeded()
+        XCTAssertFalse(artwork.image === placeholder)
+        var pixels: [[UInt8]] = []
+        while collection.isScrollAnimating, ContinuousClock.now < deadline {
+            pixels.append(try renderedPosterPixel(in: window, at: center, afterScreenUpdates: false))
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(pixels.contains { Int($0[2]) > Int(tile[2]) + 5 && $0[2] < 215 },
+                      "No intermediate frame between the gray placeholder and blue poster: \(pixels)")
+        XCTAssertTrue(pixels.allSatisfy { Int($0[0]) <= Int(tile[0]) + 5 },
+                      "Red page flashed through the scrolling tile: \(pixels)")
+        cell.prepareForReuse()
+        XCTAssertNil(artwork.layer.animation(forKey: key), "The next item must not inherit a fade.")
+    }
+
+    func testRealCollectionCellFocusEnlargesRenderedPosterWithoutProjectingCaption() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let url = try await cachedPosterURL()
 
         for style in [CardStyle.framed, .borderless] {
             let controller = GridController(style: style, artworkURL: url)
@@ -254,6 +315,7 @@ final class NativeGridMediaHostedTests: XCTestCase {
 private final class GridController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate {
     let collection: UICollectionView
     let artworkURL: URL
+    let pendingIndex: Int?
     var environment = EnvironmentValues()
     var focusedIndex = 0
 
@@ -263,8 +325,9 @@ private final class GridController: UIViewController, UICollectionViewDataSource
         IndexPath(item: focusedIndex, section: 0)
     }
 
-    init(style: CardStyle, artworkURL: URL) {
+    init(style: CardStyle, artworkURL: URL, pendingIndex: Int? = nil) {
         self.artworkURL = artworkURL
+        self.pendingIndex = pendingIndex
         environment.plozzCardStyle = style
         environment.plozzCardCaptionsHidden = false
         environment.plozzCardFocusStyle = .system
@@ -300,7 +363,8 @@ private final class GridController: UIViewController, UICollectionViewDataSource
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "poster", for: indexPath)
         (cell as? NativeTVLibraryCell)?.configure(
-            item: MediaItem(id: "\(indexPath.item)", title: "Native library poster", kind: .movie, posterURL: artworkURL),
+            item: indexPath.item == pendingIndex ? nil
+                : MediaItem(id: "\(indexPath.item)", title: "Native library poster", kind: .movie, posterURL: artworkURL),
             spoilerSettings: .default, environment: environment
         )
         return cell

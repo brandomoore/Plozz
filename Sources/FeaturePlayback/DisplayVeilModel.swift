@@ -176,6 +176,7 @@ public final class DisplayVeilModel {
         veilOpacity = 1
         engagedAt = now()
         engagedKind = kind
+        DisplayTransitionDiagnostics.emit("windowVeil engage kind=\(kind)")
 
         let sleep = self.sleep
         // No-settle fallback: if the display never reports a mode-switch-end, clear
@@ -206,6 +207,7 @@ public final class DisplayVeilModel {
         guard isEngaged else { return }
         let gap = max(0, now() - engagedAt)
         let buffer = postSettleHold(forGap: gap, kind: engagedKind)
+        DisplayTransitionDiagnostics.emit(String(format: "windowVeil settle gap=%.0fms hold=%.0fms", gap * 1000, buffer * 1000))
 
         // Replace whatever lower-timer is pending (the no-settle fallback, or an
         // earlier settle's hold) with one keyed off this — the latest — settle, so
@@ -246,6 +248,10 @@ public final class DisplayVeilModel {
     /// fade unconditional — and the duration is chosen per transition kind.
     public func lower() {
         cancelTasks()
+        if isEngaged {
+            DisplayTransitionDiagnostics.emit(String(format: "windowVeil lower after=%.0fms fade=%.0fms",
+                                                     max(0, now() - engagedAt) * 1000, fadeOutDuration * 1000))
+        }
         isEngaged = false
         guard veilOpacity != 0 else { return }
         withAnimation(.easeInOut(duration: fadeOutDuration)) {

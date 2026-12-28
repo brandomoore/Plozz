@@ -10,7 +10,7 @@ struct LiveChannelDiagnostics {
     #endif
 
     enum Event: String {
-        case load, retry, pause, resume, seek, seekCompleted, suspend, foreground
+        case load, retry, pause, resume, seek, seekCompleted, seekNotConfirmed, suspend, foreground
         case failure, startupTimeout, stallTimeout, ended, stop
         case initializationFailure, sourceReset, retune, retuneExhausted
         case tuneToFirstFrame

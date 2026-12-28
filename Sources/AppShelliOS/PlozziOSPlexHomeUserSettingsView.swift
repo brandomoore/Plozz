@@ -33,7 +33,14 @@ struct PlozziOSPlexHomeUserSettingsView: View {
         }
         .navigationTitle("Plex User")
         .navigationBarTitleDisplayMode(.inline)
-        .interactiveDismissDisabled(pendingSelection != nil)
+        .interactiveDismissDisabled(onDecline != nil || pendingSelection != nil)
+        .toolbar {
+            if onDecline != nil, let selectedUser = users.first(where: isSelected), pendingSelection == nil {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { select(selectedUser) }
+                }
+            }
+        }
         .task(id: account.connectionScopeKey) {
             isLoading = true
             users = await appModel.plexHomeUsers.plexHomeUsers(forAccountID: account.id)
@@ -117,17 +124,10 @@ struct PlozziOSPlexHomeUserSettingsView: View {
 
     private func userButton(_ user: PlexHomeUser) -> some View {
         Button {
-            appModel.plexHomeUsers.setPlexHomeUserForActiveProfile(accountID: account.id, user: user)
-            if let request = appModel.plexHomeUsers.pendingPlexPINRequest,
-               request.accountID == account.id, request.homeUserID == user.id {
-                selectionRequest = request
-                appModel.inlinePlexPINRequest = request
-            }
+            select(user)
         } label: {
             HStack(spacing: 12) {
-                AsyncImage(url: user.avatarURL) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
+                FallbackAsyncImage(urls: [account.homePhotoURL(userID: user.id, fallback: user.avatarURL)].compactMap { $0 }, variant: .musicThumbnail) {
                     Image(systemName: "person.crop.circle.fill")
                         .resizable()
                         .plozzForeground(.secondary)
@@ -168,8 +168,16 @@ struct PlozziOSPlexHomeUserSettingsView: View {
     }
 
     private func isSelected(_ user: PlexHomeUser) -> Bool {
-        let binding = appModel.profiles.activeProfile.homeUserBinding(forPlexAccount: account.id)
-        return binding?.homeUserID == user.id || (binding == nil && user.isAdmin)
+        appModel.profiles.activeProfile.homeUserBinding(forPlexAccount: account.id)?.homeUserID == user.id
+    }
+
+    private func select(_ user: PlexHomeUser) {
+        appModel.plexHomeUsers.setPlexHomeUserForActiveProfile(accountID: account.id, user: user)
+        if let request = appModel.plexHomeUsers.pendingPlexPINRequest,
+           request.accountID == account.id, request.homeUserID == user.id {
+            selectionRequest = request
+            appModel.inlinePlexPINRequest = request
+        }
     }
 
     private func releaseSelection() {

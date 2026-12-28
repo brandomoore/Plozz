@@ -309,6 +309,23 @@ final class CinematicDetailTransitionHostedTests: XCTestCase {
         XCTAssertEqual(fixture.model.stages, [.artwork, .logo, .metadata, .controls, .episodes, .complete])
     }
 
+    func testEarlySeriesNavigationRevealsEpisodePixelsDuringControls() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.close() }
+        fixture.model.revealsEpisodesLast = true
+        fixture.model.open(in: fixture.window, usesCard: true)
+        try await waitUntil { fixture.model.session?.stage == .controls }
+        let session = try XCTUnwrap(fixture.model.session)
+        let frame = try XCTUnwrap(fixture.model.frames[.episodes])
+        XCTAssertLessThan(try pixel(fixture.window, at: frame)[0], 30)
+        session.releaseNavigation()
+        try await waitUntil {
+            session.stage != .controls || ((try? self.pixel(fixture.window, at: frame)[0]) ?? 0) > 30
+        }
+        XCTAssertEqual(session.stage, .controls, "Unlocked navigation must reveal the browser before the next stage.")
+        XCTAssertGreaterThan(try pixel(fixture.window, at: frame)[0], 30)
+    }
+
     func testCardZoomPauseStagesAndReverseReturnUseTheRealSource() async throws {
         let fixture = try await makeFixture()
         defer { fixture.close() }

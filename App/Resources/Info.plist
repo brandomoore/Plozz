@@ -12,6 +12,14 @@
 	<string>Plozz</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIcons</key>
+	<dict>
+		<key>CFBundleAlternateIcons</key>
+		<array>
+			<string>Mascot</string>
+			<string>Classic</string>
+		</array>
+	</dict>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -63,6 +71,10 @@
 	<string>$(LASTFM_SHARED_SECRET)</string>
 	<key>MALClientID</key>
 	<string>$(MAL_CLIENT_ID)</string>
+	<key>MDBListDeviceClientID</key>
+	<string>$(MDBLIST_DEVICE_CLIENT_ID)</string>
+	<key>MDBListPKCEClientID</key>
+	<string>$(MDBLIST_PKCE_CLIENT_ID)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
@@ -71,6 +83,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_jellyfin._tcp</string>
+		<string>_emby._tcp</string>
 		<string>_smb._tcp</string>
 		<string>_plozz-pair._tcp</string>
 	</array>
@@ -82,6 +95,8 @@
 	</array>
 	<key>OMDBAPIKey</key>
 	<string>$(OMDB_API_KEY)</string>
+	<key>OpenSubtitlesAPIKey</key>
+	<string>$(OPENSUBTITLES_API_KEY)</string>
 	<key>PlozzDevelopmentFeature</key>
 	<string>$(PLOZZ_DEV_FEATURE)</string>
 	<key>PlozzReleaseChannel</key>

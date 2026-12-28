@@ -1,9 +1,158 @@
+import Vision
 import XCTest
 
 @MainActor
 final class PlaybackOptionsRemoteTests: XCTestCase {
+    func testLongSubtitleListKeepsFocusOnSelectionAndReopensAtTheSelectedTrack() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--subtitle-style-input-fixture", "--production-player-input", "--long-subtitle-list"]
+        app.launch()
+        defer { app.terminate() }
+
+        let remote = XCUIRemote.shared
+        let toolbar = app.buttons["player-control-captions.bubble"]
+        let off = app.buttons["player-option-row-0"]
+        let track = app.buttons["player-option-row-26"]
+        let next = app.buttons["player-option-row-27"]
+        XCTAssertTrue(toolbar.waitForExistence(timeout: 10))
+        remote.press(.up)
+        XCTAssertTrue(waitUntil { toolbar.hasFocus })
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { off.exists && off.hasFocus })
+        for _ in 0..<26 { remote.press(.down) }
+        XCTAssertTrue(waitUntil { track.exists && track.hasFocus })
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { track.isSelected && track.hasFocus })
+        remote.press(.menu)
+        XCTAssertTrue(waitUntil { toolbar.hasFocus })
+        remote.press(.select)
+        XCTAssertTrue(waitUntil { track.exists && track.isSelected && track.isHittable && track.hasFocus })
+        remote.press(.down)
+        XCTAssertTrue(waitUntil { next.exists && next.hasFocus })
+        remote.press(.up)
+        XCTAssertTrue(waitUntil { track.hasFocus })
+    }
+
+    func testAudioMarqueeOnRepeatedRemoteHandoffs() throws {
+        try checkMarquee(downloads: false)
+    }
+
+    func testSubtitleDownloadMarqueeOnRepeatedRemoteHandoffs() throws {
+        try checkMarquee(downloads: true)
+    }
+
+    private func checkMarquee(downloads: Bool) throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "This scenario exercises two moving titles.")
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--subtitle-style-input-fixture", "--production-player-input", "--marquee-tracks"]
+        app.launch()
+        defer { app.terminate() }
+        let toolbar = app.buttons[downloads ? "player-control-captions.bubble" : "player-control-waveform"]
+        XCTAssertTrue(toolbar.waitForExistence(timeout: 10))
+        XCUIRemote.shared.press(.up)
+        for _ in 0..<8 where !toolbar.hasFocus {
+            let current = app.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+            XCUIRemote.shared.press(current.exists && current.frame.midX > toolbar.frame.midX ? .left : .right)
+        }
+        XCTAssertTrue(toolbar.hasFocus, app.debugDescription)
+        XCUIRemote.shared.press(.select)
+        if downloads {
+            let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Download subtitles'")).firstMatch
+            XCTAssertTrue(entry.waitForExistence(timeout: 5), app.debugDescription)
+            for _ in 0..<4 where !entry.hasFocus { XCUIRemote.shared.press(.down) }
+            XCTAssertTrue(entry.hasFocus)
+            XCUIRemote.shared.press(.select)
+        }
+        let first = downloads ? app.buttons.matching(NSPredicate(format: "label CONTAINS 'First archive'")).firstMatch
+            : app.buttons["player-option-row-0"]
+        let second = downloads ? app.buttons.matching(NSPredicate(format: "label CONTAINS 'Second archive'")).firstMatch
+            : app.buttons["player-option-row-1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5), app.debugDescription)
+        for _ in 0..<6 where !first.hasFocus { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(first.hasFocus, app.debugDescription)
+        let screenWidth = app.frame.width
+        var restingInset: CGFloat?
+        func waitForEnd(_ tail: String, resting: String, in row: XCUIElement) throws {
+            let deadline = Date().addingTimeInterval(16)
+            var screen = ""
+            // Full-screen recognition on a 4K TV can take longer than the
+            // marquee holds at the end. Sample just the two rows under test.
+            let rows = first.frame.union(second.frame)
+            let origin = row.frame.minX
+            repeat {
+                let screenshot = XCUIScreen.main.screenshot()
+                let full = try XCTUnwrap(screenshot.image.cgImage)
+                let scale = CGFloat(full.width) / screenWidth
+                let crop = rows.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+                let image = try XCTUnwrap(full.cropping(to: crop))
+                let rowX = origin - crop.minX / scale
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .fast
+                request.usesLanguageCorrection = false
+                try VNImageRequestHandler(cgImage: image).perform([request])
+                let lines = request.results ?? []
+                screen = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
+                guard let line = lines.first(where: { $0.topCandidates(1).first?.string.hasPrefix(resting) == true }) else {
+                    return XCTFail("Unfocused title lost its beginning: \(screen)")
+                }
+                // Vision locates the line vertically; its estimated horizontal
+                // bounds jitter. Measure the actual first bright glyph instead.
+                let box = line.boundingBox
+                let band = CGRect(x: (rowX + 5) * scale, y: (1 - box.maxY) * CGFloat(image.height),
+                                  width: 180 * scale, height: box.height * CGFloat(image.height)).integral
+                let glyphX = try self.firstBrightColumn(in: XCTUnwrap(image.cropping(to: band)))
+                let inset = (band.minX + CGFloat(glyphX)) / scale - rowX
+                if let restingInset {
+                    XCTAssertEqual(inset, restingInset, accuracy: 2,
+                                   "Unfocused \(resting) moved away from its leading inset: \(screen)")
+                } else { restingInset = inset }
+                if screen.contains(tail) { return }
+                Thread.sleep(forTimeInterval: 0.18)
+            } while Date() < deadline
+            XCTFail("Focused title never revealed \(tail): \(screen)")
+        }
+        try waitForEnd("FINAL MIX", resting: "Russian", in: second)
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(second.hasFocus)
+        try waitForEnd("SECOND MIX", resting: "English", in: first)
+        for dwell in [0.1, 0.8, 1.5, 0.1] {
+            XCUIRemote.shared.press(.up)
+            XCTAssertTrue(first.hasFocus)
+            Thread.sleep(forTimeInterval: dwell)
+            XCUIRemote.shared.press(.down)
+            XCTAssertTrue(second.hasFocus)
+        }
+        try waitForEnd("SECOND MIX", resting: "English", in: first)
+        if downloads {
+            for _ in 0..<8 { XCUIRemote.shared.press(.down) }
+            for _ in 0..<9 { XCUIRemote.shared.press(.up) }
+            XCTAssertTrue(first.hasFocus)
+            try waitForEnd("FINAL MIX", resting: "Russian", in: second)
+            XCUIRemote.shared.press(.down)
+            XCTAssertTrue(second.hasFocus)
+            try waitForEnd("SECOND MIX", resting: "English", in: first)
+        }
+    }
+
+    private func firstBrightColumn(in image: CGImage) throws -> Int {
+        let width = image.width, height = image.height
+        var ink = [UInt8](repeating: 0, count: width * height)
+        try ink.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return try XCTUnwrap((0..<width).first { x in (0..<height).contains { ink[$0 * width + x] > 160 } },
+                             "No visible glyphs at the beginning of the unfocused title.")
+    }
+
     func testInitiallyFocusedMoreRecoversFirstRejectedLeft() {
-        checkInitiallyFocusedMoreEscape(.left, destination: "live-channel-subtitles")
+        let app = checkInitiallyFocusedMoreEscape(.left, destination: "live-channel-audio")
+        XCUIRemote.shared.press(.down)
+        assertNativeFocus("live-channel-timeline", in: app, step: "down-out-of-audio")
+        XCTAssertTrue(nativeTransportReport(app).contains("failed=2"))
     }
 
     func testInitiallyFocusedMoreRecoversFirstRejectedDown() {
@@ -33,12 +182,15 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
         let watch = app.buttons["Watch channel"]
         XCTAssertTrue(waitUntil { watch.exists && watch.hasFocus }, app.debugDescription)
         XCUIRemote.shared.press(.select)
+        assertNativeFocus("live-channel-reveal-surface", in: app, step: "before-reveal")
+        XCUIRemote.shared.press(.select)
         assertNativeFocus("live-channel-timeline", in: app, step: "normal-timeline-entry")
         XCUIRemote.shared.press(.up)
         assertNativeFocus("live-channel-go-live", in: app, step: "normal-first-up")
     }
 
-    private func checkInitiallyFocusedMoreEscape(_ direction: XCUIRemote.Button, destination: String) {
+    @discardableResult
+    private func checkInitiallyFocusedMoreEscape(_ direction: XCUIRemote.Button, destination: String) -> XCUIApplication {
         continueAfterFailure = false
         let app = launchInitiallyFocusedMore()
         XCUIRemote.shared.press(direction)
@@ -46,6 +198,7 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
         let report = nativeTransportReport(app)
         XCTAssertNotNil(report.range(of: #"rejected=[1-9]\d*"#, options: .regularExpression), report)
         XCTAssertTrue(report.contains("failed=1"), report)
+        return app
     }
 
     private func launchInitiallyFocusedMore() -> XCUIApplication {
@@ -158,28 +311,30 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
     }
 
     func testRemoteInlineSpeedZoomSubmenuAndBackUseTheProductionPlayer() throws {
+        continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--subtitle-style-input-fixture", "--production-player-input", "--playback-options"]
         app.launch()
         defer { app.terminate() }
         let playback = app.buttons["player-control-ellipsis"]
-        let rate = app.buttons["player-control-speedometer"]
         XCTAssertTrue(playback.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["player-control-speedometer"].exists)
         XCUIRemote.shared.press(.up)
-        for _ in 0..<3 where !rate.hasFocus { XCUIRemote.shared.press(.right) }
-        XCTAssertTrue(waitUntil { rate.hasFocus }, app.debugDescription)
+        for _ in 0..<3 where !playback.hasFocus { XCUIRemote.shared.press(.right) }
+        XCTAssertTrue(waitUntil { playback.hasFocus }, app.debugDescription)
         XCUIRemote.shared.press(.select)
 
         let zoom = app.buttons["player-settings-row-0"]
         let speed = app.buttons["player-settings-row-2"]
+        XCTAssertTrue(waitUntil { zoom.hasFocus })
+        XCUIRemote.shared.press(.down)
         XCTAssertTrue(waitUntil { speed.hasFocus })
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(waitUntil { app.staticTexts["player-options-speed"].label == "1.55" })
         XCTAssertTrue(speed.hasFocus)
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(waitUntil { rate.hasFocus && (rate.value as? String) == "1.55×" })
-        XCUIRemote.shared.press(.right)
-        XCTAssertTrue(waitUntil { playback.hasFocus })
+        XCTAssertTrue(speed.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(waitUntil { playback.hasFocus }, app.debugDescription)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(waitUntil { zoom.hasFocus })
         XCUIRemote.shared.press(.select)
@@ -219,8 +374,8 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
         XCTAssertTrue(waitUntil { app.staticTexts["player-options-play-pause"].label == "1" },
                       "The native input host must not swallow the player's Play/Pause command.")
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(waitUntil { zoom.exists && zoom.hasFocus && !speed.exists },
-                      "Back returns to More with Zoom Mode focused; speed has its own button.")
+        XCTAssertTrue(waitUntil { zoom.hasFocus && speed.exists },
+                      "Back returns to More with Zoom Mode focused and Speed available.")
         XCTAssertEqual(app.staticTexts["player-zoom-percent"].label, String(percent))
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(waitUntil { app.staticTexts["player-options-panel-open"].label == "false" && playback.hasFocus },
@@ -245,23 +400,21 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
                 let watch = app.buttons["Watch channel"]
                 XCTAssertTrue(waitUntil { watch.exists && watch.hasFocus }, app.debugDescription)
                 XCUIRemote.shared.press(.select)
+                assertNativeFocus("live-channel-reveal-surface", in: app, step: "before-reveal")
+                XCUIRemote.shared.press(.select)
             }
             let audio = app.buttons[live ? "live-channel-audio" : "player-control-waveform"]
             let subtitles = app.buttons[live ? "live-channel-subtitles" : "player-control-captions.bubble"]
             let more = app.buttons[live ? "live-channel-playback" : "player-control-ellipsis"]
-            let rate = app.buttons["player-control-speedometer"]
             let jump = app.buttons["live-channel-go-live"]
             XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
-            XCTAssertLessThan(audio.frame.maxX, subtitles.frame.minX)
+            XCTAssertLessThan(subtitles.frame.maxX, audio.frame.minX)
+            XCTAssertLessThan(audio.frame.maxX, more.frame.minX)
+            XCTAssertFalse(app.buttons["player-control-speedometer"].exists)
             if live {
                 XCTAssertTrue(jump.waitForExistence(timeout: 5))
                 XCTAssertEqual(jump.label, "Jump to live")
-                XCTAssertLessThan(jump.frame.maxX, audio.frame.minX)
-                XCTAssertFalse(rate.exists)
-            } else {
-                XCTAssertLessThan(subtitles.frame.maxX, rate.frame.minX)
-                XCTAssertLessThan(rate.frame.maxX, more.frame.minX)
-                XCTAssertEqual(rate.value as? String, "1×")
+                XCTAssertLessThan(jump.frame.maxX, subtitles.frame.minX)
             }
             XCUIRemote.shared.press(.up)
             for _ in 0..<4 where !more.hasFocus { XCUIRemote.shared.press(.right) }
@@ -272,14 +425,15 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
             let zoom = app.buttons["player-settings-row-0"]
             let other = app.buttons[live ? "player-settings-row-6" : "player-settings-row-4"]
             XCTAssertTrue(waitUntil { zoom.exists && other.exists && (live ? other.hasFocus : zoom.hasFocus) }, app.debugDescription)
-            XCTAssertFalse(app.buttons["player-settings-row-2"].exists)
+            XCTAssertEqual(app.buttons["player-settings-row-2"].exists, !live)
             capture("\(name)-more")
             XCUIRemote.shared.press(.menu)
             XCTAssertTrue(waitUntil { more.hasFocus && !zoom.exists }, app.debugDescription)
             if live {
                 XCUIRemote.shared.press(.left)
-                XCTAssertTrue(waitUntil { subtitles.hasFocus }, app.debugDescription)
+                XCTAssertTrue(waitUntil { audio.hasFocus }, app.debugDescription)
                 XCUIRemote.shared.press(.left)
+                XCTAssertTrue(waitUntil { subtitles.hasFocus }, app.debugDescription)
                 XCUIRemote.shared.press(.left)
                 XCTAssertTrue(waitUntil { jump.hasFocus }, app.debugDescription)
                 XCUIRemote.shared.press(.select)

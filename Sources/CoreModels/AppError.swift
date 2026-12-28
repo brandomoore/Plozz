@@ -12,6 +12,8 @@ public enum AppError: Error, Equatable, Sendable {
     case invalidResponse
     /// Credentials/token rejected (HTTP 401/403). Triggers re-auth.
     case unauthorized
+    /// The account login is valid, but this server profile requires a fresh PIN proof.
+    case profilePINRequired(accountID: String, revision: CredentialRevision)
     /// The provider explicitly restricted access (HTTP 451), not evidence of a bad password.
     case accessRestricted
     /// Username/password sign-in was rejected by the server.
@@ -42,6 +44,19 @@ public enum AppError: Error, Equatable, Sendable {
         self == .unauthorized || self == .invalidCredentials
     }
 
+    public var deniesLibraryAccess: Bool {
+        if case .profilePINRequired = self { return true }
+        return requiresSignIn || self == .accessRestricted
+    }
+
+    /// Stop queued reads for this account, not just the item that failed.
+    public var interruptsAccountReads: Bool {
+        switch self {
+        case .rateLimited, .unauthorized, .profilePINRequired, .cancelled: return true
+        default: return false
+        }
+    }
+
     /// Whether this represents a *transport-level* failure — we never reached a
     /// server that could give us a real answer (offline, DNS, TLS, timeout,
     /// connection refused), the request was cancelled, or the session token was
@@ -54,7 +69,7 @@ public enum AppError: Error, Equatable, Sendable {
     /// noise we must retry later rather than remember.
     public var isTransportFailure: Bool {
         switch self {
-        case .serverUnreachable, .cancelled, .unauthorized, .rateLimited:
+        case .serverUnreachable, .cancelled, .unauthorized, .profilePINRequired, .rateLimited:
             return true
         case .invalidResponse, .invalidCredentials, .accessRestricted, .notFound, .conflict,
              .quickConnectUnavailable, .quickConnectExpired, .decoding, .unknown:
@@ -95,6 +110,8 @@ public enum AppError: Error, Equatable, Sendable {
                 defaultValue: "Your session has expired. Please sign in again.",
                 comment: "Shown when the saved credentials are no longer accepted."
             )
+        case .profilePINRequired:
+            return "Unlock your Silo profile with its PIN."
         case .accessRestricted:
             return LocalizedStringResource(
                 "error.accessRestricted",
@@ -167,7 +184,7 @@ public enum CredentialRejection {
             switch error {
             case .unauthorized, .invalidCredentials:
                 return true
-            case .serverUnreachable, .invalidResponse, .accessRestricted, .notFound, .conflict,
+            case .serverUnreachable, .invalidResponse, .accessRestricted, .profilePINRequired, .notFound, .conflict,
                  .quickConnectUnavailable, .quickConnectExpired, .cancelled,
                  .decoding, .unknown, .rateLimited:
                 return false

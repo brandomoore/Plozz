@@ -115,7 +115,7 @@ public final class LibraryInventoryStore: @unchecked Sendable {
             }
         }
         guard request.sequence > (published[request.scope] ?? 0) else { return }
-        let denied = error?.requiresSignIn == true || error == .accessRestricted
+        let denied = error?.deniesLibraryAccess == true
         guard denied || libraries != nil else { return }
         published[request.scope] = request.sequence
         // Retire the prior witness even if encoding the replacement display entry fails.
@@ -145,7 +145,7 @@ public final class LibraryInventoryStore: @unchecked Sendable {
         persist(Dictionary(uniqueKeysWithValues: retained.map { ($0.key, $0.value) }))
     }
 
-    private func scope(_ resolved: ResolvedAccount) -> String {
+    package func scope(_ resolved: ResolvedAccount) -> String {
         let account = resolved.account
         // A Plex Home token is reissued on profile activation. Its verified
         // viewer ID plus the persisted login revision is the reusable identity.

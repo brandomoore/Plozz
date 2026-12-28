@@ -39,6 +39,9 @@ public final class SentryCrashReporter: CrashReporter {
 
         SentrySDK.start { options in
             options.dsn = self.dsn
+            if let dsn = try? SentryDsn(string: self.dsn) {
+                options.urlSession = DiagnosticReceiptProtocol.session(for: dsn)
+            }
             options.releaseName = context.releaseName
             options.dist = context.build
             options.environment = context.environment
@@ -64,7 +67,9 @@ public final class SentryCrashReporter: CrashReporter {
 
             // Keep the two crash-adjacent signals that are genuinely useful on an
             // Apple TV, where MetricKit is unavailable:
+            #if !os(macOS)
             options.enableWatchdogTerminationTracking = true // approximates jetsam/OOM kills
+            #endif
             options.enableAppHangTracking = true
 
             // Final belt-and-suspenders scrub of every outgoing event/breadcrumb.
@@ -145,6 +150,7 @@ public final class SentryCrashReporter: CrashReporter {
             PlaybackFailureDiagnostics.shared.stop()
         }
         setupDiagnosticsActive = false
+        DiagnosticDelivery.shared.configure(endpoint: nil)
         SentrySDK.close()
         isActive = false
     }

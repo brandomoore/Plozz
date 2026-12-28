@@ -20,8 +20,20 @@ minutes on both platforms. Accepted coordinator requests bypass Home's age gate.
 This intentionally adds a server recheck for short app switches. If the current
 Home load already published resume data, a foreground request queues one follow-up
 pass rather than being lost behind unrelated rows that are still loading.
-First appearance does not duplicate loading. Failed series refreshes preserve the
-previous context, and cancellation/source-generation checks reject late responses.
+First appearance does not duplicate loading. Popping back from a pushed page
+restarts the detail's appearance task; `ItemDetailViewModel.loadIfNeeded()` keeps
+a page whose load finished for the same source and language. If a watch-state
+mutation touched the page or an episode of its series since the last server load
+or return refresh, it runs the return refresh's server fetch instead, because only
+the server can move a series' resume episode; a failed refresh stays pending. An
+interrupted, failed or superseded load, one whose season list or series resume
+lookup failed, or one whose enrichment was suspended by hiding the page, still runs
+again; a kept page restarts an opening-season prefetch the hiding cancelled.
+Collection and discovery loads, and a `reload()` after a server switch, do not
+record completion, so those pages reload on their next reveal. The player's
+full-screen cover does not hide the page, so closing playback reveals it
+unchanged. Failed series refreshes preserve the previous context, and
+cancellation/source-generation checks reject late responses.
 Each mounted page owns its registration, including repeated pushes of one title;
 the modifier cancels refresh work when the page is hidden or the profile resets.
 Single-source playback uses the current detail model's `playbackSources`, not
@@ -64,6 +76,8 @@ rendered progress and episode Play target. Only the provider and absence
 threshold are substituted; actual UIKit/SwiftUI lifecycle delivery is exercised.
 `ContentRefreshSurfaceHostedTests` separately covers request cancellation on
 cover, background, profile reset, identity change, and unmount on both platforms.
+`DetailReturnHostedTests` mounts the production tvOS detail view and counts item
+requests across a full-screen cover, a push/pop, and a remount.
 The deterministic coordinator suite owns the exact production timing boundaries.
 
 `LiveContentRefreshInteractionTests` is a separate opt-in tvOS simulator smoke
@@ -84,8 +98,46 @@ out of launch arguments, result attachments, logs, and committed configuration.
 Without that opt-in, the live tests skip rather than impersonating a passing
 server check.
 
+`LiveWatchProgressTests.testRealMatchedEpisodeProgressSyncAndBriefEmbyNextUp`
+uses `PLOZZ_LIVE_CROSS_SERVER_BROKER` to test the same episode on Emby and
+Jellyfin. It checks a five-second Emby stop, switches the playback server, and
+reads back both positions with cross-server sync off and on. The loopback broker
+serves `/emby` and `/jellyfin` only for authorized test users. Before allowing
+writes, it must snapshot the matched episodes, the Emby predecessor and their
+parents, and be able to restore and verify the original history, including an
+absent last-played date. Restoration is the broker's responsibility even if
+XCTest exits early.
+
+The five `testRealFiveSourceMovieHistory…` cases use
+`PLOZZ_LIVE_MIXED_HISTORY_BROKER`. Each combines four disposable server viewers
+(`/plex`, `/jellyfin`, `/emby`, `/silo`) with one read-only share (`/webdav`,
+`/smb`, `/nfs`, `/sftp`, or `/ftp`). Start with the same unwatched movie at
+zero progress. Each viewer must authorize writes to its `matchedMovieID`.
+The test checks the share file's length and three byte ranges against the
+original before seeding its IMDb ID. Before any writes, it requires the production
+identity index to resolve exactly the five authorized copies. This exercises an
+already matched share, not automatic metadata discovery or matching by filename.
+
+Each source takes a turn as playback origin. The test reads back every copy after
+an origin-only stop, a stop synced to a two-, three-, or four-account scope, a
+stop synced to all five, and an origin-only reset. Copies outside the selected
+scope must keep their previous positions even when the index matches them. The test compares the
+merged card with the origin's native feed for every account subset containing
+that origin. Teardown verifies the four original watched flags and positions
+and rechecks the share file's size and modification time. Share history stays
+in a temporary local profile. Server activity logs and last-played timestamps
+are not restored by this test.
+
+`testRealMixedSeriesUsesOnlyItsPlaybackSourcesEpisodes` uses
+`PLOZZ_LIVE_SERIES_HISTORY_BROKER` and does not change managed-server history.
+Use one catalog-matched series whose native feeds offer competing episodes and
+at least one empty result. The broker verifies two consecutive WebDAV episodes
+against the original files before supplying their series IMDb ID. With all five
+sources enabled, Home must return the playback origin's exact episodes and
+positions, or omit the series if that origin omits it.
+
 `HomeLoadingLayoutTests.testLiveJellyfinCompletedEpisodeRemainsOnHome` reuses
-that broker's authorized Jellyfin series scope in the mobile hosted target.
+the `PLOZZ_LIVE_REFRESH_BROKER` Jellyfin series scope in the mobile hosted target.
 It seeds a five-minute resume point, then completes that episode independently.
 It checks the exact episode in the production provider feed, progress policy,
 fresh Home models, and one retained Home model across a silent reload. The
@@ -110,6 +162,31 @@ the negative controls. Local evidence:
 
 ## Continue Watching watch actions
 
+A brief first play alone does not add a title to Home. If a media server includes
+it in Continue Watching or Next Up, the card stays with its actual resume
+position. This applies to combined and separate rows; queued progress does not
+erase membership or override a dismissal. Shares still use local viewing history
+to select a successor, not episode numbering alone.
+
+When matched copies disagree, the server actually used for playback controls the
+merged card's membership, progress and next episode. Before playback establishes
+an origin, Home merges the available feeds. Turning cross-server watch sync off
+changes which copies receive writes, not which feed Home follows. A failed
+refresh can reuse that account's last feed from the same authorized Home session
+and row configuration; a successful empty response clears it. An old launch
+snapshot is not proof of the current server viewer's history.
+
+With cross-server watch sync enabled, Home also mirrors a disappearance from
+the playback origin. It must see the title in a complete account history and
+later verify its absence from that same history (including Next Up). An age-out
+counts; a capped row, outage, or failed page does not. Plozz dismisses only
+confirmed catalog matches still listed on the profile's other active accounts.
+It doesn't mark them watched or write to trackers. For episodes the match is the
+series, so a peer can dismiss its own successor even if its episode number differs.
+Native dismissals preserve progress where the provider supports it; Jellyfin
+Next Up exclusions and media-share history are local to Plozz. With sync off,
+the origin still controls the merged card, but other sources are left alone.
+
 In-progress movies, episodes and videos offer both **Mark as Watched** and
 **Mark as Unwatched** in the shared TV/mobile menu. Mark as Unwatched resets
 completion and saved progress, as if the selected item had not been started.
@@ -118,12 +195,19 @@ account-scoped server writes are queued, including after relaunch.
 Queued resets retain the server playback timestamps already observed when the
 action was chosen, so a server clock ahead of the device cannot revive that same
 resume point. The same observed-time protection applies to watched and remove
-actions. Genuinely newer server playback still takes precedence in Home.
+actions. Genuinely newer server playback still takes precedence in Home and in
+an already-open Continue Watching or Next Up **See All** view.
 Other episodes are not reset; the provider's Next Up feed remains authoritative.
 Existing cross-server sync preferences apply. External tracker history is not deleted.
 
-**Remove from Continue Watching** stays separate: it dismisses the title where
-supported, or clears resume as a fallback, without changing its watched status.
+**Remove from Continue Watching** is available on every playable card in Continue
+Watching and Next Up, including a suggested episode that has never been started.
+Outside those rows, the action still requires a resume point. Plex, Emby and Silo
+receive a native dismissal; a refusal isn't converted into a progress reset.
+Shares use their profile-scoped watch store. Jellyfin can clear a saved position,
+but has no native Next Up dismissal: Plozz remembers the excluded episode for
+this profile, server and user on this device. Jellyfin's own client can still
+suggest it. Removal never marks the episode or its siblings watched.
 
 ### Delayed writes and live verification
 

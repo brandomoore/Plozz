@@ -2,8 +2,8 @@ import Foundation
 
 /// Continue Watching keeps eligible provider titles. Recency determines
 /// order, not membership: an older next episode still belongs until the server
-/// or viewer removes it. Brief plays and trailers retain their saved progress
-/// without appearing in this row. Age restrictions are explicit caller overrides.
+/// or viewer removes it. A brief local play does not earn membership. Trailers
+/// never appear in the row. Age restrictions are explicit caller overrides.
 public struct ContinueWatchingPolicy: Sendable, Equatable, Codable {
     /// An explicit presentation limit; `.max` keeps every eligible title.
     /// Providers use bounded requests even when the total result is unlimited.
@@ -49,9 +49,28 @@ public struct ContinueWatchingPolicy: Sendable, Equatable, Codable {
     /// Eligible titles with no age bound or presentation limit.
     public static let unbounded = ContinueWatchingPolicy(rowLimit: .max, nextUpCutoff: nil)
 
+    public static let resumeThresholdBounds: ClosedRange<TimeInterval> = 5...60
+
     public static func minimumResumePosition(duration: TimeInterval?) -> TimeInterval {
-        guard let duration, duration.isFinite, duration > 0 else { return 60 }
-        return min(60, max(5, duration * 0.05))
+        guard let duration, duration.isFinite, duration > 0 else { return resumeThresholdBounds.upperBound }
+        return min(resumeThresholdBounds.upperBound, max(resumeThresholdBounds.lowerBound, duration * 0.05))
+    }
+
+    public static func isBriefResume(_ position: TimeInterval?, duration: TimeInterval?) -> Bool {
+        guard let position else { return false }
+        return position > 0 && position < minimumResumePosition(duration: duration)
+    }
+
+    /// Mark only a card returned by the viewer's server-owned history feed.
+    public static func serverMember(_ item: MediaItem) -> MediaItem {
+        var copy = item
+        copy.isServerWatchHistoryMember = true
+        return copy
+    }
+
+    public static func preservesSuggestion(_ item: MediaItem, afterResume position: TimeInterval?) -> Bool {
+        !item.isServerWatchHistoryMember && item.kind == .episode && !item.isPlayed
+            && (item.resumePosition ?? 0) == 0 && isBriefResume(position, duration: item.runtime)
     }
 
     /// Resume storage is independent of row eligibility. Zero-position episodes
@@ -60,6 +79,7 @@ public struct ContinueWatchingPolicy: Sendable, Equatable, Codable {
         guard !item.isTrailer, !item.isYouTubeTrailer else { return false }
         guard let position = item.resumePosition else { return true }
         guard position.isFinite, position >= 0 else { return false }
+        if item.isServerWatchHistoryMember { return true }
         if position == 0 { return item.kind == .episode }
         return position >= minimumResumePosition(duration: item.runtime)
     }

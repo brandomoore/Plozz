@@ -3,6 +3,11 @@
 The Foundation-only, **zero-dependency** core of Plozz. Defines the domain
 language every other module speaks.
 
+When a Live TV provider already reads the lineup to check availability,
+`discoverLiveTV(forceRefresh:)` returns both results. Importers recheck the
+account and source before using that lineup. Providers with separate discovery
+and channel requests keep their existing refresh and fetch behavior.
+
 ## Tracker activation
 
 For Trakt, Simkl, WeTrakr, AniList, MyAnimeList and Last.fm, `TrackerActivationStore`
@@ -117,11 +122,18 @@ checks, not an atomic transaction with either remote service.
 
 - Domain value types: `MediaItem`, `MediaLibrary`, `MediaServer`,
   `UserSession`, `Account`, `Profile`, `MusicTrack`, `Person`, etc.
+- `MusicQueueOrder` shares occurrence identity, reversible shuffle, edits
+  and Previous, Next and natural-end decisions across Mac, mobile and TV.
+- An explicit `MediaItemMutation.played` change updates both the played
+  badge and the completion flag used by Unwatched. Progress alone does not
+  clear an earlier completion.
 - `MediaItem` retains optional confirmed original language, series production
   status and whole-title catalog season/episode totals. These are independent
   of local ownership, unwatched counts, schedules and playable audio languages.
-- The dual-provider abstraction: `MediaProvider` protocol, `ProviderKind`,
+- The multi-source abstraction: `MediaProvider` protocol, `ProviderKind`,
   `ProviderRegistry` / `ProviderResolving`, `ResolvedAccount`.
+  The [supported-source inventory](../../.github/CONTRIBUTING.md#supported-sources)
+  distinguishes managed servers, network shares, IPTV and music-only Subsonic.
 - Cross-cutting UI state: `LoadState`, `AppError`.
 - `AppReleaseChannel.current` is the effective install channel for both diagnostics
   and beta features. Both app roots resolve it before constructing their models;
@@ -144,6 +156,20 @@ checks, not an atomic transaction with either remote service.
   temporary-cache usage and the engine's effective playback-safe budget.
 - `PlaybackSettings.identifySongs` (#351) is a profile preference, on by
   default; payloads written before it existed decode as on.
+- `PlaybackSettings.cinemaPreviews` travels in the same profile playback
+  payload, including transfer and sync. Profiles without a cinema preference
+  default to Automatic for movies with one trailer. Saved choices, including
+  Off, take precedence. Unrecognized settings disable previews without resetting
+  other playback choices.
+  `CinemaPreviewSettings` bounds the count on decode, edits and source changes:
+  1–5 for Automatic and Plozz, 0–5 for Plex in Server (zero requests the
+  pre-roll only). Switching from zero to library picks starts at two.
+  Jellyfin and Emby determine their own count in Server mode. A separate
+  optional `CinemaTrailerFolder` stores an account-scoped library key, the
+  provider IDs and display names from root to selection, and a recursion opt-in.
+  Legacy `trailerFolderKey` selections remain root-only. The profile's
+  `LibraryContentLayout` uses `AggregatedLibrary.key` for Plozz trailer picks,
+  independently of the order and visibility of shortcuts in navigation.
 - `LosslessAudioSettingsStore` defaults on and remains device-local across
   profile changes and transfers. The audio bridge reads it for each new load;
   missing source-channel metadata does not downgrade the chosen output mode.
@@ -174,6 +200,11 @@ checks, not an atomic transaction with either remote service.
   The existing text snapshot API remains capped at 64 KiB. These local cache
   files are not added to automatic uploads or the structured manual export.
 - Shared decode/encode helpers: `JSONDecoder.plozz`, `JSONEncoder.plozz`.
+- `HTMLText` strips biography markup and decodes supported entities once;
+  an escaped ampersand cannot start another decoding pass.
+- `overviewMarkdown` renders paired `<i>` and `<em>` in provider synopses as
+  emphasis while preserving Markdown links. `overviewWithoutLinks` retains
+  emphasis on TV without adding interactive links.
 - `SearchDiagnosticJournal` retains consent-scoped per-source search outcomes and
   typed request/page evidence for manual reports, separately from general
   performance timings. It holds no query or account content and clears on opt-out;
@@ -189,12 +220,26 @@ checks, not an atomic transaction with either remote service.
   uses immutable image identity and placement, never a pixel comparison.
 - Profiles persistence contract: `ProfilePersisting`, `ProfileStore`,
   `ProfilesModel`, plus the Plex Home-user mapping (`PlexHomeUser`).
+- Source memberships are exact account IDs, not household account discovery.
+  Cutover freezes the legacy active set before any new credential is admitted,
+  preserves explicit and absent IDs, and retries interrupted writes against
+  that frozen plan. An absent set after cutover grants nothing. Unconfirmed
+  writes deny access until their requested value can be verified.
+  Device Setup leaves omitted selections and a configured default profile
+  untouched. An explicit empty list removes access; other selections are limited
+  to accounts in the transfer. Single-server setup never changes memberships.
 - Shared profile migration writes memberships before the roster and retires
   legacy copies only after every write succeeds. Failed writes retain the legacy
   roster as the local authority, including edits made before retry. A failed
   shared read must not be interpreted as an absent household or seed a replacement
   during bootstrap. The migration journal includes memberships delivered before
   their profiles and pending clears; reset retires these alongside the roster.
+- On tvOS, `TVProfileInterfaceStore` restores each Plozz profile's navigation,
+  Home and library visibility, and appearance from the household Keychain before
+  the shell builds its settings models. Saved choices follow the profile ID, not
+  the Apple TV user or the local defaults namespace. A previously unset choice
+  can migrate from another user's defaults; an explicit reset cannot. Profile
+  selection, Top Shelf, and the cross-device transfer list stay separate.
 - Local PIN proof is in-memory and bound to the current verifier and selection.
   `ProfilesModel` clears it whenever the active profile changes, including
   deletion/sync fallbacks. Manual entry to another locked profile requires fresh
@@ -221,7 +266,7 @@ checks, not an atomic transaction with either remote service.
   pure-logic tests can run there. UI lives in `CoreUI` and feature modules.
 - **Never hold secrets.** Tokens are owned by `FeatureAuth` (Keychain). Types
   here (e.g. `Account`, `Profile`) carry only non-secret metadata.
-- **Provider-agnostic.** No type here may assume Jellyfin- or Plex-specific
+- **Provider-agnostic.** Shared contracts must not assume provider-specific
   behavior; the only provider seam is `MediaProvider`.
 - Provider-ID lookup preserves alias priority and the first nonempty normalized
   spelling without rebuilding the whole ID map for each lookup. ASCII keys use
@@ -254,7 +299,9 @@ checks, not an atomic transaction with either remote service.
   `CollectionPreviewLoader` shares bounded membership paging with Hero, validates
   page progress and identity, and never treats a selected library as inferred
   membership for returned titles.
-  `HomeContentPager` completes explicit sort/filter inventories with rolling
+  `HomeContentPager` can advance selected default-order sources while keeping
+  the other sources' cursors, buffered cards and committed results intact.
+  It completes explicit sort/filter inventories with rolling
   200-item library/collection/playlist requests, with at most three source-page
   requests running across the entire traversal. A fresh library starts with
   one fully enriched item to learn continuation before parallel page loading.
@@ -263,9 +310,26 @@ checks, not an atomic transaction with either remote service.
   `HomeRowPage.totalCountHint` and observed terminal pages constrain speculation
   but never override actual continuation, including after server page caps or
   visibility filtering. Changed strides drain and discard noncontiguous
-  lookahead before resuming at the actual offset. Home feeds retain sequential
-  60-item requests and ordinary browsing retains its small adaptive pages. Failure or cancellation
+  lookahead before resuming at the actual offset. Home feeds use sequential
+  60-item requests except when a pinned Plex shelf supplies a total and stable
+  offsets; it can use the same three-request budget. Ordinary browsing retains
+  its small adaptive pages. Failure or cancellation
   never commits a partial sorted inventory.
+  Expanded global Recently Added stays on the provider's native shelf. Plex
+  advances `/library/recentlyAdded` by raw container offsets before filtering.
+  Jellyfin and Emby expose a grouped, limit-only `/Items/Latest`: the loader
+  widens each full shelf geometrically, with up to four libraries in flight.
+  It deduplicates the final responses in library order rather than joining slices
+  from differently grouped responses. A short native
+  shelf is not replaced with a catalog sorted by series creation date. Other
+  providers retain their existing Home page and watch-state contracts.
+  A sorted or filtered library Recently Added row can also pin a native inventory
+  to the current loader session. The editor and opened grid keep bounded and
+  expanded traversals separate, even when the bounded feed has reached its end.
+  Subsequent explicit sorts and filters reuse the expanded inventory. A failed
+  lookahead page past the confirmed end does not invalidate a row. Required-page
+  failures, cancellation, and account-wide denials still stop traversal. Home shares
+  the inventory across saved rows for one refresh, never across accounts or profiles.
 
 ## Public surface, at a glance
 
@@ -280,8 +344,11 @@ is evaluated as HDR10 under the adapter's base-layer policy; other Dolby Vision
 base layers require explicit compatibility metadata. No extra points promise
 FEL reconstruction, height-channel conversion or lossless passthrough.
 This is a metadata estimate, not a playback/performance or display-format test.
-Remembered/explicit choices, source locality/provider precedence, displayed
-file-size ordering and provider negotiation remain independent and unchanged.
+An inventory can flag a provisional overall bitrate for display only when
+better track evidence exists at the same resolution. Plozzigen's automatic
+score still uses the file's own video bitrate when present.
+Remembered/explicit choices, source locality/provider precedence, provider
+version order and playback negotiation are independent of this recommendation.
 
 Technical badges use the same stream classifier for detail heroes, version
 pickers, and cached share facts. Confirmed Dolby Vision compatibility is one
@@ -370,6 +437,21 @@ Next Up rows and their saved positions. Remove means hidden, not deleted;
 re-adding appends the section and retains its other settings. No-op actions
 do not turn a preset into a custom arrangement. Writes use the existing
 profile-scoped store and never mutate whole-library availability.
+
+**Shuffle daily** is off by default. The Home load captures a local calendar
+day, not a timer or a saved permutation. Only presentation shuffles the enabled
+rows, leaving pinned IDs in their manual or preset slots. The editor still
+reads and writes the unshuffled order. Continue Watching, Watchlist and Upcoming
+start pinned unless the profile already has a saved pin selection. An empty
+selection is explicit too. Pins and the shuffle preference travel with the
+profile, independently of preset selection.
+
+Custom rows combine their sources by default. With daily rotation enabled,
+`CollectionSection.presented` cycles through eligible sources in selection
+order, using the same day for preview, loading, diagnostics and browsing.
+The active source supplies the default heading. An explicit name overrides
+it; the editor and profile retain the complete source list. A new Home load
+can advance the day; opening the editor and paging do not advance it.
 
 Next Up merges into Continue Watching by default for every preset and for stored
 settings without a merge preference. An explicit opt-out remains profile-scoped
@@ -583,6 +665,9 @@ changes playback identity or server authentication.
 
 `seriesArtworkReferences` excludes episode stills and tries genuine series
 sidecars before remote series fallbacks, including on landscape surfaces.
+Spoiler-protected cards use `protectedSeriesArtworkReferences` to also reject
+resized copies of the episode frame. Widget snapshots apply the same filter
+after combining library and online candidates, before reading cached images.
 Online-first presentation remains the shared renderer's responsibility.
 
 Multi-role consumers pair their library-reference ladder with
@@ -628,8 +713,12 @@ persisted values are logged without their contents.
 
 ## Season request status
 
-Season request labels distinguish approved requests awaiting a known future
-season premiere from Seerr's generic processing state. `SeasonRequestPresentation`
+Pending and processing seasons share the Requested label and clock icon and
+count together in summaries. Only confirmed pending requests add “Awaiting
+Approval”, never a local submission awaiting its first refresh. A summary
+adds the qualifier only when all active seasons need approval.
+An approved request awaiting a known future
+premiere uses Requested · Unreleased and a calendar. `SeasonRequestPresentation`
 and per-season statuses share the calendar-day policy, independent of the release
 badge. Pending approval, missing dates, release-day/past premieres, failures,
 declines, library coverage, and download-queue evidence never claim that release

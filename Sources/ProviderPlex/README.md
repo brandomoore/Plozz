@@ -1,13 +1,17 @@
 # ProviderPlex
 
-Plex implementation of `CoreModels.MediaProvider`. One of Plozz's two
-first-class backends; co-equal with `ProviderJellyfin`.
+Plex implementation of `CoreModels.MediaProvider`, co-equal with Jellyfin.
+It participates alongside the other
+[supported sources](../../.github/CONTRIBUTING.md#supported-sources).
 
 ## Responsibility
 
 - `PlexProvider` — the `MediaProvider` conformer (libraries / hubs,
   continue-watching, latest, seasons/episodes, search, watched state,
   playback info / direct-play / transcode, progress reporting).
+  Tag browsing checks freeform `Tag` entries on paged section listings
+  without stream enrichment. `Label` and `Genre` are separate metadata;
+  sections that omit `Tag` cannot supply tag matches.
 - `PlexClient` — low-level Plex API wrapper built on the shared
   `CoreNetworking.HTTPClient`. Centralises Plex's quirky required headers
   (`X-Plex-Token`, `X-Plex-Client-Identifier`, product/version, …).
@@ -16,14 +20,42 @@ first-class backends; co-equal with `ProviderJellyfin`.
   a Plozz profile map onto a Plex Home user (with optional PIN gate).
 - `PlexConnectionResolver` + `PlexConnectionSelector` — pick the best
   reachable server connection from `plex.tv` (LAN vs WAN vs relayed),
-  prioritising local & direct over relayed.
+  prioritising local & direct over relayed. On a confirmed cellular-only iOS
+  path, the resolver tries remote addresses, then unknown hosts, then LAN
+  addresses. Mixed, VPN, and unknown paths keep LAN-first ordering.
 - `PlexDeviceProfile` — the client identity sent to Plex.tv and media servers.
   Defaults report the runtime device family, friendly device name, OS version,
-  and app bundle version on both platforms. The per-install client identifier
+  and app bundle version. Both native Mac and the iPad app running on Mac
+  report Mac and macOS, not a CPU architecture. The per-install client identifier
   stays stable; playback capabilities remain separate from this identity.
 - `PlexDTOs` — Plex JSON shapes, mapped into `CoreModels` at the seam.
 
 ## Invariants
+
+- Search uses local PMS movie, show and episode hubs, including show directories.
+  When those hubs are unavailable it uses the native mixed search page. A
+  sparse hub response with missing or competing titles can recover movies and
+  shows from a single bounded `/library/all` title page. Candidates must match
+  the title or original title at a word boundary from the start; a title-page
+  duplicate keeps its richer native hub record. Crowded and legacy sources
+  use separate type-specific title pages. All
+  lanes enforce explicit section exclusions before the shared ranker cuts the
+  candidate page; a mixed result without section provenance is not eligible
+  under exclusions.
+  A title can return cast names without tag IDs. They remain display credits;
+  only role tags that can open a native filmography become Search person rows.
+
+- When the index has no verified copy, Discover checks the active Plex
+  viewer's library in batches of titles. A title hit only identifies a candidate
+  rating key: the live local record must still match the catalog ID, media kind
+  and library visibility before the binoculars disappear or Available now includes it.
+
+- On-demand episode subtitle search keeps Plex's item-specific ranking, excluding
+  release names that identify another series or episode. When that leaves no
+  results, it retries with the series title and accepts only releases identifying
+  the requested series, season, and episode. A release can omit a series title's
+  apostrophe without counting as a different show. Manual and automatic search share
+  this path; the download key still belongs to the original episode.
 
 - HTTP sharing defaults off. Library sections and the
   stream-enriched browse helper explicitly opt in at their request definitions.
@@ -69,6 +101,18 @@ first-class backends; co-equal with `ProviderJellyfin`.
   Home-user token, never the server-scoped token, and rechecks identity after
   the cloud response before publishing an empty inventory.
 
+## Studio search
+
+The local server advertises `studio` as a string filter. Search the section's
+`/studio` facet with `type=1` and its **begins with** operator (query item
+`studio<`); `studio*` is not a supported filter. Use the facet's literal
+`title`, not its encoded `key`, with the **is** operator (`studio=` as the
+query item name) on the section's `/all` endpoint. A suggestion requires an
+actual movie from the signed-in user's server session with that exact credit
+and section. Both routes use `X-Plex-Container-Start` and
+`X-Plex-Container-Size` headers. A mismatched movie is never displayed or
+counted toward further pages.
+
 ## Related card batches
 
 Related card reads support `LibraryItemBatchProviding` through the server's
@@ -76,6 +120,37 @@ multi-rating-key metadata endpoint. Batches retain native titles, artwork, GUIDs
 and watch state, remain bounded to 50 distinct native numeric keys, and reject
 duplicate or unrequested responses. Global Discover IDs never enter this path;
 the shared loader retains individual/search recovery for unavailable copies.
+
+## Cinema Trailers
+
+`cinemaPreviews` creates an authenticated [PMS play queue](https://developer.plex.tv/pms/)
+for the exact library item. It sends `extrasPrefixCount` even at zero (pre-roll
+only) and never retries a possibly delivered POST on a different address. Only
+clips preceding the requested movie are eligible. The selected row
+can itself be a trailer; its queue ID is not a library rating key. A missing or
+different first feature yields no clips.
+
+Local trailers and custom clips need their own rating key and a playable
+`/library/parts/…` resource. Both modes also accept Plex Pass trailers with
+a canonical library key and verified IVA video parts. For `iva://` records
+Plozz requests a server transcode by rating key. It never uses the IVA part
+path for direct playback, scrubbing or download. If PMS
+cannot transcode the clip, playback moves on. For an attached trailer, Plozz
+prefers a local file and knows the movie from its extras endpoint.
+
+Preview playback rechecks clip identity and part eligibility against fresh
+metadata. In a server queue, an explicit `parentRatingKey` or
+library `parentKey` can identify an advertised movie if the current viewer can
+read it. Titles, artwork and the requested feature are never substitutes for
+a missing parent for a library extra.
+
+For theatrical and Blu-ray promotions, PMS can supply a signed HTTPS MP4
+GUID instead. Plozz checks the IVA host, path, query and asset ID against
+every rendition and the queued asset, then plays the fresh URL without PMS
+headers. Only the asset ID goes into trailer history. An unambiguous TMDB
+title and year match can identify the advertised movie, not a playable copy.
+An unidentified promotion has no movie actions. A TMDB ID alone is not a
+Plex Watchlist binding.
 
 ## Extra resume fallback
 
@@ -174,6 +249,16 @@ excluded. The library Recommended view retains `libraryHubs` behavior.
 An explicitly added library Recently Added row follows the library's native
 Recently Added hub, including its paging key. In TV libraries this preserves
 Plex's choice of episode, season or show rather than sorting shows by `addedAt`.
+For movies, a one-item-per-hub index locates that key without downloading stream details
+for unrelated recommendations. If the small index omits the row or its key,
+retry the original stream-enriched menu and honor its keyed or inline result.
+For a complete sorted or filtered row, pin the validated key to one traversal.
+The shared pager can then overlap native shelf pages when Plex returns a total,
+using the server's raw offsets even if filtering removes items. Without a total,
+it follows continuations serially. A keyless shelf must start at zero and cover
+its reported total before it can serve as a complete inventory, even if Plex
+omits `more`. Count raw records, not just locally visible videos. Ordinary
+source-order previews do not fetch the full shelf.
 Home continues to use the canonical Continue Watching feed rather than
 duplicating a resume/on-deck hub inside each library.
 
@@ -201,8 +286,9 @@ Home and library Continue Watching share the same endpoint selection: items hub,
 plain hub, then legacy on-deck only after an initial unsupported, invalid-response,
 or decode failure. An empty successful hub is authoritative. Authentication,
 rate-limit, cancellation, transport, and failures after a decoded page do not
-switch feeds or publish partial results. Home still applies its video and
-hidden-library filtering after the complete feed is available.
+switch feeds or publish partial results. A returned card keeps even a brief
+offset; it does not need additional evidence that the viewer finished a prior
+episode. Home still applies its video and hidden-library filtering.
 
 Exhaustive feed pagination detects repeated server items using namespaced
 `ratingKey` and metadata `key` aliases. A global Plex GUID is only a fallback
@@ -217,6 +303,11 @@ behavior and never export item identities or response bodies.
 
 Library cards use the item's `thumb` first. If absent, `Image.coverPoster` supplies
 the poster and `Image.snapshot` supplies an episode's still before the show poster fallback.
+In Plex “Other Videos,” Browse and Recommended use landscape cards with the video's
+own thumbnail (or typed `snapshot`). Recently Added also gives these videos wide
+slots, without changing movie posters beside them or making selection start playback.
+These videos are not matched to catalog posters by title. A section can report
+`movie` for both personal videos and catalog movies; its display name is not used.
 Plex's selected `Image` entry with type `backgroundSquare` is retained as
 `.squareHero`, separately from posters, logos, and landscape backgrounds.
 Compact iPhone Home and detail heroes prefer it under Recommended or Library
@@ -236,7 +327,8 @@ reauthentication still uses the current provider's credentials and route.
 The existing parent-series metadata batches (at most 50 referenced series per
 request) provide both recency and artwork context. Episodes retain their own
 playable IDs, external IDs, resume positions, and watched state; the parent fills
-missing `clearLogo` URLs and `Series*` external IDs. Existing feed logos win.
+missing series posters, backdrops, `clearLogo` URLs and `Series*` external IDs.
+Existing feed artwork wins.
 This adds no requests and also works when the parent has no last-viewed date.
 Unrequested or non-series records are rejected, and a failed parent lookup keeps
 the original feed available.
@@ -251,9 +343,11 @@ Grouped Browse omits both `includeElements=Stream` and
 `includeOptionalElements=Stream`: some servers return HTTP 200 with collection
 cards silently removed and a reduced total even for optional enrichment, while
 their members remain hidden. This can reduce stream-derived badges on the mixed
-grid; detail and playback still fetch full item metadata. Other sorts, filters,
-background inventories and feeds retain stream enrichment and request individual
-titles. There is no new setting or persistent Browse control.
+grid; detail and playback still fetch full item metadata. Series pages omit
+per-file streams too: shows have no video file, and some servers reject the
+enriched query, forcing a second request during Home startup. Background identity
+scans request GUIDs without per-file streams. Individual movie and episode
+pages in Browse retain stream enrichment.
 For grouped Browse, A-Z targets resolve against the actual paged mixed result
 on demand, not the movie-only `firstCharacter` facet. Ordinary paging does not
 enumerate the library; a late-letter jump can read multiple cancellable pages.
@@ -290,8 +384,19 @@ batches of at most 50 IDs, using the same authenticated client. Only watch state
 is applied; membership order, artwork and identity remain from the collection
 response. Complementary aggregate fields retain the collection's known counts;
 unresolved or invalid totals fail the page rather than publishing guessed watch
-state. Complete aggregates require no extra request. Failed or missing metadata
+state. Complete aggregates skip member hydration. Failed or missing metadata
 also fails the page rather than publishing a false unwatched state.
+
+For series cards, the provider shares a short-lived Season 0 ID index from
+`/library/all?type=3&season.index=0` across rows. Current viewer leaf counts
+come from batched season metadata, never one request per poster. Only valid
+regular-episode totals replace the series count, progress and watched state.
+Season cards and specials-only shows use their own totals. Discover IDs are
+not local library keys and never participate in these lookups.
+Series and mixed libraries filter Unwatched and In Progress locally before
+pagination. Unwatched uses corrected series totals, while In Progress also
+checks episode resume positions.
+
 Both platforms browse members in the existing vertical library grid, fetching
 bounded pages on demand rather than loading a whole collection before first paint.
 Failures remain separate from empty results and expose retry.
@@ -333,12 +438,22 @@ credentials or review content.
 
 ## Streaming transcodes
 
+When Plex selects an audio codec the linked decoder cannot open, Plozz can
+direct-play the same part with a supported, indexed soundtrack in the same
+language and role. The player receives the container index, not the Plex
+database ID. This does not change the server's selection, bypass a quality
+limit, or override forced conversion. Without a compatible alternative the
+normal server conversion path remains available.
+
 Universal-transcoder requests advertise HLS with fragmented MP4 audio/video
 segments, AAC audio, and WebVTT text subtitles for Automatic, H.264, and HEVC.
 The explicit target replaces the Generic profile's defaults; codec preferences
 and bitrate/resolution ceilings remain unchanged. Quality-controlled playback
 validates the same profile through `/decision` before opening `start.m3u8` and
-rejects an incompatible returned container or video codec.
+rejects an incompatible returned container or video codec. If Plex returns HTTP
+400 for Automatic's combined HEVC/H.264 offer, the player tries H.264 alone
+once, with the same version and quality limits. A device that already offered
+only H.264 does not repeat the request.
 
 WebVTT is a separate subtitle rendition, not a subtitle muxed into ordinary
 MP4: the profile declares an explicit HLS `subtitleProfile` target alongside
@@ -425,6 +540,22 @@ indices remain pinned. Actual audio inventory, resolution and complete media
 samples are validated before completion; playback uses the normal language
 preference against local tracks. Legacy single-audio requests remain compatible.
 See [MediaDownloads](../MediaDownloads/README.md#download-quality-and-tracks).
+
+## Standalone music
+
+Global music search uses local PMS `/hubs/search` and the bounded mixed
+`/search` page when hubs are unavailable. If the literal hub lookup fails
+and the legacy page is empty, a single word-only retry can recover a
+punctuated title. Only matching names are accepted. Scoped results must identify a
+visible section; account-wide playlists must identify themselves as audio.
+Search artwork is stripped of both outer and nested Plex tokens for the
+active provider to reauthorize at display time.
+
+Music uses the original authenticated part for FLAC and native E-AC-3
+carriers (MP4 family or elementary EC3/EAC3). The audio stream's codec,
+channels, sample rate and FLAC bit depth describe the source, not receiver
+output. Unsupported combinations retain the progressive MP3 fallback.
+See [music playback](../FeatureMusic/README.md#flac-and-spatial-music).
 
 ## Playback session reporting
 

@@ -4,6 +4,7 @@ import CoreNetworking
 
 /// AniList GraphQL API client.
 struct AniListClient: Sendable {
+    static let mutationGate = ConcurrencyLimiter(limit: 1)
     let config: AniListConfig
     let http: HTTPClient
 
@@ -62,44 +63,6 @@ struct AniListClient: Sendable {
         let (data, _) = try await http.send(endpoint, baseURL: tokenURL)
         let tokenResponse = try JSONDecoder().decode(AniListTokenExchangeResponse.self, from: data)
         return tokenResponse.accessToken
-    }
-
-    // MARK: - Media lookup
-
-    /// Looks up an anime by its AniList ID, MAL ID, or title.
-    func findAnime(anilistID: Int?, malID: Int?, title: String?, accessToken: String) async throws -> Int? {  // l10n:content — media title used as an AniList lookup key
-        // Prefer direct AniList ID
-        if let id = anilistID { return id }
-
-        // Look up by MAL ID
-        if let malID {
-            let query = """
-            query ($malId: Int) { Media(idMal: $malId, type: ANIME) { id } }
-            """
-            let variables: [String: AniListVariable] = ["malId": .int(malID)]
-            let body = AniListGraphQLBodyWithVars(query: query, variables: variables)
-            let endpoint = try Endpoint(method: .post, path: "", headers: headers(accessToken: accessToken))
-                .jsonBody(body)
-            let response: AniListGraphQLResponse<AniListSearchData> =
-                try await http.decode(AniListGraphQLResponse<AniListSearchData>.self, from: endpoint, baseURL: baseURL)
-            if let id = response.data?.Media?.id { return id }
-        }
-
-        // Fall back to title search
-        if let title, !title.isEmpty {
-            let query = """
-            query ($search: String) { Media(search: $search, type: ANIME) { id } }
-            """
-            let variables: [String: AniListVariable] = ["search": .string(title)]
-            let body = AniListGraphQLBodyWithVars(query: query, variables: variables)
-            let endpoint = try Endpoint(method: .post, path: "", headers: headers(accessToken: accessToken))
-                .jsonBody(body)
-            let response: AniListGraphQLResponse<AniListSearchData> =
-                try await http.decode(AniListGraphQLResponse<AniListSearchData>.self, from: endpoint, baseURL: baseURL)
-            if let id = response.data?.Media?.id { return id }
-        }
-
-        return nil
     }
 
     // MARK: - Planning list
@@ -170,38 +133,11 @@ struct AniListClient: Sendable {
         throw WatchlistDestinationError.transient
     }
 
-    /// Removes the viewer's list entry for `mediaId`.
-    ///
-    /// AniList deletes by LIST ENTRY id rather than media id, so the entry has to
-    /// be found first. A media the viewer never listed has no entry, which is not
-    /// a failure — the desired state is already true.
+    /// Delete only the entry ID from the validated planning observation.
     func deleteMediaListEntry(
-        mediaId: Int,
-        userID: Int,
+        entryID: Int,
         accessToken: String
     ) async throws {
-        let lookup = """
-        query ($userId: Int, $mediaId: Int) {
-          MediaList (userId: $userId, mediaId: $mediaId) { id }
-        }
-        """
-        let lookupBody = AniListGraphQLBodyWithVars(
-            query: lookup,
-            variables: ["userId": .int(userID), "mediaId": .int(mediaId)]
-        )
-        let lookupEndpoint = try Endpoint(
-            method: .post,
-            path: "",
-            headers: headers(accessToken: accessToken)
-        ).jsonBody(lookupBody)
-        let found: AniListGraphQLResponse<AniListMediaListLookupData>? =
-            try? await http.decode(
-                AniListGraphQLResponse<AniListMediaListLookupData>.self,
-                from: lookupEndpoint,
-                baseURL: baseURL
-            )
-        guard let entryID = found?.data?.MediaList?.id else { return }
-
         let mutation = """
         mutation ($id: Int) { DeleteMediaListEntry (id: $id) { deleted } }
         """
@@ -212,9 +148,12 @@ struct AniListClient: Sendable {
         let endpoint = try Endpoint(
             method: .post,
             path: "",
-            headers: headers(accessToken: accessToken)
+            headers: headers(accessToken: accessToken), redirectPolicy: .doNotFollow
         ).jsonBody(body)
-        _ = try await http.send(endpoint, baseURL: baseURL)
+        let response = try await http.decode(AniListGraphQLResponse<AniListDeleteData>.self, from: endpoint, baseURL: baseURL)
+        guard response.errors?.isEmpty ?? true, response.data?.DeleteMediaListEntry.deleted == true else {
+            throw AppError.invalidResponse
+        }
     }
 
     // MARK: - Update list
@@ -222,6 +161,7 @@ struct AniListClient: Sendable {
     /// Updates or creates a media list entry (marks progress / status).
     func saveMediaListEntry(
         mediaId: Int,
+        userID: Int,
         status: AniListMediaListStatus?,
         progress: Int?,
         accessToken: String
@@ -243,16 +183,20 @@ struct AniListClient: Sendable {
 
         let query = """
         mutation (\(variableParts.joined(separator: ", "))) {
-          SaveMediaListEntry (\(assignParts.joined(separator: ", "))) { id status progress }
+          SaveMediaListEntry (\(assignParts.joined(separator: ", "))) { id userId mediaId status progress }
         }
         """
         let body = AniListGraphQLBodyWithVars(query: query, variables: variables)
-        let endpoint = try Endpoint(method: .post, path: "", headers: headers(accessToken: accessToken))
-            .jsonBody(body)
+        let endpoint = try Endpoint(
+            method: .post, path: "", headers: headers(accessToken: accessToken), redirectPolicy: .doNotFollow
+        ).jsonBody(body)
         let response: AniListGraphQLResponse<AniListSaveMediaListData> =
             try await http.decode(AniListGraphQLResponse<AniListSaveMediaListData>.self, from: endpoint, baseURL: baseURL)
-        if let errors = response.errors, !errors.isEmpty {
-            throw AppError.unknown("AniList: \(errors.first?.message ?? "unknown error")")
+        guard response.errors?.isEmpty ?? true, let entry = response.data?.SaveMediaListEntry, entry.id > 0,
+              entry.userId == userID, entry.mediaId == mediaId, entry.status != nil,
+              status.map({ $0.rawValue == entry.status }) ?? true,
+              progress.map({ $0 == entry.progress }) ?? true else {
+            throw AppError.invalidResponse
         }
     }
 }

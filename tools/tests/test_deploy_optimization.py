@@ -39,13 +39,12 @@ release_apple_build_lease() { :; }
 abandon_apple_build_lease() { :; }
 apple_build_lease_signal_exit() { exit "$1"; }
 """)
-            (tools / "lib/swift-package-storage.sh").write_text(
-                'configure_plozz_package_resolution() { PACKAGE_RESOLUTION_ARGS=(-skipPackageUpdates); }\n'
-            )
+            for helper in ["swift-package-storage.sh", "local-build.sh"]:
+                shutil.copyfile(ROOT / "tools/lib" / helper, tools / "lib" / helper)
             (tools / "run-bounded.py").write_text(
                 'import subprocess,sys\nsys.exit(subprocess.call(sys.argv[sys.argv.index("--")+1:]))\n'
             )
-            for helper in ["generate-project.sh", "l10n-prune-stale-products.sh"]:
+            for helper in ["generate-project.sh", "l10n-prune-stale-products.sh", "prepare-frame-ass-engine.sh"]:
                 path = tools / helper
                 path.write_text("#!/bin/bash\nexit 0\n")
                 path.chmod(0o755)
@@ -55,6 +54,8 @@ import json,os,sys
 with open(os.environ["COMMAND_LOG"],"a") as handle:
     handle.write(json.dumps(sys.argv[1:])+"\\n")
 if "-showBuildSettings" in sys.argv:
+    if "PlozziOS" in sys.argv:
+        print(" CODESIGNING_FOLDER_PATH = "+os.environ["FIXTURE_APP"]+"/PlugIns/PlozzWidgets.appex")
     print(" CODESIGNING_FOLDER_PATH = "+os.environ["FIXTURE_APP"])
 else:
     print("Build Succeeded")
@@ -66,7 +67,7 @@ else:
                 path.chmod(0o755)
             log = root / "commands.jsonl"
             environment = {
-                **os.environ,
+                **{k: v for k, v in os.environ.items() if k not in ("CI", "GITHUB_ACTIONS")},
                 "PATH": f"{binaries}:/usr/bin:/bin:/usr/sbin:/sbin",
                 "HOME": str(root),
                 "COMMAND_LOG": str(log),
@@ -76,6 +77,7 @@ else:
                 "PLOZZ_TV_ID": "fixture-tv",
                 "PLOZZ_IPHONE_CORE_ID": "fixture-phone",
                 "PLOZZ_IPAD_CORE_ID": "fixture-tablet",
+                "PLOZZ_HOST_BUILD_SLOTS_DIR": str(root / ".host-build-slots"),
             }
             result = subprocess.run(
                 ["/bin/bash", str(tools / name), *arguments],
@@ -102,10 +104,28 @@ else:
                     self.assertIn("SWIFT_OPTIMIZATION_LEVEL=-Onone", args)
                     self.assertNotIn("SWIFT_OPTIMIZATION_LEVEL=-O", args)
 
+    def test_mobile_build_uses_app_path_even_when_widget_settings_appear_first(self):
+        self.assertTrue(any("build" in args for args in self.run_wrapper("deploy-ios.sh", ["--build-only"])))
+
     def test_simulator_compile_keeps_unoptimized_debugging(self):
         for args in self.run_wrapper("deploy-tv.sh", ["--sim-build"]):
             self.assertIn("SWIFT_OPTIMIZATION_LEVEL=-Onone", args)
             self.assertIn("platform=tvOS Simulator,id=fixture-simulator", args)
+            derived = Path(args[args.index("-derivedDataPath") + 1])
+            self.assertEqual(derived.parts[-3:], (".build", "xcbuild", "tvos-debug"))
+            self.assertEqual(Path(args[args.index("-clonedSourcePackagesDirPath") + 1]), derived / "SourcePackages")
+
+    def test_device_builds_use_shared_caches_no_index_store_and_job_cap(self):
+        for wrapper in ["deploy-tv.sh", "deploy-ios.sh"]:
+            with self.subTest(wrapper=wrapper):
+                commands = self.run_wrapper(wrapper, ["--build-only"])
+                build_calls = [args for args in commands if "build" in args]
+                self.assertEqual(len(build_calls), 1)
+                args = build_calls[0]
+                self.assertIn("COMPILER_INDEX_STORE_ENABLE=NO", args)
+                self.assertIn("COMPILATION_CACHE_ENABLE_CACHING=YES", args)
+                self.assertTrue(any(arg.startswith("MODULE_CACHE_DIR=") for arg in args), args)
+                self.assertEqual(args[args.index("-jobs") + 1], "10")
 
 
 if __name__ == "__main__":

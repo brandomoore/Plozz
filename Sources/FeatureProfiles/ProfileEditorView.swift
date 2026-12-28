@@ -37,6 +37,7 @@ public struct ProfileDraft: Equatable, Sendable {
     /// When non-nil the avatar renders this image; nil falls back to the
     /// symbol + color combination.
     public var avatarImageURL: String?
+    public var avatarPhotoSource: ProfilePhotoSource?
     /// Optional emoji avatar (see `Profile.avatarEmoji`). When non-nil the
     /// avatar renders this emoji on the colored tile; wins over the symbol but
     /// loses to a photo.
@@ -44,6 +45,9 @@ public struct ProfileDraft: Equatable, Sendable {
     /// Optional background colour for an emoji avatar (see
     /// `Profile.avatarEmojiColorIndex`). `nil` = neutral disc (default).
     public var avatarEmojiColorIndex: Int?
+    /// Whether the viewer changed the avatar kind or photo in this editor. A
+    /// name or colour edit leaves a photo restored while editing untouched.
+    public var avatarPhotoChanged: Bool
 
     public init(
         id: String?,
@@ -59,8 +63,10 @@ public struct ProfileDraft: Equatable, Sendable {
         plexHomeUserAvatarURL: String? = nil,
         plexHomeUserBindings: [String: PlexHomeUserBinding]? = nil,
         avatarImageURL: String? = nil,
+        avatarPhotoSource: ProfilePhotoSource? = nil,
         avatarEmoji: String? = nil,
-        avatarEmojiColorIndex: Int? = nil
+        avatarEmojiColorIndex: Int? = nil,
+        avatarPhotoChanged: Bool = true
     ) {
         self.id = id
         self.name = name
@@ -75,8 +81,29 @@ public struct ProfileDraft: Equatable, Sendable {
         self.plexHomeUserAvatarURL = plexHomeUserAvatarURL
         self.plexHomeUserBindings = plexHomeUserBindings
         self.avatarImageURL = avatarImageURL
+        self.avatarPhotoSource = avatarPhotoSource
         self.avatarEmoji = avatarEmoji
         self.avatarEmojiColorIndex = avatarEmojiColorIndex
+        self.avatarPhotoChanged = avatarPhotoChanged
+    }
+
+    /// A deliberate symbol or emoji choice that a server refresh must keep.
+    public var declinesServerPhoto: Bool? {
+        guard avatarImageURL == nil, avatarPhotoSource == nil else { return nil }
+        return avatarPhotoChanged ? true : (id == nil ? false : nil)
+    }
+
+    public func applyAvatar(to profile: inout Profile) {
+        // A name or color edit must not restore a thumbnail replaced (or
+        // removed) since the editor opened.
+        let migratedWhileEditing = avatarPhotoSource == nil && avatarImageURL != nil && profile.avatarPhotoSource != nil
+        if avatarPhotoChanged && !migratedWhileEditing
+            && (avatarPhotoSource == nil || avatarPhotoSource != profile.avatarPhotoSource) {
+            profile.setAvatarPhoto(avatarImageURL, source: avatarPhotoSource)
+        }
+        if let declinesServerPhoto { profile.avatarPhotoDeclined = declinesServerPhoto }
+        profile.avatarEmoji = avatarEmoji
+        profile.avatarEmojiColorIndex = avatarEmojiColorIndex
     }
 }
 
@@ -114,6 +141,7 @@ public struct ProfileEditorView: View {
     /// scaffold's layout is: the caller knows, and the layout engine can only
     /// keep asking.
     private let ownsFullScreen: Bool
+    private let isSetupStep: Bool
 
     // Snapshot of the values this editor opened with — drives Revert (and, in
     // the explicit-Save flow, the discard warning).
@@ -130,17 +158,27 @@ public struct ProfileEditorView: View {
     @State private var name: String
     @State private var avatarSymbol: String
     @State private var colorIndex: Int
-    @State private var avatarImageURL: String?
+    @State private var photo: EditorPhoto
     @State private var avatarEmoji: String?
     /// nil = neutral disc behind the emoji (default); a value = palette colour.
     @State private var emojiColorIndex: Int?
     @State private var avatarMode: AvatarMode
+    /// The avatar this editor last applied (initially the one it opened with).
+    /// Unlike the `initial…` lets, state survives the host rebuilding the editor
+    /// from a profile whose photo was restored meanwhile.
+    @State private var appliedAvatar: AppliedAvatar
+    @State private var pickedAvatar = false
     @State private var photoCandidates: [ProfilePhotoCandidate] = []
     @State private var showDiscardConfirmation = false
     @State private var showDeleteConfirmation = false
     #if os(tvOS)
     @Environment(\.settingsPageBackButton) private var backButton
     #endif
+
+    fileprivate struct AppliedAvatar: Equatable {
+        var mode: AvatarMode
+        var photo: EditorPhoto
+    }
 
     fileprivate enum AvatarMode: Hashable {
         case symbol, emoji, photo
@@ -171,6 +209,7 @@ public struct ProfileEditorView: View {
         existingColorIndices: [Int] = [],
         existingEmojiAvatars: [String] = [],
         plexHomeUsersFetcher: @escaping (String) async -> [PlexHomeUser] = { _ in [] },
+        isSetupStep: Bool = false,
         onSave: @escaping (ProfileDraft) -> Void,
         onLiveChange: ((ProfileDraft) -> Void)? = nil,
         ownsFullScreen: Bool = true,
@@ -184,6 +223,7 @@ public struct ProfileEditorView: View {
         self.onSave = onSave
         self.onLiveChange = onLiveChange
         self.ownsFullScreen = ownsFullScreen
+        self.isSetupStep = isSetupStep
         self.onDelete = onDelete
         self.onCancel = onCancel
 
@@ -211,7 +251,7 @@ public struct ProfileEditorView: View {
         // profile (nothing set yet) defaults to Emoji — the funnest, most
         // expressive option and the one we want people to reach for first.
         let startMode: AvatarMode
-        if normalizedPhoto != nil {
+        if normalizedPhoto != nil || editingProfile?.avatarPhotoSource != nil {
             startMode = .photo
         } else if normalizedEmoji != nil {
             startMode = .emoji
@@ -232,22 +272,26 @@ public struct ProfileEditorView: View {
         _name = State(initialValue: startName)
         _avatarSymbol = State(initialValue: startSymbol)
         _colorIndex = State(initialValue: startColor)
-        _avatarImageURL = State(initialValue: normalizedPhoto)
+        _photo = State(initialValue: EditorPhoto(url: normalizedPhoto, source: editingProfile?.avatarPhotoSource))
         _avatarEmoji = State(initialValue: normalizedEmoji)
         _emojiColorIndex = State(initialValue: startEmojiColor)
         _avatarMode = State(initialValue: startMode)
+        _appliedAvatar = State(initialValue: AppliedAvatar(
+            mode: startMode, photo: EditorPhoto(url: normalizedPhoto, source: editingProfile?.avatarPhotoSource)))
     }
 
     private var isEditing: Bool { editingProfile != nil }
+    private var saveTitle: LocalizedStringKey { isSetupStep ? "Continue" : (isEditing ? "Save" : "Create") }
+    private var cancelTitle: LocalizedStringKey { isSetupStep && isEditing ? "Close" : "Cancel" }
     /// Auto-save mode: an existing profile whose host wired a live-change hook.
-    private var autoSaves: Bool { isEditing && onLiveChange != nil }
+    private var autoSaves: Bool { isEditing && !isSetupStep && onLiveChange != nil }
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canSave: Bool { !trimmedName.isEmpty }
 
     /// The photo URL that would actually be saved right now — only meaningful in
     /// Photo mode.
     private var effectiveImageURL: String? {
-        avatarMode == .photo ? avatarImageURL : nil
+        avatarMode == .photo ? photo.url : nil
     }
 
     /// The emoji that would actually be saved right now — only meaningful in
@@ -297,17 +341,20 @@ public struct ProfileEditorView: View {
             plexHomeUserAvatarURL: editingProfile?.plexHomeUserAvatarURL,
             plexHomeUserBindings: editingProfile?.plexHomeUserBindings,
             avatarImageURL: effectiveImageURL,
+            avatarPhotoSource: avatarMode == .photo ? photo.source : nil,
             avatarEmoji: effectiveEmoji,
-            avatarEmojiColorIndex: effectiveEmojiColorIndex
+            avatarEmojiColorIndex: effectiveEmojiColorIndex,
+            avatarPhotoChanged: pickedAvatar || currentAvatar != appliedAvatar
         )
     }
 
     /// Whether any saveable field differs from what the editor opened with.
     private var isDirty: Bool {
-        trimmedName != initialName
+        pickedAvatar || trimmedName != initialName
             || avatarSymbol != initialSymbol
             || colorIndex != initialColorIndex
             || effectiveImageURL != initialImageURL
+            || (avatarMode == .photo ? photo.source : nil) != editingProfile?.avatarPhotoSource
             || effectiveEmoji != initialEmoji
             || effectiveEmojiColorIndex != initialEmojiColorIndex
     }
@@ -378,10 +425,10 @@ public struct ProfileEditorView: View {
         // it disagrees with the editor's own themed background. Re-assert the
         // active theme's scheme here so everything resolves correctly.
         .environment(\.colorScheme, palette.isLight ? .light : .dark)
-        .task { await loadPhotoCandidates() }
+        .task(id: photoSourceAccounts) { await loadPhotoCandidates() }
         // Live auto-save (existing profiles): push every cosmetic change through.
         .onChange(of: currentDraft) { _, draft in
-            if autoSaves { onLiveChange?(draft) }
+            if autoSaves { applyLive(draft) }
         }
         // Menu/back: in auto-save mode nothing is lost, so just close. In the
         // explicit-Save flow, warn before discarding unsaved edits.
@@ -420,9 +467,9 @@ public struct ProfileEditorView: View {
                 Button("Done", action: onCancel)
                     .plozzGlassPillButton(isSelected: true)
             } else {
-                Button("Cancel", action: attemptCancel)
+                Button(cancelTitle, action: attemptCancel)
                     .plozzGlassPillButton()
-                Button(isEditing ? "Save" : "Create", action: save)
+                Button(saveTitle, action: save)
                     .plozzGlassPillButton(isSelected: true)
                     .disabled(!canSave)
             }
@@ -446,13 +493,36 @@ public struct ProfileEditorView: View {
 
     // MARK: Exit / discard / revert
 
+    private var currentAvatar: AppliedAvatar {
+        AppliedAvatar(mode: avatarMode,
+                      photo: EditorPhoto(url: effectiveImageURL, source: avatarMode == .photo ? photo.source : nil))
+    }
+
+    private func avatarSelection<Value>(_ binding: Binding<Value>) -> Binding<Value> {
+        Binding(get: { binding.wrappedValue }, set: {
+            pickedAvatar = true
+            binding.wrappedValue = $0
+        })
+    }
+
+    private func applyLive(_ draft: ProfileDraft) {
+        onLiveChange?(draft)
+        if draft.avatarPhotoChanged {
+            appliedAvatar = currentAvatar
+            pickedAvatar = false
+        }
+    }
+
     private func handleExit() {
         // Auto-save mode: work is already persisted, so backing out just closes.
         if autoSaves { onCancel() } else { attemptCancel() }
     }
 
     private func attemptCancel() {
-        if isDirty {
+        if isSetupStep, isEditing, canSave, let onLiveChange {
+            if isDirty { applyLive(currentDraft) }
+            onCancel()
+        } else if isDirty {
             showDiscardConfirmation = true
         } else {
             onCancel()
@@ -466,7 +536,7 @@ public struct ProfileEditorView: View {
         name = initialName
         avatarSymbol = initialSymbol
         colorIndex = initialColorIndex
-        avatarImageURL = initialImageURL
+        photo = EditorPhoto(url: initialImageURL, source: editingProfile?.avatarPhotoSource)
         avatarEmoji = initialEmoji
         emojiColorIndex = initialEmojiColorIndex
         avatarMode = initialMode
@@ -579,7 +649,7 @@ public struct ProfileEditorView: View {
             // even options — instead of the old low-contrast segmented control.
             SettingsOptionPicker(
                 options: [AvatarMode.emoji, AvatarMode.photo, AvatarMode.symbol],
-                selection: $avatarMode,
+                selection: avatarSelection($avatarMode),
                 icon: { mode in
                     switch mode {
                     case .emoji: return "face.dashed"
@@ -652,6 +722,7 @@ public struct ProfileEditorView: View {
         let isSelected = symbol == avatarSymbol
         let diameter: CGFloat = 92
         return Button {
+            pickedAvatar = true
             avatarSymbol = symbol
         } label: {
             ZStack {
@@ -745,6 +816,7 @@ public struct ProfileEditorView: View {
         let isSelected = emoji == avatarEmoji
         let diameter: CGFloat = 92
         return Button {
+            pickedAvatar = true
             avatarEmoji = emoji
         } label: {
             ZStack {
@@ -853,10 +925,6 @@ public struct ProfileEditorView: View {
                 Label("No photos to borrow yet", systemImage: "photo.on.rectangle")
                     .font(.headline)
                     .foregroundStyle(palette.primaryText)
-                Text("Sign in to a Plex Home user or Jellyfin user that has a profile photo, then come back to use it here. In the meantime, a symbol works great.")
-                    .font(.subheadline)
-                    .foregroundStyle(palette.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
                 Button {
                     avatarMode = .symbol
                 } label: {
@@ -883,11 +951,11 @@ public struct ProfileEditorView: View {
     /// owns focus and draws our single circular halo — no stray `.plain` tvOS
     /// platter behind it), with the source labelled beneath the button.
     private func photoTile(_ candidate: ProfilePhotoCandidate) -> some View {
-        let isSelected = avatarImageURL == candidate.imageURL.absoluteString
+        let isSelected = photo.matches(candidate)
         let diameter: CGFloat = 128
         return VStack(spacing: 10) {
             Button {
-                avatarImageURL = candidate.imageURL.absoluteString
+                photo = EditorPhoto(candidate)
             } label: {
                 ZStack {
                     Circle().fill(palette.cardSurface)
@@ -968,7 +1036,8 @@ public struct ProfileEditorView: View {
             accounts: photoSourceAccounts,
             plexHomeUsersByAccount: plexHomeUsersByAccount
         )
-        await MainActor.run { self.photoCandidates = candidates }
+        guard !Task.isCancelled else { return }
+        photoCandidates = candidates
     }
 
     private func save() {
@@ -1030,11 +1099,11 @@ extension ProfileEditorView {
                 )
                 IOSProfileNameSection(name: $name)
                 IOSProfileAvatarSection(
-                    avatarMode: $avatarMode,
-                    avatarSymbol: $avatarSymbol,
+                    avatarMode: avatarSelection($avatarMode),
+                    avatarSymbol: avatarSelection($avatarSymbol),
                     colorIndex: colorIndex,
-                    avatarEmoji: $avatarEmoji,
-                    avatarImageURL: $avatarImageURL,
+                    avatarEmoji: avatarSelection($avatarEmoji),
+                    photo: avatarSelection($photo),
                     photoCandidates: photoCandidates,
                     osMajorVersion: osVersion.majorVersion,
                     osMinorVersion: osVersion.minorVersion
@@ -1059,13 +1128,13 @@ extension ProfileEditorView {
         .environment(\.colorScheme, palette.isLight ? .light : .dark)
         .navigationTitle(isEditing ? "Edit Profile" : "New Profile")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await loadPhotoCandidates() }
+        .task(id: photoSourceAccounts) { await loadPhotoCandidates() }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", systemImage: "xmark", action: attemptCancel)
+                Button(cancelTitle, systemImage: "xmark", action: attemptCancel)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button(isEditing ? "Save" : "Create", action: save)
+                Button(saveTitle, action: save)
                     .disabled(!canSave)
             }
         }
@@ -1149,7 +1218,7 @@ fileprivate struct IOSProfileAvatarSection: View {
     @Binding var avatarSymbol: String
     let colorIndex: Int
     @Binding var avatarEmoji: String?
-    @Binding var avatarImageURL: String?
+    @Binding var photo: EditorPhoto
     let photoCandidates: [ProfilePhotoCandidate]
     let osMajorVersion: Int
     let osMinorVersion: Int
@@ -1163,7 +1232,7 @@ fileprivate struct IOSProfileAvatarSection: View {
                 avatarSymbol: $avatarSymbol,
                 colorIndex: colorIndex,
                 avatarEmoji: $avatarEmoji,
-                avatarImageURL: $avatarImageURL,
+                photo: $photo,
                 photoCandidates: photoCandidates,
                 osMajorVersion: osMajorVersion,
                 osMinorVersion: osMinorVersion
@@ -1191,7 +1260,7 @@ fileprivate struct IOSProfileAvatarPicker: View {
     @Binding var avatarSymbol: String
     let colorIndex: Int
     @Binding var avatarEmoji: String?
-    @Binding var avatarImageURL: String?
+    @Binding var photo: EditorPhoto
     let photoCandidates: [ProfilePhotoCandidate]
     let osMajorVersion: Int
     let osMinorVersion: Int
@@ -1261,7 +1330,7 @@ fileprivate struct IOSProfileAvatarPicker: View {
     private var photoRow: some View {
         if photoCandidates.isEmpty {
             // Reuse the picker's empty-state hint (no "browse all" to open).
-            IOSProfilePhotoPicker(photoCandidates: [], avatarImageURL: $avatarImageURL)
+            IOSProfilePhotoPicker(photoCandidates: [], photo: $photo)
                 .settingsSearchAnchor("profile-photo")
         } else {
             HStack(spacing: Self.cellSpacing) {
@@ -1270,7 +1339,7 @@ fileprivate struct IOSProfileAvatarPicker: View {
                 }
                 .settingsSearchAnchor("profile-photo")
                 ForEach(fewPhotos) { candidate in
-                    IOSProfileCompactPhotoTile(candidate: candidate, avatarImageURL: $avatarImageURL)
+                    IOSProfileCompactPhotoTile(candidate: candidate, photo: $photo)
                 }
             }
             .iOSProfileMeasureWidth($rowWidth)
@@ -1289,36 +1358,21 @@ fileprivate struct IOSProfileAvatarPicker: View {
                     osMinorVersion: osMinorVersion
                 )
             case .photo:
-                IOSProfilePhotoPicker(photoCandidates: photoCandidates, avatarImageURL: $avatarImageURL)
+                IOSProfilePhotoPicker(photoCandidates: photoCandidates, photo: $photo)
             }
         }
         // Picking any item is a single choice, so close the sheet and return the
         // user to the updated compact row + live preview.
         .onChange(of: avatarSymbol) { _, _ in showingFullPicker = false }
         .onChange(of: avatarEmoji) { _, _ in showingFullPicker = false }
-        .onChange(of: avatarImageURL) { _, _ in showingFullPicker = false }
+        .onChange(of: photo) { _, _ in showingFullPicker = false }
     }
 
     private var sheetTitle: LocalizedStringResource {
         switch avatarMode {
-        case .symbol:
-            return LocalizedStringResource(
-                "profileAvatar.symbols",
-                defaultValue: "Symbols",
-                comment: "Title of the sheet for picking an SF Symbol as a profile avatar."
-            )
-        case .emoji:
-            return LocalizedStringResource(
-                "profileAvatar.emoji",
-                defaultValue: "Emoji",
-                comment: "Title of the sheet for picking an emoji as a profile avatar."
-            )
-        case .photo:
-            return LocalizedStringResource(
-                "profileAvatar.photos",
-                defaultValue: "Photos",
-                comment: "Title of the sheet for picking a photo as a profile avatar."
-            )
+        case .symbol: ProfileAvatarCopy.symbols
+        case .emoji: ProfileAvatarCopy.emoji
+        case .photo: ProfileAvatarCopy.photos
         }
     }
 
@@ -1335,8 +1389,7 @@ fileprivate struct IOSProfileAvatarPicker: View {
 
     private var fewPhotos: [ProfilePhotoCandidate] {
         var ordered: [ProfilePhotoCandidate] = []
-        if let url = avatarImageURL,
-           let match = photoCandidates.first(where: { $0.imageURL.absoluteString == url }) {
+        if let match = photoCandidates.first(where: photo.matches) {
             ordered.append(match)
         }
         for candidate in photoCandidates where !ordered.contains(where: { $0.id == candidate.id }) {
@@ -1462,7 +1515,7 @@ fileprivate struct IOSProfileEmojiTile: View {
 
 fileprivate struct IOSProfilePhotoPicker: View {
     let photoCandidates: [ProfilePhotoCandidate]
-    @Binding var avatarImageURL: String?
+    @Binding var photo: EditorPhoto
 
     @Environment(\.themePalette) private var palette
 
@@ -1473,10 +1526,6 @@ fileprivate struct IOSProfilePhotoPicker: View {
                 Label("No photos to borrow yet", systemImage: "photo.on.rectangle")
                     .font(.headline)
                     .foregroundStyle(palette.primaryText)
-                Text("Sign in to a Plex Home user or Jellyfin user that has a profile photo, then come back to use it here. In the meantime, an emoji or symbol works great.")
-                    .font(.subheadline)
-                    .foregroundStyle(palette.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.vertical, 8)
         } else {
@@ -1487,7 +1536,7 @@ fileprivate struct IOSProfilePhotoPicker: View {
                 ForEach(photoCandidates) { candidate in
                     IOSProfilePhotoTile(
                         candidate: candidate,
-                        avatarImageURL: $avatarImageURL
+                        photo: $photo
                     )
                 }
             }
@@ -1497,16 +1546,16 @@ fileprivate struct IOSProfilePhotoPicker: View {
 
 fileprivate struct IOSProfilePhotoTile: View {
     let candidate: ProfilePhotoCandidate
-    @Binding var avatarImageURL: String?
+    @Binding var photo: EditorPhoto
 
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        let isSelected = avatarImageURL == candidate.imageURL.absoluteString
+        let isSelected = photo.matches(candidate)
         let diameter: CGFloat = 88
         VStack(spacing: 8) {
             Button {
-                avatarImageURL = candidate.imageURL.absoluteString
+                photo = EditorPhoto(candidate)
             } label: {
                 ZStack {
                     Circle().fill(palette.cardSurface)
@@ -1694,15 +1743,15 @@ fileprivate struct IOSProfileMoreCell: View {
 /// (with provider labels) lives in the "browse all" sheet.
 fileprivate struct IOSProfileCompactPhotoTile: View {
     let candidate: ProfilePhotoCandidate
-    @Binding var avatarImageURL: String?
+    @Binding var photo: EditorPhoto
 
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        let isSelected = avatarImageURL == candidate.imageURL.absoluteString
+        let isSelected = photo.matches(candidate)
         let diameter: CGFloat = 60
         Button {
-            avatarImageURL = candidate.imageURL.absoluteString
+            photo = EditorPhoto(candidate)
         } label: {
             ZStack {
                 Circle().fill(palette.cardSurface)

@@ -48,11 +48,17 @@ public final class LiveTVPreviewController {
         isActive && (isSearching || isExpanded || (isRestoringGuideFocus && restoresPlaybackFocus))
     }
 
-    public func requestInitialGuideFocus(isActive: Bool, hasOverlay: Bool) -> LiveTVGuideRowID? {
+    public func resetDestinationEntryFocus() {
+        hasRequestedInitialGuideFocus = false
+    }
+
+    public func requestInitialGuideFocus(
+        isActive: Bool, hasOverlay: Bool, preferredRow: LiveTVGuideRowID? = nil
+    ) -> LiveTVGuideRowID? {
         guard isActive, !hasOverlay, !isExpanded, !hasRequestedInitialGuideFocus,
               let first = model.guideChannels.first?.id else { return nil }
         requestBrowsingFocus()
-        return first
+        return preferredRow.flatMap { model.guideRow(for: $0.channelID, preferring: $0.section) } ?? first
     }
 
     public func requestInitialCategoryFocus(isActive: Bool, hasOverlay: Bool) -> Bool {
@@ -162,14 +168,16 @@ public final class LiveTVPreviewController {
         cancelPendingPreview()
     }
 
-    public func stop() {
+    public func stop(preservingGuideReturn: Bool = false) {
         cancelPendingPreview()
         focusedChannelID = nil
         isExpanded = false
         isWatchingInline = false
-        isRestoringGuideFocus = false
+        if !preservingGuideReturn || !isRestoringGuideFocus {
+            isRestoringGuideFocus = false
+            watchOrigin = nil
+        }
         hasExplicitPlayback = false
-        watchOrigin = nil
         model.stop()
     }
 

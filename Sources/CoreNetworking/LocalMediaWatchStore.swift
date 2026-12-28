@@ -94,6 +94,7 @@ public actor LocalMediaWatchStore {
     private let refreshOnAccess: Bool
     private var records: [String: Record]?
     private var loadFailed = false
+    private var saveFailed = false
 
     public init(
         localMediaContext: LocalMediaContext,
@@ -166,6 +167,14 @@ public actor LocalMediaWatchStore {
         loaded()
     }
 
+    package func confirmedRecordsSnapshot() throws -> [String: Record] {
+        let snapshot = loaded()
+        guard !loadFailed, !saveFailed, durableStore != nil, durableKey != nil else {
+            throw DurableLocalStateError.storageUnavailable
+        }
+        return snapshot
+    }
+
     /// Selected records without copying/iterating the whole watch history at the
     /// provider layer. Used by grid/detail stamping after the catalog supplies the
     /// small set of canonical + legacy aliases relevant to those items.
@@ -232,7 +241,8 @@ public actor LocalMediaWatchStore {
     public func dismissFromContinueWatching(itemID: String, at date: Date = Date()) {
         Self.persistenceLock.withLock {
             var all = loaded()
-            guard var record = all[itemID] else { return }
+            // An unstarted Next Up suggestion has no watch record yet.
+            var record = all[itemID] ?? Record(position: 0, played: false, updatedAt: .distantPast)
             record.dismissedAt = date
             all[itemID] = record
             persist(all)
@@ -316,10 +326,12 @@ public actor LocalMediaWatchStore {
                 PersistedState(records: bounded),
                 for: durableKey
             )
+            saveFailed = false
             PlozzLog.playback.info(
                 "Durable share watch state wrote \(bounded.count) record(s)"
             )
         } catch {
+            saveFailed = true
             PlozzLog.playback.error(
                 "Durable share watch state write failed"
             )

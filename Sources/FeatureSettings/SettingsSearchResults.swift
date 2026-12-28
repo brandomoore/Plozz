@@ -1,5 +1,6 @@
 import CoreModels
 import CoreUI
+import MDBListService
 import SwiftUI
 
 public struct SettingsSearchResults: View {
@@ -7,19 +8,23 @@ public struct SettingsSearchResults: View {
     let platform: SettingsSearchEntry.Platform
     let isKids: Bool
     let wetrakrConfigured: Bool
+    let supportsCinemaPreviews: Bool
     let featureFlags: RuntimeFeatureFlags
     let onSelect: (SettingsSearchEntry, UUID?) -> Void
     @Environment(\.locale) private var locale
+    @Environment(\.mdbListService) private var mdbList
 
     public init(
         query: String, platform: SettingsSearchEntry.Platform, isKids: Bool = false,
-        wetrakrConfigured: Bool = false, featureFlags: RuntimeFeatureFlags = .buildDefault,
+        wetrakrConfigured: Bool = false, supportsCinemaPreviews: Bool = false,
+        featureFlags: RuntimeFeatureFlags = .buildDefault,
         onSelect: @escaping (SettingsSearchEntry, UUID?) -> Void
     ) {
         self.query = query
         self.platform = platform
         self.isKids = isKids
         self.wetrakrConfigured = wetrakrConfigured
+        self.supportsCinemaPreviews = supportsCinemaPreviews
         self.featureFlags = featureFlags
         self.onSelect = onSelect
     }
@@ -28,6 +33,8 @@ public struct SettingsSearchResults: View {
     private var results: [SettingsSearchEntry] {
         let available = SettingsSearchCatalog.entries(on: platform, isKids: isKids, featureFlags: featureFlags)
             .filter { $0.page != .wetrakr || wetrakrConfigured }
+            .filter { $0.page != .mdbList || mdbList != nil }
+            .filter { $0.id != "cinema-previews" || supportsCinemaPreviews }
         if isEmptyQuery {
             let suggestions = ["subtitle-size", "theme", "autoplay-next-episode", "resume-rewind", "display-size"]
             return suggestions.compactMap { id in available.first { $0.id == id } }
@@ -117,12 +124,25 @@ public struct SettingsSearchResults: View {
 struct SettingsSearchTelevisionView<Content: View>: View {
     var isKids = false
     var wetrakrConfigured: Bool
+    var supportsCinemaPreviews = false
     @ViewBuilder var content: () -> Content
     @Environment(SettingsNavigationModel.self) private var navigation
     @Environment(\.settingsPageContext) private var page
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        ScrollViewReader { proxy in
+            rootScroll
+                .onChange(of: navigation.sidebarFocusRequest, initial: true) { _, _ in
+                    guard navigation.restoringSidebar, !navigation.isCategoryOpen else { return }
+                    // A remounted root starts at the top even when the retained
+                    // category is the only eligible entry farther down the list.
+                    proxy.scrollTo(navigation.section, anchor: navigation.section == .playback ? nil : .center)
+                }
+        }
+    }
+
+    private var rootScroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 searchCard
@@ -148,7 +168,8 @@ struct SettingsSearchTelevisionView<Content: View>: View {
 
     private var searchResults: some View {
         SettingsSearchResults(
-            query: navigation.searchQuery, platform: .television, isKids: isKids, wetrakrConfigured: wetrakrConfigured
+            query: navigation.searchQuery, platform: .television, isKids: isKids, wetrakrConfigured: wetrakrConfigured,
+            supportsCinemaPreviews: supportsCinemaPreviews
         ) { entry, source in
             navigation.pages.push(.searchResult(entry.id), sourceID: source)
         }

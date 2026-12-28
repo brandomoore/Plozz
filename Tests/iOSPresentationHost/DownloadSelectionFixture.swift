@@ -3,6 +3,7 @@ import FeatureHomeCore
 import MediaDownloads
 import SwiftUI
 @testable import AppShelliOS
+@testable import DownloadRuntime
 
 struct DownloadSelectionFixture: View {
     @State private var showsSheet = false

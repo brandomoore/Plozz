@@ -1,6 +1,7 @@
 #if canImport(AVFoundation)
 import CoreModels
 import Foundation
+import MetadataKit
 import Observation
 import TraktService
 
@@ -74,8 +75,8 @@ public final class LibraryChannelPlaybackSession {
     @ObservationIgnored private var pendingReconciliation = false
     @ObservationIgnored private var intendedPause = false
     @ObservationIgnored private var completionProvider: (any LibraryChannelPlaybackProviding)?
-    @ObservationIgnored private var preferredAudioLanguages: [String] = []
-    @ObservationIgnored private var preferredSubtitleLanguages: [String] = []
+    @ObservationIgnored private let trackPreferences: LiveChannelTrackPreferences?
+    @ObservationIgnored private let originalAudioLanguage: @MainActor (MediaItem) async -> String?
     @ObservationIgnored private var loadingStarted: TimeInterval?
     private static let joinTolerance: TimeInterval = 2
     private static let maximumPlayingDrift: TimeInterval = 3
@@ -109,6 +110,10 @@ public final class LibraryChannelPlaybackSession {
         validateAuthorization: (@MainActor @Sendable () async -> String?)? = nil,
         historyAuthorization: @escaping @MainActor @Sendable () -> UUID?,
         historyReporting: LibraryChannelHistoryReporting,
+        trackPreferences: LiveChannelTrackPreferences? = nil,
+        originalAudioLanguage: @escaping @MainActor (MediaItem) async -> String? = {
+            await ArtworkRouter.shared.originalAudioLanguage(for: $0)
+        },
         clock: @escaping @MainActor @Sendable () -> Date = { Date() },
         uptime: @escaping @MainActor @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
@@ -120,6 +125,8 @@ public final class LibraryChannelPlaybackSession {
         self.validateAuthorization = validateAuthorization
         self.historyAuthorization = historyAuthorization
         self.historyReporting = historyReporting
+        self.trackPreferences = trackPreferences
+        self.originalAudioLanguage = originalAudioLanguage
         self.clock = clock
         self.uptime = uptime
     }
@@ -130,11 +137,6 @@ public final class LibraryChannelPlaybackSession {
         authorizationTask?.cancel()
         heartbeat?.cancel()
         for task in historyTasks.values { task.cancel() }
-    }
-
-    public func setTrackPreferences(audioLanguages: [String], subtitleLanguages: [String]) {
-        preferredAudioLanguages = audioLanguages
-        preferredSubtitleLanguages = subtitleLanguages
     }
 
     public func setWatching(_ watching: Bool) {
@@ -521,6 +523,18 @@ public final class LibraryChannelPlaybackSession {
             guard !resolved.isTranscoding, resolved.deliveryMode == .directPlay else {
                 throw LibraryChannelError.incompatiblePlaybackMode
             }
+            if let trackPreferences {
+                var original: String?
+                if trackPreferences.audioPreference == .original {
+                    original = await originalAudioLanguage(resolved.item)
+                    try await validate(stamp)
+                    guard self.provider(slot.item) != nil else { throw LibraryChannelError.sourceUnavailable }
+                }
+                resolved.preferredAudioLanguages = trackPreferences.preferredAudioLanguages(originalLanguage: original)
+                resolved.preferredAudioTrackID = resolved.preferredAudioTrack(in: resolved.decoderIndexedAudioTracks)?.id
+                resolved.preferredSubtitleLanguages = trackPreferences.subtitleMode == .off
+                    ? [] : trackPreferences.subtitleLanguage.map { [$0] } ?? []
+            }
             let target = isDelayed ? pausedCursor ?? requestedDate : clock()
             let resolvedSlot = try schedule.slot(at: target)
             if resolvedSlot.id != slot.id {
@@ -531,8 +545,6 @@ public final class LibraryChannelPlaybackSession {
             }
             resolved.startPosition = slot.offset(at: target)
             resolved.suppressOrdinaryWatchReporting = true
-            resolved.preferredAudioLanguages = preferredAudioLanguages
-            resolved.preferredSubtitleLanguages = preferredSubtitleLanguages
             request = resolved
             playbackLease = pendingLease
             pendingLease = nil
@@ -746,6 +758,7 @@ public final class LibraryChannelPlaybackSession {
         let percent = coverage.watchedPercent
         let id = UUID()
         let expectedAuthorization = activeAuthorization
+        let trackerOnly = provider.trackerWatchHistory?.enabled == true
         historyTasks[id] = Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.historyTasks[id] = nil }
@@ -756,9 +769,13 @@ public final class LibraryChannelPlaybackSession {
                 guard self.historyAuthorization() == token else { return }
                 switch self.historyReporting {
                 case .externalCompletion(let sink):
-                    try await sink(scheduledItem, request.item, token)
+                    try await WatchMutation.$trackerOnlyAtCapture.withValue(trackerOnly) {
+                        try await sink(scheduledItem, request.item, token)
+                    }
                 case .sourceAndTrakt(let scrobbler, let onCompleted):
-                    try await provider.recordLibraryChannelCompletion(itemID: request.item.id)
+                    if !trackerOnly, provider.trackerWatchHistory?.enabled != true {
+                        try await provider.recordLibraryChannelCompletion(itemID: request.item.id)
+                    }
                     try await self.validateAuthority(expectedAuthorization)
                     guard !Task.isCancelled, self.historyAuthorization() == token,
                           self.authorization() == expectedAuthorization else { return }

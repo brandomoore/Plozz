@@ -30,7 +30,7 @@ extension SiloAuthentication {
     /// Never installs or refreshes the source device's saved credential.
     public func enrollDevice(
         using credential: SiloSyncCredential, serverID: String,
-        serverName: String, deviceID: String, platform: String
+        serverName: String, deviceID: String, platform: String = ClientDevice.current.platform
     ) async throws -> UserSession {
         struct Capability: Decodable {
             let state: String
@@ -66,16 +66,7 @@ extension SiloAuthentication {
                 .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         }
         let binding = base64URL(Data(SHA256.hash(data: secret)))
-        struct Start: Encodable {
-            let device_name = "Plozz"
-            let device_platform: String
-            let client_purpose = "device_login"
-            let temporary = false
-            let binding: String
-        }
-        let challenge: SiloDeviceChallenge = try await request(
-            "/auth/device/start", method: .post,
-            body: Start(device_platform: platform, binding: binding))
+        let challenge = try await startDeviceLogin(platform: platform, binding: binding)
         var received: SiloTokenPair?
         do {
             guard !challenge.device_code.isEmpty, !challenge.user_code.isEmpty,
@@ -102,14 +93,8 @@ extension SiloAuthentication {
                 "/auth/device/approve", method: .post,
                 body: Decision(code: challenge.user_code), token: accessToken)
             guard approval.status == "approved" else { throw SiloAuthenticationError.pairingDenied }
-            struct Poll: Encodable { let device_code: String; let binding_secret: String }
-            var endpoint = try SiloAPI.endpoint("/auth/device/poll", method: .post)
-                .jsonBody(Poll(device_code: challenge.device_code, binding_secret: base64URL(secret)))
-            endpoint.headers["X-Silo-Device-Id"] = deviceID
-            endpoint.headers["X-Silo-Device-Name"] = "Plozz"
-            endpoint.headers["X-Silo-Device-Platform"] = platform
-            let result = try await SiloSetupRequest.decode(
-                SiloDevicePoll.self, endpoint: endpoint, baseURL: baseURL, http: http, stage: .poll)
+            let result = try await pollDeviceLogin(challenge, deviceID: deviceID, platform: platform,
+                                                   bindingSecret: base64URL(secret))
             received = result.tokens
             guard result.status == "approved", !result.temporary, let tokens = received,
                   tokens.user.id == credential.accountID, !tokens.access_token.isEmpty,

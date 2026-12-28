@@ -7,11 +7,15 @@ final class TouchFeedbackInteractionTests: XCTestCase {
         try verifyUpcomingPosterNavigation(fromHome: false)
     }
 
-    func testComingSoonPosterOpensTitleDetails() throws {
+    func testUpcomingHomePremiereOpensTitleDetails() throws {
+        try verifyUpcomingPosterNavigation(fromHome: true, show: "Severance")
+    }
+
+    func testUpcomingHomePosterOpensTitleDetails() throws {
         try verifyUpcomingPosterNavigation(fromHome: true)
     }
 
-    private func verifyUpcomingPosterNavigation(fromHome: Bool) throws {
+    private func verifyUpcomingPosterNavigation(fromHome: Bool, show: String = "The Simpsons") throws {
         let previousOrientation = XCUIDevice.shared.orientation
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
@@ -22,15 +26,27 @@ final class TouchFeedbackInteractionTests: XCTestCase {
             app.terminate()
             XCUIDevice.shared.orientation = previousOrientation
         }
-        let title = app.staticTexts["The Simpsons"].firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 30), app.debugDescription)
-        for _ in 0..<3 where !title.isHittable { app.swipeUp() }
+        let title = app.buttons[show].firstMatch
+        if fromHome {
+            XCTAssertTrue(app.staticTexts["Upcoming"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+            let rail = app.staticTexts["Upcoming"].firstMatch
+            for _ in 0..<3 where !rail.isHittable { app.swipeUp() }
+            for _ in 0..<5 where !title.isHittable {
+                let start = rail.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.8, dy: 110))
+                start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: -app.frame.width * 0.65, dy: 0)))
+            }
+        } else {
+            XCTAssertTrue(title.waitForExistence(timeout: 30), app.debugDescription)
+        }
         XCTAssertTrue(title.isHittable, app.debugDescription)
+        if !fromHome { XCTAssertGreaterThan(title.frame.height, title.frame.width, "\(show) should use a portrait poster") }
+        XCTAssertFalse((title.value as? String ?? "").isEmpty, "A release card must announce its release information.")
+        attachScrub(app, name: "\(fromHome ? "Home" : "Agenda") release card for \(show)")
         title.tap()
-        let detail = app.staticTexts["Upcoming detail for The Simpsons."].firstMatch
+        let detail = app.staticTexts["Upcoming detail for \(show)."].firstMatch
         XCTAssertTrue(detail.waitForExistence(timeout: 10), app.debugDescription)
         guard detail.exists else { return }
-        attachScrub(app, name: fromHome ? "Coming Soon opens title details" : "Upcoming opens title details")
+        attachScrub(app, name: "\(fromHome ? "Home" : "Agenda") opens \(show)")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(detail.exists, "Back must return to the originating page")

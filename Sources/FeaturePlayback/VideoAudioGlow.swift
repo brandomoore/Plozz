@@ -64,14 +64,10 @@ struct VideoAudioGlow: View {
                 .opacity(isFocused ? 0 : 0.44)
         }
         .opacity(isPresented ? 1 : 0)
-        .animation(reduceMotion ? nil : .easeInOut(duration: isPresented ? 3 : 1.5), value: isPresented)
+        .animation(reduceMotion ? nil : .easeInOut(duration: isPresented ? VideoGlowTiming.fadeIn : 1.5), value: isPresented)
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.5), value: state.colors)
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.5), value: state.borderColors)
-        .task(id: isActive) {
-            if isActive {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { return }
-            }
+        .onChange(of: isActive, initial: true) {
             isPresented = isActive
         }
         .onDisappear { isPresented = false }

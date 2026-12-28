@@ -27,15 +27,16 @@ public struct FeaturedMediaRow: View {
     private let resolver: HeroTrailerResolving
     private let isActive: Bool
     private let spoilers: SpoilerSettings
+    private let pendingRemovalIDs: Set<String>
     private let onFocus: ((MediaItem) -> Void)?
     private let onSeeAll: (() -> Void)?
     private let onSelect: (MediaItem) -> Void
     @State private var rowID = UUID()
     @State private var selectedID: String?
     @State private var focusedID: String?
-    @State private var priority: Int?
     @State private var isSettled = true
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.plozzMetrics) private var metrics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var onBrowse: (() -> Void)?
     private var usesRowBrowsing = false
@@ -70,7 +71,7 @@ public struct FeaturedMediaRow: View {
         title: Text, items: [MediaItem], scope: ObjectIdentifier,
         coordinator: FeaturedTrailerCoordinator, controller: HeroTrailerController,
         settings: HeroBackgroundSettings, resolver: @escaping HeroTrailerResolving,
-        isActive: Bool, spoilers: SpoilerSettings = .default,
+        isActive: Bool, spoilers: SpoilerSettings = .default, pendingRemovalIDs: Set<String> = [],
         onFocus: ((MediaItem) -> Void)? = nil, onSeeAll: (() -> Void)? = nil,
         onSelect: @escaping (MediaItem) -> Void
     ) {
@@ -83,6 +84,7 @@ public struct FeaturedMediaRow: View {
         self.resolver = resolver
         self.isActive = isActive
         self.spoilers = spoilers
+        self.pendingRemovalIDs = pendingRemovalIDs
         self.onFocus = onFocus
         self.onSeeAll = onSeeAll
         self.onSelect = onSelect
@@ -98,21 +100,10 @@ public struct FeaturedMediaRow: View {
     private var candidate: MediaItem? {
         guard !isLoading, isActive, scenePhase == .active, !reduceMotion,
               settings.homeTrailerPlaybackEnabled, !controller.isPlaybackSuppressed,
-              television || (priority != nil && isSettled) else { return nil }
+              television || isSettled else { return nil }
         let id = television ? focusedID : (selectedID ?? items.first?.stablePresentationID)
         return items.first { $0.stablePresentationID == id }
     }
-    private struct Request: Equatable {
-        let itemID: String?
-        let scope: ObjectIdentifier
-        let priority: Int?
-        let muted: Bool
-    }
-    private var request: Request {
-        Request(itemID: candidate?.stablePresentationID, scope: scope,
-                priority: priority, muted: settings.homeTrailerMuted)
-    }
-
     public var body: some View {
         FeaturedMediaRowPresentation(
             title: title, isEmpty: items.isEmpty, isLoading: isLoading, usesRowBrowsing: usesRowBrowsing,
@@ -132,25 +123,14 @@ public struct FeaturedMediaRow: View {
             }
         })
         #endif
-        .onGeometryChange(for: Int?.self) { geometry in
-            let frame = geometry.frame(in: .scrollView(axis: .vertical))
-            guard let bounds = geometry.bounds(of: .scrollView(axis: .vertical)),
-                  frame.height > 0 else { return nil }
-            let visible = max(0, min(frame.maxY, bounds.height) - max(frame.minY, 0))
-            guard visible / frame.height >= 0.75 else { return nil }
-            return Int(abs(frame.midY - bounds.height / 2) / 20)
-        } action: { priority = $0 }
-        .task(id: request) {
+        .background {
             if let candidate {
-                coordinator.update(
-                    rowID: rowID, item: candidate, scope: scope, priority: priority ?? 0,
-                    muted: settings.homeTrailerMuted, controller: controller, resolve: resolver
+                FeaturedTrailerNomination(
+                    rowID: rowID, item: candidate, scope: scope, muted: settings.homeTrailerMuted,
+                    coordinator: coordinator, controller: controller, resolver: resolver
                 )
-            } else {
-                coordinator.withdraw(rowID: rowID)
             }
         }
-        .onDisappear { coordinator.withdraw(rowID: rowID) }
     }
 
     @ViewBuilder private func cards(size: CGSize) -> some View {
@@ -175,6 +155,11 @@ public struct FeaturedMediaRow: View {
                     onSelect(item)
                 }
             )
+            .overlay {
+                if pendingRemovalIDs.contains(item.stablePresentationID) {
+                    WatchlistRemovalOverlay().clipShape(RoundedRectangle(cornerRadius: metrics.borderlessLandscapeCornerRadius, style: .continuous))
+                }
+            }
             .id(item.stablePresentationID)
         }
         #if os(tvOS)
@@ -186,6 +171,55 @@ public struct FeaturedMediaRow: View {
             )
         }
         #endif
+    }
+}
+
+/// Scroll position ranks eligible mobile previews; it is not an input to card layout.
+private struct FeaturedTrailerNomination: View {
+    let rowID: UUID
+    let item: MediaItem
+    let scope: ObjectIdentifier
+    let muted: Bool
+    let coordinator: FeaturedTrailerCoordinator
+    let controller: HeroTrailerController
+    let resolver: HeroTrailerResolving
+    #if os(tvOS)
+    private let priority: Int? = 0 // The row nominated the actually focused card.
+    #else
+    @State private var priority: Int?
+    #endif
+
+    private struct Request: Equatable {
+        let itemID: String
+        let scope: ObjectIdentifier
+        let muted: Bool
+        let priority: Int?
+    }
+
+    var body: some View {
+        Color.clear
+            #if !os(tvOS)
+            .onGeometryChange(for: Int?.self) { geometry in
+                let frame = geometry.frame(in: .scrollView(axis: .vertical))
+                guard let bounds = geometry.bounds(of: .scrollView(axis: .vertical)),
+                      frame.height > 0 else { return nil }
+                let visible = max(0, min(frame.maxY, bounds.height) - max(frame.minY, 0))
+                guard visible / frame.height >= 0.75 else { return nil }
+                return Int(abs(frame.midY - bounds.height / 2) / 20)
+            } action: { priority = $0 }
+            #endif
+            .onChange(of: Request(itemID: item.stablePresentationID, scope: scope, muted: muted, priority: priority),
+                      initial: true) { _, request in
+                if let priority = request.priority {
+                    coordinator.update(rowID: rowID, item: item, scope: scope, priority: priority,
+                                       muted: muted, controller: controller, resolve: resolver)
+                } else {
+                    coordinator.withdraw(rowID: rowID)
+                }
+            }
+            .onDisappear { coordinator.withdraw(rowID: rowID) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

@@ -48,7 +48,7 @@ public struct MediaRowBrowseCard: View {
     }
 
     private var radius: CGFloat {
-        if featuredSize != nil { return 20 }
+        if featuredSize != nil { return metrics.borderlessLandscapeCornerRadius }
         return style == .poster ? metrics.posterArtworkCornerRadius : metrics.landscapeArtworkCornerRadius
     }
 
@@ -67,6 +67,7 @@ public struct MediaRowBrowseCard: View {
                 NativeTVPoster(
                     image: nil, treatment: .original, aspectRatio: aspectRatio, fallbackWidth: width,
                     title: .localized("See all"), subtitle: nil, overlay: label,
+                    overlayContentToken: NativePosterOverlayContentToken(showsCaption),
                     focus: $focused, action: action
                 )
                 .frame(width: featuredSize.width, height: featuredSize.height)
@@ -81,7 +82,9 @@ public struct MediaRowBrowseCard: View {
             VStack(spacing: metrics.nativePosterCaptionSpacing) {
                 NativeTVPoster(
                     image: nil, treatment: .original, aspectRatio: aspectRatio, fallbackWidth: artworkWidth,
-                    title: .localized("See all"), subtitle: nil, overlay: label, focus: $focused, action: action
+                    title: .localized("See all"), subtitle: nil, overlay: label,
+                    overlayContentToken: NativePosterOverlayContentToken(showsCaption),
+                    focus: $focused, action: action
                 )
                 .frame(width: artworkWidth)
                 if showsCaption {
@@ -145,8 +148,14 @@ public struct MediaRowBrowseCard: View {
 
     private var caption: some View {
         VStack(spacing: style == .poster ? 2 : 4) {
-            Text("See all").font(.subheadline.weight(.semibold))
-            Text(verbatim: " ").font(.system(size: 20 * metrics.scale)).accessibilityHidden(true)
+            Text("See all")
+                .font(.system(size: metrics.cardTitleFontSize, weight: .semibold))
+                .minimumScaleFactor(1)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: " ")
+                .font(.system(size: metrics.cardSubtitleFontSize))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity)
     }

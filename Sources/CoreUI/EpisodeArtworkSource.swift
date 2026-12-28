@@ -9,6 +9,7 @@ public struct EpisodeArtworkSource: Sendable {
     public let pinIdentity: String
     public let fallbackURL: @Sendable () async -> URL?
     public let policy: ArtworkPresentationPolicy
+    public let treatment: EpisodeColumnPresentation.ArtworkTreatment
     #if canImport(UIKit)
     public let requestIdentity: String
     private let prefersOnlineArtwork: Bool
@@ -20,20 +21,34 @@ public struct EpisodeArtworkSource: Sendable {
         router: ArtworkRouter = .shared
     ) {
         self.policy = policy
-        let hidesStill = spoilerSettings.mode == .placeholder
-            && spoilerSettings.shouldHideThumbnail(for: item)
+        treatment = .init(item: item, spoilerSettings: spoilerSettings)
+        let seriesOnly = item.isUpcomingUnaired || treatment == .placeholder
         var seen = Set<ArtworkReference>()
-        let seriesReferences = item.seriesArtworkReferences()
-        references = (hidesStill ? seriesReferences : item.artworkReferences(for: .episodeThumbnail) + seriesReferences)
+        let seriesReferences = seriesOnly ? item.protectedSeriesArtworkReferences() : item.seriesArtworkReferences()
+        // Schedule placeholders inherit the show's backdrop. Never resolve an
+        // episode still for them, even if online artwork is preferred.
+        let primary: [ArtworkReference] = if item.isUpcomingUnaired {
+            item.artworkReferences(for: .detailBackdrop)
+        } else if seriesOnly {
+            []
+        } else {
+            item.artworkReferences(for: .episodeThumbnail)
+        }
+        references = (primary + seriesReferences)
             .filter { seen.insert($0).inserted }
         // Posterless episode and spoiler-safe show art otherwise have the same
         // empty reference list. Their prepared images must never share a key.
-        pinIdentity = "\(item.stablePresentationID)|\(hidesStill ? "series-artwork" : "episode-artwork")"
-        let placements: [ArtworkPlacement] = hidesStill
+        pinIdentity = "\(item.stablePresentationID)|\(seriesOnly ? "series-artwork" : "episode-artwork")"
+        let placements: [ArtworkPlacement] = seriesOnly
             ? [.detailBackdrop, .seriesPoster] : [.episodeThumbnail, .detailBackdrop, .seriesPoster]
         fallbackURL = {
-            await router.artworkURL(for: item, placements: placements, language: policy.artworkLanguage)
-                ?? item.libraryArtworkURL(item.fallbackArtworkURL)
+            let online = await router.artworkURL(for: item, placements: placements, language: policy.artworkLanguage)
+            guard !Task.isCancelled else { return nil }
+            let local = item.libraryArtworkURL(item.fallbackArtworkURL)
+            guard seriesOnly else { return online ?? local }
+            let candidates = [online, local].compactMap { $0 }.map(ArtworkReference.remote)
+            guard case let .remote(url)? = item.excludingEpisodeStills(from: candidates).first else { return nil }
+            return url
         }
         #if canImport(UIKit)
         prefersOnlineArtwork = policy.prefersOnlineArtwork

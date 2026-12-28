@@ -508,6 +508,9 @@ final class TransportIOReaderRangePipelineTests: XCTestCase {
         XCTAssertEqual(read(reader, count: 32).result, -1)
         XCTAssertEqual(read(reader, count: 32).result, -1)
         XCTAssertEqual(source.readLog.filter { $0.offset == Int64(mib) }.count, 1)
+        XCTAssertEqual(reader.playbackEvidence.offset, Int64(mib))
+        XCTAssertEqual(reader.playbackEvidence.stage, .read)
+        XCTAssertEqual(reader.playbackEvidence.deliveredBytes, true)
         reader.close()
         await reader.waitForFinalShutdown()
     }
@@ -1343,8 +1346,11 @@ final class TransportIOReaderTests: XCTestCase {
         let reader = TransportIOReader(source: source)
         defer { reader.close() }
         XCTAssertEqual(read(reader, count: 4).result, -1)
+        XCTAssertEqual(reader.playbackEvidence.stage, .read)
         source.resumeReads()
         XCTAssertEqual(read(reader, count: 4).data, Data([0, 1, 2, 3]))
+        XCTAssertEqual(reader.playbackEvidence.stage, .engine)
+        XCTAssertNil(reader.playbackEvidence.reason)
     }
 
     func testSourceClosesOnceAfterEveryReaderCloses() async throws {

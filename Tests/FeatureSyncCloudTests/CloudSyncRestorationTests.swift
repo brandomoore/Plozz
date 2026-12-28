@@ -61,6 +61,26 @@ final class CloudSyncRestorationTests: XCTestCase {
         XCTAssertTrue(restored[1].hasSamePersistedState(as: expectedSecondary))
     }
 
+    func testUpgradeDropsLegacyCircadianRecordsWithoutUploadingOrDeletingThem() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let enabled = SyncRecordKey(kind: .setting, id: "p1", subkey: NightShiftSettingsStore.storageKey).recordName
+        let removed = SyncRecordKey(kind: .setting, id: "p2", subkey: NightShiftSettingsStore.storageKey).recordName
+        let theme = SyncRecordKey(kind: .setting, id: "p1", subkey: "com.plozz.appTheme").recordName
+        var before = ledger(removed)
+        _ = before.reconcileLocal(desired: [enabled: Data([1]), theme: Data([2])], now: 2)
+        XCTAssertEqual(before.pendingDeletes(), [removed])
+        XCTAssertTrue(before.pendingUploads().contains { $0.recordName == enabled })
+        try JSONEncoder().encode(PrimaryState(ledger: before)).write(to: file)
+
+        let service = CloudConfigSyncService(configuration(file))
+        let ledgers = try await service.restoredLedgers()
+        let after = try XCTUnwrap(ledgers.first)
+        XCTAssertEqual(after.entries, [theme: try XCTUnwrap(before.entries[theme])])
+        XCTAssertTrue(after.pendingDeletes().isEmpty)
+        XCTAssertEqual(after.pendingUploads().map(\.recordName), [theme])
+    }
+
     func testDisabledServiceDoesNotRestoreOrCreateFiles() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let file = folder.appendingPathComponent("primary.json")
@@ -78,7 +98,7 @@ final class CloudSyncRestorationTests: XCTestCase {
     func testInitialSetupFetchIncludesRoutingEssentialsButNotOptionalContent() async {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let extras: [CloudSyncSchemaDescriptor] = [
-            .mediaStateV1, .trackerTokensV1, .providerCredentialsV1, .liveTVStateV1, .liveTVSourcesV1
+            .mediaStateV1, .trackerTokensV1, .providerCredentialsV1, .seerCredentialsV1, .liveTVStateV1, .liveTVSourcesV1
         ]
         let service = CloudConfigSyncService(configuration(folder.appendingPathComponent("config.json")), channels:
             extras.map { schema in
@@ -88,7 +108,7 @@ final class CloudSyncRestorationTests: XCTestCase {
         let zones = await service.initialSetupZoneIDs
         XCTAssertEqual(Set(zones), Set([
             CloudSyncSchemaDescriptor.configV3.zoneID, CloudSyncSchemaDescriptor.providerCredentialsV1.zoneID,
-            CloudSyncSchemaDescriptor.liveTVSourcesV1.zoneID
+            CloudSyncSchemaDescriptor.liveTVSourcesV1.zoneID, CloudSyncSchemaDescriptor.seerCredentialsV1.zoneID
         ]))
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
         let configActivity = await service.initialSetupActivity(for: CloudSyncSchemaDescriptor.configV3.zoneID)

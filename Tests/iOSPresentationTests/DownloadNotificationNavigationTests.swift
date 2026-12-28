@@ -1,6 +1,9 @@
 #if os(iOS)
 import CoreModels
+import CoreSecureStore
 import CoreUI
+@testable import DownloadRuntime
+import FeatureAuthCore
 import FeatureHomeCore
 import Foundation
 import MediaDownloads
@@ -359,7 +362,13 @@ final class DownloadNotificationNavigationTests: XCTestCase {
     }
 
     func testResizingKeepsAllNativeTabsAndTheSelectedDownloadsStack() async throws {
-        let app = PlozziOSAppModel(appAdmissionStore: NotificationAdmissionStore())
+        let suite = "DownloadsResize.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = PlozziOSAppModel(
+            appAdmissionStore: NotificationAdmissionStore(),
+            accountStore: AccountStore(secureStore: InMemorySecureStore()), profileStore: ProfileStore(defaults: defaults)
+        )
         let original = app.profiles.activeProfileID
         let profile = app.profiles.add(name: "Adaptive navigation", isAwaitingSetup: false)
         let keys = NavigationDestinationDefaults.iOS
@@ -369,7 +378,7 @@ final class DownloadNotificationNavigationTests: XCTestCase {
             NavigationLibraryLayout.settingsKey, NavigationLibraryLayout.downloadsKey
         ]
         let store = NavigationLibraryLayoutStore(namespace: profile.id)
-        let layout = NavigationLibraryLayout(order: order, hiddenKeys: [], shownKeys: Set(keys))
+        let layout = NavigationLibraryLayout(order: order, hiddenKeys: Set(keys).subtracting(order), shownKeys: Set(order))
         store.save(layout)
         app.selectProfile(profile.id)
         app.clearFirstRunStepIfHouseholdSetUp()
@@ -394,7 +403,7 @@ final class DownloadNotificationNavigationTests: XCTestCase {
             }
             let tabs = try XCTUnwrap(window.rootViewController.flatMap(findTabs))
             let identities = try XCTUnwrap(tabs.viewControllers).map(ObjectIdentifier.init)
-            XCTAssertEqual(identities.count, 6, "Overflow must not remove destination declarations.")
+            XCTAssertEqual(identities.count, order.count, "Overflow must not remove destination declarations.")
             for (size, sizeClass) in [
                 (CGSize(width: 900, height: 1100), UIUserInterfaceSizeClass.regular),
                 (CGSize(width: 1100, height: 700), .regular),

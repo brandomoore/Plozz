@@ -4,6 +4,12 @@ import SwiftUI
 public extension EnvironmentValues {
     @Entry var liveTVChannelNamePreviewSamples: [String] = []
     @Entry var liveTVShowsActivityInHeader = false
+    @Entry var liveTVIsCornerPreview = false
+    @Entry var liveTVPreviewHandoff: LiveTVPreviewHandoff = .none
+}
+
+public enum LiveTVPreviewHandoff {
+    case none, dismissingGuide, readyForCover
 }
 
 public struct LiveTVPreviewActivity: Equatable {
@@ -22,4 +28,14 @@ public struct LiveTVPreviewActivityKey: PreferenceKey {
         value = nextValue() ?? value
     }
 }
+
+#if os(tvOS)
+/// Identifies the prepared stream whose guide preview is actually displaying video.
+public struct LiveTVPreviewVideoKey: PreferenceKey {
+    public static var defaultValue: UUID? { nil }
+    public static func reduce(value: inout UUID?, nextValue: () -> UUID?) {
+        value = nextValue() ?? value
+    }
+}
+#endif
 #endif

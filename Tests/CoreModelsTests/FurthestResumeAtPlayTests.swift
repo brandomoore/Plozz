@@ -32,6 +32,21 @@ final class FurthestResumeAtPlayTests: XCTestCase {
         XCTAssertEqual(MediaItemMerger.playbackResumePosition(from: [a, b]), 600)
     }
 
+    func testPlayingFromAuthoritativeHistoryKeepsDisplayedOffsetWhenRoutingToPeer() {
+        let origin = MediaSourceRef(accountID: "emby", itemID: "e", resumePosition: 5)
+        let peer = MediaSourceRef(accountID: "plex", itemID: "p", resumePosition: 240)
+        var item = MediaItem(id: "e", title: "Movie", kind: .movie, resumePosition: 5,
+                             sourceAccountID: "emby", sources: [origin, peer])
+        item.usesPlaybackOriginForHistory = true
+        for offset in [5.0, nil] {
+            item.resumePosition = offset
+            let routed = MediaItem.retargetedForPlayback(item: item, sources: item.sources,
+                                                         activeAccountID: "plex", versionID: nil)
+            XCTAssertEqual(routed.sourceAccountID, "plex")
+            XCTAssertEqual(routed.resumePosition, offset)
+        }
+    }
+
     func testPlayedAnywhereResumesFromZero() {
         // A finished copy means the unified state is "played" → a rewatch starts at 0.
         let watched = MediaSourceRef(accountID: "a", itemID: "x", isPlayed: true)

@@ -19,10 +19,9 @@ public enum HeroCTA: Equatable, Sendable {
     /// fraction (`0..<1`). Approved-but-not-yet-downloading (no queue item, e.g.
     /// still searching for a release) is reported as ``requested``, not this.
     case downloading(progress: Double)
-    /// A request exists but nothing is downloading yet — either awaiting approval
-    /// (`pending`) or approved and still searching (`processing` with no active
-    /// queue item). Shown as a "Requested" status.
+    /// Submitted or approved, without a more specific confirmed status.
     case requested
+    case awaitingApproval
     /// An approved request for a future release, without library or queue evidence.
     case awaitingRelease
     /// No Play/Request button: no verified playable copy, and requesting is
@@ -31,7 +30,11 @@ public enum HeroCTA: Equatable, Sendable {
     case unavailable
 
     public var requestStatusTitle: LocalizedStringResource {
-        self == .awaitingRelease ? "Requested · Unreleased" : "Requested"
+        switch self {
+        case .awaitingApproval: "Requested · Awaiting Approval"
+        case .awaitingRelease: "Requested · Unreleased"
+        default: "Requested"
+        }
     }
 
     public var requestStatusSystemImage: String {
@@ -147,6 +150,7 @@ public extension MediaItem {
     /// Other request states require a connected Seerr service.
     static func heroCTA(
         availability: MediaAvailabilityStatus?,
+        requestOverride: MediaAvailabilityStatus? = nil,
         downloadProgress: Double?,
         hasValidatedPlayableSource: Bool,
         seerConnected: Bool,
@@ -157,9 +161,13 @@ public extension MediaItem {
     ) -> HeroCTA {
         if hasValidatedPlayableSource { return .play }
         guard seerConnected else { return .unavailable }
-        switch availability {
+        // A local pending override also covers submissions with no returned status.
+        // Once Seerr reports a tracked title, its live state supersedes the override.
+        let status = availability?.isRequestable == false ? availability : requestOverride ?? availability
+        switch status {
         case .pending:
-            return .requested
+            if let downloadProgress { return .downloading(progress: downloadProgress) }
+            return availability == .pending && !hasDownloadActivity ? .awaitingApproval : .requested
         case .processing:
             if let downloadProgress {
                 return .downloading(progress: downloadProgress)

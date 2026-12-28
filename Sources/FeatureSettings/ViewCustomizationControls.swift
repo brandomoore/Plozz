@@ -109,6 +109,7 @@ private struct ViewCustomizationLinkLabel: View {
 struct ViewCustomizationList<Content: View>: View {
     let title: LocalizedStringResource
     let initialRowID: String
+    var backIdentifier = "view-customization-back"
     var focusedHelp: (String) -> ViewCustomizationHelp? = { _ in nil }
     var pinsFocusedHelp = true
     var inlineHelpAfterSection: Int?
@@ -139,7 +140,7 @@ struct ViewCustomizationList<Content: View>: View {
                                     dismiss()
                                 }
                             }
-                            .accessibilityIdentifier("view-customization-back")
+                            .accessibilityIdentifier(backIdentifier)
                             .disabled(!hasEnteredList && searchRequest == nil && initialRowID != "view-customization-back")
                             .modifier(ViewCustomizationRowFocus(id: "view-customization-back"))
                         ))
@@ -174,7 +175,7 @@ struct ViewCustomizationList<Content: View>: View {
                 .focusScope(focusScope)
                 .defaultFocus($focusedRow, initialRowID)
                 .task(id: initialRowID) {
-                    guard searchRequest == nil else { return }
+                    guard searchRequest == nil, !hasEnteredList || focusedRow == nil else { return }
                     focusedRow = initialRowID
                 }
                 .onChange(of: searchRequest?.revealed) { _, revealed in
@@ -219,8 +220,12 @@ struct ViewCustomizationList<Content: View>: View {
         .buttonStyle(SettingsFocusButtonStyle(size: .contained))
         .navigationTitle(Text(verbatim: ""))
         #else
-        SettingsPageList {
-            content()
+        Group {
+            if hasGroupedContent {
+                SettingsPageScroll(content: content)
+            } else {
+                SettingsPageList(content: content)
+            }
         }
         .navigationTitle(Text(title))
         #endif
@@ -237,65 +242,16 @@ struct ViewCustomizationMenu<Selection: Hashable, Options: View>: View {
     @ViewBuilder var options: () -> Options
 
     var body: some View {
-        HStack {
-            SettingsControlMenu {
-                Picker(selection: $selection) {
-                    options()
-                } label: {
-                    EmptyView()
-                }
-                .pickerStyle(.inline)
+        SettingsControlMenu(title, value: Text(value), titleIdentifier: "\(id)-title") {
+            Picker(selection: $selection) {
+                options()
             } label: {
-                ViewCustomizationMenuLabel(id: id, title: title) {
-                    SettingsMenuValue(Text(value))
-                }
+                EmptyView()
             }
-            .accessibilityLabel(Text(title))
-            .accessibilityValue(Text(value))
-            .accessibilityHint(Text(detail ?? "Select to change."))
-            .accessibilityIdentifier(id)
+            .pickerStyle(.inline)
         }
-        .accessibilityElement(children: .contain)
-    }
-}
-
-private struct ViewCustomizationMenuLabel<Control: View>: View {
-    let id: String
-    let title: LocalizedStringResource
-    @ViewBuilder var control: () -> Control
-    @Environment(\.themePalette) private var palette
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                stackedLabel
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) {
-                        Text(title)
-                            .accessibilityIdentifier("\(id)-title")
-                            .fixedSize()
-                        Spacer(minLength: 8)
-                        control().fixedSize()
-                    }
-                    stackedLabel
-                }
-            }
-        }
-        .font(.body)
-        .foregroundStyle(palette.primaryText)
-        .multilineTextAlignment(.leading)
-    }
-
-    private var stackedLabel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .accessibilityIdentifier("\(id)-title")
-            control()
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityHint(Text(detail ?? "Select to change."))
+        .accessibilityIdentifier(id)
     }
 }
 #endif

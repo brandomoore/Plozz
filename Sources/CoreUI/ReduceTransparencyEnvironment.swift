@@ -1,4 +1,5 @@
 #if canImport(SwiftUI)
+import CoreModels
 import SwiftUI
 
 /// Effective "reduce transparency" for Plozz's liquid-glass surfaces.
@@ -15,7 +16,7 @@ private struct PlozzReduceTransparencyKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
 
-/// An explicit surface override for previews; normal panels follow transparency.
+/// Playback can opt out of live glass independently of Reduce Transparency.
 private struct PlozzReducePanelGlassKey: EnvironmentKey {
     static let defaultValue: Bool? = nil
 }
@@ -25,15 +26,19 @@ private struct PlozzHDRDisplayActiveKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
 
+/// Hardware performance tier, separate from accessibility / user transparency.
+private struct PlozzHardwareTierKey: EnvironmentKey {
+    static let defaultValue: HardwarePerformanceTier = .standard
+}
+
 public extension EnvironmentValues {
     var plozzReduceTransparency: Bool {
         get { self[PlozzReduceTransparencyKey.self] }
         set { self[PlozzReduceTransparencyKey.self] = newValue }
     }
 
-    /// Panels follow the same resolved accessibility/profile preference as small
-    /// controls. Hardware and source metadata no longer switch their material.
-    /// An explicit override remains available for material previews and tests.
+    /// Panels follow the resolved accessibility/profile preference unless
+    /// overridden by the legacy TV transport or a material preview.
     var plozzReducePanelGlass: Bool {
         get { self[PlozzReducePanelGlassKey.self] ?? plozzReduceTransparency }
         set { self[PlozzReducePanelGlassKey.self] = newValue }
@@ -44,6 +49,17 @@ public extension EnvironmentValues {
     var plozzHDRDisplayActive: Bool {
         get { self[PlozzHDRDisplayActiveKey.self] }
         set { self[PlozzHDRDisplayActiveKey.self] = newValue }
+    }
+
+    /// Default `.standard`; previews/tests set it explicitly.
+    var plozzHardwareTier: HardwarePerformanceTier {
+        get { self[PlozzHardwareTierKey.self] }
+        set { self[PlozzHardwareTierKey.self] = newValue }
+    }
+
+    /// Derived, read-only convenience: tier.isLegacy.
+    var plozzPrefersFlatCompositing: Bool {
+        plozzHardwareTier.isLegacy
     }
 }
 
@@ -126,6 +142,9 @@ private struct PlozzFrostedBorderModifier<S: InsettableShape>: ViewModifier {
 /// per-frame backdrop sample, NOT to stop being a surface — a flat black wash
 /// costs nothing and looks like a rectangle laid over the video.
 public enum PlozzFrostedSurface {
+    /// Touch track opacity and the resting TV player level over black.
+    public static let transportOpacity = 0.22
+
     /// For anything at rest: panels, cards, unfocused controls.
     ///
     /// A dark GREY rather than black, and deliberately so. Pure black at any

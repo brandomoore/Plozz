@@ -54,6 +54,7 @@ private struct LiveTVCategoryManagementView: View {
     let model: LiveTVPrototypeModel
     let imports: LiveTVPrototypeImportModel
     let canMutate: () -> Bool
+    @Environment(ProfilesModel.self) private var profiles: ProfilesModel?
     @State private var query = ""
 
     var body: some View {
@@ -65,6 +66,9 @@ private struct LiveTVCategoryManagementView: View {
                 Text("Show overrides regional filtering. Hide keeps the category out of the guide. Automatic follows your country and language choices.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    #if os(iOS)
+                    .settingsRowInsets(horizontal: MobileSettingsMetrics.rowInset, vertical: MobileSettingsMetrics.descriptionBottomInset)
+                    #endif
             }
             LazyVStack(spacing: 16) {
                 ForEach(model.categorySummaries.filter {
@@ -73,7 +77,9 @@ private struct LiveTVCategoryManagementView: View {
                     LiveTVCategoryManagementRow(
                         model: model, summary: summary,
                         sourceName: imports.configuration.playlists.first { $0.id == summary.rule.sourceID }?.name
-                            ?? imports.configuration.servers.first { $0.id == summary.rule.sourceID }?.name,
+                            ?? imports.configuration.servers.first { $0.id == summary.rule.sourceID }.map {
+                                profiles?.activeProfile.sourceNames?[$0.accountID] ?? $0.name
+                            },
                         canMutate: canMutate
                     )
                 }
@@ -99,6 +105,9 @@ private struct LiveTVCategoryManagementRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            #if os(iOS)
+            .settingsRowInsets(horizontal: MobileSettingsMetrics.rowInset, vertical: MobileSettingsMetrics.descriptionBottomInset)
+            #endif
             LiveTVCategoryVisibilityControl(
                 selection: Binding(
                     get: { model.organization.categories[summary.id]?.visibility ?? .automatic },
@@ -134,17 +143,14 @@ private struct LiveTVCategoryVisibilityControl: View {
 
     var body: some View {
         #if os(iOS)
-        Menu {
+        SettingsControlMenu("Visibility", value: Text(selection.title)) {
             Picker("Visibility", selection: $selection) {
                 ForEach(LiveTVCategoryRule.Visibility.allCases, id: \.self) { value in
                     Text(value.title).tag(value)
                 }
             }
             .pickerStyle(.inline)
-        } label: {
-            SettingsMenuLabel("Visibility", value: selection.title)
         }
-        .buttonStyle(.plain)
         #else
         NavigationLink {
             PrototypeSelectionList(
@@ -419,7 +425,7 @@ private extension LiveTVChannelHiddenReason {
     }
 }
 
-private struct LiveTVOrganizationFailure: View {
+struct LiveTVOrganizationFailure: View {
     let model: LiveTVPrototypeModel
 
     var body: some View {

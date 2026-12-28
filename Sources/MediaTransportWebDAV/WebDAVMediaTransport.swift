@@ -465,6 +465,7 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
             )
         }
         guard probe.totalLength == locator.representation.size else {
+            NetworkFileRequestCapture.current?.update { $0.sizeMatches = false }
             throw MediaTransportError.sourceChanged(reason: "WebDAV representation changed since scan")
         }
         if probe.validator == .unvalidatedPlayback {
@@ -474,9 +475,11 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
         // compare DAV/GET validators when they describe the same origin.
         if TransportOrigin(url: probe.resourceURL) == root.origin {
             if identity.kind == .strongETag, let etag = probe.etag, etag.rawValue != identity.value {
+                NetworkFileRequestCapture.current?.update { $0.validatorMatches = false }
                 throw MediaTransportError.sourceChanged(reason: "WebDAV GET ETag changed")
             }
             if identity.kind == .modificationTime, let date = probe.lastModified, date != identity.modifiedAt {
+                NetworkFileRequestCapture.current?.update { $0.validatorMatches = false }
                 throw MediaTransportError.sourceChanged(reason: "WebDAV GET modification time changed")
             }
         }
@@ -493,6 +496,11 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
             ? current.strongETag == identity.value
             : current.modifiedAt == identity.modifiedAt
         guard current.kind == .file, identityMatches, current.size == locator.representation.size else {
+            NetworkFileRequestCapture.current?.update {
+                $0.isFile = current.kind == .file
+                $0.validatorMatches = identityMatches
+                $0.sizeMatches = current.size == locator.representation.size
+            }
             throw MediaTransportError.sourceChanged(reason: "WebDAV metadata changed since locator creation")
         }
         return metadata

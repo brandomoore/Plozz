@@ -19,6 +19,43 @@ public struct SettingsPageList<Content: View>: View {
     }
 }
 
+/// Gives native, individually selectable list rows the Settings card and page surfaces.
+public struct SettingsGroupedSheetList<Content: View>: View {
+    @Environment(\.themePalette) private var palette
+    private let content: Content
+
+    public init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    public var body: some View {
+        List {
+            ForEach(sections: content) { section in
+                Section {
+                    ForEach(section.content) { row in
+                        let radius = MobileSettingsMetrics.groupCornerRadius
+                        row.listRowBackground(
+                            Color.clear.settingsGroupSurface(cornerRadius: radius)
+                                // Keep only the group's outside border; List draws the row separators.
+                                .padding(.top, row.id == section.content.first?.id ? 0 : -radius)
+                                .padding(.bottom, row.id == section.content.last?.id ? 0 : -radius)
+                                .clipped()
+                        )
+                    }
+                } header: {
+                    section.header
+                } footer: {
+                    section.footer
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .settingsPageBackground(paintsDialogBackground: true)
+        .tint(palette.primaryText)
+    }
+}
+
 /// Composite panels can contain several NavigationLinks. Hosting a whole panel
 /// in one List cell lets native row activation push all of its destinations.
 public struct SettingsPageScroll<Content: View>: View {

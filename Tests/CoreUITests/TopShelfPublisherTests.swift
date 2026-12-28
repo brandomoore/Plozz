@@ -1,8 +1,33 @@
 import CoreModels
+import Observation
 @testable import TopShelfKit
 import XCTest
 
 final class TopShelfPublisherTests: XCTestCase {
+    @MainActor @Observable
+    fileprivate final class Inputs {
+        var viewer: TopShelfPublication.Viewer? = .init(homeScope: "alice", accountIDs: ["plex"])
+        var displayOwner: Data? = Data("alice".utf8)
+        var retainedOwners: Set<Data>?
+        var settings = TopShelfSettings.default
+        let files = TopShelfStore.SnapshotFiles(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString))
+        var saved: TopShelfSnapshot? { files.load() }
+        var onChange: (() -> Void)?
+
+        deinit { try? FileManager.default.removeItem(at: files.directory) }
+
+        func publication() -> TopShelfPublication {
+            let result = TopShelfPublication(
+                displayOwner: { self.displayOwner }, retainedOwners: { self.retainedOwners },
+                viewer: { self.viewer }, settings: { self.settings },
+                files: files, notifyChange: { self.onChange?() }
+            )
+            result.start()
+            return result
+        }
+    }
+
     func testDisabledSnapshotIsEmptyWithoutResolvingArtwork() async throws {
         let snapshot = await TopShelfPublisher.makeSnapshot(
             continueWatching: items("resume", count: 30), latest: items("latest", count: 30),
@@ -16,46 +41,177 @@ final class TopShelfPublisherTests: XCTestCase {
     }
 
     @MainActor
-    func testDisablingClearsWithoutHomeAndRejectsSuspendedPublicationAfterReenable() async throws {
-        var saved: [TopShelfSnapshot] = []
-        let publication = TopShelfPublication { saved.append($0) }
-        publication.settingsDidChange(.init(isEnabled: false))
-        XCTAssertEqual(saved.count, 1)
-        XCTAssertTrue(try XCTUnwrap(saved.last).sections.isEmpty)
-        publication.settingsDidChange(.default)
-
-        let started = expectation(description: "Old artwork suspended")
-        var resume: CheckedContinuation<TopShelfSnapshot?, Never>?
-        let old = Task {
-            await publication.publish {
-                await withCheckedContinuation {
-                    resume = $0
-                    started.fulfill()
+    func testDisableOrViewerChangeWhileLockedRevokesAndRejectsSuspendedAndLateHomeWork() async throws {
+        for disable in [false, true] {
+            let input = Inputs()
+            let publication = input.publication()
+            await publication.publish(for: "alice") { _, _ in TopShelfSnapshot(sections: []) }
+            let previous = try XCTUnwrap(input.saved?.authorizationID)
+            let started = expectation(description: "Old artwork suspended")
+            var resume: CheckedContinuation<TopShelfSnapshot?, Never>?
+            let old = Task {
+                await publication.publish(for: "alice") { _, _ in
+                    await withCheckedContinuation {
+                        resume = $0
+                        started.fulfill()
+                    }
                 }
             }
+            await fulfillment(of: [started], timeout: 5)
+            input.viewer = nil
+            XCTAssertEqual(input.saved?.authorizationID, previous, "A PIN gate suspends writes, not display")
+            XCTAssertNil(publication.authorizationID)
+            let discarded = expectation(description: "Old selection discarded")
+            input.onChange = { discarded.fulfill() }
+            if disable { input.settings.isEnabled = false } else { input.displayOwner = Data("bob".utf8) }
+            XCTAssertNil(input.saved, "Revocation must not wait for a view update or Home load")
+            XCTAssertNil(publication.authorizationID)
+            await publication.publish(for: "alice") { _, _ in XCTFail("Gate must precede artwork"); return nil }
+            await fulfillment(of: [discarded], timeout: 5)
+            input.onChange = nil
+            let nextViewer = disable ? "alice" : "bob"
+            if disable { input.settings.isEnabled = true }
+            input.viewer = .init(homeScope: nextViewer, accountIDs: ["plex"])
+            let ready = expectation(description: "New viewer authorized")
+            withObservationTracking { _ = publication.authorizationID } onChange: { ready.fulfill() }
+            await fulfillment(of: [ready], timeout: 5)
+            resume?.resume(returning: TopShelfSnapshot(sections: [.init(id: "old", title: "Old", items: [])]))
+            await old.value
+            XCTAssertNil(input.saved, "Old work must fail even before a new publication supersedes it")
+            if !disable {
+                await publication.publish(for: "alice") { _, _ in XCTFail("Retired Home cannot publish"); return nil }
+            }
+
+            await publication.publish(for: nextViewer) { _, _ in
+                TopShelfSnapshot(sections: [.init(id: "new", title: "New", items: [])])
+            }
+            XCTAssertEqual(input.saved?.sections.map(\.id), ["new"])
+            XCTAssertNotEqual(input.saved?.authorizationID, previous)
         }
-        await fulfillment(of: [started], timeout: 5)
-        publication.settingsDidChange(.init(isEnabled: false))
-        XCTAssertEqual(saved.count, 2)
-        XCTAssertTrue(try XCTUnwrap(saved.last).sections.isEmpty)
-        publication.settingsDidChange(.default)
-        await publication.publish {
-            TopShelfSnapshot(sections: [.init(id: "new", title: "New", items: [])])
+    }
+
+    @MainActor
+    func testLockedLaunchKeepsOnlyMatchingOwnersAuthorizedCards() async throws {
+        let input = Inputs()
+        let publication = input.publication()
+        await publication.publish(for: "alice") { _, _ in
+            TopShelfSnapshot(sections: [.init(id: "alice", title: "Alice", items: [])])
         }
-        resume?.resume(returning: TopShelfSnapshot(sections: [.init(id: "old", title: "Old", items: [])]))
-        await old.value
-        XCTAssertEqual(saved.count, 3)
-        XCTAssertEqual(saved.last?.sections.map(\.id), ["new"])
+        let snapshot = try XCTUnwrap(input.saved)
+        let launch = Inputs()
+        launch.viewer = nil
+        try launch.files.save(snapshot)
+        XCTAssertNil(launch.publication().authorizationID)
+        XCTAssertEqual(launch.saved, snapshot)
+        let switched = Inputs()
+        switched.displayOwner = Data("bob".utf8)
+        try switched.files.save(snapshot)
+        switched.viewer = nil
+        XCTAssertNil(switched.publication().authorizationID)
+        XCTAssertNil(switched.saved)
+    }
+
+    @MainActor
+    func testReturningProfileRestoresOnlyItsPublishedShelfWithoutHomeOrWriter() async throws {
+        let input = Inputs()
+        let alice = try XCTUnwrap(input.displayOwner)
+        let bob = Data("bob".utf8)
+        let publication = input.publication()
+        func select(_ owner: Data) async {
+            let selected = expectation(description: "Selection committed")
+            input.onChange = { selected.fulfill() }
+            input.displayOwner = owner
+            XCTAssertNil(input.saved, "The retired viewer must not remain on screen")
+            await fulfillment(of: [selected], timeout: 5)
+            input.onChange = nil
+        }
+        func publish(_ title: String, for viewer: String) async {
+            await publication.publish(for: viewer) { _, _ in
+                guard let directory = TopShelfStore.publicationArtworkDirectory else {
+                    XCTFail("Missing scoped artwork directory"); return nil
+                }
+                let art = directory.appendingPathComponent("poster.png")
+                do {
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    try Data(title.utf8).write(to: art)
+                } catch { XCTFail("Failed to create fixture artwork: \(error)"); return nil }
+                return .init(sections: [.init(id: "continue", title: "Continue", items: [
+                    .init(id: "shared-id", accountID: "plex", title: title, imageURL: art)
+                ])])
+            }
+        }
+        await publish("Alice's movie", for: "alice")
+        let old = try XCTUnwrap(input.saved)
+        input.viewer = .init(homeScope: "bob", accountIDs: ["plex"])
+        await select(bob)
+        XCTAssertNil(input.saved, "A first-time viewer gets no borrowed shelf")
+        await publish("Bob's movie", for: "bob")
+        let bobsShelf = try XCTUnwrap(input.saved)
+
+        input.viewer = nil
+        input.displayOwner = alice
+        XCTAssertNil(input.saved)
+        publication.prepareForHomeScreen() // No yield to Observation and no Home load.
+        XCTAssertNil(publication.authorizationID)
+        let restored = try XCTUnwrap(input.saved)
+        XCTAssertEqual(restored.sections, old.sections)
+        let art = try XCTUnwrap(restored.sections.first?.items.first?.imageURL)
+        XCTAssertEqual(try Data(contentsOf: art), Data("Alice's movie".utf8))
+        XCTAssertNotEqual(restored.authorizationID, old.authorizationID)
+        XCTAssertFalse(input.files.isAuthorized(bobsShelf))
+        await select(bob)
+        XCTAssertEqual(input.saved?.sections, bobsShelf.sections)
+
+        input.retainedOwners = [bob]
+        publication.prepareForHomeScreen()
+        XCTAssertNil(input.files.cached(for: alice))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: art.path))
+        XCTAssertEqual(input.saved?.sections, bobsShelf.sections)
+
+        let disabled = expectation(description: "Disabled")
+        input.onChange = { disabled.fulfill() }
+        input.settings.isEnabled = false
+        await fulfillment(of: [disabled], timeout: 5)
+        input.onChange = nil
+        XCTAssertNil(input.saved)
+        XCTAssertNil(input.files.cached(for: alice))
+        XCTAssertNil(input.files.cached(for: bob))
+    }
+
+    @MainActor
+    func testPreviouslyAuthorizedSingleShelfSurvivesUpgradeAndAVisitToAnotherProfile() throws {
+        let input = Inputs()
+        input.viewer = nil
+        let owner = try XCTUnwrap(input.displayOwner)
+        var old = TopShelfSnapshot(sections: [.init(id: "continue", title: "Continue", items: [
+            .init(id: "a", title: "Old shelf")
+        ])])
+        let grant = UUID()
+        old.authorizationID = grant
+        old.displayOwner = owner
+        try FileManager.default.createDirectory(at: input.files.directory, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(old).write(to: input.files.directory.appendingPathComponent(TopShelf.snapshotFileName))
+        try Data(grant.uuidString.utf8).write(to: input.files.directory.appendingPathComponent("topshelf-authorization"))
+        let publication = input.publication()
+        input.displayOwner = Data("other".utf8)
+        publication.prepareForHomeScreen()
+        XCTAssertNil(input.saved)
+        input.displayOwner = owner
+        publication.prepareForHomeScreen()
+        XCTAssertEqual(input.saved?.sections, old.sections)
+        XCTAssertNotEqual(input.saved?.authorizationID, grant)
     }
 
     @MainActor
     func testNewerPublicationWinsAndCancelledPublicationCannotSave() async {
-        var saved: [TopShelfSnapshot] = []
-        let publication = TopShelfPublication { saved.append($0) }
+        let input = Inputs()
+        let publication = input.publication()
         let started = expectation(description: "Old artwork suspended")
         var resume: CheckedContinuation<TopShelfSnapshot?, Never>?
         let old = Task {
-            await publication.publish {
+            await publication.publish(for: "alice") { _, _ in
                 await withCheckedContinuation {
                     resume = $0
                     started.fulfill()
@@ -63,20 +219,33 @@ final class TopShelfPublisherTests: XCTestCase {
             }
         }
         await fulfillment(of: [started], timeout: 5)
-        await publication.publish {
+        await publication.publish(for: "alice") { _, _ in
             TopShelfSnapshot(sections: [.init(id: "new", title: "New", items: [])])
         }
         resume?.resume(returning: TopShelfSnapshot(sections: [.init(id: "old", title: "Old", items: [])]))
         await old.value
         let cancelled = Task {
-            await publication.publish {
+            await publication.publish(for: "alice") { _, _ in
                 withUnsafeCurrentTask { $0?.cancel() }
                 return TopShelfSnapshot(sections: [])
             }
         }
         await cancelled.value
-        XCTAssertEqual(saved.count, 1)
-        XCTAssertEqual(saved.last?.sections.map(\.id), ["new"])
+        XCTAssertEqual(input.saved?.sections.map(\.id), ["new"])
+    }
+
+    @MainActor
+    func testOnlyResolvedAccountItemsReachSnapshotAndResolvers() async {
+        let input = Inputs()
+        let publication = input.publication()
+        let items: [MediaItem] = ["other", nil, "plex"].map {
+            .init(id: "1", title: $0 ?? "unknown", kind: .movie, sourceAccountID: $0)
+        }
+        await TopShelfPublisher.publish(
+            for: "alice", publication: publication, continueWatching: [], latest: items,
+            resolveArtwork: { item in XCTAssertEqual(item.sourceAccountID, "plex"); return nil }
+        )
+        XCTAssertEqual(input.saved?.sections.first?.items.map(\.title), ["plex"])
     }
 
     func testDefaultSnapshotHasFourItemsInEachSection() async throws {

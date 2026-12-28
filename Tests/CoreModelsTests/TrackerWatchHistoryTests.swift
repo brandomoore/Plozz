@@ -1,0 +1,148 @@
+import XCTest
+@testable import CoreModels
+
+@MainActor
+final class TrackerWatchHistoryTests: XCTestCase {
+    func testLegacyPreferenceSurvivesToggleAndIsScopedToProfile() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let primary = PlaybackSettingsStore(defaults: defaults)
+        defaults.set(Data(#"{"syncWatchAcrossServers":false}"#.utf8), forKey: "com.plozz.playbackSettings")
+        let playback = PlaybackSettingsModel(store: primary)
+        XCTAssertFalse(playback.trackerWatchHistory.enabled)
+        playback.settings.trackerOnlyWatchHistory = true
+        XCTAssertTrue(playback.trackerWatchHistory.enabled)
+        XCTAssertTrue(PlaybackSettingsModel(store: primary).trackerWatchHistory.enabled)
+        XCTAssertFalse(PlaybackSettingsStore(defaults: defaults, namespace: "guest").load().trackerOnlyWatchHistory)
+        playback.settings.trackerOnlyWatchHistory = false
+        XCTAssertFalse(primary.load().syncWatchAcrossServers)
+        playback.settings.syncWatchAcrossServers = true
+        playback.settings.trackerOnlyWatchHistory = true
+        XCTAssertFalse(PlaybackSettingsStore.currentSyncAcrossServers(defaults: defaults))
+        playback.settings.trackerOnlyWatchHistory = false
+        XCTAssertTrue(PlaybackSettingsStore.currentSyncAcrossServers(defaults: defaults))
+    }
+
+    func testNoTrackerStripsOnlyWatchDataIncludingAlternateSource() {
+        var movie = MediaItem(id: "m", title: "Movie", kind: .movie, resumePosition: 85, isPlayed: true)
+        movie.isFavorite = true
+        movie.isServerWatchHistoryMember = true
+        movie.librarySortValues = .init(playCount: 7, watched: true)
+        movie.sources = [.init(accountID: "a", itemID: "other", resumePosition: 65, isPlayed: true)]
+        let history = TrackerWatchHistory(enabled: true)
+        let result = history.project(movie)
+        XCTAssertNil(result.resumePosition)
+        XCTAssertFalse(result.isPlayed)
+        XCTAssertNil(result.sources.first?.resumePosition)
+        XCTAssertEqual(result.sources.first?.isPlayed, false)
+        XCTAssertFalse(result.isServerWatchHistoryMember)
+        XCTAssertEqual(result.librarySortValues?.playCount, 0)
+        XCTAssertTrue(result.isFavorite)
+        history.setEnabled(false)
+        XCTAssertEqual(history.project(movie), movie)
+    }
+
+    func testLatestTrackerEvidenceDeterminesResumeRegardlessOfReaderOrder() throws {
+        let movie = MediaItem(id: "m", title: "Movie", kind: .movie, runtime: 1_000,
+                              resumePosition: 800, providerIDs: ["TMDb": "12"])
+        func snapshot(_ name: String, _ fact: TrackerHistoryObservation.Fact) throws -> TrackerHistorySnapshot {
+            try .init(trackerID: name, connectionID: "connection", observations: [
+                .init(recordID: "r", kind: .movie, identities: [.external(source: "tmdb", value: "12")], fact: fact)
+            ], expectedCount: 1)
+        }
+        let history = TrackerWatchHistory(enabled: true)
+        let older = Date(timeIntervalSince1970: 100), newer = Date(timeIntervalSince1970: 200)
+        let completed = try snapshot("simkl", .watched(at: older))
+        let rewatch = try snapshot("trakt", .pausedPercentage(percent: 15, updatedAt: newer))
+        for snapshots in [[rewatch, completed], [completed, rewatch]] {
+            history.replace(snapshots: snapshots)
+            let projected = history.project(movie)
+            XCTAssertEqual(projected.resumePosition, 150)
+            XCTAssertEqual(projected.lastPlayedAt, newer)
+            XCTAssertTrue(projected.hasBeenPlayed)
+            XCTAssertFalse(projected.isPlayed)
+        }
+        history.replace(snapshots: [rewatch, try snapshot("simkl", .watched(at: newer))])
+        XCTAssertTrue(history.project(movie).isPlayed)
+        XCTAssertNil(history.project(movie).resumePosition)
+        var other = movie
+        other.providerIDs = ["TMDb": "13"]
+        XCTAssertFalse(history.project(other).hasBeenPlayed)
+        XCTAssertNil(history.project(other).resumePosition)
+    }
+
+    func testSameMovieAcrossSourcesUsesEachFilesRuntimeInsteadOfItsServersHistory() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let ids = [MediaIdentity.external(source: "tmdb", value: "12")]
+        let percent = try TrackerHistorySnapshot(trackerID: "trakt", connectionID: "t", observations: [
+            .init(recordID: "paused", kind: .movie, identities: ids, fact: .pausedPercentage(percent: 25, updatedAt: nil))
+        ], expectedCount: 1)
+        let seconds = try TrackerHistorySnapshot(trackerID: "wetrakr", connectionID: "w", observations: [
+            .init(recordID: "resume", kind: .movie, identities: ids,
+                  fact: .resume(seconds: 600, runtime: 1_000, updatedAt: Date(timeIntervalSince1970: 42)))
+        ], expectedCount: 1)
+        history.replace(snapshots: [percent, seconds])
+        let kinds: [ProviderKind] = [.plex, .jellyfin, .emby, .silo, .mediaShare, .plex]
+        for (index, kind) in kinds.enumerated() {
+            let runtime: Double = index.isMultiple(of: 2) ? 1_000 : 1_200
+            let item = MediaItem(id: "local-\(index)", title: "Movie", kind: .movie, runtime: runtime,
+                                 resumePosition: 80, isPlayed: true, providerIDs: ["TMDb": "12"],
+                                 sourceAccountID: "\(kind.rawValue)-\(index)")
+            let projected = history.project(item)
+            XCTAssertFalse(projected.isPlayed)
+            XCTAssertEqual(projected.resumePosition, runtime == 1_000 ? 600 : 300)
+            XCTAssertEqual(projected.sourceAccountID, item.sourceAccountID)
+        }
+    }
+
+    func testAnimeProgressUsesTheMatchedSeriesAndUnambiguousNumberingOnly() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        history.replace(snapshots: [try .init(trackerID: "anilist", connectionID: "a", observations: [
+            .init(recordID: "show", kind: .series, identities: [.external(source: "anilist", value: "12")],
+                  fact: .animeList(.init(status: .watching, episodesWatched: 3, repeats: nil, score: nil, updatedAt: nil)))
+        ], expectedCount: 1)])
+        var episode = MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 3,
+                                episodeOrdering: .aired, providerIDs: ["SeriesAniList": "12"])
+        XCTAssertTrue(history.project(episode).isPlayed)
+        episode.episodeNumber = 4
+        XCTAssertFalse(history.project(episode).isPlayed)
+        episode.seasonNumber = 2
+        episode.episodeNumber = 1
+        XCTAssertFalse(history.project(episode).isPlayed)
+        episode.seasonNumber = 1
+        episode.providerIDs = ["SeriesAniList": "13"]
+        XCTAssertFalse(history.project(episode).isPlayed)
+    }
+
+    func testCatalogueTotalIsNotProofOfCompletingALibraryRoster() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        history.replace(snapshots: [try .init(trackerID: "simkl", connectionID: "viewer", observations: [
+            .init(recordID: "count", kind: .series, identities: [.external(source: "tvdb", value: "7")],
+                  fact: .episodeCount(watched: 2, repeats: nil))
+        ], expectedCount: 1)])
+        var show = MediaItem(id: "show", title: "Series", kind: .series, isPlayed: true, providerIDs: ["Tvdb": "7"])
+        show.catalogEpisodeCount = 2
+        let projected = history.project(show)
+        XCTAssertTrue(projected.hasBeenPlayed)
+        XCTAssertFalse(projected.isPlayed)
+        XCTAssertNil(projected.unwatchedEpisodeCount)
+        XCTAssertNil(projected.playedPercentage)
+    }
+
+    func testListMembershipNeverMarksAWatchOrCreatesResume() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let snapshot = try TrackerHistorySnapshot(trackerID: "simkl", connectionID: "s", observations: [
+            .init(recordID: "list", kind: .movie, identities: [.external(source: "tmdb", value: "12")],
+                  fact: .listState(.completed))
+        ], expectedCount: 1)
+        history.replace(snapshots: [snapshot])
+        let before = history.revision
+        history.replace(snapshots: [snapshot])
+        XCTAssertEqual(history.revision, before)
+        let item = history.project(MediaItem(id: "m", title: "Movie", kind: .movie, resumePosition: 60,
+                                             isPlayed: true, providerIDs: ["TMDb": "12"]))
+        XCTAssertFalse(item.isPlayed)
+        XCTAssertNil(item.resumePosition)
+    }
+}

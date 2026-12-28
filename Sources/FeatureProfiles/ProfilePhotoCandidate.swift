@@ -2,13 +2,25 @@
 import Foundation
 import CoreModels
 
+struct EditorPhoto: Equatable {
+    let url: String?
+    let source: ProfilePhotoSource?
+
+    init(url: String?, source: ProfilePhotoSource?) { self.url = url; self.source = source }
+    init(_ candidate: ProfilePhotoCandidate) {
+        self.init(url: candidate.imageURL.absoluteString, source: candidate.source)
+    }
+
+    func matches(_ candidate: ProfilePhotoCandidate) -> Bool {
+        source.map { $0 == candidate.source } ?? (url == candidate.imageURL.absoluteString)
+    }
+}
+
 /// One borrowable real photo offered to the profile editor's Photo mode.
-/// Sourced from a signed-in Jellyfin user (`Account.avatarURL`) or a Plex
-/// Home user (`PlexHomeUser.avatarURL`). Purely cosmetic — picking one only
-/// writes `Profile.avatarImageURL`; it never re-binds playback identity.
+/// The source is cosmetic; choosing a photo never re-binds playback identity.
 public struct ProfilePhotoCandidate: Identifiable, Hashable, Sendable {
-    public var id: String { "\(sourceTag).\(imageURL.absoluteString)" }
-    /// "Plex" or "Jellyfin" (matches `Provider.displayName` casing).
+    public var id: String { sourceTag }
+    /// The provider's display name.
     public let providerLabel: String
     /// Where this photo comes from, e.g. "Mom on Allie's Jellyfin".
     public let detailLabel: String
@@ -17,12 +29,15 @@ public struct ProfilePhotoCandidate: Identifiable, Hashable, Sendable {
     /// Stable disambiguator so two candidates with the same URL on different
     /// accounts/users still hash distinctly.
     public let sourceTag: String
+    public let source: ProfilePhotoSource?
 
-    public init(providerLabel: String, detailLabel: String, imageURL: URL, sourceTag: String) {
+    public init(providerLabel: String, detailLabel: String, imageURL: URL, sourceTag: String,
+                source: ProfilePhotoSource? = nil) {
         self.providerLabel = providerLabel
         self.detailLabel = detailLabel
         self.imageURL = imageURL
         self.sourceTag = sourceTag
+        self.source = source
     }
 
     /// Builds the photo-borrow list from the household's accounts plus the
@@ -38,14 +53,14 @@ public struct ProfilePhotoCandidate: Identifiable, Hashable, Sendable {
     ) -> [ProfilePhotoCandidate] {
         var out: [ProfilePhotoCandidate] = []
 
-        // Jellyfin: one candidate per signed-in user with a *real* avatar.
-        for account in accounts where account.server.provider.usesMediaBrowserAPI {
-            guard let url = account.avatarURL, !isLikelyDefaultAvatar(url) else { continue }
+        for account in accounts {
+            guard let url = account.displayPhotoURL, !isLikelyDefaultAvatar(url) else { continue }
             out.append(ProfilePhotoCandidate(
                 providerLabel: account.server.provider.displayName,
                 detailLabel: "\(account.userName) on \(account.server.name)",
                 imageURL: url,
-                sourceTag: "\(account.server.provider.rawValue).\(account.id)"
+                sourceTag: "\(account.server.provider.rawValue).\(account.id)",
+                source: .init(accountID: account.id)
             ))
         }
 
@@ -54,12 +69,17 @@ public struct ProfilePhotoCandidate: Identifiable, Hashable, Sendable {
         for account in accounts where account.server.provider == .plex {
             let users = plexHomeUsersByAccount[account.id] ?? []
             for user in users {
-                guard let url = user.avatarURL, !isLikelyDefaultAvatar(url) else { continue }
+                if user.id == account.userID && out.contains(where: { $0.source == .init(accountID: account.id) }) {
+                    continue
+                }
+                guard let url = account.homePhotoURL(userID: user.id, fallback: user.avatarURL),
+                      !isLikelyDefaultAvatar(url) else { continue }
                 out.append(ProfilePhotoCandidate(
                     providerLabel: "Plex",
                     detailLabel: "\(user.name) on \(account.server.name)",
                     imageURL: url,
-                    sourceTag: "plex.\(account.id).\(user.id)"
+                    sourceTag: "plex.\(account.id).\(user.id)",
+                    source: .init(accountID: account.id, homeUserID: user.id)
                 ))
             }
         }
@@ -83,25 +103,7 @@ public struct ProfilePhotoCandidate: Identifiable, Hashable, Sendable {
     /// Anything else is treated as a real photo. Tune here if a provider default
     /// slips through in practice.
     public static func isLikelyDefaultAvatar(_ url: URL) -> Bool {
-        let host = url.host?.lowercased() ?? ""
-        let path = url.path.lowercased()
-        let query = url.query?.lowercased() ?? ""
-
-        if host.contains("gravatar.com") {
-            // Gravatar's "no custom image" fallbacks.
-            for marker in ["d=mm", "d=mp", "d=blank", "d=404", "default=mm", "default=mp", "default=blank", "default=404"] {
-                if query.contains(marker) { return true }
-            }
-        }
-
-        // Plex ships generic silhouette avatars from its static asset host; a
-        // user's own upload never lives under `/assets/`.
-        if host.contains("plex.tv") || host.contains("plex.direct") {
-            if path.contains("/assets/") && path.contains("avatar") { return true }
-            if path.hasSuffix("/avatar/default") { return true }
-        }
-
-        return false
+        ServerProfilePhoto.isDefaultAvatar(url)
     }
 }
 #endif

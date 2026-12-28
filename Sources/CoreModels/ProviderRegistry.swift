@@ -29,28 +29,35 @@ public struct ProviderResolutionContext: Equatable, Sendable {
     public let accountID: String
     public let credentialRevision: CredentialRevision
     public let localMediaContext: LocalMediaContext?
+    public let trackerWatchHistory: TrackerWatchHistory?
     /// Live cloud credential lookup fenced to this account and credential
     /// revision by the runtime. Kept out of cache identity and diagnostics.
     public let cloudTokenResolver: (@Sendable () async throws -> String?)?
+    public let embyConnectionToken: (@Sendable () async throws -> String)?
 
     public init(
         session: UserSession,
         accountID: String,
         credentialRevision: CredentialRevision,
         localMediaContext: LocalMediaContext? = nil,
-        cloudTokenResolver: (@Sendable () async throws -> String?)? = nil
+        trackerWatchHistory: TrackerWatchHistory? = nil,
+        cloudTokenResolver: (@Sendable () async throws -> String?)? = nil,
+        embyConnectionToken: (@Sendable () async throws -> String)? = nil
     ) {
         self.session = session
         self.accountID = accountID
         self.credentialRevision = credentialRevision
         self.localMediaContext = localMediaContext
+        self.trackerWatchHistory = trackerWatchHistory
         self.cloudTokenResolver = cloudTokenResolver
+        self.embyConnectionToken = embyConnectionToken
     }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
         guard lhs.accountID == rhs.accountID,
               lhs.credentialRevision == rhs.credentialRevision,
-              lhs.localMediaContext == rhs.localMediaContext else { return false }
+              lhs.localMediaContext == rhs.localMediaContext,
+              lhs.trackerWatchHistory === rhs.trackerWatchHistory else { return false }
         if lhs.session.server.provider == .silo, rhs.session.server.provider == .silo {
             // Silo resolves rotating bearer material through the credential store.
             // The random revision still fences a different login, not a refresh.
@@ -116,6 +123,7 @@ public final class ProviderRegistry: ProviderResolving, @unchecked Sendable {
         let accountID: String
         let credentialRevision: CredentialRevision
         let localProfileID: String?
+        let historyIdentity: ObjectIdentifier?
     }
 
     private struct CacheEntry {
@@ -161,7 +169,8 @@ public final class ProviderRegistry: ProviderResolving, @unchecked Sendable {
         let key = CacheKey(
             accountID: context.accountID,
             credentialRevision: context.credentialRevision,
-            localProfileID: context.localMediaContext?.profileID
+            localProfileID: context.localMediaContext?.profileID,
+            historyIdentity: context.trackerWatchHistory.map(ObjectIdentifier.init)
         )
         lock.lock()
         if let cached = cache[key] {
@@ -199,7 +208,8 @@ public final class ProviderRegistry: ProviderResolving, @unchecked Sendable {
         var evicted: [any MediaProvider] = []
         let staleKeys = cache.keys.filter {
             $0.accountID == context.accountID
-                && $0.credentialRevision != context.credentialRevision
+                && ($0.credentialRevision != context.credentialRevision
+                    || ($0.localProfileID == key.localProfileID && $0.historyIdentity != key.historyIdentity))
         }
         for staleKey in staleKeys {
             if let stale = cache.removeValue(forKey: staleKey) {
@@ -250,7 +260,9 @@ public final class ProviderRegistry: ProviderResolving, @unchecked Sendable {
                 session: session, accountID: entry.context.accountID,
                 credentialRevision: entry.context.credentialRevision,
                 localMediaContext: entry.context.localMediaContext,
-                cloudTokenResolver: entry.context.cloudTokenResolver
+                trackerWatchHistory: entry.context.trackerWatchHistory,
+                cloudTokenResolver: entry.context.cloudTokenResolver,
+                embyConnectionToken: entry.context.embyConnectionToken
             )
             cache[key] = CacheEntry(context: context, provider: entry.provider)
         }

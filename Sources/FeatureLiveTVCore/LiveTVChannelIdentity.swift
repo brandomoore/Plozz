@@ -75,9 +75,11 @@ struct LiveTVChannelIdentity {
 
     private static func isSafeNativeID(_ value: String) -> Bool {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.:@+"))
-        return !value.isEmpty && value.utf8.count <= 256
-            && !(value.contains(":") && value.contains("@"))
-            && value.unicodeScalars.allSatisfy(allowed.contains)
+        guard !value.isEmpty, value.utf8.count <= 256, !(value.contains(":") && value.contains("@")) else {
+            return false
+        }
+        for scalar in value.unicodeScalars where !allowed.contains(scalar) { return false }
+        return true
     }
 
     func fingerprint(_ value: String) -> String {
@@ -223,11 +225,7 @@ struct LiveTVChannelIdentity {
             for old in record.legacyIDs { migrated[old] = record.id }
         }
         return LiveTVIdentityResolution(
-            playlist: LiveTVPlaylistImport(
-                channels: channels, entryCount: playlist.entryCount, skippedEntryCount: playlist.skippedEntryCount,
-                declaredGuideURLs: playlist.declaredGuideURLs, permitsPersistence: playlist.permitsPersistence,
-                originURL: playlist.originURL
-            ),
+            playlist: playlist.replacingChannels(channels),
             migratedIDs: migrated, reviews: reviews.map {
                 LiveTVIdentityReview(
                     channelID: $0.channelID, name: $0.name,
@@ -250,7 +248,8 @@ extension LiveTVPrototypeChannel {
             id: id, number: number, name: name, category: category, symbol: symbol, accent: accent,
             source: source, tagline: tagline, logoURL: logoURL, streamURL: streamURL,
             logoNeedsDarkBackground: logoNeedsDarkBackground, guideID: guideID, guideName: guideName,
-            httpHeaders: httpHeaders, playlistSourceID: sourceID, language: language, country: country, groups: groups
+            httpHeaders: httpHeaders, playlistSourceID: sourceID, language: language, country: country, groups: groups,
+            replayAvailability: replayAvailability
         )
     }
 }

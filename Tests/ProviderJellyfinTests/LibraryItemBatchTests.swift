@@ -11,6 +11,26 @@ final class LibraryItemBatchTests: XCTestCase {
         ), http: http)
     }
 
+    func testTrackerMembershipVerifiesNestedTitlesWithoutWalkingTheLibrary() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let http = StubHTTPClient()
+            http.stub(pathSuffix: "/Users/viewer/Items", requiring: [.init(name: "Ids", value: "1,2,3,4")], json: """
+            {"Items":[{"Id":"1","Type":"Movie","Name":"Direct","ParentId":"library"},
+                      {"Id":"2","Type":"Movie","Name":"Nested","ParentId":"folder"},
+                      {"Id":"3","Type":"Movie","Name":"Sibling","ParentId":"folder"},
+                      {"Id":"4","Type":"Movie","Name":"Moved","ParentId":"elsewhere"}]}
+            """)
+            http.stub(pathSuffix: "/Items/2/Ancestors", requiring: [.init(name: "UserId", value: "viewer")],
+                      json: #"[{"Id":"folder"},{"Id":"library"}]"#)
+            http.stub(pathSuffix: "/Items/4/Ancestors", requiring: [.init(name: "UserId", value: "viewer")],
+                      json: #"[{"Id":"elsewhere"}]"#)
+            let rows = try await provider(kind, http: http).trackerTitles(ids: ["1", "2", "3", "4"], in: "library")
+            XCTAssertEqual(rows.map(\.id), ["1", "2", "3"])
+            XCTAssertTrue(rows.allSatisfy { $0.libraryID == "library" })
+            XCTAssertEqual(http.sentPaths.sorted(), ["/Items/2/Ancestors", "/Items/4/Ancestors", "/Users/viewer/Items"])
+        }
+    }
+
     func testJellyfinAndEmbyBatchNativeCardsWithoutPlaybackProbes() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let http = StubHTTPClient()

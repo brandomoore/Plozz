@@ -541,6 +541,17 @@ final class MediaBadgesTests: XCTestCase {
 
     // MARK: Resume affordance (drives hero + detail Play/Resume button)
 
+    func testExactRemainingMinuteDoesNotRoundUpAgain() {
+        var item = MediaItem(id: "film", title: "North Shore", kind: .movie, runtime: 5400, resumePosition: 3600)
+        XCTAssertEqual(item.resumeRemainingText, "30m")
+        XCTAssertEqual(item.cardRuntimeText, "30m")
+        item.resumePosition = 3599.9
+        XCTAssertEqual(item.resumeRemainingText, "31m")
+        item.resumePosition = nil
+        item.playedPercentage = 2.0 / 3
+        XCTAssertEqual(item.cardRuntimeText, "30m")
+    }
+
     func testBriefPlaysLookUnstartedUntilTheExactContinueWatchingThreshold() {
         let durations: [TimeInterval?] = [nil, 30, 120, 600, 1200, 3600, 7200]
         for kind in [MediaItemKind.movie, .episode, .video] {

@@ -1,8 +1,34 @@
 import XCTest
 import CoreModels
+import CoreSecureStore
 @testable import ProviderJellyfin
 
 final class JellyfinHomeLayoutTests: XCTestCase {
+    func testNextUpDismissalIsViewerScopedAndYieldsToNewServerPlayback() async throws {
+        let store = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let stub = StubHTTPClient()
+        let next = #"{"Id":"next","Type":"Episode","Name":"Next","UserData":{"Played":false}}"#
+        let replay = #"{"Id":"next","Type":"Episode","Name":"Next","UserData":{"Played":false,"LastPlayedDate":"2099-01-01T00:00:00Z"}}"#
+        stub.stub(pathSuffix: "/Items/next", json: next)
+        let path = "/Shows/NextUp"
+        stub.stubSequence(pathSuffix: path, jsons: ([next, next, next, next, next, replay]).map { #"{"Items":[\#($0)]}"# })
+        func provider(_ profile: String = "p", _ account: String = "a", _ server: String = "s", _ user: String = "u") -> JellyfinProvider {
+            var viewer = session()
+            viewer.server.id = server
+            viewer.userID = user
+            return JellyfinProvider(session: viewer, accountID: account,
+                localMediaContext: .init(accountID: account, profileID: profile, profileNamespace: nil, serverUserID: user),
+                durableStore: store, http: stub)
+        }
+        try await provider().removeFromContinueWatching(itemID: "next")
+        for (index, viewer) in [provider(), provider("other"), provider("p", "other"),
+                                provider("p", "a", "other"), provider("p", "a", "s", "other"), provider()].enumerated() {
+            let cards = try await viewer.homeNextUp(libraryID: "shows", limit: 1)
+            XCTAssertEqual(cards.map(\.id), index == 0 ? [] : ["next"])
+        }
+        XCTAssertTrue(stub.sentMethods.allSatisfy { $0 == .get })
+    }
+
     func testLibraryRecentlyAddedKeepsEpisodeDrivenServerOrderAcrossPages() async throws {
         for kind: ProviderKind in [.jellyfin, .emby] {
             let stub = StubHTTPClient()
@@ -482,7 +508,7 @@ final class JellyfinHomeLayoutTests: XCTestCase {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/Users/selected-user/Views", json: views)
         stub.stub(pathSuffix: "/Items/Resume", json: #"{"TotalRecordCount":1,"Items":[{"Id":"resume","Type":"Episode"}]}"#)
-        stub.stub(pathSuffix: "/Shows/NextUp", json: #"{"Items":[{"Id":"next","Type":"Episode"}]}"#)
+        stub.stub(pathSuffix: "/Shows/NextUp", json: #"{"Items":[{"Id":"next","Type":"Episode","UserData":{"PlaybackPositionTicks":50000000}}]}"#)
         let provider = JellyfinProvider(session: session(), http: stub)
         let resume = try await provider.serverHomeItems(
             section: .init(id: "web:1:resume", kind: .continueWatching),
@@ -495,7 +521,8 @@ final class JellyfinHomeLayoutTests: XCTestCase {
             section: .init(id: "web:5:nextup", kind: .nextUp),
             limit: 5, excludingLibraryIDs: ["movies"]
         )
-        XCTAssertEqual(next.map(\.id), ["next"])
+        XCTAssertEqual(ContinueWatchingPolicy.default.curated(next).map(\.id), ["next"])
+        XCTAssertEqual(next.first?.resumePosition, 5)
         for suffix in ["/Items/Resume", "/Shows/NextUp"] {
             let query = try XCTUnwrap(stub.queryItems(forPathSuffix: suffix))
             XCTAssertTrue(query.contains(.init(name: "ParentId", value: "shows")))
@@ -521,7 +548,7 @@ final class JellyfinHomeLayoutTests: XCTestCase {
 
     func testNativeContinueWatchingPreservesCompleteFeedUsingBoundedPagesOnBothServers() async throws {
         func page(_ range: Range<Int>) -> String {
-            let rows = range.map { #"{"Id":"\#($0)","Type":"Movie"}"# }.joined(separator: ",")
+            let rows = range.map { #"{"Id":"\#($0)","Type":"Movie","UserData":{"PlaybackPositionTicks":50000000}}"# }.joined(separator: ",")
             return #"{"Items":[\#(rows)],"TotalRecordCount":103,"StartIndex":\#(range.lowerBound)}"#
         }
         for kind: ProviderKind in [.jellyfin, .emby] {
@@ -534,7 +561,8 @@ final class JellyfinHomeLayoutTests: XCTestCase {
                     kind: .continueWatching, libraryID: "movies"
                 ), limit: .max, excludingLibraryIDs: ["hidden"]
             )
-            XCTAssertEqual(items.map(\.id), (0..<103).map(String.init))
+            XCTAssertEqual(ContinueWatchingPolicy.default.curated(items).map(\.id), (0..<103).map(String.init))
+            XCTAssertTrue(items.allSatisfy { $0.resumePosition == 5 })
             XCTAssertTrue(items.allSatisfy { $0.libraryID == "movies" })
             XCTAssertEqual(stub.sentQueryItems.map {
                 $0.first { $0.name == "StartIndex" }?.value
@@ -663,7 +691,7 @@ final class JellyfinHomeLayoutTests: XCTestCase {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/Users/selected-user/Views", json: views)
         stub.stub(pathSuffix: "/Users/selected-user/Sections/native-row/Items", json: """
-        {"Items":[{"Id":"episode","Type":"Episode"},{"Id":"audio","Type":"Audio"},
+        {"Items":[{"Id":"episode","Type":"Episode","UserData":{"PlaybackPositionTicks":50000000}},{"Id":"audio","Type":"Audio"},
           {"Id":"channel","Type":"TvChannel"}],"TotalRecordCount":999}
         """)
         let provider = JellyfinProvider(session: session(.emby), http: stub)
@@ -674,6 +702,8 @@ final class JellyfinHomeLayoutTests: XCTestCase {
         XCTAssertEqual(items.map(\.id), ["episode"])
         XCTAssertEqual(items.first?.libraryID, "shows")
         let query = try XCTUnwrap(stub.queryItems(forPathSuffix: "/Sections/native-row/Items"))
+        XCTAssertTrue(ContinueWatchingPolicy.default.curated(items).isEmpty,
+                      "A recommendation with progress is not evidence of Continue Watching membership.")
         XCTAssertTrue(query.contains(.init(name: "Limit", value: "100")))
         XCTAssertTrue(query.contains(.init(name: "StartIndex", value: "0")))
         XCTAssertTrue(query.contains(.init(name: "ParentId", value: "shows")))

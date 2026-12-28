@@ -12,6 +12,14 @@
 | Provider-native playback identity and resume | `MediaItem.retargetedForPlayback` owns account/item/file routing and cross-source resume reconciliation. Picker IDs are not provider media IDs. |
 | Live account/locality routing | `AppRuntime.PlaybackSourceSelection` remains outside feature core. A detail resolution neither authorizes playback nor replaces the normal inventory/admission gates. |
 
+Mobile Home and menu navigation keep the tapped movie's native ID when
+preselection finds only a different membership ID on the same account.
+The detail resolver still ranks the available copies. If an automatically
+selected movie ID returns Not Found, detail can retry the
+tapped, validated movie on the same account once. The missing ID stays out of
+that page's source picker and playback choices. Explicit editions, unverified
+discovery IDs, and authorization failures never trigger this fallback.
+
 `Resolution` is a synchronous value, not retained observable state. Recompute it
 from current inputs at activation. Its `playItem` is computed only when needed;
 rendering picker options does not construct a playback item or reconcile resume.
@@ -19,6 +27,16 @@ Source/version overrides remain visit-local view state. Selecting another source
 still clears the version override, invalidates preparation, and invokes the
 model's existing fenced source switch. Preference persistence stays in the
 profile-scoped version store.
+
+Version lists on iPhone, iPad and Apple TV keep the provider's file order,
+including after a fresh inventory loads. Same-account editions keep their files
+together, with the opened item's list first. File size and automatic or remembered
+selections do not move a row. Locally grouped share files and synthesized
+single-file editions have no server version list and retain their stable fallback order.
+On Apple TV, the detail and Play pickers open on the first row even when a
+different file is checked. Focus alone never changes the playback preference.
+In the Play list, Back cancels from any row. The bottom edge fades while more
+files remain below, unless Reduce Transparency is enabled.
 
 Platform inputs deliberately differ: TV item detail uses the model's picker
 sources; mobile uses `playbackSources` and enriches episode metadata on the same
@@ -31,6 +49,12 @@ cached episode.
 
 ## Consistent navigation
 
+On a person page, **Known for** and the owned-library shelves use the same
+credit. A matching catalog ID connects translated titles without changing the
+library item that opens. Catalog names follow the display language with English
+as fallback; custom library names and server artwork stay intact. Returning to a
+person page resumes an interrupted catalog lookup without reloading owned credits.
+
 Ordinary Search, Home, Continue Watching, library and recommendation navigation
 use the same source-ranking policy. A library origin identifies an otherwise
 untagged seed's account; it is not a source preference. Equivalent sources use
@@ -38,11 +62,15 @@ stable account/item ordering after the normal availability/locality/quality
 rules. An episode card supplies its parent series identity, never an override
 that forces its stale episode onto the hero or Play action. The hydrated series
 owns the title, synopsis, genres and ratings; current provider resume owns the
-playable episode.
+playable episode. The tvOS carousel's More Info action is an explicit exception:
+it opens the series with the advertised episode selected for Play.
 
 Runtime detail preselection preserves an episode or season together with its
 provider-local parent IDs; only the resolved parent enters ordinary series
 source ranking. Direct playback still selects the best playable child copy.
+Switching sources resolves the season's parent on the newly selected server,
+even when both servers use the same numeric season ID. On Apple TV the episode
+browser can take focus as soon as it starts revealing, never while still masked.
 Opening hydration preserves populated source versions ahead of membership-only
 index refs and applies fresh native stream facts without inventing playable
 versions for series containers. Cold discovery-to-library recovery uses the same
@@ -149,6 +177,12 @@ strong catalog identity; native titles, artwork and watch state remain intact.
 Missing, stale or unavailable index entries fall back to the existing verified
 search. Index membership alone is not enough to display a synthetic library card.
 
+Ownership considers only active accounts and enabled libraries, in both display
+modes. The index retains each copy's library from its scan; fallback searches
+pass the account's own exclusions to its provider. Unknown library provenance
+cannot establish ownership on an account with disabled libraries. A discovery
+recommendation without an eligible copy remains external, rather than disappearing.
+
 Plex, Jellyfin and Emby fetch known copies in exact-ID batches scoped to the
 authenticated account, including when several accounts use the same provider.
 Silo, shares and other providers without the optional `LibraryItemBatchProviding`
@@ -159,12 +193,10 @@ Raw item IDs never identify an account or combine different servers' responses.
 At most six batch/individual lookup or search jobs run concurrently, with a 24-candidate budget and
 twelve distinct displayed results. Known indexed copies reserve display slots,
 so a full indexed row does not initiate searches for unused later recommendations.
-Unknown candidates retain bounded lookahead so a slow early search cannot hold
-back a full set of later matches.
-Provider order and continuation priority remain intact. Fast rows publish as a
-batch immediately on completion; slower fallbacks retain 400-ms coalesced progress.
-A cancellable publication timer exposes ready cards even when another server is
-still pending and no further result arrives to trigger publication.
+Fast rows appear together as soon as matching finishes. When a lookup stalls,
+both shells publish verified matches in recommendation order at 400-ms intervals,
+even if no other server responds. A full row can appear sooner. A late
+higher-ranked match can move ahead of earlier results. Posters load independently.
 The detail model owns cancellation, including native lookups, and resumes an
 interrupted row when returning. Cancelled recommendation responses do not enter
 the public cache. Discovery's external-inclusive mode remains network-free after
@@ -184,10 +216,14 @@ for timing scope and scrolling limitations.
 
 ## Pending primary action
 
-During an iPhone swipe back, detail follows the finger while the Home hero and
-rows slide back into place together. With horizontal navigation bars, the system
-Back button fades in place; Home’s profile and audio controls still scroll away
-with its content. Only the
+On Apple TV, the Play menu builds disc and external-player actions in a separate
+view. Keep the selected item out of the inline menu's stored layout: duplicating
+it through the nested hero can exhaust the main stack before the page appears.
+
+During an interactive return, detail follows the finger. A hero or poster
+zoom returns to the tapped artwork at Home's current scroll position.
+With horizontal navigation bars, the system Back button fades in place;
+Home’s profile and audio controls still scroll away with its content. Only the
 page that owns the trailer displays video. Home does not restart its carousel
 or claim playback until the return finishes. Cancelling leaves the detail
 trailer playing and restores Back.
@@ -199,9 +235,27 @@ remain directly below the complete header. Cast & Crew precedes Related. Related
 renders only real results, including short rows, without a speculative skeleton.
 Its request still starts during page entry, not when the row scrolls into view.
 
-The native push is the mobile detail entrance. The title or ready logo, synopsis,
-badges, actions, and rows appear as soon as each is available, without an extra
-fade, slide, or stagger. The plain Play button fits its icon and
+Compact series pages reserve the facts, synopsis and badge rows when opened
+from a sparse episode card. Reserve the trailer slot from first paint so a late
+trailer does not move Play. If no trailer is available, remove the slot from
+action fitting so the remaining buttons use normal spacing.
+
+On a portrait-to-landscape player presentation, the last portrait frame covers
+the page's layout change until presentation ends.
+Playback prepares during rotation. Reveal the player only once the scene and
+window agree on its orientation and geometry. The player owns a single Close
+button through loading and transport startup; the transport reserves its space
+and waits for window insets before drawing the adjacent controls.
+
+On phones with a vertical bar, freeze the landscape player before dismissal
+changes the camera-safe corner. Slide that frame over the original portrait
+page until the bar edge and horizontal insets return. Never reuse the page
+across windows, profiles, or authorization changes. Check the entire slide:
+settled Home frames alone cannot detect a temporary change in card width.
+
+The native zoom or push is the mobile detail entrance. The title or ready logo,
+synopsis, badges, actions, and rows appear as soon as each is available, without
+an extra fade, slide, or stagger. The plain Play button fits its icon and
 label; a progress bar or episode number takes space only when displayed.
 Cached metadata does not wait for live artwork-source resolution.
 Artwork handed off from Home or ready on the first frame displays immediately.
@@ -255,10 +309,25 @@ leading-entry preference, and returning from a child preserves source focus.
 Movie request statuses in Home and detail heroes use the same
 `Requested · Unreleased` wording as season requests. This is an approved request
 with a known future release day, not a prediction that downloading will start on
-that day. Pending approval stays Requested; library availability and reported
+that day. Confirmed pending requests show `Requested · Awaiting Approval` with
+the same clock. On iPhone and iPad, the movie hero shows just `Requested` if
+the full status would wrap. VoiceOver retains the full status.
+Local submissions stay `Requested` until confirmed, and approved
+requests drop the approval qualifier. Library availability and reported
 queue activity take precedence, including queue items with no measurable progress.
 Release days use the viewer's local calendar day, and missing dates are not guessed.
 The UIKit and SwiftUI hero renderers share the localized status and calendar symbol.
+
+On iPhone and iPad the season request icon appears only after
+Seerr coverage and any required local episode checks resolve. These checks stay
+off the browsing path and never block the page. On iOS 26 and later, the native
+toolbar expands its shared glass around the late request icon. On a vertical
+toolbar, Downloads stays at the top of the action group and Season Requests
+appears below it with the native insertion animation only. Horizontal toolbars
+keep Season Requests before Downloads at the trailing edge. If coverage
+arrives during a navigation push, only the toolbar insertion waits for native
+entry to finish. Returning to the same page does not replay the entrance.
+Reduce Motion skips it.
 
 ## Inventory failures
 
@@ -277,17 +346,23 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
 
 ## Version inventory
 
-- **Explicit version inventory** — Version is offered only with at least two
+- **Version inventory** — Version is offered only with at least two
   known choices on both platforms. A provider's ability to discover more files
-  is not itself another choice. Lazy file discovery still runs only after an
-  available version action is opened or Play requests its own inventory.
-  Home, detail dwell, returning to a page and passive
-  episode badge enrichment use presentation metadata, never playback inventory.
+  is not itself another choice. Home rows, rotating heroes and passive episode
+  badge enrichment use presentation metadata, never playback inventory.
+  After 750 ms on an active detail page, Jellyfin may start one read for the
+  unambiguous movie or resolved episode behind Play. It skips indexed single
+  files, records without a catalog revision and busy servers. Leaving the page,
+  changing targets or losing authorization cancels the reader. An admitted
+  server request retains its slot until completion, so Play can still join it.
+  Preparation alone never publishes choices, errors or a no-stream state.
   Publication is fenced by the current source and the picker task's cancellation;
   later sparse metadata cannot erase authoritative file choices. Same-account
   alternate files use the same sequential discovery as the Play gate.
   Failure keeps browsing available but never authorizes playback: Play runs its
-  own strict gate. Providers with complete detail inventories incur no extra fetch.
+  own strict gate. Jellyfin can hand a recently validated multi-file inventory
+  to Play once after confirming the viewer's catalog revision; it always
+  negotiates the selected source afresh. Providers with complete detail inventories incur no extra fetch.
   Series heroes enrich the playable episode's ordinary metadata. Explicit
   mobile source/version actions use that episode even while
   the hero shows the series' artwork and description, matching tvOS. Choosing a
@@ -300,6 +375,28 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   mobile actions continue to overflow before the primary label is squeezed.
 
 ## Playback preparation
+
+- **Version lists for Jellyfin** — A settled movie or episode asks its server for
+  the version list before Play, on detail pages and on the Home hero. This is one
+  item read plus `PlaybackInfo`; it opens no playback session, yields to an
+  in-flight or rate-limited server, and Play joins or reuses the result. Leaving
+  cancels it. Detail pages wait 250 ms and the hero 500 ms, so passing by costs
+  nothing. The hero uses the server copy Play would route to. Its first slide,
+  and any slide the viewer pages to or interacts with, qualifies. A slide the
+  carousel reached by itself doesn't, so an idle Home never costs a lookup per
+  slide (`HeroUntouchedSlide`). A series or season prepares only once its episode
+  is already known; preparation never walks seasons to find one.
+
+- **Start of the file for Jellyfin** — One second after that list arrives, the app
+  fetches the opening of the file Play would choose, up to 8 MB. Play then opens it
+  from memory, or takes over a download still running. `PlaybackVersionDecision` makes
+  the choice for both, and the address leaves out the playback session so the two
+  match. Nothing is fetched when Play could open something else: a quality limit or
+  forced conversion, another player, a download, a version the viewer still has to
+  pick, or another edition on the same server. iPhone and iPad also skip it on
+  cellular and in Low Data Mode. `PlaybackFileWarmer` owns the download, not the
+  page, because Play ends the page's work. It keeps only the latest title and drops
+  it when the profile or accounts change.
 
 - **Bounded detail playback preparation** — The visible, active detail page may
   prepare one already-known WebDAV file after a 750 ms dwell. Movies use the
@@ -345,7 +442,9 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   Explicit episode entries retain that episode as the hero's watched-action
   target. The opening card selects identity, not ongoing watch state: TV and
   mobile resolve the loaded episode with live resume data, never reapplying the
-  original card's watched flag after a toggle.
+  original card's watched flag after a toggle. A returned season keeps the
+  local playback checkpoint if the server still reports the old episode state.
+  Completing an automatically selected episode releases Play to the next one.
   Playback resume reconciliation excludes sources of another media kind. A
   series page's source inventory must not clear its hero episode's saved position
   or contribute the show's watched state; eligible episode sources still use
@@ -376,6 +475,12 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   Home, library, Search, Related, Continue Watching, season/context-menu and
   deep-link entry retain their episode/season selection without changing that
   subject, including the first paint while parent metadata is loading.
+  Media-share episode cards keep their local NFO plots. Opening a season
+  fills missing plots by exact series ID and episode number, in season batches
+  rather than one request per card. TMDb can supply localized text; TVmaze
+  supplies English episode summaries. Changing language keeps the episode list
+  and its local plots in place; only online descriptions are fetched again.
+  This never delays browsing or Play.
   Episode descriptions stay in the browser; explicit Episode Info pages retain
   their own synopsis and ratings. On Apple TV, Episode Info uses the same
   prepared thumbnail as the rail, including series art in spoiler-placeholder
@@ -395,12 +500,14 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   existing focus-restoration behavior rather than claiming Play again.
   Series with loose episodes but no season tabs retain the same browser-stage
   spacing, so the Episodes heading cannot overlap the resting hero action.
+  Enlarged episode captions grow the rail downward. They do not center taller
+  cards across the upper rail edge or move the browser's focus anchor.
   Episode-rail re-entry measures the remembered card before revealing it.
   An already-visible card keeps its horizontal position instead of snapping to
   the leading edge when focus moves to Seasons, the hero, or lower details.
   Ratings and Details count as leaving the browser, so returning restores its
   full vertical stage without replacing the browsed card with a loading slot.
-  Direct returns from Related to an episode restore that stage during UIKit's
+  Direct returns from a lower row to an episode restore that stage during UIKit's
   focus handoff. A SwiftUI focus-entry scroll alone can be
   overwritten by the native card's reveal, leaving actual focus offscreen.
   The page return starts its own 0.6-second ease-in/ease-out animation immediately,
@@ -411,11 +518,14 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   with Reduce Motion. Leaving the browser releases its scroll guard during the
   native focus handoff, before UIKit reveals the next row; stale SwiftUI reveal
   state cannot relock the page during rapid Up/Down reversals.
-  A populated Related rail owns a full-width native focus section, so Down from
-  a horizontally distant episode reaches even a single Related card before
-  Cast. Empty and loading Related rows add no focus stop.
+  Cast & Crew precedes Related, as on iOS. Each populated rail owns a full-width
+  native focus section, so Down from a horizontally distant episode reaches
+  even a single cast member. First entry lands on the first listed person;
+  after browsing Cast, re-entry returns to the last focused person. Without
+  credits, focus can go straight to Related.
+  Empty and loading Related rows add no focus stop.
   Leaving for lower details also re-arms the episode entry gate. Returning
-  through a different Related column, even while rapidly passing through to
+  through a different Cast column, even while rapidly passing through to
   the hero, preserves the last browsed episode instead of remembering a
   geometrically closer card encountered in transit.
   The compact logo above Seasons fits wholly inside its 200pt slot, including

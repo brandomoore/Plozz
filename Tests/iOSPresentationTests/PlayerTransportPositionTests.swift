@@ -11,6 +11,482 @@ import XCTest
 
 @MainActor
 final class PlayerTransportPositionTests: XCTestCase {
+    func testOnlyTheSameWiredRouteBridgesAnInactiveDisplayScene() {
+        var route = WiredDisplayContinuation()
+        XCTAssertFalse(route.update(hasWindow: false, deviceSceneIsActive: false, output: "dock"))
+        XCTAssertTrue(route.update(hasWindow: true, deviceSceneIsActive: true, output: "dock"))
+        XCTAssertTrue(route.update(hasWindow: false, deviceSceneIsActive: false, output: "dock"))
+        XCTAssertTrue(route.update(hasWindow: true, deviceSceneIsActive: false, output: "dock"))
+        XCTAssertFalse(route.update(hasWindow: false, deviceSceneIsActive: false, output: nil))
+        XCTAssertFalse(route.update(hasWindow: false, deviceSceneIsActive: false, output: "dock"))
+        XCTAssertTrue(route.update(hasWindow: true, deviceSceneIsActive: true, output: "dock"))
+        XCTAssertFalse(route.update(hasWindow: false, deviceSceneIsActive: false, output: "other"))
+        XCTAssertTrue(route.update(hasWindow: true, deviceSceneIsActive: true, output: "dock"))
+        XCTAssertFalse(route.update(hasWindow: false, deviceSceneIsActive: true, output: "dock"))
+    }
+
+    func testDisplayAccessoryOnlyRoutesToItsRegisteringPlayer() {
+        let display = ExternalVideoDisplay()
+        let first = UUID(), second = UUID()
+        let monitor = UIWindow(frame: .zero)
+        display.setEligible(true, player: first)
+        display.setEligible(true, player: second)
+        display.connect(monitor, owner: first)
+        XCTAssertIdentical(display.destination(for: first), monitor)
+        XCTAssertNil(display.destination(for: second))
+        display.disconnect(monitor)
+        XCTAssertNil(display.destination(for: first))
+        XCTAssertFalse(display.canAwaitReconnection(for: first))
+        XCTAssertTrue(display.canAwaitReconnection(for: second))
+    }
+
+    func testExternalDisplayMovesPictureNotControlsAndRestoresBackgroundPolicy() async throws {
+        XCTAssertEqual(UISceneSession.Role.windowExternalDisplayNonInteractive.rawValue,
+                       "UIWindowSceneSessionRoleExternalDisplayNonInteractive")
+        XCTAssertNotNil(NSClassFromString("PlozzExternalDisplaySceneDelegate"))
+        func wait(for condition: () throws -> Bool, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while try !condition() {
+                guard ContinuousClock.now < deadline else { XCTFail("Player state did not settle", line: line); return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.session.role == .windowApplication })
+        try await wait { scene.activationState == .foregroundActive }
+        let previous = scene.keyWindow
+        let local = UIWindow(windowScene: scene)
+        func transportBrightness() throws -> UInt8 {
+            let center = CGRect(x: local.bounds.midX - 32, y: local.bounds.midY - 32, width: 64, height: 64)
+            let image = UIGraphicsImageRenderer(bounds: center).image { _ in
+                XCTAssertTrue(local.drawHierarchy(in: local.bounds, afterScreenUpdates: true))
+            }
+            let bytes = try pixels(image)
+            return try XCTUnwrap(stride(from: 0, to: bytes.count, by: 4).map { bytes[$0] }.max())
+        }
+        let monitor = UIWindow(windowScene: scene)
+        monitor.windowLevel = .init(rawValue: UIWindow.Level.normal.rawValue - 1)
+        monitor.frame = CGRect(x: 0, y: 0, width: 960, height: 540)
+        let display = ExternalVideoDisplay.shared
+        let delayKey = PlaybackControlsDelay.storageKey
+        let priorDelay = UserDefaults.standard.object(forKey: delayKey)
+        UserDefaults.standard.set(2.0, forKey: delayKey)
+        defer {
+            UserDefaults.standard.set(priorDelay, forKey: delayKey)
+            display.disconnect(monitor)
+            local.isHidden = true
+            local.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let engine = BackgroundRecoveryEngine()
+        engine.output.backgroundColor = UIColor(red: 0.08, green: 0.31, blue: 0.38, alpha: 1)
+        let request = PlaybackRequest(
+            item: .init(id: "fixture", title: "Northbound", kind: .movie, runtime: engine.duration),
+            streamURL: try XCTUnwrap(URL(string: "https://fixture.invalid/video.mp4"))
+        )
+        let model = PlayerViewModel(
+            provider: LayoutProvider(), itemID: "fixture",
+            engineFactory: .init(makeNative: { _ in engine }),
+            adoptedResolved: .init(itemID: "fixture", request: request, engineKind: .native)
+        )
+        var brightness: CGFloat = 0.65
+        let levels = PlayerTouchLevelControl(
+            readBrightness: { _ in brightness },
+            writeBrightness: { screen, value in
+                XCTAssertIdentical(screen, scene.screen)
+                brightness = value
+            }
+        )
+        local.rootViewController = UIHostingController(rootView: ZStack {
+            PlayerView(viewModel: model, showsSharedControls: false)
+            PlozziOSPlayerControlsOverlay(
+                viewModel: model, keyboardActions: .init(), hasVersions: false, versionsPresented: false,
+                onShowVersions: {}, onClose: {}
+            )
+        }.environment(\.playerTouchLevelControl, levels).environment(\.themePalette, .dark).preferredColorScheme(.dark))
+        local.makeKeyAndVisible()
+        try await wait {
+            model.phase == .ready && engine.output.window === local && UIApplication.shared.isIdleTimerDisabled
+        }
+        engine.currentTime = 150
+        engine.onProgress?()
+        model.liveSubtitles.beginLiveFeed()
+        model.liveSubtitles.updateLiveCues([.init(id: 1, start: 149, end: 153, body: .text(.init("We're here.")))])
+        XCTAssertEqual(brightness, 0.65)
+        display.connect(monitor)
+        let keepAwake = UIDevice.current.userInterfaceIdiom == .pad
+        try await wait {
+            model.controls.externalDisplayActive && engine.output.window === monitor
+                && model.liveSubtitles.primary.first?.id == 1 && brightness == (keepAwake ? 0 : 0.65)
+        }
+        XCTAssertTrue(local.isKeyWindow)
+        XCTAssertEqual(model.wantsForegroundDisplayAwake, keepAwake)
+        try await wait { UIApplication.shared.isIdleTimerDisabled == keepAwake }
+        NotificationCenter.default.post(name: UIScene.willDeactivateNotification, object: scene)
+        try await wait { !UIApplication.shared.isIdleTimerDisabled && brightness == 0.65 }
+        XCTAssertFalse(engine.isPaused)
+        NotificationCenter.default.post(name: UIScene.didActivateNotification, object: scene)
+        try await wait { brightness == (keepAwake ? 0 : 0.65) && UIApplication.shared.isIdleTimerDisabled == keepAwake }
+        display.disconnect(monitor)
+        try await wait { engine.output.window === local && brightness == 0.65 }
+        display.connect(monitor)
+        try await wait { engine.output.window === monitor && brightness == (keepAwake ? 0 : 0.65) }
+        model.setPaused(true)
+        try await wait {
+            !UIApplication.shared.isIdleTimerDisabled && brightness == 0.65 && !model.controls.subtitleLayout.frames.isEmpty
+        }
+        model.setPaused(false)
+        try await wait { UIApplication.shared.isIdleTimerDisabled == keepAwake }
+        XCTAssertEqual(engine.output.bounds.size, monitor.bounds.size)
+        func capture(_ window: UIWindow, name: String) {
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        capture(monitor, name: "External picture")
+        try await wait { try transportBrightness() > 180 }
+        capture(local, name: "Device controls")
+        if keepAwake {
+            try await wait { try brightness == 0 && model.controls.subtitleLayout.frames.isEmpty && transportBrightness() == 0 }
+            XCTAssertIdentical(engine.output.window, monitor)
+            XCTAssertFalse(engine.isPaused)
+            capture(local, name: "Device with controls hidden")
+        }
+        display.disconnect(monitor)
+        try await wait {
+            !model.controls.externalDisplayActive && engine.output.window === local && UIApplication.shared.isIdleTimerDisabled
+                && brightness == 0.65
+        }
+        XCTAssertIdentical(engine.output.window, local)
+        XCTAssertTrue(model.wantsForegroundDisplayAwake)
+        XCTAssertEqual(engine.currentTime, 150)
+        XCTAssertEqual(engine.loadCount, 1)
+        display.connect(monitor)
+        try await wait { model.controls.externalDisplayActive && engine.output.window === monitor }
+        NotificationCenter.default.post(name: UIScene.willDeactivateNotification, object: scene)
+        NotificationCenter.default.post(name: UIScene.didEnterBackgroundNotification, object: scene)
+        try await wait { !UIApplication.shared.isIdleTimerDisabled }
+        XCTAssertFalse(engine.isPaused)
+        for phase in [PlayerViewModel.Phase.loading, .ready] {
+            let previousHost = try XCTUnwrap(engine.output.superview)
+            model.handoffSetPhase(phase)
+            try await wait {
+                engine.output.superview !== previousHost && engine.output.window === monitor
+                    && model.controls.externalDisplayActive
+            }
+        }
+        XCTAssertFalse(engine.isPaused)
+        display.disconnect(monitor)
+        try await wait { engine.isPaused && !model.controls.externalDisplayActive }
+        await model.stop()
+    }
+
+    func testVideoDoesNotLayOutTransportBeforeInputEvenWithImmediateOrDisabledAutoHide() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let key = PlaybackControlsDelay.storageKey
+        let original = UserDefaults.standard.object(forKey: key)
+        let suite = "PlayerTransportPositionTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            UserDefaults.standard.set(original, forKey: key)
+            defaults.removePersistentDomain(forName: suite)
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        UserDefaults.standard.set(0.0, forKey: key)
+        let settings = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
+        for mode in [PlaybackControlsAutoHide.whilePlaying, .never] {
+            settings.settings.controlsAutoHide = mode
+            let model = PlayerViewModel(provider: LayoutProvider(), itemID: "fixture")
+            model.controls.duration = 1200
+            let layout = model.controls.subtitleLayout
+            let keyboard = PlozziOSPlayerKeyboardActions()
+            // Observe before mounting: polling after the first frame misses a zero-delay flash.
+            let transport = expectation(description: "Unexpected startup transport for \(mode)")
+            transport.isInverted = true
+            withObservationTracking {
+                _ = layout.frames
+            } onChange: {
+                transport.fulfill()
+            }
+            window.rootViewController = UIHostingController(rootView: PlozziOSPlayerControlsOverlay(
+                viewModel: model, keyboardActions: keyboard,
+                hasVersions: false, versionsPresented: false, onShowVersions: {}, onClose: {}
+            ).environment(settings).environment(\.scenePhase, .active))
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            await fulfillment(of: [transport], timeout: 0.2)
+            XCTAssertNotNil(keyboard.playPause)
+            window.rootViewController = nil
+        }
+    }
+
+    func testCinemaTransportStartsHiddenAndKeyboardSkipCrossesClipsWhilePaused() async throws {
+        func wait(for condition: () -> Bool, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(condition(), line: line)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let session = CinemaPreviewSession()
+        let intro = MediaItem(id: "intro", title: "Studio", kind: .video, runtime: 3)
+        let trailer = MediaItem(id: "trailer", title: "Trailer", kind: .video, runtime: 60)
+        let last = MediaItem(id: "last", title: "Last trailer", kind: .video, runtime: 30)
+        let advertised = MediaItem(id: "advertised", title: "Advertised movie", kind: .movie)
+        var landings: [TimeInterval] = []
+        let run = Task {
+            try await session.run(feature: .init(id: "movie", title: "Movie", kind: .movie), discover: {
+                [.init(clip: intro), .init(clip: trailer, advertised: advertised, isTrailer: true),
+                 .init(clip: last, advertised: advertised, isTrailer: true)]
+            }, isCurrent: { true }, makePlayer: { clip, position in
+                let engine = BackgroundRecoveryEngine()
+                engine.duration = try XCTUnwrap(clip.runtime)
+                let request = PlaybackRequest(
+                    item: clip, streamURL: try XCTUnwrap(URL(string: "https://fixture.invalid/clip.mp4"))
+                )
+                let model = PlayerViewModel(
+                    provider: LayoutProvider(), itemID: clip.id, startPosition: position,
+                    engineFactory: .init(makeNative: { _ in engine }),
+                    adoptedResolved: .init(itemID: clip.id, request: request, engineKind: .native),
+                    cinemaSession: session
+                )
+                model.controls.skipGesture.forwardInterval = .ten
+                landings.append(position)
+                return model
+            }, markWatched: { _ in XCTFail("A keyboard skip is not a playthrough") })
+        }
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+            session.cancel()
+            run.cancel()
+        }
+
+        try await wait { session.player?.phase == .ready }
+        let model = try XCTUnwrap(session.player)
+        let layout = model.controls.subtitleLayout
+        let keyboard = PlozziOSPlayerKeyboardActions()
+        let host = UIHostingController(rootView: PlozziOSPlayerControlsOverlay(
+            viewModel: model, keyboardActions: keyboard,
+            hasVersions: false, versionsPresented: false, onShowVersions: {}, onClose: {}
+        )
+            .environment(\.scenePhase, .active)
+            .environment(\._accessibilityReduceMotion, true)
+            .environment(\.themePalette, .dark))
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await wait { keyboard.playPause != nil }
+        XCTAssertNil(layout.frame(for: .timeline))
+        XCTAssertNil(layout.frame(for: .topControls))
+        try XCTUnwrap(keyboard.playPause)()
+        try await wait { layout.frame(for: .timeline) != nil && layout.frame(for: .tab("cinema")) != nil }
+        XCTAssertNil(layout.frame(for: .tab("info")), "An intro has no movie metadata")
+        try XCTUnwrap(keyboard.skip)(.forward)
+        try await wait { session.index == 1 && session.player?.phase == .ready }
+        XCTAssertEqual(landings, [0, 7])
+        XCTAssertTrue(session.player?.controls.intendsPause == true)
+        func checkRow(_ size: CGSize) async throws -> CGFloat {
+            let preview = try XCTUnwrap(session.player)
+            preview.controls.infoCard.overview = "Synopsis"
+            preview.controls.infoCard.cast = [.init(id: "person", name: "Person", role: "Character")]
+            let frames = preview.controls.subtitleLayout
+            let strip = PlayerTouchCardStrip(
+                model: preview.controls, availableSize: size, isCardOpen: .constant(false), player: preview,
+                onRestart: {}, onNextEpisode: {}, onPreviousEpisode: {}
+            )
+            .frame(width: size.width - 2 * PlayerTouchLayout.horizontalInset)
+            .environment(\.locale, Locale(identifier: "en"))
+            .environment(\.themePalette, .dark)
+            let stripHost = UIHostingController(rootView: strip)
+            stripHost.safeAreaRegions = []
+            window.rootViewController = stripHost
+            try await wait {
+                frames.frame(for: .tab("cinema")) != nil && frames.frame(for: .tab("cast")) != nil
+            }
+            let info = try XCTUnwrap(frames.frame(for: .tab("info")))
+            let cast = try XCTUnwrap(frames.frame(for: .tab("cast")))
+            let buttons = try XCTUnwrap(frames.frame(for: .tab("cinema")))
+            XCTAssertEqual(info.midY, buttons.midY, accuracy: 1)
+            XCTAssertEqual(cast.midY, buttons.midY, accuracy: 1)
+            XCTAssertLessThan(cast.maxX, buttons.minX)
+            XCTAssertGreaterThanOrEqual(buttons.height, 44)
+            XCTAssertEqual(buttons.maxX - info.minX, size.width - 2 * PlayerTouchLayout.horizontalInset, accuracy: 1)
+            window.rootViewController = nil
+            try await wait { frames.frame(for: .tab("cinema")) == nil }
+            return buttons.width
+        }
+        let sizes = [CGSize(width: 375, height: 812), .init(width: 812, height: 375), .init(width: 1194, height: 834)]
+        var widths: [CGFloat] = []
+        for size in sizes { widths.append(try await checkRow(size)) }
+        session.skip()
+        try await wait { session.index == 2 && session.player?.phase == .ready }
+        for (size, width) in zip(sizes, widths) {
+            let finalWidth = try await checkRow(size)
+            XCTAssertLessThan(finalWidth, width, "The last trailer should have only one action")
+        }
+        session.skip()
+        try await run.value
+    }
+
+    func testUpNextClearsTheTransientTimelineThenRestsAtThePlayerEdge() async throws {
+        func wait(for condition: () -> Bool, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(condition(), line: line)
+        }
+        func activeScene() -> UIWindowScene? {
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .first { $0.activationState == .foregroundActive }
+        }
+        try await wait { activeScene() != nil }
+        let scene = try XCTUnwrap(activeScene())
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let engine = BackgroundRecoveryEngine()
+        engine.duration = 1_800
+        let request = PlaybackRequest(
+            item: .init(id: "episode", title: "The Crossing", kind: .episode, runtime: engine.duration),
+            streamURL: try XCTUnwrap(URL(string: "https://fixture.invalid/video.mp4"))
+        )
+        let model = PlayerViewModel(
+            provider: LayoutProvider(), itemID: "episode", engineFactory: .init(makeNative: { _ in engine }),
+            adoptedResolved: .init(itemID: "episode", request: request, engineKind: .native)
+        )
+        await model.load()
+        XCTAssertEqual(model.phase, .ready)
+        model.setPaused(true)
+        let controls = model.controls
+        controls.title = "Northbound"
+        controls.subtitle = "S1, E3 · The Crossing"
+        controls.currentSeconds = 1_770
+        controls.upNextCard.info = .init(
+            item: .init(id: "next", title: "After Dark", kind: .episode, allowsTitleBasedMetadataMatching: false),
+            showName: Text(verbatim: "Northbound"), metaLine: "S1 · E4", thumbnailURLs: [], blurThumbnail: false
+        )
+        controls.upNextCard.presentation = .passive
+        let keyboard = PlozziOSPlayerKeyboardActions()
+        let host = UIHostingController(rootView: PlozziOSPlayerControlsOverlay(
+            viewModel: model, keyboardActions: keyboard,
+            hasVersions: false, versionsPresented: false, onShowVersions: {}, onClose: {}
+        )
+            .environment(\.scenePhase, .active)
+            .environment(\._accessibilityReduceMotion, true)
+            .environment(\.themePalette, .dark)
+            .preferredColorScheme(.dark)
+            .background(Color(red: 0.15, green: 0.30, blue: 0.34)))
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+
+        let layout = controls.subtitleLayout
+        func capture(_ name: String) {
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        for size in [CGSize(width: 852, height: 393), CGSize(width: 393, height: 852), CGSize(width: 1024, height: 768)] {
+            window.frame = CGRect(origin: .zero, size: size)
+            host.view.frame = window.bounds
+            window.layoutIfNeeded()
+            try await wait {
+                guard let timeline = layout.frame(for: .timeline), let card = layout.frame(for: .card) else { return false }
+                // The window reports its safe area after SwiftUI's first layout pass.
+                return abs(timeline.midX - size.width / 2) < 1
+                    && size.width - card.maxX + 1 >= window.safeAreaInsets.bottom
+            }
+            let raised = try XCTUnwrap(layout.frame(for: .card))
+            XCTAssertLessThan(raised.maxY, try XCTUnwrap(layout.frame(for: .title)).minY)
+            capture("Up Next \(Int(size.width))x\(Int(size.height)) shown")
+
+            try XCTUnwrap(keyboard.skip)(.forward)
+            try await wait { layout.frame(for: .title) == nil && layout.frame(for: .timeline) != nil }
+            XCTAssertLessThan(try XCTUnwrap(layout.frame(for: .card)).maxY, try XCTUnwrap(layout.frame(for: .timeline)).minY)
+            try await wait { layout.frame(for: .timeline) == nil && (layout.frame(for: .card)?.minY ?? 0) > raised.minY + 44 }
+            let resting = try XCTUnwrap(layout.frame(for: .card))
+            XCTAssertTrue(window.bounds.contains(resting))
+            XCTAssertEqual(size.height - resting.maxY, size.width - resting.maxX, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(size.height - resting.maxY + 1, window.safeAreaInsets.bottom)
+            XCTAssertEqual(resting.maxX, raised.maxX, accuracy: 1)
+            XCTAssertEqual(resting.size, raised.size)
+            capture("Up Next \(Int(size.width))x\(Int(size.height)) hidden")
+
+            try XCTUnwrap(keyboard.playPause)()
+            try await wait { layout.frame(for: .title) != nil && layout.frame(for: .timeline) != nil }
+            let returned = try XCTUnwrap(layout.frame(for: .card))
+            XCTAssertLessThan(returned.maxY, try XCTUnwrap(layout.frame(for: .title)).minY)
+            XCTAssertLessThan(returned.minY, resting.minY - 44)
+            XCTAssertEqual(returned.maxX, resting.maxX, accuracy: 1)
+        }
+        await model.stop()
+    }
+
+    func testPlayingVideoCanHandOffToPiPOnEitherSideOfBackgroundEntry() async throws {
+        let fixtures = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Fixtures", withExtension: nil))
+        let request = PlaybackRequest(
+            item: .init(id: "pip", title: "Fixture", kind: .movie),
+            streamURL: fixtures.appendingPathComponent("embedded.mp4")
+        )
+        let engine = NativeVideoEngine(startsMuted: true)
+        let surface = engine.makeVideoOutputView()
+        defer { withExtendedLifetime(surface) {} }
+        let model = PlayerViewModel(
+            provider: LayoutProvider(), itemID: "pip", engineFactory: .init(makeNative: { _ in engine }),
+            adoptedResolved: .init(itemID: "pip", request: request, engineKind: .native)
+        )
+        await model.load()
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertNotNil(engine.pictureInPicturePlayerLayer()?.player)
+
+        var possible = true
+        model.automaticPiP.readiness = { possible ? .ready : .unavailable }
+        for startsBeforeBackground in [true, false] {
+            possible = true
+            model.didBecomeInactive()
+            XCTAssertFalse(model.controls.intendsPause, "Home must not issue a pause before AVKit can start PiP")
+            possible = false
+            model.didBecomeInactive()
+            if startsBeforeBackground { engine.setPictureInPictureActive(true) }
+            model.didEnterBackground()
+            XCTAssertFalse(engine.isPaused, "The scene callback can precede AVKit's delegate")
+            engine.setPictureInPictureActive(true)
+            model.externalPlaybackChanged(continuing: true, whileAppInBackground: true)
+            await model.resumeAfterBackground()
+            engine.setPictureInPictureActive(false)
+            XCTAssertFalse(model.controls.intendsPause)
+        }
+
+        possible = true
+        model.didBecomeInactive()
+        model.didEnterBackground()
+        model.handoffPrepareMediaServicesRecovery()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !model.controls.intendsPause, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(model.controls.intendsPause, "A reload must not cancel the fallback when iOS declines PiP")
+        XCTAssertTrue(engine.isPaused, "iOS can decline automatic PiP without a delegate callback")
+        await model.stop()
+    }
+
     func testPausedPlayerRecoversThroughNativeSceneEventsWithFrozenSwiftUIEnvironment() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
@@ -231,7 +707,8 @@ final class PlayerTransportPositionTests: XCTestCase {
             let context = LiveChannelPresentationContext(
                 engine: engine, sessionID: UUID(),
                 permitsExternalPresentation: permitsExternalPresentation,
-                isVisible: true, showsControls: true, intendsPlayback: false,
+                isVisible: true, showsControls: true, intendsPlayback: false, isAudioOnly: false,
+                automaticPictureInPictureEnabled: true, automaticPiP: .init(),
                 hasSelectedSubtitle: false,
                 continuationChanged: { _ in }, restoreUI: { true },
                 registerInvalidation: { invalidate = $0 },
@@ -277,7 +754,7 @@ final class PlayerTransportPositionTests: XCTestCase {
             try await assertCaptionAvoidance(
                 model: tracks.subtitles, layout: tracks.subtitles.controlsLayout,
                 label: hasProgram ? "Live" : "Channel only", supportsDual: false,
-                captions: LiveChannelSubtitleSurface(model: tracks),
+                captions: LiveChannelSubtitleSurface(model: tracks, zoom: tracks.videoZoom.settings),
                 chrome: LiveLayoutFixture(input: input, tracks: tracks, hasProgram: hasProgram)
             )
         }
@@ -783,7 +1260,9 @@ final class PlayerTransportPositionTests: XCTestCase {
 }
 
 @MainActor
-private final class BackgroundRecoveryEngine: VideoEngine {
+final class BackgroundRecoveryEngine: VideoEngine {
+    let output = UIView()
+    var loadCount = 0
     let displayName = "background-recovery-fixture"
     var status: VideoEngineStatus = .idle
     var isPaused = false
@@ -806,6 +1285,7 @@ private final class BackgroundRecoveryEngine: VideoEngine {
     var seekTargets: [TimeInterval] = []
 
     func load(request: PlaybackRequest, startPosition: TimeInterval) async {
+        loadCount += 1
         currentTime = startPosition
         status = .ready
     }
@@ -827,7 +1307,7 @@ private final class BackgroundRecoveryEngine: VideoEngine {
     func selectAudioTrack(_ track: MediaTrack?) {}
     func selectSubtitleTrack(_ track: MediaTrack?) {}
     func setPlaybackSpeed(_ rate: Double) {}
-    func makeVideoOutputView() -> UIView { UIView() }
+    func makeVideoOutputView() -> UIView { output }
 }
 
 private struct LayoutProvider: MediaProvider {

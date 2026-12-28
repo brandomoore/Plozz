@@ -37,12 +37,14 @@ private final class PlozziOSAppDelegate: NSObject, UIApplicationDelegate {
 
 @main
 struct PlozziOSApp: App {
-    @State private var launchPrepared: Bool
+    @State private var launchProfiles: ProfilesModel?
     @UIApplicationDelegateAdaptor(PlozziOSAppDelegate.self) private var appDelegate
 
     init() {
         _ = AppInstallation.current
-        _launchPrepared = State(initialValue: SyncSetupLaunchPreparation.prepare())
+        let profiles = SyncSetupLaunchPreparation.prepareProfiles()
+        _launchProfiles = State(initialValue: profiles)
+        PlozziOSCarPlaySceneDelegate.prepare(profiles: profiles)
         ProcessSignalPolicy.ignoreBrokenPipe()
         URLCache.shared = URLCache(
             memoryCapacity: 64 * 1024 * 1024,
@@ -60,15 +62,17 @@ struct PlozziOSApp: App {
             Group {
                 if !ReleaseChannelLaunch.shared.isReady {
                     ProgressView()
-                } else if launchPrepared {
-                    PlozziOSRootView()
+                } else if let launchProfiles {
+                    PlozziOSRootView(profiles: launchProfiles)
                 } else {
                     ICloudSetupUnavailableView {
-                        launchPrepared = SyncSetupLaunchPreparation.prepare()
+                        launchProfiles = SyncSetupLaunchPreparation.prepareProfiles()
+                        PlozziOSCarPlaySceneDelegate.prepare(profiles: launchProfiles)
                     }
                 }
             }
             .diagnosticRecordingStatus()
+            .plozzBrandScope()
         }
     }
 }

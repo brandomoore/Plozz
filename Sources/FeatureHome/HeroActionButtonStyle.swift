@@ -1,4 +1,5 @@
 #if canImport(SwiftUI)
+import CoreUI
 import SwiftUI
 
 /// The shared Liquid Glass button treatment for hero action buttons, used by
@@ -23,11 +24,7 @@ struct HeroActionButtonStyle: ViewModifier {
         // same clear glass and the focus engine highlights the active one. iOS /
         // iPadOS keep a real filled primary via `PlozziOSHeroActionButtonStyle`,
         // because those platforms can't focus a button.
-        if #available(tvOS 26.0, *) {
-            shaped(content.buttonStyle(.glass))
-        } else {
-            shaped(content.buttonStyle(.bordered))
-        }
+        shaped(content).plozzActionButton(role: .secondary)
     }
 
     @ViewBuilder

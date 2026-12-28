@@ -85,11 +85,12 @@ public final class DetailSnapshotCache: Sendable {
     /// artwork from cache while a freshly-fetched episode page looked right.
     /// v7 persists the upcoming schedule with the rest of the series page so a
     /// revisit or explicit server switch cannot temporarily erase it.
+    /// v8 distinguishes a projected catalog item from an explicitly resolved file inventory.
     ///
     /// Exposed (not private) so tests assert against this single source of truth
     /// rather than repeating the literal: a duplicated copy silently goes stale on
     /// the next bump, which is exactly how a bump once broke the suite.
-    static let schemaDirName = "plozz-detail-cache-v7"
+    static let schemaDirName = "plozz-detail-cache-v8"
     private static let schemaDirPrefix = "plozz-detail-cache"
     private static let defaultScopeComponent = "default"
 

@@ -76,8 +76,10 @@ final class SeasonEpisodeRosterModel {
             case .loaded(let roster)
                 where roster.seriesTMDbID == seriesTMDbID && roster.seasonNumber == number:
                 self.states[number] = .loaded(roster)
-            case .loaded, .failed:
-                self.states[number] = .failed
+            case .loaded:
+                self.states[number] = .failed(.wrongSeason)
+            case .failed(let reason, let status):
+                self.states[number] = .failed(reason, httpStatus: status)
             case .unavailable:
                 self.states[number] = .unavailable
             }

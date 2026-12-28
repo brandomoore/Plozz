@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class DiscoverNavigationTests: XCTestCase {
-    func testAutomaticVisibilityFollowsConfigurationWithoutPersistingIntent() throws {
+    func testDiscoverDefaultsOnForAdultsWithoutPersistingIntent() throws {
         let suite = "DiscoverNavigationTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -12,59 +12,65 @@ final class DiscoverNavigationTests: XCTestCase {
             store: NavigationStyleSettingsStore(defaults: defaults), layoutStore: store
         )
         let state = Policy()
-        model.setDiscoveryPolicy(allowed: { !state.isKids }, isSeerrConfigured: { state.connected })
+        model.setDiscoveryPolicy { !state.isKids }
         let key = NavigationLibraryLayout.discoverKey
-        XCTAssertFalse(model.resolvedLibraryLayout.isVisible(key))
-        state.connected = true
-        XCTAssertTrue(model.resolvedLibraryLayout.isVisible(key))
+        XCTAssertTrue(model.showsDiscoverInSearch)
         XCTAssertTrue(model.resolvedLayout(
             additionallyHiddenKeys: NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys
         ).isVisible(key))
-        state.connected = false
-        XCTAssertFalse(model.resolvedLibraryLayout.isVisible(key))
+        state.isKids = true
+        XCTAssertFalse(model.showsDiscoverInSearch)
+        model.showsDiscoverInSearch = false
+        state.isKids = false
+        XCTAssertTrue(model.showsDiscoverInSearch)
+        XCTAssertFalse(ProfileSettingsTransfer.capture(namespace: nil, defaults: defaults)
+            .keys.contains(NavigationStyleSettingsStore.discoverInSearchKey))
         XCTAssertEqual(store.load(), .default)
     }
 
-    func testManualChoiceSurvivesConnectionChangesButNeverEnablesKidsAccess() throws {
+    func testHiddenLegacyTabDoesNotOptOutAndNewSearchChoiceSurvivesNavigationReset() throws {
         let suite = "DiscoverNavigationTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let key = NavigationLibraryLayout.discoverKey
         let store = NavigationLibraryLayoutStore(defaults: defaults)
-        store.save(.init(shownKeys: [key]))
-        let model = NavigationStyleSettingsModel(
-            store: NavigationStyleSettingsStore(defaults: defaults), layoutStore: store
-        )
+        let oldLayout = NavigationLibraryLayout(order: [key], hiddenKeys: [key])
+        store.save(oldLayout)
+        func load(_ namespace: String? = nil) -> NavigationStyleSettingsModel {
+            NavigationStyleSettingsModel(
+                store: NavigationStyleSettingsStore(defaults: defaults, namespace: namespace),
+                layoutStore: NavigationLibraryLayoutStore(defaults: defaults, namespace: namespace)
+            )
+        }
+        let model = load()
+        XCTAssertTrue(model.showsDiscoverInSearch)
+        model.showsDiscoverInSearch = false
+        XCTAssertEqual(store.load(), oldLayout)
+        model.resetLibraryLayout()
+        XCTAssertFalse(load().showsDiscoverInSearch)
+        XCTAssertTrue(load("other").showsDiscoverInSearch)
+
+        let entries = ProfileSettingsTransfer.capture(namespace: nil, defaults: defaults)
+        ProfileSettingsTransfer.apply(entries, namespace: "receiver", defaults: defaults)
+        let received = load("receiver")
+        XCTAssertFalse(received.showsDiscoverInSearch)
         let state = Policy()
-        model.setDiscoveryPolicy(allowed: { !state.isKids }, isSeerrConfigured: { state.connected })
-        XCTAssertTrue(model.resolvedLibraryLayout.isVisible(key))
-        state.connected = true
-        XCTAssertTrue(model.resolvedLibraryLayout.isVisible(key))
+        received.setDiscoveryPolicy { !state.isKids }
         state.isKids = true
-        XCTAssertFalse(model.resolvedLibraryLayout.isVisible(key))
-        XCTAssertFalse(model.availableNavigationKeys(NavigationDestinationDefaults.iOS).contains(key))
-        let sections = model.librarySections(available: NavigationDestinationDefaults.iOS)
-        XCTAssertFalse(sections.enabled.contains(key))
-        XCTAssertFalse(sections.disabled.contains(key))
-        XCTAssertTrue(store.load().shownKeys.contains(key), "Access policy must not rewrite saved adult intent.")
+        received.showsDiscoverInSearch = true
+        XCTAssertFalse(received.showsDiscoverInSearch)
         state.isKids = false
-        XCTAssertTrue(model.resolvedLibraryLayout.isVisible(key))
-        let available = [NavigationLibraryLayout.homeKey, key, NavigationLibraryLayout.settingsKey]
-        model.applyLibrarySections(.init(
-            enabled: [NavigationLibraryLayout.homeKey, NavigationLibraryLayout.settingsKey], disabled: [key]
-        ), available: available)
-        XCTAssertFalse(model.resolvedLibraryLayout.isVisible(key))
-        state.connected = false
-        state.connected = true
-        XCTAssertFalse(model.resolvedLibraryLayout.isVisible(key))
+        XCTAssertFalse(received.showsDiscoverInSearch, "A Kids session cannot replace adult intent.")
     }
 
-    func testDestinationRoundTripAndRemovalFromRestoredChildSelection() {
-        XCTAssertEqual(NavigationRailDestination(storageValue: "discover"), .discover)
-        XCTAssertEqual(NavigationRailDestination.discover.storageValue, "discover")
-        XCTAssertEqual(NavigationRailPlan.destination(for: NavigationLibraryLayout.discoverKey), .discover)
-        XCTAssertEqual(NavigationRailPlan.key(for: .discover), NavigationLibraryLayout.discoverKey)
-        XCTAssertEqual(NavigationRailPlan.resolvedSelection(.discover, destinations: [.home, .settings]), .home)
+    func testRetiredDiscoverRestoresSearchWithoutAddingAnotherDestination() {
+        XCTAssertEqual(NavigationRailDestination(storageValue: "discover"), .search)
+        XCTAssertNil(NavigationRailPlan.destination(for: NavigationLibraryLayout.discoverKey))
+        for keys in [NavigationDestinationDefaults.compact(hasMusic: true),
+                     NavigationDestinationDefaults.iOS, NavigationDestinationDefaults.rail(visibleLibraries: [], hasMusic: true)] {
+            XCTAssertFalse(keys.contains(NavigationLibraryLayout.discoverKey))
+            XCTAssertEqual(keys.filter { $0 == NavigationLibraryLayout.searchKey }.count, 1)
+        }
     }
 
     func testAvailableNowRequiresLibraryProofNotSeerrAvailability() {
@@ -83,6 +89,5 @@ final class DiscoverNavigationTests: XCTestCase {
 
     private final class Policy {
         var isKids = false
-        var connected = false
     }
 }

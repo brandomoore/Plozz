@@ -297,7 +297,7 @@ private struct PlaybackSourceMenuPresentation: ViewModifier {
             sources: sources,
             selectedSourceID: selectedSourceID,
             offlineSourceAccountIDs: offlineSourceAccountIDs,
-            versions: versions.sortedForPicker(),
+            versions: versions,
             selectedVersionID: selectedVersionID,
             loadVersions: loadVersions,
             actions: state.actions,
@@ -674,7 +674,7 @@ struct PlaybackSourceMenuPanel: View {
     private var versionRows: some View {
         MediaVersionInventoryContent(versions: versions, loadVersions: loadVersions) { inventory in
             VStack(spacing: 12) {
-                ForEach(inventory.sortedForPicker()) { version in
+                ForEach(inventory) { version in
                     let rowID = "version.\(version.id)"
                     MediaVersionChoiceButton(
                         presentation: .init(version, locale: locale),
@@ -693,7 +693,7 @@ struct PlaybackSourceMenuPanel: View {
             .onAppear {
                 #if os(tvOS)
                 if let selected = inventory.first(where: { $0.id == selectedVersionID })
-                    ?? inventory.sortedForPicker().first {
+                    ?? inventory.first {
                     focusedRowID = "version.\(selected.id)"
                     resetFocus(in: panelFocusScope)
                 }

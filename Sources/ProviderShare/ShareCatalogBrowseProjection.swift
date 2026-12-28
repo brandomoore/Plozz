@@ -246,9 +246,8 @@ struct ShareCatalogBrowseProjection {
         let parsedFolder = ShareMediaParser.parseMovie(stem: folderName, parentFolder: nil)
         let normalizedFolderTitle = ShareCatalogID.seriesKey(fromTitle: folderName)
         let parsedFolderTitle = ShareCatalogID.seriesKey(fromTitle: parsedFolder.title)
-        let isYearBucket = parsedFolder.year.map { normalizedFolderTitle == String($0) } ?? false
         let matchesTitleFolder = !ShareMediaParser.isLibraryRootName(folderName)
-            && !isYearBucket
+            && !ShareMediaParser.isYearToken(normalizedFolderTitle)
             && !normalizedFolderTitle.isEmpty
             && evidence.movieTitleKeyCount == 1
             && evidence.nullMovieTitleKeyCount == 0
@@ -457,6 +456,9 @@ struct ShareCatalogBrowseProjection {
 
     private static func preservingLiveState(_ catalog: MediaItem, from live: MediaItem) -> MediaItem {
         var item = catalog
+        let date = live.librarySortValues?.dateAdded
+        if date != nil, item.librarySortValues == nil { item.librarySortValues = .init() }
+        item.librarySortValues?.dateAdded = date
         item.watchlistAliasID = live.watchlistAliasID ?? catalog.watchlistAliasID
         item.resumePosition = live.resumePosition
         item.playedPercentage = live.playedPercentage

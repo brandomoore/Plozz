@@ -19,12 +19,7 @@ public struct ServerUserAvatar: View {
         ZStack {
             Circle().fill(ProviderBrandMark.brandTint(provider).opacity(0.18))
             if let avatarURL {
-                AsyncImage(url: avatarURL) { phase in
-                    switch phase {
-                    case let .success(image): image.resizable().scaledToFill()
-                    default: initial
-                    }
-                }
+                FallbackAsyncImage(urls: [avatarURL], variant: .musicThumbnail) { initial }
             } else {
                 initial
             }

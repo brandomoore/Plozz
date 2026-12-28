@@ -3,7 +3,20 @@ import Observation
 import os
 
 public enum LibraryContentMode: String, CaseIterable, Sendable {
-    case recommended, titles, collections, playlists
+    case recommended, titles, collections, playlists, folders
+
+    public static func supported(for kind: MediaItemKind, provider: any MediaProvider) -> [Self] {
+        if kind == .mixedLibrary { return [.titles, .folders, .recommended] }
+        var result: [Self] = [.titles]
+        if provider.kind != .mediaShare, [.movie, .series, .video].contains(kind) {
+            result.insert(.recommended, at: 0)
+        }
+        if [.movie, .series].contains(kind), let source = provider as? any CapabilityReporting {
+            if source.capabilities.contains(.libraryCollections) { result.append(.collections) }
+            if source.capabilities.contains(.videoPlaylists) { result.append(.playlists) }
+        }
+        return result
+    }
 
     public var displayName: LocalizedStringResource {
         switch self {
@@ -11,13 +24,14 @@ public enum LibraryContentMode: String, CaseIterable, Sendable {
         case .titles: "Browse"
         case .collections: "Collections"
         case .playlists: "Playlists"
+        case .folders: "Folders"
         }
     }
 
     public var cardCaptionView: CardCaptionView {
         switch self {
         case .recommended: .recommended
-        case .titles: .browse
+        case .titles, .folders: .browse
         case .collections: .collections
         case .playlists: .playlists
         }
@@ -25,7 +39,7 @@ public enum LibraryContentMode: String, CaseIterable, Sendable {
 }
 
 /// Saved intent survives temporarily unavailable tabs and recommendation rows.
-public struct LibraryContentLayout: Codable, Equatable, Sendable {
+public struct LibraryContentLayout: Codable, Hashable, Sendable {
     public var order: [String]
     public var hidden: Set<String>
 
@@ -48,6 +62,7 @@ public struct LibraryContentLayout: Codable, Equatable, Sendable {
 }
 
 public struct LibraryPresentationSettings: Codable, Equatable, Sendable {
+    public var usesTVList: Bool = false
     public var logoSize: HeroLogoSize
     public var textSize: HeroTextSize
     public var navigation: LibraryContentLayout
@@ -71,7 +86,7 @@ public struct LibraryPresentationSettings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case logoSize, textSize, navigation, recommendedRows, collectionCoverLayouts
+        case logoSize, textSize, navigation, recommendedRows, collectionCoverLayouts, usesTVList
     }
 
     public init(from decoder: Decoder) throws {
@@ -87,6 +102,7 @@ public struct LibraryPresentationSettings: Codable, Equatable, Sendable {
                 [String: CollectionCoverLayout].self, forKey: .collectionCoverLayouts
             ) ?? [:]
         )
+        usesTVList = try values.decodeIfPresent(Bool.self, forKey: .usesTVList) ?? false
     }
 
     public static func collectionCoverAddress(for row: HomeRowID) -> String {

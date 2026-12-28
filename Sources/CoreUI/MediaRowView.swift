@@ -13,9 +13,8 @@ import CoreNetworking
 /// shifts the page when the content lands.
 public enum PlozzRailTitle {
     /// The platform's own section header, not a tvOS size shrunk down.
-    /// `sectionHeaderFontSize` is tuned for a screen read across a room and takes
-    /// no account of Dynamic Type; `.title2` is what every other iOS surface in
-    /// this app titles a rail with, and it scales with the user's text size.
+    /// tvOS metrics resolve viewing-distance sizing and system text size;
+    /// iOS uses its native Dynamic Type title.
     public static func font(sectionHeaderFontSize: CGFloat) -> Font {
         #if os(tvOS)
         return .system(size: sectionHeaderFontSize, weight: .bold)
@@ -48,6 +47,7 @@ public struct MediaRowHeader: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.plozzNavigationContentInset) private var navigationContentInset
     @Environment(\.mediaRowHeaderTrailingInset) private var trailingInset
+    @Environment(\.mediaRowHeaderAccessory) private var accessory
 
     public init(
         title: Text, leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding,
@@ -73,12 +73,19 @@ public struct MediaRowHeader: View {
                             if focused { onFocusEntered?() }
                         }
                 }
+                .accessibilityIdentifier("media-row-title")
+                .padding(.trailing, leadingInset + trailingInset)
+            } else if let accessory {
+                HStack {
+                    headingWithStatus.accessibilityIdentifier("media-row-title")
+                    Spacer()
+                    accessory
+                }
                 .padding(.trailing, leadingInset + trailingInset)
             } else {
-                headingWithStatus
+                headingWithStatus.accessibilityIdentifier("media-row-title")
             }
         }
-        .accessibilityIdentifier("media-row-title")
         .padding(.leading, leadingInset + navigationContentInset)
         .modifier(PlozzRowTitlePosition())
     }
@@ -92,6 +99,10 @@ public struct MediaRowHeader: View {
 
     private var heading: some View {
         let header = title.font(PlozzRailTitle.font(sectionHeaderFontSize: metrics.sectionHeaderFontSize))
+            #if os(tvOS)
+            .minimumScaleFactor(1)
+            .fixedSize(horizontal: false, vertical: true)
+            #endif
             .accessibilityAddTraits(.isHeader)
         return Group {
             if redactionReasons.contains(.placeholder) {
@@ -111,6 +122,7 @@ public struct MediaRowHeader: View {
 }
 
 extension EnvironmentValues {
+    @Entry public var mediaRowHeaderAccessory: AnyView?
     @Entry public var plozzStagedPosterShelf: StagedPosterShelf? = nil
 }
 
@@ -143,6 +155,15 @@ public struct MediaRowView: View {
     @Environment(\.layoutDirection) private var layoutDirection
     private var stagedPosterShelf: StagedPosterShelf? {
         presentation == .poster && !showsSeriesArtwork ? stagedShelf : nil
+    }
+    @Environment(\.plozzPrefersFlatCompositing) private var prefersFlatCompositing
+    @Environment(\.plozzCardCaptionIsShowcase) private var isShowcase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    private var isLegacyShowcaseResume: Bool {
+        showsResumeChip && onCardFocused != nil && isShowcase && prefersFlatCompositing
+    }
+    private var usesResumeWindow: Bool {
+        isLegacyShowcaseResume && !voiceOver && !hasWidePersonalVideoSlots && defaultFocusID == nil
     }
 
     public enum Presentation: Equatable, Sendable {
@@ -192,7 +213,7 @@ public struct MediaRowView: View {
     /// Cross-server merging unions by external identity (TMDb and the like), so
     /// until enrichment has supplied those ids it has nothing to match on and
     /// both copies survive into the row.
-    private let items: [MediaItem]
+    package let items: [MediaItem]
     private let liveChannels: [HomeLiveTVChannel]
     private let onLiveChannelFocused: ((HomeLiveTVChannel) -> Void)?
     private let presentation: Presentation
@@ -245,13 +266,19 @@ public struct MediaRowView: View {
     /// fade out there instead of being cut off at a narrowed viewport edge.
     @Environment(\.plozzNavigationContentInset) private var navigationContentInset
     @Environment(\.plozzCardCaptionsHidden) private var captionsHidden
+    @Environment(\.plozzContinueWatchingCaptionsHidden) private var continueWatchingCaptionsHidden
+    @Environment(\.plozzContinueWatchingCaptionsHiddenWithArtworkTitle) private var artworkCaptionsHidden
     @Environment(\.plozzCardStyle) private var cardStyle
     @Environment(\.plozzArtworkPolicy) private var presentationArtworkPolicy
+    private var showsRailCaption: Bool {
+        if showsSeriesArtwork { return !artworkCaptionsHidden }
+        return !(presentationArtworkPolicy.area == .continueWatching ? continueWatchingCaptionsHidden : captionsHidden)
+    }
     /// Keeps branch-specific masking completely out of native navigation styles.
     @Environment(\.plozzPinnedSidebarActive) private var pinnedSidebarActive
     #if os(tvOS)
     @Environment(\.mediaRowHeaderTrailingInset) private var pageTrailingSafeInset
-    @State private var portraitViewportWidth: CGFloat = 0
+    @State private var rowViewportWidth: CGFloat = 0
     @Environment(\.mediaRowSizingViewportWidth) private var sizingViewportWidth
     @State private var trailingSafeInset: CGFloat = 0
     #endif
@@ -298,6 +325,7 @@ public struct MediaRowView: View {
     /// marks sequels/spin-offs as "Continues"). The row owns card construction,
     /// so callers need this seam rather than rebuilding the whole rail.
     private let statusCue: ((MediaItem) -> Text?)?
+    private var captionSubtitle: ((MediaItem) -> LocalizedStringResource?)?
     /// Cards retained by a stale Watchlist row after their removal was accepted.
     private let pendingRemovalIDs: Set<String>
     /// Stable lookup tables so focus/prefetch hot paths avoid repeated linear scans.
@@ -307,6 +335,18 @@ public struct MediaRowView: View {
 
     @Environment(\.plozzMetrics) private var metrics
     @State private var activity = MediaRowActivity()
+    @State private var resumeWindowAnchor: String?
+    private static let resumeWindowStep = 8
+    private var resumeAnchorIndex: Int {
+        resumeWindowAnchor.flatMap { itemIndexByID[$0] } ?? 0
+    }
+    private var resumeWindowCenter: Int {
+        let anchor = resumeAnchorIndex
+        // A history refresh can reorder the focused item while its detail is open.
+        if let id = coveredFocusID ?? activity.lastFocusedID, let index = itemIndexByID[id],
+           abs(index - anchor) >= Self.resumeWindowStep { return index }
+        return anchor
+    }
     /// The card focus was on when this row's page was covered — see `isCovered`.
     @State private var coveredFocusID: String?
     @Namespace private var episodeEntrySpace
@@ -318,6 +358,7 @@ public struct MediaRowView: View {
     @State private var tracksLoadingFocus: Bool
     private var onBrowse: (() -> Void)?
     private var usesRowBrowsing = false
+    private var hasWidePersonalVideoSlots = false
     private var onLoadMore: (@MainActor () async -> Void)?
 
     public func loadingMore(_ action: (@MainActor () async -> Void)?) -> Self {
@@ -330,6 +371,18 @@ public struct MediaRowView: View {
         var copy = self
         copy.onBrowse = action
         copy.usesRowBrowsing = true
+        return copy
+    }
+
+    public func adaptingPersonalVideoSlots(_ enabled: Bool) -> Self {
+        var copy = self
+        copy.hasWidePersonalVideoSlots = enabled && presentation == .poster && items.contains(where: \.isPersonalVideo)
+        return copy
+    }
+
+    public func cardSubtitles(_ subtitle: @escaping (MediaItem) -> LocalizedStringResource?) -> Self {
+        var copy = self
+        copy.captionSubtitle = subtitle
         return copy
     }
 
@@ -507,21 +560,21 @@ public struct MediaRowView: View {
     }
 
     /// The card the entry gate targets: the card focus last settled on in this row
-    /// once the user has browsed (`lastFocusedID`), otherwise the externally
-    /// supplied `defaultFocusID` (the resume/came-in episode). This is what makes
-    /// re-entry land on the episode you were last looking at, not the one you
-    /// arrived on. A stale `lastFocusedID` from another season is ignored because
-    /// it won't be present in the current `items`.
+    /// once the user has browsed (`entryTargetID`, synced from `lastFocusedID`
+    /// only when the gate is armed), otherwise the externally supplied
+    /// `defaultFocusID` (the resume/came-in episode). Reading `entryTargetID`
+    /// rather than `lastFocusedID` keeps horizontal browsing from invalidating
+    /// `MediaRowView.body` while the gate is inactive.
     private var gateTarget: String? {
         guard usesFocusEntryGate else { return nil }
         if episodeEntry != nil {
             return MediaRowEpisodeEntryPolicy.target(
-                rememberedID: activity.lastFocusedID, defaultID: defaultFocusID,
+                rememberedID: activity.entryTargetID, defaultID: defaultFocusID,
                 itemIDs: itemIDSet, firstID: items.first?.stablePresentationID
             )
         }
-        if let lastFocusedID = activity.lastFocusedID, itemIDSet.contains(lastFocusedID) {
-            return lastFocusedID
+        if let entryTargetID = activity.entryTargetID, itemIDSet.contains(entryTargetID) {
+            return entryTargetID
         }
         guard let defaultFocusID, itemIDSet.contains(defaultFocusID) else { return nil }
         return defaultFocusID
@@ -602,7 +655,20 @@ public struct MediaRowView: View {
         items: [MediaItem],
         loadingPlaceholderCount: Int
     ) -> [PresentationElement] {
-        uniqued(items).map(PresentationElement.item)
+        presentationElementsFromUniqueItems(
+            uniqued(items),
+            loadingPlaceholderCount: loadingPlaceholderCount
+        )
+    }
+
+    /// Builds presentation elements from items that were already deduplicated
+    /// upstream (e.g. in `MediaRowView.init`), avoiding a redundant second
+    /// `uniqued(_:)` pass on every `body` evaluation.
+    static func presentationElementsFromUniqueItems(
+        _ uniqueItems: [MediaItem],
+        loadingPlaceholderCount: Int
+    ) -> [PresentationElement] {
+        uniqueItems.map(PresentationElement.item)
             + (0..<max(loadingPlaceholderCount, 0)).map(
                 PresentationElement.loadingPlaceholder
             )
@@ -616,6 +682,22 @@ public struct MediaRowView: View {
         return items.first {
             $0.stablePresentationID == suppliedID || $0.id == suppliedID
         }?.stablePresentationID ?? suppliedID
+    }
+
+    @ViewBuilder
+    private func rowElement(_ element: PresentationElement) -> some View {
+        switch element {
+        case .item(let item):
+            tappableCard(for: item)
+        case .loadingPlaceholder(let index):
+            if index == 0, reservesLoadingFocus, items.isEmpty {
+                loadingFocusEntry.frame(width: cardSlotWidth)
+            } else {
+                loadingPlaceholder
+                    .frame(width: cardSlotWidth)
+                    .opacity(episodeEntry == nil ? 1 : 0)
+            }
+        }
     }
 
     public var body: some View {
@@ -635,36 +717,39 @@ public struct MediaRowView: View {
                     isActive: pinnedSidebarActive,
                     inset: navigationContentInset,
                     verticalOverhang: layoutMetrics.railShadowClearance,
-                    cardPitch: presentation == .episodeColumn ? nil : cardSlotWidth + layoutMetrics.cardSpacing
+                    cardPitch: hasWidePersonalVideoSlots ? nil : cardSlotWidth + layoutMetrics.cardSpacing
                 ) {
                     ScrollViewReader { proxy in
                         MediaRowScroll(
                             metrics: layoutMetrics,
                             leadingInset: cardsLeadingInset, trailingInset: cardsTrailingInset
                         ) {
-                            ForEach(Self.presentationElements(
-                                items: items,
+                            let elements = Self.presentationElementsFromUniqueItems(
+                                items,
                                 loadingPlaceholderCount: max(
                                     loadingPlaceholderCount,
                                     episodeEntry != nil && items.isEmpty ? 1 : 0
                                 )
-                            )) { element in
-                                switch element {
-                                case .item(let item):
-                                    tappableCard(for: item)
-                                case .loadingPlaceholder(let index):
-                                    if index == 0, reservesLoadingFocus, items.isEmpty {
-                                        loadingFocusEntry
-                                            .frame(width: cardSlotWidth)
-                                    } else {
-                                        loadingPlaceholder
-                                            .frame(width: cardSlotWidth)
-                                            .opacity(episodeEntry == nil ? 1 : 0)
-                                    }
+                            )
+                            if usesResumeWindow {
+                                // Crossing a lazy group can consume a remote press on its
+                                // focus filler. Keep both neighbours in one stable stack
+                                // and reserve the exact scroll width of the omitted cards.
+                                let center = resumeWindowCenter
+                                let radius = 2 * Self.resumeWindowStep
+                                let start = max(0, center - radius)
+                                let end = min(elements.count, center + radius)
+                                let pitch = cardSlotWidth + layoutMetrics.cardSpacing
+                                HStack(spacing: layoutMetrics.cardSpacing) {
+                                    ForEach(elements[start..<end]) { rowElement($0) }
                                 }
+                                .padding(.leading, CGFloat(start) * pitch)
+                                .padding(.trailing, CGFloat(elements.count - end) * pitch)
+                            } else {
+                                ForEach(elements) { rowElement($0) }
                             }
                             ForEach(liveChannels) { channel in
-                                HomeLiveTVCard(channel: channel, width: cardSlotWidth) { focused in
+                                HomeLiveTVCard(channel: channel, width: cardSlotWidth, isPoster: presentation == .poster) { focused in
                                     activity.pendingReport?.cancel()
                                     activity.pendingReport = nil
                                     onFocusEntered?()
@@ -693,14 +778,14 @@ public struct MediaRowView: View {
                             * (cardSlotWidth + layoutMetrics.cardSpacing)
                     )
                     #if os(tvOS)
-                    .ignoresSafeArea(.container, edges: presentation == .poster ? .trailing : [])
-                    // This width already excludes the navigation safe area.
-                    // Observe size only; scrolling must not invalidate the row.
-                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                        presentation == .poster ? geometry.containerSize.width : 0
+                    // On tvOS 26, an underfilled RTL scroll view can report its content
+                    // width as the container width, shrinking the cards on every layout.
+                    .onGeometryChange(for: CGFloat.self) { geometry in
+                        geometry.size.width
                     } action: { _, width in
-                        portraitViewportWidth = width
+                        rowViewportWidth = width
                     }
+                    .ignoresSafeArea(.container, edges: .trailing)
                     #endif
                     #if os(tvOS)
                     .modifier(HomeRowPreviewScrollViewport())
@@ -725,7 +810,7 @@ public struct MediaRowView: View {
                     }
                     #if os(tvOS)
                     .onGeometryChange(for: CGFloat.self) { geometry in
-                        presentation == .poster ? geometry.safeAreaInsets.trailing : 0
+                        geometry.safeAreaInsets.trailing
                     } action: { _, inset in
                         trailingSafeInset = inset
                     }
@@ -836,9 +921,15 @@ public struct MediaRowView: View {
                         let remembersCurrentRow = episodeEntry != nil
                             && activity.lastFocusedID.map(itemIDSet.contains) == true
                         if remembersCurrentRow, episodeEntry?.isActive == false { return }
-                        activity.focusEngaged = false
-                        if !remembersCurrentRow { activity.lastFocusedID = nil }
-                        activity.hasBrowsedSinceTargetChange = remembersCurrentRow
+                        if activity.focusEngaged { activity.focusEngaged = false }
+                        if !remembersCurrentRow {
+                            activity.clearRememberedFocus()
+                        } else {
+                            activity.syncEntryTarget()
+                        }
+                        if activity.hasBrowsedSinceTargetChange != remembersCurrentRow {
+                            activity.hasBrowsedSinceTargetChange = remembersCurrentRow
+                        }
                         alignedEntryTarget = nil
                         if remembersCurrentRow { return }
                         guard let target = episodeEntry != nil ? gateTarget : newTarget,
@@ -879,7 +970,8 @@ public struct MediaRowView: View {
                         // lands on the episode you were last on (`lastFocusedID`, kept
                         // so re-entry returns there — not the came-in episode), and
                         // make sure it's realised/in view for the gate to target.
-                        activity.focusEngaged = false
+                        if activity.focusEngaged { activity.focusEngaged = false }
+                        activity.syncEntryTarget()
                         if episodeEntry != nil {
                             pendingEntryHandoff = false
                             alignedEntryTarget = nil
@@ -888,6 +980,8 @@ public struct MediaRowView: View {
                         }
                     }
                 }
+                .environment(\.episodeColumnArtworkSize, episodeColumnArtworkSize)
+                .environment(\.plozzMetrics, layoutMetrics)
                 .task(id: seriesArtworkPrefetchIdentity) {
                     activity.seriesArtworkPrefetch.cancelAll()
                     guard showsSeriesArtwork, !items.isEmpty else { return }
@@ -961,31 +1055,15 @@ public struct MediaRowView: View {
     @ViewBuilder
     private func card(for item: MediaItem) -> some View {
         switch presentation {
-        case .poster:
+        case .poster, .landscape:
             trackedCard(
                 PosterCardView(
                     item: item,
-                    style: .poster,
+                    style: artworkStyle(for: item),
                     artworkPolicy: artworkPolicy,
                     spoilerSettings: spoilerSettings,
                     showsSeriesArtwork: showsSeriesArtwork,
-                    statusCue: statusCue?(item),
-                    playsOnSelect: playsOnSelect,
-                    showsResumeChip: showsResumeChip,
-                    isPendingRemoval: pendingRemovalIDs.contains(
-                        item.stablePresentationID
-                    )
-                ) { onSelect(item) },
-                for: item
-            )
-        case .landscape:
-            trackedCard(
-                PosterCardView(
-                    item: item,
-                    style: .landscape,
-                    artworkPolicy: artworkPolicy,
-                    spoilerSettings: spoilerSettings,
-                    showsSeriesArtwork: showsSeriesArtwork,
+                    captionSubtitle: captionSubtitle?(item),
                     statusCue: statusCue?(item),
                     playsOnSelect: playsOnSelect,
                     showsResumeChip: showsResumeChip,
@@ -1030,7 +1108,7 @@ public struct MediaRowView: View {
             // must remain live while the transparent loading overlay is present.
             .opacity(showsEntryPlaceholder ? 0 : 1)
             .accessibilityHidden(showsEntryPlaceholder)
-            .frame(width: cardSlotWidth)
+            .frame(width: hasWidePersonalVideoSlots && item.isPersonalVideo ? landscapeSlotWidth : cardSlotWidth)
             .id(item.stablePresentationID)
             .background {
                 #if os(tvOS)
@@ -1070,6 +1148,11 @@ public struct MediaRowView: View {
     /// row's title.
     private var cardsLeadingInset: CGFloat {
         guard presentation != .episodeColumn else { return leadingInset }
+        #if os(iOS)
+        if presentation == .poster {
+            return PlozziOSMediaRailLayout.artworkAlignedInset(leadingInset, metrics: layoutMetrics, cardStyle: cardStyle)
+        }
+        #endif
         return layoutMetrics.cardRowLeadingPadding(leadingInset, cardStyle: cardStyle)
     }
 
@@ -1078,6 +1161,8 @@ public struct MediaRowView: View {
         // Full-bleed artwork still needs a scrollable tail for the last card's
         // native focus lift. A parent may already have consumed the safe area.
         PlozzTheme.Metrics.screenPadding + max(trailingSafeInset, pageTrailingSafeInset)
+        #elseif os(iOS)
+        presentation == .poster ? cardsLeadingInset : PlozzTheme.Metrics.screenPadding
         #else
         PlozzTheme.Metrics.screenPadding
         #endif
@@ -1091,22 +1176,42 @@ public struct MediaRowView: View {
         case .poster:
             #if os(tvOS)
             return metrics.portraitRowSlotWidth(
-                viewportWidth: sizingViewportWidth ?? portraitViewportWidth,
+                viewportWidth: sizingViewportWidth ?? rowViewportWidth,
                 leadingInset: leadingInset,
-                cardStyle: cardStyle
+                cardStyle: cardStyle, showsCaption: showsRailCaption
             )
+            #elseif os(iOS)
+            return layoutMetrics.cardSlotWidth(for: .poster, cardStyle: cardStyle)
             #else
             return metrics.posterWidth
             #endif
         case .landscape:
-            return metrics.cardSlotWidth(
-                for: .landscape,
-                cardStyle: .framed,
-                showsSeriesArtwork: showsSeriesArtwork
-            )
+            return landscapeSlotWidth
         case .episodeColumn:
-            return EpisodeColumnCard.slotWidth
+            return episodeColumnArtworkSize.width + EpisodeColumnCard.trailingSpacing
         }
+    }
+
+    private var episodeColumnArtworkSize: CGSize {
+        let original = EpisodeColumnCard.artworkSize
+        #if os(tvOS)
+        let available = (sizingViewportWidth ?? rowViewportWidth) - leadingInset
+        guard presentation == .episodeColumn, available > 0 else { return original }
+        let gap = layoutMetrics.cardSpacing + EpisodeColumnCard.trailingSpacing
+        let count = MediaRailLayout.wholeCards(available: available, preferredSlot: original.width, spacing: gap)
+        let width = MediaRailLayout.slotWidth(available: available, count: count, spacing: gap)
+        return CGSize(width: width, height: width * original.height / original.width)
+        #else
+        return original
+        #endif
+    }
+
+    private var landscapeSlotWidth: CGFloat {
+        #if os(tvOS)
+        layoutMetrics.cardSlotWidth(for: .landscape, cardStyle: cardStyle, showsSeriesArtwork: showsSeriesArtwork)
+        #else
+        metrics.cardSlotWidth(for: .landscape, cardStyle: .framed, showsSeriesArtwork: showsSeriesArtwork)
+        #endif
     }
 
     private var loadingPlaceholder: some View {
@@ -1158,11 +1263,23 @@ public struct MediaRowView: View {
     }
 
     private var layoutMetrics: PlozzMetrics {
-        presentation == .episodeColumn ? .standard : metrics
+        #if os(tvOS)
+        if presentation == .landscape {
+            return metrics.fittingLandscapeRow(
+                viewportWidth: sizingViewportWidth ?? rowViewportWidth, leadingInset: leadingInset,
+                cardStyle: cardStyle, showsSeriesArtwork: showsSeriesArtwork, showsCaption: showsRailCaption
+            )
+        }
+        #endif
+        return presentation == .episodeColumn ? .standard : metrics
     }
 
     private var artworkStyle: PosterCardView.Style {
         presentation == .poster ? .poster : .landscape
+    }
+
+    private func artworkStyle(for item: MediaItem) -> PosterCardView.Style {
+        hasWidePersonalVideoSlots && item.isPersonalVideo ? .landscape : artworkStyle
     }
 
     private var entryTargetReady: Bool {
@@ -1173,7 +1290,7 @@ public struct MediaRowView: View {
         guard let episodeEntry else { return false }
         return MediaRowEpisodeEntryPolicy.showsPlaceholder(
             phase: episodeEntry.phase, targetReady: entryTargetReady, focusEngaged: activity.focusEngaged,
-            hasBrowsedTarget: activity.lastFocusedID.map(itemIDSet.contains) == true
+            hasBrowsedTarget: activity.entryTargetID.map(itemIDSet.contains) == true
         )
     }
 
@@ -1276,12 +1393,6 @@ public struct MediaRowView: View {
         }
         activity.artworkPrefetchDirection = direction
         activity.lastArtworkPrefetchIndex = index
-        let variant: ArtworkImageVariant = {
-            switch presentation {
-            case .poster: return .posterCard
-            case .landscape, .episodeColumn: return .landscapeCard
-            }
-        }()
         let fullIndices = MediaRowPrefetchWindow.indices(
             from: index,
             direction: direction,
@@ -1315,9 +1426,11 @@ public struct MediaRowView: View {
                 }
                 continue
             }
+            let style = artworkStyle(for: candidate)
+            let variant: ArtworkImageVariant = style == .poster ? .posterCard : .landscapeCard
             let candidates = MediaArtworkPrefetchPolicy.candidates(
                 for: candidate,
-                style: artworkStyle,
+                style: style,
                 spoilerSettings: spoilerSettings,
                 showsSeriesArtwork: showsSeriesArtwork,
                 artworkPolicy: artworkPolicy, policy: presentationArtworkPolicy
@@ -1325,7 +1438,7 @@ public struct MediaRowView: View {
             // Queue a tiny nearest-first frame before this card's heavier full
             // decode. One preview candidate is enough; if the primary is invalid,
             // the full two-candidate ladder below still handles the fallback.
-            if presentation == .poster,
+            if style == .poster,
                let preview = candidates.first,
                MediaArtworkPrefetchPolicy.claimPreview(
                    for: candidate.stablePresentationID,
@@ -1352,9 +1465,10 @@ public struct MediaRowView: View {
             ) where !near.contains(i) {
                 let candidate = items[i]
                 if browseDirection != nil, activity.visibleIDs.contains(candidate.stablePresentationID) { continue }
-                guard let preview = MediaArtworkPrefetchPolicy.candidates(
+                guard artworkStyle(for: candidate) == .poster,
+                      let preview = MediaArtworkPrefetchPolicy.candidates(
                           for: candidate,
-                          style: artworkStyle,
+                          style: .poster,
                           spoilerSettings: spoilerSettings,
                           showsSeriesArtwork: showsSeriesArtwork,
                           artworkPolicy: artworkPolicy, policy: presentationArtworkPolicy
@@ -1459,14 +1573,19 @@ public struct MediaRowView: View {
         // strand the focus indicator. The gate now re-arms only on `focusResetToken`
         // (focus actually left the row, up to the season bar).
         guard let newValue else { return }
-        activity.hasBrowsedSinceTargetChange = true
+        if usesResumeWindow, let index = itemIndexByID[newValue],
+           abs(index - resumeAnchorIndex) >= Self.resumeWindowStep {
+            resumeWindowAnchor = newValue
+        }
+        if !activity.hasBrowsedSinceTargetChange { activity.hasBrowsedSinceTargetChange = true }
         if let direction = stagedPosterShelf?.takeDirection(in: layoutDirection), let item = itemByID[newValue] {
             prefetchArtwork(around: item, browseDirection: direction)
         }
         if let onCardFocused, let item = itemByID[newValue] { onCardFocused(item) }
-        if !activity.focusEngaged { onFocusEntered?() }
-        activity.lastFocusedID = newValue
-        if !activity.focusEngaged,
+        let wasEngaged = activity.focusEngaged
+        if !wasEngaged { onFocusEntered?() }
+        activity.recordFocusedCard(newValue, gateActive: false)
+        if !wasEngaged,
            let target = gateTarget,
            newValue != target,
            itemIDSet.contains(target) {
@@ -1474,11 +1593,11 @@ public struct MediaRowView: View {
             // (e.g. a frame before `.disabled` applied), redirect to the target and
             // don't report the transient card to the hero.
             activity.focusEngaged = true
-            activity.lastFocusedID = target
+            activity.recordFocusedCard(target, gateActive: false)
             redirectFocus(to: target, using: proxy)
             return
         }
-        activity.focusEngaged = true
+        if !activity.focusEngaged { activity.focusEngaged = true }
         scheduleFocusReport(for: newValue)
     }
 
@@ -1510,8 +1629,8 @@ public struct MediaRowView: View {
     private func claimFocus(_ target: String) {
         guard activity.focus?.wrappedValue != target else { return }
         activity.requestFocus(target)
-        activity.lastFocusedID = target
-        activity.focusEngaged = true
+        activity.recordFocusedCard(target, gateActive: false)
+        if !activity.focusEngaged { activity.focusEngaged = true }
     }
 
     /// Coalesces hero updates: each focus change schedules a deferred report and
@@ -1528,7 +1647,10 @@ public struct MediaRowView: View {
             onFocusChange?(item)
         }
         activity.pendingReport = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+        // On A10X, a repeat can arrive after 80 ms. Coalesce the hero work,
+        // not the native focus change or selection of the current card.
+        let delay = isLegacyShowcaseResume ? 0.28 : 0.08
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     /// Warms the focused card's DETAIL BACKDROP at preview size, so opening it
@@ -1540,7 +1662,7 @@ public struct MediaRowView: View {
     ///
     /// Three things keep this from becoming the kind of unbounded work that
     /// overheats the device: it runs only for the card focus SETTLES on (the same
-    /// 0.08s coalescing the hero report uses, so holding RIGHT through a row warms
+    /// coalescing the hero report uses, so holding RIGHT through a row warms
     /// one image rather than fifty), only at `.heroPreview` — 768px, a fraction of
     /// the 2000px the page eventually shows — and only once per card. The cache
     /// itself also skips anything already resident or in flight, and decodes off
@@ -1671,15 +1793,40 @@ private struct MediaRowCardFocus: ViewModifier {
 
 @MainActor
 @Observable
-private final class MediaRowActivity {
+final class MediaRowActivity {
     #if os(tvOS)
     @ObservationIgnored let exposure = MediaRowExposureTracker()
     #endif
     // Only gated episode rows render these values. Ordinary Home rows report
     // focus without rebuilding every card and its context menu.
     var focusEngaged = false
-    var lastFocusedID: String?
+    /// Unobserved live memory of the focused card. Mutating this during normal
+    /// horizontal browsing never invalidates `MediaRowView.body`.
+    @ObservationIgnored var lastFocusedID: String?
+    /// Observed entry-gate target, synced from `lastFocusedID` only when the
+    /// focus-entry gate is active (re-armed / not engaged).
+    var entryTargetID: String?
     var hasBrowsedSinceTargetChange = false
+
+    func recordFocusedCard(_ id: String?, gateActive: Bool) {
+        lastFocusedID = id
+        if gateActive, entryTargetID != id {
+            entryTargetID = id
+        }
+    }
+
+    func syncEntryTarget() {
+        if entryTargetID != lastFocusedID {
+            entryTargetID = lastFocusedID
+        }
+    }
+
+    func clearRememberedFocus() {
+        lastFocusedID = nil
+        if entryTargetID != nil {
+            entryTargetID = nil
+        }
+    }
 
     @ObservationIgnored var didApplyInitialFocus = false
     @ObservationIgnored var visibleIDs: Set<String> = []
@@ -1688,7 +1835,7 @@ private final class MediaRowActivity {
     @ObservationIgnored var prefetchedPreviewIDs: Set<String> = []
     @ObservationIgnored var lastArtworkPrefetchIndex: Int?
     @ObservationIgnored var artworkPrefetchDirection = 1
-    @ObservationIgnored let artworkPrefetchTasks = ArtworkPrefetchTasks()
+    @ObservationIgnored fileprivate let artworkPrefetchTasks = ArtworkPrefetchTasks()
     @ObservationIgnored var prefetchedHeroIDs: Set<String> = []
     @ObservationIgnored let seriesArtworkPrefetch = ArtworkPrefetchWindow()
     @ObservationIgnored var focus: FocusState<String?>.Binding?

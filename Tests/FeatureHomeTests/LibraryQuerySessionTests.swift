@@ -1,5 +1,6 @@
 import CoreModels
 import Foundation
+import Observation
 import XCTest
 @testable import FeatureHomeCore
 @testable import FeatureHome
@@ -699,9 +700,71 @@ final class LibraryQuerySessionTests: XCTestCase {
         XCTAssertLessThanOrEqual(maximum, 3)
     }
 
+    func testLatestEpisodeSortRestoresOnlyForItsLibraryAndProfile() async throws {
+        let suite = "EpisodeSort.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let source = QueryInventoryProvider(items: [
+            MediaItem(id: "show", title: "Show", kind: .series,
+                      librarySortValues: .init(lastEpisodeDateAdded: Date(timeIntervalSince1970: 30)))
+        ])
+        func browse(_ library: String, _ profile: String) -> LibraryBrowseViewModel {
+            LibraryBrowseViewModel(provider: source, containerID: library, containerKind: .series, defaults: defaults,
+                                   initialContentMode: .titles, settingsNamespace: profile)
+        }
+        let chosen = CoreModels.SortDescriptor(field: .lastEpisodeDateAdded, direction: .ascending)
+        let model = browse("tv", "one")
+        await model.setSort(chosen)
+        XCTAssertEqual(model.item(at: 0)?.id, "show")
+        XCTAssertEqual(browse("tv", "one").sort, chosen)
+        XCTAssertEqual(browse("anime", "one").sort, .default)
+        XCTAssertEqual(browse("tv", "two").sort, .default)
+        let episodeRequests = await source.episodeRequests
+        XCTAssertEqual(episodeRequests, 0, "A catalog with series-level arrival dates needs no episode scan.")
+    }
+
+    func testCombinedSeriesSortUsesLatestAdditionAcrossSourcesAndPages() async throws {
+        func series(_ id: String, _ title: String, _ tmdb: String) -> MediaItem {
+            MediaItem(id: id, title: title, kind: .series, genres: ["Drama"], isPlayed: true, providerIDs: ["Tmdb": tmdb])
+        }
+        func episode(_ id: String, parent: String, added: Double) -> MediaItem {
+            MediaItem(id: id, title: "Episode", kind: .episode, seriesID: parent,
+                      librarySortValues: .init(dateAdded: Date(timeIntervalSince1970: added)))
+        }
+        let a = QueryInventoryProvider(items: [series("1", "Returning", "10"), series("2", "New", "20")],
+                                       episodes: [episode("e1", parent: "1", added: 10), episode("e2", parent: "2", added: 20)])
+        let b = QueryInventoryProvider(items: [series("2", "Returning", "10"), series("3", "Undated", "30")],
+                                       episodes: [episode("e1", parent: "2", added: 30)])
+        let sources: [AggregatedLibrarySource] = [
+            .init(accountID: "a", containerID: "tv", provider: a, kind: .series),
+            .init(accountID: "b", containerID: "tv", provider: b, kind: .series)
+        ]
+        let provider = AggregatedLibraryProvider(sources: sources)
+        let mixed = AggregatedLibraryProvider(sources: sources + [.init(accountID: "a", containerID: "movies", provider: a, kind: .movie)])
+        XCTAssertTrue(provider.supportedSortFields(in: "all", kind: .unknown).contains(.lastEpisodeDateAdded))
+        XCTAssertFalse(mixed.supportedSortFields(in: "all", kind: .unknown).contains(.lastEpisodeDateAdded))
+        let session = LibraryQuerySession(provider: provider, containerID: "all", kind: .unknown)
+        for direction in SortDirection.allCases {
+            var request = PageRequest(limit: 1, sort: .init(field: .lastEpisodeDateAdded, direction: direction),
+                                      filters: .init(genre: "Drama"))
+            var items: [MediaItem] = []
+            for _ in 0..<3 {
+                let page = try await session.page(request, progress: { _, _ in })
+                XCTAssertEqual(page.totalCount, 3)
+                items += page.items
+                request = request.next()
+            }
+            XCTAssertEqual(items.map(\.title), direction == .ascending ? ["New", "Returning", "Undated"] : ["Returning", "New", "Undated"])
+            XCTAssertEqual(items.first { $0.title == "Returning" }?.librarySortValues?.lastEpisodeDateAdded?.timeIntervalSince1970, 30)
+            XCTAssertTrue(items.allSatisfy(\.isPlayed), "Reading episode dates must not replace series watch state.")
+        }
+    }
+
     func testSeriesRollupDeduplicatesFilesAndStampsMaterializedCard() async throws {
         let parent = MediaItem(id: "s", title: "Series", kind: .series)
         let episodes = [
+            MediaItem(id: "bonus", title: "Bonus", kind: .episode, seasonNumber: 0, episodeNumber: 1,
+                      seriesID: "s"),
             MediaItem(id: "e1a", title: "E1", kind: .episode, seasonNumber: 1, episodeNumber: 1,
                       seriesID: "s", isPlayed: true, librarySortValues: .init(playCount: 2)),
             MediaItem(id: "e1b", title: "E1 alternative", kind: .episode, seasonNumber: 1, episodeNumber: 1,
@@ -738,6 +801,44 @@ final class LibraryQuerySessionTests: XCTestCase {
             XCTFail("Unbounded memory consumption")
         } catch LibraryQueryFailure.memoryBudget {
         } catch { XCTFail("Unexpected error: \(error)") }
+    }
+
+    func testUnwatchedMovieLeavesOpenGridWhenWriteFollowsOptimisticRead() async throws {
+        let name = "LibraryQuerySessionTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let source = QueryInventoryProvider(items: queryItems(1))
+        let model = LibraryBrowseViewModel(
+            provider: source, containerID: "lib", containerKind: .movie,
+            defaults: defaults, sourceAccountID: "a", initialContentMode: .titles)
+        await model.loadFirstPageIfNeeded()
+        await model.setFilters(.init(filter: .unwatched))
+        let slot = try XCTUnwrap(model.slot(at: 0))
+        let write = WatchMutation(
+            capturedAt: Date(), canonicalMediaID: "movie", played: true,
+            targets: [.init(accountID: "a", itemID: "i0")], kind: .movie)
+        model.applyWatchedState(try XCTUnwrap(MediaItemMutation(watchMutation: write)))
+        XCTAssertEqual(slot.item?.isPlayed, true)
+        let preWriteRead = expectation(description: "Grid returned the provider's still-unwatched movie")
+        withObservationTracking { _ = slot.item } onChange: { preWriteRead.fulfill() }
+        await fulfillment(of: [preWriteRead], timeout: 3)
+        XCTAssertEqual(slot.item?.isPlayed, false)
+
+        await source.markWatched("i0")
+        var otherAccount = write
+        otherAccount.targets = [.init(accountID: "b", itemID: "i0")]
+        model.watchWriteDidCommit(try XCTUnwrap(LibraryTitleWatchCommit(confirmed: otherAccount)))
+        await model.loadFirstPageIfNeeded()
+        XCTAssertEqual(model.totalCount, 1, "The same bare item ID on another account is unrelated")
+
+        let refreshed = expectation(description: "Grid updated membership without reentry")
+        withObservationTracking { _ = model.totalCount } onChange: { refreshed.fulfill() }
+        model.watchWriteDidCommit(try XCTUnwrap(LibraryTitleWatchCommit(confirmed: write)))
+        await fulfillment(of: [refreshed], timeout: 3)
+        XCTAssertEqual(model.state, .empty)
+        XCTAssertEqual(model.totalCount, 0)
+        XCTAssertNil(model.item(at: 0))
+        XCTAssertEqual(model.filters.filter, .unwatched)
     }
 
     func testWatchChangeInvalidatesOnlyWhenLibraryReturns() async throws {

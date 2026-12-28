@@ -9,7 +9,6 @@ import SwiftUI
 /// Drawn as VOD's top bar: one glass group beside the separate close button.
 struct PlozziOSLivePresentationControls: View {
     let context: LiveChannelPresentationContext
-    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var pictureInPicture = PlozziOSPictureInPictureController()
 
     var body: some View {
@@ -29,9 +28,7 @@ struct PlozziOSLivePresentationControls: View {
                         pictureInPicture.isActive ? "Active" : "Inactive")
                 }
                 if nativePlayerAvailable {
-                    LiveAirPlayRoutePicker()
-                        .frame(width: 44, height: 44)
-                        .accessibilityLabel(Text(verbatim: "AirPlay"))
+                    PlozziOSAirPlayRouteButton()
                         .accessibilityValue(pictureInPicture.isAirPlayActive ? "Connected" : "Not connected")
                         .accessibilityIdentifier("live-channel-airplay")
                 }
@@ -54,15 +51,21 @@ struct PlozziOSLivePresentationControls: View {
         .onChange(of: context.hasSelectedSubtitle) { _, selected in
             pictureInPicture.usesNativeSubtitles = selected
         }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .inactive, context.permitsExternalPresentation,
-                  context.intendsPlayback, pictureInPicture.isAvailable,
-                  !pictureInPicture.continuesPlayback else { return }
-            pictureInPicture.toggle()
+        .onChange(of: automaticStartEligible) { _, _ in
+            updateCallbacks()
         }
         .onDisappear {
+            pictureInPicture.allowsAutomaticStart = false
             pictureInPicture.detach(preservingActivePresentation: true)
         }
+    }
+
+    /// Leaving the app moves live video into a Picture in Picture window only
+    /// while it is playing inline, with the setting on. A radio channel has no
+    /// picture to show, and a paused or multiview player has nothing to carry on.
+    private var automaticStartEligible: Bool {
+        context.automaticPictureInPictureEnabled && context.permitsExternalPresentation && context.intendsPlayback
+            && !context.isAudioOnly
     }
 
     private var nativePlayerAvailable: Bool {
@@ -78,7 +81,10 @@ struct PlozziOSLivePresentationControls: View {
     }
 
     private func updateCallbacks() {
-        pictureInPicture.allowsAutomaticStart = context.permitsExternalPresentation
+        context.automaticPiP.readiness = { [weak pictureInPicture] in
+            pictureInPicture?.automaticStartReadiness ?? .disabled
+        }
+        pictureInPicture.allowsAutomaticStart = automaticStartEligible
         pictureInPicture.permitsExternalPresentation = context.permitsExternalPresentation
         pictureInPicture.usesNativeSubtitles = context.hasSelectedSubtitle
         pictureInPicture.onContinuationChanged = context.continuationChanged
@@ -86,18 +92,4 @@ struct PlozziOSLivePresentationControls: View {
     }
 }
 
-private struct LiveAirPlayRoutePicker: UIViewRepresentable {
-    func makeUIView(context: Context) -> AVRoutePickerView {
-        let picker = AVRoutePickerView()
-        picker.prioritizesVideoDevices = true
-        picker.tintColor = context.environment.playerControlTint
-        picker.activeTintColor = picker.tintColor
-        return picker
-    }
-
-    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
-        uiView.tintColor = context.environment.playerControlTint
-        uiView.activeTintColor = uiView.tintColor
-    }
-}
 #endif

@@ -179,7 +179,7 @@ final class DialogSurfaceTests: XCTestCase {
         source.gradientBackgroundsEnabled = true
         source.artworkGradientTintSaturation = 0.4
         var destination = EnvironmentValues()
-        destination.copyHostedPresentation(from: source)
+        destination.copyHostedPresentation(from: source, isEnabled: source.isEnabled)
         XCTAssertEqual(destination.themePalette, .pureBlack)
         XCTAssertTrue(destination.gradientBackgroundsEnabled)
         XCTAssertEqual(destination.artworkGradientTintSaturation, 0.4)

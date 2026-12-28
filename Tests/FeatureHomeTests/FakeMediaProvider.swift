@@ -19,6 +19,7 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
     SupplementalStreamFactsProviding, @unchecked Sendable {
     let kind: ProviderKind
     let session: UserSession
+    var trackerWatchHistory: TrackerWatchHistory?
     var playbackInventoryRequiresEnrichment = false
     var playbackItemHandler: (@Sendable (String) async throws -> MediaItem)?
 
@@ -51,6 +52,7 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
     /// Optional per-parent children for `children(of:)`. When `nil`, the legacy
     /// behaviour (return `allItems`) is preserved for existing tests.
     var childrenByParent: [String: [MediaItem]]?
+    var seasonEpisodeHandler: (@Sendable (String, String) async throws -> [MediaItem])?
     /// Optional per-call responses for a parent. The first request gets the first
     /// array, the second gets the second, and later requests reuse the last.
     var childrenResponsesByParent: [String: [[MediaItem]]]?
@@ -182,6 +184,12 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
         return recommendationHubs
     }
     var latestGate: (@Sendable () async -> Void)?
+    private var _latestLibraryIDs: [String]?
+    var latestLibraryIDs: [String]? { withLock { _latestLibraryIDs } }
+    func latest(limit: Int, inLibraries libraryIDs: [String]?) async throws -> [MediaItem] {
+        withLock { _latestLibraryIDs = libraryIDs }
+        return try await latest(limit: limit)
+    }
     func latest(limit: Int) async throws -> [MediaItem] {
         await latestGate?()
         if let latestError { throw latestError }
@@ -203,6 +211,11 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
     /// `children(of:)` call until released. Lets tests observe state published
     /// between an item arriving and its children arriving.
     var childrenGate: [String: @Sendable (Int) async -> Void]?
+
+    func episodes(inSeason seasonID: String, ofSeries seriesID: String) async throws -> [MediaItem] {
+        if let seasonEpisodeHandler { return try await seasonEpisodeHandler(seasonID, seriesID) }
+        return try await children(of: seasonID)
+    }
 
     func children(of itemID: String) async throws -> [MediaItem] {
         let callNumber = withLock {

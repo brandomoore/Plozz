@@ -7,8 +7,14 @@
 Trailer discovery and playback honor the active profile's `trailerSources`
 policy in `HeroBackgroundSettings`. Off skips trailer-specific provider and
 metadata lookups; Server only also excludes server-supplied and cached YouTube
-links. Ordinary metadata and non-trailer extras remain independent. Allowed
-manual trailers are prepared during detail loading, not on button press.
+links. Ordinary metadata and non-trailer extras remain independent.
+
+On TV and mobile, opening detail starts manual trailer lookup as soon as the
+source is resolved, without waiting for seasons, resume data or a timer. Discover
+can use a known TMDb ID while artwork and availability load; otherwise it uses
+the enriched identity after checking for a library match. Leaving cancels the
+lookup. Browsing cards does not prefetch manual trailer links.
+
 Policy changes filter visible actions immediately, fence pending results, and
 refresh allowed sources without caching disabled lookups as missing trailers.
 Home and detail autoplay use the effective settings rather than the stored
@@ -17,8 +23,8 @@ disable detail theme music.
 
 ## Theme music
 
-Theme audio is owned by `FeatureHomeCore.ThemeMusicController` and the shared
-`themeMusicScope` / `themeMusicPlayback` modifiers on both TV and mobile.
+Theme audio is owned by `SharedRendering.ThemeMusicController` and the shared
+`themeMusicScope` / `themeMusicPlayback` modifiers on TV, mobile and Mac.
 Only the frontmost active detail owns playback. Full video, Live TV, hero trailers,
 and full music playback take precedence. Volume changes update the same player
 without re-resolving or restarting a source. Leaving a detail for Home or a library
@@ -32,7 +38,7 @@ require a new adjustment or Play action. Late resolution cannot revive a stopped
 preview, switch profiles, or bypass current playback suppression.
 Each detail instance owns a separate theme-playback token, even when a repeated
 title has the same account/item ID. Covered pages cannot release another page's
-audio. Both shells re-resolve themes through the currently authorized provider,
+audio. All shells re-resolve themes through the currently authorized provider,
 not a provider retained by an old detail model. Profile/account/effective
 credential changes invalidate playback; live authorization is rechecked after
 theme and authenticated-URL resolution, including for public theme URLs.
@@ -59,15 +65,19 @@ for a covered page, another item's theme, or a settings preview.
 
 ## Home composition and hero behavior
 
+- **Mobile detail synopsis** — tap a truncated portrait synopsis to read it.
+  The detail context menu belongs to the action row, not the description.
+
 - **Mobile detail back navigation** — detail artwork uses its local layout width,
   not its moving window position during a native push or swipe-back. Native back
   gestures temporarily suspend vertical pull-to-stretch; cancelling the gesture
   restores ordinary scrolling and pull-to-stretch. The observer does not replace
   navigation or gesture delegates. Home's sidebar/reflection layout is unchanged.
 
-- **Mobile detail rails** — Related posters and Cast & Crew portraits use Home's
+- **Mobile detail rails** — Related posters, Cast & Crew portraits, and the
+  filmography shelves on a person's page (including loading placeholders) use Home's
   viewport- and density-aware poster sizing. At standard density, phone widths
-  of at least 375 points show three full items and a partial fourth; wider
+  of at least 375 points show three full items and a quarter of the fourth; wider
   windows add columns. Cast portraits keep their circular shape and match the
   poster artwork width and spacing, including framed-card spacing. Names and
   roles use the same Dynamic Type-aware title and subtitle fonts as poster
@@ -99,7 +109,9 @@ for a covered page, another item's theme, or a settings preview.
   the header and navigation to the top.
   Date Added uses the Watchlist add time, never a library/catalog add date or
   import time. Local actions and available Plex, Trakt, and Simkl dates survive
-  publication and native caching. Undated/tied entries retain source order after
+  publication and native caching. When Plex Discover omits add times from a
+  watchlist page, Plozz reads them in batches from the same viewer's user state.
+  Undated/tied entries retain source order after
   dated entries in either direction; duplicate native entries use the earliest
   known add across enabled sources. Release dates survive alias presentation and
   owned-copy retargeting; missing exact dates use the shared library comparator.
@@ -125,9 +137,28 @@ for a covered page, another item's theme, or a settings preview.
   configured. Completion belongs to the current curation inputs and profile;
   cancelled work cannot settle a replacement request. This never changes saved
   preferences or treats a failed fetch as authority to erase cached candidates.
+  Mobile row membership includes the owning account and item ID, so changing
+  the primary source restarts curation even when server-local IDs coincide.
+  Playback and download progress alone do not restart that task.
   New profiles enable Continue Watching, Recently Added, Random from Library,
   and Watchlist; Collections is opt-in. They include Discovery in the carousel
   only while Seerr is configured.
+  On Apple TV, iPhone and iPad, a cold hero can show one live slide from
+  Continue Watching, Recently Added or Watchlist while later sources load.
+  For example, a new viewer with no history can see a recent movie before
+  Random responds. A higher-priority feed must answer empty before Home skips
+  it. A cached row is not a live answer. The opener follows the usual watch
+  rules and is not saved as a lineup. Apple TV checks the first candidate's
+  artwork before looking ahead; mobile can use direct artwork immediately.
+  The full curation replaces the opener if its source or eligibility changes.
+
+  During appearance setup, after the viewer and libraries are confirmed,
+  Home can sample leading Continue Watching and Recently Added feeds and
+  warm one preview image. Setup previews and hero-only metadata reads skip
+  optional Season 0 badge lookups. This does not start Discovery, a tracker refresh,
+  or a watchlist import. Changing the viewer, credentials or library selection
+  invalidates the work. The authorized Home model starts loading during
+  profile entry and still checks live history before offering a resume target.
   Explicitly toggling Discovery saves that profile's choice, independent of later
   connections or disconnections. Other Hero edits retain the automatic default,
   and temporary Seerr reachability failures do not change it. Existing saved
@@ -142,25 +173,71 @@ for a covered page, another item's theme, or a settings preview.
   Watchlist and requests stay independent. Horizontal paging and vertical scrolling
   do not open details; in-flight page transitions disable the artwork link.
   During horizontal paging, the artwork follows the swipe and the outgoing
-  foreground fades away. The next title’s metadata fades in together over 0.24 seconds;
+  foreground fades away. The swipe locks its neighbor and direction together,
+  even with only two titles. After lift, both artwork layers stay in place
+  until the slide finishes moving to the neighbor or back to the current title.
+  The next title’s metadata fades in together over 0.24 seconds;
   its certification and review scores fade in place, without sliding sideways.
   VoiceOver exposes the artwork as More Info with the current title.
-  On iPhone, the navigation stack moves the whole Home page as detail opens
-  and closes. On iPad, Home stays stationary beneath a pushed detail page.
+  Like poster cards, the hero uses the native interactive zoom to open and
+  return. Its source is the displayed artwork and reflection, including the
+  area behind a side toolbar, not the narrower transparent tap target.
   Opening an episode/season's parent show keeps the known hero artwork and title
   visible while the provider resolves the series, on both iPhone and iPad.
   This read-only preview does not start trailers or expose playback actions;
   lookup failures still show the existing error and retry action.
-  The tvOS More Info button is unchanged.
+  On tvOS, More Info on an episode opens its show with Play focused in the hero.
+  Play targets the episode on the slide, even if Continue Watching is empty or
+  points elsewhere. Opening the show does not scroll down to the episode row.
   Mobile Home and detail hero actions share native Liquid Glass buttons on iOS 26+.
   Primary actions use the prominent style with their existing monochrome theme
   tint and contrasting label; secondary actions use untinted glass. The existing
   solid styles remain on older systems and when transparency/panel glass is reduced.
   Native controls own the glass and press treatment; tvOS and multiview are unchanged.
   Request Seasons is a primary button, not a dropdown. Home and request-only
-  detail heroes open the same Seasons sheet with per-season status, Request All
-  Missing, refresh/retry and the active request identity. Unknown/loading status
-  still opens that sheet; failures never enable a whole-series request.
+  detail heroes open the same **Requests** sheet with per-season status, Request All
+  Missing, refresh/retry and the active request identity. A disabled placeholder
+  reserves the action while Home checks library ownership and request status.
+  Failed lookups do not offer Request. Detail keeps retry access to the sheet.
+  Only confirmed missing seasons warrant **Request Seasons**.
+  The sheet shows each numbered season's own poster. Missing seasons use
+  grayscale artwork at 25% opacity, including while a request is pending.
+  When a catalog season poster is absent or fails, the row can use the show's
+  poster instead. Its dotted outline remains visible even without artwork.
+  Available and partially available seasons stay in color. Only the image is
+  dimmed, not the status or Request action. Library season rows keep their
+  server artwork, with the same season's catalog poster as a fallback.
+  In the iPhone and iPad episode list, missing episodes use the same treatment
+  for their own landscape still. Without a still, only the dotted outline is
+  shown. Spoiler protection blurs the still or skips loading it in placeholder mode.
+  In the series episode rail, upcoming cards show their release day over the
+  show's artwork, never an episode still. On iPhone, iPad and Apple TV the
+  artwork is grayscale at 5% opacity to mark the episode as unavailable, not
+  blurred for spoilers. Only the artwork is dimmed. The release day stays
+  visible even when spoilers are protected or captions are hidden. The date
+  describes the air schedule, not when a copy will appear in the library.
+  On iPhone and iPad, **Downloads** in the detail toolbar is for offline copies.
+  When nothing is playable, the hero offers **Request Movie** or **Request Seasons**.
+  A requested movie shows its status there until Play takes over; a playable
+  movie has no Seerr completion icon. Administrator confirmation still applies
+  when required.
+  When a series has an episode to play, Play or Resume stays in the hero. A
+  separate **Season Requests** toolbar button opens missing seasons, partial
+  season details, and request status. Its ring shows measured server download
+  progress and still opens Requests. Completed transfers do not count toward
+  the ring or prove library availability. Without a live percentage, a plus
+  takes priority when another season can be requested; a clock tracks an
+  outstanding request. If every outstanding request is approved and only waiting
+  for a known future premiere, the calendar replaces the clock. The Requests
+  sheet shows the premiere date under the requested season. An unrequested future
+  season alone never shows the calendar. The season picker is only for browsing.
+  A virtual folder counts as library content once its provider returns a playable
+  episode for this series. When every season is available or all released episodes
+  are accounted for and there is no request to track, no request control or
+  completion message appears.
+  Future episodes do not create a gap. Only Requests loads Seerr's supplemental episode
+  list. If it fails, library episodes stay visible and Details identifies the
+  failure without exposing server addresses.
   Home pauses hero navigation/auto-advance while the sheet is open, dismisses it
   when the request profile/server changes, and presents confirmations/errors in
   the sheet without bypassing the existing request-context checks.
@@ -178,7 +255,9 @@ for a covered page, another item's theme, or a settings preview.
   arrives. Mobile uses the same discovery-verification policy. Shared Home/detail
   movie actions never offer Request for Seerr's Available or Partially Available
   status without local playback proof; the title remains navigable instead.
-  Series retain their season picker for requesting genuinely missing seasons.
+  When a series year conflicts with the catalog, a Jellyfin/Emby copy can still
+  qualify if the live title and strong ID match and its actual first episode
+  aired on the catalog premiere day. A matching name or Seerr status is not enough.
   Public discovery refreshes preserve the current slide's Seerr status when local
   verification remains inconclusive; only live status updates may reset that
   state to Unknown or Deleted. Failed or disabled local copies never gain Play.
@@ -238,7 +317,9 @@ for a covered page, another item's theme, or a settings preview.
 
 - **Trailers** — Server-owned trailer files retain in-app playback and take
   priority across the title's server copies. Server-supplied YouTube links and
-  TMDB's documented videos API supply external trailer actions. Hero trailer
+  TMDB's documented videos API supply external trailer actions. Discover also
+  uses YouTube trailers or teasers from Seerr's existing title response without
+  waiting for other metadata, even after a cached miss. Hero trailer
   buttons are always icon-only, using the shared cutout-arrow `TrailerActionIcon`
   for external links. "Watch on YouTube" is a VoiceOver label, not visible button
   text; overflow menus use "Trailer" with an external-opening symbol.
@@ -291,8 +372,10 @@ for a covered page, another item's theme, or a settings preview.
   Pinned Sidebar: Top Bar and native Sidebar retain their Up navigation. Detail
   pages allow it with every navigation style and briefly show "Up for playback
   controls" above the hero after two seconds of eligible focus. The hint reuses
-  Showcase's upward chevron and never adds a focus stop. The Trailer button uses
-  the same presentation when that title's ambient trailer is already playing;
+  Showcase's upward chevron and never adds a focus stop. Up gets the same
+  minimum visibility time as manually opening controls during playback.
+  The Trailer button uses the same presentation with controls hidden when
+  that title's ambient trailer is already playing;
   otherwise its existing provider/external-link route remains available.
   The same player, item and decoded video layer are lent to Plozz's shared
   transport UI, with a cross-dissolve instead of a sliding modal. Reduced Motion

@@ -9,8 +9,12 @@ public protocol AccountPersisting: Sendable {
     func deviceID() -> String
     func loadAccounts() -> [Account]
     func activeAccountIDs() -> [String]
+    func legacySourceSelection() throws -> (active: [String], playlists: Set<String>)
     func setActiveAccountIDs(_ ids: [String])
     func token(for accountID: String) -> String?
+    func plexAccountToken(for accountID: String) -> String?
+    func requiresEmbyConnectExchange(for account: Account) -> Bool
+    func embyConnectGrant(for expected: Account) throws -> EmbyConnectGrant?
     @discardableResult
     func retryUnconfirmedCredentials() -> Bool
     func mediaShareCredential(for accountID: String) throws -> MediaShareCredentialEnvelope
@@ -33,6 +37,9 @@ public protocol AccountPersisting: Sendable {
     func updateMediaShareLibrary(from descriptor: SyncedAccountDescriptor) throws -> Bool
     func updateServerAddresses(expected: Account, alternatives: [URL]) throws
     func updateServerMetadata(expected: Account, server: MediaServer) throws
+    func updateAvatar(expected: Account, url: URL?, homeUserID: String?) throws
+    /// Saves the user's backup/failover server addresses in the IPTV account's stored credential.
+    func replaceIPTVAlternateAddresses(expected: Account, addresses: [URL]) throws
 }
 
 public struct AccountRegistration: Sendable {
@@ -41,11 +48,25 @@ public struct AccountRegistration: Sendable {
 }
 
 public extension AccountPersisting {
+    func plexAccountToken(for accountID: String) -> String? { token(for: accountID) }
+    func requiresEmbyConnectExchange(for account: Account) -> Bool { false }
+    func embyConnectGrant(for expected: Account) throws -> EmbyConnectGrant? { nil }
+    func legacySourceSelection() throws -> (active: [String], playlists: Set<String>) {
+        (activeAccountIDs(), Set(loadAccounts().filter { $0.server.provider == .iptv }.map(\.id)))
+    }
     func replaceAuthenticatedSession(_ session: UserSession, expected: Account) throws {
         throw AccountStoreError.metadataUpdatesUnavailable
     }
 
     func updateServerMetadata(expected: Account, server: MediaServer) throws {
+        throw AccountStoreError.metadataUpdatesUnavailable
+    }
+
+    func updateAvatar(expected: Account, url: URL?, homeUserID: String?) throws {
+        throw AccountStoreError.metadataUpdatesUnavailable
+    }
+
+    func replaceIPTVAlternateAddresses(expected: Account, addresses: [URL]) throws {
         throw AccountStoreError.metadataUpdatesUnavailable
     }
 
@@ -87,6 +108,8 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
     private struct CachedToken {
         let value: String?
         let isConfirmed: Bool
+        var plexAccountToken: String?
+        var hasEmbyGrant = false
     }
     private var cachedVisibleAccounts: [Account]?
     private var lastVisibleAccountIDs: Set<String>?
@@ -157,6 +180,19 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         defer { lock.unlock() }
         if !catalogMaintenanceSucceeded { scheduleCatalogMaintenanceLocked() }
         synchronizeCredentialCacheGenerationLocked()
+        return loadAccountsLocked()
+    }
+
+    /// Repeated checks inside an active session use the same generation as token(for:).
+    /// Never retain a partial vault read or reuse a roster after a credential mutation.
+    package func sessionAccounts() -> [Account] {
+        lock.withLock {
+            synchronizeCredentialCacheGenerationLocked()
+            return cachedVisibleAccounts ?? loadAccountsLocked()
+        }
+    }
+
+    private func loadAccountsLocked() -> [Account] {
         let result = visibleAccountsResultLocked()
         let accounts = result.accounts
         lastVisibleAccountIDs = Set(accounts.map(\.id))
@@ -165,25 +201,37 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         return accounts
     }
 
+    /// A partial Keychain read is not a household deletion.
+    package func confirmedSyncAccounts() throws -> [Account] {
+        lock.lock()
+        defer { lock.unlock() }
+        synchronizeCredentialCacheGenerationLocked()
+        let result = visibleAccountsResultLocked()
+        guard result.complete else { throw AppError.unauthorized }
+        return result.accounts
+    }
+
     public func activeAccountIDs() -> [String] {
         lock.lock()
         defer { lock.unlock() }
         synchronizeCredentialCacheGenerationLocked()
-        let accounts: [Account]
-        if let cachedVisibleAccounts {
-            accounts = cachedVisibleAccounts
-        } else {
-            let result = visibleAccountsResultLocked()
-            accounts = result.accounts
-            lastVisibleAccountIDs = Set(accounts.map(\.id))
-            self.cachedVisibleAccounts = result.complete ? accounts : nil
-            primeTokenCacheLocked(for: accounts)
-        }
+        let accounts = cachedVisibleAccounts ?? loadAccountsLocked()
         let known = Set(accounts.map(\.id))
-        guard let ids = decodeIDs(secureStore.string(for: activeIDsKey)) else {
-            return accounts.map(\.id)
-        }
-        return ids.filter { known.contains($0) }
+        do {
+            guard let raw = try secureStore.readString(for: activeIDsKey) else { return accounts.map(\.id) }
+            return try JSONDecoder().decode([String].self, from: Data(raw.utf8)).filter { known.contains($0) }
+        } catch { return [] }
+    }
+
+    public func legacySourceSelection() throws -> (active: [String], playlists: Set<String>) {
+        lock.lock(); defer { lock.unlock() }
+        // Freeze the saved roster even if an individual share's vault is unavailable.
+        let accounts = try persistedAccountsLockedThrowing()
+        let known = accounts.map(\.id)
+        let raw = try secureStore.readString(for: activeIDsKey)
+        let active = try raw.map { try JSONDecoder().decode([String].self, from: Data($0.utf8)) } ?? known
+        let local = Set(known)
+        return (active.filter(local.contains), Set(accounts.filter { $0.server.provider == .iptv }.map(\.id)))
     }
 
     public func setActiveAccountIDs(_ ids: [String]) {
@@ -195,12 +243,20 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         persistActiveLocked(ids.filter { known.contains($0) })
     }
 
-    public func token(for accountID: String) -> String? {  // l10n:content — returns a credential; prose literals are diagnostic logs
+    public func token(for accountID: String) -> String? {
+        cachedToken(for: accountID)?.value
+    }
+
+    public func plexAccountToken(for accountID: String) -> String? {
+        cachedToken(for: accountID)?.plexAccountToken
+    }
+
+    private func cachedToken(for accountID: String) -> CachedToken? {
         lock.lock()
         defer { lock.unlock() }
         synchronizeCredentialCacheGenerationLocked()
         if let cached = cachedTokens[accountID] {
-            return cached.value
+            return cached
         }
         do {
             let accounts = try cachedVisibleAccounts
@@ -213,10 +269,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
                 return nil
             }
             let token = try readTokenLocked(for: account)
-            cachedTokens[accountID] = CachedToken(
-                value: token,
-                isConfirmed: true
-            )
+            cachedTokens[accountID] = token
             return token
         } catch {
             cachedTokens[accountID] = CachedToken(
@@ -230,31 +283,102 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         }
     }
 
-    private func readTokenLocked(for account: Account) throws -> String? {
-        guard account.server.provider == .mediaShare else {
-            return try secureStore.readString(for: tokenKey(account.id))
+    public func requiresEmbyConnectExchange(for account: Account) -> Bool {
+        guard account.server.provider == .emby else { return false }
+        return lock.withLock {
+            synchronizeCredentialCacheGenerationLocked()
+            guard let cached = cachedTokens[account.id], cached.isConfirmed else { return true }
+            return cached.hasEmbyGrant
         }
+    }
+
+    private func readTokenLocked(for account: Account) throws -> CachedToken {
+        guard account.server.provider == .mediaShare else {
+            let raw = try secureStore.readString(for: tokenKey(account.id))
+            if account.server.provider == .plex, let raw {
+                // Older sign-ins and some owned servers use one token for both APIs.
+                guard raw.hasPrefix(PlexCredential.prefix) else {
+                    return CachedToken(value: raw, isConfirmed: true, plexAccountToken: raw)
+                }
+                let bytes = Data(raw.dropFirst(PlexCredential.prefix.count).utf8)
+                let credential = try JSONDecoder().decode(PlexCredential.self, from: bytes)
+                guard credential.serverID == account.server.id, credential.userID == account.userID,
+                      !credential.serverToken.isEmpty, !credential.accountToken.isEmpty else { throw AppError.conflict }
+                return CachedToken(value: credential.serverToken, isConfirmed: true, plexAccountToken: credential.accountToken)
+            }
+            let credential = try Self.embyCredential(raw, for: account)
+            return CachedToken(value: credential?.token ?? raw, isConfirmed: true, hasEmbyGrant: credential != nil)
+        }
+
         let credential = try mediaShareCredentialLocked(for: account)
+        let value: String?
         switch credential.authentication {
         case .anonymous, .noCredentials:
-            return ""
+            value = ""
         case .password(_, let password):
-            return password
+            value = password
         case .bearer(let token):
-            return token
+            value = token
         case .generatedKey:
-            return nil
+            value = nil
         }
+        return CachedToken(value: value, isConfirmed: true)
+    }
+
+    private struct PlexCredential: Codable {
+        let serverID, userID, serverToken, accountToken: String
+        static let prefix = "plozz-plex-v1:"
+    }
+
+    private struct EmbyCredential: Codable {
+        let token: String
+        let grant: EmbyConnectGrant
+        static let prefix = "plozz-emby-connect-v1:"
+    }
+
+    private static func embyCredential(_ raw: String?, for account: Account) throws -> EmbyCredential? {
+        guard account.server.provider == .emby, let raw, raw.hasPrefix(EmbyCredential.prefix) else { return nil }
+        let credential = try JSONDecoder().decode(EmbyCredential.self, from: Data(raw.dropFirst(EmbyCredential.prefix.count).utf8))
+        guard credential.grant.serverID == account.server.id, credential.grant.localUserID == account.userID else {
+            throw AppError.conflict
+        }
+        return credential
+    }
+
+    private func storedCredential(_ session: UserSession) throws -> String {
+        if let accountToken = session.plexAccountToken {
+            guard session.server.provider == .plex, session.embyConnectGrant == nil,
+                  !accountToken.isEmpty, !session.accessToken.isEmpty else { throw AppError.conflict }
+            guard accountToken != session.accessToken else { return session.accessToken }
+            let credential = PlexCredential(serverID: session.server.id, userID: session.userID,
+                                            serverToken: session.accessToken, accountToken: accountToken)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            return PlexCredential.prefix + String(decoding: try encoder.encode(credential), as: UTF8.self)
+        }
+        guard let grant = session.embyConnectGrant else { return session.accessToken }
+        guard session.server.provider == .emby, grant.serverID == session.server.id, grant.localUserID == session.userID,
+              grant.addresses.first == session.server.originalConnectionURL,
+              session.server.originalConnectionURL != nil || session.server.alternateConnectionURLs?.contains(session.server.baseURL) == true
+        else { throw AppError.conflict }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let bytes = try encoder.encode(EmbyCredential(token: session.accessToken, grant: grant))
+        return EmbyCredential.prefix + String(decoding: bytes, as: UTF8.self)
+    }
+
+    public func embyConnectGrant(for expected: Account) throws -> EmbyConnectGrant? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard try persistedAccountsLockedThrowing().contains(expected) else { throw AppError.conflict }
+        return try Self.embyCredential(secureStore.readString(for: tokenKey(expected.id)), for: expected)?.grant
     }
 
     private func primeTokenCacheLocked(for accounts: [Account]) {
         for account in accounts
             where cachedTokens[account.id]?.isConfirmed != true {
             do {
-                cachedTokens[account.id] = CachedToken(
-                    value: try readTokenLocked(for: account),
-                    isConfirmed: true
-                )
+                cachedTokens[account.id] = try readTokenLocked(for: account)
             } catch {
                 // Keep synchronous provider resolution out of Keychain after
                 // launch. A later account reload retries this unconfirmed entry.
@@ -484,7 +608,9 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         if let exact, !matchesIdentity(exact) { throw AppError.conflict }
         let hasKnownIdentity = !session.server.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !session.userID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let previous = exact ?? (hasKnownIdentity ? accounts.first(where: matchesIdentity) : nil)
+        let matches = hasKnownIdentity ? accounts.filter(matchesIdentity) : []
+        guard exact != nil || matches.count <= 1 else { throw AppError.conflict }
+        let previous = exact ?? matches.first
         if let previous {
             account.id = previous.id
             account.addedAt = previous.addedAt
@@ -499,7 +625,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
             return AccountRegistration(account: saved, previousAccount: previous)
         }
         let saved = try addManagedAccountLocked(
-            account, token: session.accessToken, activate: previous == nil
+            account, token: try storedCredential(session), activate: previous == nil
         )
         return AccountRegistration(account: saved, previousAccount: previous)
     }
@@ -517,11 +643,26 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
               session.server.id == expected.server.id,
               session.userID == expected.userID,
               !session.accessToken.isEmpty,
-              try persistedAccountsLockedThrowing().first(where: { $0.id == expected.id }) == expected
+              try persistedAccountsLockedThrowing().first(where: { $0.id == expected.id })?.withoutCachedPhotos == expected.withoutCachedPhotos
         else { throw AppError.conflict }
         var account = Account(id: expected.id, from: session, addedAt: expected.addedAt)
         account.server.alternateConnectionURLs = expected.server.alternateConnectionURLs
-        _ = try addManagedAccountLocked(account, token: session.accessToken, activate: false)
+        _ = try addManagedAccountLocked(account, token: try storedCredential(session), activate: false)
+    }
+
+    public func replaceIPTVAlternateAddresses(
+        expected: Account, addresses: [URL]
+    ) throws {
+        guard expected.server.provider == .iptv else { throw AccountStoreError.metadataUpdatesUnavailable }
+        Self.processMutationLock.lock()
+        defer { Self.processMutationLock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
+        defer { invalidateCredentialCacheAfterMutationLocked() }
+        guard try persistedAccountsLockedThrowing().first(where: { $0.id == expected.id }) == expected,
+              let token = try secureStore.readString(for: tokenKey(expected.id)) else { throw AppError.conflict }
+        let updated = try IPTVCredential.decode(token).replacingAlternateAddresses(addresses)
+        _ = try addManagedAccountLocked(expected, token: try updated.encoded(), activate: false)
     }
 
     public func updateServerAddresses(expected: Account, alternatives: [URL]) throws {
@@ -534,7 +675,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         defer { lock.unlock() }
         var accounts = try persistedAccountsLockedThrowing()
         guard let index = accounts.firstIndex(where: { $0.id == expected.id }),
-              accounts[index] == expected else { throw AppError.conflict }
+              accounts[index].withoutCachedPhotos == expected.withoutCachedPhotos else { throw AppError.conflict }
         accounts[index].server.alternateConnectionURLs = alternatives.isEmpty ? nil : alternatives
         try saveAccountsLocked(accounts)
         invalidateCredentialCacheAfterMutationLocked()
@@ -553,8 +694,21 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         defer { lock.unlock() }
         var accounts = try persistedAccountsLockedThrowing()
         guard let index = accounts.firstIndex(where: { $0.id == expected.id }),
-              accounts[index] == expected else { throw AppError.conflict }
+              accounts[index].withoutCachedPhotos == expected.withoutCachedPhotos else { throw AppError.conflict }
         accounts[index].server = server
+        try saveAccountsLocked(accounts)
+        invalidateCredentialCacheAfterMutationLocked()
+    }
+
+    public func updateAvatar(expected: Account, url: URL?, homeUserID: String?) throws {
+        Self.processMutationLock.lock()
+        defer { Self.processMutationLock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
+        var accounts = try persistedAccountsLockedThrowing()
+        guard let index = accounts.firstIndex(where: { $0.id == expected.id }),
+              accounts[index] == expected else { throw AppError.conflict }
+        accounts[index].setPhoto(url, homeUserID: homeUserID)
         try saveAccountsLocked(accounts)
         invalidateCredentialCacheAfterMutationLocked()
     }

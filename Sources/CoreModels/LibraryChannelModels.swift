@@ -412,6 +412,17 @@ public struct LibraryChannelSchedule: Sendable {
         let items: [LibraryChannelItem]
         let ends: [Int64]
         let duration: Int64
+
+        func position(at instant: Int64, epoch: Int64) -> (index: Int, start: Int64) {
+            let offset = (instant - epoch) % duration
+            var low = 0
+            var high = ends.count
+            while low < high {
+                let middle = (low + high) / 2
+                if ends[middle] <= offset { low = middle + 1 } else { high = middle }
+            }
+            return (low, instant - offset + (low == 0 ? 0 : ends[low - 1]))
+        }
     }
 
     public init(definition: LibraryChannelDefinition, snapshots: [UUID: LibraryChannelSnapshot]) throws {
@@ -448,20 +459,11 @@ public struct LibraryChannelSchedule: Sendable {
         let instant = Int64(seconds.rounded(.down))
         guard let revision = definition.revisions.last(where: { $0.epochSeconds <= instant }),
               let cycle = cycles[revision.id] else { throw LibraryChannelError.historyExpired }
-        let elapsed = instant - revision.epochSeconds
-        let iteration = elapsed / cycle.duration
-        let offset = elapsed % cycle.duration
-        var low = 0
-        var high = cycle.ends.count
-        while low < high {
-            let middle = (low + high) / 2
-            if cycle.ends[middle] <= offset { low = middle + 1 } else { high = middle }
-        }
-        let start = revision.epochSeconds + iteration * cycle.duration + (low == 0 ? 0 : cycle.ends[low - 1])
-        let naturalEnd = start + cycle.items[low].durationSeconds
+        let (index, start) = cycle.position(at: instant, epoch: revision.epochSeconds)
+        let naturalEnd = start + cycle.items[index].durationSeconds
         let nextRevision = definition.revisions.first { $0.epochSeconds > revision.epochSeconds }
         return LibraryChannelSlot(
-            channelID: definition.id, revisionID: revision.id, item: cycle.items[low],
+            channelID: definition.id, revisionID: revision.id, item: cycle.items[index],
             startSeconds: start, endSeconds: min(naturalEnd, nextRevision?.epochSeconds ?? naturalEnd)
         )
     }
@@ -476,6 +478,56 @@ public struct LibraryChannelSchedule: Sendable {
             let slot = try slot(at: cursor)
             result.append(slot)
             cursor = slot.end
+        }
+        return result
+    }
+
+    /// Visit at most one cycle's items per revision, then replay only matching positions.
+    public func matchingSlots(
+        in range: DateInterval, limit: Int, matching: (LibraryChannelItem) -> Bool
+    ) throws -> [LibraryChannelSlot] {
+        let lower = range.start.timeIntervalSince1970
+        let upper = range.end.timeIntervalSince1970
+        guard abs(lower) < 253_402_300_799, abs(upper) < 253_402_300_799,
+              range.duration > 0, range.duration <= 32 * 86_400, (1...500).contains(limit) else {
+            throw LibraryChannelError.invalidRecipe
+        }
+        var result: [LibraryChannelSlot] = []
+        for (i, revision) in definition.revisions.enumerated() {
+            let first = max(revision.epochSeconds, Int64(floor(lower)))
+            let next = definition.revisions.dropFirst(i + 1).first?.epochSeconds
+            let end = min(next ?? Int64.max, Int64(ceil(upper)))
+            guard first < end, let cycle = cycles[revision.id] else { continue }
+            var (index, start) = cycle.position(at: first, epoch: revision.epochSeconds)
+            let firstMatch = result.count
+            for _ in cycle.items.indices {
+                try Task.checkCancellation()
+                guard start < end else { break }
+                let item = cycle.items[index]
+                if matching(item) {
+                    result.append(.init(channelID: definition.id, revisionID: revision.id, item: item,
+                                        startSeconds: start, endSeconds: start + item.durationSeconds))
+                    if result.count == limit { return result }
+                }
+                start += item.durationSeconds
+                index = (index + 1) % cycle.items.count
+            }
+            // Revision epochs are validated slot boundaries. Neither the query nor
+            // a cycle wrap clips the original slot ID, start or end.
+            let matches = firstMatch..<result.count
+            guard !matches.isEmpty else { continue }
+            var shift = cycle.duration
+            while result[firstMatch].startSeconds + shift < end {
+                try Task.checkCancellation()
+                for position in matches {
+                    let slot = result[position]
+                    guard slot.startSeconds + shift < end else { break }
+                    result.append(.init(channelID: definition.id, revisionID: revision.id, item: slot.item,
+                                        startSeconds: slot.startSeconds + shift, endSeconds: slot.endSeconds + shift))
+                    if result.count == limit { return result }
+                }
+                shift += cycle.duration
+            }
         }
         return result
     }

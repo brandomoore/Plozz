@@ -1,5 +1,22 @@
 import Foundation
 
+/// A short lookup label, not a credential or proof of delivery.
+public struct DiagnosticReference: Equatable, Sendable {
+    public let code: String
+
+    public init() {
+        let alphabet = Array("23456789ABCDEFGHJKMNPQRSTUVWXYZ".utf8)
+        code = String(decoding: (0..<5).map { _ in alphabet[Int.random(in: alphabet.indices)] }, as: UTF8.self)
+    }
+
+    public var issueDraftURL: URL {
+        AppLinks.repository.appending(path: "issues/new").appending(queryItems: [
+            URLQueryItem(name: "template", value: "bug_report.yml"),
+            URLQueryItem(name: "report-code", value: code)
+        ])
+    }
+}
+
 /// Secret-free environment context and prefilled GitHub issue URL.
 public struct DiagnosticsReport {
     public let appVersion: String
@@ -8,6 +25,7 @@ public struct DiagnosticsReport {
     public let providers: String
     public let repoURL: String
     public let recentLogTail: String
+    private let episodeRail: EpisodeRailDiagnostic?
 
     public init(
         appVersion: String,
@@ -15,12 +33,14 @@ public struct DiagnosticsReport {
         providers: String,
         repoURL: String,
         recentLogTail: String = "",
-        marketingVersion: String? = nil
+        marketingVersion: String? = nil,
+        episodeRail: EpisodeRailDiagnostic? = nil
     ) {
         self.appVersion = appVersion
         self.appBuild = appBuild
         self.marketingVersion = marketingVersion
         self.providers = providers
+        self.episodeRail = episodeRail
         self.repoURL = repoURL
         self.recentLogTail = recentLogTail.count > 400
             ? "…" + String(recentLogTail.suffix(400))
@@ -36,15 +56,20 @@ public struct DiagnosticsReport {
     }
 
     public var deviceModel: String {  // l10n:content — developer-facing diagnostic (GitHub bug-report template)
+        let model = Self.machineIdentifier
+        return model.isEmpty ? "Apple device" : model
+    }
+
+    /// The hardware model identifier (for example `AppleTV6,2`), empty if unknown.
+    public static let machineIdentifier: String = {
         var info = utsname()
         uname(&info)
         let bytes = Mirror(reflecting: info.machine).children
             .compactMap { $0.value as? Int8 }
             .filter { $0 != 0 }
             .map { UInt8(bitPattern: $0) }
-        let model = String(decoding: bytes, as: UTF8.self)
-        return model.isEmpty ? "Apple device" : model
-    }
+        return String(decoding: bytes, as: UTF8.self)
+    }()
 
     public var environmentBlock: String {  // l10n:content — developer-facing diagnostic (GitHub bug-report template)
         let appleVersion = marketingVersion.flatMap {
@@ -91,11 +116,17 @@ public struct DiagnosticsReport {
         **What did you expect?**
 
 
+        **Report code (if you sent diagnostics)**
+
+
         ---
         _Environment (auto-filled by Plozz — please keep):_
         \(environmentBlock)
         """
-        if !recentLogTail.isEmpty {
+        // Use the QR's limited scan area for the relevant selection instead of a generic log tail.
+        if let episodeRail {
+            body += "\n\n```\n\(episodeRail.supportText)\n```"
+        } else if !recentLogTail.isEmpty {
             body += """
 
 

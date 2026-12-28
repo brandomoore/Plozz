@@ -102,7 +102,11 @@ struct SubsonicResponse: Decodable, Sendable {
     }
     struct Albums: Decodable, Sendable { var album: [SubsonicNode]? }
     struct Playlists: Decodable, Sendable { var playlist: [SubsonicNode]? }
-    struct Search: Decodable, Sendable { var song: [SubsonicNode]? }
+    struct Search: Decodable, Sendable {
+        var artist: [SubsonicNode]?
+        var album: [SubsonicNode]?
+        var song: [SubsonicNode]?
+    }
     struct Genres: Decodable, Sendable {
         struct Genre: Decodable, Sendable { let value: String; var songCount: Int?; var albumCount: Int? }
         var genre: [Genre]?
@@ -138,6 +142,8 @@ struct SubsonicNode: Decodable, Sendable {
     var discNumber: Int?
     var genre: String?
     var suffix: String?
+    var contentType: String?
+    var isVideo: Bool?
     var bitRate: Int?
     var samplingRate: Int?
     var bitDepth: Int?
@@ -152,7 +158,7 @@ struct SubsonicNode: Decodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, title, artist, artistId, album, albumId, coverArt, albumCount, songCount
         case duration, year, track, discNumber, genre, suffix, bitRate, samplingRate, bitDepth
-        case channelCount, starred, played, song, entry
+        case channelCount, contentType, isVideo, starred, played, song, entry
     }
 
     init(from decoder: Decoder) throws {
@@ -174,6 +180,8 @@ struct SubsonicNode: Decodable, Sendable {
         discNumber = try c.decodeIfPresent(Int.self, forKey: .discNumber)
         genre = try c.decodeIfPresent(String.self, forKey: .genre)
         suffix = try c.decodeIfPresent(String.self, forKey: .suffix)
+        contentType = try c.decodeIfPresent(String.self, forKey: .contentType)
+        isVideo = try? c.decode(Bool.self, forKey: .isVideo)
         bitRate = try c.decodeIfPresent(Int.self, forKey: .bitRate)
         samplingRate = try c.decodeIfPresent(Int.self, forKey: .samplingRate)
         bitDepth = try c.decodeIfPresent(Int.self, forKey: .bitDepth)

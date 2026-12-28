@@ -226,18 +226,7 @@ private final class SMBMediaTransportSession: MediaTransportSession, @unchecked 
             // mapSMBError preserves raw NTSTATUS values, including missing-file
             // and auth errors. Only connection/session loss retires their reuse.
             guard code >= 0x80000000 else { return true }
-            switch code {
-            case 0xC00000B5, // STATUS_IO_TIMEOUT
-                 0xC00000C9, // STATUS_NETWORK_NAME_DELETED
-                 0xC0000203, // STATUS_USER_SESSION_DELETED
-                 0xC000020C, // STATUS_CONNECTION_DISCONNECTED
-                 0xC000020D, // STATUS_CONNECTION_RESET
-                 0xC0000241, // STATUS_CONNECTION_ABORTED
-                 0xC000035C: // STATUS_NETWORK_SESSION_EXPIRED
-                return true
-            default:
-                return false
-            }
+            return isSMBSessionLossStatus(code)
         default:
             return false
         }
@@ -847,24 +836,33 @@ private final class SMBCursorIsolatedFileByteSource:
             offset: Int64,
             length: Int
         ) async throws -> Data {
-            let entry = try channelEntry(for: cursorID)
-            let channel: SMBFileSourceChannel
-            do {
-                channel = try await withTaskCancellationHandler {
-                    try await entry.task.value
-                } onCancel: {
-                    entry.task.cancel()
+            var mayReconnect = channels[cursorID] != nil
+            while true {
+                guard !Task.isCancelled else { throw MediaTransportError.cancelled }
+                let entry = try channelEntry(for: cursorID)
+                let channel: SMBFileSourceChannel
+                do {
+                    channel = try await withTaskCancellationHandler {
+                        try await entry.task.value
+                    } onCancel: {
+                        entry.task.cancel()
+                    }
+                } catch {
+                    await discard(entry, for: cursorID)
+                    throw mapSMBError(error)
                 }
-            } catch {
-                await discard(entry, for: cursorID)
-                throw mapSMBError(error)
-            }
 
-            do {
-                return try await channel.source.read(at: offset, length: length)
-            } catch {
-                await discard(entry, for: cursorID)
-                throw mapSMBError(error)
+                do {
+                    return try await channel.source.read(at: offset, length: length)
+                } catch {
+                    let lost = mayReconnect && channels[cursorID]?.id == entry.id && isLostSMBReadChannel(error)
+                    await discard(entry, for: cursorID)
+                    guard lost, !isClosed, !Task.isCancelled else { throw mapSMBError(error) }
+                    // The cursor survived suspension but its SMB session didn't. The factory
+                    // revalidates the original file before replaying this same byte range once.
+                    mayReconnect = false
+                    HandoffDiagnostics.emit("smb read reconnect error=\(mapSMBError(error))")
+                }
             }
         }
 
@@ -1153,6 +1151,36 @@ private func normalizedRelativePath(  // l10n:content — throw-reason text is a
         throw MediaTransportError.invalidInput(reason: "empty SMB path")
     }
     return result
+}
+
+private func isSMBSessionLossStatus(_ code: Int) -> Bool {
+    switch code {
+    case 0xC00000B5, // STATUS_IO_TIMEOUT
+         0xC00000C9, // STATUS_NETWORK_NAME_DELETED
+         0xC0000203, // STATUS_USER_SESSION_DELETED
+         0xC000020C, // STATUS_CONNECTION_DISCONNECTED
+         0xC000020D, // STATUS_CONNECTION_RESET
+         0xC0000241, // STATUS_CONNECTION_ABORTED
+         0xC000035C: // STATUS_NETWORK_SESSION_EXPIRED
+        return true
+    default:
+        return false
+    }
+}
+
+private func isLostSMBReadChannel(_ error: Error) -> Bool {
+    if let connection = error as? ConnectionError {
+        if case .disconnected = connection { return true }
+        return false
+    }
+    if let response = error as? ErrorResponse { return isSMBSessionLossStatus(Int(response.header.status)) }
+    if let transport = error as? MediaTransportError {
+        if case .transport(let code) = transport { return isSMBSessionLossStatus(code) }
+        return false
+    }
+    let native = error as NSError
+    return native.domain == NSPOSIXErrorDomain &&
+        [ECONNRESET, ECONNABORTED, ENOTCONN, EPIPE, ENETRESET].contains(Int32(clamping: native.code))
 }
 
 private func mapSMBError(_ error: Error) -> MediaTransportError {

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Mozz contributors. GPL-3.0-only with Apple distribution permission.
 // See Mozz-NOTICE.txt. Plozz adapters retain the original player motion and geometry.
 #if os(iOS)
+import CoreModels
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -16,7 +17,7 @@ struct SeekBar: View {
     let elapsed: Double
     let duration: Double
     let trackID: String?
-    let formatLabel: String?
+    let quality: PlaybackQuality?
     /// Called once, on release, with the target time to seek to.
     let onSeek: (Double) -> Void
 
@@ -50,6 +51,13 @@ struct SeekBar: View {
     var body: some View {
         VStack(spacing: labelSpacing) {
             bar
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Playback position")
+                .accessibilityValue("\(Int(current)) of \(Int(max(0, duration))) seconds")
+                .accessibilityAdjustableAction { direction in
+                    let step: Double = direction == .increment ? 10 : -10
+                    onSeek(min(max(0, elapsed + step), duration))
+                }
             labels
         }
         .onChange(of: elapsed) { _, newElapsed in
@@ -62,13 +70,6 @@ struct SeekBar: View {
             settleGeneration &+= 1
             settlingValue = nil
             scrubbing = false
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Playback position")
-        .accessibilityValue("\(Int(current)) of \(Int(max(0, duration))) seconds")
-        .accessibilityAdjustableAction { direction in
-            let step: Double = direction == .increment ? 10 : -10
-            onSeek(min(max(0, elapsed + step), duration))
         }
     }
 
@@ -142,27 +143,27 @@ struct SeekBar: View {
     // MARK: Labels
 
     private var labels: some View {
-        ZStack {
-            HStack(spacing: 0) {
-                timeLabel(Format.duration(current))
-                    .scaleEffect(scrubbing ? seekLabelScale : 1, anchor: .leading)
-                Spacer(minLength: 0)
-                timeLabel("\u{2212}" + Format.duration(remaining))
-                    .scaleEffect(scrubbing ? seekLabelScale : 1, anchor: .trailing)
+        HStack(spacing: 8) {
+            timeLabel(Format.duration(current))
+                .scaleEffect(scrubbing ? seekLabelScale : 1, anchor: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let quality {
+                MusicFormatBadge(quality: quality)
             }
-            .foregroundStyle(.primary.opacity(scrubbing ? 1 : restLabelOpacity))
-            .animation(anim, value: scrubbing)
-
-            if let formatLabel {
-                AudioFormatBadge(label: formatLabel)
-            }
+            timeLabel("\u{2212}" + Format.duration(remaining))
+                .scaleEffect(scrubbing ? seekLabelScale : 1, anchor: .trailing)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .animation(anim, value: scrubbing)
     }
 
     private func timeLabel(_ text: String) -> some View {
         Text(text)
             .font(.caption.monospacedDigit())
             .fontWeight(scrubbing ? .semibold : .regular)
+            .foregroundStyle(.primary.opacity(scrubbing ? 1 : restLabelOpacity))
+            .lineLimit(1)
+            .accessibilityHidden(true)
     }
 
     // MARK: Haptics
@@ -172,30 +173,6 @@ struct SeekBar: View {
         let generator = UIImpactFeedbackGenerator(style: .soft)
         generator.impactOccurred(intensity: 0.7)
 #endif
-    }
-}
-
-private struct AudioFormatBadge: View {
-    let label: String // l10n:content — codec/quality metadata
-
-    var body: some View {
-        Text(label)
-            .font(.caption2.weight(.semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .foregroundStyle(.primary.opacity(0.72))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            // A fixed light wash stays luminous across artwork colors. Material
-            // sampled dark backdrops and made this pill look muddy.
-            .background {
-                Capsule().fill(.primary.opacity(0.16))
-            }
-            .overlay {
-                Capsule().stroke(.primary.opacity(0.12), lineWidth: 0.5)
-            }
-            .frame(maxWidth: 180)
-            .accessibilityLabel(Text("Audio format \(label)"))
     }
 }
 

@@ -145,7 +145,7 @@ public struct ProviderBrandMark: View {
     @ViewBuilder
     private func badgeText(_ label: String) -> some View {   // l10n:content — transport/provider badge identifier
         Text(label)
-            .font(.system(size: size * 0.22, weight: .black, design: .rounded))
+            .font(PlozzTypography.font(size: size * 0.22, weight: .black))
             .lineLimit(1)
             .minimumScaleFactor(0.3)
             .multilineTextAlignment(.center)

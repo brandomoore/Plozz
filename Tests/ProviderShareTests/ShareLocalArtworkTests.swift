@@ -25,21 +25,19 @@ final class ShareLocalArtworkTests: XCTestCase {
 
     private final class PrefixSource: MediaTransportByteSource, @unchecked Sendable {
         let data: Data
-        let shouldFail: Bool
+        let chunkSize: Int
+        let byteSize: Int64
         private let lock = NSLock()
         private var shutdowns = 0
 
-        init(_ data: Data, shouldFail: Bool = false) {
+        init(_ data: Data, chunkSize: Int = .max, advertisedSize: Int? = nil) {
             self.data = data
-            self.shouldFail = shouldFail
+            self.chunkSize = chunkSize
+            self.byteSize = Int64(advertisedSize ?? data.count)
         }
-        var byteSize: Int64 { Int64(data.count) }
         var shutdownCount: Int { lock.withLock { shutdowns } }
         func read(at offset: Int64, length: Int) async throws -> Data {
-            if shouldFail {
-                throw NSError(domain: "ShareLocalArtworkTests", code: 1)
-            }
-            return data.subdata(in: Int(offset)..<min(data.count, Int(offset) + length))
+            return data.subdata(in: Int(offset)..<min(data.count, Int(offset) + min(chunkSize, length)))
         }
         func shutdown() async { lock.withLock { shutdowns += 1 } }
     }
@@ -83,12 +81,13 @@ final class ShareLocalArtworkTests: XCTestCase {
     }
 
     func testBoundedSourcePrefixUsesOpenSourceAndWaitsForCleanup() async throws {
-        let source = PrefixSource(Data(repeating: 7, count: 300 * 1_024))
+        let bytes = Data((0..<300 * 1_024).map { UInt8(truncatingIfNeeded: $0) })
+        let source = PrefixSource(bytes, chunkSize: 4093)
         let fileSystem = PrefixFileSystem(source)
         let session = MetadataTestSession(fileSystem: fileSystem)
         let browser = ShareTransportBrowser(role: .metadata, sessionFactory: { _ in session })
         let data = try await browser.readSourcePrefix(try locator(), maximumBytes: 256 * 1_024)
-        XCTAssertEqual(data.count, 256 * 1_024)
+        XCTAssertEqual(data, bytes.prefix(256 * 1_024))
         XCTAssertEqual(fileSystem.openCount, 1)
         XCTAssertEqual(source.shutdownCount, 1)
     }
@@ -105,7 +104,7 @@ final class ShareLocalArtworkTests: XCTestCase {
         await store.upsert([movie()], scanID: 1)
         await store.upsertArtwork([candidate("Movies/Film/poster.jpg")], scanID: 1)
 
-        let source = PrefixSource(Data(repeating: 7, count: 100), shouldFail: true)
+        let source = PrefixSource(Data(repeating: 7, count: 12), advertisedSize: 100)
         let session = MetadataTestSession(fileSystem: PrefixFileSystem(source))
         let browser = ShareTransportBrowser(role: .metadata, sessionFactory: { _ in session })
         let worker = ShareLocalArtworkProbeWorker(
@@ -223,7 +222,6 @@ final class ShareLocalArtworkTests: XCTestCase {
     }
 
     func testParserRecognizesCaseInsensitiveConventionsAndRejectsGIF() {
-        XCTAssertEqual(ShareMediaParser.localInventoryVersion, 3)
         XCTAssertEqual(ShareArtworkNameParser.parse("POSTER-2.EN.JPEG")?.role, .poster)
         XCTAssertEqual(ShareArtworkNameParser.parse("POSTER-2.EN.JPEG")?.numberedAlternative, 2)
         XCTAssertEqual(ShareArtworkNameParser.parse("POSTER-2.EN.JPEG")?.language, "en")
@@ -281,6 +279,68 @@ final class ShareLocalArtworkTests: XCTestCase {
         XCTAssertTrue(
             ShareArtworkAssociationPolicy.associations(candidate: artwork, assets: [asset]).isEmpty
         )
+    }
+
+    func testRegionalSidecarsAndLiteralVideoNamesInASharedFolder() {
+        let assets = ["Orbit", "Orbit.es-MX"].map { (stem: String) in
+            ShareArtworkCatalogAsset(relPath: "Movies/\(stem).mkv", kind: .movie,
+                                     movieOwnerID: stem, seriesKey: nil, season: nil, metadataRoot: nil)
+        }
+        for (filename, owner, placement) in [
+            ("Orbit.es-MX.jpg", "Orbit.es-MX", ArtworkPlacement.poster),
+            ("Orbit.es-MX-logo.png", "Orbit.es-MX", .logo),
+            ("Orbit-poster.es-ES.jpg", "Orbit", .poster),
+            ("Orbit-clearlogo.es-419.png", "Orbit", .logo),
+            ("Orbit-fanart.es-MX.jpg", "Orbit", .detailBackdrop)
+        ] {
+            let image = candidate("Movies/\(filename)")
+            let result = ShareArtworkAssociationPolicy.associations(candidate: image, assets: assets)
+            XCTAssertEqual(Set(result.map(\.itemID)), [owner], filename)
+            XCTAssertTrue(result.contains { $0.placement == placement }, filename)
+        }
+    }
+
+    func testPreviouslyIncompleteArtworkSurvivesAChunkedProbeAndCatalogReopen() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        let revision = CredentialRevision()
+        await store.configureArtworkReferenceContext(accountID: "art-account", credentialRevision: revision)
+        let film = movie()
+        let itemID = ShareCatalogID.file(film.relPath)
+        let online = try XCTUnwrap(URL(string: "https://example.invalid/backdrop.jpg"))
+        let bytes = try self.fixture("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/9neRmAAAAABJRU5ErkJggg==")
+        var image = candidate("Movies/Film/Film-fanart.png", etag: nil)
+        image.size = Int64(bytes.count)
+        await store.upsert([film], scanID: 1)
+        let saved = await store.saveEnrichment(itemID: itemID, .init(backdropURL: online), version: ShareEnricher.version)
+        XCTAssertTrue(saved)
+        let images = [image, candidate("Movies/Film/poster.jpg")]
+        await store.upsertArtwork(images, scanID: 1)
+        try fixture.execute("""
+            UPDATE local_artwork_files SET probe_version=1, probe_attempts=3,
+              probe_status=CASE WHEN basename='poster.jpg' THEN 'validated' ELSE 'malformed' END;
+            """)
+        await store.upsertArtwork(images, scanID: 2)
+
+        let source = PrefixSource(bytes, chunkSize: 5)
+        let session = MetadataTestSession(fileSystem: PrefixFileSystem(source))
+        let worker = ShareLocalArtworkProbeWorker(store: store,
+            browser: ShareTransportBrowser(role: .metadata, sessionFactory: { _ in session }),
+            accountID: "art-account", credentialRevision: revision)
+        let result = await worker.resolvePendingSlice(maxItems: 2, maxDuration: .seconds(1))
+        await worker.close()
+        XCTAssertEqual(result.attempted, 1)
+        XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM local_artwork_files WHERE probe_status='validated';"), 2)
+        let reopened = fixture.makeStore(preferOnlineArtwork: false)
+        await reopened.configureArtworkReferenceContext(accountID: "art-account", credentialRevision: revision)
+        let item = await reopened.item(id: itemID)
+        XCTAssertEqual(item?.metadataArtworkURLs(for: .detailBackdrop).first?.value, online)
+        guard case .networkFile(let reference)? = item?.artworkReferences(for: .detailBackdrop).first else {
+            return XCTFail("The reopened catalog must prefer the validated local backdrop without another scan.")
+        }
+        let locator = await reopened.artworkLocator(for: reference)
+        XCTAssertEqual(locator?.relativePath, image.relPath)
     }
 
     func testSeasonNamedArtworkAssociatesWithSeasonBeforeExactStemMatching() {

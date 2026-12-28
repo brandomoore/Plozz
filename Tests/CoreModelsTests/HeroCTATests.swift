@@ -39,7 +39,7 @@ final class HeroCTATests: XCTestCase {
         let release = try XCTUnwrap(MediaItem.calendarDayReleaseDate(from: "2099-10-20"))
         let now = release.addingTimeInterval(-7 * 86_400)
         for (availability, expected) in [
-            (MediaAvailabilityStatus.pending, HeroCTA.requested),
+            (MediaAvailabilityStatus.pending, HeroCTA.awaitingApproval),
             (.unknown, .request), (.deleted, .request),
             (.available, .play), (.partiallyAvailable, .play)
         ] {
@@ -181,9 +181,23 @@ final class HeroCTATests: XCTestCase {
         XCTAssertEqual(item(.deleted).heroCTA(seerConnected: false), .unavailable)
     }
 
-    func testPendingShowsRequestedOnlyWhenConnected() {
-        XCTAssertEqual(item(.pending).heroCTA(seerConnected: true), .requested)
+    func testOnlyConfirmedPendingRequestsShowApprovalWait() {
+        let pending = item(.pending).heroCTA(seerConnected: true)
+        XCTAssertEqual(pending, .awaitingApproval)
+        XCTAssertEqual(pending.requestStatusTitle, "Requested · Awaiting Approval")
+        XCTAssertEqual(pending.requestStatusSystemImage, "clock")
         XCTAssertEqual(item(.pending).heroCTA(seerConnected: false), .unavailable)
+        func afterTap(_ status: MediaAvailabilityStatus, progress: Double? = nil) -> HeroCTA {
+            MediaItem.heroCTA(
+                availability: status, requestOverride: .pending, downloadProgress: progress,
+                hasValidatedPlayableSource: false, seerConnected: true
+            )
+        }
+        XCTAssertEqual(afterTap(.unknown), .requested)
+        XCTAssertEqual(afterTap(.pending), .awaitingApproval)
+        XCTAssertEqual(afterTap(.processing), .requested)
+        XCTAssertEqual(afterTap(.processing, progress: 0.45), .downloading(progress: 0.45))
+        XCTAssertEqual(afterTap(.available), .unavailable)
     }
 
     func testProcessingShowsDownloadingOnlyWithActiveProgress() {

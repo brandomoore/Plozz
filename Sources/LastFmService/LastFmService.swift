@@ -120,7 +120,13 @@ public final class LastFmService: TrackerActivationControlling {
                         var tokens = try await self.auth.awaitSession(token: token)
                         try Task.checkCancellation()
                         tokens.accountIdentity = UUID().uuidString
-                        try self.tokenStore.save(tokens)
+                        do {
+                            try self.tokenStore.save(tokens)
+                        } catch {
+                            PlozzLog.app.error("Last.fm session could not be saved to Keychain")
+                            self.phase = .error("Last.fm approved access, but Plozz couldn’t save the connection. Try again.")
+                            return
+                        }
                         self.activation.didConnect(tokens.stableAccountIdentity)
                         self.phase = .connected(username: tokens.username)
                         return
@@ -132,10 +138,12 @@ public final class LastFmService: TrackerActivationControlling {
             } catch is CancellationError {
                 // Cancelled by user.
             } catch let error as AppError {
-                if error == .cancelled { return }
+                if Task.isCancelled || error == .cancelled { return }
                 self.phase = .error(error.userMessage)
             } catch {
-                self.phase = .error(AppError.unknown("").userMessage)
+                guard !Task.isCancelled else { return }
+                PlozzLog.app.error("Last.fm authorization failed")
+                self.phase = .error("Couldn’t complete Last.fm sign-in. Try again.")
             }
         }
     }
@@ -151,8 +159,13 @@ public final class LastFmService: TrackerActivationControlling {
         historyGeneration &+= 1
         connectTask?.cancel()
         connectTask = nil
-        try? tokenStore.clear()
-        phase = config.isConfigured ? .disconnected : .unavailable
+        do {
+            try tokenStore.clear()
+            phase = config.isConfigured ? .disconnected : .unavailable
+        } catch {
+            PlozzLog.app.error("Last.fm session could not be removed from Keychain")
+            phase = .error("Couldn’t disconnect Last.fm. Try again.")
+        }
     }
 }
 

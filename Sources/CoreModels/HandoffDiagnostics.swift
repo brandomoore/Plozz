@@ -116,6 +116,7 @@ public enum HandoffDiagnostics {
         case .serverUnreachable: return "serverUnreachable"
         case .invalidResponse: return "invalidResponse"
         case .unauthorized: return "unauthorized"
+        case .profilePINRequired: return "profilePINRequired"
         case .accessRestricted: return "accessRestricted"
         case .invalidCredentials: return "invalidCredentials"
         case .notFound: return "notFound"

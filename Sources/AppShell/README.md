@@ -1,25 +1,40 @@
 # AppShell
 
-Mobile Downloads, Discover, and Music use a large leading title beside their
+Mobile Downloads, Music and pinned libraries use a large leading title beside their
 circular page actions. This single header row scrolls with the content. More
 navigation and the regular-width sidebar toggle retain their native bar.
 Profiles, the Downloads gear and Discover filter share
 [CoreUI's page-action geometry](../CoreUI/README.md). Header owners do not add
 separate page-specific top or horizontal padding.
+When the system provides a vertical toolbar (including iPhone Duo), the profile
+stays pinned to the rail. Its companion actions, such as Sort, Filter and
+Download Settings, sit below it instead of beside the scrolling title.
+The toolbar edge, not the device name or screen width, selects this layout.
 
 Search uses the same header and action geometry, including its editing Cancel
 button. Its field, section headings, and artwork share the header's horizontal
-inset. The title still collapses while searching, and results scroll behind the
-transparent field header without replacing the text field.
+inset. In Discover, the title and any inline actions scroll away; the same field
+stays at the top while posters scroll behind it. Editing hides the title and
+Discover filter, including when the filter is on the rail.
 
 On iOS, tapping the selected navigation item returns the current page's vertical
 scroller to the top, including with the opaque tab bar. Switching destinations
-preserves their scroll positions. Horizontal media rows remain untouched, Settings
-remains an action, and native navigation/delegate handling is preserved.
+preserves their scroll positions. Tapping Search a second time also focuses
+the field without clearing the query. Horizontal media rows remain untouched,
+and Settings remains an action.
+On iOS 18, Home keeps the native bottom tab bar background visible over artwork.
+Top tabs and the overlapping sidebar retain their transparent treatment.
 
 The composition root. Wires every other module into a single running app
 and owns the top-level navigation, profile selection, and provider
 registry.
+
+Both roots expose MDBList to Settings, Home editors and media actions only for
+the authorized, non-Kids viewer once the tracker namespace matches. Offline mode
+on mobile hides the integration. A changed MDBList connection replaces the
+retained Home model, not the account scope used by Top Shelf or media links.
+Home and previews use the same scoped list reader. An unverified or managed Plex
+Home mapping cannot opt into unavailable catalog titles.
 
 ## Responsibility
 
@@ -34,14 +49,18 @@ registry.
   - per-profile Trakt namespace swap (`updateTraktForActiveProfile`).
 - `RootView` + `MainTabView` — the root SwiftUI hierarchy
   (Auth → ProfileSelection → MainTab). Lives here because it must depend
-  on every feature module.
+  on every feature module. Keep the tvOS routing, environment and lifecycle
+  modifier chains separated by stable type-erasure boundaries: a single
+  concrete view type can overflow the main thread during the first layout.
 - `ProfileSelectionView` — hosts `FeatureProfiles.ProfilePickerView` and
   the create/edit sheet for both the launch picker and Settings.
 - `SystemProfileBridge` — narrow seam onto the tvOS `TVUserManager` API
   (`shouldStorePreferencesForCurrentUser`) for the `user-management`
   entitlement.
 - `AddAccountView` — first-run "add another server" flow that routes
-  into `FeatureDiscovery` and `FeatureAuth`.
+  into `FeatureDiscovery` and `FeatureAuth`. First-run provider selection,
+  diagnostics consent and mobile setup import use the shared `PlozzSetupWordmark`
+  without the launch mascot.
 - `LibraryDiscoveryModel` — per-account "what libraries does this server
   expose?" coordination.
 - `MediaItemActionCoordinator` — the cross-feature action bus (play,
@@ -51,7 +70,9 @@ registry.
   `EnginePlozzigen` (and any future engine packages). Builds the
   `EngineFactory` closure injected into `FeaturePlayback`, keeping the
   heavy on-device decode binaries out of every other module's dependency graph.
-- `PlayerPresentation` handles Back only while preparing the initial playback
+- `PlayerPresentation` keeps one `PlayerLoadingOverlay` mounted from version
+  resolution through first frame, outside the replaceable player views.
+  It handles Back only while preparing the initial playback
   version. Once it creates the player model, it removes that handler so the
   player's menus, controls, and video surface own their normal Back sequence.
 - `PlaybackPresentationHost` serializes shell playback requests. A warm deep
@@ -120,19 +141,22 @@ registry.
   Live-only IPTV profiles default to Live TV, including when discovery is
   configured; actual movie/show libraries retain the normal Home default.
 
-- **Discover is optional and adult-profile-only.** Every navigation style uses
-  the shared navigation policy: Seerr configuration enables Discover by default,
-  while explicit Show/Hide choices survive connection changes. Child profiles
-  cannot expose it through navigation customization or a restored selection;
+- **Discover is part of Search, not a separate tab.** A restored Discover
+  selection resolves to Search. Under **Screens & Navigation → Search**, adults
+  can turn off **Show Discover in Search** for their profile. Feeds default on
+  even without Seerr or if the retired Discover tab was hidden. Child profiles
+  cannot expose them through navigation customization or a restored selection;
   a parental Settings unlock does not override this restriction.
   TV and mobile reuse their existing media rails and detail/request flows.
   The shared page offers Trending, Popular Movies, Upcoming Movies, Popular
   Series, and Upcoming Series, with profile-scoped Available now and Hide watched
   filters in the standard filter menu. Upcoming Series means first premieres,
-  not returning seasons. On iPhone and iPad, the profile action occupies the
-  trailing primary toolbar position, with filters to its left.
+  not returning seasons. Browse filters apply before a query; they do not
+  narrow typed library results.
   Available now requires verified access through the
   active profile's enabled libraries, never Seerr's global availability alone.
+  An empty or stale identity index does not prevent Plex, Jellyfin, or Emby
+  from finding a verified local copy on a new Discover page.
   Available now hides both upcoming feeds and suspends their page requests;
   turning it off restores their retained pages or loads their first page.
   Changing filters resets each horizontal rail to its leading edge without
@@ -140,23 +164,25 @@ registry.
   Identity-index updates revalidate loaded cards without resetting pagination.
   Pending profile-scoped watched changes survive revalidation and pagination;
   confirmed optimistic changes retire so later server updates remain authoritative.
-  With Seerr disconnected, manually enabled Discover browses public metadata.
+  With Seerr disconnected, Discover browses public metadata.
   Public requests reload the household's saved TMDb credential off the UI thread;
   requesting still requires Seerr. A configured but unreachable Seerr reports
   retryable errors rather than silently switching services.
   Rails fetch the next page automatically near the visible trailing edge; there
   is no manual pagination button. Loading appends skeleton cards inside the
-  rail, never a spinner below it. Empty filtered pages continue while visible,
-  and failures retain an explicit retry action. Seerr's Popular endpoints use
+  rail, never a spinner below it. A visible empty rail keeps loading filtered
+  pages even when its footer is below the screen; failures retain an explicit
+  retry action. Seerr's Popular endpoints use
   its configured locale: their `language` query is an original-language filter,
-  so Plozz must not send its display locale through that parameter.
+  so Plozz must not send its display locale through that parameter. Trending and
+  both Upcoming feeds send the selected display language (for example `pt-BR`)
+  without the device's date and number formatting overrides.
 
-- **Mobile Settings does not require an inherited language model.** The mobile
-  app model owns the existing app-wide language preference and passes that same
-  instance to the root `AppLanguageScope` and every Settings language picker,
-  including search destinations. A detached Settings presentation cannot trap
-  on a missing observable environment object or create a second preference model.
-  The existing mobile persistence key and tvOS profile-scoped behavior are unchanged.
+- **Mobile Settings does not require an inherited language model.** The active
+  profile's settings supply the same model to `AppLanguageScope`, Settings,
+  search destinations and download artwork. Switching profiles replaces the
+  model without recreating the root. The primary profile keeps the original
+  key; existing mobile profiles inherit the former shared choice once.
 
 - **Returning from Settings restores pinned-page focus.** Settings is hosted
   outside the navigation rail. Its Back action uses the same destination
@@ -274,12 +300,12 @@ registry.
   recommendations, related titles, extras, episodes, and cast derive widths from
   their actual content viewport. `DesktopMediaRailLayout` chooses a whole-card
   count below density-scaled width limits, then distributes the width while
-  preserving a gap-sized trailing peek. Featured rows use the same inset and
+  preserving a quarter of a poster's width on Home or a quarter of the next
+  picture elsewhere. Featured rows use the same inset and
   heading style, with 4:5 cards; they do not inherit the fixed mobile width.
   Loading and loaded rows share this geometry. Profile density and Dynamic Type
   still apply. Hero actions keep their original native large control size and
   48-point minimum in both glass and reduced-effects presentations.
-  iPhone/iPad and TV retain their existing sizes.
 
 - **Mac hero paging controls** sit at the left/right midpoint only when the
   carousel has multiple titles. Native buttons use explicit hover recognition
@@ -447,9 +473,48 @@ registry.
 
 ## Appearance onboarding
 
-Apple TV first-run and new-profile setup share Theme then Navigation. Continue
-or Menu on Navigation completes appearance setup, including the durable profile
-resume marker and Plex identity reconciliation. There is no Home layout setup
+The provider chooser shows one logo on Apple TV, iPhone, iPad and Mac. The
+default is the Plozz wordmark. Changing **Plozz logo** replaces it with
+Plozzy or the Classic pixel TV; it does not add another image.
+
+On Apple TV, iPhone, and iPad, the app verifies the saved household before
+starting sign-in. The remembered viewer is resolved against that same roster.
+If the roster or a still-authoritative legacy parental PIN cannot be read, Retry
+reloads them without replacing the viewer or changing which servers they can use.
+
+On Apple TV, iPhone, and iPad, Continue saves the profile details and opens the
+first-run provider picker if the profile has no sources. Back revisits the previous
+step: the same profile can be renamed, a connected source does not require another
+sign-in, and library and appearance choices are retained. Close pauses setup at the
+profile picker. Reopening the profile resumes the first unfinished step on that
+device, even after revisiting an earlier page or restarting the app. A resume marker
+never grants source access or skips a PIN. Standalone users can choose Not Now to continue
+without a source and return later to connect Plex to the same named profile.
+When connecting all Plex Home users, the viewer chooses
+their identity before import so an unmatched viewer keeps their local profile.
+Pausing at the Plex Home chooser retains only that profile's local account and
+credential-revision references. Resuming verifies them and fetches the roster
+again; the paused choice itself never connects a source.
+Profiles that already have sources keep their Libraries step; another
+profile's memberships are never inherited. On Apple TV, a protected Plex
+viewer's library list loads after PIN approval without reopening the page.
+
+On iPhone and iPad, first-run and new-profile setup preview the selected theme and
+Gradient Backgrounds setting directly on the Appearance page. Both choices are
+saved to the active profile and can be changed later in Settings.
+Imported Plex Home viewers still confirm their own libraries before watchlist import.
+Mobile setup waits for viewer verification and the profile picker to finish before
+showing Libraries; it does not ask an already mapped viewer to add another Plex login.
+
+Apple TV first-run and new-profile setup share Theme then Navigation. In added-profile
+setup, Menu goes back from Navigation to Theme; Continue advances to the PIN offer.
+The PIN offer uses the same Back/Close header, leaving only No PIN and Create PIN
+in the action row. Back from the keypad returns to the offer.
+Pages with a Back/Close header start focus in the page, not the header. On Choose
+your libraries, focus starts on the first library when available. Choose later
+remains usable during discovery. If you move up to the header while waiting,
+new rows do not steal focus; Down enters the list.
+First-run Navigation still accepts Continue or Menu to finish. There is no Home layout setup
 step or upgrade introduction. Existing navigation introductions remain available.
 
 Fresh profiles use the hero above Showcase rows. Settings > Home exposes
@@ -622,6 +687,11 @@ enabled video libraries as native tab/sidebar destinations. Its navigation
 editor uses the same inventory and profile-scoped hide/order preferences.
 Library routes keep account-qualified identity and use the existing library
 browser; long lists use native overflow rather than dropping destinations.
+Direct library tabs share the scrolling page header with Downloads. More and
+pushed libraries keep their inline title and Back action. On an editable library
+tab, including one under More, the profile menu offers **Edit library** and
+**Settings**. A library pushed from another page keeps its own edit action
+without inheriting the tab's profile menu.
 Mobile Libraries settings and navigation refresh through the same scoped
 discovery path, using `FeatureHomeCore.NavigationLibraryDiscovery` for the
 same supersession/cancellation protection as Apple TV. Disabled or removed
@@ -672,11 +742,16 @@ Return-focus capture uses the same content eligibility rules as fresh entry:
 the hero's one-point directional guards are never saved as return destinations.
 Otherwise Hero + Showcase can restore its Left guard and immediately reopen the
 sidebar instead of returning to the hero action row.
-Unchanged focus is not sufficient evidence of unused input. Focus environments
-conforming to `HorizontalNavigationInputOwning` keep horizontal adjustments,
-and presented screens keep input away from the background rail. The native
-Search controller remains eligible for its keyboard-edge handoff. Press, swipe,
-and deferred Search callbacks recheck ownership before requesting navigation.
+Unchanged focus alone does not mean a row has ended. A short swipe can leave
+focus on an interior card. Before opening, the observer checks for content
+scrolled past the leading edge and earlier focusable items on the same row,
+including shorter neighbors. It searches the nearest scroll view or, for fixed
+toolbars and headers, the control's own host. Back still opens the menu from
+any card. Focus environments conforming to `HorizontalNavigationInputOwning`
+keep horizontal adjustments, and presented screens keep input away from the
+background rail. The native Search controller remains eligible for its
+keyboard-edge handoff. Press, swipe, and deferred Search callbacks recheck
+ownership before requesting navigation.
 
 On tvOS, indirect touch-down and subsequent movement can use different coordinate
 frames inside wide scrolling rows. `SwipeTravel` anchors at the first movement

@@ -2,7 +2,10 @@
 import CoreModels
 import CoreUI
 import FeatureAuth
-import FeatureSyncSetup
+@testable import FeatureSettings
+@testable import FeatureSyncSetup
+import Network
+import dnssd
 import SwiftUI
 import UIKit
 import Vision
@@ -11,7 +14,131 @@ import XCTest
 
 @MainActor
 final class ServerSetupPresentationTests: XCTestCase {
-    func testSourcesPutAddFirstAndUseTheAvailableWebsiteLogo() async throws {
+    func testPlexSettingsRecoveryRequiresFailedLocalRouteAndDistinguishesTimeout() async throws {
+        let local = try XCTUnwrap(URL(string: "https://192-168-1-2.fixture.plex.direct:32400"))
+        let relay = try XCTUnwrap(URL(string: "https://relay.example"))
+        var server = MediaServer(id: "plex", name: "Plex", baseURL: relay, provider: .plex)
+        XCTAssertTrue(PlexLocalNetworkCheck.endpoints(server: server, failure: .serverUnreachable).isEmpty)
+        server.connectionURLs = [relay, local, local]
+        for failure: AppError? in [nil, .unauthorized, .cancelled, .invalidResponse] {
+            XCTAssertTrue(PlexLocalNetworkCheck.endpoints(server: server, failure: failure).isEmpty)
+        }
+        XCTAssertEqual(PlexLocalNetworkCheck.endpoints(server: server, failure: .serverUnreachable),
+                       [.hostPort(host: "192.168.1.2", port: 32400)])
+        XCTAssertEqual(PlexLocalNetworkCheck.classify(error: .posix(.ENETDOWN), reason: .localNetworkDenied), .denied)
+        XCTAssertEqual(PlexLocalNetworkCheck.classify(error: .posix(.ETIMEDOUT), reason: nil), .timedOut)
+        XCTAssertEqual(PlexLocalNetworkCheck.classify(error: .posix(.ECONNREFUSED), reason: nil), .other)
+        let reachable = NWEndpoint.hostPort(host: "192.168.1.2", port: 32400)
+        let alternative = await PlexLocalNetworkCheck.guidance(for: [.hostPort(host: "172.17.0.2", port: 32400), reachable]) {
+            $0 == reachable ? .reachable : .timedOut
+        }
+        XCTAssertEqual(alternative, .other, "Don't ask for permission when a local connection succeeded.")
+
+        for result: PlexLocalNetworkCheck.Result in [.denied, .timedOut, .other] {
+            let recovery = PlozziOSPlexNetworkRecovery(server: server, failure: .serverUnreachable) {}
+                .environment(\.plexLocalNetworkProbe, { _ in result })
+            let image = try await render(VStack { Text("Server unavailable"); recovery }.padding(),
+                                         size: .init(width: 390, height: 844), light: true)
+            let text = try recognize(image).joined(separator: " ")
+            XCTAssertTrue(text.contains("Server unavailable"), text)
+            XCTAssertEqual(text.contains("Open Settings"), result != .other, text)
+            XCTAssertEqual(text.contains("Turn on Local Network"), result == .denied, text)
+            XCTAssertEqual(text.contains("If you"), result == .timedOut, text)
+        }
+    }
+
+    func testNearbySetupDenialIsReplacedByActualRetryError() async throws {
+        XCTAssertTrue(BonjourPairingError.isLocalNetworkDenial(.dns(Int32(kDNSServiceErr_PolicyDenied))))
+        XCTAssertFalse(BonjourPairingError.isLocalNetworkDenial(.posix(.ETIMEDOUT)))
+        let suite = "LocalNetworkSetup.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let service = SyncSetupService(flag: SyncSetupFeatureFlag(defaults: defaults),
+            beaconStore: InMemoryPresenceBeaconStore(), rendezvousStore: InMemoryPairingRendezvousStore(),
+            deviceID: { "receiver" }, deviceName: { "receiver" }, isConfigured: { false },
+            configProvider: { .init(accounts: [], profiles: []) })
+        var error = BonjourPairingError.localNetworkDenied
+        let model = SyncSetupPairingModel(service: service, makeHostLink: { _ in FailingHost(error: error) })
+        await model.startReceiving(sourceInvite: SyncSetupSourceInvite())
+        XCTAssertEqual(model.phase, .localNetworkDenied)
+        error = .timedOut
+        await model.startReceiving()
+        XCTAssertEqual(model.phase, .failed("Setup timed out. Keep Plozz open on both devices and try again."))
+        await model.startReceiving(sourceInvite: SyncSetupSourceInvite(now: .distantPast))
+        XCTAssertEqual(model.phase, .failed("This setup code expired. Scan a new code on your Apple TV."))
+    }
+
+    func testSettingsReturnRetriesOnlyTheRequestedTripOnce() {
+        var trip = LocalNetworkSettingsTrip.idle
+        XCTAssertFalse(trip.returned(in: .background))
+        XCTAssertFalse(trip.returned(in: .active))
+        trip = .opening
+        XCTAssertFalse(trip.returned(in: .inactive))
+        XCTAssertTrue(trip.returned(in: .active))
+        trip = .opening
+        XCTAssertFalse(trip.returned(in: .background))
+        XCTAssertFalse(trip.returned(in: .inactive))
+        XCTAssertTrue(trip.returned(in: .active))
+        XCTAssertFalse(trip.returned(in: .background))
+        XCTAssertFalse(trip.returned(in: .active))
+    }
+
+    private final class FailingHost: PairingLinkHosting {
+        let error: BonjourPairingError
+        init(error: BonjourPairingError) { self.error = error }
+        func awaitConnection() async throws -> any PairingLink { throw error }
+    }
+
+    func testNewProfileOpensOnProviderChoicesAndChoosesLibrariesOnlyAfterConnecting() async throws {
+        let suite = "PhoneProfileSource.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profileStore = ProfileStore(defaults: defaults)
+        profileStore.setFirstRunProfileSetupComplete(true)
+        let accounts = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "media", name: "Media", baseURL: URL(string: "https://media.invalid")!, provider: .jellyfin)
+        let account = Account(server: server, userID: "existing", userName: "Existing", deviceID: "fixture")
+        try accounts.add(account, token: "fixture")
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults),
+                                   accountStore: accounts, profileStore: profileStore)
+        app.saveProfile(.init(id: nil, name: "New viewer", avatarSymbol: "person", colorIndex: 0))
+        for _ in 0..<200 where app.profileOnboardingStep == nil { await Task.yield() }
+        XCTAssertEqual(app.profileOnboardingStep, .source)
+        let viewer = app.profiles.activeProfileID
+        let image = try await render(PlozziOSProfileOnboardingCover(appModel: app).environment(\.themePalette, .dark),
+                                     size: CGSize(width: 390, height: 844), light: false)
+        let text = try recognize(image).joined(separator: " ")
+        XCTAssertTrue(text.contains("Jellyfin") && text.contains("Plex"), text)
+        XCTAssertFalse(text.contains("No sources") || text.contains("Saved for") || text.contains("Not Now"), text)
+        app.skipProfileSource(generation: app.profiles.selectionGeneration)
+        XCTAssertEqual(app.profileOnboardingStep, .source)
+        app.beginManagedServerPresentation()
+        XCTAssertTrue(app.connectedSetupAccounts.isEmpty)
+        XCTAssertTrue(app.persist([account.session(token: "fixture")]))
+        app.finishManagedServerPresentation()
+        for _ in 0..<200 where app.pendingLibrarySelection == nil { await Task.yield() }
+        XCTAssertEqual(app.pendingLibrarySelection?.accountIDs, [account.id])
+        let generation = app.profiles.selectionGeneration
+        app.settings.homeVisibility.setEnabled(false, for: "media:movies")
+        app.goBackInProfileSetup(from: .source, generation: generation)
+        XCTAssertNil(app.pendingLibrarySelection)
+        XCTAssertEqual(app.connectedSetupAccounts.map(\.id), [account.id])
+        app.goBackInProfileSetup(from: .source, generation: generation)
+        XCTAssertEqual(app.profileOnboardingStep, .details)
+        app.saveSetupDetails(.init(id: viewer, name: "Renamed", avatarSymbol: "moon.fill", colorIndex: 2),
+                             generation: generation, continuing: true)
+        XCTAssertEqual(app.profiles.activeProfile.name, "Renamed")
+        XCTAssertEqual(app.profileOnboardingStep, .source)
+        app.revisitProfileLibraries(generation: generation)
+        XCTAssertEqual(app.profileOnboardingStep, .libraries)
+        XCTAssertFalse(app.settings.homeVisibility.isEnabled("media:movies"))
+        app.advanceProfileOnboarding()
+        XCTAssertEqual(app.profileOnboardingStep, .seerr)
+        XCTAssertEqual(app.profiles.storedActiveAccountIDs(for: viewer), [account.id])
+        XCTAssertFalse(app.profiles.activeProfile.needsSetup)
+    }
+
+    func testSourcesShowOnlyTheViewersConnectionsBeforeAddAndUseTheWebsiteLogo() async throws {
         let artwork = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { context in
             UIColor(red: 0, green: 1, blue: 0.25, alpha: 1).setFill()
             context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
@@ -29,16 +156,23 @@ final class ServerSetupPresentationTests: XCTestCase {
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             let accounts = AccountStore(secureStore: InMemorySecureStore())
+            let profileStore = ProfileStore(defaults: defaults)
+            profileStore.setFirstRunProfileSetupComplete(true)
             try accounts.add(Account(
                 id: "fixture", server: .init(id: "fixture", name: "Example source",
                 baseURL: origin.appendingPathComponent("playlist.m3u"), provider: .iptv),
                 userID: "viewer", userName: "Viewer", deviceID: "fixture"
             ), token: "fixture")
-            accounts.setActiveAccountIDs([])
+            try accounts.add(Account(
+                id: "other", server: .init(id: "other", name: "Private playlist", baseURL: origin, provider: .iptv),
+                userID: "other", userName: "IPTV", deviceID: "fixture"
+            ), token: "fixture")
+            accounts.setActiveAccountIDs(["fixture"])
             let app = PlozziOSAppModel(
                 appAdmissionStore: AppAdmissionStore(defaults: defaults),
-                accountStore: accounts, profileStore: ProfileStore(defaults: defaults)
+                accountStore: accounts, profileStore: profileStore
             )
+            XCTAssertTrue(app.isActiveProfileAuthorized)
             for width in [CGFloat(390), 834] {
                 let image = try await render(
                     NavigationStack {
@@ -52,7 +186,7 @@ final class ServerSetupPresentationTests: XCTestCase {
                 request.recognitionLevel = .accurate
                 request.recognitionLanguages = ["en-US"]
                 try VNImageRequestHandler(cgImage: image).perform([request])
-                attach(image, name: "Sources-add-first-website-logo-\(width)")
+                attach(image, name: "Personal-sources-website-logo-\(width)")
                 let recognized = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                 let add = try XCTUnwrap(request.results?.first {
                     $0.topCandidates(1).first?.string == "Add Source"
@@ -60,8 +194,8 @@ final class ServerSetupPresentationTests: XCTestCase {
                 let source = try XCTUnwrap(request.results?.first {
                     $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains("Example source") == true
                 }, "\(recognized)")
-                XCTAssertGreaterThan(add.boundingBox.minY, source.boundingBox.maxY,
-                                     "Add Source must appear above the saved sources")
+                XCTAssertGreaterThan(source.boundingBox.minY, add.boundingBox.maxY)
+                XCTAssertFalse(recognized.contains { $0.contains("Private playlist") })
                 let bytes = try rgba(image)
                 let logoPixels = stride(from: 0, to: bytes.count, by: 4).filter {
                     bytes[$0] < 20 && bytes[$0 + 1] > 230 && bytes[$0 + 2] < 100
@@ -74,6 +208,42 @@ final class ServerSetupPresentationTests: XCTestCase {
         } catch {
             await server.stop()
             throw error
+        }
+    }
+
+    func testLiveFormatMenuAppearsForXtreamButNotAPlaylistOnTheSameHost() async throws {
+        let suite = "SourceFormats.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let profileStore = ProfileStore(defaults: defaults)
+        profileStore.setFirstRunProfileSetupComplete(true)
+        let origin = try XCTUnwrap(URL(string: "https://provider.test"))
+        let sources = [(UUID().uuidString, IPTVCredential.Mode.xtream), (UUID().uuidString, .playlist)]
+        for (id, mode) in sources {
+            let credential = try IPTVCredential(mode: mode, address: origin, username: "viewer", password: "fixture")
+            try store.add(Account(id: id, server: .init(id: id, name: "Test source",
+                                  baseURL: origin, provider: .iptv),
+                                  userID: "viewer", userName: "Viewer", deviceID: "test"), token: try credential.encoded())
+        }
+        store.setActiveAccountIDs(sources.map(\.0))
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults),
+                                   accountStore: store, profileStore: profileStore)
+        XCTAssertTrue(app.isActiveProfileAuthorized)
+        var scope = app.sourceSettingsScope(onAdd: {}, onAddUser: { _ in })
+        scope.reloadLibraries = {}
+        for (id, mode) in sources {
+            let image = try await render(
+                NavigationStack {
+                    ProfileSourceDetail(profileID: app.profiles.activeProfileID, accountID: id,
+                                        scope: { scope }, isAuthorized: { app.isActiveProfileAuthorized }) { EmptyView() }
+                }.environment(app.profiles), size: CGSize(width: 440, height: 900), light: false
+            )
+            let text = try recognize(image)
+            XCTAssertTrue(text.contains("Rename source"), "\(text)")
+            XCTAssertEqual(text.contains("Live stream format"), mode == .xtream, "\(text)")
+            let showsTransportStream = text.contains { $0.split(separator: " ").first == "MPEG-TS" }
+            XCTAssertEqual(showsTransportStream, mode == .xtream, "\(text)")
         }
     }
 
@@ -115,7 +285,7 @@ final class ServerSetupPresentationTests: XCTestCase {
         }
     }
 
-    func testHomeEmptyStatesRenderBlueMascotInBothAppearances() async throws {
+    func testClassicHomeEmptyStatesRenderBlueMascotInBothAppearances() async throws {
         XCTAssertNotNil(UIImage(named: "PlozzLogo"))
         for size in [CGSize(width: 390, height: 844), CGSize(width: 768, height: 1024)] {
             for hasAccounts in [false, true] {
@@ -126,6 +296,7 @@ final class ServerSetupPresentationTests: XCTestCase {
                             onReceiveSetup: hasAccounts ? nil : {}
                         )
                         .background(light ? ThemePalette.light.backgroundBase : ThemePalette.dark.backgroundBase)
+                        .environment(\.plozzBrand, .classic)
                         .environment(\.themePalette, light ? ThemePalette.light : .dark),
                         size: size, light: light
                     )
@@ -414,15 +585,16 @@ final class ServerSetupPresentationTests: XCTestCase {
         XCTAssertEqual(app.pendingPairingInvite, invite.encoded())
         defer { app.pendingPairingInvite = nil }
         for size in [CGSize(width: 320, height: 568), CGSize(width: 768, height: 1024)] {
+            var cancelled = false
             let image = try await render(
-                PlozziOSSyncSetupReceiveView(appModel: app, sourceInvite: invite, onClose: {})
+                PlozziOSSyncSetupReceiveView(appModel: app, sourceInvite: invite, onClose: { cancelled = true })
                     .environment(\.themePalette, ThemePalette.dark),
-                size: size, light: false
+                size: size, light: false, exercise: tapReceiveCancel
             )
             let text = try recognize(image).joined(separator: " ")
             XCTAssertTrue(text.contains("Check your Apple TV"), text)
             XCTAssertTrue(text.contains("matching code"), text)
-            XCTAssertTrue(text.contains("Cancel"), text)
+            XCTAssertTrue(cancelled)
             XCTAssertFalse(text.contains("Scan this QR"), text)
             attach(image, name: "TV source scan \(size)")
         }
@@ -431,17 +603,33 @@ final class ServerSetupPresentationTests: XCTestCase {
     func testExpiredTVSourceLinkAsksForANewScanWithoutOfferingBrokenRetry() async throws {
         let app = PlozziOSAppModel()
         let invite = SyncSetupSourceInvite(now: Date().addingTimeInterval(-300))
+        var cancelled = false
         let image = try await render(
-            PlozziOSSyncSetupReceiveView(appModel: app, sourceInvite: invite, onClose: {})
+            PlozziOSSyncSetupReceiveView(appModel: app, sourceInvite: invite, onClose: { cancelled = true })
                 .environment(\.themePalette, ThemePalette.light),
-            size: .init(width: 390, height: 844), light: true
+            size: .init(width: 390, height: 844), light: true, exercise: tapReceiveCancel
         )
         let text = try recognize(image).joined(separator: " ")
         XCTAssertTrue(text.contains("expired"), text)
         XCTAssertTrue(text.contains("Scan a new code"), text)
-        XCTAssertTrue(text.contains("Cancel"), text)
+        XCTAssertTrue(cancelled)
         XCTAssertFalse(text.contains("Try Again"), text)
         attach(image, name: "Expired TV source scan")
+    }
+
+    private func tapReceiveCancel(in window: UIWindow) throws {
+        func bar(in view: UIView) -> UINavigationBar? {
+            (view as? UINavigationBar) ?? view.subviews.lazy.compactMap { bar(in: $0) }.first
+        }
+        let item = try XCTUnwrap(bar(in: window)?.topItem)
+        let leading = (item.leftBarButtonItems ?? []) + item.leadingItemGroups.flatMap(\.barButtonItems)
+        let button = try XCTUnwrap(leading.first)
+        if let action = button.primaryAction {
+            UIButton(primaryAction: action).sendActions(for: .primaryActionTriggered)
+        } else {
+            let action = try XCTUnwrap(button.action)
+            XCTAssertTrue(UIApplication.shared.sendAction(action, to: button.target, from: button, for: nil))
+        }
     }
 
     func testReceivedSetupKeepsContinueVisibleWithManyServersAndProfiles() async throws {

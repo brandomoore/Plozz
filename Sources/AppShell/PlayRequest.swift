@@ -20,6 +20,41 @@ import AniListService
 import MALService
 import LastFmService
 
+/// Keep the resolved file and its live authorization together until the user
+/// chooses a start position. A later prompt for the same title is a new intent.
+struct PlaybackResumeIntent: Identifiable {
+    let id = UUID()
+    let item: MediaItem
+    let linkAuthorization: (@MainActor () -> Bool)?
+
+    init(_ item: MediaItem, linkAuthorization: (@MainActor () -> Bool)? = nil) {
+        self.item = item
+        self.linkAuthorization = linkAuthorization
+    }
+
+    @MainActor var isAuthorized: Bool { linkAuthorization?() != false }
+
+    @MainActor func present(
+        settings: PlaybackSettings, playRequest: Binding<PlayRequest?>,
+        resumePrompt: Binding<PlaybackResumeIntent?>, playlist: () -> VideoPlaylistPlaybackContext? = { nil }
+    ) {
+        guard isAuthorized else { return }
+        if item.effectiveDiscPlayback(default: settings.discPlayback) != .openMenu,
+           settings.shouldAskBeforeResuming(at: item.resumePosition) {
+            playRequest.wrappedValue = nil
+            resumePrompt.wrappedValue = self
+        } else {
+            resumePrompt.wrappedValue = nil
+            playRequest.wrappedValue = request(at: item.resumePosition ?? 0, playlist: playlist())
+        }
+    }
+
+    @MainActor func request(at position: TimeInterval, playlist: VideoPlaylistPlaybackContext? = nil) -> PlayRequest? {
+        guard isAuthorized else { return nil }
+        return PlayRequest(item: item, startPosition: position, playlist: playlist, linkAuthorization: linkAuthorization)
+    }
+}
+
 /// A fully-resolved request to present the player for an item at an explicit
 /// start position (seconds). `startPosition` of `0` means "start over".
 struct PlayRequest: Identifiable, Equatable {
@@ -28,6 +63,7 @@ struct PlayRequest: Identifiable, Equatable {
     let traceID: UUID
     let requestedAt: Date
     let playlist: VideoPlaylistPlaybackContext?
+    let linkAuthorization: (@MainActor () -> Bool)?
 
     /// Resolves the show's remembered version HERE, so no play path can skip it.
     ///
@@ -42,9 +78,11 @@ struct PlayRequest: Identifiable, Equatable {
         requestedAt: Date = Date(),
         versionPreferences: any VersionPreferenceStoring = VersionPreferenceStore(),
         capabilities: MediaCapabilities = .detected(),
-        playlist: VideoPlaylistPlaybackContext? = nil
+        playlist: VideoPlaylistPlaybackContext? = nil,
+        linkAuthorization: (@MainActor () -> Bool)? = nil
     ) {
-        self.item = DetailPlaybackSelection.playbackReady(
+        self.linkAuthorization = linkAuthorization
+        self.item = linkAuthorization != nil ? item : DetailPlaybackSelection.playbackReady(
             item,
             preferences: versionPreferences,
             capabilities: capabilities

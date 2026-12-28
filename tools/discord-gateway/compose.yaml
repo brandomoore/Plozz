@@ -1,0 +1,20 @@
+name: plozz-discord
+services:
+  listener:
+    build:
+      context: ..
+      dockerfile: discord-gateway/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    secrets: [discord, dispatch]
+    logging:
+      options:
+        max-size: 5m
+        max-file: "2"
+secrets:
+  discord:
+    file: ${PLOZZ_GATEWAY_SECRETS:?Set the absolute secrets directory}/discord
+  dispatch:
+    file: ${PLOZZ_GATEWAY_SECRETS:?Set the absolute secrets directory}/dispatch

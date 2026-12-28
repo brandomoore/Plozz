@@ -87,8 +87,10 @@ struct DetailHeroView: View, Equatable {
     @Environment(HeroTrailerController.self) private var heroTrailerController
     @Environment(HeroBackgroundSettingsModel.self) private var heroBackground
     @Environment(\.detailHeaderSettings) private var detailHeaderSettings
+    @Environment(\.personalRatingMenu) private var personalRatingMenu
+    @Environment(\.supplementalRatings) private var supplementalRatings
     @Environment(\.discPlaybackDefault) private var discPlaybackDefault
-    @Environment(\.plozzAppTextScale) private var appTextScale
+    @Environment(\.plozzHeroBaseTextScale) private var appTextScale
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.seasonRequestContextID) private var seasonRequestContextID
@@ -278,7 +280,7 @@ struct DetailHeroView: View, Equatable {
     /// to the hero top" correction (see ``onHeroActionFocused``); the per-button
     /// bool focus states above still own their local colour/behaviour tweaks.
     private enum HeroRowAction: Hashable {
-        case play, trailer, watchlist, watched, refresh, more, request, parent
+        case play, trailer, watchlist, watched, rating, refresh, more, request, parent
     }
 
     /// The action-row control that currently holds focus, or `nil` when focus is
@@ -444,6 +446,10 @@ struct DetailHeroView: View, Equatable {
         PlozzTypography.scale(local: headerRatingPreferences.textSize.scale, app: appTextScale)
     }
 
+    private var metadataScale: CGFloat {
+        PlozzTypography.heroMetadataScale(local: headerRatingPreferences.textSize.scale, app: appTextScale)
+    }
+
     // MARK: - Visible item actions (discoverability)
 
     /// The subject of watched-state actions: the play target when it differs from
@@ -548,12 +554,12 @@ struct DetailHeroView: View, Equatable {
     /// button: there is nothing to press.
     @ViewBuilder
     private func scheduleBadge(_ text: LocalizedStringResource) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14 * textScale, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 14 * metadataScale, style: .continuous)
         Text(text)
-            .font(.system(size: PlozzTypography.heroSchedule.scaled(by: textScale).pointSize, weight: .semibold))
+            .font(.system(size: PlozzTypography.heroSchedule.scaled(by: metadataScale).pointSize, weight: .semibold))
             .foregroundStyle(Color.primary)
-            .padding(.horizontal, 18 * textScale)
-            .padding(.vertical, 10 * textScale)
+            .padding(.horizontal, 18 * metadataScale)
+            .padding(.vertical, 10 * metadataScale)
             .background {
                 if #available(tvOS 26.0, *) {
                     shape.fill(.regularMaterial)
@@ -562,7 +568,7 @@ struct DetailHeroView: View, Equatable {
                 }
             }
             .overlay {
-                shape.stroke(Color.primary.opacity(0.16), lineWidth: textScale)
+                shape.stroke(Color.primary.opacity(0.16), lineWidth: metadataScale)
             }
             .padding(.bottom, 6)
             .contentTransition(.opacity)
@@ -646,7 +652,7 @@ struct DetailHeroView: View, Equatable {
     private var hasHeroActionButtons: Bool {
         heroWatchlistAction != nil || heroWatchedAction != nil
             || heroParentNavigationAction != nil
-            || showsMoreMenu
+            || showsMoreMenu || personalRatingMenu != nil
     }
 
     /// Whether the discovery request/status pill should render: a discovery title
@@ -656,7 +662,7 @@ struct DetailHeroView: View, Equatable {
     private var showsRequestPill: Bool {
         guard isDiscoveryItem else { return false }
         switch requestCTA {
-        case .request, .requested, .awaitingRelease, .downloading: return true
+        case .request, .requested, .awaitingApproval, .awaitingRelease, .downloading: return true
         case .play, .unavailable: return false
         }
     }
@@ -695,37 +701,8 @@ struct DetailHeroView: View, Equatable {
     /// wrapping facts row. The content-rating certificate is rendered separately
     /// beside the genres.
     private var featureBadges: [MediaBadge] {
-        // When the user has picked a non-default version from the picker,
-        // prefer that version's own resolution/HDR/audio badges so the hero
-        // row reflects what Play will actually target (e.g. switching from a
-        // 4K HDR Atmos remux to a 720p SDR WEB-DL flips Dolby Vision / HDR10
-        // / 7.1 off and shows the 720p file's facts). Falls through to the
-        // focused item's own tech badges, then to the series-derived fallback
-        // for a series/season hero whose episode mediaInfo hasn't loaded.
-        //
-        // We ALSO use the selected version when there's only one but it carries
-        // authoritative `sourceMetadata` (a synthesised cross-server version):
-        // for a title merged across servers the loaded `item.mediaInfo` can be a
-        // sparse/low-quality copy (e.g. a 720p SDR stereo file from whichever
-        // server the page opened against) while the effective source's version
-        // holds the real 4K HDR10/Atmos facts. Without this the hero rendered
-        // the sparse item facts even though Play targeted the rich source.
-        // Intrinsic single versions (no `sourceMetadata`) still defer to
-        // `item.technicalBadges`, which is authoritative for a direct full fetch
-        // and can be richer than the version's flattened fields.
-        if let selected = versions.first(where: { $0.id == selectedVersionID }) ?? versions.first,
-           versions.count > 1 || selected.sourceMetadata != nil {
-            // Reflect ONLY the selected version's own facts. If it carries none of
-            // its own (e.g. an SMB file whose header hasn't been probed yet), show
-            // nothing rather than falling back to `item.technicalBadges` — that's
-            // the merged/representative set borrowed from a DIFFERENT source or
-            // version of this title (a Plex/Jellyfin copy), which mislabels the
-            // selected file (e.g. a Dolby Vision file showing the 1080p SDR copy's
-            // "SDR"). Better to show nothing than the wrong thing.
-            return selected.technicalBadges
-        }
-        let ownTech = item.technicalBadges
-        return ownTech.isEmpty ? fallbackTechnicalBadges : ownTech
+        HeroContentPolicy.fileBadges(versions: versions, selectedID: selectedVersionID, itemBadges: item.technicalBadges)
+            ?? fallbackTechnicalBadges
     }
 
     /// The content-rating certificate badge (e.g. `TV-14`). When the focused
@@ -740,13 +717,11 @@ struct DetailHeroView: View, Equatable {
         )
     }
 
-    /// External ratings to show. Falls back to the backdrop item (the series)
-    /// when the focused item (an episode) carries none of its own, so a show's
-    /// rating stays visible while scrubbing episodes.
     private var heroRatings: [ExternalRating] {
         headerRatingPreferences.headerRatings(
-            from: HeroContentPolicy.ratings(focused: focusedPresentation, root: rootPresentation),
-            isAnime: rootPresentation.isAnime,
+            from: HeroContentPolicy.ratings(focused: focusedPresentation, root: rootPresentation,
+                                            supplemental: supplementalRatings),
+            kind: rootPresentation.kind, isAnime: rootPresentation.isAnime,
             hidesRatings: spoilerSettings.shouldHideRatings(for: item)
         )
     }
@@ -914,7 +889,7 @@ struct DetailHeroView: View, Equatable {
                !isYearOnlySubtitle(subtitle),
                item.kind != .episode {
                 Text(subtitle)
-                    .font(.system(size: 26 * textScale, weight: .medium))
+                    .font(.system(size: 26 * metadataScale, weight: .medium))
                     .plozzForeground(.secondary)
                     .lineLimit(1)
                     .contentTransition(.opacity)
@@ -937,19 +912,19 @@ struct DetailHeroView: View, Equatable {
             // subtitle above — an always-present container costs a spacing gap even
             // with nothing in it.
             if heroRatingBadge != nil || !genreParts.isEmpty {
-                HStack(alignment: .center, spacing: 16 * textScale) {
+                HStack(alignment: .center, spacing: 16 * metadataScale) {
                     if let badge = heroRatingBadge {
                         MediaBadgeChip(badge: badge)
                     }
                     if !genreParts.isEmpty {
                         Text(genreParts.joined(separator: "  ·  "))
-                            .font(.system(size: PlozzTypography.heroMetadata.scaled(by: textScale).pointSize, weight: .medium))
+                            .font(.system(size: PlozzTypography.heroMetadata.scaled(by: metadataScale).pointSize, weight: .medium))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .contentTransition(.opacity)
                     }
                 }
-                .environment(\.metadataTextScale, textScale)
+                .environment(\.metadataTextScale, metadataScale)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .detailEntranceStage(.metadata)
             }
@@ -981,7 +956,7 @@ struct DetailHeroView: View, Equatable {
                             familyGuidanceAge: heroFamilyGuidanceAge,
                             featureBadges: featureBadges
                         )
-                        .environment(\.metadataTextScale, textScale)
+                        .environment(\.metadataTextScale, metadataScale)
                     }
                 }
                 .detailEntranceStage(.metadata)
@@ -990,7 +965,7 @@ struct DetailHeroView: View, Equatable {
             if isDiscoveryItem
                 ? (showsRequestPill
                     || onPlayTrailer != nil
-                    || heroWatchlistAction != nil)
+                    || heroWatchlistAction != nil || personalRatingMenu != nil)
                 : ((playTitle != nil && onPlay != nil) || showsPlayPlaceholder || onPlayTrailer != nil || hasHeroActionButtons) {
                 HStack(spacing: 24) {
                     if isDiscoveryItem {
@@ -1041,6 +1016,11 @@ struct DetailHeroView: View, Equatable {
                     if showsMoreMenu {
                         moreMenu()
                     }
+                    }
+                    if let personalRatingMenu {
+                        personalRatingMenu
+                            .modifier(HeroActionButtonStyle(prominent: false))
+                            .focused($heroActionRowFocus, equals: .rating)
                     }
                 }
                 .padding(.top, 8)
@@ -1139,7 +1119,7 @@ struct DetailHeroView: View, Equatable {
         // compositor lift as the left-side hero content.
         .overlay(alignment: .bottomTrailing) {
             if showsCreditColumn {
-                VStack(alignment: .leading, spacing: 8 * textScale) {
+                VStack(alignment: .leading, spacing: 8 * metadataScale) {
                     if !animeStudioValues.isEmpty {
                         DetailHeroCreditLine(
                             label: "Studio",
@@ -1164,7 +1144,7 @@ struct DetailHeroView: View, Equatable {
                         )
                     }
                 }
-                .font(.system(size: PlozzTypography.heroCredit.scaled(by: textScale).pointSize, weight: .semibold))
+                .font(.system(size: PlozzTypography.heroCredit.scaled(by: metadataScale).pointSize, weight: .semibold))
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: Self.creditColumnWidth, alignment: .trailing)
                 .shadow(color: .black.opacity(colorScheme == .light ? 0.22 : 0.55), radius: 5, y: 1)
@@ -1368,7 +1348,7 @@ struct DetailHeroView: View, Equatable {
                 symbol: .init(for: item), cornerRadius: PlozzMetrics.standard.landscapeCardCornerRadius
             )
         }
-        .blur(radius: spoilerSettings.mode == .blur && spoilerSettings.shouldHideThumbnail(for: item) ? 28 : 0)
+        .blur(radius: source.treatment == .blurred ? 28 : 0)
         .frame(width: width, height: width * 9 / 16)
         .clipShape(
             RoundedRectangle(
@@ -1439,8 +1419,8 @@ struct DetailHeroView: View, Equatable {
         // resume text (`reservedResumeText`) that survives the watched transition,
         // rather than shrinking after a watched transition. Placeholder dimensions
         // never constrain the ready button.
-        let opensMenu = (actionItem ?? item).selectingVersion(selectedVersionID)
-            .effectiveDiscPlayback(default: discPlaybackDefault) == .openMenu
+        let target = (actionItem ?? item).selectingVersion(selectedVersionID)
+        let opensMenu = target.effectiveDiscPlayback(default: discPlaybackDefault) == .openMenu
         let liveResumeText = opensMenu ? nil : resumeText
         let sizingText = reservedResumeText ?? liveResumeText
         let button = Button {
@@ -1474,7 +1454,7 @@ struct DetailHeroView: View, Equatable {
                         onLight: playButtonHasFocus || colorScheme == .light,
                         isPlaceholder: action == nil,
                         isLoading: pendingPrimaryAction?.kind == .play,
-                        separatesEpisodeText: (actionItem ?? item).startsWatching,
+                        separatesEpisodeText: target.startsWatching,
                         systemImage: opensMenu ? "opticaldisc" : (versions.first(where: { $0.id == selectedVersionID })
                             ?? (versions.allSatisfy(\.isExternalSource) ? versions.first : nil))?.isExternalSource == true
                             ? "arrow.up.forward.app" : "play.fill"
@@ -1488,22 +1468,9 @@ struct DetailHeroView: View, Equatable {
         .focused($heroActionRowFocus, equals: .play)
         .accessibilityIdentifier("detail-hero-play")
         .contextMenu {
-            if let onPlayDisc {
-                DiscPlaybackAlternativeAction(
-                    item: (actionItem ?? item).selectingVersion(selectedVersionID)
-                ) { selection in
-                    guard let behavior = selection.discPlaybackOverride else { return }
-                    preparePrimaryAction()
-                    heroTrailerController.stop()
-                    onPlayDisc(behavior)
-                }
-            }
-            if let onPlayExternal {
-                ExternalPlaybackActions(item: (actionItem ?? item).selectingVersion(selectedVersionID)) { player in
-                    preparePrimaryAction()
-                    heroTrailerController.stop()
-                    onPlayExternal(player)
-                }
+            DetailPlayAlternatives(target: { target }, onPlayDisc: onPlayDisc, onPlayExternal: onPlayExternal) {
+                preparePrimaryAction()
+                heroTrailerController.stop()
             }
             heroContextMenu
         }
@@ -1629,7 +1596,7 @@ struct DetailHeroView: View, Equatable {
             .prefersDefaultFocus(true, in: heroActionsScope)
             .focused($heroActionRowFocus, equals: .request)
             .accessibilityLabel("Downloading \(percent) percent")
-        case .requested, .awaitingRelease:
+        case .requested, .awaitingApproval, .awaitingRelease:
             Button {} label: {
                 Label(requestCTA.requestStatusTitle, systemImage: requestCTA.requestStatusSystemImage)
             }
@@ -1965,7 +1932,7 @@ struct DetailHeroView: View, Equatable {
                     seriesBreadcrumb(show, action: action)
                 } else {
                     Text(show)
-                        .font(.system(size: 30 * textScale, weight: .semibold))
+                        .font(.system(size: 30 * metadataScale, weight: .semibold))
                         .plozzForeground(.secondary)
                         .lineLimit(1)
                 }
@@ -2046,7 +2013,7 @@ struct DetailHeroView: View, Equatable {
     private var tmdbLogoFallback: HeroLogoFallback? {
         let source = backdrop
         switch source.kind {
-        case .folder, .collection, .unknown:
+        case .mixedLibrary, .folder, .collection, .unknown:
             return nil
         default:
             break
@@ -2056,6 +2023,31 @@ struct DetailHeroView: View, Equatable {
         })
     }
 
+}
+
+// Keep both MediaItem-backed actions out of the hero's inline view value. Building
+// them inside the nested Play button exhausts the Apple TV main-thread stack.
+private struct DetailPlayAlternatives: View {
+    let target: () -> MediaItem
+    let onPlayDisc: ((DiscPlaybackBehavior) -> Void)?
+    let onPlayExternal: ((ExternalPlayer) -> Void)?
+    let preparePlayback: () -> Void
+
+    var body: some View {
+        if let onPlayDisc {
+            DiscPlaybackAlternativeAction(item: target()) { selection in
+                guard let behavior = selection.discPlaybackOverride else { return }
+                preparePlayback()
+                onPlayDisc(behavior)
+            }
+        }
+        if let onPlayExternal {
+            ExternalPlaybackActions(item: target()) { player in
+                preparePlayback()
+                onPlayExternal(player)
+            }
+        }
+    }
 }
 
 /// The checkmark glyph used by the watched toggle. `progress` (0...1) is the

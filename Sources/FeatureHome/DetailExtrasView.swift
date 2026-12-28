@@ -15,6 +15,7 @@ import UIKit
 struct DetailExtrasView: View {
     let item: MediaItem
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
+    @Environment(\.detailInformationRatings) private var detailInformationRatings
     var selectedSource: MediaSourceRef? = nil
     var selectedVersion: MediaVersion? = nil
     /// Leading inset so the cast row and chip strips align with the hero text
@@ -35,10 +36,10 @@ struct DetailExtrasView: View {
     /// Titles related to this one that the viewer actually has. Empty until
     /// resolved, and empty for good on a title no provider covers.
     var relatedEntries: [RelatedEntry] = []
-    /// Whether related resolution has finished, so the row can hold its space while
-    /// it is still working instead of appearing late and shoving the cast down.
+    /// Whether related resolution has finished, so the row can hold its space while loading.
     var relatedHasResolved: Bool = true
     var onSelectRelated: ((MediaItem) -> Void)? = nil
+    var onSelectTag: ((String, MediaItem) -> Void)? = nil
     var extrasState: LoadState<[MediaExtra]> = .idle
     var onSelectExtra: ((MediaExtra) -> Void)? = nil
     var onRetryExtras: (() -> Void)? = nil
@@ -88,7 +89,7 @@ struct DetailExtrasView: View {
             || showsRelated
             || !item.cast.isEmpty
             || item.overview != nil
-            || !item.ratings.isEmpty
+            || !(detailInformationRatings ?? item.ratings).isEmpty
             || item.familyGuidance?.hasContent == true
             || item.productionYear != nil
             || item.releaseDate != nil
@@ -136,18 +137,28 @@ struct DetailExtrasView: View {
                     ))
                     .id("detail-extras-media")
                 }
-                // Above the cast: "what else is like this" is a browsing decision,
-                // and the viewer is making it now. Who was in it is reference
-                // material they look up afterwards.
-                // Every section carries an EXPLICIT identity.
-                //
-                // `showsRelated` flips as Related resolves, which inserts or
-                // removes a sibling and shifts every following section's
-                // structural position — and with it their identity, silently
-                // resetting their `@State`. `DetailInformationSections` keeps the
-                // About card's "show full overview" flag there, so a Related
-                // resolution landing at the wrong moment discarded the flag and
-                // the sheet never appeared.
+                if !item.detailCredits.isEmpty {
+                    CastRowView(
+                        title: item.detailCredits.contains { !$0.crewRoles.isEmpty } ? "Cast & Crew" : "Cast",
+                        people: item.people,
+                        leadingInset: leadingInset,
+                        onFocusEntered: onCastFocusEntered
+                    )
+                        // Detail pages use a fixed composition; profile display
+                        // density belongs to browse cards, not this cast rail.
+                        .environment(\.plozzMetrics, .standard)
+                        #if os(tvOS)
+                        // Reach even a single cast member from the far end of Episodes.
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .focusSection()
+                        #endif
+                        .modifier(SeriesCastRevealModifier(
+                            model: seriesRecedeModel,
+                            revealsWithoutBrowser: revealsSeriesCastWithoutBrowser,
+                            suppressesFocus: suppressesFocus
+                        ))
+                        .id("detail-extras-cast")
+                }
                 if showsRelated, let onSelectRelated {
                     RelatedRowView(
                         entries: relatedEntries,
@@ -163,30 +174,14 @@ struct DetailExtrasView: View {
                     ))
                     .id("detail-extras-related")
                 }
-                if !item.detailCredits.isEmpty {
-                    CastRowView(
-                        title: item.detailCredits.contains { !$0.crewRoles.isEmpty } ? "Cast & Crew" : "Cast",
-                        people: item.people,
-                        leadingInset: leadingInset,
-                        onFocusEntered: onCastFocusEntered
-                    )
-                        // Detail pages use a fixed composition; profile display
-                        // density belongs to browse cards, not this cast rail.
-                        .environment(\.plozzMetrics, .standard)
-                        .modifier(SeriesCastRevealModifier(
-                            model: seriesRecedeModel,
-                            revealsWithoutBrowser: revealsSeriesCastWithoutBrowser,
-                            suppressesFocus: suppressesFocus
-                        ))
-                        .id("detail-extras-cast")
-                }
                 DetailInformationSections(
                     item: item,
                     horizontalInset: leadingInset,
                     selectedSource: selectedSource,
                     selectedVersion: selectedVersion,
                     externalAvailability: externalAvailability,
-                    spoilerSettings: spoilerSettings
+                    spoilerSettings: spoilerSettings,
+                    onSelectTag: onSelectTag
                 )
                 .disabled(suppressesFocus || !seriesContentRevealed)
                 .id("detail-extras-info")

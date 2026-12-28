@@ -44,6 +44,35 @@ final class VideoNowPlayingCoordinatorTests: XCTestCase {
         sut.end()
     }
 
+    #if os(tvOS)
+    func testRemotePauseAvailabilityFollowsIntentNotBuffering() {
+        let host = NowPlayingHostSpy()
+        host.nowPlayingReady = true
+        host.nowPlayingAdvancing = false
+        let publisher = VideoNowPlayingPublisherSpy()
+        let sut = makeCoordinator(host, publisher)
+        sut.begin(item: movie(), title: "Movie", subtitle: "", position: 0)
+        defer { sut.end() }
+        XCTAssertTrue(publisher.transport.canPause)
+        publisher.command?(.pause)
+        XCTAssertFalse(publisher.transport.canPause)
+        XCTAssertTrue(publisher.transport.canPlay)
+        publisher.command?(.pause)
+        XCTAssertEqual(host.playPauseCommands, [true])
+        host.canResumeFromRepeatedPause = true
+        host.nowPlayingSeeking = true
+        publisher.command?(.pause)
+        host.nowPlayingSeeking = false
+        host.nowPlayingCanPlay = false
+        publisher.command?(.pause)
+        XCTAssertEqual(host.playPauseCommands, [true])
+        host.nowPlayingCanPlay = true
+        publisher.command?(.pause)
+        XCTAssertEqual(host.playPauseCommands, [true, false])
+        XCTAssertTrue(publisher.transport.canPause)
+    }
+    #endif
+
     func testUnknownDurationIsNeitherSeekableNorAssumedLive() {
         let host = NowPlayingHostSpy()
         host.nowPlayingReady = true
@@ -109,6 +138,18 @@ final class VideoNowPlayingCoordinatorTests: XCTestCase {
         publisher.command?(.stop)
         XCTAssertEqual(host.episodes, ["next", "previous"])
         XCTAssertEqual(host.stops, 1)
+        sut.end()
+    }
+
+    func testHandsetLoadFinishingAfterHandoffNeedsExplicitPlayToClaimControls() {
+        let host = NowPlayingHostSpy()
+        let publisher = VideoNowPlayingPublisherSpy()
+        let sut = makeCoordinator(host, publisher)
+        sut.deferInitialActivation()
+        sut.begin(item: movie(), title: "Movie", subtitle: "", position: 0)
+        XCTAssertFalse(publisher.isActive)
+        sut.activate()
+        XCTAssertTrue(publisher.isActive)
         sut.end()
     }
 
@@ -301,6 +342,7 @@ private final class NowPlayingHostSpy: VideoNowPlayingHost {
     var nowPlayingDuration: TimeInterval = 0
     var nowPlayingSpeed = 1.0
     var nowPlayingPaused = false
+    var canResumeFromRepeatedPause = false
     var nowPlayingAdvancing = true
     var nowPlayingReady = false
     var nowPlayingSeeking = false

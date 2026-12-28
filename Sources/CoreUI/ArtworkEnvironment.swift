@@ -58,23 +58,6 @@ public struct ArtworkPresentationPolicy: Equatable, Sendable {
     }
 }
 
-public extension CardCaptionView {
-    var artworkArea: ArtworkArea {
-        switch self {
-        case .home, .homeLibraries: .homeRows
-        case .recommended: .recommended
-        case .search: .search
-        case .watchlist: .watchlist
-        case .related, .filmography, .extras: .details
-        case .episodes: .episodes
-        case .browse: .browse
-        case .collections: .collections
-        case .playlists: .playlists
-        case .continueWatching: .continueWatching
-        }
-    }
-}
-
 private struct ArtworkSettingsKey: EnvironmentKey {
     static let defaultValue = ArtworkSettings.default
 }

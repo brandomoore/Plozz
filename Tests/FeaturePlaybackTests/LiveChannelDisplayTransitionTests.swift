@@ -83,6 +83,20 @@ final class LiveChannelDisplayTransitionTests: XCTestCase {
         XCTAssertFalse(transition.hidesControls)
     }
 
+    func testConfirmedFullscreenRadioReleasesTheVeilWithoutAVideoRangeOrFrame() async {
+        let sleeper = DisplayTransitionSleeper()
+        let transition = makeTransition(sleeper)
+        let token = transition.beginPlayback(isFullscreen: true, changesSource: true, range: nil, settings: .default)
+        let task = Task { await transition.preparePlayback(token) }
+        await eventually { await sleeper.contains(0.1) }
+        await sleeper.release(0.1)
+        let prepared = await task.value
+        XCTAssertTrue(prepared)
+        XCTAssertTrue(transition.hidesControls)
+        transition.update(range: nil, hasPresentedFrame: false, audioOnly: true, failed: false)
+        XCTAssertFalse(transition.hidesControls)
+    }
+
     func testPreviewReadySDRAndDisabledFadesNeverWait() async {
         let transition = LiveChannelDisplayTransition()
         var disabled = PlaybackSettings.default
@@ -138,13 +152,26 @@ final class LiveChannelDisplayTransitionTests: XCTestCase {
         }
     }
 
-    func testOldSDRChannelDoesNotMisclassifyTheIncomingSource() {
+    func testUnknownChannelProbesWithoutBlackUntilItsOwnRangeRequiresMatching() {
         let transition = LiveChannelDisplayTransition()
-        _ = transition.beginPlayback(
-            isFullscreen: true, changesSource: true, range: .sdr,
-            settings: .init(fadeOnFrameRateChange: false))
-        XCTAssertTrue(transition.veil.isVeiled, "The new channel's range is still unknown.")
-        transition.reset()
+        defer { transition.reset() }
+        let settings = PlaybackSettings(fadeOnFrameRateChange: false)
+        for previewRange: SourceDynamicRange? in [nil, .sdr, .dolbyVision] {
+            for incoming: SourceDynamicRange in [.sdr, .hdr10, .dolbyVision] {
+                let probe = transition.beginPlayback(
+                    isFullscreen: true, changesSource: true, range: previewRange, settings: settings)
+                XCTAssertTrue(transition.preparePlaybackImmediatelyIfUnveiled(probe))
+                XCTAssertTrue(transition.waitsForSourceRange, "A preview has not changed the guide's output.")
+                let match = transition.beginPlayback(
+                    isFullscreen: true, changesSource: false, range: incoming, settings: settings)
+                XCTAssertFalse(transition.waitsForSourceRange)
+                XCTAssertEqual(transition.preparePlaybackImmediatelyIfUnveiled(match), !incoming.isHDR)
+                XCTAssertEqual(transition.hidesControls, incoming.isHDR)
+            }
+        }
+        _ = transition.beginPlayback(isFullscreen: true, changesSource: true, range: .dolbyVision,
+                                     wasMatchingDisplay: true, settings: settings)
+        XCTAssertTrue(transition.hidesControls, "Leaving matched HDR must still cover output teardown.")
     }
 
     func testExitHandsOpaqueBlackToRootBeforeOutputRestoreAndDismissal() async throws {

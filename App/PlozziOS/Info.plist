@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>AVInitialRouteSharingPolicy</key>
+	<string>LongFormVideo</string>
 	<key>AniListClientID</key>
 	<string>$(ANILIST_CLIENT_ID)</string>
 	<key>AniListClientSecret</key>
@@ -54,6 +56,10 @@
 	<string>$(LASTFM_SHARED_SECRET)</string>
 	<key>MALClientID</key>
 	<string>$(MAL_CLIENT_ID)</string>
+	<key>MDBListDeviceClientID</key>
+	<string>$(MDBLIST_DEVICE_CLIENT_ID)</string>
+	<key>MDBListPKCEClientID</key>
+	<string>$(MDBLIST_PKCE_CLIENT_ID)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
@@ -62,17 +68,20 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_jellyfin._tcp</string>
+		<string>_emby._tcp</string>
 		<string>_smb._tcp</string>
 		<string>_plozz-pair._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Plozz uses the camera to scan the setup code shown on your other device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Plozz uses your local network to discover media servers and network shares.</string>
+	<string>Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Plozz uses device motion to follow your phone's landscape direction during playback.</string>
 	<key>OMDBAPIKey</key>
 	<string>$(OMDB_API_KEY)</string>
+	<key>OpenSubtitlesAPIKey</key>
+	<string>$(OPENSUBTITLES_API_KEY)</string>
 	<key>PlozzDevelopmentFeature</key>
 	<string>$(PLOZZ_DEV_FEATURE)</string>
 	<key>PlozzReleaseChannel</key>
@@ -119,6 +128,41 @@
 		<string>OpenDyslexic-Bold.otf</string>
 		<string>OpenDyslexic-BoldItalic.otf</string>
 	</array>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>CPTemplateApplicationSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneClassName</key>
+					<string>CPTemplateApplicationScene</string>
+					<key>UISceneConfigurationName</key>
+					<string>Plozz CarPlay</string>
+					<key>UISceneDelegateClassName</key>
+					<string>PlozzCarPlaySceneDelegate</string>
+				</dict>
+			</array>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+				</dict>
+			</array>
+			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Plozz Video</string>
+					<key>UISceneDelegateClassName</key>
+					<string>PlozzExternalDisplaySceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

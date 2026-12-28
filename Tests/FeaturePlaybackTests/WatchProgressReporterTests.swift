@@ -46,6 +46,43 @@ final class WatchProgressReporterTests: XCTestCase {
 
     // MARK: helpers
 
+    func testTrackerOnlyVideoScrobblesAndReleasesWithoutAnySourceTimeline() async {
+        let (sut, host, provider, scrobbler, checkpoints) = makeSUT()
+        provider.trackerWatchHistory?.setEnabled(true)
+        host.engineCurrentTime = 500
+        host.resumePosition = 500
+        await sut.reportStart(isPaused: false, positionOverride: 0)
+        await sut.report(event: .pause, isPaused: true)
+        await sut.report(event: .unpause, isPaused: false)
+        await sut.report(event: .progress, isPaused: false)
+        sut.emitCheckpoint()
+        await sut.report(event: .stop, isPaused: true)
+        let events = await provider.events
+        let releases = await provider.releases
+        let calls = await scrobbler.calls
+        XCTAssertTrue(events.isEmpty)
+        XCTAssertEqual(releases, ["item-1:session-1"])
+        XCTAssertEqual(calls.map(\.event), [.start, .pause, .unpause, .progress, .stop])
+        XCTAssertEqual(checkpoints.samples.map(\.isFinal), [false, true])
+    }
+
+    func testQueuedSourceEventsRespectBothCaptureAndDispatchPolicy() async {
+        let (sut, _, provider, scrobbler, _) = makeSUT()
+        await provider.hold(.start)
+        let start = Task { await sut.reportStart(isPaused: false, positionOverride: 0) }
+        await provider.waitUntilHeld()
+        sut.reportStateChange(paused: true)
+        provider.trackerWatchHistory?.setEnabled(true)
+        sut.reportStateChange(paused: false)
+        await provider.release()
+        await start.value
+        await sut.report(event: .stop, isPaused: true)
+        let events = await provider.events
+        let calls = await scrobbler.calls
+        XCTAssertEqual(events.map(\.event), [.start])
+        XCTAssertEqual(calls.map(\.event), [.start, .pause, .unpause, .stop])
+    }
+
     func testTrackerSamplesRequireActualEngineDurationNotMetadata() async {
         let (sut, host, _, _, recorder) = makeSUT()
         host.engineDuration = 0
@@ -540,7 +577,7 @@ private final class SpyReporterHost: WatchProgressReporterHost {
     var reporterResumePosition: TimeInterval { resumePosition }
 }
 
-private actor RecordingProvider: MediaProvider {
+private actor RecordingProvider: VideoPlaybackSessionReleasing {
     struct Reported {
         let event: PlaybackEvent
         let position: TimeInterval
@@ -550,6 +587,11 @@ private actor RecordingProvider: MediaProvider {
         let sessionID: String?
     }
     private(set) var events: [Reported] = []
+    nonisolated let trackerWatchHistory: TrackerWatchHistory? = TrackerWatchHistory()
+    private(set) var releases: [String] = []
+    func releaseVideoPlaybackSession(itemID: String, sessionID: String) {
+        releases.append("\(itemID):\(sessionID)")
+    }
     private var heldEvent: PlaybackEvent?
     private var continuation: CheckedContinuation<Void, Never>?
 

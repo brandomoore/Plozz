@@ -17,10 +17,17 @@ Plex, Jellyfin and Emby retain their ordinary sign-in and automatic music discov
   endpoints. Song paging walks albums incrementally instead of relying on
   nonstandard empty-search behavior. Repeated album pages fail explicitly.
   Playlist order and duplicate song occurrences are preserved.
+- Global search uses one bounded [`search3`](https://opensubsonic.github.io/docs/endpoints/search3/)
+  request for artists, albums and songs. Playlists remain browse-only: the
+  protocol's `getPlaylists` supports neither a name filter nor a result limit.
 - Playback uses the existing player and account/revision-scoped HTTP resolver.
-  Known native audio containers request `format=raw`; others request MP3
-  transcoding. Actual compatibility and transcoding availability remain
-  server-dependent.
+  Known native containers including FLAC, MP4 audio and elementary EC3/EAC3
+  request `format=raw`; others request MP3 transcoding. When the original
+  suffix is absent, recognized source MIME types can identify those carriers.
+  `transcodedSuffix` does not describe the original. Actual compatibility and
+  transcoding availability remain server-dependent.
+- Recently Played uses the server's recent album list. Song and playlist
+  history are not exposed by this provider.
 - Favorites use `star`/`unstar`. Now-playing and qualified listening submissions
   use `scrobble`; seeking ahead alone does not count as listening.
 - Persisted artwork and playback references contain no credentials.
@@ -31,7 +38,7 @@ Plex, Jellyfin and Emby retain their ordinary sign-in and automatic music discov
 ## Initial limits
 
 No folder picker, alternate connection addresses, playlist editing, server-side
-lyrics or server-history rails yet. Existing optional lyrics fallback still
+lyrics yet. Existing optional lyrics fallback still
 applies. Music browsing uses server album order and indexed artists, rather than
 claiming arbitrary server-side sorting. Classic servers requiring plaintext
 password authentication instead of salted tokens are not supported. API-key

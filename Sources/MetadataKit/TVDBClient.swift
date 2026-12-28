@@ -575,21 +575,27 @@ public actor TVDBClient {
         // parody). If every result is such a variant, the query genuinely wants one,
         // so keep them.
         let filtered = results.filter { !Self.addsUnrequestedVariant(name: $0.name, query: query) }
-        let pool = filtered.isEmpty ? results : filtered
+        var pool = filtered.isEmpty ? results : filtered
 
         var chosen: SearchResult?
-        // An exact year match is the strongest disambiguator when a year is known.
-        if let year, let exact = pool.first(where: { Int($0.year ?? "") == year }) {
-            chosen = exact
+        if let year {
+            if isMovie {
+                chosen = pool.first { Int($0.year ?? "") == year }
+            } else {
+                pool = pool.filter { $0.year.flatMap(Int.init).map { $0 == year } ?? true }
+                let titleKey = Self.normalizedTitleKey(query)
+                chosen = pool.first { $0.matchesSeries(titleKey: titleKey, year: year) }
+            }
         }
         // Otherwise, when there's a same-name collision (>1 result) and we have
         // on-disk episode titles, pick the candidate whose episodes match ours —
         // robust even when only one season was downloaded (season count alone
         // can't tell a 1-season namesake from S1 of a long-running show).
-        if chosen == nil, !isMovie, pool.count > 1, !episodeHints.isEmpty,
+        if chosen == nil, !isMovie, (pool.count > 1 || (year != nil && !pool.isEmpty)), !episodeHints.isEmpty,
            let matched = await disambiguateByEpisodes(pool, hints: episodeHints, query: query, token: token) {
             chosen = matched
         }
+        if !isMovie, year != nil, chosen == nil { return nil }
         // Prefer a result whose name EXACTLY matches the query over TheTVDB's raw
         // relevance order. Without this, a spinoff query ("The Witcher: Blood
         // Origin") whose year is unknown falls back to relevance and picks the more
@@ -939,9 +945,10 @@ public actor TVDBClient {
         }
     }
 
-    private struct SearchResult: Decodable {
+    struct SearchResult: Decodable {
         let tvdb_id: String?
         let name: String?
+        let aliases: [String]?
         let overview: String?
         let image_url: String?
         let year: String?
@@ -951,6 +958,12 @@ public actor TVDBClient {
         struct RemoteID: Decodable {
             let id: String?
             let sourceName: String?
+        }
+
+        func matchesSeries(titleKey: String, year: Int) -> Bool {
+            guard self.year.flatMap(Int.init) == year else { return false }
+            return TVDBClient.namesQueriedTitle(name, query: titleKey)
+                || (aliases ?? []).contains { TVDBClient.namesQueriedTitle($0, query: titleKey) }
         }
 
         func asMetadata() -> TVDBMetadata {

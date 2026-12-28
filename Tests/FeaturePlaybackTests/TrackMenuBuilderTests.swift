@@ -78,10 +78,10 @@ final class SubtitleMenuAvailabilityTests: XCTestCase {
             PlayerTrackOption(id: 2, title: Text("French"), isSelected: false)
         ]
         model.subtitleDownload.canSearch = true
-        XCTAssertEqual(model.trackControlCategories, [.audio, .subtitles, .speed])
+        XCTAssertEqual(model.trackControlCategories, [.subtitles, .audio, .playback])
 
         model.subtitleDownload.canSearch = false
-        XCTAssertEqual(model.trackControlCategories, [.audio, .speed])
+        XCTAssertEqual(model.trackControlCategories, [.audio, .playback])
     }
 }
 
@@ -94,7 +94,7 @@ final class AudioMenuAvailabilityTests: XCTestCase {
         model.audioOptions = [.init(id: 1, title: Text("Dolby Digital 5.1"), isSelected: true)]
         XCTAssertFalse(model.hasSelectableAudio)
         XCTAssertFalse(model.hasAudioControls)
-        XCTAssertEqual(model.trackControlCategories, [.speed])
+        XCTAssertEqual(model.trackControlCategories, [.playback])
         XCTAssertEqual(model.audioOptions.count, 1, "Hiding the control must not discard track metadata")
     }
 
@@ -464,10 +464,11 @@ final class TrackMenuBuilderTests: XCTestCase {
             let options = TrackMenuBuilder.audioOptions(
                 tracks: tracks, selectedID: 11, preferred: ["fr-CA"], locale: locale
             )
-            XCTAssertEqual(options.map(\.id), [10, 11, 12])
+            XCTAssertEqual(options.map(\.id), [10, 12, 11])
             XCTAssertEqual(options.filter(\.isSelected).map(\.id), [11])
-            XCTAssertEqual(options.map(\.nativeTitle), versions.map { "\(language) (\($0), DTS 5.1)" })
-            for (option, version) in zip(options, versions) {
+            let orderedVersions = ["VFQ", "VFI", "VFF"]
+            XCTAssertEqual(options.map(\.nativeTitle), orderedVersions.map { "\(language) (\($0), DTS 5.1)" })
+            for (option, version) in zip(options, orderedVersions) {
                 XCTAssertEqual(
                     option.title,
                     Text(verbatim: language) + Text(verbatim: " (")

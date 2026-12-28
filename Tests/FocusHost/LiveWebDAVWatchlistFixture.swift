@@ -52,7 +52,12 @@ struct LiveWebDAVWatchlistFixture: View {
                         )
                         try service.persist(prepared)
                     }
+                    let profileID = state.profilesModel.activeProfileID
+                    state.profilesModel.setActiveAccountIDs(
+                        state.accountsProviders.accountStore.loadAccounts().map(\.id), for: profileID
+                    )
                     state.profilesModel.markFirstRunProfileSetupComplete()
+                    ProfileAppearanceSetupStore().markCompleted(profileID: profileID)
                     state.profileFlow.setAutomaticallySignIn(true)
                     let introductions = FeatureIntroductionStore()
                     introductions.markCompleted(.navigationStyles)

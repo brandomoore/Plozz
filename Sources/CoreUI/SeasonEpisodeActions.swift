@@ -83,7 +83,19 @@ public struct SeasonEpisodeRequestControls: View {
     }
 
     public var body: some View {
-        if isSubmitting {
+        if let state, state.isRequestable, hasUnavailableEpisodes, !refreshFailed {
+            MediaRequestButton(isSubmitting: isSubmitting, action: onRequest) { loading in
+                SeriesDownloadActionLabel(
+                    title: "Request Season",
+                    subtitle: "Ask for missing episodes to be added to your library.",
+                    systemImage: "plus.circle",
+                    isLoading: loading,
+                    detail: actingName.map { "Requests as \($0)." }
+                ) {}
+            }
+            .buttonStyle(.plain)
+            .disabled(isRefreshing)
+        } else if isSubmitting {
             SeriesDownloadActionLabel(
                 title: "Submitting Library Request…",
                 subtitle: "Ask for missing episodes to be added to your library.",
@@ -95,17 +107,6 @@ public struct SeasonEpisodeRequestControls: View {
                     title: "Retry Season Status",
                     subtitle: "Couldn’t confirm the latest request status.",
                     systemImage: "arrow.clockwise"
-                ) {}
-            }
-            .buttonStyle(.plain)
-            .disabled(isRefreshing)
-        } else if let state, state.isRequestable, hasUnavailableEpisodes {
-            Button(action: onRequest) {
-                SeriesDownloadActionLabel(
-                    title: "Request Season",
-                    subtitle: "Ask for missing episodes to be added to your library.",
-                    systemImage: "plus.circle",
-                    detail: actingName.map { "Requests as \($0)." }
                 ) {}
             }
             .buttonStyle(.plain)
@@ -141,9 +142,8 @@ private struct SeasonEpisodeRequestStatusLabel: View {
         if state.status == .available { return "Available in Your Library" }
         if state.requestFailed || state.requestStatus == .failed { return "Library Request Failed" }
         if state.requestStatus == .declined { return "Library Request Declined" }
-        if state.isAwaitingRelease() { return state.statusTitle }
-        if state.requestStatus == .pending || state.status == .pending { return "Requested for Your Library" }
-        if state.requestStatus == .processing || state.status == .processing { return "Library Request Processing" }
+        if state.isAwaitingApproval || state.isAwaitingRelease() { return state.statusTitle }
+        if state.isInFlight { return "Requested for Your Library" }
         if state.requestStatus == .completed { return "Library Request Completed" }
         return "Season Already Managed"
     }

@@ -12,10 +12,31 @@ actor IPTVTestHTTPServer {
         var delay: Duration = .zero
         var range: Range<Int>?
         var chunkSize = 65_536
+
+        static func rangedFile(_ file: URL, size: Int, type: String, request: String) -> Self {
+            let header = request.components(separatedBy: "\r\n").first {
+                $0.lowercased().hasPrefix("range: bytes=")
+            }
+            guard let header else {
+                return .init(file: file, headers: ["Content-Type": type, "Accept-Ranges": "bytes"])
+            }
+            let bounds = header.dropFirst("range: bytes=".count).split(separator: "-", omittingEmptySubsequences: false)
+            guard bounds.count == 2,
+                  let first = Int(bounds[0]), first >= 0, first < size else { return .init(status: 416) }
+            let last = min(Int(bounds[1]) ?? (size - 1), size - 1)
+            guard last >= first else { return .init(status: 416) }
+            return .init(
+                file: file, status: 206,
+                headers: ["Content-Type": type, "Accept-Ranges": "bytes",
+                          "Content-Range": "bytes \(first)-\(last)/\(size)"],
+                range: first..<(last + 1)
+            )
+        }
     }
 
     private let listener: NWListener
     private let respond: @Sendable (String) -> Response
+    private let beforeResponse: (@Sendable (String) async throws -> Void)?
     private let beforeBodyChunk: (@Sendable () async throws -> Void)?
     private var connections: [UUID: (NWConnection, Task<Void, Never>)] = [:]
     private var stopped = false
@@ -26,10 +47,12 @@ actor IPTVTestHTTPServer {
 
     init(
         beforeBodyChunk: (@Sendable () async throws -> Void)? = nil,
+        beforeResponse: (@Sendable (String) async throws -> Void)? = nil,
         respond: @escaping @Sendable (String) -> Response
     ) throws {
         self.respond = respond
         self.beforeBodyChunk = beforeBodyChunk
+        self.beforeResponse = beforeResponse
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         listener = try NWListener(using: parameters)
@@ -131,6 +154,7 @@ actor IPTVTestHTTPServer {
                 Task { await self?.cancelConnection(id) }
             }
             let text = String(decoding: request, as: UTF8.self)
+            try await beforeResponse?(text)
             let response = respond(text)
             if response.headerDelay != .zero { try await Task.sleep(for: response.headerDelay) }
             let file = try response.file.map { try FileHandle(forReadingFrom: $0) }

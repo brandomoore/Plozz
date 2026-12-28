@@ -147,7 +147,8 @@ public final class LiveTVGuidePreparationModel {
         }
         do {
             try Task.checkCancellation()
-            let availability = try await context.provider.liveTVAvailability()
+            let discovery = try await context.provider.discoverLiveTV(forceRefresh: false)
+            let availability = discovery.availability
             guard isCurrent(context, request: request) else { return }
             try Task.checkCancellation()
             statuses[id]?.channelCount = availability.channelCount
@@ -169,7 +170,7 @@ public final class LiveTVGuidePreparationModel {
             if refresh { await context.provider.invalidateLiveTVGuideCache() }
             try Task.checkCancellation()
             guard isCurrent(context, request: request) else { return }
-            let catalog = try await context.provider.liveTVChannels()
+            let catalog = try await discovery.lineup(from: context.provider)
             guard isCurrent(context, request: request) else { return }
             try Task.checkCancellation()
             let channels = context.provider.usesPerChannelLiveTVGuide

@@ -79,8 +79,9 @@ struct LibraryShowcaseFixture: View {
     }
 }
 
-private struct LibraryShowcaseProvider: MediaProvider, CapabilityReporting {
+struct LibraryShowcaseProvider: MediaProvider, CapabilityReporting {
     let logo: URL
+    var titles: [MediaItem] = []
     let kind: ProviderKind = .jellyfin
     let capabilities: ProviderCapability = [.libraryCollections, .videoPlaylists]
     let session = UserSession(
@@ -106,7 +107,7 @@ private struct LibraryShowcaseProvider: MediaProvider, CapabilityReporting {
     }
 
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
-        MediaPage(items: [], startIndex: page.startIndex, totalCount: 0)
+        MediaPage(items: Array(titles.dropFirst(page.startIndex).prefix(page.limit)), startIndex: page.startIndex, totalCount: titles.count)
     }
     func libraries() async throws -> [MediaLibrary] { [] }
     func continueWatching(limit: Int) async throws -> [MediaItem] { resumeItems }

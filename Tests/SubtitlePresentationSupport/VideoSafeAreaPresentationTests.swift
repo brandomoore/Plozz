@@ -64,7 +64,7 @@ final class VideoSafeAreaPresentationTests: XCTestCase {
             ] {
                 engine.normalizedPicture = normalized
                 engine.activePictureSourceID = UUID()
-                zoom.settings = .onDemandDefault
+                zoom.settings.mode = .picture
                 for fillsScreen in [true, false, true] {
                     zoom.setPinchZoom(fillsScreen: fillsScreen)
                     XCTAssertEqual(zoom.settings.mode, .picture)
@@ -198,6 +198,9 @@ final class VideoSafeAreaPresentationTests: XCTestCase {
         let outputParent = try XCTUnwrap(engine.output.superview)
 
         let cases: [(CGSize, UIEdgeInsets)] = [
+            (CGSize(width: 678, height: 466), UIEdgeInsets(top: 0, left: 84, bottom: 34, right: 0)),
+            (CGSize(width: 678, height: 466), UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 84)),
+            (CGSize(width: 951, height: 669), UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 84)),
             (CGSize(width: 390, height: 844), UIEdgeInsets(top: 59, left: 0, bottom: 34, right: 0)),
             (CGSize(width: 844, height: 390), UIEdgeInsets(top: 0, left: 59, bottom: 21, right: 0)),
             (CGSize(width: 844, height: 390), UIEdgeInsets(top: 0, left: 0, bottom: 21, right: 59)),
@@ -210,12 +213,12 @@ final class VideoSafeAreaPresentationTests: XCTestCase {
         for (size, insets) in cases {
             host.traitOverrides.userInterfaceIdiom = size.width >= 1000 ? .pad : .phone
             window.testInsets = insets
-            window.frame = CGRect(origin: .zero, size: size)
+            window.bounds = CGRect(origin: .zero, size: size)
             host.view.frame = window.bounds
             host.view.setNeedsLayout()
             video.safeAreaInsetsDidChange()
             window.layoutIfNeeded()
-            try await waitUntil {
+            try await waitUntil("Expected a \(size) video viewport; window: \(window.bounds), host: \(host.view.bounds), video: \(video.bounds)") {
                 window.layoutIfNeeded()
                 return video.bounds.size == size && marker.bounds.width > 0
             }
@@ -274,11 +277,8 @@ final class VideoSafeAreaPresentationTests: XCTestCase {
                 XCTAssertEqual(engine.currentTime, 10)
                 XCTAssertEqual(engine.output.bounds.size, video.bounds.size)
                 if setting.mode == .fit {
-                    XCTAssertTrue(safe.insetBy(dx: -0.001, dy: -0.001).contains(expected))
-                    XCTAssertEqual(max(expected.width / safe.width, expected.height / safe.height), 1, accuracy: 0.001)
-                    if size.width > size.height {
-                        XCTAssertEqual(expected.midY, video.bounds.midY, accuracy: 0.001)
-                    }
+                    let fullFit = try XCTUnwrap(SubtitleOverlayGeometry.aspectFitRect(in: video.bounds, aspectRatio: 16 / 9))
+                    assertRect(engine.output.convert(source, to: video), equals: fullFit)
                 }
                 if setting.mode == .fill {
                     XCTAssertTrue(expected.insetBy(dx: -0.001, dy: -0.001).contains(video.bounds))
@@ -297,16 +297,17 @@ final class VideoSafeAreaPresentationTests: XCTestCase {
         video.layoutIfNeeded()
         let normal = try XCTUnwrap(PlayerVideoZoom().videoRect(in: video.bounds, aspectRatio: 16 / 9))
         assertRect(try XCTUnwrap(video.videoRect), equals: normal)
-        video.update(zoom: PlayerVideoZoom(), fitsInsideSafeArea: true)
+        let safeZoom = PlayerVideoZoom(mode: .picture, pictureFitsInsideSafeArea: true)
+        video.update(zoom: safeZoom, fitsInsideSafeArea: true)
         XCTAssertNotEqual(video.videoRect, normal)
         engine.continuesPlaybackInBackground = true
-        video.update(zoom: PlayerVideoZoom(), fitsInsideSafeArea: true)
+        video.update(zoom: safeZoom, fitsInsideSafeArea: true)
         assertRect(try XCTUnwrap(video.videoRect), equals: normal)
         XCTAssertNil(video.fitBounds)
         engine.continuesPlaybackInBackground = false
-        video.update(zoom: PlayerVideoZoom(), fitsInsideSafeArea: true)
+        video.update(zoom: safeZoom, fitsInsideSafeArea: true)
         XCTAssertNotEqual(video.videoRect, normal)
-        video.update(zoom: PlayerVideoZoom(), fitsInsideSafeArea: false)
+        video.update(zoom: safeZoom, fitsInsideSafeArea: false)
         assertRect(try XCTUnwrap(video.videoRect), equals: normal)
         XCTAssertTrue(engine.transportCalls.isEmpty)
     }

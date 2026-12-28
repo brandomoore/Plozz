@@ -4,6 +4,38 @@ import FeaturePlayback
 import Foundation
 
 enum PlozzigenPlaybackFailure {
+    static func addDecoderEvidence(to evidence: inout NetworkFilePlaybackEvidence, info: PlaybackErrorInfo?, error: Error?) {
+        if let code = info?.ffmpegErrorCode, code < 0 { evidence.ffmpegCode = Int32(exactly: code) }
+        guard let error else { return }
+        // A thrown demux error can precede publication of engine.errorInfo.
+        var underlying: NSError? = error as NSError
+        for _ in 0..<6 {
+            guard let current = underlying else { break }
+            if current.domain == "AetherEngine.DemuxerError" {
+                if let code = current.userInfo["AetherFFmpegErrorCode"] as? Int, code < 0 {
+                    evidence.ffmpegCode = Int32(exactly: code)
+                }
+                if evidence.stage == .engine {
+                    switch current.code {
+                    case 0: evidence.reason = .demuxOpen
+                    case 1: evidence.reason = .demuxStreamInfo
+                    case 2: evidence.reason = .demuxRead
+                    default: break
+                    }
+                }
+                break
+            }
+            underlying = current.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        if evidence.stage == .engine, let engineError = error as? AetherEngineError {
+            switch engineError {
+            case .noVideoStream: evidence.reason = .noVideoStream
+            case .noAudioStream: evidence.reason = .noAudioStream
+            default: break
+            }
+        }
+    }
+
     static func classify(
         _ info: PlaybackErrorInfo?, fallbackError: Error? = nil
     ) -> StreamingPlaybackFailure? {

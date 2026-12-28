@@ -242,7 +242,7 @@ public struct ExpandableOverviewText: View {
     private var overviewText: Text {
         if style == .inline {
             #if os(tvOS)
-            Text(verbatim: text.overviewPlainText)
+            Text(text.overviewWithoutLinks)
             #else
             Text(text.overviewMarkdownWithLegibleLinks(
                 textColor: palette.primaryText, accent: palette.accent
@@ -347,7 +347,7 @@ public struct ExpandableOverviewText: View {
             // follows, and with the focus effect suppressed the page still reads
             // as continuous prose rather than a list of buttons.
             ForEach(Array(Self.paragraphs(of: text).enumerated()), id: \.offset) { _, paragraph in
-                Text(verbatim: paragraph)
+                (style == .inline ? Text(paragraph.overviewWithoutLinks) : Text(verbatim: paragraph))
                     .font(.system(size: 29))
                     .foregroundStyle(palette.primaryText)
                     .fixedSize(horizontal: false, vertical: true)

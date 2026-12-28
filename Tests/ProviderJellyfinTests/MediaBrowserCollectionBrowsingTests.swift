@@ -69,8 +69,10 @@ final class MediaBrowserCollectionBrowsingTests: XCTestCase {
             XCTAssertTrue(query.contains(URLQueryItem(name: "StartIndex", value: "60")))
             XCTAssertTrue(query.contains(URLQueryItem(name: "Limit", value: "3")))
             XCTAssertTrue(query.contains(URLQueryItem(name: "EnableUserData", value: "true")))
-            XCTAssertTrue(try XCTUnwrap(query.first { $0.name == "Fields" }?.value)
-                .split(separator: ",").contains("UserData"))
+            let fields = try XCTUnwrap(query.first { $0.name == "Fields" }?.value).split(separator: ",")
+            XCTAssertTrue(fields.contains("UserData"))
+            XCTAssertEqual(fields.contains("MediaSources"), kind == .emby)
+            XCTAssertEqual(fields.contains("MediaStreams"), kind == .emby)
             XCTAssertFalse(query.contains { ["SortBy", "SortOrder", "IncludeItemTypes"].contains($0.name) })
         }
     }

@@ -89,7 +89,7 @@ public actor TrackerTokenCoordinator {
             let refresh = startSharedOperation(key: key, renewsExpiredTokens: true) {
                 try await self.sharedAccess(
                     store: store, configuration: configuration, revision: revision,
-                    exchange: { try await auth.refresh($0) }
+                    exchange: { try await auth.refreshGrant($0) }
                 )
             }
             let access = try await refresh.task.value
@@ -117,7 +117,7 @@ public actor TrackerTokenCoordinator {
                 inFlightOperations[id] = nil
             }
             do {
-                let refreshed = try await auth.refresh(previous.refreshToken)
+                let refreshed = try await auth.refreshGrant(previous)
                     .inheritingAccountIdentity(from: previous)
                 try Task.checkCancellation()
                 guard revisions[key, default: 0] == revision,

@@ -40,6 +40,38 @@ public struct ServerValidator: Sendable {
         let state: String
     }
 
+    /// Neither an advertisement nor a conventional port identifies a server.
+    /// Some Emby releases omit ProductName; their public ping identifies them.
+    func validateDiscoveredServer(_ baseURL: URL) async throws -> MediaServer {
+        var endpoint = Endpoint(path: "/System/Info/Public", redirectPolicy: .doNotFollow)
+        endpoint.maximumResponseBytes = 32 * 1024
+        endpoint.redactsURLForLogging = true
+        let info = try await manualHTTP.decode(PublicInfo.self, from: endpoint, baseURL: baseURL)
+        guard let id = info.Id, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let name = info.ServerName, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AppError.invalidResponse
+        }
+        if provider == .jellyfin {
+            guard info.ProductName?.caseInsensitiveCompare("Jellyfin Server") == .orderedSame else {
+                throw AppError.invalidResponse
+            }
+            return MediaServer(id: id, name: name, baseURL: baseURL, provider: provider, version: info.Version)
+        }
+        guard provider == .emby else { throw AppError.invalidResponse }
+        let product: String
+        if let declared = info.ProductName {
+            product = declared
+        } else {
+            try Task.checkCancellation()
+            var ping = Endpoint(path: "/System/Ping", redirectPolicy: .doNotFollow)
+            ping.maximumResponseBytes = 128
+            let (data, _) = try await manualHTTP.send(ping, baseURL: baseURL)
+            product = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard product.caseInsensitiveCompare("Emby Server") == .orderedSame else { throw AppError.invalidResponse }
+        return MediaServer(id: id, name: name, baseURL: baseURL, provider: .emby, version: info.Version)
+    }
+
     /// Normalises `rawURL`, confirms a Jellyfin server answers, and returns a
     /// fully-identified `MediaServer`.
     ///

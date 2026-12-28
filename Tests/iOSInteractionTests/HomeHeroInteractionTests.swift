@@ -61,7 +61,7 @@ final class HomeHeroInteractionTests: XCTestCase {
         XCTAssertEqual(artwork.value as? String, "Hero Movie")
         artwork.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         assertDetail("Details for movie from jellyfin")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["BackButton"].tap()
         XCTAssertTrue(artwork.wait(for: \.isHittable, toEqual: true, timeout: 5))
 
         let start = artwork.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3))
@@ -70,7 +70,7 @@ final class HomeHeroInteractionTests: XCTestCase {
         let paged = expectation(for: NSPredicate(format: "value == %@", "Hero Episode"), evaluatedWith: artwork)
         wait(for: [paged], timeout: 5)
         XCTAssertTrue(artwork.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-        XCTAssertFalse(app.navigationBars.buttons.firstMatch.exists,
+        XCTAssertFalse(app.buttons["BackButton"].exists,
                        "A carousel swipe must not activate the artwork link.")
         artwork.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         assertDetail("Details for series from emby")
@@ -87,6 +87,35 @@ final class HomeHeroInteractionTests: XCTestCase {
         capture("series-artwork-during-resolution")
         app.buttons["hero-complete-series-lookup"].tap()
         assertDetail("Details for series from emby")
+    }
+
+    func testPartialHeroSwipesWithTwoTitles() {
+        checkPartialHeroSwipes(count: 2)
+    }
+
+    func testPartialHeroSwipesWithThreeTitles() {
+        checkPartialHeroSwipes(count: 3)
+    }
+
+    private func checkPartialHeroSwipes(count: Int) {
+        app.terminate()
+        app.launchArguments += ["--hero-native-chrome", "--hero-paging-artwork"]
+        if count == 3 { app.launchArguments.append("--hero-third-slide") }
+        app.launch()
+        let indicator = app.otherElements["Hero item"]
+        XCTAssertTrue(indicator.waitForExistence(timeout: 15))
+        for (startX, endX, hold, page) in [
+            (0.50, 0.37, 0.5, 1), // Below the page threshold: return.
+            (0.65, 0.34, 0.5, 2),
+            (0.35, 0.66, 0.5, 1), // With two slides, next and previous share an ID.
+            (0.65, 0.34, 0.0, 2)  // Flick without pausing before lift.
+        ] {
+            let start = app.coordinate(withNormalizedOffset: .init(dx: startX, dy: 0.3))
+            let end = app.coordinate(withNormalizedOffset: .init(dx: endX, dy: 0.3))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: hold > 0 ? .slow : .fast, thenHoldForDuration: hold)
+            let paged = expectation(for: NSPredicate(format: "value == %@", "\(page) of \(count)"), evaluatedWith: indicator)
+            wait(for: [paged], timeout: 4)
+        }
     }
 
     func testFailedShowLookupStillOffersRetryFromSeededDetail() throws {
@@ -132,6 +161,60 @@ final class HomeHeroInteractionTests: XCTestCase {
         XCTAssertEqual(artwork.value as? String, "Hero Movie", "Vertical scrolling must not page the carousel.")
     }
 
+    func testVerticalRailDetailPlayRestsAboveWindowBottomAndScrollsWithThePage() throws {
+        try checkVerticalRailHeroLayout(unfolded: false)
+    }
+
+    func testUnfoldedHomeShowsPagingDotsAndDetailPlayRestsAboveWindowBottom() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try checkVerticalRailHeroLayout(unfolded: true)
+    }
+
+    private func checkVerticalRailHeroLayout(unfolded: Bool) throws {
+        app.terminate()
+        app.launchArguments += ["--hero-native-chrome"]
+        app.launch()
+        let home = app.buttons["Home"].firstMatch
+        let search = app.buttons["Search"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertTrue(search.exists)
+        try XCTSkipUnless(abs(home.frame.midX - search.frame.midX) < 4
+                          && abs(home.frame.midY - search.frame.midY) > 30,
+                          "Requires a native vertical tab rail.")
+        let artwork = app.buttons["home-hero-artwork-detail"]
+        XCTAssertTrue(artwork.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let contentFrame = artwork.frame
+        let viewport = app.windows.firstMatch.frame
+        if unfolded {
+            try XCTSkipUnless(viewport.width > viewport.height && viewport.height > 600,
+                              "Requires an unfolded Duo in landscape.")
+            let dots = app.otherElements["Hero item"]
+            XCTAssertTrue(dots.exists)
+            XCTAssertTrue(viewport.contains(dots.frame), "Paging dots \(dots.frame) outside \(viewport)")
+            captureScreens("unfolded-home-hero")
+        }
+        artwork.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        let detail = app.buttons["detail-hero-play"]
+        XCTAssertTrue(detail.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let restingBottom = detail.frame.maxY
+        XCTAssertEqual(viewport.maxY - restingBottom, 24, accuracy: 2)
+        XCTAssertTrue(app.staticTexts["Details for movie from jellyfin"].firstMatch.exists)
+        if unfolded {
+            let starring = app.staticTexts["Starring Alex Montgomery"]
+            let director = app.staticTexts["Director Jo Lee"]
+            XCTAssertTrue(starring.waitForExistence(timeout: 5))
+            XCTAssertTrue(director.exists)
+            XCTAssertEqual(director.frame.minX, starring.frame.minX, accuracy: 2)
+            let leadingInset = detail.frame.minX - contentFrame.minX
+            XCTAssertEqual(contentFrame.maxX - starring.frame.maxX, leadingInset, accuracy: 2)
+            captureScreens("unfolded-detail-hero")
+        } else {
+            capture("vertical-rail-detail-hero")
+        }
+        app.scrollViews.firstMatch.swipeUp()
+        XCTAssertTrue(!detail.isHittable || detail.frame.maxY < restingBottom - 24)
+    }
+
     func testNativeHeroChromePreservesActionsAndTabNavigation() {
         app.terminate()
         app.launchArguments += ["--hero-native-chrome"]
@@ -143,12 +226,7 @@ final class HomeHeroInteractionTests: XCTestCase {
         let profile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings for ")).firstMatch
         XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
         capture("native-home-hero")
-        for (index, screen) in XCUIScreen.screens.enumerated() {
-            let attachment = XCTAttachment(screenshot: screen.screenshot())
-            attachment.name = "native-home-hero-screen-\(index)"
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
+        captureScreens("native-home-hero")
 
         play.tap()
         XCTAssertTrue(app.staticTexts["hero-play-count"].wait(for: \.label, toEqual: "1", timeout: 5))
@@ -160,6 +238,16 @@ final class HomeHeroInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Search fixture"].waitForExistence(timeout: 5), app.debugDescription)
         app.buttons["Home"].firstMatch.tap()
         XCTAssertTrue(artwork.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
+    private func captureScreens(_ name: String) {
+        for (index, screen) in XCUIScreen.screens.enumerated() {
+            let attachment = XCTAttachment(screenshot: screen.screenshot())
+            attachment.name = "\(name)-screen-\(index)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
     }
 
     func testReturningFromPlayingTrailerKeepsMovieAndResumeAction() {
@@ -240,7 +328,7 @@ final class HomeHeroInteractionTests: XCTestCase {
             XCTAssertLessThan(play.frame.width, 130, "Plain movie Play should fit its icon and label.")
             XCTAssertGreaterThanOrEqual(play.frame.height, 44)
             capture("detail-hero-glass")
-            let back = app.navigationBars.buttons.firstMatch
+            let back = app.buttons["BackButton"]
             let backFrame = back.frame
             app.scrollViews.firstMatch.swipeUp()
             XCTAssertTrue(back.isHittable)
@@ -314,7 +402,7 @@ final class HomeHeroInteractionTests: XCTestCase {
     private func assertDetail(_ text: String) {
         let detail = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         XCTAssertTrue(detail.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(app.navigationBars.buttons.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["BackButton"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["home-hero-artwork-detail"].wait(
             for: \.isHittable, toEqual: false, timeout: 5
         ))

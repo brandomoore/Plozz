@@ -234,17 +234,17 @@ def main():
         expected_platform = "AppleTVOS" if args.platform == "tvos" else "iPhoneOS"
         if info.get("CFBundleSupportedPlatforms") != [expected_platform]:
             raise ValueError("Built app does not match the requested device platform.")
-        extension = app / "PlugIns/PlozzTopShelf.appex"
-        if extension.exists():
-            ext_info = plistlib.loads((extension / "Info.plist").read_bytes())
-            ext_signed = plistlib.loads(command(["codesign", "-d", "--entitlements", ":-", str(extension)], environment))
-            if ext_info.get("CFBundleIdentifier") != identity["bundle"] + ".TopShelf" \
-                    or ext_signed.get("com.apple.security.application-groups") \
-                    or ext_signed.get("com.apple.developer.icloud-container-identifiers"):
-                raise ValueError("Top Shelf extension is not isolated.")
-            for key in ["CFBundleVersion", "CFBundleShortVersionString"]:
-                if ext_info.get(key) != info.get(key):
-                    raise ValueError("App and Top Shelf versions differ.")
+        suffix = "TopShelf" if args.platform == "tvos" else "Widgets"
+        extension = app / f"PlugIns/Plozz{suffix}.appex"
+        ext_info = plistlib.loads((extension / "Info.plist").read_bytes())
+        ext_signed = plistlib.loads(command(["codesign", "-d", "--entitlements", ":-", str(extension)], environment))
+        if ext_info.get("CFBundleIdentifier") != identity["bundle"] + "." + suffix \
+                or ext_signed.get("com.apple.security.application-groups") \
+                or ext_signed.get("com.apple.developer.icloud-container-identifiers"):
+            raise ValueError(f"{suffix} extension is not isolated.")
+        for key in ["CFBundleVersion", "CFBundleShortVersionString"]:
+            if ext_info.get(key) != info.get(key):
+                raise ValueError(f"App and {suffix} versions differ.")
         verify_integrations(info)
         preserved = evidence / "Plozz.app"
         command(["ditto", str(app), str(preserved)], environment, timeout=120)

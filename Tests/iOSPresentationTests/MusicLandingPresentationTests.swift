@@ -48,7 +48,7 @@ final class MusicLandingPresentationTests: XCTestCase {
                     let reference = capture(window)
                     navigation.reset()
                     host.rootView = themed(MusicTabView(
-                        accounts: [], controller: controller,
+                        accounts: [], profileID: "music-background-fixture", controller: controller,
                         authenticatedHTTPResolver: MusicBackgroundHTTPResolver(),
                         musicPlayer: settings, showNowPlaying: .constant(false),
                         navigation: navigation, namespace: "music-background-fixture"

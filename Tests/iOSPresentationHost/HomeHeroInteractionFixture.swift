@@ -100,46 +100,43 @@ struct HomeHeroInteractionFixture: View {
         SyncSetupFeatureFlag().isEnabled = false
         if ProcessInfo.processInfo.arguments.contains("--hero-native-chrome") {
             let size = CGSize(width: 900, height: 1200)
-            let image = UIGraphicsImageRenderer(size: size).image { context in
-                UIColor(red: 0.15, green: 0.75, blue: 0.95, alpha: 1).setFill()
-                context.fill(CGRect(origin: .zero, size: size))
-                UIColor(red: 0.25, green: 0.85, blue: 0.95, alpha: 1).setFill()
-                for x in stride(from: 0, to: 900, by: 100) {
-                    context.fill(CGRect(x: x, y: 0, width: 20, height: 1200))
+            var colors: [(URL, UIColor, UIColor)] = [
+                (HeroInteractionProvider.artworkURL, UIColor(red: 0.15, green: 0.75, blue: 0.95, alpha: 1),
+                 UIColor(red: 0.25, green: 0.85, blue: 0.95, alpha: 1))
+            ]
+            if HeroInteractionProvider.usesPagingArtwork {
+                colors.append((HeroInteractionProvider.secondArtworkURL, .systemOrange, .systemYellow))
+            }
+            for (url, background, stripe) in colors {
+                let image = UIGraphicsImageRenderer(size: size).image { context in
+                    background.setFill()
+                    context.fill(CGRect(origin: .zero, size: size))
+                    stripe.setFill()
+                    for x in stride(from: 0, to: 900, by: 100) {
+                        context.fill(CGRect(x: x, y: 0, width: 20, height: 1200))
+                    }
                 }
+                guard let data = image.pngData(),
+                      let cache = ArtworkSession.shared.configuration.urlCache,
+                      let response = HTTPURLResponse(
+                        url: url, statusCode: 200, httpVersion: nil,
+                        headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=86400"]
+                      ) else { fatalError("Unable to prepare full-width hero artwork") }
+                cache.storeCachedResponse(CachedURLResponse(response: response, data: data), for: URLRequest(url: url))
             }
-            guard let data = image.pngData(),
-                  let cache = ArtworkSession.shared.configuration.urlCache,
-                  let response = HTTPURLResponse(
-                    url: HeroInteractionProvider.artworkURL, statusCode: 200, httpVersion: nil,
-                    headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=86400"]
-                  ) else {
-                fatalError("Unable to prepare full-width hero artwork")
-            }
-            cache.storeCachedResponse(
-                CachedURLResponse(response: response, data: data),
-                for: URLRequest(url: HeroInteractionProvider.artworkURL)
-            )
         }
         if ProcessInfo.processInfo.arguments.contains("--hero-logo") {
-            let image = UIGraphicsImageRenderer(size: CGSize(width: 560, height: 100)).image { _ in
+            let data = UIGraphicsImageRenderer(size: CGSize(width: 560, height: 100)).pngData { _ in
                 ("HERO MOVIE" as NSString).draw(
                     at: CGPoint(x: 8, y: 8),
                     withAttributes: [.font: UIFont.boldSystemFont(ofSize: 72), .foregroundColor: UIColor.systemTeal]
                 )
             }
-            guard let data = image.pngData(),
-                  let cache = ArtworkSession.shared.configuration.urlCache,
-                  let response = HTTPURLResponse(
-                    url: HeroInteractionProvider.logoURL, statusCode: 200, httpVersion: nil,
-                    headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=86400"]
-                  ) else {
-                fatalError("Unable to prepare hero logo")
+            do {
+                try data.write(to: HeroInteractionProvider.logoURL, options: .atomic)
+            } catch {
+                fatalError("Unable to prepare hero logo: \(error)")
             }
-            cache.storeCachedResponse(
-                CachedURLResponse(response: response, data: data),
-                for: URLRequest(url: HeroInteractionProvider.logoURL)
-            )
         }
         let accounts = AccountStore(secureStore: InMemorySecureStore())
         let defaults = UserDefaults(suiteName: "HomeHeroInteractionFixture")!
@@ -152,16 +149,21 @@ struct HomeHeroInteractionFixture: View {
             model.accountsProviders.registry.register(kind) { _ in provider }
             do {
                 try accounts.add(provider.account, token: "fixture")
+                try model.accountsProviders.connectAuthenticatedSource(provider.account)
             } catch {
                 fatalError("Unable to prepare hero account: \(error)")
             }
         }
         model.accountsProviders.reloadAccounts()
-        model.settings.heroBackground.settings.homeTrailerEnabled = false
+        model.settings.heroBackground.settings = HeroBackgroundSettings(
+            homeTrailerEnabled: false,
+            detailMode: HeroInteractionProvider.hasDetailTrailer ? .trailer : .off,
+            detailTrailerMuted: true,
+            trailerSources: .serverOnly
+        )
         model.settings.spoilers.settings = .init(
             isEnabled: ProcessInfo.processInfo.arguments.contains("--protect-episodes")
         )
-        model.settings.heroBackground.settings.detailMode = HeroInteractionProvider.hasDetailTrailer ? .trailer : .off
         _appModel = State(initialValue: model)
     }
 
@@ -218,6 +220,7 @@ struct HomeHeroInteractionFixture: View {
                 )
             }
             .scrollClipDisabled()
+            .plozziOSTracksHeroContainerHeight()
             .plozzOnPageAppearanceChange { homePageIsVisible = $0 }
             .overlay(alignment: .topTrailing) {
                 if testsAutoAdvance {
@@ -300,7 +303,6 @@ struct HomeHeroInteractionFixture: View {
         .environment(\.themePalette, colorScheme == .dark ? .dark : .light)
         .environment(\.colorScheme, colorScheme)
         .preferredColorScheme(colorScheme)
-        .plozziOSTracksHeroContainerHeight()
     }
 }
 
@@ -370,15 +372,17 @@ private final class HeroInteractionLookupGate {
     }
 }
 
-private struct HeroInteractionProvider: MediaProvider {
+private struct HeroInteractionProvider: StreamingQualityProviding {
     static var checksEpisodePlay: Bool { ProcessInfo.processInfo.arguments.contains("--hero-hydrated-episode") }
     static var checksMoviePlay: Bool { ProcessInfo.processInfo.arguments.contains("--hero-hydrated-play") }
     static var hasDetailTrailer: Bool { ProcessInfo.processInfo.arguments.contains("--hero-detail-trailer") }
     static let clip = MediaItem(id: "local-trailer", title: "Trailer", kind: .video, isTrailer: true)
     let kind: ProviderKind
     var seriesLookup: HeroInteractionLookupGate?
-    static let logoURL = URL(string: "https://hero.invalid/logo.png")!
+    static let logoURL = URL.temporaryDirectory.appendingPathComponent("home-hero-logo.png")
     static let artworkURL = URL(string: "https://hero.invalid/full-width.png")!
+    static let secondArtworkURL = URL(string: "https://hero.invalid/second-slide.png")!
+    static var usesPagingArtwork: Bool { ProcessInfo.processInfo.arguments.contains("--hero-paging-artwork") }
 
     var account: Account {
         Account(
@@ -397,6 +401,10 @@ private struct HeroInteractionProvider: MediaProvider {
             MediaItem(
                 id: "movie", title: "Hero Movie", kind: .movie,
                 overview: "A movie description in the Home hero.",
+                people: [
+                    MediaPerson(id: "actor", name: "Alex Montgomery", kind: "Actor"),
+                    MediaPerson(id: "director", name: "Jo Lee", kind: "Director")
+                ],
                 runtime: hasDetailTrailer ? 7_200 : nil,
                 resumePosition: hasDetailTrailer ? 600 : nil,
                 backdropURL: ProcessInfo.processInfo.arguments.contains("--hero-native-chrome") ? artworkURL : nil,
@@ -410,6 +418,14 @@ private struct HeroInteractionProvider: MediaProvider {
                 allowsTitleBasedMetadataMatching: false
             ).taggingSource(ProviderKind.emby.rawValue)
         ]
+        if usesPagingArtwork {
+            let second = MediaItem(
+                id: "paging-movie", title: "Second Movie", kind: .movie, backdropURL: secondArtworkURL,
+                allowsTitleBasedMetadataMatching: false
+            ).taggingSource(ProviderKind.emby.rawValue)
+            return ProcessInfo.processInfo.arguments.contains("--hero-third-slide")
+                ? [items[0], second, items[1]] : [items[0], second]
+        }
         return ProcessInfo.processInfo.arguments.contains("--hero-series-loading") ? [items[1]] : items
     }
 
@@ -460,6 +476,12 @@ private struct HeroInteractionProvider: MediaProvider {
         }
         return PlaybackRequest(item: Self.clip, streamURL: url)
     }
+    func playbackInfo(
+        for itemID: String, mediaSourceID: String?, forceTranscode: Bool, streaming: StreamingPlaybackOptions
+    ) async throws -> PlaybackRequest {
+        try await playbackInfo(for: itemID)
+    }
+    func releaseStreamingSession(_ request: PlaybackRequest) async {}
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
 }

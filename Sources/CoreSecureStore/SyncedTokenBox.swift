@@ -38,7 +38,15 @@ public final class SyncedTokenBox<Token: Codable & Sendable>: @unchecked Sendabl
                                   fallbackToPerUser: false, synchronizable: true),
             local: KeychainStore(service: service, userIndependent: false,
                                  fallbackToPerUser: false),
-            allowsSync: { SyncSetupFeatureFlag().allowsAutomaticSignInSync },
+            allowsSync: {
+                #if os(macOS)
+                // Mac uses a local Keychain item; the opt-in CloudKit channel
+                // handles transfer without a synchronizable Keychain write.
+                false
+                #else
+                SyncSetupFeatureFlag().allowsAutomaticSignInSync
+                #endif
+            },
             synchronizableAttribute: { Self.storedSynchronizable(service: service, account: $0) }
         )
     }
@@ -136,6 +144,12 @@ public final class SyncedTokenBox<Token: Codable & Sendable>: @unchecked Sendabl
         guard allowsSync() else {
             try local.setString(raw, for: account)
             try local.setString("1", for: Self.localAuthenticationKey(account))
+            #if os(macOS)
+            if SyncSetupFeatureFlag().allowsAutomaticSync {
+                SyncedTokenRegistry.shared.clearSignedOut(.init(service: service, account: account))
+                SyncedTokenRegistry.shared.noteChanged()
+            }
+            #endif
             return
         }
         do {
@@ -187,6 +201,12 @@ public final class SyncedTokenBox<Token: Codable & Sendable>: @unchecked Sendabl
         try local.removeValue(for: Self.localAuthenticationKey(account))
         guard allowsSync() else {
             try local.removeValue(for: account)
+            #if os(macOS)
+            if SyncSetupFeatureFlag().allowsAutomaticSync {
+                SyncedTokenRegistry.shared.markSignedOut(.init(service: service, account: account))
+                SyncedTokenRegistry.shared.noteChanged()
+            }
+            #endif
             return
         }
         try synced.removeValue(for: account)

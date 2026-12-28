@@ -1,7 +1,7 @@
 import XCTest
 import CoreModels
 import CoreSecureStore
-@testable import AppRuntime
+@testable import CloudSyncRuntime
 
 /// The record name is the only part of a tracker sign-in that travels
 /// unencrypted, so it must be derivable from non-secret identifiers and must

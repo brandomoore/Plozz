@@ -31,6 +31,18 @@ final class LiveTVPreviewControllerTests: XCTestCase {
         XCTAssertNotNil(preview.requestInitialGuideFocus(isActive: true, hasOverlay: false))
     }
 
+    func testNewDestinationVisitCanSwitchFromCategoriesToPreviouslySelectedGuideRow() throws {
+        let model = LiveTVPrototypeModel()
+        let preview = LiveTVPreviewController(model: model)
+        let selected = try XCTUnwrap(model.guideChannels.dropFirst().first?.id)
+        XCTAssertTrue(preview.requestInitialCategoryFocus(isActive: true, hasOverlay: false))
+        preview.resetDestinationEntryFocus()
+        XCTAssertNil(preview.requestInitialGuideFocus(isActive: false, hasOverlay: false, preferredRow: selected))
+        XCTAssertEqual(preview.requestInitialGuideFocus(isActive: true, hasOverlay: false, preferredRow: selected),
+                       selected)
+        XCTAssertFalse(preview.requestInitialCategoryFocus(isActive: true, hasOverlay: false))
+    }
+
     func testInitialFocusNeverReplacesAnExplicitGuideOrPlaybackReturn() {
         let model = LiveTVPrototypeModel()
         let preview = LiveTVPreviewController(model: model)

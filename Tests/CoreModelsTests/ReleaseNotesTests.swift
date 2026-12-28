@@ -29,7 +29,7 @@ final class ReleaseNotesTests: XCTestCase {
         )
         let store = TestReleaseNotesStore(lastSeenReleaseID: "release/045")
         let model = ReleaseNotesModel(
-            catalog: catalog, currentReleaseID: "release/046", store: store
+            catalog: catalog, currentReleaseID: "release/046", store: store, platform: .iOS
         )
         model.prepareForStartup()
         XCTAssertEqual(model.pendingVersionGroups.map(\.version), ["2026.9.29"])
@@ -59,7 +59,7 @@ final class ReleaseNotesTests: XCTestCase {
                        ["release/051.10", "release/051.2", "release/051.1"])
 
         let store = TestReleaseNotesStore(lastSeenReleaseID: "release/051")
-        let model = ReleaseNotesModel(catalog: catalog, currentReleaseID: "release/051.1", store: store)
+        let model = ReleaseNotesModel(catalog: catalog, currentReleaseID: "release/051.1", store: store, platform: .iOS)
         model.prepareForStartup()
         XCTAssertEqual(model.pendingReleases.map(\.id), ["release/051.1"])
         model.dismissStartupNotes()
@@ -129,6 +129,16 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertEqual(catalog.allGroups.map(\.version), ["2026.10.1", "2026.9.29", "2026.9.25"])
     }
 
+    func testOlderAppleVersionCanReceiveALaterDatedStoreHotfix() throws {
+        let catalog = try ReleaseNotesCatalog(releases: [
+            revisedRelease(77, version: "2026.12.11", marketingVersion: "2026.12.11", releasedAt: "2026-12-11"),
+            revisedRelease(76, version: "2026.11.29", marketingVersion: "2026.11.29", releasedAt: "2026-11-29"),
+            revisedRelease(75, version: "2026.12.2", marketingVersion: "2026.11.24", releasedAt: "2026-12-02")
+        ])
+        XCTAssertEqual(catalog.allGroups.map(\.version), ["2026.12.11", "2026.12.2", "2026.11.29"])
+        XCTAssertEqual(catalog.releases(after: "release/075", through: "release/077").map(\.build), [77, 76])
+    }
+
     func testCatalogDecodesAndGroupsSameVersionBuilds() throws {
         let catalog = try makeCatalog()
 
@@ -165,10 +175,11 @@ final class ReleaseNotesTests: XCTestCase {
     }
 
     func testFeaturedContentAppearsOnlyForTheCurrentUnseenRelease() throws {
+        let catalog = try featuredCatalog(platforms: ReleaseNotesPlatform.allCases)
         for platform in ReleaseNotesPlatform.allCases {
             let store = TestReleaseNotesStore(lastSeenReleaseID: "release/048")
             let model = ReleaseNotesModel(
-                catalog: try featuredCatalog(), currentReleaseID: "release/049",
+                catalog: catalog, currentReleaseID: "release/049",
                 store: store, platform: platform
             )
             XCTAssertNil(model.pendingFeaturedContent)
@@ -178,7 +189,7 @@ final class ReleaseNotesTests: XCTestCase {
             XCTAssertNil(model.pendingFeaturedContent)
 
             let reopened = ReleaseNotesModel(
-                catalog: try featuredCatalog(), currentReleaseID: "release/049",
+                catalog: catalog, currentReleaseID: "release/049",
                 store: store, platform: platform
             )
             reopened.prepareForStartup()
@@ -191,7 +202,7 @@ final class ReleaseNotesTests: XCTestCase {
         for lastSeen in ["release/048", "release/049"] {
             let model = ReleaseNotesModel(
                 catalog: try featuredCatalog(), currentReleaseID: "release/050",
-                store: TestReleaseNotesStore(lastSeenReleaseID: lastSeen)
+                store: TestReleaseNotesStore(lastSeenReleaseID: lastSeen), platform: .iOS
             )
             model.prepareForStartup()
             XCTAssertTrue(model.hasPendingStartupNotes)
@@ -213,7 +224,7 @@ final class ReleaseNotesTests: XCTestCase {
         }
         let model = ReleaseNotesModel(
             catalog: try featuredCatalog(), currentReleaseID: "release/049",
-            store: TestReleaseNotesStore(lastSeenReleaseID: "release/048")
+            store: TestReleaseNotesStore(lastSeenReleaseID: "release/048"), platform: .iOS
         )
         model.prepareForStartup()
         XCTAssertEqual(model.pendingFeaturedContent, .discord)
@@ -328,7 +339,7 @@ final class ReleaseNotesTests: XCTestCase {
         let model = ReleaseNotesModel(
             catalog: try makeCatalog(),
             currentReleaseID: "release/003",
-            store: store
+            store: store, platform: .iOS
         )
 
         model.prepareForStartup()

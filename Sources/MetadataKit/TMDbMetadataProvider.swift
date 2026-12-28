@@ -65,6 +65,33 @@ public struct TMDbMetadataProvider: ArtworkProvider {
 
     public var isEnabled: Bool { access.isEnabled }
 
+    func seasonOverviews(seriesID: Int, season: Int, language: String) async throws -> [Int: SourcedValue<String>] {
+        struct Season: Decodable, Sendable {
+            struct Episode: Decodable, Sendable {
+                let id, season_number, episode_number: Int
+                let overview: String?
+            }
+            let season_number: Int
+            let episodes: [Episode]
+        }
+        guard isEnabled, seriesID > 0, season >= 0,
+              let endpoint = url("/3/tv/\(seriesID)/season/\(season)", language: language),
+              let response = try await detailResponse(Season.self, url: endpoint) else { return [:] }
+        guard response.season_number == season else { throw MetadataDiscoveryHTTPError.invalidResponse }
+        var result: [Int: SourcedValue<String>] = [:]
+        var seen = Set<Int>()
+        for episode in response.episodes {
+            guard episode.season_number == season, episode.id > 0, episode.episode_number > 0,
+                  seen.insert(episode.episode_number).inserted else { throw MetadataDiscoveryHTTPError.invalidResponse }
+            if let text = episode.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                result[episode.episode_number] = .init(value: text, source: .tmdb, sourceURL: URL(
+                    string: "https://www.themoviedb.org/tv/\(seriesID)/season/\(season)/episode/\(episode.episode_number)"
+                ))
+            }
+        }
+        return result
+    }
+
     /// Exact catalog evidence, not a playable server item or permission to change its numbering.
     public func episodeIdentity(seriesID: Int, season: Int, episode: Int) async throws -> MediaItem? {
         guard seriesID > 0, season >= 0, episode > 0 else { throw AppError.invalidResponse }
@@ -220,7 +247,7 @@ public struct TMDbMetadataProvider: ArtworkProvider {
         guard access.isEnabled, query.contentType != .music,
               let id = await resolveID(for: query) else { return [] }
         let images = await images(forID: id, isTV: query.isTV)
-        return Self.rankedImagePaths(images?.backdrops, preferNeutral: true, limit: limit)
+        return Self.rankedImagePaths(images?.backdrops, preferNeutral: true, limit: limit, fullWidthBackdrop: true)
             .compactMap { URL(string: "\(imageBase)/original\($0)") }
     }
 
@@ -315,7 +342,7 @@ public struct TMDbMetadataProvider: ArtworkProvider {
     private func backdropPath(for query: MetadataQuery) async -> String? {
         guard let id = await resolveID(for: query) else { return nil }
         let images = await images(forID: id, isTV: query.isTV)
-        return Self.bestImagePath(images?.backdrops, preferNeutral: true)
+        return Self.rankedImagePaths(images?.backdrops, preferNeutral: true, limit: 1, fullWidthBackdrop: true).first
     }
 
     private func logoPath(for query: MetadataQuery) async -> String? {
@@ -690,6 +717,9 @@ public struct TMDbMetadataProvider: ArtworkProvider {
         let wanted = MediaItemIdentity.normalizedTitle(query.title)
         guard !wanted.isEmpty else { return results.first }
         let exact = results.filter { $0.matches(normalizedTitle: wanted) }
+        if query.isTV, let year = query.year {
+            return exact.first { $0.year == year }
+        }
         guard !exact.isEmpty else { return results.first }
         if let year = query.year, let dated = exact.first(where: { $0.year == year }) {
             return dated
@@ -826,10 +856,10 @@ public struct TMDbMetadataProvider: ArtworkProvider {
     }
 
     /// The usable image paths ranked best-first (neutral/preferred language first,
-    /// then by vote average), capped at `limit`. Shared by ``bestImagePath`` and the
-    /// backdrop candidate-set path so both use identical selection logic.
+    /// then by vote average), capped at `limit`. Wide heroes rank source width up
+    /// to the hero decode cap before votes; cards and posters keep their own order.
     static func rankedImagePaths(_ images: [Image]?, preferNeutral: Bool, limit: Int,
-                                 preferredLanguage: String = "en") -> [String] {
+                                 preferredLanguage: String = "en", fullWidthBackdrop: Bool = false) -> [String] {
         guard let images, limit > 0 else { return [] }
         let usable = images.filter { ($0.file_path?.isEmpty == false) }
         guard !usable.isEmpty else { return [] }
@@ -844,6 +874,11 @@ public struct TMDbMetadataProvider: ArtworkProvider {
         return usable.sorted {
             let (lr, rr) = (rank($0), rank($1))
             if lr != rr { return lr < rr }
+            if fullWidthBackdrop {
+                let lhsWidth = min($0.width ?? 0, 2_000)
+                let rhsWidth = min($1.width ?? 0, 2_000)
+                if lhsWidth != rhsWidth { return lhsWidth > rhsWidth }
+            }
             return ($0.vote_average ?? 0) > ($1.vote_average ?? 0)
         }.prefix(limit).compactMap(\.file_path)
     }
@@ -1000,6 +1035,7 @@ public struct TMDbMetadataProvider: ArtworkProvider {
         let file_path: String?
         let iso_639_1: String?
         let vote_average: Double?
+        var width: Int? = nil
     }
 }
 

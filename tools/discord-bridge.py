@@ -31,6 +31,7 @@ MODEL = "gpt-6.1-sol"
 EFFORT = "high"
 MATCHING_CONTEXT_LIMIT = 180000
 MATCHING_RUN_SECONDS = 660
+MAX_EVENT_THREADS = 25
 PINNED_THREAD = 1 << 1
 THUMBS_UP = "\U0001f44d"
 PUBLIC_NOTICE = "Posts and replies automatically sync to GitHub"
@@ -81,9 +82,12 @@ Steps to reproduce:
 3.
 
 How often it happens:
-Screenshots or sanitized diagnostics (optional):
+Report code (if you sent diagnostics):
+Screenshots (optional):
 ```
 Version/build are in Settings, under Support or About depending on your layout. If playback is involved, include the file/stream format and playback engine if known. Don't worry if you don't know every detail.
+
+If you send diagnostics from **Settings → Help & Diagnostics → Send Diagnostics**, put the five-character **Report code** shown afterward in your post, not the logs. Sending diagnostics is optional.
 
 This pinned guide is not a bug report. Please create a new post rather than replying here.""",
     ),
@@ -114,6 +118,9 @@ END = "<!-- plozz-discord-content:end -->"
 FOOTER = "plozz-discord:v1:"
 RESOLUTION_HEADER = "<!-- plozz-testflight-resolution:v1 "
 RESOLUTION_PLATFORMS = ("tvOS", "iOS")
+WITHDRAWN = object()
+AVAILABILITY = "Verified availability"
+UNVERIFIED = "Release status"
 SNOWFLAKE = re.compile(r"[1-9][0-9]{0,19}")
 
 
@@ -516,6 +523,22 @@ def require_channel_permissions(discord, channel, required):
 def thread_created(thread_id):
     milliseconds = (int(snowflake(thread_id)) >> 22) + 1420070400000
     return datetime.fromtimestamp(milliseconds / 1000, timezone.utc)
+
+
+def event_thread_ids(value):
+    identifiers = (value or "").split(",")
+    if len(identifiers) > MAX_EVENT_THREADS:
+        raise BridgeError("Too many Discord threads in one dispatch.")
+    return list(dict.fromkeys(snowflake(identifier) for identifier in identifiers))
+
+
+def public_thread(discord, identifier, since):
+    thread = discord.call("GET", f"/channels/{snowflake(identifier)}")
+    if (thread.get("id") != identifier or thread.get("guild_id") != GUILD
+            or thread.get("parent_id") not in FORUMS or thread.get("type") != 11
+            or thread_created(identifier) < since):
+        raise BridgeError("Linked channel is no longer an eligible public support thread.")
+    return thread
 
 
 def discover_threads(discord, since):
@@ -957,9 +980,28 @@ def excerpt(body, limit, url):
     return discord_chunks(body, limit - len(suffix.encode("utf-16-le")) // 2)[0] + suffix
 
 
+def completed_issue(issue):
+    return (issue["state"] == "closed" and issue.get("state_reason") == "completed"
+            and not any(label["name"] == "duplicate" for label in issue.get("labels", [])))
+
+
 def tracking_embed(index, thread, number):
     url = f"https://github.com/{REPO}/issues/{number}"
     bug = FORUMS[thread["parent_id"]] == "bug"
+    issue = index.issues[number]
+    reason = issue.get("state_reason")
+    title = "Thanks for the report!" if bug else "Thanks for the idea!"
+    if issue["state"] == "closed":
+        if reason == "duplicate" or any(label["name"] == "duplicate" for label in issue.get("labels", [])):
+            title = "Closed — duplicate"
+        elif reason == "not_planned":
+            title = "Closed — not planned"
+        elif reason == "completed":
+            title = "Closed — fixed" if bug else "Closed — implemented"
+        else:
+            title = "Closed on GitHub"
+    elif reason == "reopened":
+        title = "Reopened on GitHub"
     subject = "your bug report" if bug else "your feature request"
     link = f"[GitHub issue #{number}]({url})"
     if index.reports[thread["id"]]["is_issue"]:
@@ -967,7 +1009,7 @@ def tracking_embed(index, thread, number):
     else:
         text = f"{subject.capitalize()} was linked to an existing issue: {link}."
     return {
-        "title": "Thanks for the report!" if bug else "Thanks for the idea!",
+        "title": title,
         "url": url, "description": text + " Replies here are public on GitHub.", "fields": [],
     }
 
@@ -1024,54 +1066,87 @@ def sync_legacy_replies(discord, thread, messages, index, number):
     return True
 
 
-def sync_issue_to_discord(discord, thread, messages, index, number):
+def availability_field(availability, old, proof, delivered):
+    # A regular forum scan has no Apple credentials. Keep the watcher's
+    # result only while it belongs to the same bot-owned milestone.
+    if availability is None:
+        for field in old:
+            if field.get("name") not in (AVAILABILITY, UNVERIFIED):
+                continue
+            value = field.get("value", "")
+            matches = value.endswith(proof) if proof else "#issuecomment-" not in value
+            if matches:
+                return field
+        return None
+    if availability is WITHDRAWN or not availability:
+        if not proof or (availability is not WITHDRAWN and not delivered):
+            return None
+        return {"name": UNVERIFIED, "value": "No current build verified." + proof}
+    return {"name": AVAILABILITY, "value": availability + proof}
+
+
+def sync_issue_to_discord(discord, thread, messages, index, number, *, availability=None):
     issue = index.issues[number]
     was_archived = thread.get("thread_metadata", {}).get("archived", False)
     try:
         embed = tracking_embed(index, thread, number)
         current_resolution = latest_resolution_comment(index, number)
         previous = discord_records(messages, f"issue:{number}")
-        sent = True
+        old = previous[0]["embeds"][0].get("fields", []) if previous else []
+        completed = completed_issue(issue)
+        if issue.get("state_reason") == "reopened" or (issue["state"] == "closed" and not completed):
+            current_resolution = None
+        delivered = current_resolution is not None and current_resolution[1]["status"] == "delivered"
+        proof = ""
         if current_resolution:
             comment, resolution = current_resolution
+            label = "Delivery" if delivered else "Implementation"
+            proof = f"\n[{label}]({embed['url']}#issuecomment-{comment['id']})"
+        verified = availability_field(availability, old, proof, delivered) if completed else None
+        if verified and verified["name"] == UNVERIFIED:
+            current_resolution = None
+            delivered = False
+        sent = True
+        if current_resolution:
             title, text = testflight_update(thread, resolution)
             url = f"{embed['url']}#issuecomment-{comment['id']}"
             details = f"[Details]({url})"
             embed["fields"] = [{"name": title, "value": f"{text} {details}"}]
             key = f"resolution:{number}:{resolution['commit']}:{resolution['status']}"
-            old = previous[0]["embeds"][0].get("fields", []) if previous else []
             # A previously baselined thread must not announce an old milestone just
             # because its wording changed. Recognize the old commit/phase field too.
             phase = "Available in TestFlight" if resolution["status"] == "delivered" else "Implemented; awaiting TestFlight"
             commit = resolution["commit"]
             known = old == [{"name": "Implementation", "value":
                              f"[{commit[:7]}](https://github.com/{REPO}/commit/{commit}) - {phase}"}] or any(
-                field.get("name") == title and field.get("value", "").endswith(details) for field in old
+                (field.get("name") == title and field.get("value", "").endswith(details))
+                or (field.get("name") in (AVAILABILITY, UNVERIFIED) and field.get("value", "").endswith(proof))
+                for field in old
             )
-            if previous and (not known or discord_records(messages, key)):
+            if previous and (not known or discord_records(messages, key)) and (not verified or delivered):
                 # Publish the milestone first: a failed send must not advance the status baseline.
                 sent = discord_upsert(discord, thread, messages, key, {
                     "title": title, "url": url, "description": text,
                 }, previous_key=f"comment:{comment['id']}:0")
+        if verified:
+            embed["fields"] = [verified]
         if sent:
             sent = discord_upsert(discord, thread, messages, f"issue:{number}", embed)
         sent = sync_legacy_replies(discord, thread, messages, index, number) and sent
-        resolution = current_resolution[1] if current_resolution else None
-        delivered = resolution and resolution["status"] == "delivered"
         if (
             sent and delivered and not thread.get("thread_metadata", {}).get("locked")
-            and issue["state"] == "closed" and issue.get("state_reason") == "completed"
+            and completed
             and os.environ.get("TESTFLIGHT_RESOLUTION_ENABLED") == "true"
         ):
             current = index.api.call("GET", f"/repos/{REPO}/issues/{number}")
-            if current["state"] == "closed" and current.get("state_reason") == "completed":
+            if completed_issue(current):
                 was_archived = True
     finally:
         if was_archived and not thread.get("thread_metadata", {}).get("archived"):
             set_thread_archived(discord, thread, True)
 
 
-def sync_release_resolutions(discord, github, *, publish=False):
+def sync_release_resolutions(discord, github, *, publish=False, availability=None):
     """Deliver existing resolution records without report classification or model calls."""
     channels = inspect_discord(discord)
     require_public_notices(channels)
@@ -1085,38 +1160,44 @@ def sync_release_resolutions(discord, github, *, publish=False):
     for identifier, record in index.reports.items():
         number = record["number"]
         try:
-            if not latest_release_resolution(index, number):
+            status = availability(number) if availability and completed_issue(index.issues[number]) else None
+            if status is None and not latest_release_resolution(index, number):
                 continue
             thread = discord.call("GET", f"/channels/{identifier}")
             if thread.get("guild_id") != GUILD or thread.get("parent_id") not in FORUMS or thread.get("type") != 11:
                 raise BridgeError("A resolution's Discord mapping no longer identifies a public support post.")
             messages = thread_messages(discord, identifier)
             print(f"Thread {identifier}: {'synchronize' if publish else 'would synchronize'} release status for #{number}")
+            if status is WITHDRAWN:
+                print(f"Issue #{number}: prior implementation was reopened or reverted.")
+            elif status:
+                print(status)
             if publish:
-                sync_issue_to_discord(discord, thread, messages, index, number)
+                sync_issue_to_discord(discord, thread, messages, index, number, availability=status)
         except BridgeError as error:
             failures.append((error, f"Thread {identifier}: {error}"))
     raise_sync_failures(failures)
 
 
-def sync(discord, github, matcher, channels, since, dry_run=False):
+def sync(discord, github, matcher, channels, since, dry_run=False, thread_ids=None):
     index = GitHubIndex(github)
-    threads = discover_threads(discord, since)
+    targeted = thread_ids is not None
+    threads = [] if targeted else discover_threads(discord, since)
     found = {t["id"] for t in threads}
     totals = {}
     unavailable_votes = set()
     failures = []
     retryable = False
-    for identifier in sorted(set(index.reports) - found, key=int):
-        number = index.reports[identifier]["number"]
+    pending = thread_ids if targeted else sorted(set(index.reports) - found, key=int)
+    for identifier in pending:
         try:
-            linked = discord.call("GET", f"/channels/{snowflake(identifier)}")
-            if (linked.get("id") != identifier or linked.get("guild_id") != GUILD
-                    or linked.get("parent_id") not in FORUMS or linked.get("type") != 11
-                    or thread_created(identifier) < since):
-                raise BridgeError("Linked channel is no longer an eligible public support thread.")
-            threads.append(linked)
+            threads.append(public_thread(discord, identifier, since))
         except BridgeError as error:
+            if targeted:
+                failures.append(f"Thread {identifier}: {error}")
+                retryable |= retryable_failure(error)
+                continue
+            number = index.reports[identifier]["number"]
             unavailable_votes.add(number)
             detail = f"Thread {identifier} (issue #{number}): {error}"
             if isinstance(error, APIError) and error.status == 404 and error.code == 10003:
@@ -1169,7 +1250,8 @@ def sync(discord, github, matcher, channels, since, dry_run=False):
                 if message["id"] == thread["id"] or message.get("author", {}).get("bot") or message.get("type", 0) not in (0, 19):
                     continue
                 index.upsert_source(number, "reply", thread, message)
-            if starter:
+            # A dispatch sees only the changed threads, never the entire voter set.
+            if starter and not targeted:
                 supporters = voters(discord, thread["id"], starter, channels[thread["parent_id"]])
                 aggregate = totals.setdefault(number, {"users": set(), "threads": []})
                 aggregate["users"].update(supporters)
@@ -1197,7 +1279,7 @@ def sync(discord, github, matcher, channels, since, dry_run=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("preflight", "dry-run", "sync", "publish-guides", "publish-testflight-guide"), default="preflight")
+    parser.add_argument("--mode", choices=("preflight", "dry-run", "sync", "sync-threads", "publish-guides", "publish-testflight-guide"), default="preflight")
     parser.add_argument("--make-testflight-read-only", action="store_true",
                         help="Explicitly configure only #testflight's member posting permissions before publishing.")
     args = parser.parse_args()
@@ -1212,13 +1294,19 @@ def main():
         else:
             publish_guides(discord, inspect_discord(discord))
         return
-    if args.mode == "sync":
+    live = args.mode in ("sync", "sync-threads")
+    thread_ids = None
+    if live:
         if os.environ.get("DISCORD_BRIDGE_ENABLED") != "true":
             raise BridgeError("Live mirroring is not enabled.")
         if os.environ.get("GITHUB_REF") != "refs/heads/main" or os.environ.get("GITHUB_REPOSITORY") != REPO:
             raise BridgeError("Live synchronization is permitted only from this repository's main branch.")
-    discord = API("Discord", os.environ.get("DISCORD_BOT_TOKEN"), write=args.mode == "sync")
-    github = API("GitHub", os.environ.get("GITHUB_TOKEN"), write=args.mode == "sync")
+        if args.mode == "sync-threads":
+            if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+                raise BridgeError("Targeted synchronization requires a workflow dispatch.")
+            thread_ids = event_thread_ids(os.environ.get("DISCORD_THREAD_IDS"))
+    discord = API("Discord", os.environ.get("DISCORD_BOT_TOKEN"), write=live)
+    github = API("GitHub", os.environ.get("GITHUB_TOKEN"), write=live)
     channels = inspect_discord(discord)
     matcher = CopilotMatcher(os.environ.get("COPILOT_GITHUB_TOKEN"))
     if args.mode == "preflight":
@@ -1227,7 +1315,7 @@ def main():
         return
     since = public_since(os.environ.get("DISCORD_PUBLIC_SINCE"))
     require_public_notices(channels)
-    sync(discord, github, matcher, channels, since, dry_run=args.mode == "dry-run")
+    sync(discord, github, matcher, channels, since, dry_run=args.mode == "dry-run", thread_ids=thread_ids)
 
 
 if __name__ == "__main__":

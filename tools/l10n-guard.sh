@@ -18,7 +18,7 @@
 # the toolchain changes, so repeat runs cost ~0.2s instead of ~10s.
 #
 # Usage:
-#   tools/l10n-guard.sh                    # scan Sources/, exit 1 on any finding
+#   tools/l10n-guard.sh                    # scan Sources/ and audited app directories
 #   tools/l10n-guard.sh --force            # rebuild the guard binary first
 #
 set -euo pipefail

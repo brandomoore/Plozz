@@ -97,6 +97,25 @@ final class PlexWatchlistTests: XCTestCase {
         XCTAssertTrue(fields.contains("originallyAvailableAt"))
     }
 
+    func testExternalPlexAddSortsAheadOfOlderDatedItem() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/library/sections/watchlist/all", json: """
+        {"MediaContainer":{"size":2,"Metadata":[
+          {"ratingKey":"abc1","type":"movie","title":"External add"},
+          {"ratingKey":"abc2","type":"movie","title":"Earlier Plex add"}]}}
+        """)
+        stub.stub(pathSuffix: "/library/metadata/abc1,abc2/userState", json: """
+        {"MediaContainer":{"UserState":[
+          {"ratingKey":"abc2","watchlistedAt":1600000000},
+          {"ratingKey":"abc1","watchlistedAt":1800000000}]}}
+        """)
+        let external = try await PlexProvider(session: makeSession(), http: stub).watchlist()
+        let older = MediaItem(id: "old", title: "Older add", kind: .movie,
+                              watchlistAddedAt: Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertEqual(WatchlistBrowsePreferences.default.items(from: [older] + external).map(\.title),
+                       ["External add", "Older add", "Earlier Plex add"])
+    }
+
     func testWatchlistMapsItemsAsFavorited() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/sections/watchlist/all", json: """

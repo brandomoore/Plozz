@@ -135,7 +135,7 @@ final class OfflineModePresentationTests: XCTestCase {
         for width in [390.0, 820.0] {
             for notice in [PlozziOSOfflineModeModel.Notice.offlineMode, .noNetwork] {
                 let host = UIHostingController(rootView:
-                    PlozziOSOfflineStatusNotice(notice: notice, palette: .dark, onDismiss: {})
+                    PlozziOSOfflineStatusNotice(notice: notice, palette: .dark, onTurnOff: {}, onDismiss: {})
                         .environment(\.locale, Locale(identifier: "en"))
                         .environment(\.dynamicTypeSize, .large)
                 )
@@ -149,7 +149,7 @@ final class OfflineModePresentationTests: XCTestCase {
 
     func testCompactNoticeExpandsForAccessibilityTextInsteadOfClipping() {
         let host = UIHostingController(rootView:
-            PlozziOSOfflineStatusNotice(notice: .noNetwork, palette: .dark, onDismiss: {})
+            PlozziOSOfflineStatusNotice(notice: .noNetwork, palette: .dark, onTurnOff: {}, onDismiss: {})
                 .environment(\.locale, Locale(identifier: "en"))
                 .environment(\.dynamicTypeSize, .accessibility5)
         )
@@ -407,7 +407,7 @@ final class OfflineModePresentationTests: XCTestCase {
         window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         await show(PlozziOSRootView(appModel: app).environment(\.horizontalSizeClass, .compact), in: window)
         capture(window, name: "offline-context-home-status")
-        for destination in ["discover", "liveTV"] {
+        for destination in ["search", "liveTV"] {
             app.screenshotDirector.tab = destination
             await settle(window)
             capture(window, name: "offline-context-\(destination)")

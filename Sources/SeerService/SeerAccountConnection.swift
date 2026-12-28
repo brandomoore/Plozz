@@ -16,6 +16,8 @@ public struct SeerAccountConnection: Codable, Identifiable, Hashable, Sendable {
     public var name: String
     public var credential: Credential
     public var requiresRelink = false
+    var movieRequests: SeerRequestDefaults?
+    var tvRequests: SeerRequestDefaults?
 
     public enum Credential: Codable, Hashable, Sendable {
         case session(SeerSessionCredential)
@@ -31,6 +33,12 @@ public struct SeerAccountConnection: Codable, Identifiable, Hashable, Sendable {
 
     public var label: String { "\(name.isEmpty ? baseURL.absoluteString : name) · \(accountName)" }
 
+    func hasSameIdentity(as other: Self) -> Bool {
+        SeerServerIdentity(baseURL: baseURL) == SeerServerIdentity(baseURL: other.baseURL)
+            && config.session?.userID == other.config.session?.userID
+            && config.userId == other.config.userId
+    }
+
     var config: SeerConfig {
         switch credential {
         case let .session(session): SeerConfig(baseURL: baseURL, session: session)
@@ -44,7 +52,13 @@ public struct SeerProfileConnections: Codable, Hashable, Sendable {
     public var defaultID: UUID?
     public var lastSuccessfulID: UUID?
     public var rememberLastUsed = false
-    public var askEachTime = false
+    // Older clients require this key when decoding the shared ledger.
+    private var askEachTime = false
+    // A browsing default in an older ledger was never consent to skip the account picker.
+    var useDefaultForRequests: Bool?
+    private var askForQuality: Bool?
+    private var movieRequestMode: SeerRequestMode?
+    private var tvRequestMode: SeerRequestMode?
     // A deliberate empty list must not re-adopt a legacy household key.
     public var configured = false
     /// Device-local, unauthenticated setup progress; never a request destination.
@@ -57,11 +71,35 @@ public struct SeerProfileConnections: Codable, Hashable, Sendable {
         return connections.first { $0.id == id }
     }
 
-    public var offersChoice: Bool { askEachTime || connections.count > 1 }
+    public var offersChoice: Bool { connections.count > 1 && useDefaultForRequests != true }
+
+    public func requestDefaults(for connection: SeerAccountConnection, isTV: Bool) -> SeerRequestDefaults {
+        if let saved = isTV ? connection.tvRequests : connection.movieRequests { return saved }
+        return requestMode(isTV: isTV)?.defaults ?? .init()
+    }
+
+    func requestMode(isTV: Bool) -> SeerRequestMode? {
+        (isTV ? tvRequestMode : movieRequestMode) ?? askForQuality.map { $0 ? .ask : .seerr }
+    }
+
+    mutating func remember(_ mode: SeerRequestMode, isTV: Bool, for connectionID: UUID,
+                           fixed: SeerRequestDefaults?) throws {
+        guard let index = connections.firstIndex(where: { $0.id == connectionID }) else { throw AppError.notFound }
+        if isTV { tvRequestMode = mode } else { movieRequestMode = mode }
+        // A server/profile ID is only meaningful within the connection that supplied it.
+        if let fixed {
+            if isTV { connections[index].tvRequests = fixed }
+            else { connections[index].movieRequests = fixed }
+        }
+    }
 
     mutating func repairSelection() {
         let ids = Set(connections.map(\.id))
-        if defaultID.map(ids.contains) != true { defaultID = connections.first?.id }
+        if defaultID.map(ids.contains) != true {
+            defaultID = connections.first?.id
+            useDefaultForRequests = nil
+        }
+        if connections.count < 2 { useDefaultForRequests = nil }
         if lastSuccessfulID.map(ids.contains) != true { lastSuccessfulID = nil }
     }
 }
@@ -79,6 +117,7 @@ public final class SeerAccountConnectionStore: SeerAccountConnectionStoring, @un
     private struct Ledger: Codable {
         var profiles: [String: SeerProfileConnections] = [:]
         var migrated = false
+        var cloudBindings: [String: Data]?
     }
 
     public init(secureStore: SecureStoring) { self.secureStore = secureStore }
@@ -130,22 +169,55 @@ public final class SeerAccountConnectionStore: SeerAccountConnectionStoring, @un
         var changed: Set<String> = []
         for (profileID, state) in values where allowedProfiles.contains(profileID) {
             guard ledger.profiles[profileID]?.configured != true else { continue }
-            guard !state.connections.isEmpty,
-                  Set(state.connections.map(\.id)).count == state.connections.count,
-                  state.connections.allSatisfy({ connection in
-                      guard SeerServerIdentity(baseURL: connection.baseURL) != nil,
-                            case let .apiKey(key, userID, _) = connection.credential else { return false }
-                      return !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && userID.map { $0 > 0 } != false
-                  }) else { throw AppError.invalidResponse }
-            var imported = state
-            imported.setupServer = nil
-            imported.repairSelection()
-            imported.configured = true
-            ledger.profiles[profileID] = imported
+            ledger.profiles[profileID] = try validatedAPIKeys(state)
             changed.insert(profileID)
         }
         if !changed.isEmpty { try write(ledger) }
         return changed
+    }
+
+    private func validatedAPIKeys(_ state: SeerProfileConnections) throws -> SeerProfileConnections {
+        guard !state.connections.isEmpty,
+              Set(state.connections.map(\.id)).count == state.connections.count,
+              state.connections.allSatisfy({ connection in
+                  guard SeerServerIdentity(baseURL: connection.baseURL) != nil,
+                        case let .apiKey(key, userID, _) = connection.credential else { return false }
+                  return !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && userID.map { $0 > 0 } != false
+              }) else { throw AppError.invalidResponse }
+        var imported = state
+        imported.setupServer = nil
+        imported.repairSelection()
+        imported.configured = true
+        return imported
+    }
+
+    package func cloudBindings() throws -> [String: Data] {
+        lock.lock(); defer { lock.unlock() }
+        return try read().cloudBindings ?? [:]
+    }
+
+    package func eraseAll() throws {
+        lock.lock(); defer { lock.unlock() }
+        try secureStore.removeValue(for: key)
+    }
+
+    /// Save provenance and credentials atomically. A failed Keychain write must
+    /// never leave another iCloud account free to claim an imported credential.
+    package func applyCloudBindings(_ bindings: [String: Data],
+                                    replacements: [String: SeerProfileConnections] = [:]) throws {
+        lock.lock(); defer { lock.unlock() }
+        var ledger = try read()
+        for (id, state) in replacements {
+            if state.connections.isEmpty {
+                var disconnected = SeerProfileConnections()
+                disconnected.configured = true
+                ledger.profiles[id] = disconnected
+            } else {
+                ledger.profiles[id] = try validatedAPIKeys(state)
+            }
+        }
+        ledger.cloudBindings = bindings
+        try write(ledger)
     }
 
     public func importLegacyIfAbsent(_ connection: SeerConnection, profiles: [Profile]) throws {

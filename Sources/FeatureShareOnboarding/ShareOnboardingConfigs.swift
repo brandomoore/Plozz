@@ -1,5 +1,5 @@
 import Foundation
-import AppRuntime
+import ShareRuntimeCore
 import CoreModels
 import FeatureAuthCore
 

@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/discord-bridge.yml
       - tools/discord-bridge.py
+      - tools/discord-gateway/**
       - tools/discord-roadmap.py
       - tools/testflight-discord.py
       - tools/testflight-resolutions.py
@@ -22,9 +23,12 @@ on:
       mode:
         description: Check or sync the issue bridge, or explicitly publish bot-owned guides.
         type: choice
-        options: [preflight, dry-run, sync, publish-guides, publish-testflight-guide, roadmap-check, roadmap-sync, roadmap-setup]
+        options: [preflight, dry-run, sync, sync-threads, publish-guides, publish-testflight-guide, roadmap-check, roadmap-sync, roadmap-setup]
         default: preflight
         required: true
+      thread_ids:
+        description: Comma-separated public thread IDs (sync-threads only).
+        type: string
       make_testflight_read_only:
         description: Explicitly make the existing TestFlight channel read-only before publishing its guide.
         type: boolean
@@ -44,10 +48,11 @@ permissions:
 concurrency:
   group: discord-issue-bridge
   cancel-in-progress: false
+  queue: max
 
 jobs:
   check:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'sync' && inputs.mode != 'publish-guides' && inputs.mode != 'publish-testflight-guide' && !startsWith(inputs.mode, 'roadmap-'))
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'sync' && inputs.mode != 'sync-threads' && inputs.mode != 'publish-guides' && inputs.mode != 'publish-testflight-guide' && !startsWith(inputs.mode, 'roadmap-'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -156,7 +161,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       vars.DISCORD_BRIDGE_ENABLED == 'true' &&
       (github.event_name == 'schedule' ||
-       (github.event_name == 'workflow_dispatch' && inputs.mode == 'sync'))
+       (github.event_name == 'workflow_dispatch' && (inputs.mode == 'sync' || inputs.mode == 'sync-threads')))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -166,6 +171,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/discord-bridge.py
+            /tools/run-bounded.py
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -178,10 +187,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           DISCORD_BRIDGE_ENABLED: ${{ vars.DISCORD_BRIDGE_ENABLED }}
           DISCORD_PUBLIC_SINCE: ${{ vars.DISCORD_PUBLIC_SINCE }}
+          BRIDGE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'sync' }}
+          DISCORD_THREAD_IDS: ${{ inputs.thread_ids }}
           TESTFLIGHT_RESOLUTION_ENABLED: ${{ vars.TESTFLIGHT_RESOLUTION_ENABLED }}
         run: |
           for attempt in 1 2; do
-            if python3 tools/discord-bridge.py --mode sync; then
+            if python3 tools/discord-bridge.py --mode "${BRIDGE_MODE:-sync}"; then
               exit 0
             else
               status=$?

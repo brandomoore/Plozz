@@ -61,10 +61,10 @@ private actor SiloContinueWatchingHTTP: HTTPClient {
 }
 
 extension SiloProviderTests {
-    private func progressPage(_ ids: [String], next: String? = nil, date: String = "2026-11-02T12:00:00Z") -> String {
+    private func progressPage(_ ids: [String], next: String? = nil, date: String = "2026-11-02T12:00:00Z", position: Int = 120) -> String {
         let entries = ids.map {
             """
-            {"media_item_id":"\($0)","position_seconds":120,"duration_seconds":1800,
+            {"media_item_id":"\($0)","position_seconds":\(position),"duration_seconds":1800,
              "completed":false,"updated_at":"\(date)"}
             """
         }.joined(separator: ",")
@@ -94,6 +94,23 @@ extension SiloProviderTests {
         .init(body: #"{"content_id":"live","type":"episode","title":"Episode","series_id":"series:2"}"#)
     }
 
+    func testOnlyCompleteNativeSectionsCanProveAHistoryRemoval() async throws {
+        let raw = try credential().encoded()
+        for (fields, complete) in [(#""total_count":0"#, true), (#""total_count":1"#, false),
+                                   (#""total_count":0,"has_more":true"#, false), (#""item_limit":20"#, false)] {
+            let http = SiloContinueWatchingHTTP(replies: ["/api/v2/home/sections": .init(body:
+                #"{"sections":[{"id":"history","section_type":"continue_watching","items":[],\#(fields)}]}"#
+            )])
+            let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
+            do {
+                let rows = try await provider.completeWatchHistory()
+                XCTAssertTrue(complete && rows.isEmpty)
+            } catch AppError.invalidResponse {
+                XCTAssertFalse(complete)
+            }
+        }
+    }
+
     func testContinueWatchingSkipsMissingProgressAndDoesNotRefetchItFromNextUp() async throws {
         let raw = try credential().encoded()
         let http = SiloContinueWatchingHTTP(
@@ -112,6 +129,69 @@ extension SiloProviderTests {
         XCTAssertEqual(requests.filter { $0.path == "/api/v2/catalog/items/gone" }.count, 1)
         XCTAssertEqual(requests.filter { $0.path == "/api/v2/catalog/items/live" }.count, 1)
         XCTAssertTrue(requests.allSatisfy { $0.headers["X-Profile-Id"] == "profile1" })
+    }
+
+    func testBriefServerNextUpRetainsProgressInHomeAndRawHistory() async throws {
+        let raw = try credential().encoded()
+        let next = """
+        {"id":"next","section_type":"next_up","items":[
+          {"content_id":"series:2","type":"series","title":"Show","play_content_id":"live",
+           "position_seconds":2,"duration_seconds":1800}]}
+        """
+        let http = SiloContinueWatchingHTTP(
+            pages: ["|": progressPage(["live"], position: 2)],
+            replies: [
+                "/api/v2/catalog/items/live": liveEpisode,
+                "/api/v2/home/sections": .init(body: #"{"sections":[\#(next)]}"#),
+                "/api/v2/home/sections/next/items": .init(body: next)
+            ]
+        )
+        let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
+        let items = try await provider.homeContinueWatching(limit: 1, inLibraries: nil, separateNextUp: false)
+        let requests = await http.requests
+        XCTAssertEqual(requests.filter { $0.path == "/api/v2/catalog/items/live" }.count, 1)
+        let history = try await provider.continueWatching(limit: 1)
+        let native = try await provider.serverHomeItems(section: .init(id: "next", kind: .nextUp), limit: 1, excludingLibraryIDs: [])
+        for result in [items, history, native] {
+            let curated = ContinueWatchingPolicy.default.curated(result)
+            XCTAssertEqual(curated.map(\.id), ["live"])
+            XCTAssertEqual(curated.first?.resumePosition, 2)
+            XCTAssertEqual(curated.first?.playedPercentage ?? 0, 2.0 / 1800, accuracy: 0.00001)
+        }
+    }
+
+    func testDismissedCardWithSavedProgressDoesNotReturnToHome() async throws {
+        let raw = try credential().encoded()
+        let http = SiloContinueWatchingHTTP(
+            pages: ["|": progressPage(["movie"], position: 2)],
+            replies: ["/api/v2/catalog/items/movie": catalogMovie("movie"), "/api/v2/home/sections": emptyHome]
+        )
+        let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
+        let history = try await provider.continueWatching(limit: 1)
+        let home = try await provider.homeContinueWatching(limit: 1, inLibraries: nil, separateNextUp: false)
+        XCTAssertEqual(history.map(\.id), ["movie"])
+        XCTAssertTrue(ContinueWatchingPolicy.default.curated(history).isEmpty)
+        XCTAssertTrue(home.isEmpty)
+    }
+
+    func testCombinedSectionSeparatesAnUntouchedSuccessorFromResumedCards() async throws {
+        let raw = try credential().encoded()
+        let http = SiloContinueWatchingHTTP(replies: [
+            "/api/v2/home/sections": .init(body: """
+            {"sections":[{"id":"history","section_type":"continue_watching","items":[
+              {"content_id":"live","type":"episode","series_id":"series","title":"Next"},
+              {"content_id":"movie","type":"movie","title":"Resume","position_seconds":2,
+               "progress_updated_at":"2026-11-02T12:00:00Z"}]}]}
+            """),
+            "/api/v2/catalog": .init(body: #"{"items":[{"content_id":"live","type":"episode","title":"Next"}],"total":1,"total_exact":true,"window_cursor":"w"}"#)
+        ])
+        let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
+        let combined = try await provider.homeContinueWatching(limit: 10, inLibraries: nil, separateNextUp: false)
+        let resume = try await provider.homeContinueWatching(limit: 10, inLibraries: nil, separateNextUp: true)
+        let next = try await provider.homeNextUp(libraryID: "shows", limit: 10)
+        XCTAssertEqual(Set(combined.map(\.id)), ["movie", "live"])
+        XCTAssertEqual(resume.map(\.id), ["movie"])
+        XCTAssertEqual(next.map(\.id), ["live"])
     }
 
     func testContinueWatchingBackfillsMissingItemsWithStableCursorPageSize() async throws {

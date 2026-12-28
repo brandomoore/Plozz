@@ -33,7 +33,7 @@ public struct PlexAccountRecoveryView: View {
 
     public var body: some View {
         if let signIn {
-            PlexAccountLinkView(viewModel: signIn, onCancel: onCancelSignIn)
+            PlexAccountLinkView(viewModel: signIn, isNavigationRoot: false, onCancel: onCancelSignIn)
         } else {
             AccountRecoveryScreen(
                 provider: .plex, name: name, message: message,
@@ -46,60 +46,22 @@ public struct PlexAccountRecoveryView: View {
 
 public struct PlexAccountLinkView: View {
     let viewModel: PlexAuthViewModel
+    let isNavigationRoot: Bool
     let onCancel: () -> Void
 
-    public init(viewModel: PlexAuthViewModel, onCancel: @escaping () -> Void) {
+    public init(viewModel: PlexAuthViewModel, isNavigationRoot: Bool = true, onCancel: @escaping () -> Void) {
         self.viewModel = viewModel
+        self.isNavigationRoot = isNavigationRoot
         self.onCancel = onCancel
     }
 
     public var body: some View {
         #if os(iOS)
-        PlexMobileRecoveryLinkView(viewModel: viewModel, onCancel: onCancel)
+        NavigationStack {
+            PlexMobileLinkView(viewModel: viewModel, isNavigationRoot: isNavigationRoot, onCancel: onCancel)
+        }
         #else
         PlexLinkView(viewModel: viewModel, onCancel: onCancel)
         #endif
     }
 }
-
-#if os(iOS)
-private struct PlexMobileRecoveryLinkView: View {
-    let viewModel: PlexAuthViewModel
-    let onCancel: () -> Void
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        NavigationStack {
-            List {
-                switch viewModel.phase {
-                case .idle, .requesting:
-                    ProgressView("Requesting a Plex link code…")
-                case let .awaitingLink(code, authorizationURL, _):
-                    Section("Link your Plex account") {
-                        Text(verbatim: code)
-                            .font(.largeTitle.monospaced())
-                            .frame(maxWidth: .infinity)
-                            .textSelection(.enabled)
-                        Button("Open Plex to link") { openURL(authorizationURL) }
-                    }
-                case .loadingServers, .selectingServer:
-                    ProgressView("Loading your Plex servers…")
-                case let .error(message):
-                    Text(message)
-                    Button("Try Again") { viewModel.retry() }
-                }
-            }
-            .settingsPageSurface()
-            .navigationTitle("Sign In Again")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark", role: .cancel, action: onCancel)
-                }
-            }
-        }
-        .onAppear { viewModel.startIfNeeded() }
-        .onDisappear { viewModel.cancel() }
-    }
-}
-#endif

@@ -14,7 +14,7 @@ that every change in that PR was adopted.
 
 ## tresby
 
-15 merged or adopted PRs. [Profile](https://github.com/tresby)
+18 merged or adopted PRs. [Profile](https://github.com/tresby)
 
 - HTTP connectivity and per-stream M3U headers:
   [#62](https://github.com/brandomoore/Plozz/pull/62),
@@ -40,6 +40,51 @@ that every change in that PR was adopted.
   [#97](https://github.com/brandomoore/Plozz/pull/97),
   [#102](https://github.com/brandomoore/Plozz/pull/102),
   [#282](https://github.com/brandomoore/Plozz/pull/282).
+- Reusable UIKit Live TV programme grid and pinned time ruler:
+  [#558](https://github.com/brandomoore/Plozz/pull/558), adapted from
+  [43c757c6a7](https://github.com/brandomoore/Plozz/commit/43c757c6a70b4ebe421760651c9f114e0dd1df86).
+- Live HLS DVR scrub previews and HomePod audio on resume:
+  [#579](https://github.com/brandomoore/Plozz/pull/579),
+  [#580](https://github.com/brandomoore/Plozz/pull/580).
+
+## moofone
+
+13 merged or adopted PRs. [Profile](https://github.com/moofone)
+
+- Saved guide-index answers for IPTV guide batches:
+  [#456](https://github.com/brandomoore/Plozz/pull/456), integrated with
+  revision-scoped lineup validation in
+  [e4ba4d28af](https://github.com/brandomoore/Plozz/commit/e4ba4d28af12d58208881eb1c42e87ff7fc2b6c1).
+- Opening Live TV from saved rows and a saved lineup:
+  [#458](https://github.com/brandomoore/Plozz/pull/458), integrated in
+  [028557653b](https://github.com/brandomoore/Plozz/commit/028557653bed90b6fd3193c3242029573bb156ba).
+- Reusing the IPTV lineup lookup and guide document across saved guide reads:
+  [#471](https://github.com/brandomoore/Plozz/pull/471), integrated in
+  [e5291c063f](https://github.com/brandomoore/Plozz/commit/e5291c063f576a6f53258cf1a601055d58f265a4).
+- Per-source Xtream live stream format selection from
+  [#506](https://github.com/brandomoore/Plozz/pull/506)
+  ([original contribution](https://github.com/brandomoore/Plozz/commit/2e17e3492231c637c0b96a0324ba0e2e9f87a68e)),
+  adapted for each viewer's Sources settings. This does not include the PR's
+  fast-start playback changes.
+- Alternate IPTV server addresses, account-scoped failover and parallel portal warmup:
+  [#507](https://github.com/brandomoore/Plozz/pull/507), integrated in
+  [b7d695714f](https://github.com/brandomoore/Plozz/commit/b7d695714f42735b788121461015e4b6e32e400d).
+- Fixes for races during Live TV startup, teardown, handoff and authentication:
+  [#518](https://github.com/brandomoore/Plozz/pull/518), integrated in
+  [75a1148027](https://github.com/brandomoore/Plozz/commit/75a11480271c58ee0d560d2629f97e732f755f61).
+- Live edge renewal, catalog read caching, channel switching, guide updates,
+  and Xtream live format defaults:
+  [#548](https://github.com/brandomoore/Plozz/pull/548),
+  [#549](https://github.com/brandomoore/Plozz/pull/549),
+  [#551](https://github.com/brandomoore/Plozz/pull/551),
+  [#552](https://github.com/brandomoore/Plozz/pull/552),
+  [#553](https://github.com/brandomoore/Plozz/pull/553).
+- Single-channel Live TV fast join and direct transport-stream playback:
+  [#554](https://github.com/brandomoore/Plozz/pull/554), built on
+  [AetherEngine#3](https://github.com/brandomoore/AetherEngine/pull/3) and
+  [AetherEngine#4](https://github.com/brandomoore/AetherEngine/pull/4).
+- Batched Apple build lease finalization and a runner-owned test log reader:
+  [#604](https://github.com/brandomoore/Plozz/pull/604).
 
 ## kristofferR
 
@@ -59,6 +104,25 @@ that every change in that PR was adopted.
   the shared-swatches follow-up
   [7312c0f2a4](https://github.com/brandomoore/Plozz/commit/7312c0f2a4a6faa4358933747b7c16f971c75ca9)
   also references the PR.
+
+## mossline
+
+5 merged or adopted PRs. [Profile](https://github.com/mossline)
+
+- Identifying the song playing in a movie:
+  [#383](https://github.com/brandomoore/Plozz/pull/383).
+- Allowing display sleep while a hero trailer plays:
+  [#392](https://github.com/brandomoore/Plozz/pull/392).
+- In-player Continue Watching:
+  [#393](https://github.com/brandomoore/Plozz/pull/393), adapted to Home
+  preferences in
+  [2fe0dfc6b4](https://github.com/brandomoore/Plozz/commit/2fe0dfc6b43cb3f5094c6ee495408d342b311ef6).
+  The integration preserves the source PR and human co-author credit.
+- Restoring Picture in Picture to the player on app return:
+  [#398](https://github.com/brandomoore/Plozz/pull/398).
+- Adaptive season menu and layout tests:
+  [#522](https://github.com/brandomoore/Plozz/pull/522), shared by iPhone,
+  iPad and Mac as the Adaptive season picker.
 
 ## MargeyShah
 
@@ -94,30 +158,49 @@ that every change in that PR was adopted.
 The #457 source-to-integration reference above was added retrospectively:
 the published integration commit omitted it. Its history has not been rewritten.
 
-## mossline
+## lenisko
 
-4 merged or adopted PRs. [Profile](https://github.com/mossline)
+2 merged or adopted PRs. [Profile](https://github.com/lenisko)
 
-- Identifying the song playing in a movie:
-  [#383](https://github.com/brandomoore/Plozz/pull/383).
-- Allowing display sleep while a hero trailer plays:
-  [#392](https://github.com/brandomoore/Plozz/pull/392).
-- In-player Continue Watching:
-  [#393](https://github.com/brandomoore/Plozz/pull/393), adapted to Home
-  preferences in
-  [2fe0dfc6b4](https://github.com/brandomoore/Plozz/commit/2fe0dfc6b43cb3f5094c6ee495408d342b311ef6).
-  The integration preserves the source PR and human co-author credit.
-- Restoring Picture in Picture to the player on app return:
-  [#398](https://github.com/brandomoore/Plozz/pull/398).
+- Smoother transitions into playback and back to the detail page:
+  [#564](https://github.com/brandomoore/Plozz/pull/564), integrated in
+  [d5435cd406](https://github.com/brandomoore/Plozz/commit/d5435cd406dafa2e6fa234663e9434dcc59538e6).
+- Optional transport feedback for remote jumps, returning focus to Metadata Providers,
+  and explicit side-by-side Apple TV build names, adapted from
+  [#588](https://github.com/brandomoore/Plozz/pull/588).
 
-## moofone
+## Fletcher-Alderton
 
-1 merged or adopted PR. [Profile](https://github.com/moofone)
+1 merged or adopted PR. [Profile](https://github.com/Fletcher-Alderton)
 
-- Saved guide-index answers for IPTV guide batches:
-  [#456](https://github.com/brandomoore/Plozz/pull/456), integrated with
-  revision-scoped lineup validation in
-  [e4ba4d28af](https://github.com/brandomoore/Plozz/commit/e4ba4d28af12d58208881eb1c42e87ff7fc2b6c1).
+- Mouse movement and cursor hiding for the iPad player on Mac:
+  [#612](https://github.com/brandomoore/Plozz/pull/612), adapted from
+  [f02bfd3b39](https://github.com/brandomoore/Plozz/commit/f02bfd3b392f1380b4b744d6484e87c2334e7544)
+  to use UIKit's pointer API.
+
+## gbballpack
+
+1 merged or adopted PR. [Profile](https://github.com/gbballpack)
+
+- Preventing an Apple TV crash when opening Playback Info:
+  [#525](https://github.com/brandomoore/Plozz/pull/525), integrated in
+  [0e56040387](https://github.com/brandomoore/Plozz/commit/0e56040387e25f73833590636c563ffc5128b4c1).
+
+## pkajaba
+
+1 merged or adopted PR. [Profile](https://github.com/pkajaba)
+
+- Automatic Picture in Picture for playing videos on iPhone and iPad,
+  including the per-profile setting, Settings search, and regression tests:
+  [#614](https://github.com/brandomoore/Plozz/pull/614).
+
+## sumps71
+
+1 merged or adopted PR. [Profile](https://github.com/sumps71)
+
+- Preventing an accidental Apple TV player exit when Back overlaps controls
+  auto-hide: [#613](https://github.com/brandomoore/Plozz/pull/613), adapted as a
+  short Back guard without a setting or confirmation dialog.
 
 ## teymourb
 
@@ -126,6 +209,13 @@ the published integration commit omitted it. Its history has not been rewritten.
 - Preserving Dolby Vision conversion for confirmed Profile 7 MEL:
   [#418](https://github.com/brandomoore/Plozz/pull/418), integrated in
   [808dcd7f18](https://github.com/brandomoore/Plozz/commit/808dcd7f1803a90681d4e3de8fece80d905ce9a1).
+
+## tobiasosDev
+
+1 merged or adopted PR. [Profile](https://github.com/tobiasosDev)
+
+- Faster Apple TV startup, Home row navigation, poster rendering and season
+  browsing: [#598](https://github.com/brandomoore/Plozz/pull/598).
 
 ## Keeping credit intact
 

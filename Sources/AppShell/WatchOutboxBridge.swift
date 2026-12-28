@@ -25,7 +25,7 @@ import LastFmService
 /// both guard and converge through one value.
 struct WatchOutboxBridge: Sendable {
     /// Register `(accountID, itemID)` as the live in-app session (idempotent).
-    let beginLiveSession: @MainActor @Sendable (_ accountID: String, _ itemID: String) -> Void
+    let beginLiveSession: @MainActor @Sendable (_ accountID: String, _ item: MediaItem) -> Void
     /// Queue the final convergence mutation, then end the live session and drain
     /// so old progress cannot overwrite the final state. `watchedPercent`
     /// (0...100) is the fraction watched at stop, used to drive the optimistic

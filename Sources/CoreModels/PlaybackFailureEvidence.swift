@@ -70,13 +70,14 @@ public struct PlaybackFailureEvidence: Codable, Equatable, Sendable {
     public var nativeErrors: [ErrorCode]
     public var nativeLogErrors: [ErrorCode]
     public var nativeStatus: NativeStatus?
+    public var nativeHasBufferedMedia: Bool?
     public var nativeAccess: NativeAccess?
     public var delivery: PlaybackDeliveryEvidence?
 
     public init(
         route: Route? = nil, firstFrameReady: Bool? = nil, nativeCapture: NativeCapture? = nil,
         nativeErrors: [ErrorCode] = [], nativeLogErrors: [ErrorCode] = [],
-        nativeStatus: NativeStatus? = nil, nativeAccess: NativeAccess? = nil,
+        nativeStatus: NativeStatus? = nil, nativeHasBufferedMedia: Bool? = nil, nativeAccess: NativeAccess? = nil,
         delivery: PlaybackDeliveryEvidence? = nil
     ) {
         self.route = route
@@ -85,6 +86,7 @@ public struct PlaybackFailureEvidence: Codable, Equatable, Sendable {
         self.nativeErrors = Array(nativeErrors.prefix(8))
         self.nativeLogErrors = Array(nativeLogErrors.suffix(4))
         self.nativeStatus = nativeStatus
+        self.nativeHasBufferedMedia = nativeHasBufferedMedia
         self.nativeAccess = nativeAccess
         self.delivery = delivery
     }

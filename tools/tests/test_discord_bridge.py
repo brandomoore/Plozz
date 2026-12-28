@@ -15,6 +15,7 @@ import sys
 import textwrap
 import unittest
 from contextlib import redirect_stdout
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 
@@ -166,7 +167,7 @@ def synchronize(discord, github, matcher=None, dry_run=False):
     matcher = matcher or Mock(match=Mock(return_value=None))
     with redirect_stdout(io.StringIO()):
         BRIDGE.sync(
-            discord, github, matcher, {FORUM: {"default_reaction_emoji": None}},
+            discord, github, matcher, {forum: {"default_reaction_emoji": None} for forum in BRIDGE.FORUMS},
             SINCE, dry_run=dry_run,
         )
     return matcher
@@ -178,6 +179,76 @@ def records(github, kind):
         if obj.get("user", {}).get("login") == BRIDGE.GITHUB_BOT
         and (meta := BRIDGE.metadata(obj.get("body"))) and meta["kind"] == kind
     ]
+
+
+class GatewayTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_public_human_changes_dispatch_and_bursts_coalesce(self):
+        spec = importlib.util.spec_from_file_location("gateway", ROOT / "tools/discord-gateway/gateway.py")
+        gateway = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gateway)
+        github = Mock()
+        changes = gateway.Changes(github)
+        target = SimpleNamespace(id=int(THREAD), guild=SimpleNamespace(id=int(BRIDGE.GUILD)),
+                                 type=SimpleNamespace(value=11), parent_id=int(FORUM))
+        for attribute, invalid in (("parent_id", 1), ("guild", SimpleNamespace(id=1)),
+                                   ("type", SimpleNamespace(value=12))):
+            with patch.object(target, attribute, invalid):
+                changes.record(target, bot=False, kind=0)
+        changes.record(target, bot=True, kind=0)
+        changes.record(target, bot=False, kind=6)
+        await changes.flush()
+        github.call.assert_not_called()
+        changes.record(target, bot=False, kind=0)
+        changes.record(target, bot=False, kind=19)
+        await changes.flush()
+        await changes.flush()
+        github.call.assert_called_once_with(
+            "POST", f"/repos/{BRIDGE.REPO}/actions/workflows/discord-bridge.yml/dispatches",
+            {"ref": "main", "inputs": {"mode": "sync-threads", "thread_ids": THREAD}},
+        )
+
+    def test_targeted_reply_and_edit_skip_all_other_threads_votes_and_matching(self):
+        discord, github = Discord([thread(), thread(SECOND)]), GitHub([issue()])
+        synchronize(discord, github, Mock(match=Mock(return_value=1)))
+        votes = copy.deepcopy(records(github, "votes"))
+        github.writes.clear()
+        reply = message(REPLY, "First version")
+        discord.messages[SECOND].append(reply)
+        matcher = Mock()
+        with (patch.object(BRIDGE, "discover_threads", side_effect=AssertionError("Full scan")),
+              patch.object(BRIDGE, "voters", side_effect=AssertionError("Partial votes")),
+              patch.object(discord, "call", wraps=discord.call) as calls):
+            for text in ("First version", "Edited", "Edited"):
+                reply["content"] = text
+                BRIDGE.sync(discord, github, matcher, {FORUM: {}}, SINCE, thread_ids=[SECOND])
+        matcher.match.assert_not_called()
+        self.assertTrue(all(c.args[1].startswith(f"/channels/{SECOND}") for c in calls.call_args_list))
+        self.assertEqual([w[0] for w in github.writes], ["POST", "PATCH"])
+        self.assertIn("Edited", records(github, "reply")[0]["body"])
+        self.assertEqual(records(github, "votes"), votes)
+
+    def test_new_target_uses_regular_matching_then_full_recovery_is_idempotent(self):
+        discord, github = Discord(), GitHub()
+        matcher = Mock(match=Mock(return_value=None))
+        BRIDGE.sync(discord, github, matcher, {FORUM: {}}, SINCE, thread_ids=[THREAD])
+        self.assertFalse(records(github, "votes"))
+        synchronize(discord, github, matcher)
+        matcher.match.assert_called_once()
+        self.assertEqual(len(github.issues), 1)
+        self.assertEqual(len(discord.writes), 1)
+        self.assertEqual(len(records(github, "votes")), 1)
+
+    def test_dispatch_cannot_expand_to_full_scan_or_override_forum_eligibility(self):
+        for value in (None, "", f"{THREAD},", "../private", ",".join([THREAD] * 26)):
+            with self.assertRaises(BRIDGE.BridgeError):
+                BRIDGE.event_thread_ids(value)
+        self.assertEqual(BRIDGE.event_thread_ids(f"{THREAD},{THREAD}"), [THREAD])
+        for changes, since in (({"type": 12}, SINCE), ({"guild_id": SECOND}, SINCE),
+                               ({"parent_id": SECOND}, SINCE), ({}, datetime(2999, 1, 1, tzinfo=timezone.utc))):
+            discord, github = Discord([thread(**changes)]), GitHub()
+            with self.assertRaisesRegex(BRIDGE.BridgeError, "eligible public support thread"):
+                BRIDGE.sync(discord, github, Mock(), {FORUM: {}}, since, thread_ids=[THREAD])
+            self.assertFalse(github.writes or discord.writes)
 
 
 class SynchronizationTests(unittest.TestCase):
@@ -400,13 +471,49 @@ class SynchronizationTests(unittest.TestCase):
             synchronize(discord, github)
         self.assertEqual(records(github, "votes")[0]["body"], old)
 
-    def test_closing_github_alone_does_not_announce_a_fix(self):
+    def test_manual_completion_updates_all_tracking_replies_without_announcing_delivery(self):
+        for forum, kind in BRIDGE.FORUMS.items():
+            with self.subTest(kind=kind), patch.dict(os.environ, {"TESTFLIGHT_RESOLUTION_ENABLED": "true"}):
+                discord = Discord([thread(parent_id=forum), thread(SECOND, parent_id=forum)])
+                github = GitHub()
+                matcher = Mock()
+                matcher.match.side_effect = [None, 1]
+
+                synchronize(discord, github, matcher)
+                discord.writes.clear()
+                github.writes.clear()
+                github.issues[0].update(state="closed", state_reason="completed")
+                synchronize(discord, github, matcher)
+                synchronize(discord, github, matcher)
+                self.assertEqual([method for method, _, _ in discord.writes], ["PATCH", "PATCH"])
+                for identifier in (THREAD, SECOND):
+                    card, = BRIDGE.discord_records(discord.messages[identifier], "issue:1")
+                    embed = card["embeds"][0]
+                    self.assertEqual(embed["title"], "Closed — fixed" if kind == "bug" else "Closed — implemented")
+                    self.assertIn("GitHub issue #1", embed["description"])
+                    self.assertEqual(embed["fields"], [])
+                    self.assertNotIn("TestFlight", str(embed))
+                self.assertFalse(github.writes)
+                github.issues[0].update(state="open", state_reason="reopened")
+                synchronize(discord, github, matcher)
+                for identifier in (THREAD, SECOND):
+                    card, = BRIDGE.discord_records(discord.messages[identifier], "issue:1")
+                    self.assertEqual(card["embeds"][0]["title"], "Reopened on GitHub")
+
+    def test_other_closures_never_claim_implementation(self):
         discord, github = Discord(), GitHub()
         synchronize(discord, github)
-        discord.writes.clear()
-        github.issues[0]["state"] = "closed"
-        synchronize(discord, github)
-        self.assertEqual(discord.writes, [])
+        for reason, labels, title in (
+            (None, [], "Closed on GitHub"),
+            ("not_planned", [], "Closed — not planned"),
+            ("duplicate", [], "Closed — duplicate"),
+            ("completed", [{"name": "duplicate"}], "Closed — duplicate"),
+        ):
+            with self.subTest(reason=reason):
+                github.issues[0].update(state="closed", state_reason=reason, labels=labels)
+                synchronize(discord, github)
+                card, = BRIDGE.discord_records(discord.messages[THREAD], "issue:1")
+                self.assertEqual(card["embeds"][0]["title"], title)
         self.assertFalse(any("state" in data for _, _, data in github.writes))
 
     def test_receipt_links_the_issue_and_ignores_triage_and_human_discussion(self):

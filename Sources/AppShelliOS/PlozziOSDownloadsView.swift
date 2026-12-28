@@ -1,6 +1,7 @@
 #if os(iOS)
 import CoreModels
 import CoreUI
+import DownloadRuntime
 import MediaDownloads
 import SwiftUI
 import UIKit
@@ -92,6 +93,13 @@ struct PlozziOSDownloadsView: View {
             if isOverflowDestination, let overflowNavigation {
                 PlozziOSOverflowBackToolbarItem(action: overflowNavigation.returnToMore)
             }
+            if usesVerticalToolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    downloadSettingsButton.labelStyle(.iconOnly)
+                }
+                .plozziOSPageActions()
+                PlozziOSSettingsToolbarItem(action: onShowSettings)
+            }
         }
         .confirmationDialog(
             pendingBulkDeletion.map { Text($0.title) } ?? Text(verbatim: ""),
@@ -125,9 +133,11 @@ struct PlozziOSDownloadsView: View {
 
     private var pageHeading: some View {
         PlozziOSPageHeader(navigationTitles(NavigationLibraryLayout.downloadsKey, default: Text("Downloads"))) {
-            downloadSettingsButton
-            PlozziOSSettingsAvatarButton(action: onShowSettings)
-                .accessibilityIdentifier("downloads-settings-avatar")
+            if !usesVerticalToolbar {
+                downloadSettingsButton.plozziOSPageAction()
+                PlozziOSSettingsAvatarButton(action: onShowSettings)
+                    .accessibilityIdentifier("downloads-settings-avatar")
+            }
         }
     }
 
@@ -135,7 +145,6 @@ struct PlozziOSDownloadsView: View {
         Button { showsDownloadSettings = true } label: {
             Label("Download Settings", systemImage: "gearshape")
         }
-        .plozziOSPageAction()
     }
 
     private func unavailableContent<Content: View>(@ViewBuilder content: @escaping () -> Content) -> some View {
@@ -232,18 +241,16 @@ struct PlozziOSDownloadsView: View {
     }
 
     private var activeTransfersHeader: some View {
-        let isRunning = model.activeTransfers.contains {
-            $0.status == .downloading || $0.status == .preparing || $0.status == .queued
-        }
+        let summary = model.transferSummary
         return PlozziOSActiveDownloadsSummary(
-            count: model.activeTransfers.count,
-            isRunning: isRunning,
-            bytesPerSecond: model.aggregateBytesPerSecond,
-            remaining: model.aggregateETA,
+            count: summary.transfers.count,
+            isRunning: summary.isRunning,
+            bytesPerSecond: summary.bytesPerSecond,
+            remaining: summary.remaining,
             limitDescription: model.activeLimitDescription
         ) {
             Task {
-                if isRunning {
+                if summary.isRunning {
                     await model.pauseAllActive()
                 } else {
                     await model.resumeAllPaused()
@@ -713,7 +720,7 @@ struct PlozziOSActiveDownloadsSummary: View {
                     toggleButton
                 }
             }
-            Divider()
+            PlozzDivider()
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
                     speed
@@ -746,8 +753,8 @@ struct PlozziOSActiveDownloadsSummary: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(16)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .padding(MobileSettingsMetrics.rowInset)
+        .settingsGroupSurface(cornerRadius: MobileSettingsMetrics.groupCornerRadius)
     }
 
     private var title: some View {
@@ -891,7 +898,7 @@ struct PlozziOSDownloadSettingsView: View {
                     Text("25 Mbps").tag(25)
                     Text("50 Mbps").tag(50)
                     Text("Custom").tag(-1)
-                }.settingsSearchAnchor(
+                }.settingsMenuPicker().settingsSearchAnchor(
                     "downloads-speed",
                     fallbackFor: (model.maximumDownloadMegabitsPerSecond == nil ? ["downloads-background"] : [])
                         + ([nil, 5, 10, 25, 50].contains(model.maximumDownloadMegabitsPerSecond)
@@ -922,7 +929,7 @@ struct PlozziOSDownloadSettingsView: View {
                                 CappedDownloadBackgroundBehavior
                                     .continueAtFullSpeed
                             )
-                    }.settingsSearchAnchor("downloads-background")
+                    }.settingsMenuPicker().settingsSearchAnchor("downloads-background")
                 }
             } footer: {
                 if model.maximumDownloadMegabitsPerSecond != nil {
@@ -933,26 +940,14 @@ struct PlozziOSDownloadSettingsView: View {
 
             SettingsSectionGroup("Quality") {
                 Picker("Default", selection: $model.downloadQuality) {
-                    Text("Original").tag(DownloadQuality.original)
-                    Text("1080p • 20 Mbps")
-                        .tag(DownloadQuality.hd1080)
-                    Text("720p • 4 Mbps")
-                        .tag(DownloadQuality.hd720)
-                    Text("480p • 1.5 Mbps")
-                        .tag(DownloadQuality.sd480)
-                    if case .constrained(let constraint) =
-                        model.downloadQuality,
-                       ![
-                           DownloadQuality.hd1080,
-                           .hd720,
-                           .sd480
-                       ].contains(model.downloadQuality) {
+                    ForEach(DownloadQuality.presets, id: \.self) { Text($0.menuTitle).tag($0) }
+                    if case .constrained(let constraint) = model.customDownloadQuality {
                         Text(
                             "Custom • \(constraint.maximumHeight)p"
                         )
                         .tag(model.downloadQuality)
                     }
-                }.settingsSearchAnchor(
+                }.settingsMenuPicker().settingsSearchAnchor(
                     "downloads-quality",
                     fallbackFor: model.downloadQuality == .original ? ["downloads-resolution", "downloads-bitrate"] : []
                 )
@@ -1103,7 +1098,7 @@ struct DownloadArtwork: View {
             return "tv"
         case .movie, .video:
             return "film"
-        case .collection, .playlist, .folder, .unknown:
+        case .collection, .playlist, .mixedLibrary, .folder, .unknown:
             return "photo"
         }
     }
@@ -1180,8 +1175,8 @@ struct PlozziOSDownloadsBulkDeletion: Identifiable {
         Self(
             id: "selection",
             title: "Remove Downloads?",
-            message: "This removes the selected downloads from this device.",
-            confirmLabel: "Remove \(records.count) Downloads",
+            message: DownloadRemovalCopy.selectionMessage,
+            confirmLabel: DownloadRemovalCopy.confirmSelection(records.count),
             records: records
         )
     }

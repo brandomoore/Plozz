@@ -149,31 +149,47 @@ struct PlaybackDiagnosticsOverlay: View {
 
     // MARK: - Sections
 
+    /// Builds one section behind a call that is never inlined and returns it
+    /// type-erased, so the grid's value and type hold a box where they held the
+    /// section's rows.
+    ///
+    /// With every section inline, the television panel was one 23 KB value and
+    /// the closures that build it reserved more than 100 KB of stack each. On an
+    /// Apple TV 4K (tvOS 26.6), switching Playback Info on then overflowed the
+    /// main thread's 1 MB stack and the app closed (#524). `AnyView` is here for
+    /// its storage, not to hide a type. Box only a section that always draws its
+    /// heading: the box is then exactly one view in its column, as the section
+    /// was. A section that can be empty stays inline.
+    @inline(never)
+    private func boxed(@ViewBuilder _ content: () -> some View) -> AnyView {
+        AnyView(content())
+    }
+
     @ViewBuilder
     private func sectionsGrid(for d: PlaybackDiagnostics, columnWidth: CGFloat) -> some View {
         HStack(alignment: .top, spacing: 24) {
             VStack(alignment: .leading, spacing: 12) {
-                sourceSection(d)
+                boxed { sourceSection(d) }
                 engineSection(d.engineStatistics)
                 if let live = d.liveStream {
-                    liveSection(live)
+                    boxed { liveSection(live) }
                 } else {
-                    systemSection(d)
+                    boxed { systemSection(d) }
                 }
             }
             .frame(width: columnWidth, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 12) {
-                videoSection(d)
-                audioSection(d)
+                boxed { videoSection(d) }
+                boxed { audioSection(d) }
                 subtitleSection(d)
             }
             .frame(width: columnWidth, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 12) {
-                playbackSection(d)
-                if d.mode == .transcode { originalFileSection(d) }
-                if d.liveStream != nil { systemSection(d) }
+                boxed { playbackSection(d) }
+                if d.mode == .transcode { boxed { originalFileSection(d) } }
+                if d.liveStream != nil { boxed { systemSection(d) } }
             }
             .frame(width: columnWidth, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -235,9 +251,17 @@ struct PlaybackDiagnosticsOverlay: View {
             optionalRow("Bitrate", d.audioBitrateText)
             optionalRow(LocalizedStringResource("Bridge bitrate", comment: "Playback diagnostics: measured bitrate of locally converted audio, not the original audio track."),
                         PlaybackDiagnostics.formatBitrate(d.engineStatistics?.audioBridgeBitrate))
-            optionalRow(LocalizedStringResource("Audio delivery", comment: "Playback diagnostics: how the engine delivers audio, including no source audio or audio dropped by the engine."),
-                        d.audioDeliveryDescription)
+            if presentation != .television || d.audioDelivery != .streamCopy || !d.showsStreamCopyProcessing {
+                optionalRow(LocalizedStringResource("Audio delivery", comment: "Playback diagnostics: how the engine delivers audio, including no source audio or audio dropped by the engine."),
+                            d.audioDeliveryDescription)
+            }
             if d.mode == .plozzigen {
+                if presentation == .television {
+                    optionalRow(LocalizedStringResource("Passthrough", comment: "Playback diagnostics: whether Plozz is using its HDMI bitstream renderer, not confirmation from a receiver."),
+                                d.hdmiPassthroughDescription)
+                    optionalRow(LocalizedStringResource("Source quality", comment: "Playback diagnostics: whether the original audio track uses lossy or lossless compression."),
+                                d.audioSourceQuality)
+                }
                 optionalRow(LocalizedStringResource("Encoding", comment: "Playback diagnostics: the active engine's audio encoding step, not the original recording's quality or the receiver's output."),
                             d.audioEncodingDescription)
                 row(LocalizedStringResource("Processing", comment: "Playback diagnostics label for the engine's actual audio conversion or stream-copy pipeline."),

@@ -9,6 +9,30 @@ public enum PlozziOSPageHeaderLayout {
     public static let actionSpacing: CGFloat = 12
 }
 
+public extension ToolbarContent {
+    func plozziOSPageActions() -> some ToolbarContent {
+        PlozziOSPageActions(content: self)
+    }
+}
+
+// Keep SwiftUI's availability-dependent builder type inside CoreUI. Exposing it
+// to other modules leaves an unresolved opaque type descriptor in iOS archives.
+private struct PlozziOSPageActions<Content: ToolbarContent>: ToolbarContent {
+    let content: Content
+
+    var body: some ToolbarContent {
+        #if canImport(SwiftUI, _version: 8.0.85)
+        if #available(iOS 27.1, *) {
+            content.axisBehavior(.verticalPreferred)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
 public struct PlozziOSPageHeading: View {
     private let title: Text
     @Environment(\.themePalette) private var palette
@@ -85,10 +109,12 @@ private struct PlozziOSPageActionLabelStyle: LabelStyle {
 public enum PlozziOSMediaRailLayout {
     public static let headingFont: Font = .title3.weight(.semibold)
     public static let sectionSpacing: CGFloat = 32
-    public static let headingSpacing: CGFloat = 12
+    public static func headingSpacing(metrics: PlozzMetrics) -> CGFloat {
+        metrics.usesDesktopSizing ? 12 : 10
+    }
     public static let visibleSpacing: CGFloat = 12
     public static let shadowClearance: CGFloat = 10
-    public static let desktopBrowseThreshold = 10
+    public static let desktopBrowseThreshold = DesktopMediaRailLayout.browseThreshold
 
     public static func pageInset(
         for sizeClass: UserInterfaceSizeClass?, usesDesktopSizing: Bool = false
@@ -104,8 +130,32 @@ public enum PlozziOSMediaRailLayout {
         metrics.usesDesktopSizing ? metrics.cardSpacing : visibleSpacing
     }
 
+    /// Standalone tiles (cast, libraries, episode stills) fill their slot;
+    /// unlike poster cards they have no invisible slot margins.
+    public static func tileWidth(
+        viewport: CGFloat, leadingInset: CGFloat, preferred: CGFloat, spacing: CGFloat, peekWidth: CGFloat? = nil
+    ) -> CGFloat {
+        let available = viewport - leadingInset
+        guard available > spacing else { return preferred }
+        let count = MediaRailLayout.wholeCards(available: available, preferredSlot: preferred, spacing: spacing)
+        return MediaRailLayout.slotWidth(available: available, count: count, spacing: spacing, peekWidth: peekWidth)
+    }
+
     public static func artworkAlignedInset(_ pageInset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle) -> CGFloat {
         pageInset - (cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin)
+    }
+
+    /// Release cards have no frame or invisible side margins; use the same painted gap as Continue Watching.
+    public static func continueWatchingRail(
+        in width: CGFloat, inset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle, isPhone: Bool
+    ) -> (metrics: PlozzMetrics, artworkGap: CGFloat) {
+        let spacing = stackSpacing(metrics: metrics, cardStyle: cardStyle)
+        let margin = cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
+        let fitted = metrics.fittingContinueWatchingRail(
+            in: width, leadingInset: inset, spacing: spacing, cardStyle: cardStyle,
+            isPhone: isPhone
+        )
+        return (fitted, spacing + 2 * margin)
     }
 
     /// Exclude the card's invisible side margins from the visible artwork gap.
@@ -127,6 +177,19 @@ public struct PlozziOSPosterGridLayout {
     public let columns: Int
     public let metrics: PlozzMetrics
     public let spacing: CGFloat
+
+    /// The compact agenda's existing preferred size selects whole grid columns.
+    /// Do not use a horizontal rail's scroll/peek breakpoints to lay out a grid.
+    public static func compactAgendaMetrics(
+        viewport: CGFloat, inset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle
+    ) -> PlozzMetrics {
+        if metrics.usesDesktopSizing { return metrics.fittingDesktopRail(in: viewport, cardStyle: cardStyle) }
+        guard viewport > 0 else { return metrics }
+        let gap = PlozziOSMediaRailLayout.visibleSpacing + (cardStyle == .framed ? 2 * metrics.cardInset : 0)
+        let columns = max(viewport < 375 ? 2 : 3, floor((viewport - inset + gap) / 164))
+        let preferred = (viewport - inset - columns * gap) / (columns + 0.28)
+        return metrics.scalingPosters(by: max(44, preferred * metrics.scale) / metrics.posterWidth)
+    }
 
     public init(contentWidth: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle) {
         spacing = PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: cardStyle)
@@ -175,11 +238,12 @@ public struct PlozziOSMediaSection<Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.headingSpacing) {
-            HStack(spacing: refreshStatus == nil ? nil : MediaRowRefreshIndicator.headingSpacing) {
+        let hasStatusSlot = refreshStatus != nil || reservesRefreshStatusSpace
+        VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.headingSpacing(metrics: metrics)) {
+            HStack {
                 Group {
                     if onBrowse != nil || reservesBrowseSpace || editAction != nil {
-                        BrowseRowHeading(title: title, action: onBrowse, reservesChevronSpace: refreshStatus == nil)
+                        BrowseRowHeading(title: title, action: onBrowse, reservesChevronSpace: !hasStatusSlot)
                     }
                     else if let onHeadingTap { title.onTapGesture(perform: onHeadingTap) }
                     else { title }
@@ -194,14 +258,16 @@ public struct PlozziOSMediaSection<Content: View>: View {
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                MediaRowRefreshIndicator()
+                    // Reserve the control's width, not its tap-target height, in the title line.
+                    .padding(.trailing, hasStatusSlot ? MediaRowRefreshIndicator.size + MediaRowRefreshIndicator.headingSpacing : 0)
+                    .overlay(alignment: .trailing) { MediaRowRefreshIndicator(compact: !metrics.usesDesktopSizing) }
                 if onBrowse == nil, let onSeeAll {
                     Spacer()
                     Button("See all", action: onSeeAll)
                         .font(.subheadline)
                 }
             }
-                .frame(minHeight: reservesRefreshStatusSpace ? MediaRowRefreshIndicator.size : nil)
+                .frame(minHeight: metrics.usesDesktopSizing && hasStatusSlot ? MediaRowRefreshIndicator.size : nil)
                 .padding(.horizontal, horizontalInset ?? PlozziOSMediaRailLayout.pageInset(
                     for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing
                 ))
@@ -233,57 +299,102 @@ public extension EnvironmentValues {
     }
 }
 
+public struct PlozziOSRailViewport<Content: View>: View {
+    @Environment(\.plozziOSHomeViewportWidth) private var viewportWidth
+    @State private var width: CGFloat = 0
+    @ViewBuilder let content: (CGFloat) -> Content
+
+    public init(@ViewBuilder content: @escaping (CGFloat) -> Content) { self.content = content }
+
+    public var body: some View {
+        if viewportWidth > 0 {
+            content(viewportWidth)
+        } else {
+            content(width)
+                .environment(\.plozziOSHomeViewportWidth, width)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry package var homeRailColumnViewport: CGFloat?
+    @Entry package var homeRailToolbarInset: CGFloat = 0
+}
+
 public struct PlozziOSHomeRailLayout<Content: View>: View {
+    @Environment(\.homeRailColumnViewport) private var columnViewport
+    @Environment(\.homeRailToolbarInset) private var toolbarInset
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.plozzCardStyle) private var cardStyle
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.plozziOSHomeViewportWidth) private var viewportWidth
-    @State private var width: CGFloat = 0
+    private let pageInset: CGFloat?
     private let isContinueWatching: Bool
+    private let alignsHomeRails: Bool
     private let content: (PlozzMetrics) -> Content
 
-    public init(isContinueWatching: Bool = false, @ViewBuilder content: @escaping (PlozzMetrics) -> Content) {
+    public init(
+        pageInset: CGFloat? = nil, isContinueWatching: Bool = false, alignsHomeRails: Bool = false,
+        @ViewBuilder content: @escaping (PlozzMetrics) -> Content
+    ) {
+        self.pageInset = pageInset
         self.isContinueWatching = isContinueWatching
+        self.alignsHomeRails = alignsHomeRails
         self.content = content
     }
 
     public var body: some View {
-        let resolved = Self.posterMetrics(
-            in: viewportWidth > 0 ? viewportWidth : width,
-            inset: PlozziOSMediaRailLayout.pageInset(for: sizeClass),
-            metrics: metrics, cardStyle: cardStyle,
-            isContinueWatching: isContinueWatching && UIDevice.current.userInterfaceIdiom == .pad
-        )
-        content(resolved)
-            .environment(\.plozzMetrics, resolved)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        PlozziOSRailViewport { width in
+            let resolved = Self.posterMetrics(
+                in: width, inset: pageInset ?? PlozziOSMediaRailLayout.pageInset(for: sizeClass),
+                metrics: metrics, cardStyle: cardStyle, isContinueWatching: isContinueWatching,
+                columnViewport: columnViewport, toolbarInset: toolbarInset, alignsHomeRails: alignsHomeRails
+            )
+            content(resolved).environment(\.plozzMetrics, resolved)
+        }
     }
 
     public static func posterMetrics(
         in width: CGFloat, inset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle,
-        isContinueWatching: Bool = false
+        isContinueWatching: Bool = false, columnViewport: CGFloat? = nil, toolbarInset: CGFloat = 0,
+        alignsHomeRails: Bool = false
     ) -> PlozzMetrics {
         if metrics.usesDesktopSizing {
-            return metrics.fittingDesktopRail(in: width, cardStyle: cardStyle)
+            var desktop = metrics
+            if alignsHomeRails { desktop.homeRailFit = .poster }
+            return desktop.fittingDesktopRail(in: width, cardStyle: cardStyle)
         }
-        guard width > 0 else { return metrics }
-        let gap = PlozziOSMediaRailLayout.visibleSpacing + (cardStyle == .framed ? 2 * metrics.cardInset : 0)
-        // Phones show complete pictures plus a 28% preview; wider windows add columns.
-        let count = max(width < 375 ? 2 : 3, floor((width - inset + gap) / 164))
-        let standardWidth = (width - inset - count * gap) / (count + 0.28)
-        let artworkWidth = max(44, standardWidth * CGFloat(metrics.density.scale))
-        let resolved = metrics.scalingPosters(by: artworkWidth / metrics.posterWidth)
-        guard isContinueWatching else { return resolved }
-        let frameInset = cardStyle == .framed ? metrics.cardInset : 0
-        let leadingInset = inset - frameInset
-        let posterStride = resolved.posterWidth + gap
-        // Align the next card's visible edge with the unchanged poster rails,
-        // rather than exposing a fraction of the much wider landscape card.
-        let peek = (width - leadingInset).truncatingRemainder(dividingBy: posterStride)
-        return resolved.fittingContinueWatchingRail(
-            in: width, leadingInset: leadingInset, peek: peek,
-            spacing: PlozziOSMediaRailLayout.visibleSpacing, cardStyle: cardStyle
+        let padding = cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
+        // The frame starts before the keyline; the painted picture starts on it.
+        let available = width - inset
+        let spacing = PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: cardStyle)
+        guard available.isFinite, available > spacing else { return metrics }
+        let artworkGap = spacing + 2 * padding
+        // The toolbar underlap fits another poster beyond the safe-area columns.
+        let pageWidth = columnViewport ?? width
+        let safeWidth = pageWidth - toolbarInset
+        let minimumColumns: CGFloat = safeWidth < 375 ? 2 : 3
+        let standardCount = max(minimumColumns + (toolbarInset > 0 ? 1 : 0),
+                                floor((pageWidth - inset + PlozziOSMediaRailLayout.visibleSpacing) / 164))
+        let preferredScale = max(metrics.scale, metrics.cardTitleFontSize / 15)
+        let count = max(1, Int((standardCount / preferredScale).rounded()))
+        let posterWidth = MediaRailLayout.slotWidth(available: available, count: count, spacing: artworkGap)
+        var resolved = metrics.sizingPosters(width: posterWidth)
+        if alignsHomeRails {
+            resolved.homeRailFit = UIDevice.current.userInterfaceIdiom == .pad && safeWidth >= 600 ? .poster : .compact
+        }
+        let landscapeCount = MediaRailLayout.wholeCards(
+            available: pageWidth - inset, preferredSlot: max(metrics.landscapeWidth, 14 * metrics.cardTitleFontSize),
+            spacing: artworkGap
         )
+        resolved = resolved.sizingLandscape(width: MediaRailLayout.slotWidth(
+            available: available, count: landscapeCount, spacing: artworkGap, peekWidth: resolved.homeRailPeekWidth
+        ))
+        guard isContinueWatching else { return resolved }
+        return PlozziOSMediaRailLayout.continueWatchingRail(
+            in: width, inset: inset, metrics: resolved, cardStyle: cardStyle,
+            isPhone: UIDevice.current.userInterfaceIdiom == .phone
+        ).metrics
     }
 }
 
@@ -313,7 +424,9 @@ public struct PlozziOSMediaRailScroll<Content: View>: View {
                 alignment: .top,
                 spacing: PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: cardStyle)
             ) { content }
+            .scrollTargetLayout()
         }
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
         .loadingMoreOnScroll(onLoadMore, trailingPlaceholderWidth: trailingPlaceholderWidth)
         .contentMargins(
             .horizontal,
@@ -324,8 +437,8 @@ public struct PlozziOSMediaRailScroll<Content: View>: View {
             for: .scrollContent
         )
         .plozziOSMediaRailClearance()
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { old, new in
-            if old != new { onNavigationInteraction() }
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting || phase == .idle { onNavigationInteraction() }
         }
     }
 }

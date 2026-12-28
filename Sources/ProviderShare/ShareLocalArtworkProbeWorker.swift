@@ -101,7 +101,7 @@ enum ShareArtworkHeaderInspector {
 /// metadata browser with NFO processing, so it never creates a second admission
 /// lane or competes with browsing/scanning sessions.
 actor ShareLocalArtworkProbeWorker {
-    static let version = 1
+    static let version = 2
     static let maximumSourceBytes: Int64 = 32 * 1_024 * 1_024
     static let prefixBytes = 256 * 1_024
 

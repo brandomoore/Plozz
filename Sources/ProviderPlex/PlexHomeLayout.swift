@@ -3,7 +3,24 @@ import CryptoKit
 import CoreModels
 import CoreNetworking
 
-extension PlexProvider: HomeLayoutInventoryProviding {
+extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventoryProviding {
+    private enum RecentShelf {
+        case keyed(String)
+        case inline([MediaItem], more: Bool)
+    }
+
+    package func libraryRecentInventory(in libraryID: String, kind: MediaItemKind) async throws -> HomeRowInventory {
+        switch try await recentShelf(in: libraryID, kind: kind, count: PageRequest.defaultLimit + 1, completeInline: true) {
+        case let .inline(items, more):
+            guard !more else { throw AppError.invalidResponse }
+            return HomeRowInventory(items)
+        case let .keyed(key):
+            return HomeRowInventory { start, limit in
+                try await homeShelfPage(key: key, libraryID: libraryID, startIndex: start, limit: limit, pinned: true)
+            }
+        }
+    }
+
     public func libraryRecentlyAddedPage(
         in libraryID: String, kind: MediaItemKind, startIndex: Int, limit: Int
     ) async throws -> HomeRowPage {
@@ -11,18 +28,40 @@ extension PlexProvider: HomeLayoutInventoryProviding {
             return try await catalogRecentlyAddedPage(in: libraryID, kind: kind, startIndex: startIndex, limit: limit)
         }
         guard startIndex >= 0, limit > 0, startIndex < Int.max - limit else { throw AppError.invalidResponse }
-        // An explicitly added library row is available even when it isn't promoted to Home.
-        let hubs = try await client.sectionHubs(sectionID: libraryID, count: min(100, startIndex + limit + 1))
-        guard let (_, hub) = Self.serverHomeSections(hubs, libraryID: libraryID).first(where: {
-            $0.0.kind == .recentlyAdded
-        }) else { return .init(items: [], nextOffset: nil) }
-        if let key = PlexClient.homeShelfKey(hub.key) {
+        switch try await recentShelf(in: libraryID, kind: kind, count: min(100, startIndex + limit + 1)) {
+        case let .keyed(key):
             return try await homeShelfPage(key: key, libraryID: libraryID, startIndex: startIndex, limit: min(limit, 100))
+        case let .inline(items, more):
+            guard !more || items.count > startIndex + limit else { throw AppError.invalidResponse }
+            return .prefix(items, startIndex: startIndex, limit: limit)
         }
+    }
+
+    private func recentShelf(in libraryID: String, kind: MediaItemKind, count: Int, completeInline: Bool = false) async throws -> RecentShelf {
+        // An explicitly added library row is available even when it isn't promoted to Home.
+        func recentShelf(in hubs: [PlexHub]) -> PlexHub? {
+            Self.serverHomeSections(hubs, libraryID: libraryID).first { $0.0.kind == .recentlyAdded }?.1
+        }
+        // PMS can omit the native mixed TV shelf from a one-item-per-hub index.
+        if kind == .movie {
+            let index = try await client.sectionHubIndex(sectionID: libraryID)
+            try Task.checkCancellation()
+            if let key = PlexClient.homeShelfKey(recentShelf(in: index)?.key) {
+                return .keyed(key)
+            }
+        }
+        var hub = recentShelf(in: try await client.sectionHubs(sectionID: libraryID, count: count))
+        if let key = PlexClient.homeShelfKey(hub?.key) { return .keyed(key) }
+        if completeInline && count < 100 {
+            try Task.checkCancellation()
+            guard HomeRecommendationScope.current?.isActive != false else { throw CancellationError() }
+            hub = recentShelf(in: try await client.sectionHubs(sectionID: libraryID, count: 100))
+            if let key = PlexClient.homeShelfKey(hub?.key) { return .keyed(key) }
+        }
+        guard let hub else { return .inline([], more: false) }
         guard Self.hasCompleteHomePayload(hub) else { throw AppError.invalidResponse }
-        let items = mappedServerHomeItems(hub, libraryID: libraryID, limit: 100)
-        guard hub.more != true || items.count > startIndex + limit else { throw AppError.invalidResponse }
-        return .prefix(items, startIndex: startIndex, limit: limit)
+        return .inline(try await mappedServerHomeItems(hub, libraryID: libraryID, limit: hub.Metadata?.count ?? 0),
+                       more: try Self.inlineHasMore(hub))
     }
 
     public func homeRowPage(_ feed: HomeRowFeed, startIndex: Int, limit: Int) async throws -> HomeRowPage {
@@ -31,6 +70,13 @@ extension PlexProvider: HomeLayoutInventoryProviding {
         let key: String?
         let libraryID: String?
         switch feed {
+        case .latest:
+            // The account-wide shelf supplies section provenance. Advance by its raw
+            // offset, not by the number remaining after Home's visibility filter.
+            let page = try await client.homeShelfPage(
+                key: "/library/recentlyAdded", startIndex: startIndex, limit: limit
+            )
+            return HomeRowPage(items: try await mapCards(page.items), nextOffset: page.nextOffset)
         case let .recommendation(library, _, browseID, _):
             libraryID = library
             if browseID.hasPrefix("hub:") {
@@ -46,8 +92,9 @@ extension PlexProvider: HomeLayoutInventoryProviding {
                 guard let hub = hubs.first(where: { ($0.hubIdentifier ?? $0.context) == rawID }) else {
                     throw AppError.notFound
                 }
-                let items = mappedServerHomeItems(hub, libraryID: library, limit: count)
-                guard items.count >= count || hub.more != true else { throw AppError.invalidResponse }
+                let items = try await mappedServerHomeItems(hub, libraryID: library, limit: count)
+                let more = try Self.inlineHasMore(hub)
+                guard items.count >= count || !more else { throw AppError.invalidResponse }
                 return .prefix(items, startIndex: startIndex, limit: limit)
             }
             key = browseID
@@ -86,13 +133,13 @@ extension PlexProvider: HomeLayoutInventoryProviding {
             if key == nil {
                 guard let hub else { throw AppError.notFound }
                 guard Self.hasCompleteHomePayload(hub) else { throw AppError.invalidResponse }
-                guard hub.more != true else { throw AppError.invalidResponse }
+                guard try !Self.inlineHasMore(hub) else { throw AppError.invalidResponse }
                 return .prefix(
-                    mappedServerHomeItems(hub, libraryID: libraryID, limit: 100),
+                    try await mappedServerHomeItems(hub, libraryID: libraryID, limit: hub.Metadata?.count ?? 0),
                     startIndex: startIndex, limit: limit
                 )
             }
-        default:
+        case .nextUp:
             return try await homeRowPrefixPage(feed, startIndex: startIndex, limit: limit)
         }
         guard let key else {
@@ -101,15 +148,17 @@ extension PlexProvider: HomeLayoutInventoryProviding {
         return try await homeShelfPage(key: key, libraryID: libraryID, startIndex: startIndex, limit: limit)
     }
 
-    private func homeShelfPage(key: String, libraryID: String?, startIndex: Int, limit: Int) async throws -> HomeRowPage {
+    private func homeShelfPage(key: String, libraryID: String?, startIndex: Int, limit: Int, pinned: Bool = false) async throws -> HomeRowPage {
         let page = try await client.homeShelfPage(key: key, startIndex: startIndex, limit: limit)
-        return HomeRowPage(
-            items: page.items.filter {
+        var result = HomeRowPage(
+            items: try await mapCards(page.items.filter {
                 Self.isServerHomeVideo($0)
                     && (libraryID == nil || ($0.librarySectionID.map { String($0) == libraryID } ?? true))
-            }.map { map(metadata: $0).taggingLibrary(libraryID) },
-            nextOffset: page.nextOffset
+            }, libraryID: libraryID),
+            nextOffset: page.nextOffset, totalCountHint: pinned ? page.total : nil
         )
+        result.allowsParallelShelfPages = pinned
+        return result
     }
 
     public func serverHomeLayout() async throws -> ServerHomeLayout? {
@@ -155,11 +204,13 @@ extension PlexProvider: HomeLayoutInventoryProviding {
         if section.id == "plex:continueWatching" {
             let requestLimit = limit > 100 || !excludingLibraryIDs.isEmpty ? Int.max : limit
             let (metadata, _) = try await resumeFeed(limit: requestLimit)
-            return Array(metadata.filter {
+            let visible = metadata.filter {
                 guard Self.isServerHomeVideo($0) else { return false }
                 return $0.librarySectionID.map { !excludingLibraryIDs.contains(String($0)) }
                     ?? excludingLibraryIDs.isEmpty
-            }.prefix(limit)).map(map(metadata:))
+            }
+            let items = try await historyItems(Array(visible.prefix(limit)), enrichAll: false)
+            return items.filter(ContinueWatchingPolicy.admits)
         }
         guard section.libraryID != nil else { throw AppError.invalidResponse }
         let results = await serverHomeItems(
@@ -232,13 +283,19 @@ extension PlexProvider: HomeLayoutInventoryProviding {
                         }
                     }
                 }
+                let inline = requested.filter { results[$0.id] == nil && Self.hasCompleteHomePayload(indexed[$0.id]) }
+                let counts = try await specialCounts(for: inline.flatMap {
+                    Self.serverHomeRecords(indexed[$0.id], libraryID: libraryID, limit: boundedLimit)
+                })
                 for section in requested where results[section.id] == nil {
                     do {
                         try Task.checkCancellation()
                         let hub = indexed[section.id]
                         if Self.hasCompleteHomePayload(hub) {
                             results[section.id] = .success(ServerHomeRowContent(
-                                items: mappedServerHomeItems(hub, libraryID: libraryID, limit: boundedLimit),
+                                items: Self.serverHomeRecords(hub, libraryID: libraryID, limit: boundedLimit).map {
+                                    map(metadata: $0, libraryID: libraryID, specials: counts)
+                                },
                                 browseID: PlexClient.homeShelfKey(hub?.key)
                             ))
                         } else {
@@ -248,10 +305,10 @@ extension PlexProvider: HomeLayoutInventoryProviding {
                             PlozzLog.networking.info("Recovering incomplete Plex Home row from its native shelf")
                             let page = try await client.homeShelfPage(key: key, startIndex: 0, limit: boundedLimit)
                             try Task.checkCancellation()
-                            results[section.id] = .success(ServerHomeRowContent(items: page.items.filter {
+                            results[section.id] = .success(ServerHomeRowContent(items: try await mapCards(page.items.filter {
                                 Self.isServerHomeVideo($0)
                                     && ($0.librarySectionID.map { String($0) == libraryID } ?? true)
-                            }.map { map(metadata: $0).taggingLibrary(libraryID) }, browseID: key))
+                            }, libraryID: libraryID), browseID: key))
                         }
                     } catch {
                         results[section.id] = .failure(Self.homeRequestError(error))
@@ -269,15 +326,27 @@ extension PlexProvider: HomeLayoutInventoryProviding {
 
     private func mappedServerHomeItems(
         _ hub: PlexHub?, libraryID: String, limit: Int
-    ) -> [MediaItem] {
+    ) async throws -> [MediaItem] {
+        try await mapCards(Self.serverHomeRecords(hub, libraryID: libraryID, limit: limit), libraryID: libraryID)
+    }
+
+    private static func serverHomeRecords(_ hub: PlexHub?, libraryID: String, limit: Int) -> [PlexMetadata] {
         Array((hub?.Metadata ?? []).filter {
             Self.isServerHomeVideo($0)
                 && ($0.librarySectionID.map { String($0) == libraryID } ?? true)
-        }.prefix(limit)).map { map(metadata: $0).taggingLibrary(libraryID) }
+        }.prefix(limit))
     }
 
     private static func homeRequestError(_ error: Error) -> AppError {
         (error as? AppError) ?? (error is CancellationError ? .cancelled : .invalidResponse)
+    }
+
+    private static func inlineHasMore(_ hub: PlexHub) throws -> Bool {
+        let count = (hub.Metadata?.count ?? 0) + (hub.Directory?.count ?? 0)
+        guard (hub.offset ?? 0) == 0, hub.totalSize.map({ $0 >= count }) ?? true else {
+            throw AppError.invalidResponse
+        }
+        return hub.more == true || (hub.totalSize ?? count) > count
     }
 
     private static func hasCompleteHomePayload(_ hub: PlexHub?) -> Bool {
@@ -381,6 +450,6 @@ extension PlexProvider: HomeLayoutInventoryProviding {
     }
 
     private static func isServerHomeVideo(_ item: PlexMetadata) -> Bool {
-        ["movie", "show", "season", "episode", "clip"].contains(item.type ?? "")
+        ["movie", "show", "season", "episode", "clip", "video"].contains(item.type ?? "")
     }
 }

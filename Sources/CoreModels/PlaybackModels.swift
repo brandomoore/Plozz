@@ -363,10 +363,13 @@ public struct PlaybackServerDecision: Codable, Hashable, Sendable {
 /// direct-play or transcode and hands back either a legacy resolved URL or a
 /// credential-free typed source.
 public struct PlaybackRequest: Hashable, Sendable {
+    #if os(tvOS)
+    package var hdmiAudioPassthrough: HDMIAudioPassthrough = .off
+    #endif
     /// Host-selected policy for this playback, not provider metadata. Preview/live callers stay conservative.
     public var dolbyVisionFELConversion: Bool = false
-    /// Host preference; nil leaves the choice to the engine's playback context.
-    public var videoUpscaling: VideoUpscaling?
+    /// Host-resolved policy; nil leaves classification to the engine's playback context.
+    public var videoUpscaling: PlaybackVideoUpscaling?
     public var discPlayback: DiscPlaybackBehavior = .playVideo
     public var discRegionOverride: UInt32? = nil
     public var discPlaylistOverride: Int? = nil
@@ -465,12 +468,106 @@ public struct PlaybackRequest: Hashable, Sendable {
     /// express no preference (engine uses the container default). Not part of the
     /// memberwise init so the many provider construction sites stay untouched.
     public var preferredAudioLanguages: [String] = []
-    /// Explicit provider/container stream index used only when a resolved
-    /// language cannot match because every audio track is untagged. Language
-    /// matching remains authoritative whenever tags exist; this deterministic
-    /// fallback prevents FFmpeg's unrelated best-stream heuristic from selecting
-    /// another untagged track over the provider-declared default.
+    /// Opaque identity of the provider's selected physical source (not its playback session).
+    public var audioSourceID: String?
+    public var rememberedMovieAudio: RememberedMovieAudio?
+    public var rememberedSeriesAudio: RememberedSeriesAudio?
+    /// Explicit stream for a verified manual choice, a regional match, or an untagged default.
     public var preferredAudioTrackID: Int?
+    /// Decoder index to use when the original file's default mix cannot be decoded.
+    public var compatibleAudioTrackID: Int?
+    /// A server and the local MPEG-TS probe can enumerate data streams in different
+    /// orders. Even a valid audio index can refer to a different soundtrack.
+    public var hasTransportAudioInventory: Bool {
+        guard !audioTracks.isEmpty, !isTranscoding, !isManifestStream,
+              deliveryMode == .directPlay || deliveryMode == .plozzigen,
+              let container = (localRemuxSource?.sourceMetadata ?? sourceMetadata)?.container else { return false }
+        return ["ts", "mpegts", "m2ts", "mts", "m2t", "bdav"].contains(container.lowercased())
+    }
+
+    public var decoderIndexedAudioTracks: [MediaTrack] {
+        sourceProvider == .silo || hasTransportAudioInventory ? [] : audioTracks
+    }
+    public var serverRenditionAudioOptions: StreamingPlaybackOptions? {
+        isTranscoding && !audioTracks.isEmpty ? streamingOptions : nil
+    }
+    public func independentAudioIDs(engine: PlaybackEngineKind) -> Bool {
+        (sourceProvider == .silo || hasTransportAudioInventory) && serverRenditionAudioOptions == nil && engine == .plozzigen
+    }
+
+    public func transportAudioPreference(in discovered: [MediaTrack]) -> MediaTrack? {
+        guard hasTransportAudioInventory, !discovered.isEmpty else { return nil }
+        for language in preferredAudioLanguages {
+            // The engine already resolves tagged mixes, including commentary and accessibility roles.
+            if AudioLanguagePolicy.matchingTrack(language, in: discovered) != nil { return nil }
+            if let match = AudioLanguagePolicy.matchingTrack(language, in: audioTracks) {
+                return decoderAudioTrack(for: match, in: discovered)
+            }
+        }
+        guard !discovered.contains(where: \.isDefault),
+              let fallback = audioTracks.first(where: \.isDefault) else { return nil }
+        return decoderAudioTrack(for: fallback, in: discovered)
+    }
+
+    public func providerAudioTrack(for track: MediaTrack, in playedTracks: [MediaTrack], engine: PlaybackEngineKind) -> MediaTrack? {
+        guard independentAudioIDs(engine: engine) else { return audioTracks.first { $0.id == track.id } }
+        guard let i = playedTracks.firstIndex(of: track),
+              let j = AudioLanguagePolicy.counterpart(i, in: playedTracks, other: audioTracks) else { return nil }
+        return audioTracks[j]
+    }
+
+    /// Keep selectable engine IDs while filling metadata from verified provider counterparts.
+    public func enrichedAudioTracks(_ played: [MediaTrack], engine: PlaybackEngineKind) -> [MediaTrack] {
+        played.map { row in
+            var source = providerAudioTrack(for: row, in: played, engine: engine)
+            source?.id = row.id
+            return row.enriched(withProvider: source)
+        }
+    }
+
+    public func decoderAudioTrack(for track: MediaTrack, in discovered: [MediaTrack]) -> MediaTrack? {
+        guard let i = audioTracks.firstIndex(of: track),
+              let j = AudioLanguagePolicy.counterpart(i, in: audioTracks, other: discovered) else { return nil }
+        return discovered[j]
+    }
+    public func preferredAudioTrack(in tracks: [MediaTrack]) -> MediaTrack? {
+        let preferred = rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID)
+            ?? rememberedSeriesAudio?.match(in: tracks)
+            ?? AudioLanguagePolicy.regionalTrack(preferredAudioLanguages, in: tracks)
+        guard let compatibleAudioTrackID,
+              let fallback = tracks.first(where: { $0.id == compatibleAudioTrackID }) else { return preferred }
+        if streamingOptions?.audioTrack?.id == compatibleAudioTrackID { return fallback }
+        let playable = tracks.filter { $0.codec.map(PlozzigenMediaFormats.supports(audioCodec:)) == true }
+        if let preferred, playable.contains(where: { $0.id == preferred.id }) { return preferred }
+        for language in preferredAudioLanguages {
+            if AudioLanguagePolicy.rank(fallback, for: language) != nil { return fallback }
+            if let match = AudioLanguagePolicy.matchingTrack(language, in: playable) { return match }
+        }
+        return fallback
+    }
+
+    package var needsDiscoveredAudio: Bool {
+        guard !usesUnidentifiedDiscTimeline, !isTranscoding || independentAudioIDs(engine: .plozzigen) else { return false }
+        if rememberedSeriesAudio?.hasMix == true || hasTransportAudioInventory { return true }
+        return preferredAudioTrack(in: decoderIndexedAudioTracks) == nil
+            && (rememberedMovieAudio != nil || preferredAudioLanguages.contains {
+                $0.contains("-") || $0 == "cmn" || $0 == "yue"
+            })
+    }
+
+    /// Only return a decoder row. A provisional inventory may not contain the saved dub yet.
+    package func discoveredAudioTrack(in tracks: [MediaTrack]) -> MediaTrack? {
+        if let choice = rememberedSeriesAudio, choice.hasMix {
+            let enriched = enrichedAudioTracks(tracks, engine: .plozzigen)
+            guard let match = choice.match(in: enriched) else { return nil }
+            return tracks.first { $0.id == match.id }
+        }
+        let independent = independentAudioIDs(engine: .plozzigen)
+        let mapped = independent ? preferredAudioTrack(in: audioTracks).flatMap { decoderAudioTrack(for: $0, in: tracks) } : nil
+        return rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID, decoderLocal: independent)
+            ?? mapped ?? AudioLanguagePolicy.regionalTrack(preferredAudioLanguages, in: tracks)
+            ?? (rememberedMovieAudio == nil ? transportAudioPreference(in: tracks) : nil)
+    }
     /// Ordered ISO-639 subtitle languages to steer the engine's initial subtitle
     /// selection at load, the subtitle counterpart to `preferredAudioLanguages`.
     public var preferredSubtitleLanguages: [String] = []
@@ -588,6 +685,14 @@ public struct PlaybackRequest: Hashable, Sendable {
 
 /// A point-in-time playback progress report.
 public struct PlaybackProgress: Hashable, Sendable {
+    public static let finishedThreshold: Double = 90
+
+    public var reachedFinishedThreshold: Bool {
+        guard let durationSeconds, durationSeconds.isFinite, durationSeconds > 0,
+              positionSeconds.isFinite else { return false }
+        return positionSeconds / durationSeconds * 100 >= Self.finishedThreshold
+    }
+
     public var itemID: String
     public var playSessionID: String?
     public var positionSeconds: TimeInterval

@@ -12,6 +12,7 @@ import Foundation
 public protocol WatchMutationApplying: Sendable {
     var trackerPlaybackAdmissions: [String: String]? { get }
     func reportTrackerPlayback(_ delivery: TrackerPlaybackDelivery) async throws
+    func applyTrackerHistoryEdit(_ edit: TrackerHistoryEdit) async throws
     func requireServerScope(_ scope: WatchMutationServerScope) async throws
     /// A newer server play can supersede a queued reset without being a local
     /// outbox entry. Read failures must throw, not authorize the stale write.
@@ -53,6 +54,9 @@ public protocol WatchMutationApplying: Sendable {
 
 public extension WatchMutationApplying {
     var trackerPlaybackAdmissions: [String: String]? { nil }
+    func applyTrackerHistoryEdit(_ edit: TrackerHistoryEdit) async throws {
+        throw TrackerPlaybackDeliveryError.unsupportedIdentity
+    }
     func reportTrackerPlayback(_ delivery: TrackerPlaybackDelivery) async throws {
         throw TrackerPlaybackDeliveryError.unsupportedIdentity
     }
@@ -100,6 +104,7 @@ public extension WatchMutationApplying {
 public actor WatchStateReconciler {
     private let store: any WatchMutationStoring
     private let applier: any WatchMutationApplying
+    private let permitsSourceHistory: @Sendable () -> Bool
     private let now: @Sendable () -> Date
     /// How long a Trakt idempotency entry is honored before it's pruned. Must be
     /// ≥ ~24h (a Trakt scrobble cooldown window); defaulted generously to 48h.
@@ -120,6 +125,8 @@ public actor WatchStateReconciler {
     private let expansionRetryWindow: TimeInterval
     private let onPersistenceFailure: @Sendable () -> Void
     private let onServerStateApplied: @Sendable (WatchMutation) -> Void
+    private let onTrackerHistoryChanged: @Sendable () -> Void
+    private var trackerHistoryChanged = false
     private let onAuthorizationRejection: @Sendable (UUID, WatchMutationAuthorizationError) -> Void
     private let automaticRetryAllowed: (@Sendable () async -> Bool)?
     private let retrySleeper: @Sendable (TimeInterval) async throws -> Void
@@ -164,6 +171,7 @@ public actor WatchStateReconciler {
     public init(
         store: any WatchMutationStoring,
         applier: any WatchMutationApplying,
+        permitsSourceHistory: @escaping @Sendable () -> Bool = { true },
         now: @escaping @Sendable () -> Date = Date.init,
         traktTTL: TimeInterval = 48 * 3600,
         clockTTL: TimeInterval = 30 * 24 * 3600,
@@ -171,6 +179,7 @@ public actor WatchStateReconciler {
         expansionRetryWindow: TimeInterval = 7 * 24 * 3600,
         onPersistenceFailure: @escaping @Sendable () -> Void = {},
         onServerStateApplied: @escaping @Sendable (WatchMutation) -> Void = { _ in },
+        onTrackerHistoryChanged: @escaping @Sendable () -> Void = {},
         onAuthorizationRejection: @escaping @Sendable (UUID, WatchMutationAuthorizationError) -> Void = { _, _ in },
         automaticRetryAllowed: (@Sendable () async -> Bool)? = nil,
         retrySleeper: @escaping @Sendable (TimeInterval) async throws -> Void = {
@@ -179,6 +188,7 @@ public actor WatchStateReconciler {
     ) {
         self.store = store
         self.applier = applier
+        self.permitsSourceHistory = permitsSourceHistory
         self.now = now
         self.traktTTL = traktTTL
         self.clockTTL = clockTTL
@@ -186,6 +196,7 @@ public actor WatchStateReconciler {
         self.expansionRetryWindow = expansionRetryWindow
         self.onPersistenceFailure = onPersistenceFailure
         self.onServerStateApplied = onServerStateApplied
+        self.onTrackerHistoryChanged = onTrackerHistoryChanged
         self.onAuthorizationRejection = onAuthorizationRejection
         self.automaticRetryAllowed = automaticRetryAllowed
         self.retrySleeper = retrySleeper
@@ -237,9 +248,10 @@ public actor WatchStateReconciler {
     public func finishLiveSession(
         accountID: String?, itemID: String, mutation: WatchMutation?,
         serverScope: WatchMutationServerScope? = nil,
+        trackerAdmissions: [String: String]? = nil,
         onPersisted: @Sendable () -> Void = {}
     ) async {
-        if let mutation { await enqueue(mutation, onPersisted: onPersisted) }
+        if let mutation { await enqueue(mutation, trackerAdmissions: trackerAdmissions, onPersisted: onPersisted) }
         if let accountID {
             let session = LiveSession(
                 target: WatchMutationTarget(accountID: accountID, itemID: itemID),
@@ -264,7 +276,7 @@ public actor WatchStateReconciler {
     // MARK: - Enqueue
 
     @discardableResult
-    public func enqueueTrackerPlayback(_ delivery: TrackerPlaybackDelivery) -> Bool {
+    public func enqueueTrackerPlayback(_ delivery: TrackerPlaybackDelivery, completionIsTerminal: Bool = false) -> Bool {
         do { try delivery.sample.validate() }
         catch {
             FanoutDiagnostics.emit("tracker.playback invalid clock evidence")
@@ -280,7 +292,8 @@ public actor WatchStateReconciler {
         }) {
             let old = state.trackerPlayback[index]
             guard old.serverScope == delivery.serverScope, old.sample.capturedAt < delivery.sample.capturedAt,
-                  !old.sample.isFinal else { return false }
+                  !old.sample.isFinal, !(completionIsTerminal && old.completedAt != nil)
+            else { return false }
             var next = delivery
             next.completedAt = old.completedAt ?? delivery.completedAt
             next.blocked = old.blocked
@@ -318,7 +331,12 @@ public actor WatchStateReconciler {
                     try await applier.reportTrackerPlayback(original)
                 }
                 guard let index = state.trackerPlayback.firstIndex(of: original) else { continue }
-                if original.sample.isFinal { state.trackerPlayback.remove(at: index) }
+                if original.sample.isFinal || original.completedAt != nil {
+                    trackerHistoryChanged = true
+                }
+                if original.sample.isFinal {
+                    state.trackerPlayback.remove(at: index)
+                }
                 else { state.trackerPlayback[index].delivered = true }
             } catch {
                 let failure = error as? TrackerPlaybackDeliveryError
@@ -347,6 +365,16 @@ public actor WatchStateReconciler {
         state.trackerPlayback.contains(delivery)
     }
 
+    /// Capture the profile policy before handing a synchronous playback or UI
+    /// action to an asynchronous enqueue. A later opt-out cannot retroactively
+    /// authorize sending an event captured in tracker-only mode.
+    public nonisolated func preparingSourceDelivery(_ mutation: WatchMutation, trackerOnly: Bool = false) -> WatchMutation {
+        guard trackerOnly || WatchMutation.trackerOnlyAtCapture || !permitsSourceHistory() else { return mutation }
+        var result = mutation
+        result.discardSourceDelivery()
+        return result
+    }
+
     /// Records `mutation`'s intent durably, applying **stale-write suppression** and
     /// **coalescing** before the network is ever touched:
     ///  - If a newer action for the same title has already been accepted (clock),
@@ -360,10 +388,12 @@ public actor WatchStateReconciler {
     @discardableResult
     public func enqueue(
         _ mutation: WatchMutation,
+        trackerAdmissions: [String: String]? = nil,
         onPersisted: @Sendable () -> Void = {}
     ) async -> Bool {
         defer { scheduleAutomaticRetry() }
-        var mutation = mutation
+        var mutation = preparingSourceDelivery(mutation)
+        if mutation.authorization != nil || mutation.serverScope == nil { mutation.trackerEdit = nil }
         if let authorization = mutation.authorization {
             do {
                 try await authorization.require()
@@ -406,15 +436,18 @@ public actor WatchStateReconciler {
         }
 
         if mutation.trakt != nil || mutation.traktProgress != nil {
-            let admissions = TrackerActivationStore.$eventDate.withValue(mutation.capturedAt) {
+            // A delayed player report may narrow this mutation's grants only.
+            // Never install its admission map around a drain of unrelated watches.
+            let current = TrackerActivationStore.$eventDate.withValue(mutation.capturedAt) {
                 applier.trackerPlaybackAdmissions
             }
+            let admissions = current?.filter { trackerAdmissions == nil || trackerAdmissions?[$0.key] == $0.value }
             mutation.trakt?.trackerAdmissions = admissions
             mutation.traktProgress?.trackerAdmissions = admissions
             captureWetrakrWatch(&mutation)
             Self.filterTrackerDestinations(&mutation, current: admissions)
         }
-        let acceptedMutation: WatchMutation
+        var acceptedMutation: WatchMutation
         if let index = state.pending.firstIndex(where: {
             $0.coalesceKey == key && $0.authorization == mutation.authorization
                 && !Self.conflictingEvidence($0, mutation)
@@ -427,6 +460,9 @@ public actor WatchStateReconciler {
                 return false
             }
             acceptedMutation = Self.coalesce(existing: existing, incoming: mutation)
+            if mutation.targets.isEmpty && !mutation.expansionPending {
+                acceptedMutation.discardSourceDelivery()
+            }
             state.pending[index] = acceptedMutation
         } else {
             acceptedMutation = mutation
@@ -435,6 +471,11 @@ public actor WatchStateReconciler {
 
         var superseded: [WatchMutation] = []
         if mutation.authorization == nil {
+            if let edit = mutation.trackerEdit {
+                state.trackerPlayback.removeAll {
+                    $0.serverScope == mutation.serverScope && !$0.delivered && edit.supersedes($0)
+                }
+            }
             // Supersede, but never union guarded targets/tracker work into a
             // manual intent that has independent authority.
             superseded = state.pending.filter {
@@ -447,7 +488,7 @@ public actor WatchStateReconciler {
         recordClock(for: acceptedMutation, key: key)
         for retired in superseded { retireIfUnreferenced(retired) }
         let saved = persist()
-        if !saved, mutation.authorization != nil {
+        if !saved, mutation.authorization != nil || mutation.trackerEdit != nil {
             state = previous
             retireIfUnreferenced(mutation)
             return false
@@ -570,6 +611,7 @@ public actor WatchStateReconciler {
     }
 
     private struct SupersededSource: Error {}
+    private struct SourceHistoryDisabled: Error {}
 
     private func withSourceAuthorization<Result: Sendable>(
         _ mutation: WatchMutation,
@@ -586,8 +628,12 @@ public actor WatchStateReconciler {
             guard let self, !(await self.sourceIsSuperseded(target, for: mutation)) else {
                 throw SupersededSource()
             }
+            guard self.permitsSourceHistory() else { throw SourceHistoryDisabled() }
         }
-        return try await WatchMutationDeliveryAuthorization.$current.withValue(permission, operation: operation)
+        return try await WatchMutationDeliveryAuthorization.$current.withValue(permission) {
+            try await WatchMutationDeliveryAuthorization.check()
+            return try await operation()
+        }
     }
 
     private func retireIfUnreferenced(_ mutation: WatchMutation) {
@@ -625,6 +671,7 @@ public actor WatchStateReconciler {
     static func coalesce(existing: WatchMutation, incoming: WatchMutation) -> WatchMutation {
         var merged = incoming
         merged.id = existing.id
+        if incoming.played == nil, incoming.trackerEdit == nil { merged.trackerEdit = existing.trackerEdit }
         merged.rejectedSourceIDs.formUnion(existing.rejectedSourceIDs)
         if let origin = incoming.optimisticTargets.first {
             merged.rejectedSourceIDs.remove(origin.id)
@@ -751,6 +798,10 @@ public actor WatchStateReconciler {
         isDraining = true
         defer {
             isDraining = false
+            if trackerHistoryChanged {
+                trackerHistoryChanged = false
+                onTrackerHistoryChanged()
+            }
             let waiters = drainWaiters
             drainWaiters = []
             for waiter in waiters { waiter.resume() }
@@ -760,6 +811,12 @@ public actor WatchStateReconciler {
         repeat {
             drainRequestedWhileDraining = false
             pruneExpired()
+            // Retire old/retry targets durably before any tracker or server
+            // awaits, even when their server user is no longer active.
+            if !permitsSourceHistory(), state.pending.contains(where: { !$0.targets.isEmpty || $0.expansionPending }) {
+                for index in state.pending.indices { state.pending[index].discardSourceDelivery() }
+                persist()
+            }
             await drainTrackerPlayback()
             // Iterate over a snapshot of ids so we can mutate `state.pending` safely.
             for mutationID in state.pending.map(\.id) {
@@ -856,8 +913,11 @@ public actor WatchStateReconciler {
     private func scheduleAutomaticRetry() {
         guard automaticRetryAllowed != nil, !isDraining else { return }
         let currentDate = now()
-        var dates: [Date] = []
+        var dates: [Date] = state.trackerPlayback.compactMap { delivery in
+            delivery.delivered || delivery.blocked ? nil : (delivery.nextAttemptAt ?? currentDate)
+        }
         for mutation in state.pending {
+            if let edit = mutation.trackerEdit { dates.append(edit.retryAt ?? currentDate) }
             for target in mutation.targets where !liveSessions.contains(
                 LiveSession(target: target, serverScope: mutation.serverScope)
             ) {
@@ -915,6 +975,7 @@ public actor WatchStateReconciler {
     /// fan-out resumes precisely.
     private func apply(_ mutation: inout WatchMutation) async throws {
         try await WatchMutationDeliveryAuthorization.check()
+        if !permitsSourceHistory() { mutation.discardSourceDelivery() }
         // Expand cross-server episode twins before writing, so a watch played from
         // one server fans out to the same episode on every server hosting the
         // series. Confidence-gated and best-effort: confident twins are unioned in
@@ -975,6 +1036,11 @@ public actor WatchStateReconciler {
         var applied: [WatchMutationTarget] = []
         for target in mutation.targets {
             try await WatchMutationDeliveryAuthorization.check()
+            guard permitsSourceHistory() else {
+                mutation.expansionPending = false
+                remaining.removeAll()
+                break
+            }
             if sourceIsSuperseded(target, for: mutation) {
                 mutation.appliedTargetIDs.insert(target.id)
                 FanoutDiagnostics.emit(FanoutDiagnostics.drainTargetLine(target, outcome: "skip(superseded)"))
@@ -1078,6 +1144,10 @@ public actor WatchStateReconciler {
                 if mutation.played != nil || mutation.resumePosition != nil || mutation.clearResume {
                     applied.append(target)
                 }
+            } catch is SourceHistoryDisabled {
+                mutation.expansionPending = false
+                remaining.removeAll()
+                break
             } catch is SupersededSource {
                 mutation.appliedTargetIDs.insert(target.id)
                 FanoutDiagnostics.emit(FanoutDiagnostics.drainTargetLine(target, outcome: "skip(superseded)"))
@@ -1118,6 +1188,30 @@ public actor WatchStateReconciler {
             onServerStateApplied(confirmed)
         }
 
+        if let edit = mutation.trackerEdit, edit.retryAt.map({ $0 <= now() }) ?? true {
+            try await WatchMutationDeliveryAuthorization.check()
+            do {
+                guard mutation.serverScope != nil, mutation.authorization == nil else {
+                    throw TrackerPlaybackDeliveryError.connectionChanged
+                }
+                try await applier.applyTrackerHistoryEdit(edit)
+                mutation.trackerEdit = nil
+                trackerHistoryChanged = true
+            } catch TrackerPlaybackDeliveryError.connectionChanged {
+                mutation.trackerEdit = nil
+            } catch TrackerPlaybackDeliveryError.remoteConflict {
+                FanoutDiagnostics.emit("tracker.edit superseded by newer playback")
+                mutation.trackerEdit = nil
+            } catch {
+                try await WatchMutationDeliveryAuthorization.check()
+                var delay: TimeInterval = 60
+                if case .rateLimited(let retryAfter) = error as? AppError, let retryAfter, retryAfter.isFinite {
+                    delay = max(delay, retryAfter)
+                }
+                mutation.trackerEdit?.retryAt = now().addingTimeInterval(delay)
+                FanoutDiagnostics.emit("tracker.edit failed; still pending")
+            }
+        }
         if mutation.traktPending || mutation.traktProgress != nil || mutation.simklPending || mutation.wetrakrPending
             || mutation.anilistPending || mutation.malPending {
             Self.filterTrackerDestinations(&mutation, current: applier.trackerPlaybackAdmissions)
@@ -1131,6 +1225,7 @@ public actor WatchStateReconciler {
                 do {
                     try await applier.scrobbleTrakt(intent, source: mutation.optimisticTargets.first)
                     state.appliedTrakt[key] = now()
+                    trackerHistoryChanged = true
                     mutation.traktPending = false
                     FanoutDiagnostics.emit("drain.trakt canonical=\(mutation.canonicalMediaID) -> applied")
                 } catch {
@@ -1146,6 +1241,7 @@ public actor WatchStateReconciler {
             do {
                 try await applier.scrobbleTrakt(progress, source: mutation.optimisticTargets.first)
                 mutation.traktProgress = nil
+                trackerHistoryChanged = true
                 FanoutDiagnostics.emit("drain.traktProgress -> applied")
             } catch {
                 try await WatchMutationDeliveryAuthorization.check()
@@ -1164,6 +1260,7 @@ public actor WatchStateReconciler {
                 do {
                     try await applier.scrobbleSimkl(intent)
                     state.appliedSimkl[key] = now()
+                    trackerHistoryChanged = true
                     mutation.simklPending = false
                     FanoutDiagnostics.emit("drain.simkl canonical=\(mutation.canonicalMediaID) -> applied")
                 } catch {
@@ -1187,6 +1284,7 @@ public actor WatchStateReconciler {
                         intent, capturedAt: capturedAt, idempotencyKey: key, expectedAccountIdentity: identity
                     )
                     state.appliedWetrakr[key] = now()
+                    trackerHistoryChanged = true
                 }
                 mutation.wetrakrPending = false
             } catch {
@@ -1206,6 +1304,7 @@ public actor WatchStateReconciler {
                 do {
                     try await applier.scrobbleAniList(intent)
                     state.appliedAniList[key] = now()
+                    trackerHistoryChanged = true
                     mutation.anilistPending = false
                     FanoutDiagnostics.emit("drain.anilist canonical=\(mutation.canonicalMediaID) -> applied")
                 } catch {
@@ -1227,6 +1326,7 @@ public actor WatchStateReconciler {
                 do {
                     try await applier.scrobbleMAL(intent)
                     state.appliedMAL[key] = now()
+                    trackerHistoryChanged = true
                     mutation.malPending = false
                     FanoutDiagnostics.emit("drain.mal canonical=\(mutation.canonicalMediaID) -> applied")
                 } catch {

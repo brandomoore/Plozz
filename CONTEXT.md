@@ -5,6 +5,20 @@ to its underlying media sources.
 
 ## Language
 
+**Apple HomeView**:
+The shared Apple display on which a connected iPhone presents Plozz for its
+active, authorized profile. It is distinct from the Home page inside Plozz.
+Browsing leaves phone playback alone. Selecting something to play pauses the
+phone's video or closes its live channel to release the tuner.
+For IPTV over HLS, the phone keeps its authenticated relay private. HomeView
+uses the playback engine's receiver-facing stream instead of the phone's
+loopback URL; this does not request server transcoding. With automatic Live TV
+buffering, relayed channels use the fast channel-change setting. An explicit
+buffer duration still takes precedence. Selecting a station identifies it as live
+video immediately. Each station gets its own system playback session, and the
+selection completes as soon as the video player is registered. It does not wait
+for the phone's item to become ready before the receiver can start loading.
+
 **Home section**:
 A configurable part of Home, such as Continue Watching, a library's Recently
 Added titles, Live TV, or the Hero. Its content is independent of its visual layout.
@@ -34,6 +48,10 @@ or Featured cards.
 **Hero**:
 The optional featured area anchored at the top of Home. Its content and appearance
 are configurable, but its position is not.
+
+**Ratings**:
+Scores from critics or audiences, such as the IMDb rating for a movie.
+An age rating such as PG-13 describes suitability, not how well a title was received.
 
 **Showcase**:
 The Apple TV layout whose preview follows the focused card. The preview belongs

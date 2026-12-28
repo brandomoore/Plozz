@@ -142,7 +142,7 @@ final class ProviderCircuitBreakerTests: XCTestCase {
     func testRecoveryClearsCachedNegatives() async {
         let cache = ProviderResultCache()
         // Seed a negative for a different item under the same provider namespace.
-        let negKey = CachedEnrichmentProvider.requestKey(query: testQuery(title: "Gap"), missing: [.overview])
+        let negKey = CachedEnrichmentProvider.requestKey(query: testQuery(title: "Gap"), missing: [.overview], source: .tvdb)
         await cache.store(nil, source: .tvdb, version: 1, requestKey: negKey)
 
         let base = ProgrammableProvider(id: .tvdb, output: MetadataEnrichment(), health: .failure(.transient))

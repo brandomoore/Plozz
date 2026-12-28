@@ -1,5 +1,6 @@
 import Foundation
 import CoreModels
+import Observation
 import OSLog
 #if os(tvOS)
 import TVServices
@@ -15,12 +16,17 @@ public enum TopShelfPublisher {
     public typealias ArtworkResolver = @MainActor @Sendable (MediaItem) async -> Data?
     public typealias MetadataResolver = @MainActor @Sendable (MediaItem) async throws -> MediaItem
 
-    @MainActor private static let publication = TopShelfPublication(save: save)
-
-    /// Clears disabled media even when Home has no loaded model to republish.
     @MainActor
-    public static func settingsDidChange(_ settings: TopShelfSettings) {
-        publication.settingsDidChange(settings)
+    public static func revoke() {
+        TopShelfStore.bindFiles(legacyOwner: nil)?.revoke()
+        notifyChange()
+    }
+
+    @MainActor
+    fileprivate static func notifyChange() {
+        #if os(tvOS)
+        TVTopShelfContentProvider.topShelfContentDidChange()
+        #endif
     }
 
     /// Builds and saves a snapshot from the Home screen's two playable rows.
@@ -29,8 +35,8 @@ public enum TopShelfPublisher {
     /// bar composited into the artwork (posters can't show the native Top Shelf
     /// progress bar — see `TopShelfPosterComposer`). The app resolves each image
     /// using the active profile's policy before exporting it. Empty rows are dropped; if nothing is playable the
-    /// snapshot is still written (empty) so a freshly-signed-out state clears the
-    /// shelf. Stale composited art is pruned each publish.
+    /// authorized snapshot can still be empty. Signing out separately revokes
+    /// access even if Home never publishes again. Stale art is pruned each publish.
     /// - Parameter locale: the language the APP is currently showing. The Top
     ///   Shelf extension is a separate process with its own bundle, so it can
     ///   neither read the app's catalog nor know about an in-app language
@@ -41,6 +47,7 @@ public enum TopShelfPublisher {
     ///   value crosses a process boundary.
     @MainActor
     public static func publish(
+        for homeScope: String, publication: TopShelfPublication,
         continueWatching: [MediaItem],
         latest: [MediaItem],
         locale: Locale? = nil,
@@ -50,32 +57,17 @@ public enum TopShelfPublisher {
         resolveArtwork: ArtworkResolver? = nil,
         resolveBackdrop: ArtworkResolver? = nil
     ) async {
-        let settings = TopShelfSettingsModel.shared.settings
-        await publication.publish {
-            await makeSnapshot(
-                continueWatching: continueWatching, latest: latest, settings: settings,
+        await publication.publish(for: homeScope) { settings, accountIDs in
+            let authorized: (MediaItem) -> Bool = { $0.sourceAccountID.map(accountIDs.contains) == true }
+            return await makeSnapshot(
+                continueWatching: continueWatching.filter(authorized), latest: latest.filter(authorized),
+                settings: settings,
                 locale: locale, spoilerSettings: spoilerSettings,
                 showsContentRatings: showsContentRatings,
                 resolveMetadata: resolveMetadata,
                 resolveArtwork: resolveArtwork, resolveBackdrop: resolveBackdrop
             )
         }
-    }
-
-    @MainActor
-    private static func save(_ snapshot: TopShelfSnapshot) {
-        guard TopShelfStore.save(snapshot) else { return }
-        let keptArtwork = Set(
-            snapshot.sections
-                .flatMap(\.items)
-                .compactMap(\.imageURL)
-                .filter(\.isFileURL)
-                .map(\.lastPathComponent)
-        )
-        TopShelfStore.pruneArtwork(keeping: keptArtwork)
-        #if os(tvOS)
-        TVTopShelfContentProvider.topShelfContentDidChange()
-        #endif
     }
 
     static func makeSnapshot(
@@ -280,27 +272,170 @@ public enum TopShelfPublisher {
     }
 }
 
-/// Serializes the commit with settings changes; suspended artwork cannot restore a cleared shelf.
+/// One app-side authority, independent of whether Home or Settings is mounted.
 @MainActor
-final class TopShelfPublication {
-    private var generation = UUID()
-    private let save: (TopShelfSnapshot) -> Void
+@Observable
+public final class TopShelfPublication {
+    public struct Viewer: Equatable, Sendable {
+        public let homeScope: String
+        public let accountIDs: Set<String>
 
-    init(save: @escaping (TopShelfSnapshot) -> Void) {
-        self.save = save
+        public init(homeScope: String, accountIDs: Set<String>) {
+            self.homeScope = homeScope
+            self.accountIDs = accountIDs
+        }
     }
 
-    func settingsDidChange(_ settings: TopShelfSettings) {
-        generation = UUID()
-        if !settings.isEnabled { save(TopShelfSnapshot(sections: [])) }
+    public private(set) var authorizationID: UUID?
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var authorizedViewer: Viewer?
+    @ObservationIgnored private var settledOwner: Data?
+    @ObservationIgnored private var pendingDisplay: (previous: TopShelfSnapshot?, settings: TopShelfSettings)?
+    @ObservationIgnored private var lastRetainedOwners: Set<Data>?
+    private let displayOwner: @MainActor () -> Data?
+    private let retainedOwners: @MainActor () -> Set<Data>?
+    private let viewer: @MainActor () -> Viewer?
+    private let settings: @MainActor () -> TopShelfSettings
+    @ObservationIgnored private var files: TopShelfStore.SnapshotFiles?
+    private let bindFiles: ((Data?) -> TopShelfStore.SnapshotFiles?)?
+    private let notifyChange: @MainActor () -> Void
+
+    public convenience init(displayOwner: @escaping @MainActor () -> Data?, retainedOwners: @escaping @MainActor () -> Set<Data>?,
+                            viewer: @escaping @MainActor () -> Viewer?) {
+        self.init(displayOwner: displayOwner, retainedOwners: retainedOwners, viewer: viewer, settings: { TopShelfSettingsModel.shared.settings },
+                  files: TopShelfStore.files, bindFiles: TopShelfStore.bindFiles,
+                  notifyChange: TopShelfPublisher.notifyChange)
     }
 
-    func publish(makeSnapshot: () async -> TopShelfSnapshot?) async {
-        guard !Task.isCancelled else { return }
+    init(displayOwner: @escaping @MainActor () -> Data?, retainedOwners: @escaping @MainActor () -> Set<Data>? = { nil },
+         viewer: @escaping @MainActor () -> Viewer?,
+         settings: @escaping @MainActor () -> TopShelfSettings, files: TopShelfStore.SnapshotFiles?,
+         bindFiles: ((Data?) -> TopShelfStore.SnapshotFiles?)? = nil,
+         notifyChange: @escaping @MainActor () -> Void) {
+        self.displayOwner = displayOwner
+        self.retainedOwners = retainedOwners
+        self.viewer = viewer
+        self.settings = settings
+        self.files = files
+        self.bindFiles = bindFiles
+        self.notifyChange = notifyChange
+    }
+
+    public func start() {
+        guard !started else { return }
+        started = true
+        observeDisplay(previous: files?.load())
+        observeWriter()
+    }
+
+    /// The app can be suspended before Observation's next main-actor turn.
+    /// Commit the actual selection and invalidate tvOS's cached presentation
+    /// when handing the screen back, even if Home isn't mounted.
+    public func prepareForHomeScreen() {
+        guard started else { return }
+        if pendingDisplay != nil { finishDisplayChange() }
+        else { notifyChange() }
+    }
+
+    private func finishDisplayChange() {
+        guard let pendingDisplay else { return }
+        self.pendingDisplay = nil
+        observeDisplay(previous: pendingDisplay.previous, suspendedSettings: pendingDisplay.settings)
+    }
+
+    private func observeDisplay(previous: TopShelfSnapshot?, suspendedSettings: TopShelfSettings? = nil) {
+        let (preferences, owner, inventory) = withObservationTracking {
+            let preferences = settings()
+            return (preferences, preferences.isEnabled ? displayOwner() : nil, preferences.isEnabled ? retainedOwners() : nil)
+        } onChange: { [weak self] in
+            // Observation is leading-edge. Hide before a possible identity change;
+            // an unrelated account/profile edit can restore the same verified cards.
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.pendingDisplay = (self.files?.load(), self.settings())
+                self.settledOwner = nil
+                self.authorizationID = nil
+                self.files?.suspendDisplay()
+                Task { @MainActor [weak self] in self?.finishDisplayChange() }
+            }
+        }
+        settledOwner = owner
+        if files == nil, !preferences.isEnabled || owner != nil {
+            files = bindFiles?(preferences.isEnabled ? owner : nil)
+        }
+        if !preferences.isEnabled || (suspendedSettings != nil && suspendedSettings != preferences) {
+            files?.revoke()
+            notifyChange()
+        } else if let owner, previous?.displayOwner == owner, let previous {
+            // Migrate an already-authorized shelf from the single-snapshot format.
+            if suspendedSettings != nil || files?.cached(for: owner) == nil { save(previous) }
+        } else if let owner, var returning = files?.cached(for: owner) {
+            if previous != nil && suspendedSettings == nil { files?.suspendDisplay() }
+            returning.authorizationID = UUID()
+            save(returning)
+        } else {
+            files?.suspendDisplay()
+            notifyChange()
+        }
+        if let inventory, inventory != lastRetainedOwners {
+            files?.retainViewers(inventory)
+        }
+        lastRetainedOwners = inventory
+        renewWriter()
+    }
+
+    private func observeWriter() {
+        authorizedViewer = withObservationTracking {
+            settings().isEnabled ? viewer() : nil
+        } onChange: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.authorizedViewer = nil
+                self.authorizationID = nil
+                Task { @MainActor in self.observeWriter() }
+            }
+        }
+        renewWriter()
+    }
+
+    private func renewWriter() {
+        authorizationID = settledOwner != nil && authorizedViewer != nil ? UUID() : nil
+    }
+
+    private func currentViewer() -> Viewer? {
+        guard let authorizedViewer else { return nil }
+        guard settings().isEnabled, settledOwner != nil, settledOwner == displayOwner(),
+              viewer() == authorizedViewer else { return nil }
+        return authorizedViewer
+    }
+
+    private func save(_ snapshot: TopShelfSnapshot) {
+        guard let files else { return }
+        do { try files.save(snapshot) }
+        catch {
+            Logger(subsystem: "com.plozz.app", category: "top-shelf")
+                .error("Unable to publish the authorized Top Shelf snapshot.")
+        }
+        notifyChange()
+    }
+
+    func publish(for homeScope: String, makeSnapshot: (TopShelfSettings, Set<String>) async -> TopShelfSnapshot?) async {
+        guard !Task.isCancelled, let authorization = authorizationID, let displayOwner = settledOwner,
+              let owner = currentViewer(), owner.homeScope == homeScope else { return }
+        if files == nil { files = bindFiles?(displayOwner) }
+        guard let files else { return }
+        let preferences = settings()
         generation = UUID()
         let currentGeneration = generation
-        guard let snapshot = await makeSnapshot(),
-              currentGeneration == generation, !Task.isCancelled else { return }
+        guard var snapshot = await TopShelfStore.$publicationArtworkDirectory.withValue(
+            files.artworkDirectory(for: displayOwner), operation: {
+                await makeSnapshot(preferences, owner.accountIDs)
+            }),
+              currentGeneration == generation, authorization == authorizationID,
+              !Task.isCancelled, currentViewer() == owner, settings() == preferences else { return }
+        snapshot.authorizationID = authorization
+        snapshot.displayOwner = displayOwner
         save(snapshot)
     }
 }

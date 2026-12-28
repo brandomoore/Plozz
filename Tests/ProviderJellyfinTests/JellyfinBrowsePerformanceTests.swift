@@ -72,8 +72,8 @@ final class JellyfinBrowsePerformanceTests: XCTestCase {
         for kind in [ProviderKind.emby, .jellyfin] {
             let stub = StubHTTPClient()
             for index in 0..<20 {
-                stub.stub(
-                    pathSuffix: "/Items/series-\(index)",
+                stub.stubPresentation(
+                    "series-\(index)", user: "user", kind: kind,
                     json: #"{"Id":"series-\#(index)","Type":"Series","ProviderIds":{"Tvdb":"\#(index + 1)"}}"#
                 )
             }
@@ -85,9 +85,9 @@ final class JellyfinBrowsePerformanceTests: XCTestCase {
             XCTAssertEqual(ids.count, 20)
             XCTAssertEqual(stub.sentPaths.count, 20)
             XCTAssertTrue(stub.sentQueryItems.allSatisfy {
-                $0.first { $0.name == "Fields" }?.value?.contains("MediaSources") == true
+                $0.first { $0.name == "Fields" }?.value?.contains("MediaSources") == (kind == .emby)
             })
-            print("Issue56 baseline \(kind): 20 Home series identities = \(stub.sentPaths.count) full-detail requests")
+            print("Issue56 baseline \(kind): 20 Home series identities = \(stub.sentPaths.count) individual requests")
 
             let series = (0..<20).map { index in
                 #"{"Id":"series-\#(index)","Type":"Series","ProviderIds":{"Tvdb":"\#(index + 1)"}}"#

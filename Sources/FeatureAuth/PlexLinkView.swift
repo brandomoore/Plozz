@@ -12,7 +12,6 @@ public struct PlexLinkView: View {
     @State private var viewModel: PlexAuthViewModel
     private let onCancel: () -> Void
 
-    @Environment(\.themePalette) private var palette
     @FocusState private var focused: Control?
     private enum Control: Hashable { case cancel, retry, continueServers }
 
@@ -20,7 +19,6 @@ public struct PlexLinkView: View {
     /// old `ServerList`) so the Continue button can live beside Cancel in the
     /// shared footer and share this focus scope.
     @State private var selectedServerIDs = Set<String>()
-    @State private var didSeedSelection = false
     /// Drives the "start over?" confirmation before a cancel that would abandon
     /// the in-progress sign-in.
     @State private var showCancelConfirm = false
@@ -63,16 +61,12 @@ public struct PlexLinkView: View {
         .padding(.top, 60)
         .padding(.bottom, 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .defaultFocus($focused, defaultControl)
+        .defaultFocus($focused, .cancel)
         #if os(tvOS)
         .onExitCommand { requestCancel() }
         #endif
         .onAppear { viewModel.startIfNeeded() }
         .onDisappear { viewModel.cancel() }
-        .onChange(of: viewModel.phase) { _, newPhase in
-            // When the server picker appears, land focus on Continue (not Cancel).
-            if case .selectingServer = newPhase { focused = .continueServers }
-        }
         .confirmationDialog(
             "Start over?",
             isPresented: $showCancelConfirm,
@@ -85,12 +79,6 @@ public struct PlexLinkView: View {
         }
     }
 
-    /// The button focus should rest on when the screen (or a new phase) appears.
-    private var defaultControl: Control {
-        if case .selectingServer = viewModel.phase { return .continueServers }
-        return .cancel
-    }
-
     @ViewBuilder
     private var content: some View {
         switch viewModel.phase {
@@ -99,51 +87,10 @@ public struct PlexLinkView: View {
                 .font(.title2)
 
         case let .awaitingLink(code, authorizationURL, expiresAt):
-            HStack(alignment: .top, spacing: 64) {
-                VStack(spacing: 28) {
-                    Text("Scan with your phone")
-                        .font(.title3).bold()
-                        .fixedSize(horizontal: true, vertical: false)
-                    BrandQRCodeView(
-                        payload: authorizationURL.absoluteString,
-                        size: 460
-                    )
-                }
-                .frame(maxWidth: .infinity)
-
-                VStack(spacing: 0) {
-                    Text("Or enter a code at")
-                        .font(.title3).bold()
-
-                    Spacer(minLength: 0)
-
-                    VStack(spacing: 24) {
-                        Text("plex.tv/link")
-                            .font(.system(size: 64, weight: .bold))
-                            .foregroundStyle(PlexBrand.gold)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
-
-                        HStack(spacing: 32) {
-                            ConnectionCodeView(code, size: 96)
-
-                            LinkCodeExpiryCountdown(
-                                expiresAt: expiresAt,
-                                lifetime: viewModel.codeLifetime
-                            )
-                        }
-                    }
-
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 48)
-                .padding(.vertical, 36)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background { manualLinkPanel }
+            TVAccountLinkInstructions(authorizationURL: authorizationURL, address: "plex.tv/link",
+                                      codePrompt: "Or enter a code at", tint: PlexBrand.gold, code: code) {
+                LinkCodeExpiryCountdown(expiresAt: expiresAt, lifetime: viewModel.codeLifetime)
             }
-            // Bound the row to the QR column's height so both choices remain
-            // balanced instead of stretching into the footer.
-            .fixedSize(horizontal: false, vertical: true)
 
         case .loadingServers:
             ProgressView("Finding your Plex servers…")
@@ -151,7 +98,6 @@ public struct PlexLinkView: View {
 
         case let .selectingServer(servers):
             ServerList(servers: servers, selected: $selectedServerIDs)
-                .onAppear { seedSelectionIfNeeded(servers) }
 
         case let .error(message):
             VStack(spacing: 12) {
@@ -164,18 +110,6 @@ public struct PlexLinkView: View {
                     .frame(maxWidth: 900)
             }
         }
-    }
-
-    private var manualLinkPanel: some View {
-        let shape = RoundedRectangle(
-            cornerRadius: PlozzTheme.Metrics.mediumCardCornerRadius,
-            style: .continuous
-        )
-        return shape
-            .fill(palette.cardSurface)
-            .overlay {
-                shape.strokeBorder(palette.cardBorder.opacity(0.45), lineWidth: 1)
-            }
     }
 
     @ViewBuilder
@@ -211,6 +145,7 @@ public struct PlexLinkView: View {
 
                 if case .error = viewModel.phase {
                     Button {
+                        selectedServerIDs.removeAll()
                         viewModel.retry()
                     } label: {
                         Text("Try Again").frame(minWidth: 200)
@@ -222,12 +157,51 @@ public struct PlexLinkView: View {
         }
     }
 
-    /// Preselect owned servers (the ones people almost always want) the first
-    /// time the picker is shown.
-    private func seedSelectionIfNeeded(_ servers: [PlexServerCandidate]) {
-        guard !didSeedSelection else { return }
-        didSeedSelection = true
-        selectedServerIDs = Set(servers.filter(\.isOwned).map(\.id))
+}
+
+struct TVAccountLinkInstructions<Accessory: View>: View {
+    @Environment(\.themePalette) private var palette
+    let authorizationURL: URL
+    let address: String
+    let codePrompt: LocalizedStringKey
+    let tint: Color
+    let code: String
+    @ViewBuilder let accessory: () -> Accessory
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 64) {
+            VStack(spacing: 28) {
+                Text("Scan with your phone").font(.title3).bold()
+                    .fixedSize(horizontal: true, vertical: false)
+                BrandQRCodeView(payload: authorizationURL.absoluteString, size: 460)
+            }
+            .frame(maxWidth: .infinity)
+            VStack(spacing: 0) {
+                Text(codePrompt).font(.title3).bold()
+                Spacer(minLength: 0)
+                VStack(spacing: 24) {
+                    Text(verbatim: address)
+                        .font(.system(size: 64, weight: .bold))
+                        .foregroundStyle(tint)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                    HStack(spacing: 32) {
+                        ConnectionCodeView(code, size: 96)
+                        accessory()
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 48)
+            .padding(.vertical, 36)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: PlozzTheme.Metrics.mediumCardCornerRadius, style: .continuous)
+                shape.fill(palette.cardSurface)
+                    .overlay { shape.strokeBorder(palette.cardBorder.opacity(0.45), lineWidth: 1) }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

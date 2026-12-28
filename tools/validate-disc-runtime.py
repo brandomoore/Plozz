@@ -85,17 +85,28 @@ def bundle_executable(bundle, metadata):
 
 def bundled_binaries(app, info):
     binaries = []
-    for container in [app, *sorted((app / "PlugIns").glob("*.appex"))]:
+    mac = info["CFBundleSupportedPlatforms"] == ["MacOSX"]
+    extensions = sorted((app / "PlugIns").glob("*.appex"))
+    for container in [app, *(extension / "Contents" if mac else extension for extension in extensions)]:
         metadata = info if container == app else plistlib.loads((container / "Info.plist").read_bytes())
         if metadata["CFBundleSupportedPlatforms"] != info["CFBundleSupportedPlatforms"]:
             raise ValueError(f"Wrong extension platform: {container.name}")
         if container != app and any(metadata[key] != info[key] for key in
                                     ("CFBundleVersion", "CFBundleShortVersionString")):
             raise ValueError(f"Extension version differs from app: {container.name}")
-        binaries.append((bundle_executable(container, metadata), container))
+        binaries.append((bundle_executable(container / "MacOS" if mac else container, metadata), container))
         for framework in sorted((container / "Frameworks").glob("*.framework")):
-            framework_info = plistlib.loads((framework / "Info.plist").read_bytes())
+            resources = framework / "Resources" if mac else framework
+            framework_info = plistlib.loads((resources / "Info.plist").read_bytes())
             binary = bundle_executable(framework, framework_info)
+            if (mac and container == app and framework.name == "Sparkle.framework"
+                    and info["CFBundleIdentifier"] == "com.thatcube.Plozz.Direct"):
+                version = framework / "Versions/B"
+                binaries.append((bundle_executable(version, {"CFBundleExecutable": "Autoupdate"}), container))
+                for helper in ("Updater.app", "XPCServices/Installer.xpc", "XPCServices/Downloader.xpc"):
+                    root = version / helper / "Contents"
+                    helper_info = plistlib.loads((root / "Info.plist").read_bytes())
+                    binaries.append((bundle_executable(root / "MacOS", helper_info), root))
             if framework.name.startswith("PlozzBDJ"):
                 if framework_info.get("CFBundlePackageType") != "FMWK" or binary.name != framework.stem:
                     raise ValueError(f"Invalid disc framework metadata: {framework.name}")
@@ -124,30 +135,52 @@ def bundled_binaries(app, info):
     return binaries
 
 
-def validate(app):
-    info = plistlib.loads((app / "Info.plist").read_bytes())
+def validate(app, *, require_arch=None):
+    contents = app / "Contents" if (app / "Contents/Info.plist").is_file() else app
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
     supported = info["CFBundleSupportedPlatforms"]
-    expected = {"AppleTVOS": {"3", "TVOS"}, "iPhoneOS": {"2", "IOS"}}
+    expected = {"MacOSX": {"1", "MACOS"}} if contents != app else {"AppleTVOS": {"3", "TVOS"}, "iPhoneOS": {"2", "IOS"}}
     if len(supported) != 1 or supported[0] not in expected:
         raise ValueError("A device distribution app is required, not a simulator app")
     validate_no_java(app)
-    binaries = bundled_binaries(app, info)
+    binaries = bundled_binaries(contents, info)
+    allowed = {"arm64", "x86_64"} if contents != app else {"arm64", "arm64e"}
     failures = []
     for binary, executable_root in binaries:
         architectures = command("lipo", "-archs", str(binary)).split()
-        if not architectures or not set(architectures) <= {"arm64", "arm64e"}:
+        if require_arch and require_arch not in architectures:
+            failures.append(f"{binary.name}: missing {require_arch} slice")
+        compatibility = contents != app and binary.name == "libswiftCompatibilitySpan.dylib"
+        if not architectures or not set(architectures) <= (allowed | {"arm64e"} if compatibility else allowed):
             failures.append(f"{binary.name}: invalid device architecture")
-        platforms = re.findall(r"^\s*platform\s+(\S+)", command("otool", "-l", str(binary)), re.MULTILINE)
-        if not platforms or not set(platforms) <= expected[supported[0]]:
-            failures.append(f"{binary.name}: invalid device platform")
+        flags = ["-arch", "all"] if contents != app else []
+        commands = command("otool", *flags, "-l", str(binary))
+        slices = re.split(r"^.* \(architecture \w+\):\n", commands, flags=re.MULTILINE)
+        for part in slices[1:] if len(slices) > 1 else slices:
+            if contents != app:
+                # A Debug package path can shadow the bundled engine after another build.
+                runpaths = re.findall(r"^\s*cmd LC_RPATH\s+cmdsize \d+\s+path (.+?) \(offset \d+\)", part, re.MULTILINE)
+                for path in runpaths:
+                    if path.startswith("/") and not path.startswith(("/usr/lib/", "/System/Library/")):
+                        failures.append(f"{binary.name}: unexpected Mac runtime search path: {path}")
+            platforms = set(re.findall(r"^\s*platform\s+(\S+)", part, re.MULTILINE))
+            if contents != app and "cmd LC_VERSION_MIN_MACOSX" in part:
+                platforms.add("MACOS")
+            # Apple's compatibility shim also carries Catalyst load commands.
+            if compatibility:
+                platforms -= {"6", "MACCATALYST"}
+            if not platforms or not platforms <= expected[supported[0]]:
+                failures.append(f"{binary.name}: invalid device platform")
         imports = process_imports(command("nm", "-u", str(binary)))
         if imports:
             failures.append(f"{binary.name}: process imports {', '.join(imports)}")
         if java_symbols(command("nm", "-g", str(binary))):
             failures.append(f"{binary.name}: Java runtime entry points are prohibited")
         for line in command("otool", "-L", str(binary)).splitlines()[1:]:
+            if line.startswith(f"{binary} (architecture ") and line.endswith("):"):
+                continue
             dependency = line.strip().split(" (", 1)[0]
-            dependency_path(dependency, binary, app, executable_root)
+            dependency_path(dependency, binary, contents, executable_root)
     if failures:
         raise ValueError("\n".join(failures))
     command("codesign", "--verify", "--deep", "--strict", str(app))
@@ -157,9 +190,10 @@ def validate(app):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, required=True)
+    parser.add_argument("--require-arch", choices=("arm64", "x86_64"))
     args = parser.parse_args()
     try:
-        count = validate(args.app.resolve())
+        count = validate(args.app.resolve(), require_arch=args.require_arch)
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         raise SystemExit(f"Disc distribution artifact validation failed: {error}") from error
     print(f"Native-only disc artifact checks passed for {count} binaries. Apple review and licensing remain separate gates.")

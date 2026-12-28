@@ -10,7 +10,7 @@ public final class LiveTVPortableSyncLifecycle {
     private let onChange: @MainActor () -> Void
     private var lastSnapshot: LiveTVPortableChangeSnapshot
     private var observations: [ObservationLease] = []
-    private var wasSignedOut = false
+    private var account = LiveTVSyncAccount()
     private let observesLibraryRuntime: Bool
     private var libraryRuntime: LiveTVLibraryRuntime?
     private var libraryDefinitions: [LibraryChannelDefinition] = []
@@ -41,16 +41,7 @@ public final class LiveTVPortableSyncLifecycle {
     }
 
     public func accountStatusChanged(isSignedOut: Bool, accountTag: String? = nil, reset: () -> Void) {
-        var shouldReset = isSignedOut && !wasSignedOut
-        // The existing diagnostic account tag also fences a different account
-        // first discovered after sync was disabled or the process was stopped.
-        if let accountTag, !accountTag.isEmpty {
-            let key = "com.plozz.liveTV.portableSync.accountTag"
-            if let previous = defaults.string(forKey: key), previous != accountTag { shouldReset = true }
-            if defaults.string(forKey: key) != accountTag { defaults.set(accountTag, forKey: key) }
-        }
-        if shouldReset { reset() }
-        wasSignedOut = isSignedOut
+        if account.changed(isSignedOut: isSignedOut, tag: accountTag, defaults: defaults) { reset() }
     }
 
     private func changed(defaultsOnly: Bool) {

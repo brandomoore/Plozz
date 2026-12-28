@@ -59,10 +59,37 @@ final class HeroRequestControlsInteractionTests: XCTestCase {
         }
     }
 
+    func testUnresolvedSeasonCoverageReservesADisabledPlaceholder() {
+        launch([])
+        let loading = app.buttons["hero-loading-seasons"]
+        XCTAssertEqual(loading.label, "Loading")
+        XCTAssertFalse(loading.isEnabled)
+        let ready = app.buttons["hero-seasons"]
+        XCTAssertEqual(ready.label, "Request Seasons")
+        XCTAssertTrue(ready.isEnabled)
+        XCTAssertEqual(loading.frame.width, ready.frame.width, accuracy: 1)
+        XCTAssertEqual(loading.frame.height, ready.frame.height, accuracy: 1)
+    }
+
+    func testMovieRequestWaitsForLibraryOwnership() {
+        launch(["--checking-library"])
+        let movie = app.buttons["hero-movie"]
+        XCTAssertFalse(movie.isEnabled)
+        XCTAssertEqual(movie.label, "Loading")
+        let size = movie.frame.size
+        app.terminate()
+        launch([])
+        let ready = app.buttons["hero-movie"]
+        XCTAssertTrue(ready.isEnabled)
+        XCTAssertEqual(ready.label, "Request as Fixture Viewer")
+        XCTAssertEqual(size.width, ready.frame.width, accuracy: 1)
+        XCTAssertEqual(size.height, ready.frame.height, accuracy: 1)
+    }
+
     func testSeasonButtonOpensSharedSheetAndRequestsOnlySelectedMissingSeasons() {
         launch([])
         app.buttons["hero-seasons"].tap()
-        XCTAssertTrue(app.navigationBars["Seasons"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Request Season 1"].exists)
         XCTAssertFalse(app.buttons["Request Season 2"].exists)
         XCTAssertTrue(app.buttons["Request Season 3"].exists)
@@ -87,7 +114,7 @@ final class HeroRequestControlsInteractionTests: XCTestCase {
     func testLoadingFailureRetriesInsideTheSheetAndSubmissionDisablesRequests() {
         launch(["--failed-seasons"])
         app.buttons["hero-seasons"].tap()
-        XCTAssertTrue(app.navigationBars["Seasons"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
         let retry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Retry Season Status")).firstMatch
         XCTAssertTrue(retry.waitForExistence(timeout: 5))
         retry.tap()
@@ -97,7 +124,7 @@ final class HeroRequestControlsInteractionTests: XCTestCase {
 
         launch(["--submitting-seasons"])
         app.buttons["hero-seasons"].tap()
-        XCTAssertTrue(app.navigationBars["Seasons"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Request Season 1"].isEnabled)
         XCTAssertFalse(app.buttons["Request Season 3"].isEnabled)
     }
@@ -105,7 +132,7 @@ final class HeroRequestControlsInteractionTests: XCTestCase {
     func testAdministratorConfirmationAndErrorsStayInTheSheet() {
         launch(["--confirm-request", "--request-fails"])
         app.buttons["hero-seasons"].tap()
-        XCTAssertTrue(app.navigationBars["Seasons"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
         app.buttons["Request Season 1"].tap()
         XCTAssertTrue(app.alerts["Request as Administrator?"].waitForExistence(timeout: 5))
         app.alerts.buttons["Cancel"].tap()
@@ -114,7 +141,7 @@ final class HeroRequestControlsInteractionTests: XCTestCase {
         app.alerts.buttons["Request as Administrator"].tap()
         XCTAssertTrue(app.alerts.staticTexts["Fixture request failed"].waitForExistence(timeout: 5))
         app.alerts.buttons["OK"].tap()
-        XCTAssertTrue(app.navigationBars["Seasons"].exists)
+        XCTAssertTrue(app.navigationBars["Requests"].exists)
         XCTAssertTrue(app.buttons["Request Season 1"].exists, "Failure must not mark a season requested.")
     }
 

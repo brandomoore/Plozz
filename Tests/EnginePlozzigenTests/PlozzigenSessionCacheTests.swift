@@ -50,6 +50,13 @@ final class PlozzigenSessionCacheTests: XCTestCase {
 
     }
 
+    func testAutomaticCacheTargetDoesNotGrowWhenTheSegmentPlanGetsFiner() {
+        for count in [10, 20, 40] {
+            let automatic = status(requestedBudget: nil, forwardSegments: count)
+            XCTAssertEqual(PlozzigenVideoEngine.sessionCacheTelemetry(automatic)?.targetSeconds, 40)
+        }
+    }
+
     func testPacketCacheReportsActualStorageAndLimitsWithoutUsingTheProfileLabel() {
         for storage: SoftwareReadAheadStatus.Storage in [.memory, .disk] {
             let status = SoftwareReadAheadStatus(
@@ -76,15 +83,17 @@ final class PlozzigenSessionCacheTests: XCTestCase {
 
     private func status(
         resident: Int = 0,
+        requestedBudget: Int? = 2_000,
+        forwardSegments: Int = 15,
         cleanup: SessionCacheCleanupReason? = nil,
         result: SessionCacheCleanupResult = .notRun
     ) -> SessionCacheStatus {
         .init(
-            route: .loopbackFMP4, capability: .active, requestedBudgetBytes: 2_000,
+            route: .loopbackFMP4, capability: .active, requestedBudgetBytes: requestedBudget,
             volumeSafetyLimitBytes: 10_000, baseEffectiveBudgetBytes: 2_000,
             playbackSafeFloorBytes: 4_000, effectiveBudgetBytes: 4_000,
             currentResidentBytes: resident, currentForwardBytes: resident,
-            forwardWindowSegments: 15, backwardWindowSegments: 5, producerParked: false,
+            forwardWindowSegments: forwardSegments, backwardWindowSegments: 5, producerParked: false,
             evictionCount: 0, hardWindowFloorExceeded: true, cleanupReason: cleanup,
             cleanupResult: result, lastFailure: result == .failed ? .cleanupFailed : nil
         )

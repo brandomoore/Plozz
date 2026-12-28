@@ -13,7 +13,7 @@ import CoreNetworking
 /// Resolution is always live through injected app-runtime seams so account and
 /// profile changes are picked up without rebuilding the handler.
 @MainActor
-public final class MediaItemActionCoordinator: MediaItemActionHandling {
+public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryRemovalSyncHandling {
     private let providerResolver: (String?) -> (any MediaProvider)?
     private let providerCapabilityResolver:
         (String?) -> (
@@ -24,7 +24,14 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
     private let additionalSources: (MediaItem) -> [MediaSourceRef]
     private let primaryAccountID: () -> String?
     private let crossServerWatchSyncEnabled: () -> Bool
+    private let trackerOnlyWatchHistory: () -> Bool
+    private let scopedHistoryOutbox: (String?) -> HistoryRemovalSyncHandling.Destination?
+
+    public func historyRemovalDestination(namespace: String?) -> HistoryRemovalSyncHandling.Destination? {
+        crossServerWatchSyncEnabled() && !trackerOnlyWatchHistory() ? scopedHistoryOutbox(namespace) : nil
+    }
     private let enqueueWatchMutation: (WatchMutation) -> Void
+    private let trackerHistoryEdit: (MediaItem, Bool, Date) -> TrackerHistoryEdit?
     private let universalWatchlistEnabled: () -> Bool
     private let watchlistMembership: (MediaItem) -> Bool
     /// A cheap value that changes whenever anything membership depends on changes.
@@ -145,7 +152,10 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
         additionalSources: @escaping (MediaItem) -> [MediaSourceRef] = { _ in [] },
         primaryAccountID: @escaping () -> String?,
         crossServerWatchSyncEnabled: @escaping () -> Bool,
+        trackerOnlyWatchHistory: @escaping () -> Bool = { false },
+        scopedHistoryOutbox: @escaping (String?) -> HistoryRemovalSyncHandling.Destination? = { _ in nil },
         enqueueWatchMutation: @escaping (WatchMutation) -> Void,
+        trackerHistoryEdit: @escaping (MediaItem, Bool, Date) -> TrackerHistoryEdit? = { _, _, _ in nil },
         universalWatchlistEnabled: @escaping () -> Bool = { false },
         watchlistMembership: @escaping (MediaItem) -> Bool = { _ in false },
         watchlistMembershipRevision: @escaping () -> UInt64 = { 0 },
@@ -181,7 +191,10 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
         self.additionalSources = additionalSources
         self.primaryAccountID = primaryAccountID
         self.crossServerWatchSyncEnabled = crossServerWatchSyncEnabled
+        self.trackerOnlyWatchHistory = trackerOnlyWatchHistory
+        self.scopedHistoryOutbox = scopedHistoryOutbox
         self.enqueueWatchMutation = enqueueWatchMutation
+        self.trackerHistoryEdit = trackerHistoryEdit
         self.universalWatchlistEnabled = universalWatchlistEnabled
         self.watchlistMembership = watchlistMembership
         self.watchlistMembershipRevision = watchlistMembershipRevision
@@ -275,7 +288,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
             )
             : capabilities(for: item)
         let universalEnabled = universalWatchlistEnabled()
-        return MediaItemActionCatalog.actions(
+        let actions = MediaItemActionCatalog.actions(
             for: item,
             supportsWatchState: capabilities.supportsWatchState,
             supportsWatchlist: universalEnabled
@@ -288,6 +301,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
             downloadState: isExternalDiscovery ? nil : downloadState(item),
             context: context
         )
+        return trackerOnlyWatchHistory() ? actions.filter { MediaItemActionCatalog.supportsTrackerOnlyAction($0, item: item) } : actions
     }
 
     public func watchlistAction(for item: MediaItem, context: MediaItemActionContext) -> MediaItemAction? {
@@ -304,6 +318,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
     }
 
     public func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
+        guard !trackerOnlyWatchHistory() || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item) else { return }
         switch action {
         case .markWatched, .markUnwatched, .markWatchedUpToHere:
             performWatchState(action, on: item, context: context)
@@ -342,7 +357,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
     /// revert-on-all-fail: a queued write retries until it lands ("fail toward
     /// writing").
     private func performPlayedToggle(played: Bool, on item: MediaItem, action: MediaItemAction) {
-        guard let mutation = WatchMutationFactory.playedToggle(
+        guard var mutation = WatchMutationFactory.playedToggle(
             item: item,
             played: played,
             primaryAccountID: primaryAccountID(),
@@ -350,6 +365,12 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
             crossServerSync: crossServerWatchSyncEnabled()
         ) else { return }
 
+        mutation.trackerEdit = trackerHistoryEdit(item, played, mutation.capturedAt)
+        if trackerOnlyWatchHistory() {
+            mutation.discardSourceDelivery()
+            enqueueWatchMutation(mutation)
+            return
+        }
         var ids = Set(mutation.targets.map(\.itemID))
         ids.insert(item.id)
         // Account-scope the optimistic post to the exact (account,item) copies the
@@ -371,8 +392,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
         enqueueWatchMutation(mutation)
     }
 
-    /// Clears the title's saved position on every server holding it, taking it off
-    /// Continue Watching without claiming it was watched.
+    /// Dismisses the title from watch history without marking it watched.
     ///
     /// The optimistic post carries `resumePosition: 0`, which every surface already
     /// reads as "no longer in progress" — the card leaves the row at once and its
@@ -396,6 +416,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
         MediaItemMutation(
             itemIDs: ids,
             scopedItemIDs: scoped,
+            historyDismissal: mutation.playbackObservation,
             resumePosition: 0,
             playedPercentage: 0
         ).post()
@@ -408,39 +429,27 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
     /// server's library, so fanning them out isn't meaningful. Best-effort per
     /// item so one unreachable episode doesn't abort the rest.
     private func performMarkUpToHere(on item: MediaItem, context: MediaItemActionContext) {
-        guard let watch = provider(for: item) as? WatchStateProviding else { return }
+        guard let provider = provider(for: item), let watch = provider as? WatchStateProviding else { return }
         let confirm = makeActionConfirmation()
         let capturedAt = Date()
-        var ids = Set(context.precedingContainerIDs)
-        ids.formUnion(MediaItemActionCatalog.siblingsToMarkUpToHere(item, in: context.orderedSiblings).map(\.id))
-        ids.insert(item.id)
-        // Account-scope the optimistic post so a Plex ratingKey shared with an
-        // unrelated title on another server can't flip the wrong card. Every id
-        // here is this server's own episode id, so they all carry the item's origin
-        // account. Falls back to bare-id matching for an untagged item.
-        let scoped: Set<String> = item.sourceAccountID.map { account in
-            Set(ids.map { "\(account):\($0)" })
-        } ?? []
-        MediaItemMutation(
-            itemIDs: ids,
-            scopedItemIDs: scoped,
-            played: true,
-            resumePosition: 0,
-            playedPercentage: 1,
-            kind: item.kind
-        ).post()
+        let selection = WatchedThroughSelection(item: item, context: context)
+        selection.mutation.post()
         Task {
-            var allSucceeded = true
-            for id in ids {
-                do {
-                    let kind: MediaItemKind = context.precedingContainerIDs.contains(id) ? .season : item.kind
-                    try await watch.setPlayed(true, itemID: id, kind: kind, capturedAt: capturedAt)
-                } catch {
-                    allSucceeded = false
-                    PlozzLog.app.error("Mark watched up to here failed on an item")
+            let permission = WatchMutationDeliveryAuthorization { @MainActor in
+                guard !self.trackerOnlyWatchHistory(), provider.trackerWatchHistory?.enabled != true else {
+                    throw WatchMutationAuthorizationError.denied
                 }
             }
-            if allSucceeded { confirm() }
+            do {
+                try await selection.markPlayed(on: watch, capturedAt: capturedAt, authorization: permission)
+                confirm()
+            } catch WatchMutationAuthorizationError.denied {
+                return
+            } catch is CancellationError {
+                return
+            } catch {
+                PlozzLog.app.error("Mark watched up to here failed on an item")
+            }
         }
     }
 
@@ -515,11 +524,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
                         self.watchlistIntents[key] = nil
                         presentFeedback(
                             "exclamationmark.triangle.fill",
-                            LocalizedStringResource(
-                                "watchlist.feedback.failed",
-                                defaultValue: "Couldn't update Watchlist",
-                                comment: "Transient message shown when saving a title to, or removing it from, the Watchlist did not succeed."
-                            )
+                            .watchlistUpdateFailed
                         )
                         self.watchlistFailureFeedback.removeValue(forKey: key)?()
                         return

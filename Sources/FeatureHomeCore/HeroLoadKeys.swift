@@ -60,7 +60,7 @@ public struct HeroResolutionCacheEntry: Sendable {
 }
 
 /// Content-loading identity, independent of carousel presentation preferences.
-/// Keyed on title MEMBERSHIP, not full item values: re-aggregation folds
+/// Keyed on account/item MEMBERSHIP, not full item values: re-aggregation folds
 /// (`ContentRefresh` reloads Home ~every 15 s while foreground) re-fetch the
 /// same titles with volatile status fields (resume position, availability,
 /// artwork/copy). Those must NOT restart hero curation — otherwise the
@@ -70,9 +70,10 @@ public struct HeroResolutionCacheEntry: Sendable {
 /// their own lane, like `HeroStatusRefreshKey` documents below.
 public struct HeroCurationLoadKey: Equatable, Sendable {
     public let isAwaitingSources: Bool
-    private let continueWatchingIDs: [String]
-    private let watchlistIDs: [String]
-    private let recentlyAddedIDs: [String]
+    public let openingSource: HeroSourceKind?
+    private let continueWatchingIDs: [Member]
+    private let watchlistIDs: [Member]
+    private let recentlyAddedIDs: [Member]
     private let libraries: [AggregatedLibrary]
     private let configuration: HeroConfigurationKey
     private let visibility: HomeLibraryVisibility
@@ -82,6 +83,31 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
     private let scopeID: ObjectIdentifier
     private let seerRevision: UUID
     private let discoverySeeds: [HeroDiscoveryRequest.SeedIdentity]
+
+    private struct Member: Equatable, Sendable {
+        let accountID: String?
+        let id: String
+        let watchlistHasLibraryCopy: Bool
+
+        init(_ item: MediaItem) {
+            accountID = item.sourceAccountID
+            id = item.id
+            watchlistHasLibraryCopy = item.watchlistAliasID != nil && item.locallyValidatedPlayableSource
+        }
+    }
+
+    public func canRetainOpening(from previous: Self) -> Bool {
+        guard scopeID == previous.scopeID, configuration == previous.configuration,
+              visibility.disabledKeys == previous.visibility.disabledKeys,
+              let openingSource, openingSource == previous.openingSource else { return false }
+        switch openingSource {
+        case .continueWatching: return continueWatchingIDs == previous.continueWatchingIDs
+        case .recentlyAdded: return recentlyAddedIDs == previous.recentlyAddedIDs
+        case .watchlist:
+            return watchlistIDs == previous.watchlistIDs && watchlistMembershipRevision == previous.watchlistMembershipRevision
+        case .featured, .randomFromLibrary, .collection: return false
+        }
+    }
 
     public init(
         content: HomeViewModel.Content,
@@ -94,11 +120,12 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
         seerRevision: UUID,
         isPreparingHome: Bool = false,
         loadingRows: Set<HomeRowKind> = [],
+        pendingHeroFeeds: Set<HomeRowKind> = [],
         language: String = "en"
     ) {
-        continueWatchingIDs = settings.isEnabled(.continueWatching) ? content.continueWatching.map(\.id) : []
-        watchlistIDs = settings.isEnabled(.watchlist) ? content.watchlist.map(\.id) : []
-        recentlyAddedIDs = settings.isEnabled(.recentlyAdded) ? content.latest.map(\.id) : []
+        continueWatchingIDs = settings.isEnabled(.continueWatching) ? content.continueWatching.map(Member.init) : []
+        watchlistIDs = settings.isEnabled(.watchlist) ? content.watchlist.map(Member.init) : []
+        recentlyAddedIDs = settings.isEnabled(.recentlyAdded) ? content.latest.map(Member.init) : []
         libraries = settings.isEnabled(.randomFromLibrary) || settings.isEnabled(.collection)
             ? content.libraries : []
         configuration = HeroConfigurationKey(settings: settings, language: language)
@@ -106,6 +133,9 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
         self.freshnessRevision = freshnessRevision
         isAwaitingSources = isPreparingHome || HomeHeroLaunchPolicy.isAwaitingSources(
             settings: settings, loadingRows: loadingRows
+        )
+        openingSource = isPreparingHome ? nil : HomeHeroLaunchPolicy.openingSource(
+            for: settings, content: content, pending: pendingHeroFeeds.union(loadingRows)
         )
         let enrichesCollectionHistory = settings.isEnabled(.collection) && settings.hideWatched
         self.identityIndexRevision = settings.requiresDiscoveryVerification

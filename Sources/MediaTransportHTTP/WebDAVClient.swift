@@ -26,16 +26,11 @@ public struct WebDAVClient: Sendable {
         credential: WebDAVCredential,
         trustPolicy: TrustPolicy
     ) async throws {
-        let entry = try await properties(
-            root: root,
-            path: root.path,
-            sessionKey: sessionKey,
-            credential: credential,
-            trustPolicy: trustPolicy
+        let response = try await propfind(
+            root: root, path: root.path, depth: .zero, sessionKey: sessionKey,
+            credential: credential, trustPolicy: trustPolicy, limits: .default
         )
-        guard entry.isCollection else {
-            throw TransportError.malformedMultistatus(reason: "configured WebDAV root is not a collection")
-        }
+        try PropfindXMLParser.validateCollection(data: response.data, root: root, requestPath: response.path)
     }
 
     /// `OPTIONS` capability probe. Returns the normalized (lower-cased-key)
@@ -76,6 +71,18 @@ public struct WebDAVClient: Sendable {
         trustPolicy: TrustPolicy,
         limits: PropfindParseLimits = .default
     ) async throws -> [WebDAVEntry] {
+        let response = try await propfind(
+            root: root, path: path, depth: depth, sessionKey: sessionKey,
+            credential: credential, trustPolicy: trustPolicy, limits: limits
+        )
+        return try PropfindXMLParser.parse(data: response.data, root: root, requestPath: response.path, limits: limits)
+    }
+
+    private func propfind(
+        root: WebDAVRoot, path: String, depth: PropfindDepth, sessionKey: TransportSessionKey,
+        credential: WebDAVCredential, trustPolicy: TrustPolicy, limits: PropfindParseLimits
+    ) async throws -> (data: Data, path: String) {
+        NetworkFileRequestCapture.current?.begin(.init(.propfind))
         guard WebDAVPathPolicy.isNormalizedDecodedPath(path),
               WebDAVPathPolicy.isWithinRoot(path, root: root.path) else {
             throw TransportError.pathEscapesRoot
@@ -92,7 +99,7 @@ public struct WebDAVClient: Sendable {
             trustPolicy: trustPolicy,
             maxResponseBytes: limits.maxResponseBytes
         )
-        if sessionKey.role != .scanner || response.statusCode != 207 {
+        if depth == .zero || sessionKey.role != .scanner || response.statusCode != 207 {
             HandoffDiagnostics.emit(
                 "webdav PROPFIND depth=\(depth == .zero ? 0 : 1) role=\(sessionKey.role.rawValue)"
                     + " resource=\(HandoffDiagnostics.correlationID(path)) status=\(response.statusCode) bytes=\(data.count)"
@@ -108,12 +115,7 @@ public struct WebDAVClient: Sendable {
               WebDAVPathPolicy.isWithinRoot(finalPath, root: root.path) else {
             throw TransportError.pathEscapesRoot
         }
-        return try PropfindXMLParser.parse(
-            data: data,
-            root: root,
-            requestPath: finalPath,
-            limits: limits
-        )
+        return (data, finalPath)
     }
 
     /// Establishes a GET validator and size with a bounded probe, optionally
@@ -198,6 +200,8 @@ public struct WebDAVClient: Sendable {
         trustPolicy: TrustPolicy,
         maxReadBytes: Int64 = RangeProbe.defaultMaxReadBytes
     ) async throws -> Data {
+        NetworkFileRequestCapture.current?.begin(.init(.rangeRead, start: start, end: end))
+        NetworkFileRequestCapture.current?.update { $0.anonymous = representation.usesAnonymousSession }
         if representation.validator == .unvalidatedPlayback {
             guard representation.usesAnonymousSession, sessionKey.role == .playback else {
                 throw TransportError.seekableRequiresValidator
@@ -273,6 +277,14 @@ public struct WebDAVClient: Sendable {
         case .success:
             return data
         case .failure(let error):
+            NetworkFileRequestCapture.current?.update {
+                RangeProbe.recordHeaders(headers, in: &$0)
+                switch representation.validator {
+                case .strongETag(let expected): $0.validatorMatches = headers["etag"].flatMap(ETag.init(headerValue:)) == expected
+                case .lastModified(let expected): $0.validatorMatches = headers["last-modified"].flatMap(HTTPDate.parse) == expected
+                case .unvalidatedPlayback: break
+                }
+            }
             HandoffDiagnostics.emit(
                 "webdav READ_REJECTED failure=\(error) anonymous=\(representation.usesAnonymousSession) "
                     + RangeProbe.diagnosticSummary(
@@ -314,36 +326,10 @@ public struct WebDAVClient: Sendable {
         trustPolicy: TrustPolicy,
         limits: PropfindParseLimits = .default
     ) async throws -> WebDAVEntry {
-        guard WebDAVPathPolicy.isNormalizedDecodedPath(path),
-              WebDAVPathPolicy.isWithinRoot(path, root: root.path) else {
-            throw TransportError.pathEscapesRoot
-        }
-        guard let url = root.origin.url(path: path) else {
-            throw TransportError.invalidOrigin(reason: "could not build URL for path \(path)")
-        }
-
-        let (data, response) = try await execute(
-            requestBuilder: { WebDAVRequestBuilder.propfind(url: $0, depth: .zero) },
-            url: url,
-            sessionKey: sessionKey,
-            credential: credential,
-            trustPolicy: trustPolicy,
-            maxResponseBytes: limits.maxResponseBytes
+        let (data, finalPath) = try await propfind(
+            root: root, path: path, depth: .zero, sessionKey: sessionKey,
+            credential: credential, trustPolicy: trustPolicy, limits: limits
         )
-        HandoffDiagnostics.emit(
-            "webdav PROPFIND depth=0 role=\(sessionKey.role.rawValue)"
-                + " resource=\(HandoffDiagnostics.correlationID(path)) status=\(response.statusCode) bytes=\(data.count)"
-        )
-        try validateAuthenticationStatus(response)
-        guard response.statusCode == 207 else {
-            throw TransportError.protocolError(status: response.statusCode, detail: "expected 207 Multi-Status from PROPFIND")
-        }
-        guard let finalURL = response.url,
-              TransportOrigin(url: finalURL) == root.origin,
-              let finalPath = WebDAVPathPolicy.normalizedPath(of: finalURL),
-              WebDAVPathPolicy.isWithinRoot(finalPath, root: root.path) else {
-            throw TransportError.pathEscapesRoot
-        }
         let entries = try PropfindXMLParser.parse(
             data: data,
             root: root,
@@ -359,6 +345,7 @@ public struct WebDAVClient: Sendable {
             WebDAVPathPolicy.isSelfEntry(resolvedPath: $0.resolvedPath, requestPath: finalPath)
         }
         guard selfEntries.count == 1, let entry = selfEntries.first else {
+            NetworkFileRequestCapture.current?.update { $0.selfEntries = selfEntries.count }
             HandoffDiagnostics.emit(
                 "webdav STAT_REJECTED check=self-entry entries=\(entries.count) matches=\(selfEntries.count)"
             )
@@ -502,6 +489,12 @@ public struct WebDAVClient: Sendable {
         var anonymous = false
         for hop in 0...WebDAVMediaRedirectPolicy.maximumRedirects {
             try Task.checkCancellation()
+            if let capture = NetworkFileRequestCapture.current {
+                var request = NetworkFilePlaybackEvidence.Request(.rangeProbe, start: 0, end: Int64(maxResponseBytes - 1))
+                request.redirects = hop
+                request.anonymous = anonymous
+                capture.begin(request)
+            }
             let result: TransportDataResponse
             if anonymous {
                 do {

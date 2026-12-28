@@ -75,14 +75,16 @@ final class PlayerSurfacePanGestureRecognizer: UIPanGestureRecognizer {
 #if os(tvOS)
 import GameController
 
-/// Reads the old remote's absolute position without taking input away from UIKit.
-/// No GameController handlers are installed: menus retain native focus behavior.
+/// Leave navigation to UIKit. Only observe the Siri Remote's Play/Pause button.
 @MainActor
 final class RemoteTouchInput {
     private var pads: [(pad: GCMicroGamepad, originalAbsolute: Bool)] = []
+    private var buttons: [GCControllerButtonInput] = []
+    private var onPlayPause: (() -> Void)?
 
-    func start() {
+    func start(onPlayPause: @escaping () -> Void) {
         stop()
+        self.onPlayPause = onPlayPause
         NotificationCenter.default.addObserver(
             self, selector: #selector(controllersChanged),
             name: .GCControllerDidConnect, object: nil)
@@ -94,6 +96,9 @@ final class RemoteTouchInput {
 
     func stop() {
         NotificationCenter.default.removeObserver(self)
+        onPlayPause = nil
+        for button in buttons { button.pressedChangedHandler = nil }
+        buttons.removeAll()
         for (pad, originalAbsolute) in pads {
             pad.reportsAbsoluteDpadValues = originalAbsolute
         }
@@ -127,10 +132,21 @@ final class RemoteTouchInput {
     }
 
     private func refreshControllers() {
-        let connected = GCController.controllers().compactMap { controller -> GCMicroGamepad? in
-            guard let pad = controller.microGamepad, !(pad is GCDirectionalGamepad) else { return nil }
-            return pad
+        guard onPlayPause != nil else { return }
+        let remotes = GCController.controllers().compactMap(\.microGamepad)
+        buttons.removeAll { button in
+            guard !remotes.contains(where: { $0.buttonX === button }) else { return false }
+            button.pressedChangedHandler = nil
+            return true
         }
+        for pad in remotes where pad.buttonX.pressedChangedHandler == nil {
+            buttons.append(pad.buttonX)
+            pad.buttonX.pressedChangedHandler = { [weak self] _, _, pressed in
+                guard pressed else { return }
+                Task { @MainActor in self?.onPlayPause?() }
+            }
+        }
+        let connected = remotes.filter { !($0 is GCDirectionalGamepad) }
         pads.removeAll { entry in
             guard !connected.contains(where: { $0 === entry.pad }) else { return false }
             entry.pad.reportsAbsoluteDpadValues = entry.originalAbsolute

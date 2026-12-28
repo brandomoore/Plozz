@@ -348,7 +348,8 @@ public final class LiveTVLibraryRuntime {
         } catch is CancellationError {
             if refreshID == stamp {
                 authority.expectedAccounts = nil
-                loadIssue = .authorizationChanged
+                loadIssue = authority.isCurrentProfile && (accounts?.liveTVAuthorizationID ?? "") == expected
+                    ? nil : .authorizationChanged
             }
         } catch {
             guard refreshID == stamp else { return }

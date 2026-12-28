@@ -51,11 +51,11 @@ final class SeasonEpisodeRosterLoadingTests: XCTestCase {
     func testFailureAndUnavailableRequireExplicitRetry() async {
         let show = series("show", tmdbID: 101)
         let roster = makeRoster(tmdbID: 101, seasonNumber: 3, episodeIDs: [31])
-        let responses = RosterResponseSequence([.failed, .unavailable, .loaded(roster)])
+        let responses = RosterResponseSequence([.failed(.accessDenied), .unavailable, .loaded(roster)])
         let vm = makeViewModel(show: show) { _, _ in responses.next() }
 
         await vm.loadSeasonEpisodeRoster(for: 3)
-        XCTAssertEqual(vm.seasonEpisodeRosterState(for: 3), .failed)
+        XCTAssertEqual(vm.seasonEpisodeRosterState(for: 3), .failed(.accessDenied))
         await vm.loadSeasonEpisodeRoster(for: 3)
         XCTAssertEqual(responses.callCount, 1)
 
@@ -103,7 +103,7 @@ final class SeasonEpisodeRosterLoadingTests: XCTestCase {
         let loader: @Sendable (MediaItem, Int) async -> SeasonEpisodeRosterResult = {
             item, seasonNumber in
             calls.record(itemID: item.id, seasonNumber: seasonNumber)
-            return .failed
+            return .failed(.requestFailed)
         }
 
         let noLoader = makeViewModel(show: series("no-loader", tmdbID: 1), loader: nil)

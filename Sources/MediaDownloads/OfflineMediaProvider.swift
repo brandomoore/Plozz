@@ -4,8 +4,10 @@ import Foundation
 /// The ordinary browsing/playback contract backed exclusively by one profile's files.
 public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
     public let session: UserSession
+    public let trackerWatchHistory: TrackerWatchHistory?
     public var kind: ProviderKind { session.server.provider }
     public var connectionLocality: SourceLocality { .local }
+    public var searchesOnDevice: Bool { true }
     public var sharesLibraryInventoryAcrossProfiles: Bool { false }
     private let accountID: String
     private let sourceUserID: String?
@@ -14,14 +16,18 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
     private let storage: any DownloadStorageLocating
     private let resolver: RegistryOfflinePlaybackResolver
     private let authorize: @Sendable () async throws -> Void
+    private let permitsRecord: @Sendable (DownloadedMediaRecord) -> Bool
 
     public init(
         account: Account, registry: DownloadedMediaRegistry,
         storage: any DownloadStorageLocating, sourceUserID: String? = nil,
         libraries: [MediaLibrary] = [],
+        trackerWatchHistory: TrackerWatchHistory? = nil,
+        permitsRecord: @escaping @Sendable (DownloadedMediaRecord) -> Bool = { _ in true },
         authorize: @escaping @Sendable () async throws -> Void
     ) {
         session = account.session(token: "")
+        self.trackerWatchHistory = trackerWatchHistory
         accountID = account.id
         self.sourceUserID = sourceUserID
         self.knownLibraries = libraries
@@ -29,6 +35,7 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
         self.storage = storage
         self.resolver = RegistryOfflinePlaybackResolver(registry: registry, storage: storage)
         self.authorize = authorize
+        self.permitsRecord = permitsRecord
     }
 
     private struct Catalog {
@@ -42,12 +49,14 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
         try await authorize()
         var catalog = Catalog()
         var posters: [String: URL] = [:]
+        var logos: [String: URL] = [:]
         let records = await registry.all().sorted { $0.updatedAt > $1.updatedAt }
         for record in records {
             try Task.checkCancellation()
             let snapshot = record.snapshot
             if let sourceUserID, snapshot.sourceUserID != sourceUserID { continue }
-            guard (snapshot.sourceAccountID ?? record.managedHTTPSource?.accountID
+            guard permitsRecord(record),
+                  (snapshot.sourceAccountID ?? record.managedHTTPSource?.accountID
                     ?? record.directShareSource?.accountID) == accountID,
                   let id = snapshot.sourceItemID ?? record.managedHTTPSource?.itemID ?? legacyItemID(record),
                   record.status == .completed,
@@ -57,6 +66,7 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
                 ?? (snapshot.kind == .movie ? "offline.movies" : "offline.series")
             let landscape = artworkURL(for: record)
             let poster = artworkURL(for: record, role: .poster)
+            let logo = artworkURL(for: record, role: .logo)
             var item = MediaItem(
                 id: id, title: snapshot.title, kind: snapshot.kind,
                 overview: snapshot.overview, parentTitle: snapshot.seriesTitle,
@@ -78,8 +88,10 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
                 item.seasonID = seasonID
                 posters[seriesID] = posters[seriesID] ?? poster
                 posters[seasonID] = posters[seasonID] ?? poster
+                logos[seriesID] = logos[seriesID] ?? logo
             } else {
                 posters[id] = posters[id] ?? poster
+                logos[id] = logos[id] ?? logo
             }
             if let versionID = record.versionID {
                 item.versions = [MediaVersion(
@@ -121,14 +133,15 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
             }
             catalog.items[id] = item
         }
-        // Any authorized episode/version can supply a missing parent poster.
+        // Any authorized episode/version can supply missing show artwork.
         for (id, var item) in catalog.items {
+            item.logoURL = logos[item.seriesID ?? id]
             if item.kind == .episode {
                 item.seriesPosterURL = item.seriesID.flatMap { posters[$0] }
             } else {
                 item.posterURL = posters[id] ?? item.seriesID.flatMap { posters[$0] } ?? item.posterURL
             }
-            catalog.items[id] = item
+            catalog.items[id] = projectingWatchHistory(item)
         }
         try await authorize()
         return catalog
@@ -216,11 +229,12 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
     }
 
     public func search(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> [MediaItem] {
-        try await catalog().items.values.filter {
-            $0.kind != .season && !disabledLibraryIDs.contains($0.libraryID ?? "")
-                && ($0.title.localizedStandardContains(query) || $0.parentTitle?.localizedStandardContains(query) == true)
+        let matches = try await catalog().items.values.filter {
+            $0.kind != .season && (disabledLibraryIDs.isEmpty || $0.libraryID.map { !disabledLibraryIDs.contains($0) } == true)
+                && ($0.title.localizedStandardContains(query) || $0.originalTitle?.localizedStandardContains(query) == true
+                    || $0.parentTitle?.localizedStandardContains(query) == true)
         }.sorted { MediaItemSortOrder.isOrderedBefore($0, $1, sort: .default) }
-            .prefix(max(0, limit)).map { $0 }
+        return Array(LibrarySearchQuery(query).ranked(matches).prefix(max(0, limit)))
     }
 
     public func playbackInfo(for itemID: String) async throws -> PlaybackRequest {
@@ -233,10 +247,13 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
         let catalog = try await catalog()
         guard !forceTranscode, var item = catalog.items[itemID],
               let record = catalog.records[itemID]?.first(where: {
-                  mediaSourceID == nil || $0.versionID == mediaSourceID
-              }), let url = resolver.localPlaybackURL(for: record) else { throw AppError.notFound }
+                  $0.versionID == mediaSourceID
+              }) ?? (mediaSourceID == nil ? catalog.records[itemID]?.first : nil),
+              let url = resolver.localPlaybackURL(for: record) else { throw AppError.notFound }
         item.selectedVersionID = record.versionID
         try await authorize()
+        if trackerWatchHistory?.enabled == true { item.runtime = record.snapshot.runtime }
+        item = projectingWatchHistory(item)
         return PlaybackRequest(
             item: item, streamURL: url, subtitleTracks: resolver.subtitleTracks(at: url),
             startPosition: item.resumePosition ?? 0, sourceMetadata: resolver.metadata(at: url),
@@ -246,9 +263,12 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
 
     public func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {
         try await authorize()
+        guard trackerWatchHistory?.enabled != true else { return }
+        let finished = event == .stop && progress.reachedFinishedThreshold
         try await registry.updatePlayback(
             accountID: accountID, itemID: progress.itemID,
-            resumePosition: progress.positionSeconds, played: nil, clearResume: false, sourceUserID: sourceUserID
+            resumePosition: progress.positionSeconds, played: finished ? true : nil,
+            clearResume: finished, sourceUserID: sourceUserID
         )
     }
 

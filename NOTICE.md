@@ -21,9 +21,9 @@ embedded in the app bundle as frameworks (`AetherLibavcodec.framework`,
 
 | Component | Source (pinned) | License |
 |---|---|---|
-| AetherEngine (media engine; "Plozzigen") | `github.com/brandomoore/AetherEngine` @ `5d8bd5bddf09c7bfe4155dc62bb04ece62b63c03` | LGPL-3.0 with Apple Store exception |
-| FFmpeg `libav*` (demux / decode / audio bridge / HLS-fMP4 mux) | `github.com/superuser404notfound/FFmpegBuild` @ `3.18.0` (FFmpeg **n8.1.3**) | **LGPL-2.1-or-later** |
-| dav1d 1.5.4 (AV1 software decoder, separate xcframework) | bundled by FFmpegBuild | BSD-2-Clause (permissive) |
+| AetherEngine (media engine; "Plozzigen") | `github.com/brandomoore/AetherEngine` @ `b5f08f0bfad1d527f64bbdc09f1041b806e70aca` | LGPL-3.0 with Apple Store exception |
+| FFmpeg `libav*` (demux / decode / audio bridge / HLS-fMP4 and S/PDIF mux) | `github.com/superuser404notfound/FFmpegBuild` @ `4.2.0` (FFmpeg **n9.1**) | **LGPL-2.1-or-later** |
+| dav1d 1.5.5 (AV1 software decoder, separate xcframework) | bundled by FFmpegBuild | BSD-2-Clause (permissive) |
 | zimg 3.0.6 (image scaling and color conversion) | bundled by FFmpegBuild | WTFPL |
 | libzvbi 0.2.46 (teletext decoder) | bundled by FFmpegBuild; GPL sources excluded by its build recipe | LGPL-2.0-or-later, conveyed under LGPL-2.1; `ure.c` MIT |
 | libdovi (Dolby Vision RPU parser) | `github.com/superuser404notfound/LibDovi` @ `2.2.0` | MIT |
@@ -55,7 +55,9 @@ not imply that height-channel conversion remains available.
 
 ## FFmpeg license facts
 
-Upstream FFmpeg `libav*` and FFmpegBuild 3.18.0 are **LGPL-2.1-or-later**.
+The FFmpeg `libav*` components in FFmpegBuild 4.2.0 are **LGPL-2.1-or-later**.
+This build includes the upstream LGPL relicensing patches for the AArch64 CRC
+and AC-3 assembly sources; do not substitute the original 4.1.0 binaries.
 The build enables neither `--enable-gpl` nor `--enable-version3`; the exact
 component licenses and notices live in the release's `LICENSES/` directory.
 The build is scoped to demux, decode, selected filters and the AVPlayer bridge.
@@ -77,7 +79,7 @@ The bundled LGPL libraries impose **relink**, **source-offer**, and
    frameworks are the relink-eligible artifacts for that release.)*
 2. **Source offer.** Publish, or offer in writing, the complete corresponding
    source for the exact FFmpeg version shipped. FFmpegBuild pins FFmpeg
-   **n8.1.x** and its build script (`build.sh`) is public at
+   **n9.1** and its build script (`build.sh`) is public at
    `github.com/superuser404notfound/FFmpegBuild`, so the corresponding source is
    fully reproducible from a pinned upstream.
 3. **Attribution + license texts.** The shared in-app **Attributions** data

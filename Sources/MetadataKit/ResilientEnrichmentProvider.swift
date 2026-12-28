@@ -56,7 +56,7 @@ public struct ResilientEnrichmentProvider: MetadataEnrichmentProvider {
         missing: Set<MetadataField>
     ) async -> ProviderResponse {
         let version = base.policy.version
-        let requestKey = CachedEnrichmentProvider.requestKey(query: query, missing: missing)
+        let requestKey = CachedEnrichmentProvider.requestKey(query: query, missing: missing, source: base.id)
 
         // 1. Warm cache short-circuits everything (served even mid-outage).
         if let cache, let hit = await cache.cached(source: base.id, version: version, requestKey: requestKey, credential: credentialID) {

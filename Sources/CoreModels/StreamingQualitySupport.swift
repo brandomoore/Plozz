@@ -23,6 +23,10 @@ public struct StreamingQualitySupport: Equatable, Sendable {
         notice: "Silo currently converts to H.264 at 480p, 720p, 1080p, or 4K. Resolution limits use the video height. Unsupported choices are unavailable."
     )
 
+    public var supportedPresets: [StreamingQuality] {
+        StreamingQuality.allCases.filter { validationMessage(for: $0) == nil }
+    }
+
     public func validationMessage(for quality: StreamingQuality) -> LocalizedStringResource? {
         if let error = quality.validationError { return error.userMessage }
         if let height = quality.maximumHeight, !heights.contains(height) {

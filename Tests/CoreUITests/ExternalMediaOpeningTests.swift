@@ -17,14 +17,42 @@ final class ExternalMediaOpeningTests: XCTestCase {
     func testResolvesExactSourceAndOpensOfficialDestination() async throws {
         let link = try link()
         var requests: [URL] = []
-        let opener = ExternalMediaOpening { requests.append($0); return true }
-        await opener.open(item, provider: Provider { id, version in
+        let opener = ExternalMediaOpening { url, options in
+            XCTAssertTrue(options.isEmpty)
+            requests.append(url)
+            return true
+        }
+        var selection = item
+        let qualified = try XCTUnwrap(item.versions.first).qualified(accountID: "share", itemID: item.id)
+        selection.versions = [qualified]
+        await opener.open(selection.selectingVersion(qualified.id), provider: Provider { id, version in
             XCTAssertEqual(id, "movie:fixture")
             XCTAssertEqual(version, "Movie.strmlnk")
             return link
         })
         XCTAssertEqual(requests, [link.url])
         XCTAssertFalse(opener.failed)
+    }
+
+    func testNetflixTitleUsesSystemRoutingWithoutChangingMoviesAnywhereHandoff() async throws {
+        for (address, universalOnly) in [
+            ("https://www.netflix.com/title/80057281", false),
+            ("https://moviesanywhere.com/movie/example", true)
+        ] {
+            let link = try ExternalMediaLink(contents: Data(address.utf8))
+            var opened: URL?
+            let opener = ExternalMediaOpening { url, options in
+                opened = url
+                #if os(tvOS)
+                XCTAssertEqual(options[.universalLinksOnly] as? Bool ?? false, universalOnly)
+                #else
+                XCTAssertTrue(options.isEmpty)
+                #endif
+                return true
+            }
+            await opener.open(item, provider: Provider { _, _ in link })
+            XCTAssertEqual(opened, link.url)
+        }
     }
 
     func testUnavailableDestinationAndInvalidFileProduceVisibleFailure() async throws {

@@ -76,6 +76,7 @@ public struct CardAppearanceControls: View {
             SettingsSectionGroup("Labels") {
                 CardLabelControls(settings: $cards.captions, style: cards.style, visibility: visibility)
                     .settingsSearchAnchor("card-labels")
+                    .settingsIllustratedRow()
             }
             .settingsSearchGroup(["card-labels"])
             SettingsSectionGroup("Watch indicators") {
@@ -83,9 +84,11 @@ public struct CardAppearanceControls: View {
                     .settingsSearchAnchor(
                         "watch-indicators", fallbackFor: watchIndicator.indicator == .hidden ? ["watch-indicator-color"] : []
                     )
+                    .settingsIllustratedRow()
                 if watchIndicator.indicator != .hidden {
                     WatchIndicatorColorPicker(selection: $watchIndicator.color)
                         .settingsSearchAnchor("watch-indicator-color")
+                        .settingsIllustratedRow()
                 }
                 episodeCountToggle
                 if watchIndicator.showsUnwatchedEpisodeCount { episodeCountStyleMenu }
@@ -97,6 +100,7 @@ public struct CardAppearanceControls: View {
             SettingsSectionGroup("Style") {
                 CompactCardStylePicker(selection: $cards.style, swatchHeight: 112)
                     .settingsSearchAnchor("card-style")
+                    .settingsIllustratedRow()
             }
             .settingsSearchGroup(["card-style"])
             if let density {
@@ -108,7 +112,7 @@ public struct CardAppearanceControls: View {
                                 .tag(density)
                         }
                     }
-                    .pickerStyle(.menu)
+                    .settingsMenuPicker()
                     .accessibilityIdentifier("appearance-display-size")
                     .settingsSearchAnchor("display-size")
                 } footer: {
@@ -148,18 +152,11 @@ public struct CardAppearanceControls: View {
                     .accessibilityIdentifier("episode-count-style-\(style.rawValue)")
             }
         } label: { Text(title) }
-        #if os(tvOS)
         return SettingsMenuRow(title: title, value: Text(watchIndicator.episodeCountStyle.displayName)) {
             picker.pickerStyle(.inline)
         }
         .accessibilityIdentifier("episode-count-style")
         .settingsSearchAnchor("episode-count-style")
-        #else
-        return picker
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("episode-count-style")
-            .settingsSearchAnchor("episode-count-style")
-        #endif
     }
 }
 
@@ -219,7 +216,7 @@ private struct CardCaptionPicker: View {
             )
             .frame(height: 96)
             .accessibilityHidden(true)
-            SettingsControlMenu {
+            SettingsControlMenu("Labels", value: Text(settings.selectedPreset?.displayName ?? "Custom"), inset: false) {
                 Picker(selection: Binding<CardCaptionPreference?>(
                     get: { settings.selectedPreset },
                     set: { if let preset = $0 { settings.applyPreset(preset) } }
@@ -236,11 +233,7 @@ private struct CardCaptionPicker: View {
                     EmptyView()
                 }
                 .pickerStyle(.inline)
-            } label: {
-                SettingsMenuLabel("Labels", value: settings.selectedPreset?.displayName ?? "Custom")
             }
-            .accessibilityLabel("Labels")
-            .accessibilityValue(Text(settings.selectedPreset?.displayName ?? "Custom"))
             .accessibilityIdentifier("card-label-picker")
         }
     }

@@ -1,7 +1,9 @@
 #if os(iOS)
 import CoreModels
 import CoreUI
+import AppRuntime
 import FeatureHomeCore
+import FeatureSettings
 import Observation
 import SwiftUI
 
@@ -201,9 +203,39 @@ struct PlozziOSLibraryCard: View {
     }
 }
 
+struct PlozziOSEditLibraryView: View {
+    let appModel: PlozziOSAppModel
+    var initialLibrary: AggregatedLibrary?
+    var parentalAccess: () -> Bool = { false }
+
+    var body: some View {
+        if appModel.isActiveProfileAuthorized, !appModel.isOfflineMode,
+           !appModel.managementRequiresParentalPIN || parentalAccess() {
+            LibraryPresentationSettingsView(
+                model: appModel.settings.libraryPresentation, cards: appModel.settings.cardStyle,
+                visibility: appModel.settings.homeVisibility,
+                accounts: appModel.accountsProviders.resolvedActiveAccounts.filter {
+                    $0.provider.kind != .mediaShare && $0.provider.kind != .iptv
+                },
+                loader: LibraryPresentationLoader(
+                    settings: appModel.settings.libraryPresentation, namespace: appModel.profiles.activeNamespace
+                ),
+                initialLibrary: initialLibrary
+            )
+            .id(appModel.navigationLibrariesScopeKey)
+        } else {
+            ContentUnavailableView("Setting unavailable", systemImage: "lock")
+        }
+    }
+}
+
 struct PlozziOSLibraryGridView: View {
     @Environment(PlozziOSAppModel.self) private var appModel
+    @Environment(\.plozziOSIsOverflowDestination) private var isOverflowDestination
+    @Environment(\.hasVisibleSettingsNavigationEntry) private var hasVisibleSettingsNavigationEntry
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.themePalette) private var palette
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -221,6 +253,33 @@ struct PlozziOSLibraryGridView: View {
     /// carries it explicitly, like every other dependency on this route.
     private let scanStatus: ShareScanStatusModel?
     private let isCombinedLibrary: Bool
+    private let libraryKey: String?
+    private let onShowSettings: (() -> Void)?
+    @State private var editingLibrary = false
+
+    private var isPinnedLibrary: Bool { onShowSettings != nil && !isOverflowDestination }
+    private var usesHeaderActions: Bool { isPinnedLibrary && !usesVerticalToolbar }
+
+    private var profileAction: (() -> Void)? {
+        usesVerticalToolbar || !hasVisibleSettingsNavigationEntry || editableLibrary != nil ? onShowSettings : nil
+    }
+
+    private var editableLibrary: AggregatedLibrary? {
+        guard let libraryKey, !isCombinedLibrary, appModel.allowsHomeContentAccess,
+              !appModel.managementRequiresParentalPIN, !appModel.isOfflineMode,
+              let library = appModel.visibleNavigationLibraries.first(where: { $0.key == libraryKey }),
+              LibraryPresentationSettingsView.supportsEditing(library) else { return nil }
+        return library
+    }
+
+    private var editLibraryAction: (() -> Void)? {
+        guard editableLibrary != nil else { return nil }
+        let scope = appModel.navigationLibrariesScopeKey
+        return {
+            guard scope == appModel.navigationLibrariesScopeKey, editableLibrary != nil else { return }
+            editingLibrary = true
+        }
+    }
 
     init(
         viewModel: LibraryBrowseViewModel,
@@ -228,7 +287,9 @@ struct PlozziOSLibraryGridView: View {
         provider: any MediaProvider,
         settings: PlozziOSSettingsModel,
         scanStatus: ShareScanStatusModel? = nil,
-        isCombinedLibrary: Bool = false
+        isCombinedLibrary: Bool = false,
+        libraryKey: String? = nil,
+        onShowSettings: (() -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
         self.title = title
@@ -236,6 +297,8 @@ struct PlozziOSLibraryGridView: View {
         self.settings = settings
         self.scanStatus = scanStatus
         self.isCombinedLibrary = isCombinedLibrary
+        self.libraryKey = libraryKey
+        self.onShowSettings = onShowSettings
     }
 
     var body: some View {
@@ -243,6 +306,23 @@ struct PlozziOSLibraryGridView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if isPinnedLibrary {
+                        PlozziOSPageHeader(Text(verbatim: title)) {
+                            if usesHeaderActions {
+                                Group(subviews: queryControls) { controls in
+                                    ForEach(controls) { control in
+                                        control.plozziOSPageAction()
+                                    }
+                                }
+                                if let library = viewModel.fileBrowserLibrary {
+                                    fileBrowserLink(library).plozziOSPageAction()
+                                }
+                                if let profileAction {
+                                    PlozziOSSettingsAvatarButton(onEditLibrary: editLibraryAction, action: profileAction)
+                                }
+                            }
+                        }
+                    }
                     if viewModel.availableContentModes.count > 1 {
                         PlozziOSLibraryContentModeControl(viewModel: viewModel)
                     }
@@ -255,7 +335,7 @@ struct PlozziOSLibraryGridView: View {
                     }
                     .id(viewModel.contentMode)
                 }
-                .padding(.top, 8)
+                .padding(.top, isPinnedLibrary ? 0 : 8)
                 .padding(.bottom, 24)
                 // Include the top padding so changing modes returns to the true
                 // scroll edge instead of moving the header and navigation chrome.
@@ -269,10 +349,11 @@ struct PlozziOSLibraryGridView: View {
                 if let destination { proxy.scrollTo(destination.index, anchor: .top) }
             }
         }
-        .navigationTitle(title)
+        .navigationTitle(Text(verbatim: isPinnedLibrary ? "" : title))
         .environment(\.plozzCardCaptionView, viewModel.browseScope.cardCaptionView(for: viewModel.contentMode))
         .environment(\.plozzArtworkArea, nil)
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbarTitleDisplayMode(.inline)
+        .toolbar(usesHeaderActions && horizontalSizeClass == .compact ? .hidden : .visible, for: .navigationBar)
         .navigationDestination(item: $selectedRecommendedItem) { route in
             PlozziOSItemDetailView(
                 appModel: appModel,
@@ -296,9 +377,7 @@ struct PlozziOSLibraryGridView: View {
                viewModel.recommendationState.value != nil {
                 VStack(alignment: .leading, spacing: 12) {
                     InlineErrorMessage(Text(error.userMessage))
-                    ContentFailureActions(report: viewModel.recommendationDiagnostic.map(PlaybackDiagnosticReport.library)) {
-                        Task { await viewModel.loadRecommendations() }
-                    }
+                    recommendationFailureActions
                 }
                 .padding()
                 .background(.regularMaterial)
@@ -310,27 +389,43 @@ struct PlozziOSLibraryGridView: View {
                     }
                     Text(viewModel.queryMessage ?? error.userMessage)
                         .plozzForeground(.secondary)
-                    ContentFailureActions(report: viewModel.browseDiagnostic.map(PlaybackDiagnosticReport.library)) {
-                        Task { await viewModel.retryFailedPages() }
-                    }
+                    libraryFailureActions(error, diagnostic: viewModel.browseDiagnostic, retry: viewModel.retryFailedPages)
                 }
                 .padding()
                 .background(.regularMaterial)
             }
         }
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                queryControls.labelStyle(.iconOnly)
+            if !usesHeaderActions {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    queryControls.labelStyle(.iconOnly)
+                    if onShowSettings == nil, let editLibraryAction {
+                        Button("Edit library", systemImage: "pencil", action: editLibraryAction)
+                            .accessibilityIdentifier("library-edit")
+                    }
+                }
+                .plozziOSPageActions()
+                if let profileAction {
+                    PlozziOSSettingsToolbarItem(onEditLibrary: editLibraryAction, action: profileAction)
+                }
+                if let library = viewModel.fileBrowserLibrary {
+                    ToolbarItem(placement: .primaryAction) { fileBrowserLink(library) }
+                        .plozziOSPageActions()
+                }
             }
-            if let library = viewModel.fileBrowserLibrary {
-                ToolbarItem(placement: .primaryAction) {
-                    NavigationLink(
-                        value: PlozziOSLibraryRoute(
-                            library: library,
-                            accountID: library.sourceAccountID ?? provider.session.server.id
-                        )
-                    ) {
-                        Label("Browse Files", systemImage: "folder")
+        }
+        .plozzSheet(isPresented: $editingLibrary) {
+            NavigationStack {
+                Group {
+                    if let editableLibrary {
+                        PlozziOSEditLibraryView(appModel: appModel, initialLibrary: editableLibrary)
+                    } else {
+                        ContentUnavailableView("Setting unavailable", systemImage: "lock")
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { editingLibrary = false }
                     }
                 }
             }
@@ -357,6 +452,11 @@ struct PlozziOSLibraryGridView: View {
                 viewModel.applyWatchedState(mutation)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .libraryTitleWatchStateDidCommit)) { note in
+            if let commit = note.object as? LibraryTitleWatchCommit {
+                viewModel.watchWriteDidCommit(commit)
+            }
+        }
     }
 
     @ViewBuilder
@@ -370,10 +470,13 @@ struct PlozziOSLibraryGridView: View {
         case .loaded(let loaded):
             let sections = viewModel.visibleRecommendedRows(loaded)
             if sections.isEmpty {
-                ContentUnavailableView(
-                    "No visible rows", systemImage: "rectangle.grid.1x2",
-                    description: Text("Show rows in Settings > Screens & Navigation > Customize Libraries.")
-                )
+                ContentUnavailableView {
+                    Label("No visible rows", systemImage: "rectangle.grid.1x2")
+                } actions: {
+                    if editableLibrary != nil {
+                        Button("Edit library") { editingLibrary = true }.plozzInlineActionButton()
+                    }
+                }
             }
             VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.sectionGap(metrics: metrics)) {
                 ForEach(sections) { section in
@@ -386,6 +489,7 @@ struct PlozziOSLibraryGridView: View {
                         onSelect: { selectedRecommendedItem = .init(item: $0, source: $1) }
                     )
                     .environment(\.plozzArtworkArea, section.id == "continueWatching" ? .continueWatching : .recommended)
+                    .mediaItemActionContext(.init(isWatchHistoryRow: section.isWatchHistory))
                 }
             }
         case .failed(let error):
@@ -397,9 +501,7 @@ struct PlozziOSLibraryGridView: View {
                 }
                 Text(error.userMessage)
             } actions: {
-                ContentFailureActions(report: viewModel.recommendationDiagnostic.map(PlaybackDiagnosticReport.library)) {
-                    Task { await viewModel.loadRecommendations() }
-                }
+                recommendationFailureActions
             }
         }
     }
@@ -452,6 +554,7 @@ struct PlozziOSLibraryGridView: View {
                             style: viewModel.gridStyle == .landscape ? .landscape : .poster,
                             provider: provider,
                             isCombinedLibrary: isCombinedLibrary,
+                            childFolderLibrary: viewModel.childFolderLibrary(for:),
                             playlistOrigin: { viewModel.playlistOrigin(at: index) },
                             onAppear: { await viewModel.itemAppeared(at: index, generation: generation) },
                             onDisappear: { viewModel.itemDisappeared(at: index, generation: generation) }
@@ -459,7 +562,7 @@ struct PlozziOSLibraryGridView: View {
                         .id(index)
                     }
                 }
-                .padding(.horizontal, horizontalInset - posterArtworkInset)
+                .padding(.horizontal, gridInset)
                 .accessibilityIdentifier("library-grid")
             }
         case let .failed(error):
@@ -471,10 +574,33 @@ struct PlozziOSLibraryGridView: View {
                 }
                 Text(viewModel.queryMessage ?? error.userMessage)
             } actions: {
-                ContentFailureActions(report: viewModel.browseDiagnostic.map(PlaybackDiagnosticReport.library)) {
-                    Task { await viewModel.loadFirstPage() }
-                }
+                libraryFailureActions(error, diagnostic: viewModel.browseDiagnostic) { await viewModel.loadFirstPage() }
             }
+        }
+    }
+
+    private var recommendationFailureActions: some View {
+        libraryFailureActions(viewModel.recommendationsServerUnreachable ? .serverUnreachable : nil,
+                              diagnostic: viewModel.recommendationDiagnostic, retry: viewModel.loadRecommendations)
+    }
+
+    @ViewBuilder
+    private func libraryFailureActions(
+        _ error: AppError?, diagnostic: LibraryLoadDiagnostic?, retry: @escaping () async -> Void
+    ) -> some View {
+        if !appModel.isOfflineMode, error == .serverUnreachable, let server = viewModel.singleSourceServer, server.provider == .plex {
+            PlozziOSPlexNetworkRecovery(server: server, failure: .serverUnreachable, retry: retry)
+        }
+        ContentFailureActions(report: diagnostic.map(PlaybackDiagnosticReport.library)) {
+            Task { await retry() }
+        }
+    }
+
+    private func fileBrowserLink(_ library: MediaLibrary) -> some View {
+        NavigationLink(value: PlozziOSLibraryRoute(
+            library: library, accountID: library.sourceAccountID ?? provider.session.server.id
+        )) {
+            Label("Browse Files", systemImage: "folder")
         }
     }
 
@@ -501,6 +627,13 @@ struct PlozziOSLibraryGridView: View {
                 return settings.density.density.iOSLandscapeGridColumns(
                     horizontalSizeClass: horizontalSizeClass, isRunningOnMac: metrics.usesDesktopSizing
                 )
+            }
+            if viewModel.browseScope == .library, settings.density.density == .standard,
+               UIDevice.current.userInterfaceIdiom == .phone, horizontalSizeClass == .compact, verticalSizeClass == .regular {
+                // Fit three whole columns from a 375-point phone up, keeping both artwork keylines.
+                let gap: CGFloat = 12
+                let minimum = (375 - 2 * gridInset - 2 * gap) / 3
+                return [GridItem(.adaptive(minimum: minimum), spacing: gap)]
             }
             return settings.density.density.iOSPosterGridColumns(
                 horizontalSizeClass: horizontalSizeClass, isRunningOnMac: metrics.usesDesktopSizing
@@ -543,6 +676,8 @@ struct PlozziOSLibraryGridView: View {
         PlozziOSPageLayout.horizontalInset(for: horizontalSizeClass)
     }
 
+    private var gridInset: CGFloat { horizontalInset - posterArtworkInset }
+
     private var sortControl: some View {
         BrowseSortMenu(sort: viewModel.sort, fields: viewModel.availableSortFields) { sort in
             Task { await viewModel.setSort(sort) }
@@ -573,10 +708,7 @@ private struct PlozziOSLibraryContentModeControl: View {
 
 struct PlozziOSLibraryRecommendationRow: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.plozzMetrics) private var metrics
     @Environment(\.plozzCardStyle) private var cardStyle
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .headline) private var accessiblePosterWidth: CGFloat = 116
     let section: LibrarySection
     let spoilerSettings: SpoilerSettings
     let showsSeriesArtwork: Bool
@@ -584,13 +716,19 @@ struct PlozziOSLibraryRecommendationRow: View {
     let onSelect: (MediaItem, MediaArtworkZoomSource) -> Void
 
     var body: some View {
+        let style: PosterCardView.Style = section.id == "continueWatching"
+            ? continueWatchingLayout.cardStyle
+            : (section.style.forMediaGroup(section.items) == .poster ? .poster : .landscape)
+        PlozziOSHomeRailLayout(isContinueWatching: style == .landscape && section.id == "continueWatching") { metrics in
+            rail(metrics: metrics, style: style)
+        }
+    }
+
+    private func rail(metrics: PlozzMetrics, style: PosterCardView.Style) -> some View {
         let inset = PlozziOSPageLayout.horizontalInset(
             for: horizontalSizeClass, usesDesktopSizing: metrics.usesDesktopSizing
         )
-        let style: PosterCardView.Style = section.id == "continueWatching"
-            ? continueWatchingLayout.cardStyle
-            : (section.style == .poster ? .poster : .landscape)
-        PlozziOSMediaSection(
+        return PlozziOSMediaSection(
             title: section.displayName,
             artworkInset: cardStyle == .framed ? metrics.cardInset : 0
         ) {
@@ -600,21 +738,26 @@ struct PlozziOSLibraryRecommendationRow: View {
                     spacing: PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: cardStyle)
                 ) {
                     ForEach(MediaRowView.uniqued(section.items), id: \.stablePresentationID) { item in
+                        let itemStyle: PosterCardView.Style = section.id != "continueWatching" && item.isPersonalVideo ? .landscape : style
                         MediaArtworkZoomButton(id: item.stablePresentationID) { source in
                             onSelect(item, source)
                         } label: {
                             PlozziOSPosterCard(
-                                item: item, style: style,
+                                item: item, style: itemStyle,
                                 showsSeriesArtwork: showsSeriesArtwork,
                                 spoilerSettings: spoilerSettings,
                                 showsResumeChip: section.id == "continueWatching"
                             )
-                            .frame(width: cardWidth(style: style))
+                            .frame(width: metrics.cardSlotWidth(
+                                for: itemStyle, cardStyle: cardStyle, showsSeriesArtwork: showsSeriesArtwork
+                            ))
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .scrollTargetLayout()
             }
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
             .contentMargins(.horizontal,
                             PlozziOSMediaRailLayout.artworkAlignedInset(inset, metrics: metrics, cardStyle: cardStyle),
                             for: .scrollContent)
@@ -622,12 +765,6 @@ struct PlozziOSLibraryRecommendationRow: View {
         }
     }
 
-    private func cardWidth(style: PosterCardView.Style) -> CGFloat {
-        let width = metrics.cardSlotWidth(for: style, cardStyle: cardStyle, showsSeriesArtwork: showsSeriesArtwork)
-        return style == .poster && dynamicTypeSize.isAccessibilitySize
-            ? max(width, accessiblePosterWidth)
-            : width
-    }
 }
 
 private struct PlozziOSLibraryItemCell: View {
@@ -638,6 +775,7 @@ private struct PlozziOSLibraryItemCell: View {
     var style: PosterCardView.Style = .poster
     let provider: any MediaProvider
     var isCombinedLibrary = false
+    let childFolderLibrary: (MediaItem) -> MediaLibrary?
     let playlistOrigin: () -> VideoPlaylistPlaybackOrigin?
     let onAppear: () async -> Void
     let onDisappear: () -> Void
@@ -654,10 +792,7 @@ private struct PlozziOSLibraryItemCell: View {
                         card
                     }
                     .buttonStyle(.plain)
-                } else if let library = MediaFolderNavigation.library(
-                    for: item,
-                    providerKind: provider.kind
-                ) {
+                } else if let library = childFolderLibrary(item) {
                     NavigationLink(
                         value: PlozziOSLibraryRoute(
                             library: library,

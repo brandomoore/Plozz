@@ -26,8 +26,9 @@ import MetadataKit
 /// change here (`index` + `lastPageForward`); the backdrop reacts to the fronted
 /// slide's id/URLs and entering direction on its own.
 struct HomeHeroView: View {
-    @Environment(\.plozzAppTextScale) private var appTextScale
+    @Environment(\.plozzHeroBaseTextScale) private var appTextScale
     private var textScale: CGFloat { PlozzTypography.scale(local: settings.textSize.scale, app: appTextScale) }
+    private var metadataScale: CGFloat { PlozzTypography.heroMetadataScale(local: settings.textSize.scale, app: appTextScale) }
     let items: [MediaItem]
     let settings: HeroSettings
     let backgroundSettings: HeroBackgroundSettings
@@ -52,7 +53,7 @@ struct HomeHeroView: View {
     /// scope so initial focus lands on the hero — not a Continue Watching card —
     /// without the hero having to programmatically grab (and visibly steal) it.
     var focusScope: Namespace.ID
-    let onSelect: (MediaItem) -> Void
+    let onSelect: (HomeDetailSelection) -> Void
     let onPlay: (MediaItem) -> Void
     /// Whether Seerr is currently connected. Gates the featured **Request** CTA:
     /// a not-owned featured title only offers Request (or a request/download
@@ -208,13 +209,13 @@ struct HomeHeroView: View {
     /// The video and gauge are allowed to finish; paging occurs once interaction
     /// protection is released.
     @State private var pendingTrailerAdvance = false
+    @State private var untouchedSlide = HeroUntouchedSlide()
     /// Separate from interaction `pausedAt`: only transport-level pauses (recede
     /// or full-screen playback) freeze trailer/static progress.
     @State private var trailerPausedAt: Date?
     /// Only reusable URLs survive a trip around the carousel (max 20 items).
     @State private var trailerSourceCache: [String: HeroTrailerSource] = [:]
     @State private var noFastTrailerIDs: Set<String> = []
-    /// Drives the first-appearance fade-in, matching the detail hero's polish.
     /// Air-schedule badges for the hero's series slides. Populated cache-first, so
     /// a returning viewer sees them on the first frame and only the slide actually
     /// on screen ever costs a request.
@@ -309,6 +310,13 @@ struct HomeHeroView: View {
         return items[index]
     }
 
+    private var preparedPlayItem: MediaItem? {
+        guard isFrontmost, !pausedForRows, heroVisible, metadataVisible, let current,
+              untouchedSlide.allowsPreparation(of: current.id),
+              primaryButton(for: current) == .play else { return nil }
+        return current
+    }
+
     /// Legibility scrim tone — dark in dark mode, light in light mode (matching
     /// the detail hero).
     private var scrimTone: Color { colorScheme == .dark ? .black : .white }
@@ -371,7 +379,8 @@ struct HomeHeroView: View {
     /// availability override so the pill reflects a just-sent request instantly.
     private func heroCTA(for item: MediaItem) -> HeroCTA {
         MediaItem.heroCTA(
-            availability: requestOverrides[item.id] ?? item.availability,
+            availability: item.availability,
+            requestOverride: requestOverrides[item.id],
             downloadProgress: item.downloadProgress,
             hasValidatedPlayableSource: item.hasPlayableLibraryTarget(),
             seerConnected: seerConnected && canRequestDiscoveryItem(item),
@@ -390,7 +399,7 @@ struct HomeHeroView: View {
         switch heroCTA(for: item) {
         case .play: return .play
         case .request: return .request
-        case .downloading, .requested, .awaitingRelease: return .downloadStatus
+        case .downloading, .requested, .awaitingApproval, .awaitingRelease: return .downloadStatus
         case .unavailable: return nil
         }
     }
@@ -529,7 +538,6 @@ struct HomeHeroView: View {
             }
         }
         .environment(\.plozzArtworkArea, artworkPolicy.heroPolicy.area)
-        .opacity(heroVisible || showsTrailer ? 1 : 0)
         .trackHeroExposure(
             item: current,
             isVisible: isFrontmost && !pausedForRows && heroVisible && metadataVisible
@@ -537,6 +545,7 @@ struct HomeHeroView: View {
             scopeID: exposureScopeID,
             onExposure: onItemExposed
         )
+        .heroPlaybackPreparation(for: preparedPlayItem)
         .confirmationDialog(
             seasonPickerItem?.title ?? "Request Seasons",
             isPresented: Binding(
@@ -560,8 +569,9 @@ struct HomeHeroView: View {
             // Start the first dwell from appearance so the initial slide's gauge
             // and auto-advance are anchored to now, not to view construction.
             restartDwell()
-            guard !heroVisible else { return }
-            withAnimation(.easeInOut(duration: 0.35)) { heroVisible = true }
+            // The loaded controls must already be focusable when the skeleton disappears.
+            // Gate trailer work and exposure on appearance, not the whole hero's opacity.
+            heroVisible = true
         }
         .onDisappear {
             guard !trailerController.isFullScreen else { return }
@@ -577,9 +587,8 @@ struct HomeHeroView: View {
             onTrailerReturnItemChanged(itemID)
         }
         // Re-seat the fronted slide when the curated *set* changes under us — not
-        // just when it shrinks. `HomeView` seeds the hero synchronously (Continue
-        // Watching + Watchlist) and then swaps in the async curated set (which
-        // also includes Featured/Random); the counts often match, so keying on
+        // just when it shrinks. The new lineup can replace or extend a launch
+        // seed without changing which title the viewer sees. Keying on
         // `count` alone would leave `index` pointing at a *different* show —
         // fronted with no slide and stale art (the "wrong image / instant appear"
         // bug). Key on identity: preserve the fronted item if it survived the
@@ -738,7 +747,8 @@ struct HomeHeroView: View {
                     page(
                         to: (index + 1) % items.count,
                         keepButton: selectedButton,
-                        forward: true
+                        forward: true,
+                        automatically: true
                     )
                 }
                 return
@@ -798,7 +808,8 @@ struct HomeHeroView: View {
                     page(
                         to: (index + 1) % items.count,
                         keepButton: selectedButton,
-                        forward: true
+                        forward: true,
+                        automatically: true
                     )
                 }
             }
@@ -848,7 +859,7 @@ struct HomeHeroView: View {
             try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
             guard !Task.isCancelled else { return }
             HeroFocusDiagnostics.emit("auto-advance FIRE (from idx=\(index)) | \(hfState())")
-            page(to: (index + 1) % items.count, keepButton: selectedButton, forward: true)
+            page(to: (index + 1) % items.count, keepButton: selectedButton, forward: true, automatically: true)
         }
     }
 
@@ -1066,7 +1077,7 @@ struct HomeHeroView: View {
                 .padding(.bottom, 14)
 
                 metadataLine(for: item)
-                    .frame(maxWidth: textWidth, alignment: .leading)
+                    .frame(maxWidth: textWidth * max(1, metadataScale), alignment: .leading)
                     .modifier(HeroTextLegibilityShadow(colorScheme: colorScheme))
 
                 if let heroText = HeroContentPolicy.homeDescription(
@@ -1076,7 +1087,7 @@ struct HomeHeroView: View {
                     // label text ("[Sei](url)" → "Sei") — never leak raw brackets
                     // or a URL into the hero. (iPadOS renders tappable links; this
                     // hero is tvOS-only.)
-                    Text(heroText.overviewPlainText)
+                    Text(heroText.overviewWithoutLinks)
                         .font(.system(size: PlozzTypography.heroDescription.scaled(by: textScale).pointSize))
                         .foregroundStyle(.primary)
                         .lineSpacing(PlozzTypography.heroDescription.scaled(by: textScale).lineSpacing)
@@ -1092,7 +1103,7 @@ struct HomeHeroView: View {
                     let presentation = HeroPresentation(item: item, artworkStyle: .landscape, surface: .home)
                     RatingsBadgeRow(
                         ratings: settings.ratingPreferences.headerRatings(
-                            from: item.ratings, isAnime: presentation.isAnime, hidesRatings: false
+                            from: item.ratings, kind: presentation.kind, isAnime: presentation.isAnime, hidesRatings: false
                         ),
                         familyGuidanceAge: settings.ratingPreferences.headerFamilyGuidanceAge(
                             from: presentation.familyGuidanceAge, hidesRatings: false
@@ -1102,7 +1113,7 @@ struct HomeHeroView: View {
                         .contentTransition(.opacity)
                 }
             }
-            .environment(\.metadataTextScale, textScale)
+            .environment(\.metadataTextScale, metadataScale)
             .opacity(metadataVisible ? 1 : 0)
             // Snap the metadata *hide* instantly (so the outgoing text vanishes as
             // the wipe starts instead of fading out over the incoming art) while
@@ -1435,7 +1446,7 @@ struct HomeHeroView: View {
             // Opens the SHOW, not the episode. "More info" about episode 4 of a
             // series the viewer is midway through is the series — that is where
             // the seasons, the cast and the rest of it live.
-            case .moreInfo: return ("More Info", { onSelect(item.watchlistSubject) })
+            case .moreInfo: return ("More Info", { onSelect(HomeDetailSelection(carouselItem: item)) })
             case .watchlist:
                 let fav = isWatchlistedForHero(item)
                 return (fav ? "Remove from Watchlist" : "Add to Watchlist", { performWatchlist(for: item) })
@@ -1797,7 +1808,7 @@ struct HomeHeroView: View {
         case .request: performRequest(for: item)
         case .downloadStatus: break // informational status pill — no action
         // Same destination as the SwiftUI pill path above: the show.
-        case .moreInfo: onSelect(item.watchlistSubject)
+        case .moreInfo: onSelect(HomeDetailSelection(carouselItem: item))
         case .watchlist: performWatchlist(for: item)
         case .next: advanceForward()
         }
@@ -2032,13 +2043,13 @@ struct HomeHeroView: View {
                 Text("\(Int((progress * 100).rounded()))%")
                     .lineLimit(1)
             }
-            .font(.system(size: 28, weight: .semibold))
+            .font(.body)
         default:
             Label(
                 heroCTA(for: item).requestStatusTitle,
                 systemImage: heroCTA(for: item).requestStatusSystemImage
             )
-                .font(.system(size: 28, weight: .semibold))
+                .font(.body)
         }
     }
 
@@ -2097,12 +2108,12 @@ struct HomeHeroView: View {
                     separatesEpisodeText: item.startsWatching,
                     systemImage: item.opensExternalSource ? "arrow.up.forward.app" : "play.fill"
                 )
-                .font(.system(size: 28, weight: .semibold))
+                .font(.body)
             }
         case .request:
             heroPill(selected: selected, prominent: isProminentPrimary(.request, for: item)) {
                 Label(requestTitle(for: item), systemImage: requestSystemImage(for: item))
-                    .font(.system(size: 28, weight: .semibold))
+                    .font(.body)
             }
         case .downloadStatus:
             heroPill(selected: selected, prominent: isProminentPrimary(.downloadStatus, for: item)) {
@@ -2113,7 +2124,7 @@ struct HomeHeroView: View {
             heroPill(selected: selected, prominent: prominent) {
                 if prominent {
                     Label("More Info", systemImage: "info.circle")
-                        .font(.system(size: 28, weight: .semibold))
+                        .font(.body)
                 } else {
                     Image(systemName: "info.circle")
                         .font(.system(size: 28, weight: .semibold))
@@ -2173,7 +2184,8 @@ struct HomeHeroView: View {
             .foregroundStyle(bright ? Color.black : idleTint)
             .transaction { $0.animation = nil }
             .padding(.horizontal, 30)
-            .padding(.vertical, 18)
+            .padding(.vertical, HeroForegroundPillView.labelVerticalInset)
+            .frame(minHeight: HeroForegroundPillView.minimumHeight)
             .background {
                 ZStack {
                     heroPillIdleBackground(shape: shape)
@@ -2215,7 +2227,9 @@ struct HomeHeroView: View {
     /// to the new art on its own. There is no SwiftUI backdrop animation here at all
     /// — that is the whole point of the redesign. `isForward` is recorded into
     /// `lastPageForward` so the wipe enters from the correct edge.
-    private func page(to toItem: Int, keepButton: Int, forward isForward: Bool) {
+    private func page(
+        to toItem: Int, keepButton: Int, forward isForward: Bool, automatically: Bool = false
+    ) {
         guard items.indices.contains(toItem), toItem != index else {
             HeroFocusDiagnostics.emit("page IGNORED to=\(toItem) keepButton=\(keepButton) forward=\(isForward) | \(hfState())")
             return
@@ -2242,6 +2256,7 @@ struct HomeHeroView: View {
         resetTrailer(stopPlayer: true)
         pendingTrailerAdvance = false
         index = toItem
+        untouchedSlide.arrive(at: items[toItem].id, automatically: automatically)
         advanceToken &+= 1
         // A page is a fresh dwell: reset the progress gauge (so the newly-active
         // dot opens from empty instead of flashing the outgoing dot's progress)
@@ -2288,6 +2303,7 @@ struct HomeHeroView: View {
     /// resume the countdown once they stop. Purely a side effect — it never
     /// consumes the input, so edge Left/Right presses still page as normal.
     private func noteInteraction() {
+        untouchedSlide.viewerActed()
         guard settings.autoAdvance, items.count > 1 else { return }
         if pausedAt == nil {
             // Freeze the gauge at this instant and cancel the pending auto-page.
@@ -2324,7 +2340,7 @@ struct HomeHeroView: View {
         if pendingTrailerAdvance {
             pendingTrailerAdvance = false
             pausedAt = nil
-            advanceForward()
+            advanceForward(automatically: true)
             return
         }
         if activeTrailerDuration > 0 {
@@ -2361,7 +2377,7 @@ struct HomeHeroView: View {
             pendingTrailerAdvance = false
             self.pausedAt = nil
             resumeWork = nil
-            advanceForward()
+            advanceForward(automatically: true)
             return
         }
         if activeTrailerDuration <= 0 {
@@ -2375,11 +2391,11 @@ struct HomeHeroView: View {
     /// Pages one slide forward (wrapping), keeping focus on the destination's
     /// chevron so repeated chevron presses / right-edge presses walk through the
     /// carousel. Used by the chevron button and the auto-advance timer.
-    private func advanceForward() {
+    private func advanceForward(automatically: Bool = false) {
         guard items.count > 1 else { return }
         let next = (index + 1) % items.count
         let destinationButtons = buttons(for: items[next]).count
-        page(to: next, keepButton: destinationButtons - 1, forward: true)
+        page(to: next, keepButton: destinationButtons - 1, forward: true, automatically: automatically)
     }
 
     /// Schedules the fronted show's metadata (logo/title/meta/overview/buttons) to
@@ -2577,7 +2593,8 @@ struct HeroMetadataLine: View {
                     Text(metadata.joined(separator: "  ·  "))
                         .font(.system(size: PlozzTypography.heroMetadata.scaled(by: textScale).pointSize, weight: .medium))
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .lineLimit(textScale > 1 ? 2 : 1)
+                        .fixedSize(horizontal: false, vertical: true)
                         .contentTransition(.opacity)
                 }
             }

@@ -2,7 +2,8 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Syncs the universal watchlist to AniList's **Planning** list.
+/// Reads AniList's Planning list and applies local watchlist changes only
+/// to absent or planning entries; playback and history have separate rules.
 ///
 /// Anime-only by construction rather than by a special case: ``resolve(_:)``
 /// answers `nil` unless the title carries an AniList or MyAnimeList id, and the
@@ -42,6 +43,7 @@ public actor AniListWatchlistDestination:
 
     private let client: AniListClient
     private let tokenStore: AniListTokenStoring
+    private let activation: TrackerActivationStore
     /// The viewer's AniList user id, needed to read or delete a list entry.
     /// Resolved once and kept: it cannot change without the token changing too.
     private var cachedUserID: Int?
@@ -52,18 +54,30 @@ public actor AniListWatchlistDestination:
         http: HTTPClient,
         tokenStore: AniListTokenStoring
     ) {
+        self.init(config: config, http: http, tokenStore: tokenStore, activation: .init("anilist"))
+    }
+
+    init(config: AniListConfig, http: HTTPClient, tokenStore: AniListTokenStoring, activation: TrackerActivationStore) {
         id = WatchlistDestinationID(rawValue: "anilist")!
         client = AniListClient(config: config, http: http)
         self.tokenStore = tokenStore
+        self.activation = activation
     }
 
     public func fetchEntries() async throws -> [WatchlistDestinationEntry] {
+        let generation = activation.profileGeneration
         let token = try accessToken()
         let userID = try await userID(accessToken: token)
+        guard generation == activation.profileGeneration, try accessToken() == token else {
+            throw WatchlistDestinationError.authenticationRequired
+        }
         let entries = try await client.planningEntries(
             userID: userID,
             accessToken: token
         )
+        guard generation == activation.profileGeneration, try accessToken() == token else {
+            throw WatchlistDestinationError.authenticationRequired
+        }
         return try entries.map { try entry(from: $0) }
     }
 
@@ -100,6 +114,13 @@ public actor AniListWatchlistDestination:
         to binding: WatchlistDestinationBinding,
         expectedReconciliationScope: String
     ) async throws {
+        _ = try await applyReportingMembership(desiredState, to: binding, expectedReconciliationScope: expectedReconciliationScope)
+    }
+
+    public func applyReportingMembership(
+        _ desiredState: WatchlistDesiredState, to binding: WatchlistDestinationBinding,
+        expectedReconciliationScope: String
+    ) async throws -> WatchlistApplyOutcome {
         guard binding.destinationID == id,
               let parsed = Self.parse(binding.opaqueValue) else {
             throw WatchlistDestinationError.permanent
@@ -107,39 +128,43 @@ public actor AniListWatchlistDestination:
         guard reconciliationScope == expectedReconciliationScope else {
             throw WatchlistDestinationError.authenticationRequired
         }
-        let token = try accessToken()
-        guard reconciliationScope == expectedReconciliationScope else {
+        let generation = activation.profileGeneration
+        guard let tokens = tokenStore.load(), reconciliationScope == expectedReconciliationScope else {
             throw WatchlistDestinationError.authenticationRequired
         }
-        do {
-            // A MAL id has to be translated into AniList's own media id first;
-            // AniList indexes both, so this is a lookup rather than a guess.
-            guard let mediaID = try await mediaID(for: parsed.externalID, accessToken: token) else {
-                // AniList does not know this title. Permanent: retrying the same
-                // lookup will keep returning nothing.
-                throw WatchlistDestinationError.permanent
-            }
-            guard reconciliationScope == expectedReconciliationScope else {
+        let validate: @Sendable () throws -> Void = { [self] in
+            try Task.checkCancellation()
+            guard activation.profileGeneration == generation, tokenStore.load() == tokens,
+                  reconciliationScope == expectedReconciliationScope else {
                 throw WatchlistDestinationError.authenticationRequired
             }
-            if desiredState == .present {
-                try await client.saveMediaListEntry(
-                    mediaId: mediaID,
-                    status: .planning,
-                    progress: nil,
-                    accessToken: token
+        }
+        do {
+            try validate()
+            let ids = try await Self.mediaIDs(for: parsed.externalID)
+            return try await AniListClient.mutationGate.runUnlessCancelled { [client] in
+                let result = try await client.listTarget(
+                    mediaID: ids.anilist, malID: ids.mal, kind: nil,
+                    accessToken: tokens.accessToken, validateScope: validate
                 )
-            } else {
-                let resolvedUserID = try await userID(accessToken: token)
-                guard reconciliationScope == expectedReconciliationScope else {
-                    throw WatchlistDestinationError.authenticationRequired
+                guard let media = result.Media else { throw WatchlistDestinationError.permanent }
+                try validate()
+                if let entry = media.mediaListEntry {
+                    let status = try entry.observation().mutationListProgress().status
+                    if status != .planning, desiredState == .present { return .preservedNonMember }
+                    if status == .planning, desiredState == .absent {
+                        try await client.deleteMediaListEntry(entryID: entry.id, accessToken: tokens.accessToken)
+                    }
+                } else if desiredState == .present {
+                    try await client.saveMediaListEntry(
+                        mediaId: media.id, userID: result.Viewer.id, status: .planning, progress: nil, accessToken: tokens.accessToken
+                    )
                 }
-                try await client.deleteMediaListEntry(
-                    mediaId: mediaID,
-                    userID: resolvedUserID,
-                    accessToken: token
-                )
+                try validate()
+                return .confirmed
             }
+        } catch TrackerHistoryExportError.unsupported {
+            throw WatchlistDestinationError.permanent
         } catch let error as WatchlistDestinationError {
             throw error
         } catch AppError.unauthorized {
@@ -153,40 +178,19 @@ public actor AniListWatchlistDestination:
         }
     }
 
-    private func mediaID(
-        for externalID: WatchlistExternalID,
-        accessToken: String
-    ) async throws -> Int? {
+    private static func mediaIDs(for externalID: WatchlistExternalID) async throws -> AnimeMappedIDs {
+        guard let id = Int(externalID.value), id > 0 else { throw WatchlistDestinationError.permanent }
         switch externalID.namespace {
         case .aniList:
-            return Int(externalID.value)
+            return .init(anilist: id)
         case .myAnimeList:
-            guard let mal = Int(externalID.value) else { return nil }
-            return try await client.findAnime(
-                anilistID: nil,
-                malID: mal,
-                title: nil,
-                accessToken: accessToken
-            )
+            return .init(mal: id)
         case .aniDB:
-            // The same translation both scrobblers already rely on: a keyless,
-            // cached AniDB ↔ MAL ↔ AniList lookup. Deliberately NOT a lookup
-            // through another tracker — a viewer who connects only AniList must
-            // not need a second account for AniList to work.
-            guard let anidb = Int(externalID.value) else { return nil }
-            let mapped = await AnimeIDMapper.shared.enrich(
-                AnimeMappedIDs(anidb: anidb)
-            )
-            if let anilist = mapped.anilist { return anilist }
-            guard let mal = mapped.mal else { return nil }
-            return try await client.findAnime(
-                anilistID: nil,
-                malID: mal,
-                title: nil,
-                accessToken: accessToken
-            )
+            let ids = await AnimeIDMapper.shared.enrich(.init(anidb: id))
+            guard ids.anilist != nil || ids.mal != nil else { throw WatchlistDestinationError.transient }
+            return ids
         default:
-            return nil
+            throw WatchlistDestinationError.permanent
         }
     }
 

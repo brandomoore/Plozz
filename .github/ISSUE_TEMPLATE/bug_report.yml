@@ -52,6 +52,13 @@ body:
     validations:
       required: true
   - type: input
+    id: report-code
+    attributes:
+      label: Report code
+      description: If you sent diagnostics in Settings → Help & Diagnostics → Send Diagnostics, enter the five-character code shown afterward. You can report a bug without sending diagnostics.
+    validations:
+      required: false
+  - type: input
     id: device
     attributes:
       label: Device & OS version

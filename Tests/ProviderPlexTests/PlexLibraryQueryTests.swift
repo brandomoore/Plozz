@@ -5,6 +5,56 @@ import XCTest
 @testable import ProviderPlex
 
 final class PlexLibraryQueryTests: XCTestCase {
+    func testIdentityScanKeepsMovieIDsWithoutRequestingPlaybackStreams() async throws {
+        let http = StubHTTPClient()
+        let page = #"{"MediaContainer":{"totalSize":1,"Metadata":[{"ratingKey":"7","type":"movie","title":"Moon","Guid":[{"id":"tmdb://17431"}]}]}}"#
+        http.stubSequence(pathSuffix: "/library/sections/1/all", jsons: [page, page])
+        let source = provider(http)
+        let scan = try await IdentityEnrichment.$isBackgroundScan.withValue(true) {
+            try await source.items(in: "1", kind: .movie, page: .init())
+        }
+        XCTAssertEqual(scan.items.first?.id, "7")
+        XCTAssertEqual(scan.items.first?.providerIDs["Tmdb"], "17431")
+        _ = try await source.items(in: "1", kind: .movie, page: .init())
+        XCTAssertEqual(http.sentQueryItems.count, 2)
+        let background = try XCTUnwrap(http.sentQueryItems.first)
+        XCTAssertTrue(background.contains(.init(name: "includeGuids", value: "1")))
+        XCTAssertFalse(background.contains { $0.value == "Stream" })
+        XCTAssertTrue(try XCTUnwrap(http.sentQueryItems.last).contains(.init(name: "includeElements", value: "Stream")))
+    }
+
+    func testLastEpisodeDateAddedReversesTheGlobalSeriesOrderAcrossPages() async throws {
+        let http = StubHTTPClient()
+        func response(_ ids: [String], offset: Int) -> String {
+            let rows = ids.map { #"{"ratingKey":"\#($0)","type":"show","title":"\#($0)"}"# }
+            return #"{"MediaContainer":{"totalSize":3,"offset":\#(offset),"Metadata":[\#(rows.joined(separator: ","))]}}"#
+        }
+        let newest = response(["A"], offset: 0)
+        http.stubSequence(pathSuffix: "/library/sections/1/all", jsons: [
+            response(["A", "B"], offset: 0), newest, response(["B", "C"], offset: 1), newest
+        ])
+        let source = provider(http)
+        XCTAssertTrue(source.supportedSortFields(in: "1", kind: .series).contains(.lastEpisodeDateAdded))
+        XCTAssertFalse(source.supportedSortFields(in: "1", kind: .movie).contains(.lastEpisodeDateAdded))
+        var page = PageRequest(limit: 2, sort: .init(field: .lastEpisodeDateAdded, direction: .descending),
+                               filters: .init(year: 2020))
+        let desc = try await source.items(in: "1", kind: .series, page: page)
+        page.sort.direction = .ascending
+        let asc = try await source.items(in: "1", kind: .series, page: page)
+        let tail = try await source.items(in: "1", kind: .series, page: page.next())
+        XCTAssertEqual(desc.items.map(\.id), ["A", "B"])
+        XCTAssertEqual(asc.items.map(\.id) + tail.items.map(\.id), ["C", "B", "A"])
+        XCTAssertEqual(tail.totalCount, 3)
+        XCTAssertEqual(tail.startIndex, 2)
+        for (index, query) in http.sentQueryItems.enumerated() {
+            XCTAssertTrue(query.contains(.init(name: "type", value: "2")))
+            XCTAssertTrue(query.contains(.init(name: "sort", value: "episode.addedAt:desc")))
+            XCTAssertTrue(query.contains(.init(name: "year", value: "2020")))
+            XCTAssertTrue(query.contains(.init(name: "X-Plex-Container-Start", value: index == 2 ? "1" : "0")))
+            XCTAssertFalse(query.contains { $0.name == "includeElements" })
+        }
+    }
+
     func testBrowseFollowsServerCollectionPolicyWithoutRebuildingMembership() async throws {
         let http = StubHTTPClient()
         http.stubSequence(pathSuffix: "/library/sections/1/all", jsons: [
@@ -104,6 +154,7 @@ final class PlexLibraryQueryTests: XCTestCase {
             (.movie, .init(filters: .init(genre: "Drama"), collectionPresentation: .serverDefault), "0"),
             (.movie, .init(filters: .init(year: 2024), collectionPresentation: .serverDefault), "0"),
             (.series, .init(collectionPresentation: .serverDefault), "0"),
+            (.series, .init(sort: .init(field: .random, direction: .ascending)), "0"),
             (.episode, .init(collectionPresentation: .serverDefault), "0")
         ]
         for (kind, request, expected) in requests {
@@ -111,7 +162,7 @@ final class PlexLibraryQueryTests: XCTestCase {
             let query = try XCTUnwrap(http.queryItems(forPathSuffix: "/all"))
             XCTAssertEqual(query.first { $0.name == "includeCollections" }?.value, expected)
             XCTAssertEqual(
-                query.contains(.init(name: "includeElements", value: "Stream")), expected == "0"
+                query.contains(.init(name: "includeElements", value: "Stream")), expected == "0" && kind != .series
             )
             XCTAssertFalse(query.contains { $0.name == "includeOptionalElements" })
         }
@@ -216,11 +267,67 @@ final class PlexLibraryQueryTests: XCTestCase {
         }
     }
 
-    private func provider(_ http: any HTTPClient) -> PlexProvider {
+    private func provider(_ http: any HTTPClient, history: TrackerWatchHistory? = nil) -> PlexProvider {
         PlexProvider(session: UserSession(
             server: MediaServer(id: "plex", name: "Plex", baseURL: URL(string: "https://plex.test")!, provider: .plex),
             userID: "user", userName: "User", deviceID: "device", accessToken: "test"
-        ), http: http)
+        ), trackerWatchHistory: history, http: http)
+    }
+
+    func testTrackerOnlyUnwatchedAndProgressSortNeverUsePlexWatchState() async throws {
+        let stub = StubHTTPClient()
+        let serverWatched = #"{"ratingKey":"1","type":"movie","title":"A","viewCount":2,"viewOffset":80000,"duration":600000,"Guid":[{"id":"tmdb://123"}]}"#
+        let trackerWatched = #"{"ratingKey":"2","type":"movie","title":"B","duration":600000,"Guid":[{"id":"tmdb://456"}]}"#
+        stub.stub(pathSuffix: "/library/sections/1/all", json: """
+        {"MediaContainer":{"totalSize":2,"Metadata":[\(serverWatched),\(trackerWatched)]}}
+        """)
+        stub.stub(pathSuffix: "/library/metadata/1", json: #"{"MediaContainer":{"Metadata":[\#(serverWatched)]}}"#)
+        let history = TrackerWatchHistory(enabled: true)
+        let snapshot = try TrackerHistorySnapshot(trackerID: "trakt", connectionID: "viewer", observations: [
+            TrackerHistoryObservation(recordID: "seen", kind: .movie, identities: [.external(source: "tmdb", value: "456")],
+                                      fact: .watched(at: nil))
+        ], expectedCount: 1)
+        await history.replace(snapshots: [snapshot])
+        let source = provider(stub, history: history)
+        let page = try await source.items(in: "1", kind: .movie, page: .init(
+            sort: .init(field: .progress, direction: .descending), filters: .init(filter: .unwatched)
+        ))
+        XCTAssertEqual(page.items.map(\.id), ["1"])
+        XCTAssertFalse(try XCTUnwrap(page.items.first).hasBeenPlayed)
+        let query = try XCTUnwrap(stub.queryItems(forPathSuffix: "/all"))
+        XCTAssertFalse(query.contains { $0.name == "unwatched" || $0.value?.contains("viewOffset") == true })
+    }
+
+    func testSeriesWatchFiltersExcludeShowsWithOnlyUnplayedSpecials() async throws {
+        let http = StubHTTPClient()
+        let series = """
+        {"MediaContainer":{"totalSize":1,"Metadata":[
+          {"ratingKey":"1","type":"show","title":"Show","leafCount":2,"viewedLeafCount":1}]}}
+        """
+        http.stub(pathSuffix: "/library/all", json: """
+        {"MediaContainer":{"totalSize":1,"Metadata":[
+          {"ratingKey":"11","type":"season","index":0,"parentRatingKey":"1"}]}}
+        """)
+        http.stub(pathSuffix: "/library/metadata/11", json: """
+        {"MediaContainer":{"Metadata":[
+          {"ratingKey":"11","type":"season","index":0,"parentRatingKey":"1","leafCount":1,"viewedLeafCount":0}]}}
+        """)
+        let episodes = """
+        {"MediaContainer":{"totalSize":2,"Metadata":[
+          {"ratingKey":"21","type":"episode","grandparentRatingKey":"1","parentIndex":1,"index":1,"viewCount":1},
+          {"ratingKey":"22","type":"episode","grandparentRatingKey":"1","parentIndex":0,"index":1,"viewCount":0}]}}
+        """
+        http.stubSequence(pathSuffix: "/library/sections/1/all", jsons: [series, series, episodes])
+        let source = provider(http)
+        for filter in [LibraryFilter.unwatched, .inProgress] {
+            let page = try await source.items(in: "1", kind: .series, page: .init(filters: .init(filter: filter)))
+            XCTAssertTrue(page.items.isEmpty)
+            XCTAssertEqual(page.totalCount, 0)
+            if filter == .unwatched {
+                XCTAssertFalse(http.sentQueryItems.joined().contains(.init(name: "type", value: "4")))
+            }
+        }
+        XCTAssertFalse(http.sentQueryItems.joined().contains { $0.name == "unwatched" || $0.name == "inProgress" })
     }
 
     func testNativePredicatesUseProviderGenreIDsAndCacheTheirResolution() async throws {

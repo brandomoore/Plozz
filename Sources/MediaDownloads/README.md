@@ -4,6 +4,14 @@ The profile-scoped download registry owns saved media, resumable transfer state,
 and pinned metadata. `RegistryOfflinePlaybackResolver` resolves completed local
 files for playback without contacting the source server.
 
+`DownloadRuntime` composes this provider-neutral layer with server preparation,
+managed HTTP and HLS transfers, audio packaging and text subtitle retrieval for
+iOS/iPadOS and macOS. Both use `DownloadLibrary` for movie, show and season
+grouping, and `PlaybackSelectionKit.EpisodeDownloadSelection` for file choices.
+`DownloadRuntime` also supplies the quality presets, their localized menu
+labels, and the count-aware confirmation for removing selected downloads.
+See [Mac behavior](../AppShellMac/README.md) for desktop access and recovery.
+
 ## Downloaded-only browsing
 
 ### Rollout and rollback
@@ -43,14 +51,15 @@ from their downloaded episodes; absent episodes and non-downloaded versions are
 not advertised. Artwork and subtitle references must be local. No online provider
 is used as a fallback, even when the local catalog is empty.
 
-Downloads pin both landscape artwork and a separate movie/series poster in their
-own folder. Home, Watchlist, search, and detail reuse those local files; episodes
-retain their landscape image while portrait cards use the owning show's poster.
-Any authorized downloaded episode or version can supply a missing parent poster.
+Each download keeps landscape artwork, a separate movie/series poster, and a
+transparent title logo when available. Home, Watchlist, search, and detail reuse
+those local files; episodes retain their landscape image while portrait cards
+use the owning show's poster.
+Any authorized downloaded episode or version can supply a missing show poster or logo.
 Existing downloads repair missing or damaged images when Plozz is active, online,
 and the download network policy permits it. Offline Mode never fetches artwork;
-previously unsaved posters need an allowed online opportunity before going offline.
-Artwork repair and quality replacement preserve downloaded media and both image
+previously unsaved artwork needs an allowed online opportunity before going offline.
+Artwork repair and quality replacement preserve downloaded media and all image
 roles across registry reloads.
 
 `PinnedMediaSnapshot.sourceUserID` captures the source identity when downloading.
@@ -61,7 +70,12 @@ again after asynchronous work. Metadata repair preserves pinned artwork and is
 separate from download transfer state. This small, authenticated metadata lookup
 can run on cellular even when media and artwork downloads are Wi-Fi-only.
 
-Playback progress updates the local snapshot. Watch mutations remain in the
+With tracker-only history enabled, `OfflineMediaProvider` projects the viewer's
+tracker progress without reading the pinned position as a fallback or overwriting it.
+Otherwise playback progress updates the local snapshot. A stop at or above the shared
+90% completion threshold marks the title watched and clears its resume point
+for the originating account and server user. A pause or unknown duration
+does not mark a title watched. Watch mutations remain in the
 existing durable outbox and are delivered through its ordinary identity checks
 after normal operation resumes; offline completion is not a server acknowledgement.
 Entering the mode pauses transfers, cloud synchronization, scanning, and HTTP
@@ -73,19 +87,38 @@ Settings → Downloads. A missing network path displays a separate status withou
 enabling downloaded-only browsing; a connected path does not prove that the
 internet or a particular server is reachable. The dismissible status uses the
 same adaptive placement as guide progress, yielding to guide and action messages.
-Dismissal persists across pages until the mode or connectivity episode changes;
-it never disables the mode.
+Tap **Offline Mode** to confirm turning it off. Cancel keeps the notice and mode;
+the separate dismiss button hides only the notice until the mode or connectivity
+episode changes. The network-loss notice has no mode action.
+
+The active-transfer summary on the Downloads tab uses the same themed card
+surface as Settings → Downloads, for both running and paused transfers.
+Foreground HTTP downloads on Mac and speed-limited iOS transfers read ordered
+blocks with bounded read-ahead. The shared rate limiter runs before each write.
+Uncapped iOS downloads continue to use the system background session.
 
 Download settings use short control labels. Background-speed and converted-quality
 limitations remain beside the relevant choices, without an About Downloads section.
 Download selection shows quality-specific track guidance and automatic text-subtitle
 saving before confirmation; Original-only sources identify that restriction there,
 not in global settings. Automatic downloads still honor Ask Each Time being off.
+On Plex, opening a season or show download refreshes episode file versions by
+exact rating key in batches of up to 50. Browsing alone makes no additional
+requests. A missing episode or failed batch does not queue a partial selection.
 The notification toggle is labeled **Season or Show Complete**. Active system download
 Live Activities include **Cancel to pause** beside their progress, since the system's
 Cancel action pauses rather than deletes downloads.
 
 ## Download navigation
+
+`DownloadRuntime` shares completion notification payloads, profile admission
+and one-shot destinations between Mac, iPhone and iPad. Enabled notices stay
+in the outbox until the first permission decision. Each active catalog then
+rechecks preferences and download identity before delivery. Scheduling failures
+retain the original notification ID for retry. An item must still be
+complete with its original creation date. A batch can still open its show or
+season after the last episode is removed. Mac also binds the notification
+to its account and server-user catalog. Failure alerts have no destination.
 
 On iPhone and iPad, download row menus offer Go to Movie or Go to Show when the
 saved record identifies a connected source. These actions open the source's
@@ -154,7 +187,10 @@ English and French AAC tracks (distinct 440/880 Hz tones), plus the single-audio
 video and audio-only input used by the Emby packaging path.
 
 Build `PlozziOSPresentationTests` for an explicitly owned iOS simulator using the
-normal build lease and private package workspace. In a copy of that build's
+normal build lease, private package workspace and Xcode's default simulator
+signing. Do not pass `CODE_SIGNING_ALLOWED=NO`: the simulator can reject the
+host's background session (`nsurlsessiond`, Cocoa error 4097) before the first
+byte. This check needs no device provisioning. In a copy of that build's
 `.xctestrun` manifest **beside the original** (its paths are relative), set the
 `PlozziOSPresentationTests.EnvironmentVariables` entries:
 
@@ -171,7 +207,8 @@ PlozziOSPresentationTests/OfflineDownloadPlaybackHostedTests/testPlayPersistedDo
 ```
 
 The first phase runs real background HTTP transfers against a bounded loopback
-fixture, pauses/resumes each video, verifies no second full-video request, saves
+fixture, manually pauses each video after at least 64 KiB but before its last
+byte, resumes it, verifies no second full-video request, saves
 text subtitles, and shuts down the server. It covers both a native multi-audio
 MP4 and separately downloaded audio packaged locally. The second phase rejects
 the producer's process ID, reopens the production durable catalog format, enables

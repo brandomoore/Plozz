@@ -13,6 +13,7 @@ public protocol ShareCatalogCoordinating: Sendable {
         displayName: String,
         credentialRevision: CredentialRevision,
         libraryConfiguration: MediaShareLibraryConfiguration?,
+        scheduleScan: Bool,
         sessionFactory: @escaping ShareTransportSessionFactory
     ) async -> any ShareCatalogReading
     func rescan(accountKey: String) async
@@ -657,6 +658,7 @@ public actor ShareCatalogCoordinator: ShareCatalogCoordinating {
         displayName: String,
         credentialRevision: CredentialRevision,
         libraryConfiguration: MediaShareLibraryConfiguration? = nil,
+        scheduleScan: Bool = true,
         sessionFactory: @escaping ShareTransportSessionFactory
     ) async -> any ShareCatalogReading {
         await store(
@@ -664,6 +666,7 @@ public actor ShareCatalogCoordinator: ShareCatalogCoordinating {
             displayName: displayName,
             credentialRevision: credentialRevision,
             libraryConfiguration: libraryConfiguration,
+            scheduleScan: scheduleScan,
             sessionFactory: sessionFactory
         )
     }
@@ -677,6 +680,7 @@ public actor ShareCatalogCoordinator: ShareCatalogCoordinating {
         displayName: String,
         credentialRevision: CredentialRevision,
         libraryConfiguration: MediaShareLibraryConfiguration? = nil,
+        scheduleScan: Bool = true,
         sessionFactory: @escaping ShareTransportSessionFactory
     ) async -> ShareCatalogStore {
         while true {
@@ -898,7 +902,7 @@ public actor ShareCatalogCoordinator: ShareCatalogCoordinating {
                     }
                 )
             }
-            await ensureScanning(accountKey)
+            if scheduleScan { await ensureScanning(accountKey) }
             return store
         }
     }

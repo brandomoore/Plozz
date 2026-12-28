@@ -138,10 +138,7 @@ public struct TrackerHistoryObservation: Equatable, Sendable {
               !MediaItemIdentity.externalIdentitiesConflict(identities, serverIDs) else { return false }
         guard kind == .episode else { return true }
         if requiresExactEpisodeIdentity {
-            let namespaces: [ProviderIDNamespace] = [.imdb, .tmdb, .tvdb, .seriesImdb, .seriesTmdb, .seriesTvdb]
-            guard namespaces.allSatisfy({ namespace in
-                Set(item.providerIDs.compactMap { [$0.key: $0.value].providerID(namespace)?.lowercased() }).count <= 1
-            }) else { return false }
+            guard hasUnambiguousEpisodeIDs(item) else { return false }
             // Both sides must distinguish the episode ID from the same parent's ID.
             // A server's inherited show IDs are not episode identity evidence.
             return identities.contains { identity in
@@ -154,6 +151,13 @@ public struct TrackerHistoryObservation: Equatable, Sendable {
             }
         }
         return episodeOrdering != nil && episodeOrdering != .unknown && item.episodeOrdering == episodeOrdering
+    }
+
+    static func hasUnambiguousEpisodeIDs(_ item: MediaItem) -> Bool {
+        let namespaces: [ProviderIDNamespace] = [.imdb, .tmdb, .tvdb, .seriesImdb, .seriesTmdb, .seriesTvdb]
+        return namespaces.allSatisfy { namespace in
+            Set(item.providerIDs.compactMap { [$0.key: $0.value].providerID(namespace)?.lowercased() }).count <= 1
+        }
     }
 
     public var seriesIdentities: [MediaIdentity] {

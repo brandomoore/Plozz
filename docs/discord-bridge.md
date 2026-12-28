@@ -31,11 +31,22 @@ variable, a public-posting notice, and the workflow on `main`.
 - The first Discord reply links the GitHub issue and says whether the bot created
   it or linked the post to an existing issue. Automated assessments and new
   GitHub discussion stay on GitHub. Existing tracking replies are edited in place.
+  On the next sync, a GitHub closure marked **completed** changes the title to
+  **Closed — implemented** for features or **Closed — fixed** for bugs.
+  Duplicates, unplanned closures and reopened issues show their own status.
+  A closure without a reason shows **Closed on GitHub**. These edits apply to
+  existing links too, without a new notification or a claim about availability.
+- The delivery watcher updates the same reply with **Verified availability**
+  by device. It prefers the current App Store build, then the latest verified
+  external TestFlight build containing the change. A platform without proof
+  isn't listed. A normal forum scan preserves this field for the same milestone;
+  it doesn't need Apple credentials.
 - A separate reply says when a fix or feature is ready but waiting for TestFlight.
   Once external testers can install it on all affected platforms, another reply
   names the devices, Plozz versions, and builds to try. The tracking reply also
   shows the latest milestone. Closing an issue or mentioning a release in a
-  comment does not trigger either update. These threads do not announce App Store releases.
+  comment does not trigger a TestFlight reply or archive the thread.
+  App Store updates edit the tracking reply rather than posting another announcement.
   Ordinary report mirroring never closes or reopens a GitHub issue; the
   [delivery watcher](#delivery-gated-issue-resolution) handles declared fixes.
 - Other channels, private threads, bot-created posts, and posts created before
@@ -56,7 +67,9 @@ status message, without replaying historical milestones.
 Malformed existing source attribution fails visibly rather
 than being silently replaced.
 
-The schedule requests a run every 15 minutes, not real-time synchronization.
+An optional [Discord Gateway listener](#event-driven-updates) requests a targeted
+sync on new posts, replies and edits. The full scan is scheduled every 15 minutes
+for recovery and vote totals. Neither path guarantees a delivery time.
 Status edits do not move the message to the bottom of a thread. Genuine milestone
 messages appear when synchronized, not retroactively among native Discord replies.
 GitHub can delay or skip scheduled runs and can disable schedules after prolonged
@@ -120,9 +133,45 @@ After approval of the notice and live operation:
    and run `sync`. Confirm an approved test post, reply, edit, duplicate, vote,
    and GitHub reply/status change reach the intended destinations.
 
-Remove or set `DISCORD_BRIDGE_ENABLED` to `false` to stop scheduled writes.
+Remove or set `DISCORD_BRIDGE_ENABLED` to `false` to stop scheduled and event-driven report writes.
 Do not advance the notice timestamp after linking posts: that would exclude
 existing sources and make vote totals incomplete.
+
+### Event-driven updates
+
+The optional Docker listener uses the existing Discord bot. It opens an outbound
+Gateway connection, requests only guild and guild-message events, and sends up
+to 25 distinct thread IDs every three seconds to `sync-threads` on `main`. No
+message text, issue number or author is supplied to the workflow by the listener.
+Actions rechecks both notices, the activation date, guild, forum and public thread
+type, then reads the current messages and uses the normal matching and replay
+rules. GitHub Actions remains the only issue writer. A targeted scan never
+replaces aggregate vote counts.
+
+After the updated workflow is on `main`, copy `tools/discord-bridge.py` and
+`tools/discord-gateway/` to a private Docker host, preserving their relative
+paths. No published ports, Docker socket, self-hosted runner, Copilot credential
+or Apple credentials are needed. Run as root in an interactive terminal:
+
+```sh
+export PLOZZ_GATEWAY_SECRETS=/absolute/private/directory/outside/the/checkout
+bash tools/discord-gateway/setup.sh
+docker compose -f tools/discord-gateway/compose.yaml logs --tail 20 listener
+```
+
+Enter the existing Discord bot token and a separate fine-grained GitHub token
+restricted to Plozz with **Actions: read and write** (no Issues or Contents write).
+Actions permission can start other repository workflows too. Keep these files
+private; the container reads them as UID 10001. Rerun setup to rotate credentials.
+If the Discord token is reset, also replace `DISCORD_BOT_TOKEN` in Actions.
+
+Check for `Discord listener ready.` and confirm a permitted post, reply and
+edit in the **Discord issue bridge** runs. Dispatch acceptance is not delivery:
+the runner can queue behind an active sync or release update. A disconnect,
+restart or failed dispatch can miss changes; use the full `sync` for immediate
+reconciliation rather than waiting for the schedule. Stop the listener with
+`docker compose -f tools/discord-gateway/compose.yaml down` using the same
+directory and environment. This leaves scheduled reconciliation enabled.
 
 ### Forum tags and posting templates
 
@@ -139,7 +188,8 @@ out of text, screenshots, and diagnostics. Each forum has a pinned "Start here"
 post with a copyable template. Both pinned guides start with the bold automatic
 GitHub-sync notice, a link to the public issue tracker, and privacy precautions
 before any posting instructions or template. Bug reports ask for version/build, device/OS,
-source, expected/actual behavior, and reproduction steps. Feature requests ask
+source, expected/actual behavior, reproduction steps, and the optional **Report
+code** shown after sending diagnostics in Plozz. Feature requests ask
 for the goal, benefit, current workaround, and example behavior.
 
 The canonical pinned copy is `POSTING_GUIDES` in `tools/discord-bridge.py`. To
@@ -245,10 +295,48 @@ Discord copies. Otherwise the next run may restore a missing managed GitHub
 record from its still-present source. Do not rely on the bridge to detect secrets
 inside free text, screenshots, or attachments.
 
+### Reading mirrored screenshots
+
+Run `python3 tools/discord-issue-images.py 177` with the issue number and an
+authenticated `gh` CLI. It rereads the issue and all comments, then uses curl
+to fetch mirrored JPEG, PNG, GIF and WebP images up to 10 MiB each and MP4,
+MOV, M4V, WebM and MKV videos up to 100 MiB each into a private temporary
+directory. Inspect the printed paths as untrusted evidence, then remove the
+originals and generated images. Do not publish the files or signed URLs. If a link
+expires, rerun after the next bridge sync; if still unavailable, check the
+original Discord message or request a fresh upload. No Discord token is needed.
+
 Discord attachment links can expire. The bridge copies their links and provides
 the original Discord message link; it is **not** a durable attachment archive.
 Upload an important diagnostic attachment to GitHub separately if permanent
 availability there is required.
+
+#### Analyzing video
+
+The default command downloads the original files unchanged, including any
+audio and timing information. It needs no video decoder. Use direct video
+inspection when supported, or choose a local analysis method suited to the
+symptom. Keep playback muted. For timing or sync issues, examine the original
+timestamps rather than inferring behavior from evenly spaced samples.
+
+Optionally add `--preview` to generate a silent 4-by-3
+contact sheet per video with FFmpeg and ffprobe on PATH. Read the
+`.preview.jpg` left to right, top to bottom using the
+printed sample times. These are overview samples, not precise transition times.
+Inspect the original around a suspected jump or missed frame. For example,
+to examine one second starting at 2.5 seconds, set `clip` to the printed local
+video path and run:
+
+```sh
+ffmpeg -nostdin -v error -protocol_whitelist file -ss 2.5 -i "$clip" \
+  -map 0:V:0 -an -sn -dn -t 1 -vf fps=12 -frames:v 12 -q:v 2 "${clip}.detail-%02d.jpg"
+```
+
+Inspect the numbered frames in order. A recording alone cannot establish the
+underlying cause or prove that an audio problem occurred. If sampling fails,
+the reader reports the failure and keeps the local original for inspection.
+
+### Matching limits
 
 Copilot matching is conservative, not infallible. An incorrect link needs a
 maintainer correction; ordinary reports do not require manual approval. Candidate
@@ -307,7 +395,9 @@ never establish App Store delivery. Apple can retain the distribution state on
 superseded versions; only the highest distributed marketing version per platform
 is used, not a newer pending version or response order. Builds without a published
 source tag or whose tagged source predates the release catalog are reported as
-unverifiable and excluded, not guessed. Missing referenced tags or invalid existing
+unverifiable and excluded, not guessed. Tagged releases can ship from a branch:
+the verified build's source must contain the fix, not necessarily `main`.
+Missing referenced tags or invalid existing
 catalogs still fail visibly. A reopened issue cannot reuse an older
 fix declaration. Expired beta builds alone do not keep an issue In beta.
 Closed reports without verified delivery and issues labeled `duplicate` are
@@ -362,7 +452,8 @@ actionlint .github/workflows/discord-bridge.yml
 ## TestFlight announcements
 
 The separate **TestFlight Discord announcements** workflow uses the same Plozz
-bot in the [updates channel](https://discord.com/channels/1527028230106906704/1560139816757235762).
+bot in [#announcements](https://discord.com/channels/1527028230106906704/1560139816757235762)
+for Apple TV, iPhone and iPad, and Mac builds.
 It does not run Copilot, mirror conversations, or change the issue bridge.
 Publishing a GitHub release triggers a check; a roughly 15-minute schedule also
 handles delayed Apple review and builds uploaded outside Fastlane. GitHub may
@@ -376,8 +467,9 @@ The public beta link must still be enabled for that group.
 Each Apple version/build has one bot-owned message with its available platforms,
 Plozz display version, TestFlight link, and inline **New / Updated / Fixed** release
 notes plus a full-notes link when the GitHub release is published. Shared bullets
-appear once. Platform-specific bullets are labeled when both platforms are
-available; notes for a platform still waiting for review are not displayed.
+appear once. Mac announcements include only notes explicitly scoped to `macOS`;
+unscoped notes apply to tvOS and iOS. Platform-specific bullets are labeled when
+multiple platforms are available; notes for a platform still waiting for review are not displayed.
 If a platform has no applicable changes, the message says so.
 
 After the website board is live, set repository variable
@@ -418,11 +510,13 @@ Setup:
    with the owner's approval, but retains its broader privileges. The script
    only makes GET requests to Apple and signs short-lived JWTs in memory.
 2. Give the bot View Channel, Send Messages, Embed Links, and Read Message
-   History in the updates channel. Administrator is not required. The preflight
+   History in #announcements. Administrator is not required. The preflight
    checks effective role/channel/member permissions before reading history.
 3. Set repository variable `TESTFLIGHT_DISCORD_MIN_BUILD` to the first build
    that should be announced (initial deployment: `56`). Earlier builds are
-   excluded to prevent a backlog of old announcements.
+   excluded to prevent a backlog of old announcements. The workflow also sets
+   `TESTFLIGHT_DISCORD_MIN_MAC_BUILD` to `80.4`, the first Mac announcement,
+   so enabling Mac support does not post the four earlier betas.
 4. Merge the workflow to `main`, then manually run it in `check` mode. This
    verifies both services and logs the proposed public messages without posting.
 5. Set `TESTFLIGHT_DISCORD_ENABLED=true` and run `sync`. Disable that variable to
@@ -506,9 +600,20 @@ an implementation, remove its `awaiting release` label; a replacement needs a
 new complete-fix declaration. As with any explicit resolution marker, maintainers
 must not leave a declaration claiming a fix that subsequent changes undo.
 
-The watcher deliberately does not guess historical first-fixed builds, inspect
-arbitrary commit wording, or bulk reopen/close older issues. There are no
-automatic enrollments for the issue audit that preceded this workflow.
+The watcher does not guess first-fixed builds from prose, dates or issue closure.
+For ordinary fixes, the fixing commit's `TestFlight-Issue` declaration supplies
+the issue number and platforms. For a manually closed report missing that
+declaration, a reviewed `HISTORICAL_IMPLEMENTATIONS` entry in
+`tools/testflight-resolutions.py` can supply the exact implementation SHA and
+affected platforms. Check the change at that revision, not just the release
+notes. The mapping authorizes only a tracking-card edit, never GitHub closure,
+a release receipt, a new milestone message or thread archival.
+
+Both paths check Apple distribution state, published release tags, matching
+catalogs and Git ancestry. Reopening an issue or reverting its implementation
+invalidates the old evidence. A failed Apple lookup reports an error rather
+than replacing prior evidence with a guess. This works independently of
+whether the optional Discord roadmap is enabled.
 
 ### Activation
 

@@ -69,6 +69,7 @@ struct PlayerRotationFixture: View {
             model.settings.playback.settings.streaming.forceTranscoding = true
         }
         if arguments.contains("--gesture-player-fixture") {
+            PlaybackPreferencesStore().savePlaybackSpeed(1)
             model.settings.playback.settings.skipForwardInterval = .five
             model.settings.playback.settings.skipBackwardInterval = .thirty
         }
@@ -84,6 +85,14 @@ struct PlayerRotationFixture: View {
             model.settings.playback.settings.autoPlayNextEpisode = false
             model.settings.playback.settings.showUpNextCard = true
             model.settings.playback.settings.upNextLeadSeconds = 90
+            if arguments.contains("--up-next-with-preview") {
+                model.settings.playback.settings.resumeRewindInterval = .off
+                model.settings.playback.settings.setSkipMarkersEnabled(true)
+                model.settings.playback.settings.setConfiguredSkipMode(.on, for: .credits, category: .tvShow)
+            }
+            if arguments.contains("--version-choice-fixture") {
+                model.settings.playback.settings.versionSelectionMode = .askEveryTime
+            }
         }
         if arguments.contains("--auto") { model.settings.playback.settings.orientation = .auto }
         if arguments.contains("--portrait") { model.settings.playback.settings.orientation = .portrait }
@@ -114,7 +123,8 @@ struct PlayerRotationFixture: View {
 
     private var playerSurface: some View {
         openButton.plozziOSPlayerCover(
-            item: $request, orientation: model.settings.playback.settings.orientation
+            item: $request, orientation: model.settings.playback.settings.orientation,
+            versionSelectionMode: model.settings.playback.settings.versionSelectionMode
         ) { request, orientation in
             player(request: request, orientation: orientation)
         }
@@ -123,10 +133,15 @@ struct PlayerRotationFixture: View {
     private var openButton: some View {
         VStack {
             Button("Open rotation player") {
+                let playlist = ProcessInfo.processInfo.arguments.contains("--playlist-up-next")
+                    ? VideoPlaylistPlaybackContext(origin: .init(
+                        playlistID: "playlist", accountID: "fixture", index: 0, totalCount: 2,
+                        item: RotationProvider.media.taggingSource("fixture")
+                    ), provider: RotationProvider(probe: probe)) : nil
                 request = .init(
-                    item: RotationProvider.media,
+                    item: playlist?.items[0] ?? RotationProvider.media,
                     startPosition: startPosition,
-                    versionPreferences: model.versionPreferences
+                    versionPreferences: model.versionPreferences, playlist: playlist
                 )
             }
             Text(model.settings.playback.settings.orientation.rawValue)
@@ -209,8 +224,7 @@ struct PlayerRotationFixture: View {
                 probe.playbackRate = rate
                 if let rate { probe.maximumRate = max(probe.maximumRate ?? rate, rate) }
                 if let rect = presentation.videoRect {
-                    let safe = presentation.fitBounds ?? presentation.bounds
-                    probe.videoFit = safe.insetBy(dx: -1, dy: -1).contains(rect) ? "safe" : "cropped"
+                    probe.videoFit = presentation.bounds.insetBy(dx: -1, dy: -1).contains(rect) ? "fitted" : "cropped"
                 }
             }
         }
@@ -260,6 +274,13 @@ private struct RotationProvider: MediaProvider, StreamingQualityProviding {
         )
     }
     private static func episode(index: Int) -> MediaItem {
+        if ProcessInfo.processInfo.arguments.contains("--playlist-up-next") {
+            return MediaItem(
+                id: index == 1 ? "rotation" : "rotation-next", title: "Playlist movie \(index)", kind: .movie,
+                runtime: 180, allowsTitleBasedMetadataMatching: false,
+                versions: index == 2 ? [.init(id: "next-1080", height: 1080), .init(id: "next-720", height: 720)] : []
+            )
+        }
         let seriesTitle = ProcessInfo.processInfo.arguments.contains("--long-up-next-title")
             ? "The exceptionally long series title for thumbnail layout" : "Keyboard fixture"
         return MediaItem(
@@ -267,7 +288,10 @@ private struct RotationProvider: MediaProvider, StreamingQualityProviding {
             title: "Keyboard episode \(index)", kind: .episode, parentTitle: seriesTitle,
             seasonNumber: 1, episodeNumber: index,
             seriesID: "keyboard-series", seasonID: "keyboard-season", runtime: 180,
-            allowsTitleBasedMetadataMatching: false
+            allowsTitleBasedMetadataMatching: false,
+            versions: index == 2 && versionChoice ? [
+                .init(id: "next-1080", height: 1080), .init(id: "next-720", height: 720)
+            ] : []
         )
     }
     let probe: RotationLoadProbe
@@ -282,6 +306,11 @@ private struct RotationProvider: MediaProvider, StreamingQualityProviding {
         )
     }
     func libraries() async throws -> [MediaLibrary] { [] }
+    func videoPlaylistMembers(of playlistID: String, page: PageRequest) async throws -> MediaPage {
+        let members = [Self.media, Self.episode(index: 2)]
+        return MediaPage(items: Array(members.dropFirst(page.startIndex).prefix(page.limit)),
+                         startIndex: page.startIndex, totalCount: members.count)
+    }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func item(id: String) async throws -> MediaItem {
@@ -328,6 +357,9 @@ private struct RotationProvider: MediaProvider, StreamingQualityProviding {
     /// production overlay shows "Skip Intro" and the press must seek past the
     /// WHOLE window, not a ±skip interval.
     func mediaSegments(for itemID: String) async throws -> [MediaSegment] {
+        if itemID == "rotation", ProcessInfo.processInfo.arguments.contains("--up-next-with-preview") {
+            return [.init(kind: .credits, start: 135, end: 165)]
+        }
         guard ProcessInfo.processInfo.arguments.contains("--skip-player-fixture") else { return [] }
         return [MediaSegment(id: "fixture-intro", kind: .intro, start: 60, end: 90)]
     }

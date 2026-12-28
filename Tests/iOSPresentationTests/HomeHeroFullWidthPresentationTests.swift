@@ -935,6 +935,7 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
         )
         app.accountsProviders.registry.register(.jellyfin) { _ in provider }
         try app.accountsProviders.accountStore.add(account, token: "fixture")
+        try app.accountsProviders.connectAuthenticatedSource(account)
         app.accountsProviders.reloadAccounts()
         XCTAssertNotNil(app.accountsProviders.provider(forAccountID: account.id))
     }
@@ -958,6 +959,37 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
                                             / (min(foreground, background) + 0.05), 4.5,
                                            "Light: \(palette.isLight), gradient: \(gradient)")
             }
+        }
+    }
+
+    func testEditHomeCardKeepsTheGradientButBlocksTheRowUnderneath() async throws {
+        let item = try await artworkItem()
+        try await withWindow(
+            item: item, size: CGSize(width: 402, height: 874), sizeClass: .compact,
+            insets: .zero, pull: PlozziOSHomeHeroPullModel()
+        ) { window, host in
+            var samples: [[[UInt8]]] = []
+            for underlay in [Color.red, .blue] {
+                host.rootView = AnyView(
+                    PlozziOSHomeEditCard(title: Text("Watchlist"), identifier: "watchlist", moving: false) {
+                    } remove: {} preview: { _ in
+                        Color.clear.frame(height: 120)
+                    } actions: { EmptyView() }
+                    .background(underlay)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .modifier(HomeEditCardSurfaces())
+                    .environment(\.themePalette, .dark)
+                    .environment(\.gradientBackgroundsEnabled, true)
+                    .environment(\.plozzReduceTransparency, false)
+                )
+                try await waitForHostedLayout(window)
+                let image = snapshot(window, name: "Home card over \(underlay)")
+                samples.append(try [60, window.bounds.width - 60].map {
+                    try pixel(image, at: CGPoint(x: $0, y: window.bounds.midY))
+                })
+            }
+            XCTAssertEqual(samples[0], samples[1], "The card must not show a row behind it.")
+            XCTAssertNotEqual(samples[0][0], samples[0][1], "The solid backing must retain the Home gradient.")
         }
     }
 
@@ -1271,6 +1303,13 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
                     }
                     let tabs = try XCTUnwrap(findController(UITabBarController.self, in: host))
                     XCTAssertFalse(tabs.tabBar.isHidden)
+                    let content = tabs.view.convert(tabs.contentLayoutGuide.layoutFrame, to: window)
+                    if !reduced, window.bounds.maxX - content.maxX > 40 {
+                        let point = CGPoint(x: window.bounds.maxX - 8, y: window.bounds.height * 0.3)
+                        let behindSideBar = try pixel(image, at: point)
+                        XCTAssertGreaterThan(Int(behindSideBar[2]) - Int(behindSideBar[0]), 50,
+                                             "The pushed detail backdrop must continue behind the native side bar.")
+                    }
                     let navigation = try XCTUnwrap(findController(UINavigationController.self, in: tabs))
                     XCTAssertEqual(navigation.viewControllers.count, 2, "Exercise a pushed page, not the tab's root.")
                 }
@@ -1568,6 +1607,49 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
                     }
                 }
             }
+        }
+    }
+
+    func testClassicIPhoneHomeTabBarSeparatesLabelsFromArtwork() async throws {
+        guard #unavailable(iOS 26) else { throw XCTSkip("Classic tab bar requires iOS 18.") }
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Requires the iPhone tab layout.") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let item = MediaItem(id: "tab-art", title: "Artwork", kind: .movie)
+        try await withWindow(item: item, size: scene.coordinateSpace.bounds.size, sizeClass: nil,
+                             insets: .zero, pull: PlozziOSHomeHeroPullModel()) { window, host in
+            host.rootView = AnyView(
+                TabView {
+                    Tab("Home", systemImage: "house") {
+                        NavigationStack {
+                            Canvas { context, size in
+                                for x in stride(from: 0, to: size.width, by: 8) {
+                                    let stripe = CGRect(x: x, y: 0, width: 8, height: size.height)
+                                    context.fill(Path(stripe), with: .color(Int(x / 8).isMultiple(of: 2) ? .white : .black))
+                                }
+                            }
+                            .ignoresSafeArea()
+                            .modifier(PlozziOSHomeTabBackground(isActive: true, sidebar: PlozziOSSidebarGeometryModel()))
+                        }
+                    }
+                    Tab("Downloads", systemImage: "arrow.down.circle") { Text("Downloads") }
+                }
+                .tabViewStyle(.sidebarAdaptable)
+                .modifier(PlozziOSNavigationBackground(hidesRegularTabBackdrop: true))
+            )
+            try await waitForHostedLayout(window)
+            let tabs = try XCTUnwrap(findController(UITabBarController.self, in: host))
+            let bar = tabs.tabBar.convert(tabs.tabBar.bounds, to: window)
+            XCTAssertFalse(tabs.tabBar.isHidden)
+            XCTAssertGreaterThan(bar.minY, window.bounds.midY)
+            let image = snapshot(window, name: "classic-iphone-home-tab-background")
+            @MainActor func stripeContrast(at y: CGFloat) throws -> Int {
+                let light = try pixel(image, at: CGPoint(x: 20, y: y))
+                let dark = try pixel(image, at: CGPoint(x: 28, y: y))
+                return abs(Int(light[0]) - Int(dark[0]))
+            }
+            XCTAssertGreaterThan(try stripeContrast(at: bar.minY - 8), 200)
+            XCTAssertLessThan(try stripeContrast(at: bar.minY + 10), 80,
+                              "Artwork must not show at full contrast behind the tab labels.")
         }
     }
 

@@ -4,6 +4,30 @@ import XCTest
 
 @MainActor
 final class HomeLiveTVRuntimeTests: XCTestCase {
+    func testUnavailableRosterNeverCreatesAHomeApprovalFromTheDisplayProfile() throws {
+        let suite = "HomeLiveTVRoster-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(Data("unreadable".utf8), forKey: "com.plozz.profiles.v1")
+        let store = ProfileStore(defaults: defaults)
+        let profiles = ProfilesModel(store: store)
+        let id = profiles.activeProfileID
+        XCTAssertTrue(profiles.profiles.isEmpty)
+        XCTAssertEqual(profiles.activeProfile.id, id)
+        XCTAssertNil(HomeLiveTVRuntime.approvalContext(for: id, profiles: profiles, isAuthorized: true))
+
+        let profile = Profile(id: id, name: "Recovered")
+        profiles.applySyncedProfileDTOs([id: ProfileSyncDTO(profile: profile)], deletions: [])
+        let approval = try XCTUnwrap(HomeLiveTVRuntime.approvalContext(for: id, profiles: profiles, isAuthorized: true))
+        XCTAssertEqual(approval, LiveTVSourceApprovalContext(profiles: profiles))
+        XCTAssertNil(HomeLiveTVRuntime.approvalContext(for: id, profiles: profiles, isAuthorized: false))
+        let other = profiles.add(name: "Other")
+        profiles.select(other.id)
+        XCTAssertNil(HomeLiveTVRuntime.approvalContext(for: id, profiles: profiles, isAuthorized: true))
+        profiles.select(id)
+        XCTAssertEqual(HomeLiveTVRuntime.approvalContext(for: id, profiles: profiles, isAuthorized: true), approval)
+    }
+
     func testCachedHomeRespectsRegionalVisibilityAndIndividualRecovery() throws {
         let suite = "HomeLiveTVRegions-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

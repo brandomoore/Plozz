@@ -38,8 +38,7 @@ public struct NavigationContentAvailability: Equatable, Sendable {
         let hasReleaseLibrary = libraries.contains {
             accountIDs.contains($0.accountID)
                 && !disabledLibraryKeys.contains($0.key)
-                && !$0.library.isMusic
-                && [.movie, .series, .folder, .unknown].contains($0.library.kind)
+                && $0.library.supportsUpcomingReleases
         }
         hasUpcomingContent = hasReleaseLibrary || hasUnresolvedMediaServer
             || hasWatchlistTitles || hasDiscoverySearch

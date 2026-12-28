@@ -145,6 +145,8 @@ struct ChapterInfoDto: Decodable {
 }
 
 struct BaseItemDto: Decodable {
+    struct RemuxMetadata: Decodable {}
+    let Remux: RemuxMetadata?
     let Id: String
     let Name: String?
     /// The original-language title (Jellyfin's `OriginalTitle`), present when it
@@ -156,6 +158,9 @@ struct BaseItemDto: Decodable {
     let ExtraType: String?
     let LocationType: String?
     let MediaType: String?
+    let PlayAccess: String?
+    let IsPlaceHolder: Bool?
+    let IsFolder: Bool?
     /// Provider-native playback capability for this item.
     let SupportsResume: Bool?
     let CollectionType: String?
@@ -188,18 +193,56 @@ struct BaseItemDto: Decodable {
     /// Production studios (e.g. `MAPPA`, `Wit Studio`). Present only when
     /// `Studios` is requested in `Fields`.
     let Studios: [NamedReferenceDto]?
-    /// Free-form tags the server/metadata provider attached (e.g. `Isekai`,
-    /// `Shounen`). Present only when `Tags` is requested in `Fields`.
+    /// Emby can return named references instead of, or alongside, flat tags.
     let Tags: [String]?
+    let TagItems: [NamedReferenceDto]?
+
+    var tagNames: [String] {
+        guard let TagItems, !TagItems.isEmpty else { return Tags ?? [] }
+        var seen = Set<String>()
+        return ((Tags ?? []) + TagItems.compactMap(\.Name)).compactMap { value in
+            let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, seen.insert(name.lowercased()).inserted else { return nil }
+            return name
+        }
+    }
+
     /// Short marketing taglines. Present only when `Taglines` is requested in
     /// `Fields`.
     let Taglines: [String]?
     let UserData: UserItemDataDto?
     let MediaSources: [MediaSourceInfo]?
     let MediaStreams: [MediaStreamDto]?
+    let Width: Int?
+    let Height: Int?
+    let Container: String?
+    let SourceType: String?
+    let VideoType: String?
+    let MediaSourceCount: Int?
+    let Path: String?
+    let Etag: String?
+
+    /// A STRM can report FileSystem and VideoFile even after being probed. Check
+    /// the catalog entry itself, not the resolved container or location alone.
+    var isIndexedSingleVideoFile: Bool {
+        guard ["Movie", "Episode", "Video"].contains(`Type` ?? ""),
+              LocationType == "FileSystem", VideoType == "VideoFile",
+              SourceType == nil || SourceType == "Library", (MediaSourceCount ?? 1) == 1,
+              (Width ?? 0) > 0, (Height ?? 0) > 0, Container?.isEmpty == false,
+              let path = Path, !path.contains("://"),
+              path.hasPrefix("/") || path.hasPrefix("\\\\") || path.dropFirst().hasPrefix(":\\")
+        else { return false }
+        return ["mkv", "mp4", "m4v", "mov", "avi", "webm", "ts", "m2ts", "mts",
+                "wmv", "mpg", "mpeg", "flv", "ogv", "3gp"].contains((path as NSString).pathExtension.lowercased())
+    }
     let ImageTags: [String: String]?
     let PrimaryImageAspectRatio: Double?
     let BackdropImageTags: [String]?
+    let SeriesPrimaryImageTag: String?
+    let ParentBackdropItemId: String?
+    let ParentBackdropImageTags: [String]?
+    let ParentLogoItemId: String?
+    let ParentLogoImageTag: String?
     /// Emby exposes intro and credits markers as chapter entries.
     let Chapters: [ChapterInfoDto]?
     /// Trickplay (scrubbing-thumbnail) manifests, keyed by media-source id then
@@ -227,11 +270,14 @@ struct BaseItemDto: Decodable {
     let Genres: [String]?
     /// Number of children (e.g. albums for an artist, tracks for an album).
     let ChildCount: Int?
+    let RecursiveItemCount: Int?
     /// Online trailer links the server resolved from its own metadata provider
     /// (e.g. YouTube watch URLs). Present only when `RemoteTrailers` is requested
     /// in `Fields`. These let Plozz surface official trailers with no client-side
     /// metadata key — the key lives on the user's own server.
     let RemoteTrailers: [MediaUrlDto]?
+    let LocalTrailerCount: Int?
+    let SpecialFeatureCount: Int?
 }
 
 /// A named external media link from `BaseItemDto.RemoteTrailers` — typically a
@@ -247,12 +293,28 @@ struct NameGuidPairDto: Decodable {
     let Id: String?
 }
 
-/// A named reference whose identifier is intentionally ignored. Jellyfin emits
-/// studio ids as GUID strings, while Emby defines `Studios` as `NameLongIdPair`
-/// with integer ids. Plozz only displays the studio name, so decoding just that
-/// shared field preserves both schemas without weakening artist-id typing.
+/// Jellyfin uses GUID strings; Emby can return the same studio ID as a string
+/// in `/Studios` and an integer on the movie. Never round-trip it through Double.
 struct NamedReferenceDto: Decodable {
     let Name: String?
+    let Id: String?
+    let `Type`: String?
+
+    private enum CodingKeys: String, CodingKey { case Name, Id, `Type` }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        Name = try fields.decodeIfPresent(String.self, forKey: .Name)
+        self.Type = try? fields.decode(String.self, forKey: .Type)
+        Id = (try? fields.decode(String.self, forKey: .Id))
+            ?? (try? fields.decode(Int64.self, forKey: .Id)).map(String.init)
+    }
+}
+
+struct JellyfinStudioPage<Row: Decodable>: Decodable {
+    let Items: [Row]
+    let TotalRecordCount: Int?
+    let StartIndex: Int?
 }
 
 /// One cast/crew member from `BaseItemDto.People`. `Type` is the role kind
@@ -328,6 +390,7 @@ struct MediaSourceInfo: Decodable {
     let RequiresOpening: Bool?
     let RequiresClosing: Bool?
     let IsRemote: Bool?
+    let `Protocol`: String?
     let VideoType: String?
     let IsInfiniteStream: Bool?
     let Container: String?
@@ -343,6 +406,7 @@ struct MediaSourceInfo: Decodable {
     let Bitrate: Int?
     /// Per-source runtime in 100-nanosecond ticks.
     let RunTimeTicks: Int64?
+    let DefaultAudioStreamIndex: Int?
     let MediaStreams: [MediaStreamDto]?
     /// Why the server chose to transcode this source rather than direct-play it
     /// (e.g. `["SubtitleCodecNotSupported"]`, `["VideoRangeTypeNotSupported"]`,

@@ -49,10 +49,23 @@ struct PlexMediaContainerResponse: Decodable {
     let MediaContainer: PlexMediaContainer
 }
 
+struct PlexWatchlistUserStateResponse: Decodable {
+    struct Container: Decodable {
+        let UserState: [State]
+    }
+    struct State: Decodable {
+        let ratingKey: String
+        @LenientInt var watchlistedAt: Int?
+    }
+    let MediaContainer: Container
+}
+
 struct PlexMediaContainer: Decodable {
     let size: Int?
     let totalSize: Int?
     let offset: Int?
+    // Section-scoped lists usually put this on the container instead of each movie.
+    @LenientInt var librarySectionID: Int?
     let Metadata: [PlexMetadata]?
     let Directory: [PlexDirectory]?
     /// Per-library promoted "hubs" (`/hubs/sections/{id}`): Recently Added, On
@@ -88,11 +101,34 @@ struct PlexHub: Decodable {
     let size: Int?
     let totalSize: Int?
     let offset: Int?
-    /// The hub's items. Some hubs return `Directory` entries (e.g. genre folders)
-    /// instead of playable `Metadata`; those are ignored (we only surface playable
-    /// content rows).
+    /// Browsing hubs can contain genre directories; PMS search also returns
+    /// actual shows under `Directory` rather than `Metadata`.
     let Metadata: [PlexMetadata]?
-    let Directory: [PlexDirectory]?
+    let Directory: [PlexHubDirectory]?
+}
+
+struct PlexHubDirectory: Decodable {
+    let show: PlexMetadata?
+    let music: PlexMetadata?
+    let personTag: PlexRole?
+    private enum CodingKeys: String, CodingKey { case type }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        // Home only needs the presence of directories. An incomplete show
+        // shouldn't break other hubs; search can still use the flat endpoint.
+        let type = try fields.decodeIfPresent(String.self, forKey: .type)
+        personTag = type == "tag" ? try PlexRole(from: decoder) : nil
+        switch type {
+        case "artist", "album", "track", "playlist": music = try? PlexMetadata(from: decoder)
+        default: music = nil
+        }
+        if type == "show" {
+            show = try? PlexMetadata(from: decoder)
+        } else {
+            show = nil
+        }
+    }
 }
 
 /// A library section (`/library/sections`).
@@ -100,6 +136,8 @@ struct PlexDirectory: Decodable {
     let key: String?
     let title: String?  // l10n:content — server-supplied library section title
     let type: String?          // "movie", "show", "artist", "photo"
+    let agent: String?
+    let scanner: String?
     let thumb: String?
     let art: String?
     let composite: String?
@@ -109,6 +147,18 @@ struct PlexDirectory: Decodable {
     /// The grouping's sort value — the first character (`"A"`…`"Z"`, `"#"`,
     /// `"1-9"`, …) on the `firstCharacter` facet.
     let titleSort: String?
+
+    static func isPersonalAgent(_ identifier: String) -> Bool {
+        identifier == "com.plexapp.agents.none" || identifier == "tv.plex.agents.none"
+    }
+
+    var usesPersonalVideoAgent: Bool {
+        guard type == "movie" else { return false }
+        if let agent, !agent.isEmpty {
+            return Self.isPersonalAgent(agent)
+        }
+        return scanner == "Plex Video Files" || scanner == "Plex Video Files Scanner"
+    }
 }
 
 /// A media item: movie, show, season, episode, …
@@ -142,6 +192,7 @@ struct PlexMetadata: Decodable {
     /// For an episode, the ratingKey of its season (parent) and series
     /// (grandparent) — used to offer "Go to Season" / "Go to Series" jumps.
     let parentRatingKey: String?
+    let parentKey: String?
     let grandparentRatingKey: String?
     let summary: String?
     /// Short marketing tagline (Plex records a single `tagline` attribute on
@@ -184,6 +235,7 @@ struct PlexMetadata: Decodable {
     /// Composite mosaic art for a playlist (`/playlists/{id}/composite/...`),
     /// used as the playlist's artwork when it has no single cover.
     let composite: String?
+    let playlistType: String?
     /// Release year of an album reached via a track (`parentYear`), used as a
     /// fallback when the album node itself omits `year`.
     let parentYear: Int?
@@ -235,6 +287,15 @@ struct PlexMetadata: Decodable {
     let Marker: [PlexMarker]?
     let Chapter: [PlexChapter]?
     let Preferences: PlexItemPreferences?
+
+    var isServerClip: Bool {
+        guard type == "clip" || type == "video", ratingKey?.isEmpty == false else { return false }
+        let guid = guid?.lowercased() ?? ""
+        guard !guid.hasPrefix("iva://"), !guid.hasPrefix("provider://") else { return false }
+        return Media?.contains(where: { media in
+            media.Part?.contains(where: { $0.key?.lowercased().hasPrefix("/services/iva/") == true }) == true
+        }) != true
+    }
 }
 
 struct PlexChapter: Decodable {
@@ -421,6 +482,8 @@ struct PlexMarker: Decodable {
 struct PlexPart: Decodable {
     @LenientInt var id: Int?
     let key: String?           // e.g. "/library/parts/123/16000/file.mkv"
+    let accessible: Bool?
+    let exists: Bool?
     /// Absolute filesystem path of the file, e.g.
     /// `/data/Movies/Movie (2009)/Movie (2009) Extended Bluray-2160p.mkv`. Its
     /// basename is the release name we parse for the source quality (Remux /
@@ -434,6 +497,24 @@ struct PlexPart: Decodable {
     /// "video preview thumbnails"; drives Plozz's scrubbing previews.
     let indexes: String?
     let Stream: [PlexStream]?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, key, accessible, exists, file, size, duration, container, indexes, Stream
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        _id = try c.decode(LenientInt.self, forKey: .id)
+        key = try c.decodeIfPresent(String.self, forKey: .key)
+        accessible = c.flexibleBool(.accessible)
+        exists = c.flexibleBool(.exists)
+        file = try c.decodeIfPresent(String.self, forKey: .file)
+        size = try c.decodeIfPresent(Int64.self, forKey: .size)
+        duration = try c.decodeIfPresent(Int.self, forKey: .duration)
+        container = try c.decodeIfPresent(String.self, forKey: .container)
+        indexes = try c.decodeIfPresent(String.self, forKey: .indexes)
+        Stream = try c.decodeIfPresent([PlexStream].self, forKey: .Stream)
+    }
 }
 
 struct PlexStream: Decodable {

@@ -30,6 +30,7 @@ public enum ProfileSettingsTransfer {
     ///
     /// Deliberately EXCLUDED:
     ///  - `com.plozz.uiDensity` (touch vs. TV density — platform-specific)
+    ///  - `com.plozz.nightShift` (each profile configures Circadian Mode per device)
     ///  - `navigationStyle` (tab bar vs. sidebar — platform-specific)
     ///  - `preventsAccidentalExit` (tvOS remote behavior — platform-specific)
     ///  - `detailZoomEnabled` (retired title-transition preference)
@@ -37,7 +38,7 @@ public enum ProfileSettingsTransfer {
     ///  - `com.plozz.syncSetup.enabled` (the sync flag itself — must not propagate)
     ///  - `com.plozz.musicAvailability` (a per-device capability, not a preference)
     ///  - `com.plozz.deviceExternalPlayer` (shared by viewers on this device only)
-    ///  - `com.plozz.deviceTopShelf` (shared Top Shelf preferences on this Apple TV only)
+    ///  - `com.plozz.deviceTopShelf` (current Apple TV system user's Top Shelf preferences)
     ///  - `com.plozz.losslessSurround` (connected audio setup, shared by viewers on this device)
     ///  - `com.plozz.spatialAudioLayout` (retired device-local rendering layout)
     public static let transferableBaseKeys: [String] = [
@@ -53,7 +54,6 @@ public enum ProfileSettingsTransfer {
         WatchStatusIndicatorSettingsStore.progressBarsStorageKey,
         WatchStatusIndicatorSettingsStore.episodeCountStyleStorageKey,
         WatchStatusIndicatorSettingsStore.colorStorageKey,
-        "com.plozz.nightShift",
         "com.plozz.playbackSettings",
         "com.plozz.playback.preferredVersions",
         "com.plozz.playback.speed",
@@ -70,6 +70,7 @@ public enum ProfileSettingsTransfer {
         LibraryBrowsePreferencesStore.storageKey,
         WatchlistBrowsePreferencesStore.storageKey,
         DiscoverFiltersStore.storageKey,
+        NavigationStyleSettingsStore.discoverInSearchKey,
         LibraryPresentationSettingsStore.storageKey,
         "com.plozz.homeLayout.v2",
         "home-content",

@@ -15,17 +15,24 @@ public final class BorrowedTrailerPlayer: UIViewController {
 
     public init(
         player: AVPlayer, surface: UIView, title: String, // l10n:content - provider-supplied media title
-        settings: PlaybackSettings = .default, palette: ThemePalette = .dark,
+        showsControls: Bool,
+        playbackSettings: PlaybackSettingsModel? = nil, circadian: NightShiftSettingsModel? = nil,
+        palette: ThemePalette = .dark,
         onDismiss: @escaping () -> Void
     ) {
         let engine = BorrowedTrailerEngine(player: player, surface: surface)
         self.engine = engine
         let model = engine.controls
+        model.circadian = circadian
+        let settings = playbackSettings?.settings ?? .default
+        if let playbackSettings {
+            model.videoZoom.bindAutoCropFraming(to: playbackSettings, platform: .television)
+        }
         model.title = title
         model.infoCard.headline = title
         model.duration = engine.duration
         model.currentSeconds = engine.currentTime
-        model.controlsVisible = true
+        model.controlsVisible = showsControls
         model.engineCapabilities = engine.capabilities
         model.videoZoom.restoreForPlayback(
             nil, defaultPreference: settings.videoZoom[.television],
@@ -34,6 +41,8 @@ public final class BorrowedTrailerPlayer: UIViewController {
         model.skipGesture.backwardInterval = settings.skipBackwardInterval
         model.skipGesture.forwardInterval = settings.skipForwardInterval
         model.skipGesture.seekWithoutPausing = settings.seekWithoutPausing
+        model.skipGesture.showsControlsOnTap = settings.showsControlsOnTap
+        model.skipGesture.jumpWithoutShowingControls = settings.jumpWithoutShowingControls
         let actions = PlayerActions(
             seek: { engine.seeks.requestSeek(to: $0) },
             togglePlayPause: { engine.togglePlayPause() },
@@ -44,6 +53,7 @@ public final class BorrowedTrailerPlayer: UIViewController {
         input = PlayerInputViewController(engine: engine, model: model, actions: actions)
         super.init(nibName: nil, bundle: nil)
         input.autoHideMode = settings.controlsAutoHide
+        input.initialControlsTrigger = .interaction
         input.attachVideoSurface()
         input.attachControls(themePalette: ThemePaletteBox(
             makeControls: { model, actions, exit in
@@ -91,6 +101,7 @@ final class BorrowedTrailerEngine: VideoEngine, SeekScrubCoordinatorHost {
     var isPaused: Bool { player.rate == 0 && player.timeControlStatus != .waitingToPlayAtSpecifiedRate }
     var preventsDisplaySleep: Bool { isActive && player.timeControlStatus == .playing }
     var hasPresentedVideoFrame: Bool { isActive && (surface.layer as? AVPlayerLayer)?.isReadyForDisplay == true }
+    var nowPlayingPlayer: AVPlayer? { isActive ? player : nil }
     var currentTime: TimeInterval { isActive ? finite(player.currentTime().seconds) : 0 }
     var duration: TimeInterval { isActive ? finite(item?.duration.seconds ?? 0) : 0 }
     var furthestObservedPosition: TimeInterval { currentTime }

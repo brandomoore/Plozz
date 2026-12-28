@@ -1,6 +1,6 @@
 import Foundation
 import Observation
-import AppRuntime
+import ShareRuntimeCore
 import CoreModels
 import CoreNetworking
 import FeatureAuthCore
@@ -207,10 +207,17 @@ public final class UnifiedAddShareModel {
     // Resolved connection for the active attempt.
     private var resolvedHost = ""
     private var resolvedPort: Int?
+    private var webDAVProbeResult: (host: String, port: Int, scheme: String)?
+
     /// Known WebDAV scheme from Bonjour, the protocol-confirming sweep, an
     /// explicit manual URL, or scheme probing.
-    private(set) var webDAVScheme: String?
-    private var webDAVSchemePort: Int?
+    var webDAVScheme: String? {
+        guard selectedTransport == .webDAV else { return nil }
+        if let scheme = explicitScheme(from: address) ?? detectedWebDAVScheme { return scheme }
+        guard let result = webDAVProbeResult, result.host == normalizedHost(address),
+              result.port == currentPort else { return nil }
+        return result.scheme
+    }
     private var trust: WebDAVOnboardingTrust = .system
     private var approvedPin: Data?
 
@@ -222,7 +229,7 @@ public final class UnifiedAddShareModel {
     public var onMediaShareConfigured: (MediaShareOnboardingResult) -> Void = { _ in }
 
     private let discovery: BonjourServiceDiscovery
-    private let sweeper = MediaSharePortSweeper()
+    private let sweeper: MediaSharePortSweeper
     private let serviceProbe: any MediaShareServiceProbing
     private let smbProbe: any SMBOnboardingProbing
     private let webDAVProbe: any WebDAVOnboardingProbing
@@ -231,7 +238,7 @@ public final class UnifiedAddShareModel {
     private let nfsProbe: any NFSOnboardingProbing
     private var scanTask: Task<Void, Never>?
     private var workTask: Task<Void, Never>?
-    private var sweptHosts = Set<String>()
+    private var detectedHost: String?
     /// Every detected door per host, keeping ALL ports (advertised + swept) so a
     /// specific configured port like WebDAV :8384 is never lost to de-duplication.
     private var fullDoorsByHost: [String: [DiscoveredMediaShareBox.Door]] = [:]
@@ -284,6 +291,7 @@ public final class UnifiedAddShareModel {
         self.smbProbe = smbProbe
         self.webDAVProbe = webDAVProbe
         self.serviceProbe = serviceProbe
+        self.sweeper = MediaSharePortSweeper(probe: serviceProbe)
         self.sftpProbe = sftpProbe
         self.ftpProbe = ftpProbe
         self.nfsProbe = nfsProbe
@@ -325,34 +333,32 @@ public final class UnifiedAddShareModel {
     // MARK: - Discovery
 
     public func startScan() {
+        startScan(services: discovery.discoverMediaShares(timeout: 6))
+    }
+
+    func startScan(services: AsyncStream<DiscoveredNetworkService>) {
         scanTask?.cancel()
         boxes = []
         scanning = true
-        sweptHosts = []
         fullDoorsByHost = [:]
-        scanTask = Task { [discovery] in
-            var services: [DiscoveredNetworkService] = []
-            for await service in discovery.discoverMediaShares(timeout: 6) {
-                if Task.isCancelled { break }
-                services.append(service)
-                // Record the advertised door (Bonjour carries the REAL port).
-                self.recordDoors(host: service.host, [
-                    DiscoveredMediaShareBox.Door(
-                        transport: service.transport,
-                        port: service.port,
-                        scheme: service.scheme
-                    )
-                ])
-                self.boxes = MediaShareBoxGrouping.group(services).map { box in
-                    box.mergingDoors(
-                        self.fullDoorsByHost[box.host.lowercased()] ?? []
-                    )
-                }
-                // Curated Channel-B sweep on each newly-seen host, DURING discovery,
-                // so non-advertised doors (e.g. WebDAV on :8384) show on the device
-                // row and prefill the form — not only after the box is opened.
-                if self.sweptHosts.insert(service.host.lowercased()).inserted {
-                    self.sweepAndMerge(host: service.host)
+        scanTask = Task {
+            // Opening a device, rescanning or dismissing the sheet must also
+            // cancel outstanding confirmations, not just Bonjour enumeration.
+            await withTaskGroup(of: Void.self) { group in
+                var seen = Set<String>()
+                var advertised: [DiscoveredNetworkService] = []
+                for await service in services {
+                    guard !Task.isCancelled else { break }
+                    advertised.append(service)
+                    recordDoors(host: service.host, [
+                        .init(transport: service.transport, port: service.port, scheme: service.scheme)
+                    ])
+                    boxes = MediaShareBoxGrouping.group(advertised).map { box in
+                        box.mergingDoors(fullDoorsByHost[box.id] ?? [])
+                    }
+                    if seen.insert(service.host.lowercased()).inserted {
+                        group.addTask { await self.sweepAndMerge(host: service.host) }
+                    }
                 }
             }
             if !Task.isCancelled { self.scanning = false }
@@ -370,20 +376,13 @@ public final class UnifiedAddShareModel {
         fullDoorsByHost[key] = list
     }
 
-    private func sweepAndMerge(host: String) {
-        Task { [sweeper] in
-            let found = await sweeper.sweep(host: host, specs: Self.sweepSpecs)
-            if Task.isCancelled || found.isEmpty { return }
-            self.recordDoors(host: host, found)
-            guard let idx = self.boxes.firstIndex(where: { $0.host.lowercased() == host.lowercased() }) else { return }
-            self.boxes[idx] = self.boxes[idx].mergingDoors(found)
-            // If the user is already on this box's Connect form, reflect the new
-            // doors there too.
-            if self.address.lowercased() == host.lowercased() {
-                self.detectedDoors = self.fullDoorsByHost[host.lowercased()] ?? self.boxes[idx].doors
-                self.applyTransport(self.selectedTransport)
-            }
-        }
+    private func sweepAndMerge(host: String) async {
+        guard !Task.isCancelled else { return }
+        let found = await sweeper.sweep(host: host, specs: Self.sweepSpecs)
+        guard !Task.isCancelled, !found.isEmpty,
+              let index = boxes.firstIndex(where: { $0.id == host.lowercased() }) else { return }
+        recordDoors(host: host, found)
+        boxes[index] = boxes[index].mergingDoors(found)
     }
 
     public func stopScan() {
@@ -400,7 +399,8 @@ public final class UnifiedAddShareModel {
     public func openConnect(for box: DiscoveredMediaShareBox) {
         stopScan()
         resetForm()
-        address = box.host
+        address = ShareProvider.bracketedHostIfIPv6(box.host)
+        detectedHost = address
         // Use the FULL detected-door set (all ports), not the row's deduped list.
         detectedDoors = fullDoorsByHost[box.host.lowercased()] ?? box.doors
         let best = MediaShareTransportCatalog.preferredKind(among: detectedDoors.map(\.transport)) ?? .smb
@@ -419,6 +419,11 @@ public final class UnifiedAddShareModel {
     }
 
     private func resetForm() {
+        workTask?.cancel()
+        detecting = false
+        detectedHost = nil
+        pendingWebDAVURL = nil
+        webDAVOriginURL = nil
         connectError = nil
         username = ""; password = ""; token = ""; manualShare = ""
         libraryDraft = LibraryDraft()
@@ -426,8 +431,7 @@ public final class UnifiedAddShareModel {
         portText = ""
         authMode = .usernamePassword
         locations = []; locationLoad = .idle; currentPath = "/"
-        webDAVScheme = nil
-        webDAVSchemePort = nil
+        webDAVProbeResult = nil
         trust = .system; approvedPin = nil
         confirmedPath = "/"
         selectedSMBShare = nil
@@ -499,17 +503,10 @@ public final class UnifiedAddShareModel {
             locationLoad = .idle
         }
         selectedTransport = kind
+        webDAVProbeResult = nil
         guard let descriptor = descriptor(kind) else { portText = ""; return }
-        if let door = bestDetectedDoor(for: kind, descriptor: descriptor) {
-            let port = door.port ?? descriptor.defaultPort
-            portText = String(port)
-            webDAVScheme = kind == .webDAV ? door.scheme : nil
-            webDAVSchemePort = kind == .webDAV ? port : nil
-        } else {
-            portText = String(descriptor.defaultPort)
-            webDAVScheme = nil
-            webDAVSchemePort = nil
-        }
+        let door = isDiscoveredAddress ? bestDetectedDoor(for: kind, descriptor: descriptor) : nil
+        portText = String(door?.port ?? descriptor.defaultPort)
         // Token mode only exists for WebDAV; reset otherwise.
         if !descriptor.authModes.contains(.token) { authMode = .usernamePassword }
     }
@@ -541,6 +538,18 @@ public final class UnifiedAddShareModel {
             .filter { $0.transport == kind }
             .map { $0.port ?? (descriptor?.defaultPort ?? 0) }
         return Array(Set(ports)).sorted()
+    }
+
+    public var isDiscoveredAddress: Bool {
+        address.lowercased() == detectedHost?.lowercased()
+    }
+
+    public var detectedWebDAVScheme: String? {
+        guard isDiscoveredAddress, selectedTransport == .webDAV, let port = currentPort else { return nil }
+        let schemes = detectedDoors.filter {
+            $0.transport == .webDAV && ($0.port ?? descriptor(.webDAV)?.defaultPort) == port
+        }.compactMap(\.scheme)
+        return schemes.contains("https") ? "https" : schemes.contains("http") ? "http" : nil
     }
 
     public var canConnect: Bool {
@@ -575,10 +584,7 @@ public final class UnifiedAddShareModel {
                 ? "Credentials will be sent without encryption."
                 : nil
         case .whenInsecureScheme:
-            let explicit = explicitScheme(from: address)
-            let scheme = explicit
-                ?? ((webDAVSchemePort == currentPort) ? webDAVScheme : nil)
-                ?? (portIs(80) ? "http" : nil)
+            let scheme = webDAVScheme ?? (portIs(80) ? "http" : nil)
             let insecure = scheme == "http"
             return insecure && hasEnteredCredential
                 ? "Credentials will be sent over HTTP."
@@ -1228,23 +1234,7 @@ public final class UnifiedAddShareModel {
         port: Int?
     ) {
         let path = enteredPath(from: rawAddress)
-        if let scheme = explicitScheme(from: rawAddress) {
-            webDAVScheme = scheme
-            webDAVSchemePort = port
-            guard let url = makeWebDAVURL(
-                scheme: scheme,
-                host: host,
-                port: port,
-                path: path
-            ) else {
-                connectError = "That doesn’t look like a valid address."
-                return
-            }
-            beginWebDAV(url: url)
-            return
-        }
-
-        if webDAVSchemePort == port, let scheme = webDAVScheme {
+        if let scheme = webDAVScheme {
             guard let url = makeWebDAVURL(
                 scheme: scheme,
                 host: host,
@@ -1307,8 +1297,7 @@ public final class UnifiedAddShareModel {
                 if Task.isCancelled { return }
                 guard confirmed else { continue }
 
-                self.webDAVScheme = scheme
-                self.webDAVSchemePort = port
+                self.webDAVProbeResult = (host, port, scheme)
                 if scheme == "http", self.hasEnteredCredential {
                     self.connectError =
                         "This WebDAV server uses HTTP. Review the security warning, then Connect again."
@@ -1425,7 +1414,7 @@ public final class UnifiedAddShareModel {
         let start = enteredPath(from: url.absoluteString)
         minimumBrowsePath = start
         await loadWebDAVFolders(path: start)
-        if connectError == nil { step = .pickLocation }
+        if !Task.isCancelled, connectError == nil { step = .pickLocation }
     }
 
     private var webDAVOriginURL: URL?

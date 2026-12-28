@@ -40,6 +40,9 @@ final class JellyfinThemeMusicTests: XCTestCase {
         XCTAssertEqual(locator.purpose, .themeMusic)
         XCTAssertEqual(locator.deliveryMode, .serverTranscode)
         XCTAssertEqual(locator.resource.path, "Audio/song1/universal")
+        let containers = try XCTUnwrap(locator.resource.queryItems.first { $0.name == "Container" }?.value)
+        XCTAssertTrue(containers.split(separator: ",").contains("m4a|aac|alac"))
+        XCTAssertFalse(containers.contains("eac3"))
         XCTAssertNotNil(locator.playSessionID)
         XCTAssertFalse(
             locator.resource.queryItems.contains {
@@ -68,7 +71,7 @@ final class JellyfinThemeMusicTests: XCTestCase {
         stub.stub(pathSuffix: "/Items/show1/ThemeSongs", json: """
         {"Items":[],"TotalRecordCount":0}
         """)
-        stub.stub(pathSuffix: "/Users/u1/Items/show1", json: """
+        stub.stubPresentation("show1", json: """
         {"Id":"show1","Name":"Sailor Moon","Type":"Series","ProviderIds":{"Tvdb":"78650"}}
         """)
         let archiveURL = URL(string: "https://tvthemes.plexapp.com/78650.mp3")!
@@ -89,7 +92,7 @@ final class JellyfinThemeMusicTests: XCTestCase {
         stub.stub(pathSuffix: "/Items/show1/ThemeSongs", json: """
         {"Items":[],"TotalRecordCount":0}
         """)
-        stub.stub(pathSuffix: "/Users/u1/Items/show1", json: """
+        stub.stubPresentation("show1", json: """
         {"Id":"show1","Name":"Arcane","Type":"Series","ProviderIds":{"Tvdb":"384640"}}
         """)
         let provider = JellyfinProvider(

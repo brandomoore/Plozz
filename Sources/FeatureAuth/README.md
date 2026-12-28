@@ -1,8 +1,10 @@
 # FeatureAuth
 
-Sign-in for Plex, Jellyfin, and Emby, an explicit session state machine that
-keeps the UI free of ad-hoc boolean flags, and Keychain-backed account /
-session persistence.
+Sign-in and source setup for Plozz's
+[supported servers, shares and IPTV](../../.github/CONTRIBUTING.md#supported-sources),
+including development/TestFlight Navidrome/Subsonic sign-in. An explicit session
+state machine keeps the UI free of ad-hoc boolean flags, with Keychain-backed
+account/session persistence.
 
 ## Responsibility
 
@@ -12,6 +14,22 @@ session persistence.
     poll until accepted; clean cancel / retry / expiry).
   - `PlexAuthService` + `PlexAuthViewModel` + `PlexLinkView` — Plex
     **Link** (`plex.tv/link`) PIN-code OAuth flow, polling for activation.
+  - **Emby Connect** — approve the code at `emby.media/pin` and choose a linked
+    server, without entering its address. Plozz verifies the server ID before
+    exchanging its key for a local user's session. Only that server's grant
+    and local token are kept in the device Keychain, not the cloud login.
+    A restored connection exchanges the grant before its first authenticated
+    request; browsing and playback share the resulting local token. Recovery
+    can use an approved alternate address and retries temporary failures
+    without asking for a new code unless the server rejects the grant. An
+    address that identifies a different server is not restored as a discovered
+    route. Manual aliases remain removable even when only one works.
+    Nearby discovery and direct username/password sign-in remain available.
+  - Native Silo setup and profile recovery use the standard four-digit profile
+    keypad. The fourth digit submits; a rejected PIN clears for another attempt.
+    Back during setup returns to the approved profile list. Recovery unlocks
+    only the saved profile, without pairing the device again. Successful unlock
+    refreshes Home and libraries without changing the saved account selection.
   - `PasswordSignInService` + `PasswordSignInViewModel` +
     `PasswordSignInView` — username/password sign-in for Emby and the
     fallback for Jellyfin servers without Quick Connect.
@@ -53,12 +71,12 @@ session persistence.
   removal still requires confirmation, and the original address cannot be removed.
   The add action uses a native title-and-icon label so the group's muted row-icon
   color cannot override the prominent button's contrasting foreground.
-- **Source entry points** — both platforms use **Sources** for the device's
+- **Source entry points** — both platforms use **Sources** for the active profile's
   connected accounts and **Add Source** for the general provider chooser, using
   `SettingsCopy` for shared labels. Mobile Home and Settings do not have a
   separate network-share shortcut: **Media Share** is one of the chooser's
-  provider choices. Profile Libraries retains its add action even with connected
-  sources, with device-wide scope made explicit. First-run provider choices,
+  provider choices. Adding a source connects it to the initiating profile;
+  storing its credential on the device is not permission for other profiles. First-run provider choices,
   provider-specific reconnects, additional-user sign-in, and device transfer
   remain distinct flows. **TV Sources / Add TV Source** names the narrower
   profile-scoped channel setup; its general connection action still opens
@@ -66,12 +84,19 @@ session persistence.
 - **Mobile server onboarding** — `AppShelliOS.AddServerView` starts with the
   same provider choices as first-run setup, then uses native navigation to
   discovery and sign-in. Seeded server/user, synced-server, and IPTV reconnect
-  routes skip the chooser. Saved and discovered servers open sign-in directly;
-  manual addresses still pass through `ServerPickerViewModel` validation.
+  routes skip the chooser. Discovery never lists household accounts or saved
+  addresses. Manual and discovered addresses pass through `ServerPickerViewModel`
+  validation. Adding a Jellyfin or Emby account uses the provider's sign-in
+  flow on both platforms, without listing saved usernames.
   `ServerOnboardingPage` keeps mobile discovery, Quick Connect, password, and
-  Plex screens scrollable and width-capped on iPhone and iPad. Plex keeps browser
-  linking and manual codes, preselects owned servers, and adds only the checked
-  servers after Continue. Empty selection cannot continue. Leaving the server
+  cloud account links scrollable and width-capped on iPhone and iPad. Plex setup
+  and reconnect render the same link page. Plex and MDBList share CoreUI's
+  mobile browser action, manual address, code, countdown and waiting status.
+  Emby Connect uses the same layout without the countdown. On TV
+  both use the same side-by-side QR and manual code layout. Plex's QR opens its
+  hosted link, while Emby's opens a page that still requires the displayed code.
+  In Plex setup, no servers start checked, even if only one is
+  available. Empty selection cannot continue. Leaving the server
   selection asks for confirmation, and leaving authentication cancels its work.
   Mobile primary and secondary page actions use `plozzPageActionButton`, with matching
   20-point page insets and a 640-point content cap across the server flows.
@@ -117,6 +142,17 @@ in the default suite.
   IPTV authentication failures open its existing connection editor. Network
   failures retain Retry and do not discard credentials or send file shares
   through a media-server sign-in flow.
+- On iPhone and iPad, a failed Plex library connection can offer **Open Settings**
+  for Plozz's **Local Network** switch. This is not required for Plex sign-in or
+  for a working remote or relay route. A denied local TCP path gets explicit
+  instructions; a local timeout gets a conditional hint, not a permission diagnosis.
+  A restored account needs no separate startup permission check: iOS can prompt
+  when the phone first connects to its saved local server. Opening a configured
+  Plex library directly offers the same recovery on failed browse or recommendation
+  requests without sending the user back through setup.
+  Nearby setup uses the Bonjour policy error for the same recovery. Returning
+  from Settings retries the library load or nearby discovery/receiving; sending
+  saved sign-ins still requires an explicit action.
 - **Recovery uses the shared screen treatment.** Plex gate failures and managed
   account sign-in errors use `RecoveryScreen`, also used by playback failures,
   with `ProviderBrandMark` and native `plozzActionButton` controls. The provider
@@ -128,6 +164,12 @@ in the default suite.
   On TV, managed account recovery owns the shared opaque dialog surface through
   the link-code phase too; the covered Settings error must not show through
   behind the QR code or instructions.
+- **Plex Link and server access are distinct.** A shared server can issue a
+  library token that plex.tv rejects. AccountStore keeps both grants in one
+  Keychain item per server/login. Home roster, PIN and switch requests use the
+  linked account token; browsing uses the server token. A rejected roster never
+  means an empty Home. Older single-token accounts can sign in again to restore
+  the missing account credential without removing the source or profile.
 - **Plex account recovery stays inside the profile gate.** A rejected Home-user
   list request means the saved account needs sign-in, not that the server is
   offline or the user's Home PIN is wrong. Failed activations offer Sign In Again
@@ -146,6 +188,13 @@ in the default suite.
   unchanged credentials keep their revision. Server names, addresses, and library
   overlap are not identities. Different users on the same server remain separate,
   and Plex Home bindings remain attached to their existing Plozz profiles.
+  If a saved Plex server needs a Home user after an update, Plozz asks the
+  active viewer without making them link Plex again. A declined choice stays
+  dismissed; explicitly signing in again can reopen it. The picker uses selected
+  servers, not resolved providers: the provider becomes available only after
+  the viewer authenticates, including any required Plex PIN. On mobile a
+  successful relink refreshes Home and its libraries even when the server
+  returns the same credential.
   Already-saved duplicates are not silently deleted or merged.
 - **Public discovery retains the canonical API address.** Jellyfin/Emby may
   upgrade HTTP to HTTPS on the same hostname or redirect within the same origin,
@@ -239,6 +288,9 @@ in the default suite.
   catalog. Blank/comment-only responses without a playlist header, invalid content
   such as a web page, and playlists containing only unusable entries still fail
   setup without creating an account. Imported files remain device-local snapshots.
+- **IPTV connection types.** Setup switches between Playlist and Xtream. On
+  iPhone and iPad, a folder button beside the playlist URL opens Files. Choosing a file
+  replaces the URL field with its filename; switching back restores the URL draft.
 - **IPTV setup discovers guides automatically.** The basic form exposes one
   optional EPG URL; leaving it empty uses the provider's guide. Custom guide URLs
   keep priority and are never overwritten by automatic discovery. There is no
@@ -326,8 +378,11 @@ Plex access. Deliberate selection, even of the current profile, remains a fresh
 authorization boundary.
 On mobile, a pending “Who are you on this server?” question still blocks the
 watchlist import, but waits for the Plozz profile picker and any unlock or setup
-flow to finish. A successful Plex Home sign-in answers the question for that
-profile and server; a failed or cancelled PIN leaves it pending. Other profiles
+flow to finish. The picker never preselects the account owner. Tap a viewer to
+confirm immediately, or use **Done** for a previously saved, checked viewer.
+Both actions use the same Plex sign-in and PIN flow. Only a successful sign-in
+answers the question for that profile and server unless the user explicitly
+declines the watchlist; a failed or cancelled PIN leaves it pending. Other profiles
 and servers keep their own unanswered questions.
 Automatic sign-in applies to Plozz profiles regardless of their providers,
 including profiles without server accounts. Plex Home token restoration is the

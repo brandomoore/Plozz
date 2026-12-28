@@ -23,6 +23,14 @@ struct LocalArtworkRepository {
     ) -> Bool {
         guard db != nil else { return false }
         var stmt: OpaquePointer?
+        // A v1 probe or display rejection could have inspected only the first
+        // transport chunk. Retry those nonempty files once, not every rescan.
+        let needsProbe = """
+        (local_artwork_files.fingerprint IS NOT excluded.fingerprint OR
+         (COALESCE(local_artwork_files.probe_version,0) < 2
+          AND local_artwork_files.probe_status IN ('empty','malformed','unvalidated','rejected')
+          AND excluded.size BETWEEN 1 AND \(ShareLocalArtworkProbeWorker.maximumSourceBytes)))
+        """
         guard sqlite3_prepare_v2(db, """
         INSERT INTO local_artwork_files(
           rel_path,parent_dir,basename,extension,name_stem,name_role,explicit_media_stem,
@@ -39,7 +47,7 @@ struct LocalArtworkRepository {
           stable_file_id=excluded.stable_file_id,strong_etag=excluded.strong_etag,
           change_token=excluded.change_token,fingerprint=excluded.fingerprint,
           scan_generation_bound=excluded.scan_generation_bound,last_scan=excluded.last_scan,
-          -- A probe result survives a rescan unless the file itself changed.
+          -- Current probe results survive rescans unless the file itself changed.
           -- `scan_generation_bound` marks a WEAK fingerprint (no ETag, no stable
           -- id — i.e. every SMB and NFS file), and it used to force 'pending' on
           -- every scan. That is unmeetable work: a real library holds ~17,000
@@ -52,11 +60,11 @@ struct LocalArtworkRepository {
           -- leaves a stale aspect ratio until the file next genuinely changes.
           -- Cached artwork BYTES are unaffected: those still revalidate per scan
           -- generation via `artworkSourceFingerprint`.
-          probe_status=CASE WHEN local_artwork_files.fingerprint IS NOT excluded.fingerprint
+          probe_status=CASE WHEN \(needsProbe)
                             THEN 'pending' ELSE local_artwork_files.probe_status END,
-          processed_fingerprint=CASE WHEN local_artwork_files.fingerprint IS NOT excluded.fingerprint
+          processed_fingerprint=CASE WHEN \(needsProbe)
                                      THEN NULL ELSE local_artwork_files.processed_fingerprint END,
-          probe_attempts=CASE WHEN local_artwork_files.fingerprint IS NOT excluded.fingerprint
+          probe_attempts=CASE WHEN \(needsProbe)
                               THEN 0 ELSE local_artwork_files.probe_attempts END,
           width=CASE WHEN local_artwork_files.fingerprint IS NOT excluded.fingerprint
                      THEN NULL ELSE local_artwork_files.width END,

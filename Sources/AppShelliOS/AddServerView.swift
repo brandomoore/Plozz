@@ -21,33 +21,37 @@ struct AddServerView: View {
     @State private var siloDiscovery: ServerPickerViewModel
     @State private var validationMessage: LocalizedStringResource?
     @State private var isValidating = false
+    @State private var showsEmbyConnect = false
     @State private var validationTask: Task<Void, Never>?
 
     let appModel: PlozziOSAppModel
     private let initialProvider: ProviderKind?
     private var startsAtProvider: Bool { initialProvider != nil }
-    private let http: any HTTPClient
+    private let injectedHTTP: (any HTTPClient)?
+    private var http: any HTTPClient { injectedHTTP ?? URLSessionHTTPClient() }
     private let initialIPTVPlaylist: LiveTVPlaylistSource?
     private let initialIPTVAccount: Account?
-    private let initialProfileID: String
+    @State private var initialGeneration: Int
     private let initialIPTVMode: IPTVCredential.Mode
 
     init(
         appModel: PlozziOSAppModel, initialProvider: ProviderKind? = nil, initialAddress: String = "",
         initialIPTVPlaylist: LiveTVPlaylistSource? = nil, initialIPTVAccount: Account? = nil,
         initialIPTVMode: IPTVCredential.Mode = .playlist,
-        http: any HTTPClient = URLSessionHTTPClient(),
-        discoveryModel: @MainActor (ProviderKind) -> ServerPickerViewModel = { ServerPickerViewModel(provider: $0) }
+        http: (any HTTPClient)? = nil,
+        discoveryModel: @MainActor (ProviderKind) -> ServerPickerViewModel = {
+            ServerPickerViewModel(provider: $0, store: DiscoveryOnlyServerStore())
+        }
     ) {
         self.appModel = appModel
-        self.http = http
+        self.injectedHTTP = http
         _jellyfinDiscovery = State(initialValue: discoveryModel(.jellyfin))
         _embyDiscovery = State(initialValue: discoveryModel(.emby))
         _siloDiscovery = State(initialValue: discoveryModel(.silo))
         self.initialProvider = initialProvider
         self.initialIPTVPlaylist = initialIPTVPlaylist
         self.initialIPTVAccount = initialIPTVAccount
-        initialProfileID = appModel.profiles.activeProfileID
+        _initialGeneration = State(initialValue: appModel.profiles.selectionGeneration)
         self.initialIPTVMode = initialIPTVMode
         // Pre-fill the address when adopting a server synced from another device, so
         // the user only has to sign in. Plex is account-based (no address field).
@@ -56,7 +60,9 @@ struct AddServerView: View {
 
     var body: some View {
         NavigationStack {
-            if let initialProvider {
+            if !appModel.permitsSourceSetup(generation: initialGeneration) {
+                ContentUnavailableView("Source unavailable", systemImage: "lock")
+            } else if let initialProvider {
                 connectionContent(for: initialProvider)
             } else {
                 ServerOnboardingPage(provider: nil, title: Text(SettingsCopy.addSource)) {
@@ -79,8 +85,8 @@ struct AddServerView: View {
                 }
             }
         }
-        .onChange(of: appModel.profiles.activeProfileID) { _, profileID in
-            if profileID != initialProfileID { dismiss() }
+        .onChange(of: appModel.profiles.activeProfileID) {
+            dismiss()
         }
         .guidePreparationOverlay(
             model: appModel.guidePreparation, presenter: appModel.transientStatusPresenter,
@@ -96,12 +102,15 @@ struct AddServerView: View {
                 SubsonicSignInView(
                     deviceID: appModel.deviceID, address: address, showsCancelButton: false,
                     onAuthenticated: {
-                        guard appModel.profiles.activeProfileID == initialProfileID else { throw AppError.cancelled }
+                        guard appModel.permitsSourceSetup(generation: initialGeneration) else { throw AppError.cancelled }
                         guard appModel.persist([$0]) else { throw AppError.invalidResponse }
                         dismiss()
                     },
                     onCancel: { dismiss() }
                 )
+            } else if provider == .iptv, let initialIPTVAccount,
+                      !appModel.accountsProviders.navigationAccounts.contains(initialIPTVAccount) {
+                ContentUnavailableView("Source unavailable", systemImage: "lock")
             } else if provider == .iptv {
                 IPTVSignInView(
                     deviceID: appModel.deviceID,
@@ -115,9 +124,9 @@ struct AddServerView: View {
                     initialMode: initialIPTVMode,
                     showsCancelButton: false,
                     onAuthenticated: {
-                        guard appModel.profiles.activeProfileID == initialProfileID,
+                        guard appModel.permitsSourceSetup(generation: initialGeneration),
                               initialIPTVAccount.map({ previous in
-                                  appModel.accounts.contains {
+                                  appModel.accountsProviders.navigationAccounts.contains {
                                       $0.id == previous.id && $0.credentialRevision == previous.credentialRevision
                                   }
                               }) != false else { throw IPTVAuthViewModel.CompletionError.persistence }
@@ -142,6 +151,12 @@ struct AddServerView: View {
                 ServerOnboardingPage(
                     provider: provider, title: Text(verbatim: provider.displayName)
                 ) {
+                    if provider == .emby {
+                        Button("Sign in with Emby Connect") { showsEmbyConnect = true }
+                            .plozzPageActionButton()
+                            .disabled(isValidating)
+                            .accessibilityIdentifier("emby-connect-sign-in")
+                    }
                     ManagedServerDiscoverySection(
                         model: discoveryModel(for: provider),
                         onSelect: { selectDiscoveredServer($0, provider: provider) }
@@ -185,20 +200,23 @@ struct AddServerView: View {
                     .disabled(isValidating || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("add-server-connect")
                 }
+                .navigationDestination(isPresented: $showsEmbyConnect) {
+                    EmbyConnectView(service: .init(deviceID: appModel.deviceID, http: injectedHTTP), showsCancelButton: false, onAuthenticated: {
+                        guard showsEmbyConnect, appModel.permitsSourceSetup(generation: initialGeneration) else {
+                            throw AppError.cancelled
+                        }
+                        guard appModel.persist([$0]) else { throw AppError.invalidResponse }
+                        dismiss()
+                    }, onCancel: { showsEmbyConnect = false })
+                }
                 .navigationDestination(item: $server) { server in
                     ManagedServerSignInView(
-                        server: server, appModel: appModel,
+                        server: server, appModel: appModel, sourceGeneration: initialGeneration,
                         onComplete: { dismiss() }, http: http
                     )
                 }
                 .task(id: provider) {
                     let model = discoveryModel(for: provider)
-                    let accounts = appModel.accounts.filter { $0.server.provider == provider }
-                    let grouped = Dictionary(grouping: accounts, by: { $0.server.identityKey })
-                    model.setSignedInServers(grouped.values.compactMap { accounts in
-                        guard let first = accounts.first else { return nil }
-                        return SignedInServer(server: first.server, userNames: accounts.map(\.userName))
-                    }.sorted { $0.server.name.localizedStandardCompare($1.server.name) == .orderedAscending })
                     model.startScan()
                     defer { model.stopScan() }
                     try? await Task.sleep(for: .seconds(86_400))
@@ -230,7 +248,7 @@ struct AddServerView: View {
             let validated = await model.submitManualURL()
             guard !Task.isCancelled, (initialProvider ?? chosenProvider) == provider else { return }
             isValidating = false
-            guard appModel.profiles.activeProfileID == initialProfileID else { return }
+            guard appModel.permitsSourceSetup(generation: initialGeneration) else { return }
             if let validated { server = validated }
             else if case let .error(message) = model.phase { validationMessage = message }
         }
@@ -245,11 +263,10 @@ struct AddServerView: View {
     }
 
     private func selectDiscoveredServer(_ selectedServer: MediaServer, provider: ProviderKind) {
-        guard !isValidating, appModel.profiles.activeProfileID == initialProfileID else { return }
+        guard !isValidating, appModel.permitsSourceSetup(generation: initialGeneration) else { return }
         address = selectedServer.baseURL.absoluteString
         validationMessage = nil
-        discoveryModel(for: provider).select(selectedServer)
-        server = selectedServer
+        continueSignIn(provider: provider)
     }
 
 }
@@ -289,7 +306,7 @@ struct ManagedServerDiscoverySection: View {
     }
 
     private var discoveryServers: [MediaServer] {
-        model.signedInServers.map(\.server) + model.recentServers + model.discoveredServers
+        model.discoveredServers
     }
 }
 
@@ -306,6 +323,7 @@ struct ManagedServerSignInView: View {
     init(
         server: MediaServer,
         appModel: PlozziOSAppModel,
+        sourceGeneration: Int? = nil,
         onComplete: @escaping () -> Void,
         verificationOnly: Bool = false,
         onCancel: (() -> Void)? = nil,
@@ -317,9 +335,9 @@ struct ManagedServerSignInView: View {
         self.verificationOnly = verificationOnly
         self.onCancel = onCancel
         self.http = http
-        let profileID = appModel.profiles.activeProfileID
+        let generation = sourceGeneration ?? appModel.profiles.selectionGeneration
         self.onAuthenticated = onAuthenticated ?? {
-            guard appModel.profiles.activeProfileID == profileID else { throw AppError.cancelled }
+            guard appModel.permitsSourceSetup(generation: generation) else { throw AppError.cancelled }
             guard appModel.persist([$0]) else { throw AppError.unknown("") }
             onComplete()
         }
@@ -350,8 +368,6 @@ struct ManagedServerSignInView: View {
                     verificationOnly: verificationOnly,
                     onAuthenticated: { session in
                         try onAuthenticated(session)
-                        var store = UserDefaultsLastServerStore()
-                        store.remember(session.server)
                     }
                 ),
                 server: server, showsCancelButton: false,
@@ -550,29 +566,24 @@ struct PasswordServerSignInView: View {
 
 struct PlexServerSignInView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @State private var viewModel: PlexAuthViewModel
-    @State private var selectedServerIDs = Set<String>()
-    @State private var didSeedSelection = false
-    @State private var showCancelConfirm = false
-    @State private var browserOpenFailed = false
     private let isNavigationRoot: Bool
 
     init(appModel: PlozziOSAppModel, http: any HTTPClient = URLSessionHTTPClient(),
          isNavigationRoot: Bool = true,
          onComplete: @escaping () -> Void) {
         self.isNavigationRoot = isNavigationRoot
-        let profileID = appModel.profiles.activeProfileID
+        let generation = appModel.profiles.selectionGeneration
         _viewModel = State(
             initialValue: PlexAuthViewModel(
                 service: PlexAuthService(deviceID: appModel.deviceID, http: http),
                 onAuthenticated: {
-                    guard appModel.profiles.activeProfileID == profileID else { throw AppError.cancelled }
+                    guard appModel.permitsSourceSetup(generation: generation) else { throw AppError.cancelled }
                     guard appModel.persist([$0]) else { throw AppError.unknown("") }
                     onComplete()
                 },
                 onAuthenticatedMany: {
-                    guard appModel.profiles.activeProfileID == profileID else { throw AppError.cancelled }
+                    guard appModel.permitsSourceSetup(generation: generation) else { throw AppError.cancelled }
                     guard appModel.persist($0) else { throw AppError.unknown("") }
                     onComplete()
                 }
@@ -586,104 +597,7 @@ struct PlexServerSignInView: View {
     }
 
     var body: some View {
-        ServerOnboardingPage(
-            provider: .plex,
-            title: isChoosingServers ? Text("Choose your servers") : Text("Link your Plex account")
-        ) {
-            switch viewModel.phase {
-            case .idle, .requesting:
-                ProgressView("Requesting a Plex link code…")
-                    .frame(maxWidth: .infinity)
-            case let .awaitingLink(code, authorizationURL, expiresAt):
-                Button {
-                    openURL(authorizationURL) { accepted in
-                        browserOpenFailed = !accepted
-                    }
-                } label: {
-                    Label("Open Plex to link", systemImage: "safari")
-                        .plozzPageActionLabel()
-                }
-                .plozzPageActionButton()
-                .controlSize(.large)
-                if browserOpenFailed {
-                    Label("Could not open the browser. Enter the code at plex.tv/link on another device.",
-                          systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                VStack(spacing: 16) {
-                    VStack(spacing: 4) {
-                        Text("Or enter a code at")
-                            .foregroundStyle(.secondary)
-                        Text(verbatim: "plex.tv/link").font(.title3.bold())
-                    }
-                    ServerConnectionCode(code: code, expiresAt: expiresAt, lifetime: viewModel.codeLifetime)
-                }
-                .frame(maxWidth: .infinity)
-            case .loadingServers:
-                ProgressView("Loading your Plex servers…")
-                    .frame(maxWidth: .infinity)
-            case let .selectingServer(servers):
-                PlexServerSelection(servers: servers, selected: $selectedServerIDs)
-                Button {
-                    viewModel.selectServers(servers.filter { selectedServerIDs.contains($0.id) })
-                } label: {
-                    Text("Continue").plozzPageActionLabel()
-                }
-                .plozzPageActionButton()
-                .controlSize(.large)
-                .disabled(selectedServerIDs.isEmpty)
-                .accessibilityIdentifier("plex-servers-continue")
-            case let .error(message):
-                ContentUnavailableView {
-                    Label("Unable to link Plex", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(message)
-                } actions: {
-                    Button {
-                        didSeedSelection = false
-                        viewModel.retry()
-                    } label: {
-                        Text("Try Again").plozzPageActionLabel()
-                    }
-                    .plozzPageActionButton()
-                    .controlSize(.large)
-                }
-            }
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden()
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button {
-                    if isChoosingServers { showCancelConfirm = true }
-                    else { dismiss() }
-                } label: {
-                    if isNavigationRoot { Label("Cancel", systemImage: "xmark") }
-                    else { Label("Back", systemImage: "chevron.backward").labelStyle(.iconOnly) }
-                }
-                .confirmationDialog("Start over?", isPresented: $showCancelConfirm, titleVisibility: .visible) {
-                    Button("Start Over", role: .destructive) { dismiss() }
-                    Button("Keep Going", role: .cancel) {}
-                } message: {
-                    Text("You'll go back to the start and no server will be added.")
-                }
-            }
-        }
-        .interactiveDismissDisabled(isChoosingServers)
-        .onChange(of: viewModel.phase, initial: true) { _, phase in
-            if case let .selectingServer(servers) = phase, !didSeedSelection {
-                didSeedSelection = true
-                selectedServerIDs = Set(servers.filter(\.isOwned).map(\.id))
-            }
-        }
-        .task { viewModel.startIfNeeded() }
-        .onDisappear { viewModel.cancel() }
-    }
-
-    private var isChoosingServers: Bool {
-        if case .selectingServer = viewModel.phase { return true }
-        return false
+        PlexMobileLinkView(viewModel: viewModel, isNavigationRoot: isNavigationRoot) { dismiss() }
     }
 }
 
@@ -691,6 +605,7 @@ struct PlozziOSAccountReauthenticationView: View {
     @Environment(\.dismiss) private var dismiss
     let appModel: PlozziOSAppModel
     let account: Account
+    var profilePINOnly = false
 
     var body: some View {
         if account.server.provider == .plex {
@@ -703,9 +618,10 @@ struct PlozziOSAccountReauthenticationView: View {
     private var recoveryContent: some View {
         AccountReauthenticationView(
             model: appModel.accountsProviders.makeAccountReauthentication(
-                account: account,
+                account: account, profilePINOnly: profilePINOnly,
                 isAuthorized: {
                     appModel.isActiveProfileAuthorized && !appModel.managementRequiresParentalPIN
+                        && appModel.accountsProviders.activeAccountIDs.contains(account.id)
                 },
                 onComplete: {
                     dismiss()

@@ -8,6 +8,8 @@ public enum MediaItemKind: String, Codable, Sendable {
     case episode
     case video
     case folder
+    /// A library root whose title inventory includes both movies and series.
+    case mixedLibrary
     case collection
     case playlist
     case unknown
@@ -229,6 +231,8 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     /// Explicit provider/presentation classification, never inferred from a title.
     public var isTrailer: Bool = false
     public var isExtra: Bool = false
+    /// A provider's personal video, not a catalog title with a similar name.
+    public var isPersonalVideo: Bool = false
     public var overview: String?
     /// Authenticated parent-series text for Home heroes, never an episode synopsis.
     public var seriesSynopsis: MediaSeriesSynopsis?
@@ -298,6 +302,12 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     public var runtime: TimeInterval?
     /// Saved resume position in seconds.
     public var resumePosition: TimeInterval?
+    /// The server returned this card in its Continue Watching or Next Up feed.
+    /// A catalog item's progress alone is not evidence of feed membership.
+    public var isServerWatchHistoryMember = false
+    /// Only the physical source at the top of this merged Home card supplies its history.
+    /// Recomputed from the active viewer's playback origin, not persisted in the launch snapshot.
+    public var usesPlaybackOriginForHistory = false
     /// Fractional watched progress in `0...1`, if the backend reports it.
     public var playedPercentage: Double?
     /// Provider/library-reported unfinished episodes for a series or season.
@@ -371,6 +381,12 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     /// alone never upgrades it.
     public var locallyValidatedPlayableSource: Bool
 
+    /// A library listing can contain episode metadata without a playable item.
+    /// Container records do not need a media source of their own.
+    public var isMetadataOnlyEpisode: Bool {
+        kind == .episode && !locallyValidatedPlayableSource
+    }
+
     /// When this episode is expected to air, for an episode that has **not aired
     /// yet** and therefore exists nowhere in the user's library.
     ///
@@ -403,6 +419,14 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     /// stream metadata (e.g. rows/cards) and for containers (series/season) that
     /// have no single media file.
     public var mediaInfo: MediaSourceMetadata?
+
+    /// A catalog read can omit file choices. Only a matching viewer/item revision
+    /// can reuse previously resolved choices for display, never to authorize Play.
+    public enum FilePresentationEvidence: Codable, Hashable, Sendable {
+        case catalog(String)
+        case resolved(String)
+    }
+    public var filePresentationEvidence: FilePresentationEvidence?
 
     /// The `Account.id` this item was fetched from, stamped by the Home/Search
     /// aggregator when content from several providers is merged into one row.
@@ -491,6 +515,12 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     /// `false` for older cached JSON.
     public var isFavorite: Bool
 
+    /// Saving an episode or season saves its show on the same account.
+    public var watchlistSubject: MediaItem {
+        guard kind == .episode || kind == .season, let seriesID else { return self }
+        return MediaItem(id: seriesID, title: parentTitle ?? title, kind: .series, sourceAccountID: sourceAccountID)
+    }
+
     /// The media-source id the user picked in the version picker, threaded into
     /// playback so `Play` targets the chosen file. **Transient UI state** — it is
     /// deliberately excluded from `Codable`/persistence (it's a per-play choice,
@@ -543,7 +573,8 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     /// from a remote/Tailscale library still plays from a same-LAN copy when one
     /// exists. `false` for every non-picked item (Home / Search / auto default).
     public var explicitSourceSelection: Bool
-    /// Transient proof of a manual file choice, separate from a pinned server or edition.
+    /// Transient proof of a manual file choice. For a single-file edition, the
+    /// account and item identify the file without a provider media-source ID.
     public var explicitVersionSelection: Bool = false
     public init(
         id: String,
@@ -556,6 +587,7 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         kind: MediaItemKind,
         isTrailer: Bool = false,
         isExtra: Bool = false,
+        isPersonalVideo: Bool = false,
         watchlistAliasID: MediaAliasID? = nil,
         watchlistAddedAt: Date? = nil,
         fileBrowserContainerID: String? = nil,
@@ -638,6 +670,7 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         self.kind = kind
         self.isTrailer = isTrailer
         self.isExtra = isExtra || isTrailer
+        self.isPersonalVideo = isPersonalVideo
         self.overview = overview
         self.parentTitle = parentTitle
         self.seasonNumber = seasonNumber
@@ -674,7 +707,7 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         self.providerIDs = providerIDs
         self.discoverySources = HeroDiscoverySource.normalized(discoverySources)
         self.discoveryURLs = HeroDiscoverySource.validatedURLs(discoveryURLs)
-        self.allowsTitleBasedMetadataMatching = allowsTitleBasedMetadataMatching
+        self.allowsTitleBasedMetadataMatching = allowsTitleBasedMetadataMatching && !isPersonalVideo
         self.metadataProvenance = metadataProvenance
         self.artworkSelections = artworkSelections
         self.availability = availability
@@ -722,17 +755,19 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         case originalLanguage, seriesStatus, catalogSeasonCount, catalogEpisodeCount
         case isTrailer
         case isExtra
+        case isPersonalVideo
         case productionYear, releaseDate, officialRating, genres, people, studios, tags, taglines
         case librarySortValues
         case familyGuidance
         case seriesID, seasonID, runtime, resumePosition, playedPercentage, unwatchedEpisodeCount, isPlayed, hasBeenPlayed
+        case isServerWatchHistoryMember
         case posterURL, primaryImageAspectRatio, seriesPosterURL, backdropURL, heroBackdropURL
         case fallbackArtworkURL, logoURL, ratings, providerIDs, metadataProvenance
         case usesProviderRatings
         case discoverySources
         case discoveryURLs
         case allowsTitleBasedMetadataMatching
-        case artworkSelections, mediaInfo
+        case artworkSelections, mediaInfo, filePresentationEvidence
         case availability, locallyValidatedPlayableSource
         case downloadProgress, hasRequestDownloadActivity
         case sourceAccountID, artworkSourceAccountIDsByURL, artworkMetadataSourcesByURL
@@ -766,6 +801,7 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         kind = try container.decode(MediaItemKind.self, forKey: .kind)
         isTrailer = try container.decodeIfPresent(Bool.self, forKey: .isTrailer) ?? false
         isExtra = (try container.decodeIfPresent(Bool.self, forKey: .isExtra) ?? false) || isTrailer
+        isPersonalVideo = try container.decodeIfPresent(Bool.self, forKey: .isPersonalVideo) ?? false
         overview = try container.decodeIfPresent(String.self, forKey: .overview)
         seriesSynopsis = try container.decodeIfPresent(MediaSeriesSynopsis.self, forKey: .seriesSynopsis)
         parentTitle = try container.decodeIfPresent(String.self, forKey: .parentTitle)
@@ -788,6 +824,7 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         seasonID = try container.decodeIfPresent(String.self, forKey: .seasonID)
         runtime = try container.decodeIfPresent(TimeInterval.self, forKey: .runtime)
         resumePosition = try container.decodeIfPresent(TimeInterval.self, forKey: .resumePosition)
+        isServerWatchHistoryMember = try container.decodeIfPresent(Bool.self, forKey: .isServerWatchHistoryMember) ?? false
         playedPercentage = try container.decodeIfPresent(Double.self, forKey: .playedPercentage)
         unwatchedEpisodeCount = try container.decodeIfPresent(Int.self, forKey: .unwatchedEpisodeCount)
         isPlayed = try container.decodeIfPresent(Bool.self, forKey: .isPlayed) ?? false
@@ -800,6 +837,7 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         fallbackArtworkURL = try container.decodeIfPresent(URL.self, forKey: .fallbackArtworkURL)
         logoURL = try container.decodeIfPresent(URL.self, forKey: .logoURL)
         ratings = try container.decodeIfPresent([ExternalRating].self, forKey: .ratings) ?? []
+        ratings.removeAll { $0.providerDisplay?.sourceID == RatingServiceSource.retiredAverageID }
         usesProviderRatings = try container.decodeIfPresent(Bool.self, forKey: .usesProviderRatings) ?? false
         providerIDs = try container.decodeIfPresent([String: String].self, forKey: .providerIDs) ?? [:]
         discoverySources = HeroDiscoverySource.normalized(
@@ -864,6 +902,7 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         downloadProgress = try container.decodeIfPresent(Double.self, forKey: .downloadProgress)
         hasRequestDownloadActivity = try container.decodeIfPresent(Bool.self, forKey: .hasRequestDownloadActivity)
         mediaInfo = try container.decodeIfPresent(MediaSourceMetadata.self, forKey: .mediaInfo)
+        filePresentationEvidence = try container.decodeIfPresent(FilePresentationEvidence.self, forKey: .filePresentationEvidence)
         sourceAccountID = try container.decodeIfPresent(String.self, forKey: .sourceAccountID)
         artworkLookupSubject = try container.decodeIfPresent(ArtworkLookupSubject.self, forKey: .artworkLookupSubject)
         artworkSourceAccountIDsByURL = try container.decodeIfPresent(
@@ -966,11 +1005,19 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     }
 
     public var supportsExternalArtworkLookup: Bool {
-        switch kind {
+        guard !isPersonalVideo else { return false }
+        return switch kind {
         case .folder: artworkLookupSubject?.isSupported == true
-        case .collection, .unknown: false
+        case .mixedLibrary, .collection, .unknown: false
         default: true
         }
+    }
+
+    package mutating func fillMissingSeriesArtwork(from series: MediaItem) {
+        guard kind == .episode, series.kind == .series, seriesID == series.id else { return }
+        if seriesPosterURL == nil { seriesPosterURL = series.libraryArtworkURL(series.posterURL) }
+        if fallbackArtworkURL == nil { fallbackArtworkURL = series.libraryArtworkURL(series.backdropURL) }
+        if logoURL == nil { logoURL = series.libraryArtworkURL(series.logoURL) }
     }
 
     /// Series-only artwork for episode cards and system playback surfaces.
@@ -990,6 +1037,32 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         let ordered = prefersPortrait ? local + remote : sidecars + remote + local
         var seen = Set<ArtworkReference>()
         return libraryArtworkReferences(ordered).filter { seen.insert($0).inserted }
+    }
+
+    package func protectedSeriesArtworkReferences(prefersPortrait: Bool = false) -> [ArtworkReference] {
+        excludingEpisodeStills(from: seriesArtworkReferences(prefersPortrait: prefersPortrait))
+    }
+
+    /// A server can publish another size of the same episode frame as parent art.
+    /// Compare resource identities without changing the URLs used to load images.
+    package func excludingEpisodeStills(from references: [ArtworkReference]) -> [ArtworkReference] {
+        guard kind == .episode, !references.isEmpty else { return references }
+        func resource(_ url: URL?) -> URL? {
+            guard let url, url.query != nil, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let query = parts.queryItems else { return url }
+            let remaining = query.filter { !["width", "height", "maxwidth", "maxheight", "size"].contains($0.name.lowercased()) }
+            parts.queryItems = remaining.isEmpty ? nil : remaining
+            return parts.url ?? url
+        }
+        let still = resource(posterURL)
+        let backdrop = resource(backdropURL)
+        let hero = resource(heroBackdropURL)
+        return references.filter { reference in
+            guard case .remote(let candidate) = reference else { return true }
+            guard let identity = resource(candidate), identity != still else { return false }
+            // Plex publishes its series fallback as both the parent artwork and the episode backdrop.
+            return candidate == fallbackArtworkURL || (identity != backdrop && identity != hero)
+        }
     }
 
     public func libraryArtworkURL(_ url: URL?) -> URL? {
@@ -1018,9 +1091,11 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     }
 
     public func artworkMetadataSource(for url: URL) -> MetadataSource? {
-        if let source = artworkMetadataSourcesByURL[SyncURLSanitizer.sanitize(url).absoluteString] {
+        if !artworkMetadataSourcesByURL.isEmpty,
+           let source = artworkMetadataSourcesByURL[SyncURLSanitizer.sanitize(url).absoluteString] {
             return source
         }
+        guard !metadataProvenance.isEmpty else { return nil }
         let fields: [(URL?, MetadataField)] = [
             (posterURL, .posterURL), (seriesPosterURL, .posterURL),
             (backdropURL, .backdropURL), (heroBackdropURL, .backdropURL),
@@ -1087,10 +1162,24 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         }
     }
 
+    /// Untagged rows are valid only at the boundary of a known provider read.
+    package func belongsToHomeAccounts(_ ids: Set<String>, allowingUntagged: Bool = false) -> Bool {
+        (sourceAccountID.map(ids.contains) ?? allowingUntagged)
+            && (selectedSourceAccountID.map(ids.contains) ?? true)
+            && additionalSourceAccountIDs.allSatisfy(ids.contains)
+            && sources.allSatisfy { ids.contains($0.accountID) }
+            && artworkSourceAccountIDsByURL.values.allSatisfy(ids.contains)
+            && versions.allSatisfy { $0.sourceAccountID.map(ids.contains) ?? true }
+    }
+
     /// Returns a copy of this item tagged as belonging to `accountID`, used by the
     /// aggregator to stamp merged rows with their owning account.
     public func taggingSource(_ accountID: String) -> MediaItem {
         var copy = self
+        if let sourceAccountID, sourceAccountID != accountID {
+            copy.isServerWatchHistoryMember = false
+            copy.usesPlaybackOriginForHistory = false
+        }
         copy.sourceAccountID = accountID
         copy.recordArtworkSource(
             accountID: accountID,
@@ -1270,6 +1359,12 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
             return self
         }
         var copy = self
+        let sameItem = source.accountID == sourceAccountID && source.itemID == id
+        if !sameItem {
+            copy.isServerWatchHistoryMember = false
+            copy.usesPlaybackOriginForHistory = false
+        }
+        copy.libraryID = sameItem ? (libraryID ?? source.libraryID) : source.libraryID
         copy.id = source.itemID
         copy.sourceAccountID = source.accountID
         copy.selectedSourceAccountID = source.accountID
@@ -1305,11 +1400,12 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
                $0.id == versionID || $0.playbackMediaSourceID == versionID
            }) {
             copy.selectedVersionID = selected.playbackMediaSourceID
+            copy.explicitVersionSelection = explicit
             if let metadata = selected.sourceMetadata { copy.mediaInfo = metadata }
         } else {
             copy.selectedVersionID = nil
+            copy.explicitVersionSelection = false
         }
-        copy.explicitVersionSelection = explicit && copy.selectedVersionID != nil
         // Keep proof of an explicit target through the later live-source router,
         // even when the identity index has not learned this physical edition yet.
         if explicit, !copy.sources.contains(where: { $0.id == source.id }) {
@@ -1340,7 +1436,12 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         versionID: String?,
         explicit: Bool = false
     ) -> MediaItem {
-        let routed = routedForPlayback(item: item, sources: sources, activeAccountID: activeAccountID, versionID: versionID, explicit: explicit)
+        var routed = routedForPlayback(item: item, sources: sources, activeAccountID: activeAccountID, versionID: versionID, explicit: explicit)
+        if item.usesPlaybackOriginForHistory {
+            // Routing chooses the stream, not a different resume point from the one on Home.
+            routed.resumePosition = item.resumePosition
+            return routed
+        }
         // Resume reconciliation: whichever server backs the chosen stream, seek to
         // the cross-server FURTHEST progress so best-source routing can't rewind
         // playback to 0 when the merged card shows progress made on another server.
@@ -1625,6 +1726,10 @@ public struct MediaLibrary: Codable, Hashable, Identifiable, Sendable {
     /// A Plozz-created server-wide directory, not a source of playable library media.
     public var isServerCollectionDirectory: Bool {
         kind == .collection && synthesizedName == .collections && collectionSourceTitle == nil
+    }
+
+    public var supportsUpcomingReleases: Bool {
+        !isMusic && [.movie, .series, .mixedLibrary, .folder, .unknown].contains(kind)
     }
 
     public var localizedTitle: LocalizedStringResource? {

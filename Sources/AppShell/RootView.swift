@@ -14,10 +14,114 @@ import FeatureAuth
 import FeatureDiscovery
 import FeatureDiscoveryCore
 import FeatureHome
+import FeatureMusic
 import FeaturePlayback
 import FeatureSettings
 import FeatureSyncCloud
+import MDBListService
 import MetadataKit
+import RatingsService
+
+extension AppState: SiriMediaSource {
+    package var siriMediaContext: SiriMediaContext? {
+        guard isActiveProfileAuthorized, !profilesModel.activeProfile.needsSetup,
+              plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil,
+              !syncSetup.needsOnboardingChoice, initialSetupRestoration.phase == .hidden else { return nil }
+        let accounts = accountsProviders.homeAccounts
+        guard Set(accounts.map(\.account.id)) == Set(accountsProviders.activeAccountIDs(forProfile: profilesModel.activeProfileID))
+        else { return nil }
+        return .init(profile: profilesModel.activeProfile, generation: profilesModel.selectionGeneration,
+                     authorization: accountsProviders.liveTVAuthorizationID, accounts: accounts,
+                     hidden: profileSettings.homeLibraryVisibilityModel.visibility.disabledKeys, controller: audioController,
+                     resolver: authenticatedHTTPResolver, live: HomeLiveTVRuntime.model(profileID: profilesModel.activeProfileID),
+                     settings: profileSettings.playbackModel.settings)
+    }
+}
+
+extension AppState: SiriVideoCatalogSource {
+    public var siriVideoSession: SiriVideoCatalog.Session? {
+        guard let scope = mediaLinkScope, let viewer = topShelfViewer else { return nil }
+        return .init(profile: profilesModel.activeProfileID, authorization: viewer.homeScope + "|" + scope.authorization,
+                     accounts: accountsProviders.resolvedActiveAccounts, disabledLibraries: scope.hiddenLibraries,
+                     index: identityIndex)
+    }
+}
+
+private struct DismissSettingsForExternalNavigation: ViewModifier {
+    let pending: PendingPlayRequest
+    let canOpenSearch: Bool
+    @Environment(TVSearchIntentInbox.self) private var searchInbox: TVSearchIntentInbox?
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content.onChange(of: pending.request, initial: true) { _, request in
+            if request?.isMediaLink == true { dismiss() }
+        }
+        .onChange(of: canOpenSearch ? searchInbox?.pending?.id : nil, initial: true) { _, id in
+            if id != nil { dismiss() }
+        }
+    }
+}
+
+@MainActor
+extension AppState {
+    var homeHeroSetup: HomeHeroSetup? {
+        let generation = profilesModel.selectionGeneration
+        switch state {
+        case .onboarding(.selectSeerr, _), .onboarding(.selectTheme, _), .onboarding(.selectNavigation, _):
+            break
+        case .ready:
+            guard profileFlow.ownsSetup(for: profilesModel.activeProfileID, visit: profileFlow.setupVisit),
+                  [.seerr, .theme, .navigation, .lockOffer].contains(profileFlow.setupStep) else { return nil }
+        default: return nil
+        }
+        guard permitsSourceSetup(generation: generation), !profilesModel.activeProfile.needsSetup,
+              profileFlow.pendingIdentityAccountID == nil, plexHomeUsers.pendingPlexUserSelection == nil else { return nil }
+        return HomeHeroSetup(
+            scope: currentHomeScopeKey, selection: generation, accounts: accountsProviders,
+            visibility: profileSettings.homeLibraryVisibilityModel, settings: profileSettings.heroSettingsModel.effectiveSettings
+        )
+    }
+
+    /// The Home view model's scope: shared by `RootView` and Home's startup preload.
+    var currentHomeScopeKey: String {
+        HomeRuntimeScope.homeScopeKey(
+            profileID: profilesModel.activeProfileID, accounts: accountsProviders.homeAccounts.map(\.account),
+            plexIdentityGeneration: plexHomeUsers.plexIdentityGeneration,
+            signInGeneration: accountsProviders.activeSignInGeneration
+        )
+    }
+
+    func allowsHomeAccess(to key: String) -> Bool {
+        isActiveProfileAuthorized && currentHomeModelKey == key
+    }
+
+    var activeMDBListService: MDBListService? {
+        mdbListService.availableForPresentation(
+            isAuthorized: isActiveProfileAuthorized && trackersAreScopedToActiveProfile,
+            profile: profilesModel.activeProfile, activeNamespace: profilesModel.activeNamespace
+        )
+    }
+
+    // Keep media-link and Top Shelf authorization independent of list connections.
+    var currentHomeModelKey: String {
+        let scope = currentHomeScopeKey
+        return activeMDBListService?.homeModelKey(scope: scope) ?? scope
+    }
+
+    func makeMDBListHome() -> MDBListHomeContext? {
+        guard let service = activeMDBListService else { return nil }
+        let modelKey = currentHomeModelKey
+        return MDBListHomeRuntime.make(
+            reader: service.homeReader, identitySources: identityIndex.identitySourcesProvider,
+            isCurrent: { [weak self] in self?.currentHomeModelKey == modelKey },
+            allowsDiscovery: { [weak self] in
+                guard let self, currentHomeModelKey == modelKey else { return false }
+                return profilesModel.activeProfile.allowsMDBListDiscovery(on: accountsProviders.homeAccounts.map(\.account))
+            }
+        )
+    }
+}
 
 @MainActor
 private struct RuntimeHomeContentSnapshot: HomeContentSnapshotProviding {
@@ -25,21 +129,19 @@ private struct RuntimeHomeContentSnapshot: HomeContentSnapshotProviding {
     let models: LazyViewState<HomeViewModel>
 
     var recommendationScope: HomeRecommendationScope? {
-        let key = HomeRuntimeScope.homeScopeKey(
-            profileID: appState.profilesModel.activeProfileID,
-            accounts: appState.accountsProviders.homeAccounts.map(\.account),
-            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration
-        )
-        return models.existingValue(forKey: key)?.recommendationScope
+        models.existingValue(forKey: appState.currentHomeModelKey)?.recommendationScope
+    }
+
+    var mdbListHome: MDBListHomeContext? {
+        models.existingValue(forKey: appState.currentHomeModelKey)?.mdbListHome ?? appState.makeMDBListHome()
+    }
+
+    func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample? {
+        models.existingValue(forKey: appState.currentHomeModelKey)?.layoutSample(for: id, visibility: visibility)
     }
 
     func contentSnapshot(for kind: HomeGlobalRow, visibility: HomeLibraryVisibility) throws -> [MediaItem] {
-        let key = HomeRuntimeScope.homeScopeKey(
-            profileID: appState.profilesModel.activeProfileID,
-            accounts: appState.accountsProviders.homeAccounts.map(\.account),
-            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration
-        )
-        guard let model = models.existingValue(forKey: key) else { throw AppError.notFound }
+        guard let model = models.existingValue(forKey: appState.currentHomeModelKey) else { throw AppError.notFound }
         return try model.contentSnapshot(for: kind, visibility: visibility)
     }
 }
@@ -79,14 +181,17 @@ enum HomeRuntimeScope {
     static func homeScopeKey(
         profileID: String,
         accounts: [Account],
-        plexIdentityGeneration: Int = 0
+        plexIdentityGeneration: Int = 0, signInGeneration: UInt64 = 0
     ) -> String {
         "\(profileID)|\(plexIdentityGeneration)|" + accountScopeKey(accounts)
+            + (signInGeneration == 0 ? "" : "#auth:\(signInGeneration)")
     }
 }
 
 /// Top-level view that renders one screen per `SessionState`.
 public struct RootView: View {
+    @Environment(TVSearchIntentInbox.self) private var searchInbox: TVSearchIntentInbox?
+    private static let hardwareTier = HardwarePerformanceTier.resolve()
     @State private var appState: AppState
     @State private var providerSetupRouter = ManagedProviderSetupRouter()
     @State private var showSyncReceive = false
@@ -153,6 +258,17 @@ public struct RootView: View {
     /// lifetime so every detail destination under the same identity shares one
     /// instance and a switch of identity reads from a different on-disk scope.
     @State private var detailCacheFactory = DetailSnapshotCacheFactory()
+    @State private var episodeDiagnosticBox = LazyViewState<EpisodeRailDiagnosticStore>()
+
+    private var episodeDiagnosticStore: EpisodeRailDiagnosticStore? {
+        guard appState.isActiveProfileAuthorized else {
+            episodeDiagnosticBox.discard { $0.invalidate() }
+            return nil
+        }
+        return episodeDiagnosticBox.value(forKey: appState.currentHomeScopeKey, onDiscard: { $0.invalidate() }) {
+            EpisodeRailDiagnosticStore()
+        }
+    }
 
     @MainActor
     public init(
@@ -168,6 +284,7 @@ public struct RootView: View {
     }
 
     private func setUpPendingServer(_ descriptor: SyncedAccountDescriptor) {
+        guard let descriptor = appState.accountsProviders.scopedSetupDescriptors([descriptor]).first else { return }
         if descriptor.provider.permitsCredentialTransfer {
             showSyncReceiveFromSettings = true
         } else if let baseURL = descriptor.candidateBaseURLs.first {
@@ -300,7 +417,8 @@ public struct RootView: View {
                 && appState.plexHomeUsers.pendingPlexPINRequest != nil) {
             requests.append(.accessGate)
         }
-        if flow.pendingIdentityAccountID != nil { requests.append(.serverIdentity) }
+        if appState.plexHomeUsers.pendingPlexPINRequest == nil,
+           flow.pendingIdentityAccountID != nil { requests.append(.serverIdentity) }
         if flow.pendingLockOfferProfile != nil { requests.append(.profileLock) }
         if flow.isPickingAppearanceForNewProfile { requests.append(.profileAppearance) }
         if pendingFeatureIntroduction != nil { requests.append(.introduction) }
@@ -315,7 +433,8 @@ public struct RootView: View {
         if providerSetupRouter.addressAccount != nil { requests.append(.serverAddresses) }
         if providerSetupRouter.reauthenticationAccount != nil { requests.append(.accountRecovery) }
         if startupPresentationReady && nextFeatureIntroduction == nil && startupNotesPrepared,
-           appState.cloudSyncUI.pendingServerPrompt != nil {
+           let descriptor = appState.cloudSyncUI.pendingServerPrompt,
+           !appState.accountsProviders.scopedSetupDescriptors([descriptor]).isEmpty {
             requests.append(.newServer)
         }
         return requests
@@ -389,7 +508,6 @@ public struct RootView: View {
             if let id = appState.profileFlow.pendingIdentityAccountID {
                 ProfileServerIdentityPromptView(
                     appState: appState, accountID: id,
-                    onFinish: { appState.profileFlow.resolveIdentityPrompt(for: id) },
                     onDecline: { appState.profileFlow.declineIdentityPrompt(for: id) }
                 )
             }
@@ -450,7 +568,8 @@ public struct RootView: View {
                     account: account, store: appState.accountsProviders.accountStore,
                     isAuthorized: {
                         appState.profilesModel.activeProfileID == profileID
-                            && !appState.profileFlow.managementRequiresParentalPIN
+                            && appState.isActiveProfileAuthorized && !appState.profileFlow.managementRequiresParentalPIN
+                            && appState.accountsProviders.activeAccountIDs.contains(account.id)
                     },
                     onChanged: { appState.accountsProviders.reloadAccounts(updatingServerAddressesFor: account.id) }
                 )
@@ -460,10 +579,11 @@ public struct RootView: View {
             if let account = providerSetupRouter.reauthenticationAccount {
                 AccountReauthenticationView(
                     model: appState.accountsProviders.makeAccountReauthentication(
-                        account: account,
+                        account: account, profilePINOnly: providerSetupRouter.profilePINOnly,
                         isAuthorized: {
                             appState.isLiveTVProfileAuthorized
                                 && !appState.profileFlow.managementRequiresParentalPIN
+                                && appState.accountsProviders.activeAccountIDs.contains(account.id)
                         },
                         onComplete: {
                             providerSetupRouter.reauthenticationAccount = nil
@@ -483,7 +603,8 @@ public struct RootView: View {
                 }
             }
         case .newServer:
-            if let descriptor = appState.cloudSyncUI.pendingServerPrompt {
+            if let raw = appState.cloudSyncUI.pendingServerPrompt,
+               let descriptor = appState.accountsProviders.scopedSetupDescriptors([raw]).first {
                 VStack(spacing: 24) {
                     Text("New server from your other device").font(.title2.bold())
                     Text("“\(descriptor.serverName)” is set up on another device. Sign in to watch it here — your login stays private to each device. You can also find it later under Settings ▸ iCloud Sync.")
@@ -588,13 +709,33 @@ public struct RootView: View {
                     }
             }
         }
+        .onChange(of: appState.profilesModel.activeProfileID, initial: true) { _, id in searchInbox?.bind(to: id) }
+        .onAppear { SiriVideoCatalog.shared.source = appState }
+        .onChange(of: showsStartupLogo, initial: true) { _, launching in
+            if !launching { SiriMediaSession.shared.source = appState }
+        }
+        .receiveVideoActions(profile: appState.profilesModel.activeProfileID,
+                             ready: appState.mediaLinkScope != nil && !showsStartupLogo && !needsDiagnosticConsent) { link in
+            guard let scope = appState.mediaLinkScope else { return }
+            appState.pendingPlay.enqueue(link, scope: scope)
+        }
         .seerRequestDestination(appState.seerService)
+        .environment(\.episodeRailDiagnostics, episodeDiagnosticStore)
+        .environment(\.diagnosticSubmissionForm, IssueDiagnosticSubmissionForm(
+            sharingEnabled: Binding(
+                get: { appState.crashReportingModel.isEnabled },
+                set: { appState.crashReportingModel.isEnabled = $0; reconcileCrashReporting() }
+            ),
+            isConfigured: crashReporting.isConfigured
+        ) { [store = episodeDiagnosticStore] note, issue in
+            await CrashDiagnostics.send(note: note, issue: issue, episodeRail: store?.lastSelection)
+        })
         .signInSyncPermission(
             appState.providerCredentialSync.publicationPermission,
             canPresent: startupPresentationReady && rootPresentation.active == nil
                 && presentationRequests.isEmpty && appState.isActiveProfileAuthorized
                 && !settingsCoverPresented && !appState.profileFlow.managementRequiresParentalPIN,
-            sourceNames: { $0.accounts.map { "\($0.server.name) — \($0.userName)" }.joined(separator: "\n") }
+            sourceNames: { $0.sourceNames }
         ) { request, allow in
             if appState.providerCredentialSync.resolvePublicationPermission(request, allow: allow) {
                 appState.scheduleCloudPublish()
@@ -632,10 +773,8 @@ public struct RootView: View {
         LaunchView { startupLogoIntroCompleted = true }
     }
 
-    private var appContent: some View {
-        let _ = plozzPrintChanges { Self._printChanges() }
-        let requests = presentationRequests
-        return ZStack {
+    private var routedContent: some View {
+        ZStack {
             // After the intro, profile setup outranks the global session machine. Add-user auth
             // temporarily moves that machine to `.onboarding`, but setup must
             // remain mounted underneath so its exact NavigationStack path
@@ -652,8 +791,8 @@ public struct RootView: View {
                     canCancel: appState.profileFlow.isProfileSelectionCancelable
                 )
             } else if let setupProfile = appState.profileFlow.pendingSetupProfile,
-                      !(appState.profileFlow.profilePickerOwnsAuthorization
-                        && appState.profileFlow.isPresentingProfileSelection) {
+                      setupProfile.id == appState.profilesModel.activeProfileID,
+                      !appState.profileFlow.isPresentingProfileSelection {
                 ProfileSetupFlowView(
                     appState: appState,
                     profile: setupProfile,
@@ -727,10 +866,7 @@ public struct RootView: View {
                         redownload: { appState.redownloadCloudSync() },
                         reset: { appState.resetCloudSync() }
                     )
-                    // Per-profile language wraps only the profile-scoped subtree.
-                    // The root AppLanguageScope stays the device-level default,
-                    // because onboarding and the profile picker are shown BEFORE
-                    // there is a profile whose language we could honour.
+                    // Onboarding and profile selection use the device language.
                     AppLanguageScope(model: appState.profileSettings.appLanguageModel) {
                     MainTabView(
                         accounts: accounts,
@@ -751,6 +887,10 @@ public struct RootView: View {
                             makeTraktHistoryImport: appState.makeTraktHistoryImport,
                             makeSimklHistoryImport: appState.makeSimklHistoryImport,
                             makeWetrakrHistoryImport: appState.makeWetrakrHistoryImport,
+                            mdbListHistory: MDBListHistoryActions(
+                                makeEnrollment: appState.makeMDBListHistoryImport,
+                                makeTransfer: appState.makeMDBListHistoryTransfer
+                            ),
                             makeAniListHistoryImport: appState.makeAniListHistoryImport,
                             makeMALHistoryImport: appState.makeMALHistoryImport,
                             seer: appState.seerService,
@@ -798,17 +938,26 @@ public struct RootView: View {
                             // switching "watching as" rebuilt the views and
                             // handed them the same model, still holding rows
                             // fetched as the previous user.
-                            scopeKey: HomeRuntimeScope.homeScopeKey(
-                                profileID: appState.profilesModel.activeProfileID,
-                                accounts: accounts.map(\.account),
-                                plexIdentityGeneration:
-                                    appState.plexHomeUsers.plexIdentityGeneration
-                            ),
+                            scopeKey: appState.currentHomeScopeKey,
+                            modelKey: appState.currentHomeModelKey,
+                            makeMDBListHome: { [weak appState] in appState?.makeMDBListHome() },
+                            allowsHomeAccess: { [weak appState] key in
+                                appState?.allowsHomeAccess(to: key) == true
+                            },
+                            topShelf: appState.topShelfPublication,
+                            trackerWatchHistory: appState.accountsProviders.trackerWatchHistory,
                             pendingPlay: appState.pendingPlay,
-                            screenshotDirector: appState.screenshotDirector
+                            screenshotDirector: appState.screenshotDirector,
+                            mediaLinkPresentationReady: allowsStartupContentFocus && !settingsCoverPresented,
+                            resolveMediaLink: { try await appState.identityIndex.resolveMediaLink($0, accounts: $1, scope: $2) },
+                            startupWorkGate: appState.startupBackgroundWorkGate
                         ),
                         upcomingAccounts: { appState.upcomingAccounts },
                         upcomingWatchlist: { appState.resolvedUniversalWatchlistItems(candidates: []) },
+                        refreshWatchlist: {
+                            guard appState.isActiveProfileAuthorized else { return }
+                            await appState.refreshWatchlistOnRevisit()
+                        },
                         isAccountIncludedInActiveProfile: { appState.profileFlow.isAccountIncludedInActiveProfile($0) },
                         onSetAccountIncluded: { appState.profileFlow.setAccount($0, includedInActiveProfile: $1) },
                         onSaveProfile: { appState.profileFlow.saveProfile($0) },
@@ -846,6 +995,7 @@ public struct RootView: View {
                         onSetSeerrUser: { appState.setSeerrUserForProfile(profileID: $0, user: $1) },
                         metadataSettings: appState.makeMetadataSettingsDependencies(),
                         identitySources: appState.identityIndex.identitySourcesProvider,
+                        searchTitleIndex: appState.identityIndex.identitySnapshotStore,
                         identityRevision: appState.identityIndex.identityRevisionProvider,
                         onWarmIdentityIndex: { appState.identityIndex.warmIdentityIndex() },
                         onSetUpAnotherDevice: { showSyncSend = true },
@@ -864,7 +1014,7 @@ public struct RootView: View {
                         },
                         onSyncNow: { appState.syncCloudNow() },
                         syncRepair: syncRepairActions,
-                        pendingSyncedServers: appState.cloudSyncUI.pendingSyncedServers,
+                        pendingSyncedServers: appState.accountsProviders.scopedSetupDescriptors(appState.cloudSyncUI.pendingSyncedServers),
                         onIgnorePendingServer: { appState.ignorePendingSyncedServer($0) },
                         onSetUpPendingServer: setUpPendingServer,
                         admissionContext: appState.admissionContext,
@@ -895,6 +1045,12 @@ public struct RootView: View {
             }
             }
         }
+    }
+
+    // Keep the route, appearance and lifecycle types bounded. Resolving them as one
+    // nested ModifiedContent type overflowed the main-thread stack at launch on tvOS.
+    private var setupContent: some View {
+        AnyView(routedContent)
         .modifier(AccountSetupOverlay(
             appState: appState, deviceColorScheme: systemColorScheme,
             presentationEnabled: !showsStartupLogo && !settingsCoverPresented,
@@ -904,6 +1060,10 @@ public struct RootView: View {
             // Sidebar settings live above the root in a native cover, so that
             // cover must own account setup while retaining its navigation path.
             AnyView(content
+                .modifier(DismissSettingsForExternalNavigation(
+                    pending: appState.pendingPlay,
+                    canOpenSearch: allowsStartupContentFocus && appState.isActiveProfileAuthorized
+                ))
                 .modifier(AccountSetupOverlay(
                     appState: appState, deviceColorScheme: systemColorScheme,
                     onAppearanceSelected: completeAppearanceIntroductions
@@ -912,9 +1072,14 @@ public struct RootView: View {
                 .onDisappear { settingsCoverPresented = false })
         })
         .background { AppBackground(palette: resolvedPalette) }
+        .environment(\.mdbListService, appState.activeMDBListService)
         .environment(\.themePalette, resolvedPalette)
         .environment(contentRefreshCoordinator)
         .environment(\.managedProviderSetupRouter, providerSetupRouter)
+        .environment(\.profileUnlockAccount, { error in
+            guard appState.isActiveProfileAuthorized, !appState.profileFlow.managementRequiresParentalPIN else { return nil }
+            return appState.accountsProviders.profileUnlockAccount(for: error)
+        })
         .onChange(of: appState.profilesModel.activeProfileID) { _, _ in
             providerSetupRouter.addressAccount = nil
             providerSetupRouter.reauthenticationAccount = nil
@@ -934,6 +1099,12 @@ public struct RootView: View {
             accountIDs: appState.accountsProviders.resolvedActiveAccounts.map(\.account.id)
         )
         .environment(\.detailHeaderSettings, appState.profileSettings.detailPageModel)
+        .environment(\.ratingDiscovery, RatingDiscovery(
+            scope: appState.currentHomeScopeKey,
+            accounts: appState.isActiveProfileAuthorized ? appState.accountsProviders.homeAccounts : [],
+            disabledLibraries: appState.profileSettings.homeLibraryVisibilityModel.visibility.disabledKeys,
+            online: RatingsServiceConfig.resolved().availableRatingSources
+        ))
         .environment(appState.profileSettings.libraryPresentationModel)
         .environment(\.libraryPresentationLoader, LibraryPresentationLoader(
             settings: appState.profileSettings.libraryPresentationModel,
@@ -942,6 +1113,14 @@ public struct RootView: View {
         .environment(
             \.versionPickerAudioLanguage,
             appState.profileSettings.playbackModel.settings.audioLanguagePreference.explicitLanguageCode
+        )
+    }
+
+    private var themedContent: some View {
+        AnyView(setupContent)
+        .transientStatusOverlay(
+            presenter: appState.transientStatusPresenter,
+            palette: resolvedPalette
         )
         // `dynamicTypeSize` is read here on purpose: PlozzMetrics samples its
         // typography once at construction, so this dependency is what makes the
@@ -990,6 +1169,7 @@ public struct RootView: View {
                 systemReduceTransparency: systemReduceTransparency
             )
         )
+        .environment(\.plozzHardwareTier, Self.hardwareTier)
         // So a hairline tuned against an SDR backdrop can compensate for SDR
         // white being mapped brighter once the panel switches to HDR.
         .environment(\.plozzHDRDisplayActive, glassPerformance.budget.contentIsHDR)
@@ -998,8 +1178,9 @@ public struct RootView: View {
         .environment(appState.profilesModel)
         .environment(appState.profileSettings.navigationStyleModel)
         .environment(appState.profileSettings.homeLibraryVisibilityModel)
-        .environment(\.homeContentSnapshot, RuntimeHomeContentSnapshot(appState: appState, models: homeViewModelBox))
+        .homeEditorSnapshot(RuntimeHomeContentSnapshot(appState: appState, models: homeViewModelBox))
         .environment(appState.guidePreparation)
+        .environment(appState.liveTVAlternateAddresses)
         .environment(glassPerformance)
         .environment(displayVeil)
         #if os(tvOS)
@@ -1019,10 +1200,21 @@ public struct RootView: View {
         // device scheme and `.system` can follow it (and switching away from a
         // forced scheme never gets stuck).
         .environment(\.colorScheme, resolvedPalette.isLight ? .light : .dark)
-        .transientStatusOverlay(
-            presenter: appState.transientStatusPresenter,
-            palette: resolvedPalette
-        )
+    }
+
+    private var appContent: some View {
+        let _ = plozzPrintChanges { Self._printChanges() }
+        let requests = presentationRequests
+        let setup = appState.homeHeroSetup
+        return AnyView(themedContent)
+        .task(id: setup, priority: .utility) {
+            guard let setup else { return }
+            await setup.prepare(
+                accounts: appState.accountsProviders, layout: appState.profileSettings.homeLibraryVisibilityModel,
+                artwork: appState.profileSettings.cardStyleModel.artwork, style: .landscape,
+                isCurrent: { appState.homeHeroSetup == setup }
+            )
+        }
         // Resumes setup that was abandoned part-way — quit mid-flow, or synced
         // from a device where it was never finished. The gate is persisted, so a
         // profile left behind it would otherwise never import a watchlist at all.
@@ -1056,6 +1248,7 @@ public struct RootView: View {
                     appState.profileSettings.transparencyModel.preference.reducesTransparency(
                         systemReduceTransparency: systemReduceTransparency
                     ))
+                .environment(\.plozzHardwareTier, Self.hardwareTier)
                 .environment(appState.profilesModel)
         }
         .task {
@@ -1068,6 +1261,7 @@ public struct RootView: View {
                 guard namespace == appState.profilesModel.activeNamespace else { continue }
                 if case .launching = appState.state { appState.bootstrap() }
             }
+            appState.topShelfPublication.start()
             ScreenshotSeed.applyIfRequested(to: appState)
             appState.drainWatchOutbox()
             reconcileCrashReporting()
@@ -1076,7 +1270,19 @@ public struct RootView: View {
             reconcileCrashReporting()
         }
         .onChange(of: appState.isActiveProfileAuthorized) { _, authorized in
-            if authorized { appState.retryWatchOutboxIfAllowed() }
+            if authorized {
+                appState.retryWatchOutboxIfAllowed()
+            } else {
+                homeViewModelBox.discard { $0.invalidate() }
+            }
+        }
+        .onChange(of: appState.isActiveProfileAuthorized ? appState.currentHomeModelKey : nil, initial: true) { previous, current in
+            if let previous, previous != current, homeViewModelBox.existingValue(forKey: previous) != nil {
+                homeViewModelBox.discard { $0.invalidate() }
+            }
+            if current != nil, !showsMarkerPreview, !settingsCoverPresented {
+                HomeTabRuntime.preloadHomeIfAuthorized(appState: appState, homeViewModelBox: homeViewModelBox)
+            }
         }
         .onChange(of: appState.profilesModel.activeProfileID) { _, _ in
             appState.retryWatchOutboxIfAllowed()
@@ -1134,6 +1340,7 @@ public struct RootView: View {
                     if shouldLock || (phase == .background && appState.profileFlow.isForegroundLocked) {
                         appState.lockBrowsingForForegroundIfNeeded()
                     }
+                    if phase == .background { appState.topShelfPublication.prepareForHomeScreen() }
                     #endif
                 },
                 onBackgroundWorkAllowed: { allowed in
@@ -1143,6 +1350,11 @@ public struct RootView: View {
                     if allowed { Task { await appState.synchronizeTrackerHistoryOnForeground() } }
                 },
                 onBecameActive: {
+                    Task {
+                        guard appState.isActiveProfileAuthorized else { return }
+                        await appState.refreshWatchlistOnRevisit()
+                    }
+                    appState.accountsProviders.refreshProfilePhotos()
                     appState.retryUnconfirmedCredentials()
                     appState.drainWatchOutbox()
                     // Pull the latest synced config when the app comes to the
@@ -1175,6 +1387,7 @@ public struct RootView: View {
                 // being hidden). A conditional modifier here would fight both.
         }
         .modifier(RootDisplaySettleObserver { displayVeil.displayDidSettle() })
+        .displayModeSwitchDiagnostics()
         // Per-profile Night Shift: a warm/dim screen tint that multiplies the
         // whole app (player included) on the active profile's schedule. Installed
         // at the app root so it floats above every screen and modal cover. The
@@ -1194,6 +1407,7 @@ public struct RootView: View {
             appState.profileSettings.transparencyModel.preference.reducesTransparency(
                 systemReduceTransparency: systemReduceTransparency
             ))
+        .environment(\.plozzHardwareTier, Self.hardwareTier)
         .environment(appState.profilesModel)
     }
     #endif
@@ -1293,6 +1507,7 @@ struct OnboardingFlowView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var displayedPage: OnboardingPage
+    @State private var sourceSetupGeneration: Int
     @State private var pendingPage: OnboardingPage?
     @State private var navigationDirection: OnboardingNavigationDirection = .forward
     @State private var isTransitioning = false
@@ -1311,6 +1526,7 @@ struct OnboardingFlowView: View {
         self.deviceColorScheme = deviceColorScheme
         self.onSetUpFromAnotherDevice = onSetUpFromAnotherDevice
         self.onAppearanceSelected = onAppearanceSelected
+        _sourceSetupGeneration = State(initialValue: appState.profilesModel.selectionGeneration)
         _displayedPage = State(initialValue: OnboardingPage(
             step: step,
             canReturnToApp: canReturnToApp,
@@ -1323,6 +1539,7 @@ struct OnboardingFlowView: View {
             OnboardingPageContent(
                 page: displayedPage,
                 appState: appState,
+                generation: sourceSetupGeneration,
                 deviceColorScheme: deviceColorScheme,
                 onSetUpFromAnotherDevice: onSetUpFromAnotherDevice,
                 onAppearanceSelected: onAppearanceSelected
@@ -1397,12 +1614,24 @@ struct OnboardingFlowView: View {
 private struct OnboardingPageContent: View {
     let page: OnboardingPage
     let appState: AppState
+    let generation: Int
     let deviceColorScheme: ColorScheme
     var onSetUpFromAnotherDevice: (() -> Void)?
     var onAppearanceSelected: (() -> Void)?
 
     @ViewBuilder
     var body: some View {
+        let visit = appState.onboardingVisit
+        let ownsPage = {
+            guard visit == appState.onboardingVisit, generation == appState.profilesModel.selectionGeneration,
+                  case let .onboarding(step, canReturn) = appState.state else { return false }
+            return page == OnboardingPage(step: step, canReturnToApp: canReturn,
+                                          plexUserSelection: appState.plexHomeUsers.pendingPlexUserSelection)
+        }
+        let permitsSetup = { ownsPage() && appState.permitsSourceSetup(generation: generation) }
+        let cancel = { if ownsPage() { appState.cancelAuthentication() } }
+        let setupID = appState.profilesModel.activeProfileID
+        let setupVisit = appState.profileFlow.setupVisit
         switch page {
         case let .selectingServer(canReturnToApp):
             AddAccountView(
@@ -1413,14 +1642,18 @@ private struct OnboardingPageContent: View {
                 reconnectingIPTV: appState.pendingIPTVAccount.map {
                     $0.session(token: appState.accountsProviders.accountStore.token(for: $0.id) ?? "")
                 },
-                signedInServers: appState.signedInServers,
-                onMediaBrowserServerSelected: { server in appState.selectServer(server) },
-                onPlexAuthenticated: { session in appState.didAuthenticatePlex(session) },
-                onIPTVAuthenticated: { [profileID = appState.profilesModel.activeProfileID,
-                                       previous = appState.pendingIPTVAccount] session in
-                    guard appState.profilesModel.activeProfileID == profileID,
+                onMediaBrowserServerSelected: { server in
+                    guard permitsSetup() else { return }
+                    appState.selectServer(server)
+                },
+                onPlexAuthenticated: { session in
+                    guard permitsSetup() else { throw AppError.cancelled }
+                    guard appState.didAuthenticate(session) else { throw AppError.invalidResponse }
+                },
+                onIPTVAuthenticated: { [previous = appState.pendingIPTVAccount] session in
+                    guard permitsSetup(),
                           previous.map({ original in
-                              appState.accountsProviders.accounts.contains {
+                              appState.accountsProviders.navigationAccounts.contains {
                                   $0.id == original.id && $0.credentialRevision == original.credentialRevision
                               }
                           }) != false,
@@ -1428,12 +1661,16 @@ private struct OnboardingPageContent: View {
                         throw IPTVAuthViewModel.CompletionError.persistence
                     }
                 },
-                onSubsonicAuthenticated: { [profileID = appState.profilesModel.activeProfileID] session in
-                    guard appState.profilesModel.activeProfileID == profileID else { throw AppError.cancelled }
+                onSubsonicAuthenticated: { session in
+                    guard permitsSetup() else { throw AppError.cancelled }
                     guard appState.didAuthenticate(session) else { throw AppError.invalidResponse }
                 },
-                onPlexAuthenticatedMany: { sessions in appState.didAuthenticatePlexMany(sessions) },
+                onPlexAuthenticatedMany: { sessions in
+                    guard permitsSetup() else { throw AppError.cancelled }
+                    guard appState.didAuthenticatePlexMany(sessions) else { throw AppError.invalidResponse }
+                },
                 onShareConfigured: { draft in
+                    guard permitsSetup() else { return }
                     appState.didConfigureShare(
                         host: draft.host,
                         port: draft.port,
@@ -1446,6 +1683,7 @@ private struct OnboardingPageContent: View {
                     )
                 },
                 onWebDAVShareConfigured: { config in
+                    guard permitsSetup() else { return }
                     appState.didConfigureWebDAVShare(
                         baseURL: config.baseURL,
                         auth: config.auth,
@@ -1455,6 +1693,7 @@ private struct OnboardingPageContent: View {
                     )
                 },
                 onMediaShareConfigured: { result in
+                    guard permitsSetup() else { return }
                     switch result {
                     case let .nfs(config):
                         appState.didConfigureNFSShare(
@@ -1487,8 +1726,14 @@ private struct OnboardingPageContent: View {
                     }
 
                 },
-                onCancel: { appState.cancelAuthentication() },
-                onSetUpFromAnotherDevice: onSetUpFromAnotherDevice
+                onCancel: cancel,
+                onSetUpFromAnotherDevice: onSetUpFromAnotherDevice,
+                onSkipSource: appState.canSkipFirstProfileSource(generation: generation)
+                    ? { if permitsSetup() { appState.skipFirstProfileSource(generation: generation) } } : nil,
+                onCloseSetup: appState.isConnectingFirstProfileSource
+                    ? { appState.closeProfileSetup(for: setupID, visit: setupVisit) } : nil,
+                onLeaveProvider: appState.isConnectingFirstProfileSource
+                    ? { if ownsPage() { appState.plexHomeUsers.clearUserSelection() } } : nil
             )
 
         case let .authenticating(server):
@@ -1496,32 +1741,32 @@ private struct OnboardingPageContent: View {
                 SubsonicSignInView(
                     deviceID: appState.accountsProviders.deviceID,
                     address: server.baseURL.absoluteString,
-                    onAuthenticated: { [profileID = appState.profilesModel.activeProfileID] session in
-                        guard appState.profilesModel.activeProfileID == profileID else { throw AppError.cancelled }
+                    onAuthenticated: { session in
+                        guard permitsSetup() else { throw AppError.cancelled }
                         guard appState.didAuthenticate(session) else { throw AppError.invalidResponse }
                     },
-                    onCancel: { appState.cancelAuthentication() }
+                    onCancel: cancel
                 )
             } else if server.provider == .plex {
                 ProgressView("Finishing Plex sign-in…")
                     .font(.title2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                AuthView(
-                    server: server,
-                    deviceID: appState.accountsProviders.deviceID,
-                    onAuthenticated: { session in appState.didAuthenticate(session) },
-                    onCancel: { appState.cancelAuthentication() }
-                )
+                AuthView(server: server, deviceID: appState.accountsProviders.deviceID, onAuthenticated: { session in
+                    guard permitsSetup() else { throw AppError.cancelled }
+                    guard appState.didAuthenticate(session) else { throw AppError.invalidResponse }
+                }, onCancel: cancel)
             }
 
         case let .selectPlexUser(selection):
             if let selection {
                 PlexUserSelectionView(
                     selection: selection,
-                    onImportAll: appState.importPlexHomeProfilesDuringOnboarding,
-                    onSelect: { user, addAll in
-                        appState.selectPlexUserDuringOnboarding(user, addAllProfiles: addAll)
+                    onSetupBack: appState.isConnectingFirstProfileSource
+                        ? { if ownsPage() { appState.backInProfileSetup(for: setupID, visit: setupVisit) } } : nil,
+                    onImportAll: { ownsPage() ? appState.importPlexHomeProfilesDuringOnboarding(profileChoices: $0) : .failed },
+                    onSelect: { user, addAll, choices in
+                        ownsPage() && appState.selectPlexUserDuringOnboarding(user, addAllProfiles: addAll, profileChoices: choices)
                     }
                 )
             } else {
@@ -1607,13 +1852,12 @@ struct AccountSetupOverlay: ViewModifier {
 }
 
 /// Keeps PIN and add-account detours inside the new-profile setup cover.
-private struct ProfileSetupFlowView: View {
+struct ProfileSetupFlowView: View {
     let appState: AppState
     let profile: Profile
     @State private var librariesStore = ProfileSetupLibrariesLoader()
     let deviceColorScheme: ColorScheme
     let onAppearanceSelected: () -> Void
-    @State private var stage: ProfileSetupStage = .libraries
     @StateObject private var librariesNavigation = ProfileSetupNavigationState()
 
     private var setupPalette: ThemePalette {
@@ -1624,23 +1868,28 @@ private struct ProfileSetupFlowView: View {
     }
 
     var body: some View {
+        let flow = appState.profileFlow
+        let visit = flow.setupVisit
+        let back = { appState.backInProfileSetup(for: profile.id, visit: visit) }
+        let close = { appState.closeProfileSetup(for: profile.id, visit: visit) }
+        let advance = { appState.advanceProfileSetup(for: profile.id, visit: visit) }
+        let managesLibraries = flow.setupStep == .libraries && !appState.isConnectingFirstProfileSource
+            && (flow.usesSetupLibraryManagement || appState.accountsProviders.navigationAccounts.isEmpty)
         ZStack {
             // Permanent cover backdrop. Every page change happens above this, so
             // even a frame with neither outgoing nor incoming content cannot
             // reveal the profile picker/Home below.
             AppBackground(palette: setupPalette)
-            .ignoresSafeArea()
+                .ignoresSafeArea()
 
-            ProfileSetupLibrariesView(
-                scope: appState.profileLibrariesScope(librariesStore: librariesStore),
-                navigationState: librariesNavigation
-            ) {
-                appState.completeProfileLibrariesInsideSetup(for: profile.id)
-                stage = .seerr
+            if managesLibraries {
+                ProfileSetupLibrariesView(
+                    scope: appState.profileLibrariesScope(librariesStore: librariesStore),
+                    navigationState: librariesNavigation, onBack: back, onClose: close, onDone: advance
+                )
+                .disabled(showsDetour)
+                .opacity(showsDetour ? 0 : 1).accessibilityHidden(showsDetour)
             }
-            .task { await librariesStore.reload(appState: appState) }
-            .opacity(stage == .libraries ? 1 : 0)
-            .allowsHitTesting(stage == .libraries && !showsDetour)
 
             if let request = appState.plexHomeUsers.pendingPlexPINRequest {
                 PlexPINEntryView(
@@ -1651,91 +1900,187 @@ private struct ProfileSetupFlowView: View {
                     onSubmit: { appState.plexHomeUsers.submitPlexPIN($0) },
                     onCancel: { appState.plexHomeUsers.cancelPlexPIN() }
                 )
+            } else if appState.isConnectingFirstProfileSource,
+                      appState.state == .onboarding(.selectLibraries, canReturnToApp: true) {
+                librarySelection(visit: visit, advance: advance, back: back, close: close)
             } else if case let .onboarding(step, canReturnToApp) = appState.state {
-                ZStack {
-                    // Embedded onboarding normally inherits RootView's backdrop.
-                    // Here it is an overlay inside another cover, so own an
-                    // opaque surface across every transition frame.
-                    AppBackground(palette: setupPalette).ignoresSafeArea()
-                    OnboardingFlowView(
-                        appState: appState,
-                        step: step,
-                        canReturnToApp: canReturnToApp,
-                        deviceColorScheme: deviceColorScheme
-                    )
+                let onboarding = OnboardingFlowView(
+                    appState: appState,
+                    step: step,
+                    canReturnToApp: canReturnToApp,
+                    deviceColorScheme: deviceColorScheme
+                )
+                if appState.isChoosingSetupPlexIdentity {
+                    onboarding.onExitCommand(perform: back)
+                        .modifier(ProfileSetupControls(back: back, close: close))
+                } else {
+                    onboarding
                 }
-            } else {
-                stageContent
+            } else if case let .failed(error, _) = appState.state {
+                FailureView(message: error.userMessage) { appState.retry() }
+                    .modifier(ProfileSetupControls(back: back, close: close))
+                    .onExitCommand(perform: back)
+            } else if !managesLibraries, flow.ownsSetup(for: profile.id, visit: visit) {
+                stageContent(visit: visit, advance: advance, back: back, close: close)
             }
         }
         // Explicitly disable implicit fades between stage enum values.
         .transaction { $0.animation = nil }
+        .onChange(of: flow.setupStep == .source && appState.state == .ready
+                  && appState.profilesModel.sourceMembershipsPrepared
+                  && !appState.profilesModel.unconfirmedAccountSelectionProfileIDs.contains(profile.id)
+                  && flow.ownsSetup(for: profile.id, visit: visit), initial: true) { _, ready in
+            if ready { appState.beginFirstProfileSourceIfNeeded(for: profile.id) }
+        }
         .prepareSeerrSetup(appState.seerService)
     }
 
     private var showsDetour: Bool {
         if appState.plexHomeUsers.pendingPlexPINRequest != nil { return true }
         if case .onboarding = appState.state { return true }
+        if case .failed = appState.state { return true }
         return false
     }
 
     @ViewBuilder
-    private var stageContent: some View {
-        let liveProfile = appState.profilesModel.profiles
-            .first(where: { $0.id == profile.id }) ?? profile
-        switch stage {
+    private func stageContent(
+        visit: UUID, advance: @escaping () -> Void, back: @escaping () -> Void, close: @escaping () -> Void
+    ) -> some View {
+        let liveProfile = appState.profilesModel.activeProfile
+        switch appState.profileFlow.setupStep {
+        case .details:
+            ProfileEditorView(
+                editingProfile: liveProfile,
+                photoSourceAccounts: appState.profileFlow.canEditSetupSource ? appState.accountsProviders.navigationAccounts : [],
+                plexHomeUsersFetcher: { await appState.plexHomeUsers.plexHomeUsers(forAccountID: $0) },
+                isSetupStep: true,
+                onSave: { appState.saveSetupDetails($0, for: profile.id, visit: visit) },
+                onLiveChange: { draft in
+                    guard draft.id == profile.id, appState.profileFlow.ownsSetup(for: profile.id, visit: visit) else { return }
+                    appState.profileFlow.updateProfileCosmetics(draft)
+                },
+                onCancel: close
+            )
+        case .source:
+            ScrollView {
+                VStack(spacing: 28) {
+                    let accounts = appState.profileFlow.canEditSetupSource ? appState.accountsProviders.navigationAccounts : []
+                    let staged = appState.stagedPlexSourceAccounts(for: profile.id, visit: visit)
+                    Text(accounts.isEmpty && staged.isEmpty ? SettingsCopy.addSource : SettingsCopy.sources)
+                        .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    if !appState.profilesModel.sourceMembershipsPrepared
+                        || appState.profilesModel.unconfirmedAccountSelectionProfileIDs.contains(profile.id) {
+                        Text("Couldn't load your sources.")
+                        Button("Try Again") { appState.accountsProviders.reloadAccounts() }
+                            .plozzActionButton(role: .secondary)
+                    } else if staged.isEmpty, accounts.isEmpty, appState.isReviewingStagedPlexSource(visit: visit) {
+                        Button { appState.beginFirstProfileSourceIfNeeded(for: profile.id) } label: { Text(SettingsCopy.addSource) }
+                            .plozzActionButton()
+                    } else if accounts.isEmpty && staged.isEmpty {
+                        ProgressView()
+                    } else {
+                        if !accounts.isEmpty { Text("Connected").font(.headline) }
+                        ForEach(accounts) { account in
+                            Label {
+                                VStack(alignment: .leading) {
+                                    Text(verbatim: account.server.name)
+                                    Text(verbatim: liveProfile.homeUserBinding(forPlexAccount: account.id)?.name
+                                         ?? account.userName).font(.callout).plozzForeground(.secondary)
+                                }
+                            } icon: {
+                                ProviderBrandMark(provider: account.server.provider, size: 48)
+                            }
+                        }
+                        if !staged.isEmpty {
+                            Text("Choose your Plex user").font(.headline)
+                            ForEach(staged) { account in
+                                Label {
+                                    Text(verbatim: account.server.name)
+                                } icon: { ProviderBrandMark(provider: .plex, size: 48) }
+                            }
+                        }
+                        Button("Continue", action: advance).plozzActionButton()
+                        if !appState.profileFlow.managementRequiresParentalPIN {
+                            Button {
+                                appState.addAnotherSetupSource(for: profile.id, visit: visit)
+                            } label: { Text(SettingsCopy.addSource) }
+                            .plozzActionButton(role: .secondary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .defaultScrollAnchor(.center, for: .alignment)
+            .modifier(ProfileSetupControls(back: back, close: close))
+            .onExitCommand(perform: back)
         case .libraries:
-            EmptyView()
+            librarySelection(visit: visit, advance: advance, back: back, close: close)
         case .seerr:
             ProfileSeerrSetupView(
                 seer: appState.seerService,
                 profile: liveProfile,
                 onSelect: { user in
+                    guard appState.profileFlow.ownsSetup(for: profile.id, visit: visit) else { return }
                     appState.setSeerrUserForProfile(profileID: profile.id, user: user)
                 },
-                onContinue: { stage = .theme }
+                onContinue: advance, onSetupBack: back
             )
+            .modifier(ProfileSetupControls(back: back, close: close))
         case .theme:
             SelectThemeView(
                 appState: appState,
-                onContinue: { stage = .navigation },
+                setupBack: back, onContinue: advance,
                 deviceColorScheme: deviceColorScheme
             )
+            .modifier(ProfileSetupControls(back: back, close: close))
         case .navigation:
             SelectNavigationStyleView(
                 appState: appState,
+                setupBack: back,
                 onContinue: {
-                    appState.completeProfileAppearanceSetup(for: profile.id)
+                    guard appState.profileFlow.ownsSetup(for: profile.id, visit: visit) else { return }
                     onAppearanceSelected()
-                    stage = .lock
+                    advance()
                 }
             )
-        case .lock:
-            ProfileLockOfferView(
-                profile: liveProfile,
-                syncEnabled: SyncSetupFeatureFlag().isEnabled,
-                validatePlexPIN: {
-                    await appState.plexHomeUsers.validatePlexPIN(
-                        $0,
-                        forProfile: profile.id
-                    )
-                },
-                onComplete: { lock in
-                    appState.setLock(lock, forProfile: profile.id)
-                    appState.finishProfileSetupFlow()
-                },
-                onSkip: { appState.finishProfileSetupFlow() }
-            )
+            .modifier(ProfileSetupControls(back: back, close: close))
+        case .lockOffer:
+            if liveProfile.isLocked {
+                VStack(spacing: 28) {
+                    ProfileChip(profile: liveProfile)
+                    Label("PIN is set", systemImage: "lock.fill")
+                    Button("Done") { appState.finishProfileSetupFlow(for: profile.id, visit: visit) }
+                        .plozzActionButton()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(ProfileSetupControls(back: back, close: close))
+                .onExitCommand(perform: back)
+            } else {
+                ProfileLockOfferView(
+                    profile: liveProfile,
+                    syncEnabled: SyncSetupFeatureFlag().isEnabled,
+                    validatePlexPIN: {
+                        guard appState.profileFlow.ownsSetup(for: profile.id, visit: visit) else { return .unavailable }
+                        return await appState.plexHomeUsers.validatePlexPIN($0, forProfile: profile.id)
+                    },
+                    onComplete: { appState.finishProfileSetupFlow(for: profile.id, visit: visit, lock: $0) },
+                    onSkip: { appState.finishProfileSetupFlow(for: profile.id, visit: visit) },
+                    onBack: back, onClose: close
+                )
+            }
         }
     }
-}
 
-private enum ProfileSetupStage {
-    case libraries
-    case seerr
-    case theme
-    case navigation
-    case lock
+    private func librarySelection(
+        visit: UUID, advance: @escaping () -> Void, back: @escaping () -> Void, close: @escaping () -> Void
+    ) -> some View {
+        SelectLibrariesView(appState: appState, setup: .init(
+            accountIDs: appState.accountsProviders.navigationAccounts.map(\.id),
+            isCurrent: { appState.profileFlow.ownsSetup(for: profile.id, visit: visit) },
+            onContinue: advance, onBack: back
+        ))
+        .modifier(ProfileSetupControls(back: back, close: close))
+    }
 }
 
 struct ForegroundProfileGateView: View {
@@ -1974,14 +2319,7 @@ struct PlexPINEntryView: View {
                     } else {
                         PINBadge {
                             if let url = avatarURLString.flatMap(URL.init(string:)) {
-                                AsyncImage(url: url) { phase in
-                                    switch phase {
-                                    case let .success(image):
-                                        image.resizable().scaledToFill()
-                                    default:
-                                        PlexPINFallbackGlyph()
-                                    }
-                                }
+                                FallbackAsyncImage(urls: [url], variant: .musicThumbnail) { PlexPINFallbackGlyph() }
                             } else {
                                 PlexPINFallbackGlyph()
                             }

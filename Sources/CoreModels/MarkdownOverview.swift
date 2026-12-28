@@ -14,7 +14,9 @@ public extension String {
             interpretedSyntax: .inlineOnlyPreservingWhitespace,
             failurePolicy: .returnPartiallyParsedIfPossible
         )
-        return try? AttributedString(markdown: self, options: options)
+        guard let parsed = try? AttributedString(markdown: self, options: options) else { return nil }
+        guard contains("<") else { return parsed }
+        return parsed.resolvingOverviewItalics()
     }
 
     /// The overview with link markup flattened to plain text — the label survives,
@@ -33,9 +35,15 @@ public extension String {
     /// them, so the two platforms stay deliberately different rather than by
     /// accident.
     var overviewPlainText: String {
+        String(overviewWithoutLinks.characters)
+    }
+
+    /// Preserve emphasis without making link labels interactive on tvOS.
+    var overviewWithoutLinks: AttributedString {
         let deAniDB = Self.flattenedAniDBLinks(self)
-        guard let attributed = deAniDB.overviewMarkdown else { return deAniDB }
-        return String(attributed.characters)
+        var attributed = deAniDB.overviewMarkdown ?? AttributedString(deAniDB)
+        attributed.link = nil
+        return attributed
     }
 
     /// `<url> [label]` → `label`.
@@ -65,4 +73,41 @@ public extension String {
         pattern: #"https?://[^\s\[\]()]+[ \t]*\[([^\]]+)\]"#,
         options: []
     )
+}
+
+private extension AttributedString {
+    /// Foundation leaves HTML tags in the text. Keep the Markdown attributes
+    /// and apply emphasis only after the matching closing tag arrives.
+    func resolvingOverviewItalics() -> AttributedString {
+        let text = String(characters)
+        var result = AttributedString()
+        var pending = AttributedString()
+        var tags: [String] = []
+        var cursor = startIndex
+        for match in text.matches(of: #/<(\/?)(i|em)\s*>/#.ignoresCase()) {
+            guard let range = Range(match.range, in: self),
+                  self[range].inlinePresentationIntent?.contains(.inlineHTML) == true || self[range].link != nil
+            else { continue }
+            if tags.isEmpty { result.append(self[cursor..<range.lowerBound]) }
+            else { pending.append(self[cursor..<range.lowerBound]) }
+            cursor = range.upperBound
+            let tag = match.2.lowercased()
+            if match.1.isEmpty {
+                tags.append(tag)
+            } else if tags.last == tag {
+                tags.removeLast()
+                if tags.isEmpty {
+                    for run in pending.runs {
+                        pending[run.range].inlinePresentationIntent = (run.inlinePresentationIntent ?? []).union(.emphasized)
+                    }
+                    result.append(pending)
+                    pending = AttributedString()
+                }
+            }
+        }
+        guard cursor != startIndex else { return self }
+        result.append(pending)
+        result.append(self[cursor...])
+        return result
+    }
 }

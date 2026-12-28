@@ -34,6 +34,15 @@ public struct DownloadedMediaRecord: Codable, Sendable, Hashable, Identifiable {
     public var quality: DownloadQuality
     public var status: DownloadStatus
 
+    /// The action catalog treats a failed transfer as resumable, independently of its badge.
+    public var menuState: MediaItemDownloadState {
+        switch status {
+        case .queued, .preparing, .downloading: return .inFlight
+        case .paused, .failed: return .interrupted
+        case .completed: return .downloaded
+        }
+    }
+
     /// Direct-share reopen info (present when `sourceKind == .directShare`).
     public var directShareSource: DirectShareDownloadSource?
     /// Managed-provider reopen info (present when `sourceKind == .managedHTTP`).

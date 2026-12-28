@@ -273,6 +273,7 @@ struct EpisodeRowRemoteFixture: View {
 
 @MainActor
 private final class EpisodeInputFixtureEngine: VideoEngine {
+    var reviewSurface: UIView?
     var status: VideoEngineStatus = .ready
     var isPaused = false
     private var position: TimeInterval = 100
@@ -299,11 +300,76 @@ private final class EpisodeInputFixtureEngine: VideoEngine {
     func selectAudioTrack(_ track: MediaTrack?) {}
     func selectSubtitleTrack(_ track: MediaTrack?) {}
     func makeVideoOutputView() -> UIView {
+        if let reviewSurface { return reviewSurface }
         let view = UIView()
         if ProcessInfo.processInfo.arguments.contains("--song") {
             view.backgroundColor = UIColor(red: 0.6, green: 0.65, blue: 0.7, alpha: 1)
         }
         return view
+    }
+}
+
+struct PlayerMotionReview: View {
+    let name: String
+    let mounted: () -> Void
+    @State private var player = PlayerViewModel(
+        provider: EpisodeRemoteProvider(singleSeason: true, episodeCount: 1), itemID: "ribbon"
+    )
+    @State private var engine = EpisodeInputFixtureEngine()
+    @State private var preview = SubtitleHDRPreview()
+    @State private var subtitles = LiveSubtitleModel()
+    @State private var model = PlayerControlsModel()
+    @State private var prepared = false
+
+    var body: some View {
+        Group {
+            if prepared {
+                CustomPlayerContainer(
+                    engine: engine, model: model, subtitleModel: subtitles,
+                    actions: PlayerActions(), scrubPreview: nil, authenticatedHTTPResolver: nil,
+                    themePalette: ThemePaletteBox(
+                        makeControls: { model, actions, exit in
+                            AnyView(PlayerControls(
+                                model: model, player: player, palette: .dark,
+                                actions: actions, onExitToSurface: exit
+                            ))
+                        },
+                        makeSkipButton: { _, _, _, _ in AnyView(EmptyView()) },
+                        makeUpNextCard: { _, _, _, _ in AnyView(EmptyView()) }
+                    )
+                )
+                .environment(\.plozzHardwareTier, name == "view.player-legacy" ? .legacy : .standard)
+                .environment(\.plozzReduceTransparency, name == "view.player-solid")
+                .ignoresSafeArea()
+                .onAppear { preview.start(animate: true) }
+                .onDisappear { preview.stop() }
+            } else {
+                Color.black
+            }
+        }
+        .background(.black)
+        .onChange(of: preview.state) { _, status in
+            if case .failed(let reason) = status { preconditionFailure("Review failed: \(reason)") }
+            if status == .ready { mounted() }
+        }
+        .task {
+            model.title = "Northern Lights"
+            model.duration = 7200
+            model.engineCapabilities = [.playbackSpeed]
+            model.audioOptions = [.init(id: 0, title: Text("English"), isSelected: true)]
+            model.subtitleOptions = [.init(id: 0, title: Text("Off"), isSelected: true),
+                                     .init(id: 1, title: Text("English"), isSelected: false)]
+            model.infoCard.headline = model.title
+            model.infoCard.overview = "A winter journey north of the Arctic Circle follows a team tracking the lights across the night sky."
+            model.infoCard.chapters = (0..<20).map { .init(start: Double($0) * 360, title: "Chapter \($0 + 1)") }
+            model.infoCard.cast = ["Alex", "Sam", "Jordan", "Ari", "Eden", "Lee", "Kit", "Morgan", "Jo", "Blair"].enumerated().map {
+                .init(id: "person-\($0.offset)", name: $0.element, role: "Explorer")
+            }
+            engine.reviewSurface = preview.makeSurface()
+            await engine.seek(to: 1512)
+            model.controlsVisible = true
+            prepared = true
+        }
     }
 }
 

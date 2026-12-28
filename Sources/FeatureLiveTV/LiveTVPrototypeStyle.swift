@@ -384,7 +384,7 @@ struct PrototypeGuideStationStyle: ViewModifier {
 }
 
 enum PrototypeButtonSurface: Equatable {
-    case standard, guide, station, program, control
+    case standard, guide, station, program, control, category
 }
 
 private struct PrototypeButtonBody: View {
@@ -408,7 +408,7 @@ private struct PrototypeButtonBody: View {
         case .standard: PrototypeLayout.radius
         case .guide, .station: PrototypeLayout.rowRadius
         case .program: PrototypeLayout.programRadius
-        case .control: PrototypeLayout.controlRadius
+        case .control, .category: PrototypeLayout.controlRadius
         }
     }
 
@@ -420,7 +420,7 @@ private struct PrototypeButtonBody: View {
         case .guide, .station: return .clear
         case .program:
             return palette.fillSubtle.opacity(reduceTransparency || contrast == .increased ? 1 : 0.45)
-        case .control: return .clear
+        case .control, .category: return .clear
         }
     }
 
@@ -438,9 +438,13 @@ private struct PrototypeButtonBody: View {
         configuration.label
             .foregroundStyle(solidFocus ? palette.onAccent : palette.primaryText)
             .padding(padded ? PrototypeLayout.gap : 0)
-            .background(
-                fill, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            )
+            .background {
+                if surface == .category {
+                    Capsule(style: .continuous).fill(fill)
+                } else {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(fill)
+                }
+            }
             .overlay {
                 if (focused || showsTouchSelection) && !solidFocus {
                     PrototypeFocusOutline(
@@ -467,6 +471,41 @@ private struct PrototypeButtonBody: View {
             }
     }
 }
+
+#if os(tvOS)
+struct LiveTVGuidePanel: UIViewRepresentable {
+    static let radius = PrototypeLayout.rowRadius + PrototypeLayout.sectionGap
+    @Environment(\.plozzReduceTransparency) private var reduceTransparency
+    @Environment(\.plozzReducePanelGlass) private var reduceGlass
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.themePalette) private var palette
+
+    func makeUIView(context: Context) -> UIView {
+        let panel = UIView()
+        panel.accessibilityIdentifier = "live-tv-guide-panel"
+        panel.isUserInteractionEnabled = false
+        panel.layer.cornerCurve = .continuous
+        panel.layer.cornerRadius = Self.radius
+        return panel
+    }
+
+    func updateUIView(_ panel: UIView, context: Context) {
+        let opaque = reduceTransparency || contrast == .increased
+        panel.backgroundColor = opaque ? UIColor(palette.cardOpaqueSurface) : UIColor.black.withAlphaComponent(0.18)
+        if #available(tvOS 26, *), !opaque, !reduceGlass {
+            guard panel.subviews.isEmpty else { return }
+            let effect = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+            effect.accessibilityIdentifier = "live-tv-guide-glass"
+            effect.cornerConfiguration = .uniformCorners(radius: .fixed(Self.radius))
+            effect.frame = panel.bounds
+            effect.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            panel.addSubview(effect)
+        } else {
+            panel.subviews.first?.removeFromSuperview()
+        }
+    }
+}
+#endif
 
 struct PrototypeGuideSurface: View {
     @Environment(\.plozzReduceTransparency) private var reduceTransparency

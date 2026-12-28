@@ -1,194 +1,29 @@
 import CoreModels
-import Foundation
+import HomeBrowseKit
 
-@MainActor
-enum HomeRowBrowseFactory {
+extension HomeRowBrowseFactory {
     static func make(
         _ row: HomePresentationRow, accounts: [ResolvedAccount], visibility: HomeLibraryVisibility,
         libraries: [AggregatedLibrary] = [],
         identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
         snapshotProvider: (@MainActor () -> [MediaItem]?)? = nil,
+        pendingWatchMutations: @escaping @Sendable () async -> [WatchMutation],
         recommendationScope: HomeRecommendationScope? = nil,
         homeSnapshot: @escaping HomeContentPageLoader.HomeSnapshot = { _ in throw AppError.notFound },
         allowHiddenSource: Bool = false,
         isCurrent: @escaping @MainActor () -> Bool
     ) -> HomeRowBrowseModel {
-        if let definition = row.choice.collectionSection {
-            let sources = definition.availableSources(accounts: accounts, visibility: visibility)
-            let session = HomeContentPageLoader.Session(
-                accounts: accounts, visibility: visibility, recommendationScope: recommendationScope,
-                expandsRecentlyAdded: !definition.query.isDefault, identitySources: identitySources, homeSnapshot: homeSnapshot
-            )
-            let recent: HomeRowBrowseModel? = definition.query.isDefault && sources.contains(where: { $0.home == .recentlyAdded }) ? make(
-                .init(choice: .init(id: .global(.recentlyAdded), title: "", isProviderDefault: false),
-                      source: .home(.init(kind: .recentlyAdded, items: []))),
-                accounts: accounts, visibility: visibility, libraries: libraries,
-                identitySources: identitySources, allowHiddenSource: true, isCurrent: isCurrent
-            ) : nil
-            let pager = HomeContentPager(
-                sources: sources, serverInfo: accounts.sourceServerInfo(), identitySources: identitySources
-            ) { source, start, limit in
-                if source.home == .recentlyAdded, let recent {
-                    return try await recent.page(start: start, limit: limit)
-                }
-                return try await session.load(source, start: start, limit: limit)
-            }
-            let admitted = !sources.isEmpty && visibility.isHomeRowVisible(row.choice)
-            return HomeRowBrowseModel(
-                title: definition.title, localizedTitle: definition.localizedTitle, style: .poster,
-                contentPager: pager, watchlistDates: definition.usesWatchlistDates,
-                query: definition.query, isCurrent: { admitted && isCurrent() }
-            )
-        }
-        var loaders: [HomeRowBrowseModel.PageLoader] = []
-        var snapshot: [MediaItem] = []
-        var title = row.choice.title
-        var localizedTitle = row.choice.localizedTitle
-        var titleSuffix: String?
-        var style: LibrarySection.Style = .poster
-        var mergesSources = false
-        var isRecentlyAdded = false
-        var watchlistDates = false
-        var isContinueWatching = false
-
-        func append(
-            accountID: String, libraryID: String? = nil, history: Bool = false,
-            recentlyAdded: Bool = false,
-            fetch: @escaping @Sendable (any MediaProvider, Int, Int) async throws -> HomeRowPage
-        ) {
-            loaders.append { start, limit in
-                guard let account = accounts.first(where: { $0.account.id == accountID }) else {
-                    throw AppError.notFound
-                }
-                guard recommendationScope?.isActive != false else { throw CancellationError() }
-                let page = try await HomeRecommendationScope.$current.withValue(recommendationScope) {
-                    try await fetch(account.provider, start, limit)
-                }
-                let items = recentlyAdded && visibility.hideWatchedRecentlyAdded
-                    ? try await account.provider.recentlyAddedWatchState(page.items) : page.items
-                return HomeRowPage(
-                    items: items.map { $0.taggingSource(accountID).taggingLibrary($0.libraryID ?? libraryID) }
-                        .filter { history || $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) },
-                    nextOffset: page.nextOffset
-                )
-            }
-        }
-
-        switch row.source {
-        case .home(let home):
-            snapshot = home.items
-            isContinueWatching = home.kind == .continueWatching
-            watchlistDates = home.kind == .watchlist
-            if home.kind == .recentlyAdded {
-                mergesSources = true
-                isRecentlyAdded = true
-                for account in accounts {
-                    let hasDisabledLibraries = visibility.disabledKeys.contains { $0.hasPrefix(account.account.id + ":") }
-                    let known = libraries.filter { $0.accountID == account.account.id }
-                    append(accountID: account.account.id, recentlyAdded: true) {
-                        provider, start, limit in
-                        let allowed: [String]?
-                        if !known.isEmpty {
-                            allowed = known.filter { !$0.library.isMusic && visibility.isEnabled($0.key) }.map(\.library.id)
-                        } else {
-                            let discovered = try await provider.libraries()
-                            allowed = discovered.isEmpty && !hasDisabledLibraries ? nil : discovered.filter {
-                                !$0.isMusic && visibility.isEnabled("\(account.account.id):\($0.id)")
-                            }.map(\.id)
-                        }
-                        if allowed?.isEmpty == true { return .init(items: [], nextOffset: nil) }
-                        let page = try await provider.homeRowPage(
-                            .latest(libraryIDs: allowed), startIndex: start, limit: limit
-                        )
-                        let allowedIDs = allowed.map(Set.init)
-                        return .init(
-                            items: page.items.filter { item in
-                                item.libraryID.map { allowedIDs?.contains($0) ?? true } ?? true
-                            },
-                            nextOffset: page.nextOffset
-                        )
-                    }
-                }
-            }
-        case .library(let libraryRow):
-            let section = libraryRow.section
-            isContinueWatching = section.id == "continueWatching"
-                || row.choice.serverRow?.section.kind == .continueWatching
-            // Collection-cover shape reflects its artwork and cover preference,
-            // not the special presentation of a history or collection-member rail.
-            if CollectionCoverLayout.isCollectionGroup(section.items) {
-                style = section.style
-            }
-            title = section.title
-            localizedTitle = section.localizedTitle
-            titleSuffix = section.localizedTitleSuffix
-            snapshot = section.items
-            if let server = row.choice.serverRow {
-                isRecentlyAdded = server.section.kind == .recentlyAdded
-                let excluded = Set(visibility.disabledKeys.compactMap {
-                    $0.hasPrefix(server.accountID + ":") ? String($0.dropFirst(server.accountID.count + 1)) : nil
-                })
-                append(accountID: server.accountID, libraryID: server.section.libraryID,
-                       history: server.section.isAccountWideHistory,
-                       recentlyAdded: server.section.kind == .recentlyAdded) { provider, start, limit in
-                    try await provider.homeRowPage(
-                        .server(
-                            server.section, excludedLibraryIDs: server.section.isAccountWideHistory ? [] : excluded,
-                            anchorIDs: section.items.map(\.id), browseID: section.browseID
-                        ),
-                        startIndex: start, limit: limit
-                    )
-                }
-            } else if let library = row.choice.library {
-                if section.id == LibraryHomeRowKind.recentlyAdded.rawValue {
-                    isRecentlyAdded = true
-                    append(accountID: library.accountID, libraryID: library.library.id, recentlyAdded: true) {
-                        provider, start, limit in
-                        try await provider.libraryRecentlyAddedPage(
-                            in: library.library.id, kind: library.library.kind, startIndex: start, limit: limit
-                        )
-                    }
-                } else if section.id == LibraryHomeRowKind.nextUp.rawValue {
-                    append(accountID: library.accountID, libraryID: library.library.id) { provider, start, limit in
-                        try await provider.homeRowPage(
-                            .nextUp(libraryID: library.library.id), startIndex: start, limit: limit
-                        )
-                    }
-                } else if let browseID = section.browseID {
-                    append(accountID: library.accountID, libraryID: library.library.id) { provider, start, limit in
-                        try await provider.homeRowPage(
-                            .recommendation(
-                                libraryID: library.library.id, kind: library.library.kind, browseID: browseID,
-                                anchorIDs: section.items.map(\.id)
-                            ),
-                            startIndex: start, limit: limit
-                        )
-                    }
-                }
-            }
-        case .liveTV:
-            break
-        }
-        let mergeSources = mergesSources
-        let hidesWatched = isRecentlyAdded && visibility.hideWatchedRecentlyAdded
-        let curatesProgress = isContinueWatching
-        if curatesProgress { snapshot = snapshot.filter(ContinueWatchingPolicy.admits) }
-        let serverInfo = accounts.sourceServerInfo()
-        let isAdmitted = (allowHiddenSource || visibility.isHomeRowVisible(row.choice))
-            && row.choice.library.map { visibility.isEnabled($0.key) } != false
-        return HomeRowBrowseModel(
-            title: title, localizedTitle: localizedTitle, titleSuffix: titleSuffix,
-            style: style,
-            snapshot: snapshot, loaders: loaders, snapshotProvider: snapshotProvider,
-            watchlistDates: watchlistDates, isCurrent: { isAdmitted && isCurrent() }
-        ) { groups in
-            let items = mergeSources ? MediaItemMerger.merge(
-                HomeAggregator.interleave(groups), serverInfo: { serverInfo[$0] }, identitySources: identitySources
-            ) : groups.flatMap { $0 }
-            return items.filter {
-                (!hidesWatched || !HomeRecentlyAddedPolicy.isWatched($0))
-                    && (!curatesProgress || ContinueWatchingPolicy.admits($0))
-            }
-        }
+        make(
+            row, accounts: accounts, visibility: visibility, libraries: libraries,
+            identitySources: identitySources, snapshotProvider: snapshotProvider,
+            pendingHistory: {
+                let pending = await pendingWatchMutations()
+                guard !pending.isEmpty else { return nil }
+                let history = HomeViewModel.PendingHistory(pending)
+                return { history.dismisses($0) }
+            },
+            recommendationScope: recommendationScope, homeSnapshot: homeSnapshot,
+            allowHiddenSource: allowHiddenSource, isCurrent: isCurrent
+        )
     }
 }

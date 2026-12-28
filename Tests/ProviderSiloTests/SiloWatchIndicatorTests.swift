@@ -201,6 +201,28 @@ extension SiloProviderTests {
         XCTAssertEqual(requests.first?.headers["X-Profile-Id"], "profile1")
     }
 
+    func testSeriesDetailOnlySubtractsSpecialsWhenSeasonTotalsReconcile() async throws {
+        for watched in [8, 7] {
+            let raw = try credential().encoded()
+            let http = SiloHTTPStub([
+                "/api/v2/catalog/items/series:1": """
+                {"content_id":"series:1","type":"series","title":"Show",
+                 "user_data":{"played":false,"watched_count":8,"unplayed_count":2}}
+                """,
+                "/api/v2/catalog/series/series:1/seasons": """
+                {"items":[{"content_id":"season:0","title":"Specials","season_number":0,
+                  "user_data":{"played":false,"watched_count":0,"unplayed_count":2}},
+                 {"content_id":"season:1","title":"Season 1","season_number":1,
+                  "user_data":{"played":true,"watched_count":\(watched),"unplayed_count":0}}]}
+                """
+            ])
+            let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
+            let item = try await provider.item(id: "series:1")
+            XCTAssertEqual(item.unwatchedEpisodeCount, watched == 8 ? 0 : 2)
+            XCTAssertEqual(item.isPlayed, watched == 8)
+        }
+    }
+
     func testSeasonListingUsesExistingRollupsWithoutDetailFanout() async throws {
         let raw = try credential().encoded()
         let http = SiloHTTPStub([

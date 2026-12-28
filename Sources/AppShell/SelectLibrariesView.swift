@@ -4,6 +4,7 @@ import CoreModels
 import CoreUI
 import FeatureLiveTV
 import FeatureLiveTVCore
+import FeatureSettings
 
 /// "Choose your libraries" — shown right after one or more servers are added
 /// (both first run and later adds). It lists the just-added servers' libraries
@@ -18,17 +19,27 @@ import FeatureLiveTVCore
 /// never gets clipped at the width restriction.
 struct SelectLibrariesView: View {
     let appState: AppState
+    var setup: Setup?
+
+    struct Setup {
+        let accountIDs: [String]
+        let isCurrent: () -> Bool
+        let onContinue: () -> Void
+        let onBack: () -> Void
+    }
+
+    private var accountIDs: [String] { setup?.accountIDs ?? appState.pendingLibrarySelectionAccountIDs }
 
     @State private var discovery = LibraryDiscoveryModel()
     @FocusState private var focused: Field?
-
-    private var guides: [LiveTVGuidePreparationModel.Status] {
-        appState.pendingLibrarySelectionAccountIDs.compactMap { appState.guidePreparation.statuses[$0] }
-    }
+    @State private var awaitsInitialChoices = true
 
     private enum Field: Hashable {
-        case library(String)
-        case continueButton
+        case choices, continueButton
+    }
+
+    private var guides: [LiveTVGuidePreparationModel.Status] {
+        accountIDs.compactMap { appState.guidePreparation.statuses[$0] }
     }
 
     /// The just-added accounts' libraries, grouped by server in discovery order.
@@ -82,7 +93,7 @@ struct SelectLibrariesView: View {
 
     private var loadID: [String] {
         [appState.profilesModel.activeProfileID, String(appState.plexHomeUsers.plexIdentityGeneration)]
-            + appState.pendingLibrarySelectionAccountIDs
+            + accountIDs
             + appState.accountsProviders.accounts.map { "\($0.id):\($0.credentialRevision.rawValue)" }
     }
 
@@ -110,7 +121,7 @@ struct SelectLibrariesView: View {
             }
 
             Button {
-                appState.confirmLibrarySelection()
+                if let setup { setup.onContinue() } else { appState.confirmLibrarySelection() }
             } label: {
                 if discovery.state.isLoading {
                     Text("Choose later").frame(minWidth: 260)
@@ -127,15 +138,29 @@ struct SelectLibrariesView: View {
         .padding(.vertical, 48)
         .frame(maxWidth: 900)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onExitCommand { appState.confirmLibrarySelection() }
+        .onChange(of: focused) { previous, current in
+            // Leaving Choose later for the header cancels the pending entry handoff.
+            if previous == .continueButton, current == nil { awaitsInitialChoices = false }
+        }
+        .onChange(of: discovery.state.value != nil) { _, hasChoices in
+            if hasChoices, awaitsInitialChoices {
+                awaitsInitialChoices = false
+                focused = .choices
+            }
+        }
+        .onExitCommand {
+            if let setup { setup.onBack() } else { appState.confirmLibrarySelection() }
+        }
     }
 
     private func loadLibraries() async {
         let scope = loadID
-        let ids = appState.pendingLibrarySelectionAccountIDs
+        let ids = accountIDs
         let accounts = appState.accountsProviders.resolvedAccounts(withIDs: ids)
-        await discovery.load(from: accounts, expectedAccountIDs: Set(ids), isCurrent: { scope == loadID })
-        guard !Task.isCancelled, scope == loadID, ids == appState.pendingLibrarySelectionAccountIDs,
+        await discovery.load(from: accounts, expectedAccountIDs: Set(ids), isCurrent: {
+            scope == loadID && setup?.isCurrent() != false
+        })
+        guard setup == nil, !Task.isCancelled, scope == loadID, ids == accountIDs,
               accounts.count == ids.count, discovery.canSkipSelection, guides.isEmpty else { return }
         appState.confirmLibrarySelection()
     }
@@ -183,7 +208,19 @@ struct SelectLibrariesView: View {
             PlozzScrollCard {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
-                        ForEach(groups(from: all)) { group in
+                        ForEach(smbGroups, id: \.serverKey) { smb in
+                            SMBProfileLibrarySection(
+                                group: smb, libraries: Dictionary(grouping: all, by: \.accountID),
+                                visibility: appState.profileSettings.homeLibraryVisibilityModel,
+                                included: { appState.profileFlow.isAccountIncludedInActiveProfile($0) },
+                                setIncluded: { id, included in
+                                    guard setup?.isCurrent() != false else { return }
+                                    appState.profileFlow.setAccount(id, includedInActiveProfile: included)
+                                },
+                                failures: discovery.failures, retry: { await loadLibraries() }, first: false
+                            )
+                        }
+                        ForEach(groups(from: all).filter { $0.transportKind != .smb }) { group in
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack(spacing: 16) {
                                     ProviderBrandMark(provider: group.providerKind, size: 48, mediaShareTransport: group.transportKind)
@@ -195,21 +232,30 @@ struct SelectLibrariesView: View {
                                 ForEach(group.libraries) { library in
                                     Toggle(isOn: Binding(
                                         get: { appState.profileSettings.homeLibraryVisibilityModel.isEnabled(library.key) },
-                                        set: { appState.profileSettings.homeLibraryVisibilityModel.setEnabled($0, for: library.key) }
+                                        set: {
+                                            guard setup?.isCurrent() != false else { return }
+                                            appState.profileSettings.homeLibraryVisibilityModel.setEnabled($0, for: library.key)
+                                        }
                                     )) {
                                         library.library.displayName
                                     }
                                     .toggleStyle(SettingsSwitchToggleStyle())
-                                    .focused($focused, equals: .library(library.key))
                                 }
                             }
                         }
                     }
                     .padding(.horizontal, 40)
                     .padding(.vertical, 28)
+                    .focusSection()
+                    .focused($focused, equals: .choices)
                 }
             }
         }
+    }
+    private var smbGroups: [ServerAccountGroup] {
+        libraryPickerGroups(from: appState.accountsProviders.accounts.filter {
+            accountIDs.contains($0.id)
+        }).filter { $0.transportKind == .smb }
     }
 }
 #endif

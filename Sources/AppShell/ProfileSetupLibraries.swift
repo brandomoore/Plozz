@@ -23,7 +23,7 @@ final class ProfileSetupLibrariesLoader {
 
     /// Rediscovers over the accounts the profile currently includes. Safe to call
     /// on every toggle: a newer call supersedes an in-flight one.
-    func reload(appState: AppState) async {
+    func reload(appState: AppState, isCurrent: () -> Bool) async {
         revision += 1
         let mine = revision
         let authorization = appState.accountsProviders.liveTVAuthorizationID
@@ -40,7 +40,7 @@ final class ProfileSetupLibrariesLoader {
         libraryFailures = [:]
         defer { if mine == revision { refreshingAccountIDs = [] } }
         let discovered = await discovery.libraryDiscovery(from: scoped, expectedAccountIDs: accountIDs)
-        guard !Task.isCancelled, mine == revision,
+        guard !Task.isCancelled, mine == revision, isCurrent(),
               authorization == appState.accountsProviders.liveTVAuthorizationID else { return }
         unreachableAccountIDs = discovered.unreachableAccountIDs
         libraryFailures = discovered.failures
@@ -54,32 +54,45 @@ extension AppState {
     func profileLibrariesScope(
         librariesStore: ProfileSetupLibrariesLoader
     ) -> ProfileLibrariesScope {
-        ProfileLibrariesScope(
+        let profileID = profilesModel.activeProfileID
+        let visit = profileFlow.setupVisit
+        let generation = profilesModel.selectionGeneration
+        let ownsPage = { [weak self] in
+            self?.state == .ready && self?.profileFlow.ownsSetup(for: profileID, visit: visit) == true
+        }
+        let permitsChange = { [weak self] in ownsPage() && self?.permitsSourceSetup(generation: generation) == true }
+        let identityRevision = plexHomeUsers.plexIdentityGeneration
+        let canDiscover = { [weak self] in ownsPage() && self?.plexHomeUsers.plexIdentityGeneration == identityRevision }
+        return ProfileLibrariesScope(
             presentation: .profileSetup,
-            accounts: accountsProviders.accounts,
+            accounts: accountsProviders.navigationAccounts,
             activeProfile: profilesModel.activeProfile,
             discoveredLibraries: librariesStore.state,
             refreshingLibraryAccountIDs: librariesStore.refreshingAccountIDs,
             unreachableLibraryAccountIDs: librariesStore.unreachableAccountIDs,
             libraryFailures: librariesStore.libraryFailures,
+            discoveryRevision: ownsPage() ? identityRevision : nil,
             reloadLibraries: { [weak self] in
-                guard let self else { return }
-                await librariesStore.reload(appState: self)
+                guard let self, canDiscover() else { return }
+                await librariesStore.reload(appState: self, isCurrent: canDiscover)
             },
             homeVisibility: profileSettings.homeLibraryVisibilityModel,
             isAccountIncludedInActiveProfile: { [weak self] in
-                self?.profileFlow.isAccountIncludedInActiveProfile($0) ?? false
+                ownsPage() && self?.profileFlow.isAccountIncludedInActiveProfile($0) == true
             },
             onSetAccountIncluded: { [weak self] id, included in
+                guard permitsChange() else { return }
                 self?.profileFlow.setAccount(id, includedInActiveProfile: included)
             },
-            // Not offered during setup — see `ProfileLibrariesScope.Presentation`.
-            onAddAccount: {},
-            onAddUser: { [weak self] server in self?.beginAddingUser(on: server) },
+            onAddAccount: { [weak self] in if permitsChange() { self?.addAccount() } },
+            onAddUser: { [weak self] server in if permitsChange() { self?.beginAddingUser(on: server) } },
             plexHomeUsersFetcher: { [weak self] accountID in
-                await self?.plexHomeUsers.plexHomeUsers(forAccountID: accountID) ?? []
+                guard permitsChange() else { return [] }
+                let users = await self?.plexHomeUsers.plexHomeUsers(forAccountID: accountID) ?? []
+                return permitsChange() ? users : []
             },
             onSelectPlexHomeUser: { [weak self] accountID, user in
+                guard permitsChange() else { return }
                 self?.plexHomeUsers.setPlexHomeUserForActiveProfile(accountID: accountID, user: user)
             }
         )

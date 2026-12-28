@@ -5,16 +5,32 @@ import Foundation
 /// Pure auto-hide decisions for the player transport (the control bar), extracted
 /// from `PlayerInputViewController.scheduleAutoHide`. Only the async orchestration
 /// (polling the engine for confirmed forward motion, the sleeps, the actual
-/// `controlsVisible` mutation) stays in the controller; the two *decisions* live
+/// `controlsVisible` mutation) stays in the controller; the decisions live
 /// here so the semantics — which took many on-device iterations to settle — are
 /// pinned by direct unit tests instead of only being reachable through a live
 /// engine and view hierarchy.
 enum ControlsAutoHidePolicy {
+    struct BackGuard {
+        private var deadline: ContinuousClock.Instant?
+
+        mutating func arm(at now: ContinuousClock.Instant) {
+            deadline = now.advanced(by: .milliseconds(500))
+        }
+
+        mutating func reset() {
+            deadline = nil
+        }
+
+        mutating func consumeBack(at now: ContinuousClock.Instant) -> Bool {
+            defer { reset() }
+            return deadline.map { now < $0 } ?? false
+        }
+    }
+
     /// Grace after the load finishes (playhead confirmed advancing) before the
     /// transport may hide.
     static let postLoadGrace: TimeInterval = 1.0
-    /// Floor measured from the last input (a reveal, skip, or control-bar focus
-    /// move) — the transport never hides sooner than this after the viewer acted.
+    /// Floor for ordinary input, such as a reveal, skip, or control-bar focus move.
     static let minSinceInput: TimeInterval = PlaybackControlsInactivity.defaultGrace
     /// The same floor while the Info card is open. Longer because the card is
     /// something to READ — a synopsis, episode number, runtime and badges — rather
@@ -23,19 +39,17 @@ enum ControlsAutoHidePolicy {
     static let minSinceInputWithInfoCard: TimeInterval = 9.0
     static let minSinceInputWithEpisodes: TimeInterval = 15.0
 
-    /// When the transport should hide: 1s after the load finishes, but never
-    /// sooner than the input floor. A long load therefore clears the transport
-    /// quickly once the picture is genuinely up, while a short load or a hands-on
-    /// interaction keeps the controls around for the time the viewer needs to act on
-    /// what they just summoned — longer when that's the Info card, which is read
-    /// rather than operated.
+    /// The caller resolves the delay for the input. Only a real load needs
+    /// an additional presentation grace.
     static func hideDate(
-        loadDoneAt: Date, inputAt: Date, infoCardOpen: Bool = false, episodeBrowserOpen: Bool = false
+        loadDoneAt: Date?, inputAt: Date, delay: TimeInterval = minSinceInput,
+        infoCardOpen: Bool = false, episodeBrowserOpen: Bool = false
     ) -> Date {
         let floor = episodeBrowserOpen ? minSinceInputWithEpisodes
-            : (infoCardOpen ? minSinceInputWithInfoCard : minSinceInput)
-        return max(loadDoneAt.addingTimeInterval(postLoadGrace),
-                   inputAt.addingTimeInterval(floor))
+            : (infoCardOpen ? max(minSinceInputWithInfoCard, delay) : delay)
+        let deadline = inputAt.addingTimeInterval(floor)
+        guard let loadDoneAt, floor > 0 else { return deadline }
+        return max(loadDoneAt.addingTimeInterval(min(postLoadGrace, floor)), deadline)
     }
 
     /// Where tvOS focus currently lives — mirrors the controller's private

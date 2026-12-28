@@ -9,6 +9,50 @@ final class IPTVPlaybackRecoveryTests: XCTestCase {
         super.tearDown()
     }
 
+    func testProbedRenditionServesOnlyOneFreshMatchingFullGet() async throws {
+        IPTVFixture.state.handler = { request in
+            let body = request.url?.lastPathComponent == "master.m3u8"
+                ? "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=200\nhigh.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=100\nlow.m3u8\n"
+                : "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:\(IPTVFixture.state.requests.count)\n#EXTINF:2,\nlive.ts\n"
+            return (200, ["Content-Type": "application/vnd.apple.mpegurl"], Data(body.utf8))
+        }
+        let clock = ProxyClock()
+        let proxy = try IPTVPlaybackProxy(origin: XCTUnwrap(URL(string: "https://provider.test/master.m3u8")),
+                                          headers: [:], configuration: IPTVFixture.configuration(), uptime: { clock.now })
+        addTeardownBlock { await proxy.stop() }
+        let root = try await proxy.start()
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let (master, _) = try await session.data(from: root)
+        let variants = String(decoding: master, as: UTF8.self).components(separatedBy: .newlines)
+            .filter { $0.hasPrefix("http://") }.compactMap(URL.init(string:))
+        let high = try XCTUnwrap(variants.first)
+        let low = try XCTUnwrap(variants.last)
+        XCTAssertNotEqual(high, low)
+
+        var probe = URLRequest(url: high)
+        probe.setValue("1", forHTTPHeaderField: "X-Plozz-Format-Probe")
+        let (probed, _) = try await session.data(for: probe)
+        let (other, _) = try await session.data(from: low)
+        var range = URLRequest(url: high)
+        range.setValue("bytes=0-", forHTTPHeaderField: "Range")
+        let (ranged, _) = try await session.data(for: range)
+        let (first, _) = try await session.data(from: high)
+        let (refresh, _) = try await session.data(from: high)
+        XCTAssertNotEqual(other, probed)
+        XCTAssertNotEqual(ranged, probed)
+        XCTAssertEqual(first, probed)
+        XCTAssertNotEqual(refresh, probed)
+        XCTAssertEqual(IPTVFixture.state.requests.compactMap { $0.url?.lastPathComponent },
+                       ["master.m3u8", "high.m3u8", "low.m3u8", "high.m3u8", "high.m3u8"])
+
+        let (nextProbe, _) = try await session.data(for: probe)
+        clock.set(clock.now + 1)
+        let (expired, _) = try await session.data(from: high)
+        XCTAssertNotEqual(expired, nextProbe)
+        XCTAssertTrue(IPTVFixture.state.requests.allSatisfy { $0.value(forHTTPHeaderField: "X-Plozz-Format-Probe") == nil })
+    }
+
     func testCooldownSuppressesRequestsUntilTheDeadlineWithoutExtendingIt() async throws {
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }

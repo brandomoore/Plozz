@@ -36,6 +36,15 @@ final class RemoveFromContinueWatchingCatalogTests: XCTestCase {
         XCTAssertFalse(actions(for: item()).contains(.removeFromContinueWatching))
     }
 
+    func testUntouchedSuccessorIsRemovableOnlyInAHistoryRow() {
+        let episode = item(kind: .episode)
+        let context = MediaItemActionContext(isWatchHistoryRow: true)
+        XCTAssertFalse(actions(for: episode).contains(.removeFromContinueWatching))
+        XCTAssertTrue(MediaItemActionCatalog.actions(for: episode, supportsWatchState: true, context: context).contains(.removeFromContinueWatching))
+        XCTAssertFalse(MediaItemActionCatalog.actions(for: episode, supportsWatchState: false, context: context).contains(.removeFromContinueWatching))
+        XCTAssertFalse(MediaItemActionCatalog.actions(for: item(kind: .season), supportsWatchState: true, context: context).contains(.removeFromContinueWatching))
+    }
+
     /// A rewatch is exactly the case someone wants to undo — and, since a resume
     /// point now outranks the watched mark elsewhere, it must be offered here too.
     func testOfferedForARewatchOfSomethingAlreadySeen() {

@@ -17,6 +17,10 @@ public struct LibrarySection: Identifiable, Equatable, Sendable {
         case poster
         /// Wide landscape stills — resume/continue-watching rows.
         case landscape
+
+        public func forMediaGroup(_ items: [MediaItem]) -> Self {
+            !items.isEmpty && items.allSatisfy(\.isPersonalVideo) ? .landscape : self
+        }
     }
 
     /// Stable, unique-within-a-library identity for the row. Global rows use a
@@ -25,6 +29,8 @@ public struct LibrarySection: Identifiable, Equatable, Sendable {
     /// screen-unique SwiftUI id, so two libraries can both have a "recentlyAdded"
     /// row without colliding.
     public let id: String
+
+    public var isWatchHistory: Bool { ServerHomeSection.Kind(rawValue: id)?.isWatchHistory == true }
 
     /// Provider content or a locale-independent fallback. Views prefer the resource when present.
     public let title: String  // l10n:content — provider heading or stable fallback, not localized presentation

@@ -4,11 +4,6 @@ import Observation
 import PublicMetaDBService
 import SwiftUI
 
-// Native dialogs can drop sibling message views; retain all paragraphs in one Text.
-func publicMetaDBConfirmationMessage(_ first: Text, _ remaining: Text?...) -> Text {
-    remaining.compactMap { $0 }.reduce(first) { $0 + Text(verbatim: "\n\n") + $1 }
-}
-
 @MainActor
 @Observable
 final class PublicMetaDBMutationOperation {
@@ -81,7 +76,7 @@ struct PublicMetaDBCreateListView: View {
                         Text("Custom list").tag(PublicMetaDB.ListKind.custom)
                         Text("Watchlist").tag(PublicMetaDB.ListKind.watchlist)
                     }
-                    .pickerStyle(.menu)
+                    .settingsMenuPicker()
                     Toggle("Public list", isOn: $isPublic)
                 } footer: {
                     Text(isPublic ? "Anyone can see this list and its items." : "Only you can see this list.")

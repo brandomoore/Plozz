@@ -45,6 +45,11 @@ scan throttles, playback admission, and foreground-only operation. Cached
 catalog reads remain available without authorizing scans. Status distinguishes
 paused execution from a completed scan, preserving the last completed date.
 
+Catalog opening and migration use one actor-confined SQLite handle. A cancelled
+or contended open never exposes it to readers. If a statement still owns the
+handle, retry waits for its owner to finalize it before reopening. A completed
+schema rollback still allows legacy flat metadata reads.
+
 Artwork reference context uses a persisted account/credential-revision marker.
 Unchanged catalogue access, including after relaunch, checks that marker without
 enumerating artwork or starting a write transaction. A changed context backfills

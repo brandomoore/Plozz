@@ -70,7 +70,8 @@ actor ShareEnricher {
     /// v18: cast. A share's detail page had no cast at all — the record had no
     /// field for it, so no provider was ever asked — while a Jellyfin/Plex copy of
     /// the same show showed a full one.
-    static let version = 18
+    /// v19: replace ambiguous namesake matches on reclassification; unchanged v18 matches remain valid.
+    static let version = 19
 
     private let store: ShareCatalogStore
     private let resolver: ShareMetadataResolving
@@ -217,7 +218,7 @@ actor ShareEnricher {
                     deferred += 1
                     continue
                 }
-                batch.append((pending, await request(for: pending)))
+                batch.append((pending, await store.enrichmentRequest(for: pending)))
             }
             index = end
             if batch.isEmpty { continue }
@@ -239,7 +240,8 @@ actor ShareEnricher {
                 let ok = await store.saveEnrichment(
                     itemID: entry.pending.itemID,
                     record,
-                    version: Self.version
+                    version: Self.version,
+                    matching: entry
                 )
                 if ok {
                     processed += 1
@@ -296,14 +298,15 @@ actor ShareEnricher {
         if Task.isCancelled { return }
         guard let pending = await store.pendingEnrichment(forItemID: itemID, version: Self.version) else { return }
         guard !Task.isCancelled else { return }
-        let request = await request(for: pending)
+        let request = await store.enrichmentRequest(for: pending)
         let record = await resolver.resolve(request)
         guard !Task.isCancelled else { return }
         let saved = await store.saveEnrichment(
             itemID: pending.itemID,
             record,
             version: Self.version,
-            countsTowardRetryBudget: false
+            countsTowardRetryBudget: false,
+            matching: (pending, request)
         )
         if saved,
            isPassActive,
@@ -341,26 +344,27 @@ actor ShareEnricher {
         passStartedAt = nil
     }
 
-    /// Builds the resolve request for a pending item, attaching on-disk episode
-    /// title hints for a series so a same-name metadata collision can be resolved
-    /// by content (see ``TVDBClient`` disambiguation). No hints for movies.
-    private func request(for pending: PendingEnrichment) async -> ShareEnrichRequest {
+}
+
+extension ShareCatalogStore {
+    /// Capture the provider inputs on one catalog turn, including local episode evidence.
+    func enrichmentRequest(for pending: PendingEnrichment) -> ShareEnrichRequest {
         var hints: [SeriesEpisodeHint] = []
         var alternates: [String] = []
         var knownTVDBID: String?
         if !pending.isMovie, let key = ShareCatalogID.seriesKey(forSeriesID: pending.itemID) {
-            hints = await store.episodeTitleHints(seriesKey: key).map {
+            hints = episodeTitleHints(seriesKey: key).map {
                 SeriesEpisodeHint(season: $0.season, episode: $0.episode, title: $0.title)
             }
-            alternates = await store.seriesSearchTitleAlternates(seriesKey: key, storedTitle: pending.title)
-            knownTVDBID = await store.seriesEmbeddedTVDBID(seriesKey: key)
+            alternates = seriesSearchTitleAlternates(seriesKey: key, storedTitle: pending.title)
+            knownTVDBID = seriesEmbeddedTVDBID(seriesKey: key)
         }
         // Already-persisted local (NFO/filename) ids let a provider that supports
         // exact-id resolution skip fuzzy title search (see
         // `ShareEnrichRequest.knownProviderIDs`) — never reorders existing
         // sources, only seeds them.
-        let knownProviderIDs = await store.localProviderIDs(forItemID: pending.itemID)
-        let configuredAnime = await store.libraryAnimeContext()
+        let knownProviderIDs = localProviderIDs(forItemID: pending.itemID)
+        let configuredAnime = currentLibraryAnimeContext()
         return ShareEnrichRequest(
             itemID: pending.itemID, title: pending.title, year: pending.year,
             isMovie: pending.isMovie,

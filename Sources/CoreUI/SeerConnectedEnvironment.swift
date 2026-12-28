@@ -5,11 +5,8 @@ import SwiftUI
 /// app root (`RootView` / `PlozziOSRootView`) alongside `\.plozzCardStyle` and
 /// `\.plozzWatchStatusIndicator`.
 ///
-/// Lives in the environment rather than being threaded through view parameters
-/// because the one thing that reads it — the corner mark on a card whose title
-/// isn't in your library — is drawn deep inside `MediaCardPlaybackIndicators`,
-/// under every row, grid and shelf in the app. Passing a `Bool` down all of those
-/// would touch dozens of call sites to answer a question none of them ask.
+/// Shared by poster text and the marks inside `MediaCardPlaybackIndicators`
+/// without threading a connection flag through every row, grid and shelf.
 ///
 /// Defaults to `false`, which is both the safe answer and the common one: most
 /// people never install Seerr, and with it absent an unowned title is still
@@ -19,6 +16,10 @@ private struct PlozzSeerConnectedKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
+    /// Search and its Discover rails have room to spell out an informational
+    /// mark. Seerr request marks still use the standard poster corner.
+    @Entry var plozzShowsLibraryStatusText = false
+
     var plozzSeerConnected: Bool {
         get { self[PlozzSeerConnectedKey.self] }
         set { self[PlozzSeerConnectedKey.self] = newValue }

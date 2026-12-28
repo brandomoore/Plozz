@@ -11,6 +11,38 @@ import XCTest
 final class PlayerOptionsPanelIntegrationTests: XCTestCase {
     private typealias Screen = PlayerControls.SubtitleScreen
 
+    #if os(tvOS)
+    func testVolumeBoostAdjustsInPlaceOnlyWhenSupported() throws {
+        let model = PlayerControlsModel()
+        var actions = PlayerOptionsActions()
+        var replacesSpatialAudio = false
+        actions.setVolumeBoost = { model.volumeBoost = $0; replacesSpatialAudio = $1 }
+        func boostRow() -> PlayerOptionsRowSpec? {
+            PlayerOptionsPanel.audioRows(model: model, actions: actions)
+                .compactMap(\.submenu).first { if case .number = $0.kind { true } else { false } }
+        }
+        XCTAssertNil(boostRow())
+        model.engineCapabilities = [.volumeBoost]
+        XCTAssertTrue(model.hasAudioControls)
+        let row = try XCTUnwrap(boostRow())
+        guard case let .number(_, step) = row.kind else { return XCTFail("Expected an inline adjustment") }
+        for percent in [25, 50, 75, 100, 150, 200, 250, 300, 300] {
+            step(1)
+            XCTAssertEqual(model.volumeBoost.rawValue, percent)
+        }
+        for _ in 0..<9 { step(-1) }
+        XCTAssertEqual(model.volumeBoost, .off)
+        XCTAssertFalse(replacesSpatialAudio)
+        model.engineCapabilities.insert(.surroundVolumeBoost)
+        let surround = try XCTUnwrap(boostRow())
+        XCTAssertEqual(surround.title.key, "Volume Boost")
+        guard case let .number(_, optIn) = surround.kind else { return XCTFail("Expected surround adjustment") }
+        optIn(1)
+        XCTAssertTrue(replacesSpatialAudio)
+        XCTAssertEqual(model.volumeBoost, .quarter)
+    }
+    #endif
+
     func testAudioSyncAndUpscalingUseTheExistingOptionsNavigation() throws {
         throw XCTSkip(
             "The tvOS package-test process reports system audio settings, so the "
@@ -242,7 +274,7 @@ final class PlayerOptionsPanelIntegrationTests: XCTestCase {
         model.playbackSpeed = 1.5
         model.engineCapabilities = [.playbackSpeed]
         XCTAssertEqual(PlayerOptionsPanel.preferredFocus(
-            for: .speed, subtitleScreen: .tracks, model: model),
+            for: .playback, subtitleScreen: .tracks, model: model),
                        .row(PlaybackOptionsPane.speedSlot))
         model.engineCapabilities = []
         XCTAssertNil(PlayerOptionsPanel.preferredFocus(for: .sync, subtitleScreen: .tracks, model: model))

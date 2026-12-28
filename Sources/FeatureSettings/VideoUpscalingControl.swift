@@ -19,6 +19,7 @@ public struct VideoUpscalingControl: View {
             .accessibilityIdentifier("video-upscaling")
             #else
             picker
+                .settingsMenuPicker(inset: false)
                 .accessibilityIdentifier("video-upscaling")
                 .settingsSearchAnchor("video-upscaling")
             #endif
@@ -29,7 +30,7 @@ public struct VideoUpscalingControl: View {
 
     @ViewBuilder private var help: some View {
         if selection == .automatic {
-            Text("Uses Animation for titles marked as animated, and Standard otherwise.")
+            Text("Enhances videos at 720p or below, using Animation for titles marked as animated.")
         }
     }
 

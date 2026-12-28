@@ -1,3 +1,4 @@
+import CoreModels
 import Foundation
 
 /// The live-lineup fields the channel list and guide matching need, in catalogue order.
@@ -11,6 +12,7 @@ struct IPTVLineupEntry: Equatable, Sendable {
     var guideID: String?
     var guideName: String?
     var guideCountry: String?
+    var replayAvailability: LiveTVReplayAvailability?
 
     init(_ record: IPTVRecord) {
         id = record.item.id
@@ -21,11 +23,12 @@ struct IPTVLineupEntry: Equatable, Sendable {
         guideID = record.guideID
         guideName = record.guideName
         guideCountry = record.guideCountry
+        replayAvailability = record.replay?.availability
     }
 
     private init(
         id: String, title: String, channelNumber: Int?, posterURL: URL?, tags: [String],
-        guideID: String?, guideName: String?, guideCountry: String?
+        guideID: String?, guideName: String?, guideCountry: String?, replayAvailability: LiveTVReplayAvailability?
     ) {
         self.id = id
         self.title = title
@@ -35,9 +38,10 @@ struct IPTVLineupEntry: Equatable, Sendable {
         self.guideID = guideID
         self.guideName = guideName
         self.guideCountry = guideCountry
+        self.replayAvailability = replayAvailability
     }
 
-    private static let version: UInt8 = 1
+    private static let version: UInt8 = 2
     private static let absent = UInt32.max
 
     /// Length-prefixed UTF-8 fields; `nil` when a lineup cannot be represented.
@@ -61,6 +65,8 @@ struct IPTVLineupEntry: Equatable, Sendable {
                   append(entry.guideID), append(entry.guideName), append(entry.guideCountry) else { return nil }
             append(UInt32(entry.tags.count))
             for tag in entry.tags { guard append(tag) else { return nil } }
+            append(entry.replayAvailability.map { UInt32($0.retentionDays) } ?? absent)
+            guard append(entry.replayAvailability?.xtreamTimeZoneID) else { return nil }
         }
         return Data(bytes)
     }
@@ -83,7 +89,7 @@ struct IPTVLineupEntry: Equatable, Sendable {
                 let slice = UnsafeRawBufferPointer(rebasing: buffer[offset..<offset + Int(length)])
                 return .some(String(decoding: slice, as: UTF8.self))
             }
-            guard buffer.first == version else { return nil }
+            guard let storedVersion = buffer.first, storedVersion == version || storedVersion == 1 else { return nil }
             offset = 1
             guard let count = integer() else { return nil }
             var entries: [IPTVLineupEntry] = []
@@ -111,9 +117,18 @@ struct IPTVLineupEntry: Equatable, Sendable {
                     guard let value = URL(string: poster) else { return nil }
                     posterURL = value
                 }
+                var availability: LiveTVReplayAvailability?
+                if storedVersion >= 2 {
+                    guard let days = integer(), let zone = text() else { return nil }
+                    if days != absent {
+                        guard let valid = LiveTVReplayAvailability(retentionDays: Int(days), xtreamTimeZoneID: zone)
+                        else { return nil }
+                        availability = valid
+                    } else if zone != nil { return nil }
+                }
                 entries.append(IPTVLineupEntry(
                     id: id, title: title, channelNumber: channelNumber, posterURL: posterURL, tags: tags,
-                    guideID: guideID, guideName: guideName, guideCountry: guideCountry
+                    guideID: guideID, guideName: guideName, guideCountry: guideCountry, replayAvailability: availability
                 ))
             }
             return offset == buffer.count ? entries : nil

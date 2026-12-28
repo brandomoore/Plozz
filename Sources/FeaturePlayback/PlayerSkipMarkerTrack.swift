@@ -34,13 +34,25 @@ enum SkipMarkerTrackLayout {
 
     static func segmentedSections(
         ranges: [Range<Double>], size: CGSize, minimumSectionWidth: CGFloat = 0,
-        restingHeight: CGFloat? = nil, omitShortRanges: Bool = false
+        restingHeight: CGFloat? = nil, omitShortRanges: Bool = false,
+        clipDurations: [TimeInterval] = []
     ) -> [CGRect] {
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return [] }
         let maximumHalfGap: CGFloat = 2
         let minimumInterval = minimumSectionWidth + 2 * maximumHalfGap
         var boundaries: [CGFloat] = [0]
-        for range in ranges {
+        // Contiguous clips share a single cut. Unlike a skip marker, even a
+        // short studio bumper is a separate, seekable item in the queue.
+        if !clipDurations.isEmpty {
+            let total = clipDurations.reduce(0, +)
+            var elapsed: TimeInterval = 0
+            for length in clipDurations.dropLast() {
+                elapsed += length
+                let x = size.width * CGFloat(elapsed / total)
+                if x > (boundaries.last ?? 0), x < size.width { boundaries.append(x) }
+            }
+        }
+        for range in ranges where clipDurations.isEmpty {
             // Discard unreadable skip windows before measuring the remaining gaps.
             // Otherwise a tiny window can erase the start of a long credits section.
             if omitShortRanges, minimumSectionWidth > 0,
@@ -52,7 +64,7 @@ enum SkipMarkerTrackLayout {
             }
         }
         boundaries.append(size.width)
-        if minimumSectionWidth > 0 {
+        if minimumSectionWidth > 0, clipDurations.isEmpty {
             // Inspect the remaining neighbors, including unmarked intervals. Removing
             // both cuts around a tiny piece avoids replacing it with a misleading
             // enlarged segment or a cut through its center.
@@ -119,11 +131,12 @@ enum SkipMarkerTrackLayout {
 
     static func maskPath(
         ranges: [Range<Double>], size: CGSize, minimumSectionWidth: CGFloat = 0,
-        restingHeight: CGFloat? = nil, omitShortRanges: Bool = false
+        restingHeight: CGFloat? = nil, omitShortRanges: Bool = false,
+        clipDurations: [TimeInterval] = []
     ) -> Path {
         let sections = segmentedSections(
             ranges: ranges, size: size, minimumSectionWidth: minimumSectionWidth,
-            restingHeight: restingHeight, omitShortRanges: omitShortRanges
+            restingHeight: restingHeight, omitShortRanges: omitShortRanges, clipDurations: clipDurations
         )
         var mask = Path()
         for index in sections.indices {
@@ -197,15 +210,16 @@ struct PlayerSkipMarkerTrack: View, Equatable {
     let segments: [MediaSegment]
     let duration: TimeInterval
     let height: CGFloat
+    var clipDurations: [TimeInterval] = []
     var minimumSectionWidth: CGFloat = 0
     var restingHeight: CGFloat? = nil
 
     var body: some View {
-        let ranges = SkipMarkerTrackLayout.ranges(segments: segments, duration: duration)
+        let ranges = clipDurations.isEmpty ? SkipMarkerTrackLayout.ranges(segments: segments, duration: duration) : []
         Canvas { context, size in
             let mask = SkipMarkerTrackLayout.maskPath(
                 ranges: ranges, size: size, minimumSectionWidth: minimumSectionWidth,
-                restingHeight: restingHeight, omitShortRanges: true
+                restingHeight: restingHeight, omitShortRanges: true, clipDurations: clipDurations
             )
             context.fill(mask, with: .color(.white))
         }

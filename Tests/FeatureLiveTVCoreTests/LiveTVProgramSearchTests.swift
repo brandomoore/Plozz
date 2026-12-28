@@ -19,7 +19,7 @@ final class LiveTVProgramSearchTests: XCTestCase {
         let requestedRange = DateInterval(start: now.addingTimeInterval(2 * 86_400), duration: 3_600)
         let expected = program("future", channelID: "library", title: "Future Needle", offset: 2 * 86_400)
         var calls = 0
-        imports.generatedProgramLoader = { ids, range in
+        imports.generatedProgramLoader = { ids, range, _, _ in
             calls += 1
             XCTAssertEqual(ids, ["library"])
             XCTAssertEqual(range, requestedRange)
@@ -38,7 +38,7 @@ final class LiveTVProgramSearchTests: XCTestCase {
         let imports = LiveTVPrototypeImportModel(loader: ProgramSearchNoNetworkLoader())
         let model = LiveTVPrototypeModel(now: now, channels: [])
         try imports.setGeneratedCatalog(channels: [channel("library", source: .plozz)], programs: [], into: model)
-        imports.generatedProgramLoader = { _, _ in throw LiveTVCacheError.unavailable }
+        imports.generatedProgramLoader = { _, _, _, _ in throw LiveTVCacheError.unavailable }
         do {
             _ = try await imports.searchPrograms(
                 query: "Needle", range: .init(start: now, duration: 3_600), catalog: model
@@ -165,7 +165,7 @@ final class LiveTVProgramSearchTests: XCTestCase {
     }
 }
 
-private actor ProgramSearchNoNetworkLoader: LiveTVSourceLoading {
+actor ProgramSearchNoNetworkLoader: LiveTVSourceLoading {
     private(set) var requests = 0
     func loadPlaylist(from url: URL) async throws -> LiveTVPlaylistImport {
         requests += 1

@@ -1,9 +1,62 @@
 #if os(iOS)
+import CoreNetworking
+import CoreUI
 import SwiftUI
 import UIKit
 
 extension EnvironmentValues {
     @Entry var plozziOSPickerFlight: PlozziOSProfileAvatarFlight?
+}
+
+/// Keep both profiles' backgrounds on the compositor while activation is working
+/// on the main thread. Inserting a SwiftUI mesh for the incoming profile can snap.
+struct PlozziOSPickerBackground: UIViewRepresentable {
+    let palette: ThemePalette
+    let gradient: Bool
+    let reduceMotion: Bool
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.isOpaque = true
+        return view
+    }
+
+    final class Coordinator {
+        var palette: ThemePalette?
+        var gradient: Bool?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        let previous = context.coordinator
+        if reduceMotion { view.layer.removeAnimation(forKey: "profile-background") }
+        guard previous.palette != palette || previous.gradient != gradient else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if previous.palette != nil, !reduceMotion {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = 0.8
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            view.layer.add(fade, forKey: "profile-background")
+        }
+        view.backgroundColor = UIColor(palette.backgroundBase)
+        if gradient {
+            // The stock mesh uses unit coordinates, so the same texture fills any viewport.
+            let renderer = ImageRenderer(content: AmbientGradientBackground(palette: palette)
+                .frame(width: 256, height: 256))
+            let image = renderer.cgImage
+            if image == nil { PlozzLog.app.error("Could not render the profile picker's gradient background") }
+            view.layer.contents = image
+        } else {
+            view.layer.contents = nil
+        }
+        previous.palette = palette
+        previous.gradient = gradient
+        CATransaction.commit()
+    }
 }
 
 /// The name and artwork share one presentation layer throughout the flight.
@@ -66,9 +119,36 @@ final class PlozziOSProfileAvatarFlight {
 
     final class Viewport: UIView {
         fileprivate private(set) var landsAt: CFTimeInterval?
-        fileprivate var backdrop = UIColor.clear
+        private let backdrop = CALayer()
         private var avatar: UIView?
         private var destination: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backdrop.opacity = 0
+            layer.addSublayer(backdrop)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        fileprivate func updateBackdrop(_ color: UIColor, reduceMotion: Bool) {
+            let target = color.resolvedColor(with: traitCollection).cgColor
+            if reduceMotion { backdrop.removeAnimation(forKey: "profile-theme") }
+            guard target != backdrop.backgroundColor else { return }
+            let current = backdrop.presentation()?.backgroundColor ?? backdrop.backgroundColor
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            backdrop.backgroundColor = target
+            if let current, !reduceMotion {
+                let fade = CABasicAnimation(keyPath: "backgroundColor")
+                fade.fromValue = current
+                fade.toValue = target
+                fade.duration = 0.8
+                fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                backdrop.add(fade, forKey: "profile-theme")
+            }
+            CATransaction.commit()
+        }
 
         fileprivate func fly(_ snapshot: UIView, from source: CGRect, targetSize: CGFloat, reduceMotion: Bool) {
             CATransaction.begin()
@@ -77,7 +157,6 @@ final class PlozziOSProfileAvatarFlight {
             avatar = snapshot
             snapshot.isAccessibilityElement = false
             snapshot.bounds = CGRect(origin: .zero, size: source.size)
-            backgroundColor = backdrop
             addSubview(snapshot)
             let scale = targetSize / source.width
             snapshot.center = destination
@@ -100,21 +179,24 @@ final class PlozziOSProfileAvatarFlight {
                 flight.beginTime = snapshot.layer.convertTime(start, from: nil)
                 landsAt = start + flight.duration
                 snapshot.layer.add(flight, forKey: "profile-to-center")
-                // Only the background color fades in. The moving identity stays
-                // opaque while the rest of the still-mounted picker dissolves.
-                let dissolve = CABasicAnimation(keyPath: "backgroundColor")
-                let color = backdrop.resolvedColor(with: traitCollection)
-                dissolve.fromValue = color.withAlphaComponent(0).cgColor
-                dissolve.toValue = color.cgColor
+                // Revealing the cover and changing its theme are independent:
+                // activation can deliver a new palette anywhere along the flight.
+                let dissolve = CABasicAnimation(keyPath: "opacity")
+                dissolve.fromValue = 0
+                dissolve.toValue = 1
                 dissolve.duration = 0.36
                 dissolve.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                layer.add(dissolve, forKey: "picker-dissolve")
+                backdrop.add(dissolve, forKey: "picker-dissolve")
             }
             CATransaction.commit()
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            backdrop.frame = bounds
+            CATransaction.commit()
             // Rotation / window resize during a hold. Don't restart the flight
             // for ordinary layout passes caused by Home appearing behind us.
             if let avatar, avatar.center != destination {
@@ -129,18 +211,19 @@ final class PlozziOSProfileAvatarFlight {
             if !visible {
                 landsAt = nil
                 avatar?.layer.removeAnimation(forKey: "profile-to-center")
-                layer.removeAnimation(forKey: "picker-dissolve")
+                backdrop.removeAnimation(forKey: "picker-dissolve")
             }
-            backgroundColor = visible ? backdrop : .clear
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            backdrop.opacity = visible ? 1 : 0
+            CATransaction.commit()
         }
 
         fileprivate func clear() {
-            landsAt = nil
-            layer.removeAnimation(forKey: "picker-dissolve")
+            showSnapshot(false)
             avatar?.layer.removeAllAnimations()
             avatar?.removeFromSuperview()
             avatar = nil
-            backgroundColor = .clear
         }
     }
 }
@@ -167,6 +250,7 @@ struct PlozziOSAvatarFlightSurface: UIViewRepresentable {
     let selected: String?
     let showing: Bool
     let backdrop: UIColor
+    let reduceMotion: Bool
 
     func makeUIView(context: Context) -> PlozziOSProfileAvatarFlight.Viewport {
         let view = PlozziOSProfileAvatarFlight.Viewport()
@@ -177,7 +261,7 @@ struct PlozziOSAvatarFlightSurface: UIViewRepresentable {
 
     func updateUIView(_ view: PlozziOSProfileAvatarFlight.Viewport, context: Context) {
         flight.viewport = view
-        view.backdrop = backdrop
+        view.updateBackdrop(backdrop, reduceMotion: reduceMotion)
         flight.update(selected: selected, showing: showing)
     }
 

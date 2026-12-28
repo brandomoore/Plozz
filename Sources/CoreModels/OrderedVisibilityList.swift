@@ -104,6 +104,14 @@ public enum OrderedVisibilityList {
         /// Every element, enabled first then disabled — the flattened order the
         /// tvOS lift-and-step interaction reasons about.
         public var combined: [Element] { enabled + disabled }
+
+        public func restoring(_ element: Element, at index: Int) -> Self? {
+            guard let hidden = disabled.firstIndex(of: element), index >= 0 else { return nil }
+            var updated = self
+            updated.disabled.remove(at: hidden)
+            updated.enabled.insert(element, at: min(index, enabled.count))
+            return updated
+        }
     }
 
     /// The flattened representation used by the native iOS `List` reorder

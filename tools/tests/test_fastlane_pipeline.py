@@ -62,19 +62,33 @@ def harness.sh(command)
   ""
 end
 def harness.asc_api_key; { key: "fixture" }; end
+module Spaceship
+  module ConnectAPI
+    class App
+      def self.find(*); new; end
+      def get_app_store_versions(includes:)
+        record = Struct.new(:platform, :version_string, :app_version_state, :app_store_state)
+        rows = JSON.parse(ENV.fetch("STORE_VERSIONS", '[["IOS","2026.9.17","WAITING_FOR_REVIEW"],["TV_OS","2026.9.9","READY_FOR_DISTRIBUTION"]]'))
+        rows.map { |row| record.new(*row) }
+      end
+    end
+  end
+end
 def harness.select_release_xcode; end
 def harness.require_crash_reporting_dsn; end
 def harness.require_sentry_symbols
   @events << "symbol preflight"
   raise "symbol preflight failed" if ENV["SCENARIO"] == "symbol_preflight_failure"
 end
-def harness.upload_sentry_symbols
-  @events << "symbols both"
+def harness.upload_sentry_symbols(targets = nil)
+  @events << (targets&.map { |target| target[:name] } == ["macOS"] ? "symbols Mac" : "symbols both")
   raise "symbols failed" if ENV["SCENARIO"] == "symbol_failure"
+  ENV["STORE_VERSIONS"] = ENV["LATE_STORE_VERSIONS"] if ENV["LATE_STORE_VERSIONS"]
 end
 def harness.next_build_number; @events << "number"; 39; end
 def harness.marketing_version; "2026.9.17"; end
 def harness.release_notes_entry
+  return JSON.parse(ENV["ENTRY"]) if ENV["ENTRY"]
   { "id" => "release/039", "version" => "2026.9.29",
     "marketingVersion" => "2026.9.17", "build" => 39, "sections" => [
     { "category" => "Updated", "items" => ["Shared", { "text" => "TV only", "platforms" => ["tvOS"] }] },
@@ -93,13 +107,16 @@ def harness.build_app(**options)
   applications = File.join(singleton_class.const_get(:REPO_ROOT), options.fetch(:archive_path), "Products", "Applications")
   FileUtils.mkdir_p(File.join(applications, "#{options.fetch(:scheme)}.app"))
   FileUtils.mkdir_p(File.join(applications, "Unexpected.app")) if ENV["SCENARIO"] == "ambiguous_archive"
+  if options[:scheme] == "PlozzMac" && ENV["SCENARIO"] != "missing_export"
+    File.join(singleton_class.const_get(:REPO_ROOT), options[:output_directory], "#{options[:output_name]}.pkg")
+  end
 end
 def harness.tag_github_release(*arguments); @events << "tag"; @tag_arguments = arguments; end
 PlozzTestflightPipeline.define_singleton_method(:validate_jobs!) do |jobs|
-  harness.events << "validate IPAs"
+  harness.events << (jobs.first[:options][:pkg] ? "validate PKG" : "validate IPAs")
 end
 PlozzTestflightPipeline.define_singleton_method(:upload_all) do |**arguments|
-  harness.events << "upload both"
+  harness.events << (arguments[:jobs].size == 1 ? "upload Mac" : "upload both")
   harness.instance_variable_set(:@jobs, arguments[:jobs])
   raise PlozzTestflightPipeline::Failure.new([]) if ENV["SCENARIO"] == "upload_failure"
   []
@@ -205,7 +222,7 @@ module Pilot
   class BuildManager
     Group = Struct.new(:name, :is_internal_group)
     App = Struct.new(:get_beta_groups)
-    Build = Struct.new(:id, :app_version, :version, :processing_state, :build_beta_detail)
+    Build = Struct.new(:id, :app_version, :version, :processing_state, :build_beta_detail, :platform)
     Detail = Struct.new(:internal_build_state, :external_build_state)
     def start(options); @options = options; end
     def app
@@ -220,7 +237,7 @@ module Pilot
     def wait_for_build_processing_to_be_complete(*)
       raise "sentinel processing failure" if ENV["WORKER_SCENARIO"] == "processing_failure"
       version = ENV["WORKER_SCENARIO"] == "wrong_build" ? "wrong" : @options[:app_version]
-      Build.new("build-id", version, @options[:build_number], "VALID", nil)
+      Build.new("build-id", version, @options[:build_number], "VALID", nil, ENV.fetch("PROCESSED_PLATFORM", "TV_OS"))
     end
     def distribute(options, build: nil)
       raise "sentinel distribution failure" if ENV["WORKER_SCENARIO"] == "distribution_failure"
@@ -403,6 +420,64 @@ class FastlanePipelineTests(unittest.TestCase):
         self.assertIn("'test.preserve=value'", result["git_parameters"])
         self.assertTrue(all(options["clean"] is False for options in result["options"]))
 
+    def test_mac_beta_builds_and_distributes_only_the_selected_pkg(self) -> None:
+        source = FASTFILE_HARNESS.replace("  harness.beta\n", '  harness.beta(platform: "macos")\n')
+        entry = {"id": "release/039", "version": "2026.9.29", "marketingVersion": "2026.9.17", "build": 39,
+                 "sections": [{"category": "New", "items": [{"text": "Desktop", "platforms": ["macOS"]}]}]}
+        versions = json.dumps([["MAC_OS", "2026.9.17", "PREPARE_FOR_SUBMISSION"]])
+        args = dict(ENTRY=json.dumps(entry), STORE_VERSIONS=versions)
+        result = self.ruby(source, **args)
+        self.assertIsNone(result["error"], result)
+        self.assertEqual(result["events"], ["symbol preflight", "number", "gate", "PlozzMac", "validate disc PlozzMac",
+                                            "validate PKG", "symbols Mac", "upload Mac", "tag"])
+        options, = result["options"]
+        self.assertEqual(options["destination"], "generic/platform=macOS")
+        self.assertIn("ARCHS=arm64", options["xcargs"])
+        self.assertFalse(options["export_options"]["manageAppVersionAndBuildNumber"])
+        job, = result["jobs"]
+        upload = job["options"]
+        self.assertNotIn("ipa", upload)
+        self.assertEqual(upload["app_platform"], "osx")
+        self.assertEqual(upload["app_identifier"], "com.thatcube.Plozz")
+        self.assertTrue(upload["pkg"].endswith("/build/Plozz-macOS.pkg"))
+        self.assertEqual(upload["changelog"], "Plozz 2026.9.29 (39)\n\nNew\n• Desktop")
+        self.assertEqual(result["tag_arguments"][1], upload["changelog"])
+        self.assertEqual(upload["groups"], ["Plozz External"])
+        self.assertTrue(upload["submit_beta_review"])
+        self.assertTrue(upload["distribute_external"])
+        closed = json.dumps([["MAC_OS", "2026.9.17", "READY_FOR_DISTRIBUTION"]])
+        for lane, env in [
+            (source, {}), (FASTFILE_HARNESS, args), (source, {**args, "STORE_VERSIONS": "[]"}),
+            (source, {**args, "LATE_STORE_VERSIONS": closed}), (source, {**args, "SCENARIO": "missing_export"}),
+            (source.replace('platform: "macos"', 'platform: "typo"'), args),
+        ]:
+            with self.subTest(env=env):
+                failed = self.ruby(lane, **env)
+                self.assertTrue(failed["error"], failed)
+                self.assertIsNone(failed["jobs"])
+                self.assertNotIn("tag", failed["events"])
+
+    def test_beta_stops_before_archiving_if_either_store_version_is_closed(self) -> None:
+        for platform, version, current, legacy in (
+            ("TV_OS", "2026.9.17", "READY_FOR_DISTRIBUTION", "READY_FOR_SALE"),
+            ("IOS", "2026.10.1", None, "READY_FOR_SALE"),
+            ("TV_OS", "2026.9.17", "PENDING_DEVELOPER_RELEASE", None),
+        ):
+            with self.subTest(platform=platform, version=version):
+                rows = [["IOS", "2026.9.17", "WAITING_FOR_REVIEW"], ["TV_OS", "2026.9.9", "READY_FOR_DISTRIBUTION"],
+                        [platform, version, current, legacy]]
+                result = self.ruby(FASTFILE_HARNESS, STORE_VERSIONS=json.dumps(rows))
+                self.assertEqual(result["events"], ["symbol preflight"])
+                self.assertIn(f"App Store version {version}", result["error"])
+                self.assertIn(current or legacy, result["error"])
+
+    def test_beta_rechecks_store_approval_before_either_worker_starts(self) -> None:
+        rows = [["TV_OS", "2026.9.9", "READY_FOR_DISTRIBUTION"], ["IOS", "2026.9.17", "READY_FOR_DISTRIBUTION"]]
+        result = self.ruby(FASTFILE_HARNESS, LATE_STORE_VERSIONS=json.dumps(rows))
+        self.assertIn("iOS/iPadOS", result["error"])
+        self.assertEqual(result["events"][-1], "symbols both")
+        self.assertNotIn("upload both", result["events"])
+
     def test_real_apple_version_resolver_uses_catalog_and_pins_the_invocation(self) -> None:
         source = FASTFILE_HARNESS.split("module AppleBuildLease")[0] + r"""
 require "open3"
@@ -459,6 +534,7 @@ puts JSON.generate(selected: selected, error: error)
             ([[["TV_OS", "51"], ["IOS", "51.1"]]], "51.1", None),
             ([[["TV_OS", "51.1.0"]]], "51.1", None),
             ([[["TV_OS", "51.1"]]], "51.1.1", "51.1.1"),
+            ([[["IOS", "51"]], [["MAC_OS", "52"]]], "52", None),
             ([[["TV_OS", "51.1"]]], "51.100", None),
         ):
             with self.subTest(pages=pages, selected=selected):
@@ -486,9 +562,13 @@ puts JSON.generate(commands: harness.instance_variable_get(:@commands))
             with self.subTest(build=build):
                 commands = self.ruby(source, BUILD=build)["commands"]
                 tag = "release/" + build.zfill(3) if "." not in build else "release/0" + build
-                self.assertTrue(any(f"tag -a {tag} " in command for command in commands))
+                if build == "51.1":  # Already exists in the mocked tag list.
+                    self.assertTrue(any(f"refs/tags/{tag}^{{commit}}" in c for c in commands))
+                    self.assertFalse(any(f"tag -a {tag} " in c for c in commands))
+                else:
+                    self.assertTrue(any(f"tag -a {tag} " in c for c in commands))
                 self.assertTrue(any(f"{previous}..{tag}" in command for command in commands))
-                self.assertTrue(any(f"git push origin {tag}" in command for command in commands))
+                self.assertTrue(any(f"git push origin refs/tags/{tag}" in command for command in commands))
                 self.assertFalse(any(" -f " in command for command in commands))
 
     def test_empty_platform_fallback_retains_public_version(self) -> None:
@@ -522,6 +602,27 @@ puts JSON.generate(commands: harness.instance_variable_get(:@commands).map { |c|
         self.assertEqual(command[command.index("--title") + 1], "2026.9.29 (45)")
         self.assertIn("release/045", command)
         self.assertIn("--prerelease", command)
+
+    def test_store_upload_reuses_matching_source_tag_without_publishing(self) -> None:
+        source = FASTFILE_HARNESS.split("module AppleBuildLease")[0] + r"""
+def harness.sh(command)
+  (@commands ||= []) << command
+  return "release/045\n" if command.include?("git tag --list")
+  return "release/045\n" if command.include?("gh api") && ENV["EXISTING"] == "yes"
+  ""
+end
+harness.define_singleton_method(:marketing_version) { "2026.9.25" }
+harness.tag_github_release("45", "", false, "2026.9.29")
+puts JSON.generate(commands: harness.instance_variable_get(:@commands))
+"""
+        commands = self.ruby(source, EXISTING="yes")["commands"]
+        self.assertTrue(any("refs/tags/release/045^{commit}" in c and "rev-parse HEAD" in c for c in commands))
+        self.assertTrue(any("git push origin refs/tags/release/045" in c for c in commands))
+        self.assertFalse(any("tag -a" in c or "gh release" in c for c in commands))
+        commands = self.ruby(source, EXISTING="no")["commands"]
+        create, = [c for c in commands if "gh release create" in c]
+        self.assertIn("--prerelease", create)
+        self.assertNotIn("--latest", create)
 
     def test_failure_never_tags_or_blindly_retries(self) -> None:
         for scenario, last_event in (
@@ -662,13 +763,24 @@ pilot = FastlaneCore::Configuration.create(
   Pilot::Options.available_options, job[:options].merge(api_key: { key: "fixture" })
 )
 raise "Pilot option changed" unless pilot[:groups] == ["Plozz External"] && pilot[:expire_previous_builds] == false
+mac = PlozzTestflightPipeline.job(
+  name: "macOS", app_identifier: "com.thatcube.Plozz", platform: "osx",
+  pkg: ENV.fetch("PKG"), version: "2026.9.17", build_number: "40",
+  notes: "Desktop", group: "Plozz External"
+)
+mac_pilot = FastlaneCore::Configuration.create(
+  Pilot::Options.available_options, mac[:options].merge(api_key: { key: "fixture" })
+)
+raise "Wrong Mac artifact" unless mac_pilot[:app_platform] == "osx" && mac_pilot[:pkg] == ENV.fetch("PKG") && !mac_pilot[:ipa]
 puts JSON.generate(commands: commands.map { |command| Shellwords.split(command) })
 """
         ipa = self.directory / "configuration-fixture.ipa"
         ipa.write_bytes(b"fixture")
+        pkg = self.directory / "configuration-fixture.pkg"
+        pkg.write_bytes(b"fixture")
         result = self.ruby(
             source, GEM_PATH=str(libexec), BUILD_OPTIONS=json.dumps(options),
-            GYM_CLONED_SOURCE_PACKAGES_PATH="must-not-be-appended", IPA=str(ipa),
+            GYM_CLONED_SOURCE_PACKAGES_PATH="must-not-be-appended", IPA=str(ipa), PKG=str(pkg),
             PILOT_EXPIRE_PREVIOUS_BUILDS="true", PILOT_DISTRIBUTE_ONLY="true",
             PILOT_SKIP_SUBMISSION="true",
         )
@@ -915,6 +1027,18 @@ puts JSON.generate(error: error)
                 self.assertEqual(result["error"] is None, valid, result)
                 if not valid:
                     self.assertIn("does not match the approved release", result["error"])
+
+    def test_mac_worker_refuses_a_matching_build_on_the_wrong_platform(self) -> None:
+        worker = self.directory / "mac-worker.rb"
+        worker.write_text(MOCK_PILOT_WORKER)
+        jobs = [{"name": "macOS", "options": {"app_version": "2026.9.17", "build_number": "39",
+                 "changelog": "TV only", "app_platform": "osx", "groups": ["Plozz External"]}}]
+        for platform in ("MAC_OS", "IOS"):
+            result = self.ruby(SUPERVISOR, WORKER=str(worker), JOBS=json.dumps(jobs),
+                               WORKER_SCENARIO="success", PROCESSED_PLATFORM=platform)
+            self.assertEqual(result["success"], platform == "MAC_OS")
+            if platform == "IOS":
+                self.assertEqual(result["results"][0]["state"]["error_code"], "uploaded_build_mismatch")
 
     def test_worker_reports_exact_stages_and_observed_external_state(self) -> None:
         worker = self.directory / "pilot-worker.rb"

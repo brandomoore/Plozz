@@ -5,6 +5,33 @@ import XCTest
 
 @MainActor
 final class SeerDiscoveryStatusTests: XCTestCase {
+    func testTitleDetailsPreferYouTubeTrailersAndIgnoreUnusableVideos() async throws {
+        let http = SeerRecordingHTTPClient()
+        let seer = service(http)
+        let movie = MediaItem(id: "seer:movie:438631", title: "Dune", kind: .movie, providerIDs: ["Tmdb": "438631"])
+        http.stub(pathSuffix: "/movie/438631", json: """
+        {"mediaInfo":{"status":2},"relatedVideos":[
+          {"site":"YouTube","type":"Teaser","key":"M7lc1UVf-VE"},
+          {"site":"YouTube","type":"Trailer","key":42},
+          {"site":"Vimeo","type":"Trailer","key":"aqz-KE-bpKQ"},
+          {"site":"YouTube","type":"Trailer","key":"https://youtu.be/aqz-KE-bpKQ"},
+          {"site":"YouTube","type":"Trailer","key":"n9xhJrPXop4"}
+        ]}
+        """)
+        let details = await seer.requestAvailability(for: movie)
+        XCTAssertEqual(details?.status, .pending)
+        XCTAssertEqual(details?.youTubeTrailerVideoID, "n9xhJrPXop4")
+
+        let show = MediaItem(id: "seer:series:42", title: "Show", kind: .series, providerIDs: ["Tmdb": "42"])
+        http.stub(pathSuffix: "/tv/42", json: """
+        {"relatedVideos":[{"site":"YouTube","type":"Clip","key":"aqz-KE-bpKQ"},
+                          {"site":"YouTube","type":"Teaser","key":"M7lc1UVf-VE"}]}
+        """)
+        let series = await seer.requestAvailability(for: show)
+        XCTAssertEqual(series?.youTubeTrailerVideoID, "M7lc1UVf-VE")
+        XCTAssertEqual(http.sent.count, 2)
+    }
+
     func testStatusRefreshRetainsQueuedDownloadEvidenceWithoutProgress() async throws {
         let http = SeerRecordingHTTPClient()
         http.stub(pathSuffix: "/movie/42", json:

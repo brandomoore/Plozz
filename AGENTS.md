@@ -12,6 +12,10 @@ configuration and credentials out of committed guidance.
 
 - Read the relevant code and module README before editing. Check the working
   tree and preserve unrelated or uncommitted work.
+- For Discord screenshots and videos in issue reports or replies, use the
+  [mirrored media reader](docs/discord-bridge.md#reading-mirrored-screenshots).
+  Retrieve the original recording and choose the analysis method that best
+  fits the report and available tools. Preview frames are optional.
 - For Live TV changes, consult the [IPTV history](docs/iptv-history.md) for
   historical context, not a specification.
 - Keep changes focused on the requested behavior. Reuse existing helpers,
@@ -22,8 +26,9 @@ configuration and credentials out of committed guidance.
 - Put shared behavior in the appropriate `Feature*Core`, core, or runtime
   module; keep the app shells thin. See the
   [architecture map](.github/CONTRIBUTING.md#architecture).
-- Use `MediaProvider` above the provider layer. Jellyfin and Plex are co-equal
-  backends; preserve the other supported providers and report intentional
+- Use `MediaProvider` above the provider layer. Follow the
+  [supported-source inventory](.github/CONTRIBUTING.md#supported-sources), not a
+  Jellyfin/Plex-only model. Preserve every affected source and report intentional
   capability differences rather than silently dropping support.
 - Preserve profile, account, server-user, and parental-authorization boundaries,
   including after asynchronous work. Reuse the existing settings models and
@@ -72,6 +77,12 @@ behavior, check affected platforms and providers, and expand coverage when the
 evidence requires it. Do not describe a focused run, skipped test, or missing
 result as a full pass.
 
+At each meaningful UI handoff (feature, fix or revision), run the
+[visual review workflow](docs/screenshots.md#feature-review) and **show the
+result inline**. Scope feedback rounds to what changed, include motion when
+it matters, and follow the small-change and reuse rules there. Never substitute
+another screen or present stale evidence as current.
+
 For observing real behaviour on a simulator or a physical device — log capture,
 frame recording, in-app presentation diagnostics, and which paths need a human —
 follow [agent device debugging](docs/agent-device-debugging.md). It records the
@@ -101,17 +112,22 @@ before the required checks finish.
 - Do not work around a blocked build by deleting unrelated outputs, purging
   shared developer caches, or resetting shared services. Preserve release evidence
   and follow the [build-lease protocol](docs/apple-maintenance-windows.md).
-- A code change does not authorize device installation, credential/signing
-  changes, merging, or distribution. Obtain explicit authorization for those
-  actions. TestFlight/App Store delivery also requires approved notes for the
-  exact candidate; follow [release identity and delivery](docs/release-versioning.md)
-  and the existing release pipeline.
+- Unless standing local authorization applies (for example, a dedicated local
+  test device declared in private machine guidance), a code change does not
+  authorize device installation, credential/signing changes, merging, or
+  distribution. Obtain explicit authorization for those actions. TestFlight/App
+  Store delivery also requires approved notes for the exact candidate; follow
+  [release identity and delivery](docs/release-versioning.md) and the existing
+  release pipeline.
 
 ## Hand off clearly
 
 Before committing issue-related work, follow the
 [commit issue-reference requirements](.github/CONTRIBUTING.md#commit-issue-references):
 the fixing commit itself must reference the issue, not a separate issue comment.
+
+Once your work is on `main`, leave no landed branch behind; see
+[branch cleanup](.github/CONTRIBUTING.md#branch-cleanup).
 
 Follow the issue and pull-request workflow in CONTRIBUTING. Explain the behavior
 changed, relevant tradeoffs, checks actually run, and remaining limitations.

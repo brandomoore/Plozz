@@ -105,6 +105,9 @@ struct AppLanguagePicker: View {
         #if os(tvOS)
         if isCategoryRow, translationIssueURL != nil {
             Button("Send Feedback") {
+                // Keep other categories from taking focus as the sheet closes.
+                navigation?.select(.language)
+                navigation?.restoringSidebar = true
                 showingFeedback = true
             }
             .accessibilityIdentifier("settings-language-feedback")

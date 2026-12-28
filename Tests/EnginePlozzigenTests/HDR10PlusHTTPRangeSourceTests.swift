@@ -4,6 +4,40 @@ import AetherEngine
 @testable import EnginePlozzigen
 
 final class HDR10PlusHTTPRangeSourceTests: XCTestCase {
+    func testNativePlayerTitleReadsOnePrefixNotChapterOrTrackTitles() async throws {
+        for (name, expected) in [("container-title", "Aurora & Observatory"), ("chapters", nil)] {
+            let file = try XCTUnwrap(Bundle.module.url(
+                forResource: name, withExtension: "mkv", subdirectory: "Fixtures"
+            ))
+            let payload = try Data(contentsOf: file) + Data(repeating: 0, count: 512 * 1024)
+            let scenario = HDR10PlusHTTPStub.Scenario(payload: payload)
+            var parts = try XCTUnwrap(URLComponents(
+                url: HDR10PlusHTTPStub.register(scenario), resolvingAgainstBaseURL: false
+            ))
+            parts.user = "viewer"
+            parts.password = "fixture"
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [HDR10PlusHTTPStub.self]
+            let title = await PlozzigenMatroskaTitle.read(from: try XCTUnwrap(parts.url), configuration: configuration)
+            XCTAssertEqual(title, expected)
+            XCTAssertEqual(scenario.snapshot.requests, 1)
+            XCTAssertEqual(scenario.snapshot.delivered, 64 * 1024)
+            XCTAssertTrue(scenario.lock.withLock { scenario.receivedScopedAuthorization })
+        }
+    }
+
+    func testNativePlayerTitleNeverRedirectsSharePassword() async throws {
+        let scenario = HDR10PlusHTTPStub.Scenario(redirect: try XCTUnwrap(URL(string: "https://example.invalid/next")))
+        var parts = try XCTUnwrap(URLComponents(url: HDR10PlusHTTPStub.register(scenario), resolvingAgainstBaseURL: false))
+        parts.user = "viewer"
+        parts.password = "fixture"
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HDR10PlusHTTPStub.self]
+        let title = await PlozzigenMatroskaTitle.read(from: try XCTUnwrap(parts.url), configuration: configuration)
+        XCTAssertNil(title)
+        XCTAssertEqual(scenario.snapshot.requests, 1)
+    }
+
     func testCombinedPublicEngineProbeUsesStrictHTTPReader() async {
         let fixture = HDR10PlusHTTPStub.Scenario(payload: HDR10PlusTestFixture.positive)
         let (source, budget) = makeSource(fixture, bytes: 8 * 1024 * 1024)
@@ -218,6 +252,7 @@ private final class HDR10PlusHTTPStub: URLProtocol, @unchecked Sendable {
         let payload: Data?
         let lock = NSLock()
         var requests = 0
+        var receivedScopedAuthorization = false
         var delivered = 0
         var stops = 0
 
@@ -266,7 +301,11 @@ private final class HDR10PlusHTTPStub: URLProtocol, @unchecked Sendable {
             return
         }
         self.scenario = scenario
-        scenario.lock.withLock { scenario.requests += 1 }
+        scenario.lock.withLock {
+            scenario.requests += 1
+            scenario.receivedScopedAuthorization = url.user == nil && url.password == nil
+                && request.value(forHTTPHeaderField: "Authorization") == "Basic " + Data("viewer:fixture".utf8).base64EncodedString()
+        }
         if scenario.stall { return }
         if let redirect = scenario.redirect, url != redirect {
             let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: nil,

@@ -5,6 +5,8 @@ import Foundation
 
 @MainActor
 final class PlozziOSSettingsModel {
+    private let namespace: String?
+    let appLanguage: AppLanguageSettingsModel
     let theme: ThemeSettingsModel
     let contentRatings: ContentRatingSettingsModel
     let transparency: TransparencyPreferenceModel
@@ -30,9 +32,12 @@ final class PlozziOSSettingsModel {
 
     init(
         namespace: String? = nil,
+        appLanguage: AppLanguageSettingsModel? = nil,
+        retainingLocalSettingsFrom previous: PlozziOSSettingsModel? = nil,
         allowsDiscovery: @escaping @MainActor () -> Bool = { true },
         isSeerrConfigured: @escaping @MainActor () -> Bool = { false }
     ) {
+        self.namespace = namespace
         theme = ThemeSettingsModel(
             store: ThemeSettingsStore(namespace: namespace)
         )
@@ -59,7 +64,7 @@ final class PlozziOSSettingsModel {
             layoutStore: NavigationLibraryLayoutStore(namespace: namespace),
             librariesSnapshotStore: NavigationLibrariesSnapshotStore(namespace: namespace)
         )
-        navigation.setDiscoveryPolicy(allowed: allowsDiscovery, isSeerrConfigured: isSeerrConfigured)
+        navigation.setDiscoveryPolicy(allowsDiscovery)
         playback = PlaybackSettingsModel(
             store: PlaybackSettingsStore(namespace: namespace)
         )
@@ -84,9 +89,13 @@ final class PlozziOSSettingsModel {
         spoilers = SpoilerSettingsModel(
             store: SpoilerSettingsStore(namespace: namespace)
         )
-        nightShift = NightShiftSettingsModel(
-            store: NightShiftSettingsStore(namespace: namespace)
-        )
+        if let previous, previous.namespace == namespace {
+            self.appLanguage = previous.appLanguage
+            nightShift = previous.nightShift
+        } else {
+            self.appLanguage = appLanguage ?? AppLanguageSettingsModel(store: AppLanguageSettingsStore(namespace: namespace))
+            nightShift = NightShiftSettingsModel(store: NightShiftSettingsStore(namespace: namespace))
+        }
         hero = HeroSettingsModel(
             store: HeroSettingsStore(namespace: namespace)
         )
@@ -98,6 +107,7 @@ final class PlozziOSSettingsModel {
         detailPage = DetailPageSettingsModel(
             store: DetailPageSettingsStore(namespace: namespace)
         )
+        hero.setRatingSources { [detailPage] in detailPage }
         libraryPresentation = LibraryPresentationSettingsModel(
             store: LibraryPresentationSettingsStore(namespace: namespace)
         )

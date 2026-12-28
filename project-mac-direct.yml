@@ -1,0 +1,28 @@
+include:
+  - project.yml
+targets:
+  PlozzMacWidgets:
+    settings:
+      base:
+        CODE_SIGN_STYLE: Manual
+  PlozzMac:
+    info:
+      path: .build/mac-direct/PlozzDirect-Info.plist
+      properties:
+        SUFeedURL: "https://raw.githubusercontent.com/brandomoore/Plozz/main/docs/mac-updates/$(PLOZZ_UPDATE_ARCH).xml"
+        SUPublicEDKey: "$(PLOZZ_SPARKLE_KEY)"
+        SUEnableInstallerLauncherService: true
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: false
+        SURequireSignedFeed: true
+        SUVerifyUpdateBeforeExtraction: true
+    settings:
+      base:
+        PLOZZ_DIRECT_ENTITLEMENTS: Config/MacDirect.entitlements
+        CODE_SIGN_ENTITLEMENTS: "$(PLOZZ_DIRECT_ENTITLEMENTS)"
+        PROVISIONING_PROFILE: "$(PLOZZ_DIRECT_PROFILE)"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PLOZZ_DIRECT"
+    dependencies:
+      - framework: ${PLOZZ_SPARKLE_PATH}/Sparkle.framework
+        embed: true
+        codeSign: true

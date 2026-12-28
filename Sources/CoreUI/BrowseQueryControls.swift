@@ -101,6 +101,7 @@ public struct BrowseFilterMenu<Content: View>: View {
 }
 
 public struct BrowseFilterLabel: View {
+    private static let symbolName = "line.3.horizontal.decrease"
     @Environment(\.locale) private var locale
     private let activeCount: Int
     private let summary: String
@@ -115,27 +116,19 @@ public struct BrowseFilterLabel: View {
             Label {
                 Text(verbatim: selection)
             } icon: {
-                Image(systemName: symbolName)
+                Image(systemName: Self.symbolName)
             }
             .fixedSize()
             if activeCount > 0 {
                 Label {
                     Text(activeCount, format: .number)
                 } icon: {
-                    Image(systemName: symbolName)
+                    Image(systemName: Self.symbolName)
                 }
                 .fixedSize()
             }
         }
         .accessibilityLabel(Text("Filter: \(selection)"))
-    }
-
-    private var symbolName: String {
-        #if os(iOS)
-        activeCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease"
-        #else
-        "line.3.horizontal.decrease"
-        #endif
     }
 
     private var selection: String {

@@ -24,6 +24,14 @@ final class TVDBCandidateOrderingTests: XCTestCase {
         XCTAssertFalse(TVDBClient.namesQueriedTitle("Lucky Luke (2026)", query: key("Lucky")))
     }
 
+    func testDatedTitleMatchesTheRemakeNotASameYearSpinoffOrOlderNamesake() throws {
+        let hits = try JSONDecoder().decode([TVDBClient.SearchResult].self, from: Data("""
+        [{"name":"Scrubs","year":"2001"},{"name":"Scrubs: Interns","year":"2026"},
+         {"name":"Scrubs (2026)","year":"2026"}]
+        """.utf8))
+        XCTAssertEqual(hits.filter { $0.matchesSeries(titleKey: key("Scrubs"), year: 2026) }.map(\.name), ["Scrubs (2026)"])
+    }
+
     func testOnlyATrailingFourDigitYearIsStripped() {
         XCTAssertEqual(TVDBClient.stripTrailingYear("Lucky (2026)"), "Lucky")
         XCTAssertEqual(TVDBClient.stripTrailingYear("Lucky (UK)"), "Lucky (UK)")

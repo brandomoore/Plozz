@@ -83,7 +83,7 @@ public struct SyncConfigSnapshot: Codable, Hashable, Sendable {
     /// Per-profile server *membership* (which accounts a profile watches), keyed by
     /// profile id. A key PRESENT means the profile made an explicit choice — the
     /// value is the chosen account-id subset, possibly `[]` ("watch nothing"). A
-    /// key ABSENT means the profile never chose (⇒ defaults to all servers). This
+    /// key ABSENT means no selection was transferred, not a grant to all servers. This
     /// present/absent distinction preserves the unset/empty/subset tri-state that
     /// the per-server master toggle depends on. Empty for a legacy snapshot.
     public var profileMemberships: [String: [String]]

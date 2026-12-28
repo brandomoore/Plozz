@@ -14,6 +14,14 @@ final class DeepLinkResumeRemoteTests: XCTestCase {
         exercise(choice: "Start Over", expectedPosition: 0)
     }
 
+    func testLinkedResumeKeepsExactFileAndAuthorization() {
+        exercise(choice: "Resume", expectedPosition: 3, linked: true)
+    }
+
+    func testLinkedStartOverKeepsExactFileAndAuthorization() {
+        exercise(choice: "Start Over", expectedPosition: 0, linked: true)
+    }
+
     func testCancellingWarmResumeAllowsAnotherPlayback() {
         let app = launch()
         defer { app.terminate() }
@@ -26,17 +34,18 @@ final class DeepLinkResumeRemoteTests: XCTestCase {
         expectPlayback("first:0", in: app)
     }
 
-    private func exercise(choice: String, expectedPosition: Int) {
-        let app = launch()
+    private func exercise(choice: String, expectedPosition: Int, linked: Bool = false) {
+        let app = launch(linked: linked)
         defer { app.terminate() }
         sendResumedTitle(app)
         choose(choice, in: app)
-        expectPlayback("resumed:\(expectedPosition)", in: app)
+        expectPlayback("resumed:\(expectedPosition)" + (linked ? ":file-two" : ""), in: app)
     }
 
-    private func launch() -> XCUIApplication {
+    private func launch(linked: Bool = false) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--deep-link-resume-fixture"]
+        if linked { app.launchArguments.append("--linked-file") }
         app.launch()
         expectPlayback("first:0", in: app)
         return app

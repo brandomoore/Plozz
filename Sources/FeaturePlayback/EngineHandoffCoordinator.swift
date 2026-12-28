@@ -40,12 +40,18 @@ struct EngineFallbackState: Equatable {
     var hasRetriedNetworkFileEngine = false
     var hasAttemptedTranscodeFallback = false
     var hasRetriedMediaServices = false
+
+    mutating func takeServerTranscodeFallback() -> Bool {
+        guard !hasAttemptedTranscodeFallback else { return false }
+        hasAttemptedTranscodeFallback = true
+        return true
+    }
 }
 
 /// The cross-engine fallback decision, extracted from
 /// `PlayerViewModel.handleEngineFailure` as a pure function.
 ///
-/// Dual-provider/engine safety: this only *chooses*; the coordinator still owns
+/// Provider/engine safety: this only *chooses*; the coordinator still owns
 /// engine construction and hand-off. Keeping the decision pure means Plex and
 /// Jellyfin failures walk exactly the same chain, and the fragile once-only
 /// guards can be pinned with tests instead of discovered on a device.
@@ -102,8 +108,7 @@ enum EngineFailurePolicy {
 
         // 2) Both engines exhausted (or none to swap to) → force a server
         //    transcode once, resuming where the failed attempt left off.
-        if !isNetworkFile, !isTranscoding, !state.hasAttemptedTranscodeFallback {
-            state.hasAttemptedTranscodeFallback = true
+        if !isNetworkFile, !isTranscoding, state.takeServerTranscodeFallback() {
             return .forceServerTranscode(resume: resume > 1 ? resume : nil)
         }
 
@@ -432,6 +437,10 @@ final class EngineHandoffCoordinator {
     func resetFallbackState() {
         fallbackState = EngineFallbackState()
         mediaServicesRecoveryToken = nil
+    }
+
+    func takeServerTranscodeFallback() -> Bool {
+        fallbackState.takeServerTranscodeFallback()
     }
 
     /// Formats the typed `.unknown` payload as a redacted ` detail=…` suffix for a

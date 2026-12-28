@@ -35,6 +35,10 @@ final class EpisodeBadgeEnrichmentModel {
         } else if authoritativeItemIDs.contains(item.id), let previous = itemsByID[item.id] {
             item.versions = previous.versions
             item.sources = previous.sources
+            if previous.mediaInfo != nil || previous.filePresentationEvidence != nil {
+                item.mediaInfo = previous.mediaInfo
+            }
+            item.filePresentationEvidence = previous.filePresentationEvidence
         }
         itemsByID[item.id] = item
     }

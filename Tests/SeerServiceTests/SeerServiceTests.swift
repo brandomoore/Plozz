@@ -103,6 +103,14 @@ final class SeerMapperTests: XCTestCase {
         )
     }
 
+    func testEpisodeStillsKeepAbsoluteProviderURLsWithoutAcceptingArbitraryHosts() {
+        for path in ["https://artworks.thetvdb.com/banners/episode.jpg", "https://image.tmdb.org/t/p/w500/still.jpg"] {
+            XCTAssertEqual(SeerMapper.episodeStillURL(path: path)?.absoluteString, path)
+        }
+        XCTAssertNil(SeerMapper.episodeStillURL(path: "https://example.com/still.jpg"))
+        XCTAssertNil(SeerMapper.episodeStillURL(path: "//example.com/still.jpg"))
+    }
+
     func testYearParsing() {
         XCTAssertEqual(SeerMapper.year(from: "2021-06-01"), 2021)
         XCTAssertNil(SeerMapper.year(from: "bad"))
@@ -195,6 +203,7 @@ final class SeerMapperTests: XCTestCase {
             {"status": 2, "seasons": [{"seasonNumber": 1, "status": 2}]}
           ]}
         }
+
         """.utf8)
         let details = try JSONDecoder().decode(SeerMediaDetails.self, from: data)
         let mapped = SeerMapper.requestAvailability(from: details)
@@ -204,6 +213,18 @@ final class SeerMapperTests: XCTestCase {
         let presentation = SeasonRequestPresentation(availability: mapped, now: premiere.addingTimeInterval(-604_800))
         XCTAssertEqual(String(localized: presentation.title), "S1 Requested · Unreleased")
         XCTAssertEqual(presentation.systemImage, "calendar")
+    }
+
+    func testCaughtUpUsesTheLastAiredNumberOnlyForItsOwnSeason() throws {
+        let json = """
+        {"lastEpisodeToAir":{"seasonNumber":2,"episodeNumber":3},"posterPath":"/show.jpg",
+         "seasons":[{"seasonNumber":1,"episodeCount":8,"posterPath":"/s1.jpg"},{"seasonNumber":2,"episodeCount":12},{"seasonNumber":3}]}
+        """
+        let details = try JSONDecoder().decode(SeerMediaDetails.self, from: Data(json.utf8))
+        let availability = SeerMapper.requestAvailability(from: details)
+        XCTAssertEqual(availability.seasons.map(\.episodesToCover), [8, 3, nil])
+        XCTAssertEqual(availability.seriesPosterURL?.lastPathComponent, "show.jpg")
+        XCTAssertEqual(availability.seasons.map { $0.posterURL?.lastPathComponent }, ["s1.jpg", nil, nil])
     }
 
     func testAnyDownloadQueueEvidencePreventsClaimingOnlyReleaseIsPending() throws {
@@ -225,7 +246,7 @@ final class SeerMapperTests: XCTestCase {
             XCTAssertFalse(requested.isAwaitingRelease(now: premiere.addingTimeInterval(-604_800)))
             XCTAssertEqual(String(localized: SeasonRequestPresentation(
                 availability: mapped, now: premiere.addingTimeInterval(-604_800)
-            ).title), "S1 Processing")
+            ).title), "S1 Requested")
         }
     }
 
@@ -353,7 +374,7 @@ final class SeerMapperTests: XCTestCase {
         XCTAssertEqual(availability.requestableSeasonNumbers, [5])
     }
 
-    func testPartialCoverageRetainsActiveWorkflowAndTerminalStatesBlockRequestAll() {
+    func testPartialCoverageAndDeclinedRequestsStayBlockedButCompletedHistoryDoesNot() {
         let details = SeerMediaDetails(
             mediaInfo: SeerMediaInfo(
                 seasons: [
@@ -384,9 +405,9 @@ final class SeerMapperTests: XCTestCase {
         XCTAssertEqual(partial.requestStatus, .processing)
         XCTAssertTrue(partial.isInFlight)
         XCTAssertEqual(availability.seasons.map(\.requestStatus), [
-            .processing, .declined, .completed, nil
+            .processing, .declined, nil, nil
         ])
-        XCTAssertEqual(availability.requestableSeasonNumbers, [4])
+        XCTAssertEqual(availability.requestableSeasonNumbers, [3, 4])
     }
 
     private func makeItem(kind: MediaItemKind, id: String = "seer:1", tmdb: String? = nil) -> MediaItem {
@@ -435,6 +456,107 @@ final class SeerServiceTests: XCTestCase {
             connection: SeerConnection(baseURL: seerBaseURL, apiKey: "KEY")
         )
         return SeerService(connectionStore: store, http: http)
+    }
+
+    func testSearchUsesPopularityOnlyAmongEquallyMatchingScoredTitlesOfTheSameKind() async throws {
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/api/v1/search", json: """
+        {"page":1,"totalPages":1,"totalResults":7,"results":[
+          {"id":1,"mediaType":"movie","title":"Halloween II","popularity":2},
+          {"id":2,"mediaType":"tv","name":"Halloween II","popularity":900},
+          {"id":3,"mediaType":"movie","title":"Halloween II"},
+          {"id":4,"mediaType":"movie","title":"Halloween II","popularity":10},
+          {"id":5,"mediaType":"movie","title":"Halloween II Returns","popularity":9999},
+          {"id":6,"mediaType":"movie","title":"Unrelated","popularity":1},
+          {"id":7,"mediaType":"movie","title":"Another suggestion","popularity":9000}
+        ]}
+        """)
+        let hits = try await makeConnectedService(http).search("Halloween II")
+        XCTAssertEqual(hits.map(\.id), ["seer:movie:4", "seer:series:2", "seer:movie:3", "seer:movie:1",
+                                        "seer:movie:5", "seer:movie:6", "seer:movie:7"])
+        XCTAssertEqual(http.sentPaths.count, 1)
+    }
+
+    func testPeopleAndKnownForUseTheLiteralSearchPageWithoutReplacingTrackedTitles() async throws {
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/api/v1/search", json: """
+        {"page":1,"totalPages":1,"totalResults":3,"results":[
+          {"id":500,"mediaType":"person","name":"Tom Cruise","profilePath":"/portrait.jpg","knownFor":[
+            {"id":1,"mediaType":"movie","title":"Duplicate"},{"id":2,"mediaType":"tv","name":"A Show"}]},
+          {"id":1,"mediaType":"movie","title":"Tracked","mediaInfo":{"status":2}},
+          {"id":8,"mediaType":"person","name":"Someone Else","knownFor":[{"id":3,"mediaType":"movie","title":"Unrelated"}]}
+        ]}
+        """)
+        let hits = try await makeConnectedService(http).searchWithPeople("tom cruise")
+        XCTAssertEqual(hits.people.map(\.id), ["tmdb:person:500"])
+        XCTAssertEqual(hits.people.first?.imageURL?.lastPathComponent, "portrait.jpg")
+        XCTAssertEqual(hits.items.map(\.title), ["Tracked", "A Show"])
+        XCTAssertEqual(hits.knownForIDs, ["seer:movie:1", "seer:series:2"])
+        XCTAssertEqual(hits.knownForByPerson, ["tmdb:person:500": ["seer:movie:1", "seer:series:2"]])
+        XCTAssertEqual(hits.items.first?.availability, .pending)
+        XCTAssertEqual(http.sentPaths.count, 1)
+    }
+
+    func testYearSearchAddsOnlyMatchingYearAndTitleWithoutLosingLiteralCandidates() async throws {
+        let http = SeerRecordingHTTPClient()
+        let path = "/api/v1/search"
+        http.stub(pathSuffix: path, json: """
+        {"page":1,"totalPages":1,"totalResults":1,"results":[{"id":7,"mediaType":"movie","title":"Time Runner"}]}
+        """)
+        http.enqueueStub(pathSuffix: path, json: """
+        {"page":1,"totalPages":1,"totalResults":3,"results":[
+          {"id":8,"mediaType":"tv","name":"Time","firstAirDate":"2018-01-01"},
+          {"id":7,"mediaType":"tv","name":"Time","firstAirDate":"2021-06-06"},
+          {"id":9,"mediaType":"movie","title":"Time Bandits","releaseDate":"2021-01-01"}
+        ]}
+        """)
+        let hits = try await makeConnectedService(http).search("Time (2021)")
+        XCTAssertEqual(hits.map(\.id), ["seer:series:7", "seer:movie:7"])
+        XCTAssertEqual(http.sent.map { $0.queryItems.first { $0.name == "query" }?.value }, ["Time (2021)", "Time"])
+    }
+
+    func testYearSearchDoesNotRetryALiteralNumericTitle() async throws {
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/api/v1/search", json: """
+        {"page":1,"totalPages":1,"totalResults":1,"results":[
+          {"id":1,"mediaType":"movie","title":"Blade Runner 2049","releaseDate":"2017-10-04"}
+        ]}
+        """)
+        let hits = try await makeConnectedService(http).search("Blade Runner 2049")
+        XCTAssertEqual(hits.map(\.id), ["seer:movie:1"])
+        XCTAssertEqual(http.sentPaths.count, 1)
+    }
+
+    func testDisconnectDuringYearRefinementDiscardsBothPages() async throws {
+        let path = "/api/v1/search"
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: path, json: #"{"page":1,"totalPages":1,"totalResults":1,"results":[{"id":1,"mediaType":"movie","title":"Time Travel"}]}"#)
+        http.suspend(pathSuffix: path, onRequestNumber: 2)
+        let service = makeConnectedService(http)
+        let lookup = Task { try await service.search("Time 2021") }
+        await http.waitUntilSuspended(pathSuffix: path)
+        service.disconnect()
+        http.resume(pathSuffix: path)
+        do {
+            _ = try await lookup.value
+            XCTFail("No title from a disconnected source should be published")
+        } catch is CancellationError {}
+    }
+
+    func testRateLimitedYearRefinementKeepsLiteralResultsButDeniedAccessDoesNot() async throws {
+        for status in [429, 403] {
+            let path = "/api/v1/search"
+            let http = SeerRecordingHTTPClient()
+            http.stub(pathSuffix: path, json: #"{"page":1,"totalPages":1,"totalResults":1,"results":[{"id":1,"mediaType":"movie","title":"Time Travel"}]}"#)
+            http.enqueueStub(pathSuffix: path, json: "{}", status: status)
+            let service = makeConnectedService(http)
+            do {
+                let hits = try await service.search("Time 2021")
+                XCTAssertEqual(status, 429)
+                XCTAssertEqual(hits.map(\.id), ["seer:movie:1"])
+            } catch AppError.unauthorized { XCTAssertEqual(status, 403) }
+            XCTAssertEqual(http.sentPaths.count, 2)
+        }
     }
 
     func testTrendingMapsAndCaps() async throws {
@@ -590,6 +712,49 @@ final class SeerServiceTests: XCTestCase {
         XCTAssertEqual(result?.requestableSeasonNumbers, [3])
     }
 
+    func testDeletedSeasonCanBeRequestedAgainWithoutIncludingItsSiblings() async throws {
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/tv/1396", json: """
+        {"seasons":[{"seasonNumber":11},{"seasonNumber":12},{"seasonNumber":13}],
+         "mediaInfo":{"status":4,"seasons":[{"seasonNumber":11,"status":5},{"seasonNumber":12,"status":6}],
+          "requests":[
+            {"status":5,"seasons":[{"seasonNumber":11,"status":5},{"seasonNumber":12,"status":5},{"seasonNumber":13,"status":5}]},
+            {"status":2,"seasons":[{"seasonNumber":13,"status":2}]},
+            {"status":2,"is4k":true,"seasons":[{"seasonNumber":12,"status":2}]}
+          ]}}
+        """)
+        http.stub(pathSuffix: "/request", json: #"{"id":43,"media":{"status":4}}"#, status: 201)
+        let service = makeConnectedService(http)
+        let item = MediaItem(id: "library:1396", title: "Series", kind: .series, providerIDs: ["Tmdb": "1396"])
+        let fetched = await service.requestAvailability(for: item)
+        let availability = try XCTUnwrap(fetched)
+        let rows = SeriesDownloadSeasons(librarySeasons: [], looseEpisodes: [], requestAvailability: availability)
+        let season = try XCTUnwrap(rows.rows.first { $0.number == 12 })
+        XCTAssertEqual(String(localized: season.statusTitle), "Missing")
+        XCTAssertEqual(availability.requestableMissingSeasonNumbers, [12])
+        XCTAssertEqual(rows.requestableSeasonNumbers, [12])
+        guard season.canRequest else { return XCTFail("Season 12 has no Request action") }
+
+        let outcome = await service.request(item, seasons: [12], identity: .user(id: 9, server: seerServerIdentity))
+        XCTAssertEqual(outcome, .success(.partiallyAvailable))
+        let post = try XCTUnwrap(http.lastSent(pathSuffix: "/request"))
+        XCTAssertEqual(post.method, .post)
+        XCTAssertEqual(post.json?["seasons"] as? [Int], [12])
+        XCTAssertEqual(post.headers["X-API-User"], "9")
+    }
+
+    func testExplicitSeasonConflictIsNotSuccessBecauseAnotherSeasonIsAvailable() async {
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/request", json: "{}", status: 409)
+        http.stub(pathSuffix: "/tv/1396", json: """
+        {"mediaInfo":{"status":4,"seasons":[{"seasonNumber":11,"status":5},{"seasonNumber":12,"status":6}]}}
+        """)
+        let service = makeConnectedService(http)
+        let item = MediaItem(id: "library:1396", title: "Series", kind: .series, providerIDs: ["Tmdb": "1396"])
+        let outcome = await service.request(item, seasons: [12], identity: .user(id: 9, server: seerServerIdentity))
+        XCTAssertEqual(outcome, .failure(.alreadyRequested))
+    }
+
     func testRequestAvailabilityRejectsStaleCompletionAfterReconnect() async throws {
         let http = SeerRecordingHTTPClient()
         http.stub(
@@ -677,6 +842,7 @@ final class SeerServiceTests: XCTestCase {
         }
         XCTAssertEqual(roster.seriesTMDbID, 1396)
         XCTAssertEqual(roster.seasonNumber, 2)
+        XCTAssertEqual(roster.episodeIDNamespace, .tmdb)
         XCTAssertEqual(roster.episodes.map(\.id), [62085, 62086, 62087])
         XCTAssertEqual(roster.episodes.map(\.episodeNumber), [1, 2, 3])
         XCTAssertEqual(roster.episodes.map(\.title), ["Seven Thirty-Seven", "Future Episode", nil])
@@ -706,11 +872,82 @@ final class SeerServiceTests: XCTestCase {
         XCTAssertNil(sent?.body, "GET season metadata has no request body")
     }
 
+    func testTVDBSeasonUsesEpisodeCoordinatesInsteadOfTheCountHeader() async {
+        // 3 Body Problem S1: real TVDB episode IDs, in Seerr 3.5.2's wire format.
+        let ids = [9009579, 9931618, 9931619, 9931620, 9931621, 9931622, 9931623, 9931624]
+        let episodes = ids.enumerated().map { index, id in
+            #"{"id":\#(id),"seasonNumber":1,"episodeNumber":\#(index + 1),"showId":108545,"airDate":"2024-03-21"}"#
+        }.joined(separator: ",")
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/tv/108545/season/1", json: """
+            {"id":1964999,"name":"","externalIds":{"tvdbId":411959},"seasonNumber":8,"episodes":[\(episodes)]}
+            """)
+        let service = makeConnectedService(http)
+        for providerIDs in [["Tmdb": "108545"], ["Tmdb": "108545", "Tvdb": "411959"]] {
+            let series = MediaItem(id: "show", title: "3 Body Problem", kind: .series, providerIDs: providerIDs)
+            let result = await service.seasonEpisodeRoster(for: series, seasonNumber: 1)
+            guard case .loaded(let roster) = result else { return XCTFail("Expected season 1, got \(result)") }
+            XCTAssertEqual(roster.seriesTMDbID, 108545)
+            XCTAssertEqual(roster.seasonNumber, 1)
+            XCTAssertEqual(roster.episodeIDNamespace, .tvdb)
+            XCTAssertEqual(roster.episodes.map(\.id), ids)
+            XCTAssertEqual(roster.episodes.map(\.episodeNumber), Array(1...8))
+        }
+    }
+
+    func testSeasonNumberEqualToEpisodeCountDoesNotDetermineEpisodeIDSource() async {
+        let http = SeerRecordingHTTPClient()
+        let path = "/tv/1396/season/1"
+        let episode = #"{"id":10,"showId":1396,"seasonNumber":1,"episodeNumber":1}"#
+        http.enqueueStub(pathSuffix: path, json: """
+            {"name":"","externalIds":{"tvdbId":81189},"seasonNumber":1,"episodes":[\(episode)]}
+            """)
+        http.enqueueStub(pathSuffix: path, json: """
+            {"name":"Season 1","externalIds":{"tvdbId":30272},"seasonNumber":1,"episodes":[\(episode)]}
+            """)
+        let service = makeConnectedService(http)
+        let series = MediaItem(id: "show", title: "Series", kind: .series, providerIDs: ["Tmdb": "1396", "Tvdb": "81189"])
+        for namespace: ProviderIDNamespace in [.tvdb, .tmdb] {
+            let result = await service.seasonEpisodeRoster(for: series, seasonNumber: 1)
+            guard case .loaded(let roster) = result else { return XCTFail("Expected roster, got \(result)") }
+            XCTAssertEqual(roster.episodeIDNamespace, namespace)
+        }
+    }
+
+    func testTVDBCountHeaderCannotOverrideContradictoryOrMissingEvidence() async {
+        let http = SeerRecordingHTTPClient()
+        let service = makeConnectedService(http)
+        let series = MediaItem(id: "show", title: "Series", kind: .series, providerIDs: ["Tmdb": "1396", "Tvdb": "81189"])
+        let path = "/tv/1396/season/2"
+        let first = #"{"id":10,"showId":1396,"seasonNumber":2,"episodeNumber":1}"#
+        let cases: [(header: Int, tvdb: Int, rows: String, failure: SeasonEpisodeRosterFailure)] = [
+            (1, 81189, #"{"id":10,"showId":123,"seasonNumber":2,"episodeNumber":1}"#, .wrongSeason),
+            (1, 81189, #"{"id":10,"seasonNumber":2,"episodeNumber":1}"#, .wrongSeason),
+            (1, 81189, #"{"id":10,"showId":1396,"seasonNumber":1,"episodeNumber":1}"#, .wrongSeason),
+            (1, 999, first, .wrongSeason),
+            (3, 81189, first, .wrongSeason),
+            (0, 81189, "", .wrongSeason),
+            (2, 81189, first + "," + first, .episodeNumbering),
+            (2, 81189, first + #",{"id":11,"showId":1396,"seasonNumber":3,"episodeNumber":2}"#, .wrongSeason)
+        ]
+        for value in cases {
+            http.stub(pathSuffix: path, json: """
+                {"name":"","externalIds":{"tvdbId":\(value.tvdb)},"seasonNumber":\(value.header),"episodes":[\(value.rows)]}
+                """)
+            let result = await service.seasonEpisodeRoster(for: series, seasonNumber: 2)
+            XCTAssertEqual(result, .failed(value.failure))
+        }
+    }
+
     func testSeasonEpisodeRosterAllowsExplicitEmptyEpisodeListAndSeasonZero() async {
         let http = SeerRecordingHTTPClient()
-        http.stub(
+        http.enqueueStub(
             pathSuffix: "/tv/1396/season/0",
             json: #"{"seasonNumber":0,"episodes":[]}"#
+        )
+        http.enqueueStub(
+            pathSuffix: "/tv/1396/season/0",
+            json: #"{"id":0,"name":"","externalIds":{"tvdbId":1396},"seasonNumber":0,"episodes":[]}"#
         )
         let service = makeConnectedService(http)
         let item = MediaItem(
@@ -732,6 +969,8 @@ final class SeerServiceTests: XCTestCase {
                 )
             )
         )
+        let absentSpecials = await service.seasonEpisodeRoster(for: item, seasonNumber: 0)
+        XCTAssertEqual(absentSpecials, .failed(.notFound))
     }
 
     func testSeasonEpisodeRosterTreatsBlankAirDatesAsUnknown() async {
@@ -785,8 +1024,8 @@ final class SeerServiceTests: XCTestCase {
         let absent = await service.seasonEpisodeRoster(for: item, seasonNumber: 1)
         let malformed = await service.seasonEpisodeRoster(for: item, seasonNumber: 1)
 
-        XCTAssertEqual(absent, .failed)
-        XCTAssertEqual(malformed, .failed)
+        XCTAssertEqual(absent, .failed(.unreadable, httpStatus: 200))
+        XCTAssertEqual(malformed, .failed(.unreadable, httpStatus: 200))
     }
 
     func testSeasonEpisodeRosterFailsForInvalidOrConflictingEpisodeCoordinates() async {
@@ -850,7 +1089,8 @@ final class SeerServiceTests: XCTestCase {
                 await service.seasonEpisodeRoster(for: item, seasonNumber: 1)
             )
         }
-        XCTAssertEqual(results, [.failed, .failed, .failed, .failed])
+        XCTAssertEqual(results, [.failed(.episodeNumbering), .failed(.episodeNumbering),
+                                 .failed(.episodeNumbering), .failed(.wrongSeason)])
     }
 
     func testSeasonEpisodeRosterUnavailableForDisconnectedInvalidOrUnsupportedInputs() async {
@@ -909,7 +1149,7 @@ final class SeerServiceTests: XCTestCase {
 
         let result = await service.seasonEpisodeRoster(for: item, seasonNumber: 1)
 
-        XCTAssertEqual(result, .failed)
+        XCTAssertEqual(result, .failed(.unreachable))
     }
 
     func testSeasonEpisodeRosterRejectsLateCompletionAfterReconnect() async throws {

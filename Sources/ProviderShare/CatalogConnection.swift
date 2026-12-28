@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import CoreModels
 import CoreNetworking
 
 /// The actor-confined SQLite handle for one share catalog: it owns `open`, `close`,
@@ -21,9 +22,10 @@ final class CatalogConnection {
 
     private let url: URL
     private var handle: OpaquePointer?
+    private var needsClose = false
     private var accessSuspended = false
     var db: OpaquePointer? {
-        accessSuspended ? nil : handle
+        accessSuspended || needsClose ? nil : handle
     }
     private var schemaReadyForLifetime = false
     private(set) var schemaMigrationAttemptCount = 0
@@ -31,6 +33,7 @@ final class CatalogConnection {
     /// SQLite wants a destructor sentinel for transient (copied) bound text; not
     /// exported into Swift, so reconstruct it.
     static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    static let searchMovieID = "COALESCE('movie:' || COALESCE(movie_group_key, movie_key), 'f:' || rel_path)"
 
     init(url: URL) {
         self.url = url
@@ -38,7 +41,9 @@ final class CatalogConnection {
 
     deinit {
         if let handle {
-            let result = sqlite3_close(handle)
+            // No owner remains to retry a busy close. SQLite releases the handle
+            // when the last caller-owned statement is finalized.
+            let result = sqlite3_close_v2(handle)
             if result != SQLITE_OK {
                 PlozzLog.boot(
                     "share.catalog DEINIT CLOSE FAILED file=\(url.lastPathComponent) code=\(result)"
@@ -58,19 +63,47 @@ final class CatalogConnection {
     /// owning store can run its one-time post-open projection repairs exactly once.
     /// Already-cancelled callers leave unopened catalogs and existing handles untouched.
     func ensureOpen(legacyMetadataMigration: (CatalogConnection) -> Bool) -> Bool {
-        guard !Task.isCancelled, !accessSuspended, handle == nil else { return false }
-        guard open(flags: SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX) else {
+        guard !Task.isCancelled, !accessSuspended else { return false }
+        if needsClose, !closeIfIdle() { return false }
+        guard handle == nil else { return false }
+        // Stage the one handle locally. A failed attempt must never become the
+        // store's live connection, even if a migration statement outlives it.
+        let pending = CatalogConnection(url: url)
+        guard pending.open(flags: SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX) else {
             return false
         }
-        _ = exec("PRAGMA journal_mode=WAL;")
-        _ = exec("PRAGMA synchronous=NORMAL;")
-        if schemaReadyForLifetime, schemaIsCurrent() {
+        _ = pending.exec("PRAGMA journal_mode=WAL;")
+        _ = pending.exec("PRAGMA synchronous=NORMAL;")
+        if schemaReadyForLifetime, pending.schemaIsCurrent() {
+            adopt(pending)
             return false
         }
         schemaReadyForLifetime = false
         schemaMigrationAttemptCount += 1
+        let result = pending.migrate(legacyMetadataMigration: legacyMetadataMigration)
+        adopt(pending)
+        guard result == .committed else {
+            PlozzLog.boot("share.catalog MIGRATION FAILED result=\(String(describing: result))")
+            // A rolled-back schema change can still serve the legacy flat
+            // projection. Contention, interruption and failed commits must retry.
+            if result != .rolledBack || isInTransaction {
+                needsClose = true
+                _ = closeIfIdle()
+            }
+            return false
+        }
+        schemaReadyForLifetime = true
+        return true
+    }
+
+    private func adopt(_ pending: CatalogConnection) {
+        handle = pending.handle
+        pending.handle = nil
+    }
+
+    private func migrate(legacyMetadataMigration: (CatalogConnection) -> Bool) -> ImmediateTransactionResult {
         var migrationSucceeded = true
-        let transactionResult = immediateTransaction {
+        return immediateTransaction {
             func apply(_ sql: String) {
                 if !exec(sql) { migrationSucceeded = false }
             }
@@ -178,6 +211,10 @@ final class CatalogConnection {
         """)
         apply("CREATE INDEX IF NOT EXISTS idx_metadata_values_item ON metadata_values(item_id);")
         apply("""
+        CREATE INDEX IF NOT EXISTS idx_movie_studio_candidates ON metadata_values(item_id)
+        WHERE field='studios' AND source IN ('localNFO','filename');
+        """)
+        apply("""
         CREATE TABLE IF NOT EXISTS metadata_enrichment_state(
             item_id TEXT PRIMARY KEY,
             local_version INTEGER,
@@ -249,6 +286,19 @@ final class CatalogConnection {
           COALESCE(movie_group_key, movie_key, rel_path),
           sort_title
         );
+        """)
+        // Disjoint partial indexes: one entry per searchable file, no second
+        // catalog. Keep library first so SQLite chooses the title range over
+        // the existing grid index even on a freshly imported, unanalyzed DB.
+        apply("""
+        CREATE INDEX IF NOT EXISTS idx_assets_search_movies
+        ON assets(library, title COLLATE NOCASE, \(Self.searchMovieID), year)
+        WHERE library='movies' AND kind='movie';
+        """)
+        apply("""
+        CREATE INDEX IF NOT EXISTS idx_assets_search_series
+        ON assets(library, series_title COLLATE NOCASE, series_key, year)
+        WHERE kind='episode' AND series_key IS NOT NULL;
         """)
         if migrationSucceeded, !legacyMetadataMigration(self) {
             migrationSucceeded = false
@@ -407,7 +457,32 @@ final class CatalogConnection {
         ON playable_inventory(last_scan,rel_path);
         """)
         apply("DROP INDEX IF EXISTS idx_playable_inventory_scan;")
+        // Only a scanner upsert writes title. Mtime stamping, movie regrouping and
+        // authoritative series merges must not invalidate metadata. Use OLD so an
+        // undated series left behind by a split loses its ambiguous match too.
+        let oldItem = "(CASE OLD.kind WHEN 'movie' THEN 'f:' || OLD.rel_path ELSE 'series:' || OLD.series_key END)"
+        apply("DROP TRIGGER IF EXISTS invalidate_reclassified_match;")
+        apply("""
+        CREATE TRIGGER IF NOT EXISTS invalidate_reclassified_match_v2 AFTER UPDATE OF title ON assets
+        WHEN OLD.kind IS NOT NEW.kind OR OLD.year IS NOT NEW.year OR OLD.title IS NOT NEW.title
+          OR OLD.series_key IS NOT NEW.series_key OR OLD.series_title IS NOT NEW.series_title
+          OR OLD.season IS NOT NEW.season OR OLD.episode IS NOT NEW.episode
+        BEGIN
+          DELETE FROM enrichment WHERE item_id=\(oldItem);
+          DELETE FROM metadata_values WHERE item_id=\(oldItem) AND source NOT IN ('localNFO','filename','localArtwork');
+          UPDATE metadata_enrichment_state SET external_version=NULL, external_attempts=0 WHERE item_id=\(oldItem);
+        END;
+        """)
         apply("PRAGMA user_version=4;")
+        // Incremental scans skip unchanged directories, so repair their stored keys locally.
+        if !hasMetaFlag("leading_sort_apostrophes_v1") {
+            guard runUpdate("""
+                UPDATE assets SET sort_title=ltrim(sort_title, ?1)
+                WHERE ltrim(sort_title, ?1) NOT IN ('', sort_title);
+                """, bind: { Self.bindText($0, 1, MediaItemSortOrder.leadingApostrophes) })
+            else { return false }
+            apply("INSERT INTO meta(key, value) VALUES('leading_sort_apostrophes_v1', '1');")
+        }
         // One-shot repair: `attempts` was inflated by a bug, not by real background
         // retries. The fast-track path (an item the user opened) intentionally
         // ignores the retry cap, but it was reached through `ShareProvider.item(id:)`
@@ -433,17 +508,6 @@ final class CatalogConnection {
         }
         return migrationSucceeded
         }
-        if transactionResult == .committed {
-            schemaReadyForLifetime = true
-            return true
-        }
-        PlozzLog.boot("share.catalog MIGRATION FAILED result=\(String(describing: transactionResult))")
-        if transactionResult == .couldNotBegin
-            || transactionResult == .cancelled
-            || transactionResult == .commitFailed {
-            _ = closeForSuspension()
-        }
-        return false
     }
 
     // MARK: - Small SQLite helpers
@@ -475,14 +539,17 @@ final class CatalogConnection {
             "extras"
         ]
         var presentTables = Set<String>()
-        query("SELECT name FROM sqlite_master WHERE type='table';") {
+        var hasMatchTrigger = false
+        query("SELECT name, type FROM sqlite_master WHERE type='table' OR (type='trigger' AND name='invalidate_reclassified_match_v2');") {
             if let name = Self.columnText($0, 0) {
-                presentTables.insert(name)
+                if Self.columnText($0, 1) == "table" { presentTables.insert(name) }
+                else { hasMatchTrigger = true }
             }
         }
-        guard requiredTables.isSubset(of: presentTables) else { return false }
+        guard hasMatchTrigger, requiredTables.isSubset(of: presentTables) else { return false }
         return hasColumn(table: "assets", column: "movie_group_key")
             && hasColumn(table: "local_artwork_files", column: "catalog_artwork_id")
+            && hasMetaFlag("leading_sort_apostrophes_v1")
     }
 
     private func open(flags: Int32) -> Bool {
@@ -573,29 +640,30 @@ final class CatalogConnection {
     /// it did not begin. A busy result is actionable lifecycle failure, not success.
     @discardableResult
     func closeForSuspension() -> Bool {
+        closeIfIdle()
+    }
+
+    private func closeIfIdle() -> Bool {
         guard let handle else {
             return true
         }
         guard !isInTransaction else {
             PlozzLog.boot(
-                "share.catalog SUSPEND CLOSE BLOCKED transaction file=\(url.lastPathComponent)"
+                "share.catalog CLOSE BLOCKED transaction file=\(url.lastPathComponent)"
             )
             return false
         }
-        guard sqlite3_next_stmt(handle, nil) == nil else {
-            PlozzLog.boot(
-                "share.catalog SUSPEND CLOSE BLOCKED statement file=\(url.lastPathComponent)"
-            )
-            return false
-        }
+        // Unlike deferred teardown, suspension and retry require a definite close.
+        // sqlite3_close itself returns SQLITE_BUSY for outstanding statements.
         let result = sqlite3_close(handle)
         guard result == SQLITE_OK else {
             PlozzLog.boot(
-                "share.catalog SUSPEND CLOSE FAILED file=\(url.lastPathComponent) code=\(result)"
+                "share.catalog CLOSE FAILED file=\(url.lastPathComponent) code=\(result)"
             )
             return false
         }
         self.handle = nil
+        needsClose = false
         return true
     }
 
@@ -634,6 +702,39 @@ final class CatalogConnection {
         defer { sqlite3_finalize(stmt) }
         bind(stmt)
         while sqlite3_step(stmt) == SQLITE_ROW { row(stmt) }
+    }
+
+    /// False on interruption or SQL failure; a caller that has enough rows can
+    /// end the read successfully before SQLite scans the rest of the range.
+    func cancellableRead(
+        _ sql: String, bind: (OpaquePointer) -> Void, continueAfterRow: (OpaquePointer) -> Bool
+    ) -> Bool {
+        guard !Task.isCancelled, let db else { return false }
+        let ownsHandler = !isInTransaction // Transactions already own their cancellation handler.
+        if ownsHandler {
+            sqlite3_progress_handler(db, 1_000, { _ in
+                withUnsafeCurrentTask { $0?.isCancelled == true } ? 1 : 0
+            }, nil)
+        }
+        defer { if ownsHandler { sqlite3_progress_handler(db, 0, nil, nil) } }
+        var stmt: OpaquePointer?
+        let prepared = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepared == SQLITE_OK, let stmt else {
+            PlozzLog.networking.error("Share title search prepare failed (SQLite \(prepared)).")
+            return false
+        }
+        defer { sqlite3_finalize(stmt) }
+        bind(stmt)
+        while !Task.isCancelled {
+            let status = sqlite3_step(stmt)
+            if status == SQLITE_DONE { return true }
+            guard status == SQLITE_ROW else {
+                if !Task.isCancelled { PlozzLog.networking.error("Share title search read failed (SQLite \(status)).") }
+                return false
+            }
+            if !continueAfterRow(stmt) { return !Task.isCancelled }
+        }
+        return false
     }
 
     /// Run a parameterized write statement with a binder; finalizes cleanly.

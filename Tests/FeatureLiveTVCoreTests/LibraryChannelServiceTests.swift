@@ -99,6 +99,47 @@ final class LibraryChannelServiceTests: XCTestCase {
         XCTAssertTrue(preview.snapshot.items.allSatisfy { $0.kind == .episode })
     }
 
+    func test28DayProgramSearchMergesFutureRevisionWithoutPublishingGuide() async throws {
+        let store = LibraryDefinitionMemory()
+        let (service, provider, _) = try await makeService(items: [episode("early", runtime: 1)], store: store)
+        let recipe = LibraryChannelRecipe(name: "Channel", libraries: [library], includesMovies: false)
+        let initial = try await service.preview(recipe: recipe, at: now)
+        let created = try await service.publish(initial, at: now)
+        var late = episode("late", runtime: 1)
+        late.parentTitle = "Late Show"
+        await provider.replaceItems([late])
+        let day26 = now.addingTimeInterval(26 * 86_400)
+        let edit = try await service.preview(recipe: recipe, editingChannelID: created.id, at: day26)
+        _ = try await service.publish(edit, editingChannelID: created.id, at: day26)
+        let native = LiveTVPrototypeChannel(
+            id: "native", number: 2, name: "Native", category: "Test", symbol: "tv", accent: 0, source: .plex, tagline: ""
+        )
+        let model = LiveTVPrototypeModel(now: now, channels: service.channels + [native])
+        let nativeProgram = LiveTVPrototypeProgram(
+            id: "native-slot", channelID: native.id, title: "Late News", subtitle: "",
+            start: now, end: now.addingTimeInterval(60)
+        )
+        try model.replacePrograms([nativeProgram])
+        let loader = ProgramSearchNoNetworkLoader()
+        let imports = LiveTVPrototypeImportModel(
+            loader: loader, generatedProgramLoader: LibraryChannelService.programSearchLoader(service: service) { true }
+        )
+        let revision = store.changeRevision
+        let before = service.definitions
+        let found = try await imports.searchPrograms(
+            query: "lat", range: .init(start: now, duration: 28 * 86_400), limit: 3, catalog: model
+        )
+        let schedule = try XCTUnwrap(service.schedule(channelID: created.id))
+        let first = try schedule.slot(at: edit.effectiveAt)
+        let second = try schedule.slot(at: first.end)
+        XCTAssertEqual(found.map(\.id), [nativeProgram.id, first.id, second.id])
+        XCTAssertEqual(found.map(\.title), ["Late News", "Late Show", "Late Show"])
+        XCTAssertEqual(service.definitions, before)
+        XCTAssertEqual(store.changeRevision, revision)
+        let requests = await loader.requests
+        XCTAssertEqual(requests, 0)
+    }
+
     func testPublishAndReloadPreserveGuideAndChannelIdentity() async throws {
         let store = LibraryDefinitionMemory()
         let (service, provider, cache) = try await makeService(items: [episode("e")], store: store)
@@ -242,6 +283,32 @@ final class LibraryChannelServiceTests: XCTestCase {
         let pages = await provider.pages
         XCTAssertEqual(details, 0)
         XCTAssertEqual(pages.count, 2)
+    }
+
+    func testCustomPreviewConsumesPrefetchedEpisodesAfterAllSeriesAndRejectsChangedTotals() async throws {
+        var show = MediaItem(id: "show", title: "Show", kind: .series, genres: ["Comedy"], libraryID: "library")
+        var other = show
+        other.id = "other"
+        other.genres = ["Drama"]
+        show.officialRating = "TV-PG"
+        let provider = LibraryCatalogFixture(items: [other, show, episode("1"), episode("2")], paging: (1, 4))
+        let (service, _, _) = try await makeService(items: [])
+        service.setContexts([.init(accountID: "account", authorizationID: "first", provider: provider,
+                                   allowedLibraryIDs: ["library"])])
+        let recipe = LibraryChannelRecipe(name: "Comedy", libraries: [library], genres: ["Comedy"],
+                                          allowedRatings: ["TV-PG"], includeUnrated: false, includesMovies: false)
+        let preview = try await service.preview(recipe: recipe, at: now)
+        XCTAssertEqual(preview.snapshot.items.map(\.itemID), ["1", "2"])
+        XCTAssertEqual(preview.snapshot.items.map(\.rating), ["TV-PG", "TV-PG"])
+        await provider.transformPages { page in
+            var changed = page
+            if page.startIndex == 1, page.items.first?.kind == .episode { changed.totalCount += 1 }
+            return changed
+        }
+        do {
+            _ = try await service.preview(recipe: recipe, at: now)
+            XCTFail("A partial preview must not be publishable")
+        } catch { XCTAssertEqual(error as? LibraryChannelError, .catalogChanged) }
     }
 
     func testEditingFreezesEntirePublishedGuideBeforeFutureRevision() async throws {
@@ -704,16 +771,20 @@ actor LibrarySnapshotInterleavingStore: LibraryChannelSnapshotStaging {
 actor LibraryCatalogFixture: LibraryChannelCatalogProviding {
     nonisolated let kind: ProviderKind
     nonisolated let session: UserSession
+    nonisolated let libraryChannelPaging: (limit: Int, concurrency: Int)
     var items: [MediaItem]
     private(set) var pages: [PageRequest] = []
     private(set) var queries: [(libraryID: String, kind: MediaItemKind, page: PageRequest)] = []
     private(set) var details = 0
     var accessibleLibraries = [MediaLibrary(id: "library", title: "Library", kind: .unknown)]
     private var pageHook: (@Sendable () async throws -> Void)?
+    private var readHook: (@Sendable (String, MediaItemKind, PageRequest) async throws -> Void)?
     private var pageTransform: (@Sendable (MediaPage) -> MediaPage)?
-    init(items: [MediaItem], session: UserSession? = nil, kind: ProviderKind = .jellyfin) {
+    init(items: [MediaItem], session: UserSession? = nil, kind: ProviderKind = .jellyfin,
+         paging: (limit: Int, concurrency: Int) = (250, 1)) {
         self.items = items
         self.kind = kind
+        self.libraryChannelPaging = paging
         self.session = session ?? UserSession(
             server: MediaServer(id: "server", name: "Server", baseURL: URL(string: "https://server.invalid")!, provider: .jellyfin),
             userID: "user", userName: "User", deviceID: "device", accessToken: "fixture"
@@ -722,6 +793,7 @@ actor LibraryCatalogFixture: LibraryChannelCatalogProviding {
     func replaceItems(_ items: [MediaItem]) { self.items = items }
     func replaceLibraries(_ libraries: [MediaLibrary]) { accessibleLibraries = libraries }
     func beforeNextPage(_ hook: @escaping @Sendable () async throws -> Void) { pageHook = hook }
+    func onPage(_ hook: @escaping @Sendable (String, MediaItemKind, PageRequest) async throws -> Void) { readHook = hook }
     func transformPages(_ transform: @escaping @Sendable (MediaPage) -> MediaPage) { pageTransform = transform }
     func libraryChannelItems(in libraryID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         pages.append(page)
@@ -729,6 +801,7 @@ actor LibraryCatalogFixture: LibraryChannelCatalogProviding {
         let hook = pageHook
         pageHook = nil
         try await hook?()
+        try await readHook?(libraryID, kind, page)
         let selected = items.filter { $0.kind == kind && $0.libraryID == libraryID }
         let result = MediaPage(items: Array(selected.dropFirst(page.startIndex).prefix(page.limit)),
                                startIndex: page.startIndex, totalCount: selected.count)

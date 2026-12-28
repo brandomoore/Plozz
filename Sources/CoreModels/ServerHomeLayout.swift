@@ -34,6 +34,8 @@ public struct ServerHomeSection: Codable, Hashable, Identifiable, Sendable {
         case recordings
         case recommendations
 
+        public var isWatchHistory: Bool { self == .continueWatching || self == .nextUp }
+
         public var title: LocalizedStringResource {
             switch self {
             case .libraries: "Libraries"
@@ -57,7 +59,7 @@ public struct ServerHomeSection: Codable, Hashable, Identifiable, Sendable {
     public var contentKey: String?
 
     public var isAccountWideHistory: Bool {
-        libraryID == nil && (kind == .continueWatching || kind == .nextUp)
+        libraryID == nil && kind.isWatchHistory
     }
 
     public init(

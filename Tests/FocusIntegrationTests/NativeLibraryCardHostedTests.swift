@@ -6,6 +6,7 @@ import CoreModels
 import MetadataKit
 import Network
 import Observation
+@testable import SharedRendering
 import SwiftUI
 import TVUIKit
 import UIKit
@@ -476,8 +477,8 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             XCTAssertEqual(before.size, poster.artworkView.bounds.size,
                            "The native alpha-mask contract must hold at 2x, including fractional layout heights.")
             let alpha = try XCTUnwrap(before.cgImage).alphaInfo
-            XCTAssertTrue([.none, .noneSkipFirst, .noneSkipLast].contains(alpha),
-                          "Rectangular native focus requires opaque artwork without baked alpha corners.")
+            XCTAssertEqual([.none, .noneSkipFirst, .noneSkipLast].contains(alpha),
+                           !LegacyTVFocusShape.needsExplicitCorners)
             let overlay = try XCTUnwrap(poster.hostedOverlay)
             controller.target = poster
             let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
@@ -501,8 +502,18 @@ final class NativeLibraryCardHostedTests: XCTestCase {
     }
 
     func testNativePortraitMotionEffectOffsetsHaveCleanCorners() async throws {
-        for width: CGFloat in [200, 240, 280, 320] {
+        for width: CGFloat in [200, 240, 280, 320, 400] {
             try await checkDirectionalPortrait(width: width, checksSheen: false)
+        }
+    }
+
+    func testNativePortraitMotionEffectOffsetsAfterRefocus() async throws {
+        try await checkDirectionalPortrait(width: 320, checksSheen: false, refocuses: true)
+    }
+
+    func testNativeLandscapeAndSquareMotionEffectOffsetsHaveCleanCorners() async throws {
+        for aspect: CGFloat in [ContinueWatchingCardShape.aspectRatio, 16 / 9, 1] {
+            try await checkDirectionalPortrait(width: 440, checksSheen: false, aspect: aspect)
         }
     }
 
@@ -532,7 +543,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
             window.layoutIfNeeded()
             XCTAssertTrue(descendant(NativePosterButton.self, in: host.view) === poster)
-            XCTAssertFalse(poster.artworkView.masksFocusEffectToContents)
+            XCTAssertEqual(poster.artworkView.masksFocusEffectToContents, LegacyTVFocusShape.needsExplicitCorners)
         }
     }
 
@@ -564,7 +575,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
 
     private func checkDirectionalPortrait(
         width: CGFloat, checksSheen: Bool, count: Int? = nil, displayScale: CGFloat = 1,
-        replacesFocusedArtwork: Bool = false, aspect: CGFloat = 2 / 3
+        replacesFocusedArtwork: Bool = false, refocuses: Bool = false, aspect: CGFloat = 2 / 3
     ) async throws {
         // Fixed interpolation offsets cover motion effects, not the remote's
         // continuous touch input or UIFocusMovementHint interaction transform.
@@ -574,7 +585,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         let controller = LibraryFocusController()
-        controller.view.backgroundColor = .black
+        controller.view.backgroundColor = count == nil ? .black : UIColor(white: 0.35, alpha: 1)
         let size = CGSize(width: width, height: width / aspect)
         let source = UIGraphicsImageRenderer(size: size).image {
             (count != nil ? UIColor.red : checksSheen ? UIColor(white: 0.35, alpha: 1) : .white).setFill()
@@ -595,6 +606,11 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         let container = try XCTUnwrap(host.view)
         container.backgroundColor = .clear
         container.frame = CGRect(origin: CGPoint(x: 700, y: 300), size: size)
+        let other = UIButton(type: .custom)
+        if refocuses {
+            other.frame = CGRect(x: 100, y: 300, width: 150, height: 90)
+            controller.view.addSubview(other)
+        }
         window.rootViewController = controller
         window.makeKeyAndVisible()
         defer {
@@ -610,6 +626,25 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         system.updateFocusIfNeeded()
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertTrue(poster.isFocused)
+        if refocuses {
+            let loaded = try XCTUnwrap(poster.image)
+            XCTAssertEqual(loaded.size, poster.artworkView.bounds.size)
+            controller.target = other
+            system.requestFocusUpdate(to: controller)
+            system.updateFocusIfNeeded()
+            let deadline = ContinuousClock.now + .seconds(3)
+            while poster.artworkView.adjustsImageWhenAncestorFocused, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(other.isFocused)
+            XCTAssertFalse(poster.artworkView.adjustsImageWhenAncestorFocused)
+            controller.target = poster
+            system.requestFocusUpdate(to: controller)
+            system.updateFocusIfNeeded()
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertTrue(poster.isFocused)
+            XCTAssertTrue(poster.image === loaded)
+        }
         if replacesFocusedArtwork {
             let before = poster.image
             let replacement = try XCTUnwrap(UIImage(data: XCTUnwrap(source.pngData())))
@@ -623,7 +658,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             XCTAssertFalse(poster.image === before)
             XCTAssertTrue(poster.isFocused)
         }
-        XCTAssertFalse(poster.artworkView.masksFocusEffectToContents)
+        XCTAssertEqual(poster.artworkView.masksFocusEffectToContents, LegacyTVFocusShape.needsExplicitCorners)
         XCTAssertFalse(poster.indicatorView.adjustsImageWhenAncestorFocused)
         if count == nil {
             try assertCompositedArtworkGeometry(
@@ -651,6 +686,10 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             ("right", UIOffset(horizontal: 0.5, vertical: 0)),
             ("bottom-left", UIOffset(horizontal: -0.9, vertical: 0.9)),
             ("bottom-right", UIOffset(horizontal: 0.9, vertical: 0.9)),
+            ("lower-left-limit", UIOffset(horizontal: -1, vertical: 1)),
+            ("lower-right-limit", UIOffset(horizontal: 1, vertical: 1)),
+            ("bottom", UIOffset(horizontal: 0, vertical: 1)),
+            ("upper-left", UIOffset(horizontal: -0.75, vertical: -0.65)),
             ("top-left", UIOffset(horizontal: -0.9, vertical: -0.9)),
             ("top-right", UIOffset(horizontal: 0.9, vertical: -0.9))
         ] {
@@ -678,6 +717,22 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             }
             lighting[name] = samples
             if count != nil {
+                // Black on black hides a shadow cut off by a stationary focus mask.
+                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                    let radius = Int((dx == 0 ? frame.height : frame.width) / 2)
+                    let offsets = (radius - 32...radius + 48).map { distance in
+                        let x = Int(frame.midX) + dx * distance
+                        let y = Int(frame.midY) + dy * distance
+                        return (y * bitmap.width + x) * 4
+                    }
+                    let lastRed = try XCTUnwrap(offsets.lastIndex {
+                        Int(pixels[$0]) - Int(pixels[$0 + 1]) > 32
+                    }, "Missing red artwork edge at \(name), direction \(dx),\(dy)")
+                    let shadow = offsets.dropFirst(lastRed + 3).map { Int(pixels[$0 + 1]) }
+                    let jump = zip(shadow, shadow.dropFirst()).map { abs($1 - $0) }.max()
+                    XCTAssertLessThanOrEqual(try XCTUnwrap(jump), 8,
+                                             "The shadow must fade into the backdrop at \(name), direction \(dx),\(dy).")
+                }
                 var minX = bitmap.width, maxX = 0, minY = bitmap.height, maxY = 0
                 for y in Int(frame.minY) - 5..<Int(frame.minY) + 100 {
                     for x in Int(frame.maxX) - 140...Int(frame.maxX) + 5 {
@@ -722,7 +777,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                         if !nearArtwork { outside += 1 }
                     }
                 }
-                XCTAssertEqual(outside, 0, "The native highlight must not form a second edge at \(name).")
+                XCTAssertEqual(outside, 0, "The native highlight must not form a second edge at \(name) for \(size).")
             }
             let attachment = XCTAttachment(image: rendered)
             attachment.name = "native-poster-\(Int(width))-\(aspect)-\(count != nil ? "count" : checksSheen ? "gray" : "white")-\(name)"
@@ -758,7 +813,50 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         }
     }
 
-        func testPortraitArtworkLeavesCornerClippingToUIKit() async throws {
+    func testOpaqueLoadingArtworkFillsLandscapeCardAtRestAndOnFocus() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let controller = LibraryFocusController()
+        controller.view.backgroundColor = .black
+        let size = CGSize(width: 384, height: 216)
+        let poster = NativePosterButton(image: NativePosterArtworkBitmap.placeholder(
+            size: size, scale: 2, clipsToArtwork: false
+        ))
+        poster.contentSize = size
+        poster.frame = CGRect(origin: CGPoint(x: 500, y: 300), size: size)
+        let other = UIButton(type: .system)
+        other.frame = CGRect(x: 100, y: 300, width: 200, height: 80)
+        controller.view.addSubview(other)
+        controller.view.addSubview(poster)
+        controller.target = other
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        window.layoutIfNeeded()
+        let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+        for target in [other, poster] {
+            controller.target = target
+            system.requestFocusUpdate(to: controller)
+            system.updateFocusIfNeeded()
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertTrue(system.focusedItem === target)
+            XCTAssertEqual(poster.artworkView.bounds.size, size)
+            let frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: poster.artworkView, in: window))
+            XCTAssertGreaterThanOrEqual(frame.width, size.width - 1)
+            let rendered = snapshot(window)
+            for x in [frame.minX + 8, frame.midX, frame.maxX - 8] {
+                XCTAssertGreaterThan(try pixel(rendered, at: CGPoint(x: x, y: frame.midY))[0], 24)
+            }
+        }
+    }
+
+        func testPortraitArtworkKeepsRoundedCornersAtRestFocusAndDefocus() async throws {
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
                 .first { $0.activationState == .foregroundActive })
             let previous = scene.windows.first(where: \.isKeyWindow)
@@ -800,8 +898,8 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(20))
             }
             let bitmap = try XCTUnwrap(poster.image)
-            XCTAssertEqual(try pixel(bitmap, at: .zero)[3], 255)
-            XCTAssertFalse(poster.artworkView.masksFocusEffectToContents)
+            XCTAssertEqual(try pixel(bitmap, at: .zero)[3], LegacyTVFocusShape.needsExplicitCorners ? 0 : 255)
+            XCTAssertEqual(poster.artworkView.masksFocusEffectToContents, LegacyTVFocusShape.needsExplicitCorners)
             let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
             for (state, target) in [("rest", other), ("focus", poster), ("defocus", other)] {
                 controller.target = target
@@ -812,10 +910,12 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                 XCTAssertTrue(poster.image === bitmap)
                 let frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: poster.artworkView, in: window))
                 let rendered = snapshot(window)
-                for x in [frame.minX + 1, frame.maxX - 2] {
-                    for y in [frame.minY + 1, frame.maxY - 2] {
-                        XCTAssertLessThan(try pixel(rendered, at: CGPoint(x: x, y: y))[2], 80,
-                                          "UIKit must round opaque artwork at \(state), without a baked alpha cutout.")
+                for (edge, direction) in [(frame.minX, CGFloat(1)), (frame.maxX - 1, -1)] {
+                    for y in [frame.minY + 4, frame.maxY - 5] {
+                        XCTAssertLessThan(try pixel(rendered, at: CGPoint(x: edge + direction * 3, y: y))[2], 80,
+                                          "A barely softened square is not the native poster corner at \(state).")
+                        XCTAssertGreaterThan(try pixel(rendered, at: CGPoint(x: edge + direction * 16, y: y))[2], 150,
+                                             "The native curve must rejoin the artwork at \(state).")
                     }
                 }
                 XCTAssertGreaterThan(try pixel(rendered, at: CGPoint(x: frame.midX, y: frame.midY))[2], 180)
@@ -831,6 +931,200 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             let masked = NativePosterArtworkBitmap.placeholder(size: CGSize(width: 280, height: 420), scale: 2)
             XCTAssertEqual(try pixel(masked, at: .zero)[3], 0)
         }
+
+    func testFocusedSeeAllKeepsRoundedArtworkInStandardAndFeaturedRows() async throws {
+        for size in [nil, CGSize(width: 480, height: 270)] {
+            try await checkFocusedCorners(size == nil ? "see-all-poster" : "see-all-featured") {
+                MediaRowBrowseCard(width: size?.width ?? 300, featuredSize: size, action: {})
+            }
+        }
+    }
+
+    func testFocusedRowArtworkKeepsRoundedCornersWithLiveOverlaysAndMissingImages() async throws {
+        let server = try LibraryArtworkServer(images: [
+            "artwork": artworkData(.orange, size: CGSize(width: 640, height: 360)),
+            "portrait": artworkData(.orange)
+        ])
+        defer { server.stop() }
+        let port = try await server.start()
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/artwork/\(UUID())"))
+        let portrait = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/portrait/\(UUID())"))
+        let item = MediaItem(id: "release", title: "Solstice", kind: .movie, posterURL: portrait, backdropURL: url,
+                             allowsTitleBasedMetadataMatching: false)
+        let missing = MediaItem(id: "missing", title: "Nightfall", kind: .movie, allowsTitleBasedMetadataMatching: false)
+        for movie in [item, missing] {
+            let release = UpcomingRelease(id: movie.id, titleKey: movie.title, item: movie, date: .now,
+                                          datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
+            for featured in [false, true] {
+                let size = FeaturedCardLayout.rail(viewportWidth: 1920, television: true, releaseCards: !featured).size
+                let name = featured ? "featured" : "upcoming"
+                try await checkFocusedCorners("\(name)-\(movie.id)", expectsArtwork: movie.posterURL != nil, refocus: true) {
+                    FeaturedCardControl(item: movie, size: size, spoilers: .default, release: featured ? nil : release,
+                                        onSelect: {}) { EmptyView() }
+                }
+            }
+        }
+        for style: PosterCardView.Style in [.poster, .landscape] {
+            try await checkFocusedCorners("row-\(style)", expectsArtwork: true) {
+                PosterCardView(item: item, style: style, enablesAsyncArtworkFallback: false) {}
+                    .frame(width: style == .poster ? 300 : 440)
+            }
+        }
+        try await checkFocusedCorners("square-missing") { SquareNativePosterFixture(action: {}) }
+        let episode = MediaItem(id: "episode", title: "Dawn", kind: .episode, seasonNumber: 1, episodeNumber: 1,
+                                fallbackArtworkURL: url, allowsTitleBasedMetadataMatching: false)
+        try await checkFocusedCorners("episode", expectsArtwork: true) {
+            EpisodeColumnCard(item: episode) {}
+        }
+        try await checkFocusedCorners("continue-watching", expectsArtwork: true) {
+            ContinueWatchingStatusFixture(model: AttachedStatusModel(item: episode)).frame(width: 408)
+        }
+        try await checkFocusedCorners("continue-watching-portrait", expectsArtwork: true) {
+            PosterCardView(item: item, style: .poster, showsSeriesArtwork: true, enablesAsyncArtworkFallback: false,
+                           showsResumeChip: true, action: {}).frame(width: 300)
+        }
+    }
+
+    func testFocusedSystemCardRowsKeepRoundedCorners() async throws {
+        let library = AggregatedLibrary(
+            accountID: "fixture", accountName: "Viewer", serverName: "Server", providerKind: .jellyfin,
+            library: MediaLibrary(id: "movies", title: "Movies", kind: .movie)
+        )
+        let channel = HomeLiveTVChannel(
+            route: .init(profileID: "profile", channelID: "news", sourceID: "source",
+                         sourceAuthorizationID: "approval", serverAuthorizationID: "server"),
+            name: "News", sourceName: "Channels", number: 1
+        )
+        let size = FeaturedCardLayout.size(viewportWidth: 1920, television: true)
+        let cards: [(String, AnyView)] = [
+            ("live-tv", AnyView(HomeLiveTVCard(channel: channel, width: 480))),
+            ("featured-library", AnyView(Button {} label: {
+                HomeFeaturedLibraryArtwork(library: library, source: nil, size: size)
+            }.buttonStyle(.card))),
+            ("framed-poster", AnyView(PosterCardView(item: MediaItem(id: "movie", title: "Nightfall", kind: .movie),
+                                                    style: .poster, enablesAsyncArtworkFallback: false) {}.frame(width: 300))),
+            ("framed-see-all", AnyView(MediaRowBrowseCard(width: 440, style: .landscape, action: {})))
+        ]
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        for (name, card) in cards {
+            var frame = CGRect.zero
+            let host = UIHostingController(rootView: card
+                .fixedSize(horizontal: false, vertical: true)
+                .environment(\.plozzCardStyle, .framed)
+                .environment(\.plozzCardFocusStyle, .system)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 })
+            host.view.backgroundColor = UIColor(red: 0.08, green: 0.14, blue: 0.48, alpha: 1)
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(600))
+            let focused = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem)
+            XCTAssertTrue(focused.isFocused, name)
+            try checkPaintedCorners(name, in: window, frame: frame, lift: 36)
+        }
+    }
+
+    private func checkFocusedCorners(
+        _ name: String, expectsArtwork: Bool = false, refocus: Bool = false, @ViewBuilder card: () -> some View
+    ) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let host = UIHostingController(rootView:
+            card()
+                .environment(\.plozzCardStyle, .borderless)
+                .environment(\.plozzCardFocusStyle, .system)
+                .environment(\.locale, Locale(identifier: "en"))
+        )
+        let controller = LibraryFocusController()
+        controller.addChild(host)
+        controller.view.addSubview(host.view)
+        host.view.frame = controller.view.bounds
+        host.didMove(toParent: controller)
+        host.view.backgroundColor = UIColor(red: 0.08, green: 0.14, blue: 0.48, alpha: 1)
+        let other = UIButton(type: .custom)
+        other.frame = CGRect(x: 100, y: 300, width: 150, height: 90)
+        controller.view.addSubview(other)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let poster = try XCTUnwrap(descendant(NativePosterButton.self, in: host.view))
+        let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+        func focus(_ target: UIView) {
+            controller.target = target
+            system.requestFocusUpdate(to: controller)
+            system.updateFocusIfNeeded()
+        }
+        focus(poster)
+        if expectsArtwork {
+            func loaded() throws -> Bool {
+                let image = try XCTUnwrap(poster.image)
+                let bitmap = try XCTUnwrap(image.cgImage)
+                let color = try pixel(image, at: CGPoint(x: bitmap.width / 2, y: bitmap.height / 4))
+                return Int(color[0]) > Int(color[2]) + 60
+            }
+            let deadline = ContinuousClock.now + .seconds(5)
+            while try !loaded(), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(try loaded(), "Missing fixture artwork: \(name)")
+        }
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(system.focusedItem === poster, name)
+        if LegacyTVFocusShape.needsExplicitCorners {
+            XCTAssertEqual(try pixel(XCTUnwrap(poster.image), at: .zero)[3], 0, name)
+        }
+        let frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: poster.artworkView, in: window))
+        try checkPaintedCorners(name, in: window, frame: frame)
+        if refocus {
+            for target in [other, poster] {
+                focus(target)
+                try await Task.sleep(for: .milliseconds(600))
+                XCTAssertTrue(system.focusedItem === target, name)
+                let state = target === other ? "rest" : "refocus"
+                let frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: poster.artworkView, in: window))
+                try checkPaintedCorners("\(name)-\(state)", in: window, frame: frame)
+            }
+        }
+    }
+
+    private func checkPaintedCorners(_ name: String, in window: UIWindow, frame: CGRect, lift: Int = 16) throws {
+        let rendered = snapshot(window)
+        let attachment = XCTAttachment(image: rendered)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        // The live overlay lifts farther than the image guide. Locate its painted edges
+        // against the blue backdrop before checking the curve at all four intersections.
+        func isBackdrop(_ x: CGFloat, _ y: CGFloat) throws -> Bool {
+            let color = try pixel(rendered, at: CGPoint(x: x, y: y))
+            return color[0] < 32 && Int(color[2]) - Int(color[0]) > 40
+        }
+        let scan = -lift...4
+        for (edge, dx) in [(frame.minX, CGFloat(1)), (frame.maxX - 1, -1)] {
+            let x = try XCTUnwrap(scan.lazy.map { edge + CGFloat($0) * dx }.first { try !isBackdrop($0, frame.midY) }, name)
+            for (end, dy) in [(frame.minY, CGFloat(1)), (frame.maxY - 1, -1)] {
+                let y = try XCTUnwrap(scan.lazy.map { end + CGFloat($0) * dy }.first { try !isBackdrop(frame.midX, $0) }, name)
+                XCTAssertTrue(try isBackdrop(x + dx * 3, y + dy * 4), "Square corner on \(name) at \(x), \(y)")
+                XCTAssertFalse(try isBackdrop(x + dx * 18, y + dy * 4), "Missing edge on \(name) at \(x), \(y)")
+            }
+        }
+    }
 
     private struct SharedZoomFixture: View {
         let image: UIImage
@@ -961,10 +1255,26 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                 }
                 return imageLayers(poster.artworkView.layer)
             }
-            func paintedWidth() throws -> CGFloat {
+            func projectedWidth() throws -> CGFloat {
                 try XCTUnwrap(visibleArtworkLayers().compactMap {
                     NativeFocusProjection.frame(of: $0, in: window.layer)?.width
                 }.max())
+            }
+            // With content masking, tvOS 26 reports resting layer bounds while the
+            // picture is still shrinking. Sample the red artwork, not its shadow or sheen.
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let strip = UIGraphicsImageRenderer(size: CGSize(width: host.view.bounds.width + 80, height: 1), format: format)
+            let origin = CGPoint(x: host.view.frame.minX - 40, y: host.view.frame.midY)
+            func renderedWidth() throws -> CGFloat {
+                let line = strip.image { _ in
+                    XCTAssertTrue(window.drawHierarchy(in: window.bounds.offsetBy(dx: -origin.x, dy: -origin.y),
+                                                       afterScreenUpdates: false))
+                }
+                let pixels = try rgba(XCTUnwrap(line.cgImage))
+                return CGFloat(stride(from: 0, to: pixels.count, by: 4).filter {
+                    pixels[$0] > 150 && pixels[$0 + 1] < 120 && pixels[$0 + 2] < 120
+                }.count)
             }
             func presentedImages() -> [CGImage] {
                 visibleArtworkLayers().compactMap { layer -> CGImage? in
@@ -983,6 +1293,8 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             let indicatorImage = poster.indicatorView.image
             XCTAssertEqual(indicatorImage != nil, hasCount)
             for (state, target) in [("focus", poster), ("defocus", other), ("refocus", poster)] {
+                let paintedWidth = target === other && LegacyTVFocusShape.needsExplicitCorners
+                    ? renderedWidth : projectedWidth
                 let initial = try paintedWidth()
                 controller.target = target
                 system.requestFocusUpdate(to: controller)
@@ -1379,7 +1691,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         let count = NativeLibraryPosterBitmap.renderCount
         XCTAssertTrue(first === (try render()))
         XCTAssertEqual(NativeLibraryPosterBitmap.renderCount, count)
-        XCTAssertEqual(try rgba(XCTUnwrap(first.cgImage))[3], 255, "UIKit alone must own native portrait corners.")
+        XCTAssertEqual(try rgba(XCTUnwrap(first.cgImage))[3], LegacyTVFocusShape.needsExplicitCorners ? 0 : 255)
         item.unwatchedEpisodeCount = 11
         let changed = try render()
         XCTAssertEqual(first.pngData(), changed.pngData(), "Count digits belong to the aligned foreground.")
@@ -1567,16 +1879,22 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         }
         update()
         let imageView = try XCTUnwrap(cell.subviews.compactMap { $0 as? NativePosterImageView }.first)
-        // A cache miss composites off the main thread; the decoded artwork stands in until then.
+        // Focus can arrive before the background composite replaces a preview or rounded fill.
+        func hasCompositedMarkers(_ image: UIImage) throws -> Bool {
+            guard image.size == imageView.bounds.size else { return false }
+            return try isRed(image, at: CGPoint(x: image.size.width * image.scale * 0.15,
+                                                y: image.size.height * image.scale * 0.4))
+        }
         var before = try XCTUnwrap(imageView.image)
-        let compositeDeadline = Date().addingTimeInterval(2)
-        while before.size != imageView.bounds.size, Date() < compositeDeadline {
+        let compositeDeadline = ContinuousClock.now + .seconds(2)
+        while try !hasCompositedMarkers(before), ContinuousClock.now < compositeDeadline {
             try await Task.sleep(for: .milliseconds(20))
             before = try XCTUnwrap(imageView.image)
         }
+        XCTAssertTrue(try hasCompositedMarkers(before))
         let beforeForeground = try XCTUnwrap(imageView.indicatorView.image)
-        XCTAssertFalse(imageView.masksFocusEffectToContents, "Browse and rows must share the same native focus surface.")
-        XCTAssertEqual(try rgba(XCTUnwrap(before.cgImage))[3], 255)
+        XCTAssertEqual(imageView.masksFocusEffectToContents, LegacyTVFocusShape.needsExplicitCorners)
+        XCTAssertEqual(try rgba(XCTUnwrap(before.cgImage))[3], LegacyTVFocusShape.needsExplicitCorners ? 0 : 255)
         XCTAssertEqual(before.size, imageView.bounds.size)
         if let displayScale { XCTAssertEqual(before.scale, displayScale) }
         let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
@@ -1619,6 +1937,18 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         attachment.name = "real-library-cell-composited-focus"
         attachment.lifetime = .keepAlways
         add(attachment)
+        if cardStyle == .borderless {
+            controller.view.backgroundColor = UIColor(red: 0.08, green: 0.14, blue: 0.48, alpha: 1)
+            item = MediaItem(id: "missing", title: "Nightfall", kind: .movie, allowsTitleBasedMetadataMatching: false)
+            update()
+            if LegacyTVFocusShape.needsExplicitCorners {
+                XCTAssertEqual(try pixel(XCTUnwrap(imageView.image), at: .zero)[3], 0)
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertTrue(system.focusedItem === cell)
+            let frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: imageView, in: window))
+            try checkPaintedCorners("library-missing-\(width)", in: window, frame: frame)
+        }
         environment.compositedLibraryPosters = false
         update()
         let nativeArtwork = try XCTUnwrap(descendant(TVMediaItemContentView.self, in: cell))
@@ -2296,8 +2626,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(poster.image).size.width, poster.contentSize.width, accuracy: 1)
         XCTAssertEqual(try XCTUnwrap(poster.image).size.height, poster.contentSize.height, accuracy: 1)
         XCTAssertTrue(poster.isFocused, "An asynchronously generated bitmap must not replace the native focus target.")
-        XCTAssertFalse(poster.artworkView.masksFocusEffectToContents,
-                       "Generated library covers must share the media cards' rectangular native focus surface.")
+        XCTAssertEqual(poster.artworkView.masksFocusEffectToContents, LegacyTVFocusShape.needsExplicitCorners)
         poster.sendActions(for: .primaryActionTriggered)
         XCTAssertEqual(activations, 1)
         let artwork = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: poster.artworkView, in: window))
@@ -2796,8 +3125,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                     image = snapshot(window)
                     if let poster {
                         XCTAssertTrue(poster.image === restingImage, "Focus must reuse the prepared bitmap.")
-                        XCTAssertFalse(poster.artworkView.masksFocusEffectToContents,
-                                       "Library covers must share the media cards' rectangular native focus surface.")
+                        XCTAssertEqual(poster.artworkView.masksFocusEffectToContents, LegacyTVFocusShape.needsExplicitCorners)
                         let width = metrics.landscapeCardSlotWidth - metrics.borderlessCardSideMargin * 2
                         XCTAssertEqual(poster.contentSize.width, width, accuracy: 1)
                         XCTAssertEqual(poster.contentSize.height, width * 9 / 16, accuracy: 1)

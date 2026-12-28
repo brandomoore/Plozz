@@ -42,4 +42,23 @@ final class TMDBUserKeyStoreTests: XCTestCase {
         try store.remove()
         XCTAssertNil(store.load())
     }
+
+    func testMutationRevisionIncrementsOnSaveRemoveAndBlankOptOut() throws {
+        let store = TMDBUserKeyStore(secureStore: InMemorySecureStoringDouble())
+        let start = TMDBUserKeyStore.mutationRevision
+
+        _ = store.load()
+        XCTAssertEqual(TMDBUserKeyStore.mutationRevision, start)
+
+        try store.save("token-1")
+        let afterSave = TMDBUserKeyStore.mutationRevision
+        XCTAssertGreaterThan(afterSave, start)
+
+        try store.save("   ")
+        let afterBlankOptOut = TMDBUserKeyStore.mutationRevision
+        XCTAssertGreaterThan(afterBlankOptOut, afterSave)
+
+        try store.remove()
+        XCTAssertGreaterThan(TMDBUserKeyStore.mutationRevision, afterBlankOptOut)
+    }
 }

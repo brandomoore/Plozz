@@ -17,19 +17,22 @@ public struct EngineLiveTelemetry: Equatable, Sendable {
     /// measurement. Display verbatim; never parse it to make playback decisions.
     public var audioPipelineDescription: String?
     public var audioDelivery: EngineAudioDelivery?
+    /// The engine's active bitstream renderer, not a measurement at the receiver.
+    public var hdmiPassthroughActive: Bool?
     public var sessionCache: EngineSessionCache?
     public var statistics: EnginePlaybackStatistics?
 
     public init(droppedFrameCount: Int? = nil, observedFps: Double? = nil, observedBitrate: Double? = nil,
                 bufferedSecondsAhead: Double? = nil, audioPipelineDescription: String? = nil,
                 sessionCache: EngineSessionCache? = nil, statistics: EnginePlaybackStatistics? = nil,
-                audioDelivery: EngineAudioDelivery? = nil) {
+                audioDelivery: EngineAudioDelivery? = nil, hdmiPassthroughActive: Bool? = nil) {
         self.droppedFrameCount = droppedFrameCount
         self.observedFps = observedFps
         self.observedBitrate = observedBitrate
         self.bufferedSecondsAhead = bufferedSecondsAhead
         self.audioPipelineDescription = audioPipelineDescription
         self.audioDelivery = audioDelivery
+        self.hdmiPassthroughActive = hdmiPassthroughActive
         self.sessionCache = sessionCache
         self.statistics = statistics
     }

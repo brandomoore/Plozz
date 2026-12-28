@@ -48,7 +48,7 @@ public struct WatchlistRetryPolicy: Sendable {
         }
         if let error = error as? AppError {
             switch error {
-            case .unauthorized, .invalidCredentials:
+            case .unauthorized, .invalidCredentials, .profilePINRequired:
                 return .init(classification: .authentication, retryDelay: nil)
             case .notFound:
                 return .init(classification: .unsupportedIdentity, retryDelay: nil)

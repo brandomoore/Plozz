@@ -23,6 +23,14 @@ final class TrailerActionPresentationTests: XCTestCase {
         let suite = "TrailerSettingsPresentation.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let music = ThemeMusicSettingsModel(store: ThemeMusicSettingsStore(defaults: defaults))
+        let playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
+        let account = Account(
+            server: MediaServer(id: "plex", name: "Server", baseURL: URL(string: "https://example.invalid")!, provider: .plex),
+            userID: "viewer", userName: "Viewer", deviceID: "test"
+        )
+        let support = try XCTUnwrap(CinemaPreviewSettingsSupport(
+            isKids: false, accounts: [account], libraries: .idle, disabledLibraryKeys: []
+        ))
         let background = HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore(
             HeroBackgroundSettings(detailMode: .themeMusic)
         ))
@@ -38,6 +46,8 @@ final class TrailerActionPresentationTests: XCTestCase {
                 NavigationStack {
                     TrailersAndMusicSettingsView(background: background, themeMusic: music)
                 }
+                .environment(playback)
+                .environment(\.cinemaPreviewSupport, support)
                 .environment(\.themePalette, .dark)
                 .environment(\.colorScheme, .dark)
                 .environment(\.locale, Locale(identifier: "en_US"))
@@ -57,11 +67,16 @@ final class TrailerActionPresentationTests: XCTestCase {
                 request.recognitionLevel = .accurate
                 request.recognitionLanguages = ["en-US"]
                 try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
-                let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-                XCTAssertTrue(text.contains("Trailers & music"), text)
-                XCTAssertTrue(text.contains("Home autoplay"), text)
-                XCTAssertTrue(text.contains("Detail background"), text)
-                XCTAssertTrue(text.contains("Theme music volume"), text)
+                let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                let text = lines.joined(separator: " ")
+                XCTAssertTrue(text.contains("Trailers & theme music"), text)
+                XCTAssertTrue(text.contains("Trailers before playback"), text)
+                XCTAssertTrue(text.contains("Trailer sources"), text)
+                XCTAssertTrue(text.contains("Autoplay in Home hero"), text)
+                XCTAssertTrue(text.contains("Autoplay on detail pages"), text)
+                XCTAssertTrue(lines.contains { $0.contains("Theme music volume") },
+                              "The slider must not squeeze its title onto two lines: \(lines)")
+                XCTAssertTrue(text.contains("Play preview"), text)
                 XCTAssertTrue(background.settings.themeMusicEnabled)
             }
         }

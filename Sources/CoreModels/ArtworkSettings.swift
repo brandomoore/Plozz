@@ -23,10 +23,29 @@ public enum ArtworkPreference: String, CaseIterable, Codable, Identifiable, Send
     }
 }
 
+public extension CardCaptionView {
+    var artworkArea: ArtworkArea {
+        switch self {
+        case .home, .homeLibraries: .homeRows
+        case .recommended: .recommended
+        case .search: .search
+        case .watchlist: .watchlist
+        case .related, .filmography, .extras: .details
+        case .episodes: .episodes
+        case .browse: .browse
+        case .collections: .collections
+        case .playlists: .playlists
+        case .continueWatching: .continueWatching
+        }
+    }
+}
+
 public enum ArtworkArea: String, CaseIterable, Codable, Identifiable, Sendable {
     case home, homeRows, recommendedHero, recommended, browse, collections, playlists
     case continueWatching, search, watchlist, details, episodes
     case playback, music, topShelf, downloads
+
+    public static let tabletAndDesktop = allCases.filter { $0 != .topShelf && $0 != .music && $0 != .recommendedHero }
 
     public var id: Self { self }
 
@@ -155,12 +174,20 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
             for: placement,
             preferringLibrarySelection: preservesLibrarySelection
         )
+        guard area == .details, placement == .detailBackdrop else { return references }
+        // Older library snapshots also nominated titled landscape cards as alternate backdrops.
+        let landscape = item.artworkSelections.first { $0.placement == .landscapeCard }
+        let cards = Set((landscape?.references ?? []).filter { if case .remote = $0 { true } else { false } })
+        let backdrops = references.filter { !cards.contains($0) }
+        let fallback = references.filter { cards.contains($0) }
         guard variesBackground,
-              let home = artworkReferences(for: item, placement: .homeHero, in: .home).first else {
-            return references
+              let home = artworkReferences(for: item, placement: .homeHero, in: .home).first,
+              let selection = item.artworkSelections.first(where: { $0.placement == .detailBackdrop }),
+              selection.references.contains(where: { $0 != home && backdrops.contains($0) }) else {
+            return backdrops + fallback
         }
-        // Vary artwork already supplied with the item; do not wait on another lookup.
-        return references.filter { $0 != home } + references.filter { $0 == home }
+        // Vary actual selections, not two resolutions of the same library image.
+        return backdrops.filter { $0 != home } + backdrops.filter { $0 == home } + fallback
     }
 
     public func prefersTextlessArtwork(in area: ArtworkArea) -> Bool {

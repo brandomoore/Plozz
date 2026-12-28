@@ -25,9 +25,11 @@ struct AirPlayRoutePicker: UIViewRepresentable {
         v.activeTintColor = tint
         v.prioritizesVideoDevices = false
         v.backgroundColor = .clear
-        v.setContentHuggingPriority(.required, for: .horizontal)
-        v.setContentHuggingPriority(.required, for: .vertical)
         return v
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: AVRoutePickerView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: uiView.intrinsicContentSize)
     }
 
     func updateUIView(_ view: AVRoutePickerView, context: Context) {

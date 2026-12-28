@@ -739,6 +739,8 @@ public actor DownloadQueue {
                 replacement.snapshot.artworkFileName ?? existing.snapshot.artworkFileName
             replacement.snapshot.posterArtworkFileName =
                 replacement.snapshot.posterArtworkFileName ?? existing.snapshot.posterArtworkFileName
+            replacement.snapshot.logoArtworkFileName =
+                replacement.snapshot.logoArtworkFileName ?? existing.snapshot.logoArtworkFileName
         }
         if let persistentEngine = engine as? any DownloadPersistentWorkCancelling {
             await persistentEngine.discardPersistentWork(

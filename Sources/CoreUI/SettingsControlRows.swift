@@ -75,6 +75,9 @@ public struct SettingsDescribedControl<Control: View, Description: View>: View {
                 .padding(.bottom, MobileSettingsMetrics.descriptionBottomInset - MobileSettingsMetrics.controlVerticalInset)
                 #endif
         }
+        #if os(iOS)
+        .settingsControlOwnsPadding()
+        #endif
     }
 }
 

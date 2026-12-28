@@ -9,6 +9,7 @@ struct SeerSignInForm: View {
     let seer: SeerService
     var replacing: UUID?
     var suggestsSetup = false
+    var onSetupBack: (() -> Void)? = nil
     var onConnected: () -> Void = {}
     @State private var manualSetup = false
     @State private var address = ""
@@ -140,6 +141,7 @@ struct SeerSignInForm: View {
         .settingsSignInFields()
         #if os(tvOS)
         .defaultFocus($primaryFocused, true)
+        .onExitCommand(perform: onSetupBack == nil ? nil : goBack)
         #endif
         .sheet(isPresented: $choosingAccount) {
             SeerAccountPage(title: Text("Choose existing account"), dismissTitle: "Cancel") {
@@ -192,6 +194,24 @@ struct SeerSignInForm: View {
             password = ""
             key = ""
             plexURL = nil
+        }
+    }
+
+    private func goBack() {
+        if operation != nil || plexURL != nil {
+            operation = nil
+            plexURL = nil
+        } else if authenticatedAccount != nil {
+            authenticatedAccount = nil
+            authenticationRevision = nil
+        } else if mode != .options {
+            selectMode(.options)
+        } else if manualSetup && suggestsSetup {
+            manualSetup = false
+            addressEdited = false
+            discoveryRevision = UUID()
+        } else {
+            onSetupBack?()
         }
     }
 

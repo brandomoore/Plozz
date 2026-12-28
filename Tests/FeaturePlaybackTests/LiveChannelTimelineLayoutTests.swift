@@ -10,6 +10,52 @@ import UIKit
 final class LiveChannelTimelineLayoutTests: XCTestCase {
     private let ten = Date(timeIntervalSince1970: 36_000)
 
+    func testRemoteTimelinePansBeyondItsOriginalWindowAndReversesWithoutZooming() throws {
+        let initial = LiveChannelTimelineLayout(now: ten, program: nil, seekWindowSeconds: 60, behindLiveSeconds: 0)
+        let now = ten.addingTimeInterval(30)
+        let oldest = LiveChannelTimelineLayout(now: now, program: nil, seekWindowSeconds: 90,
+                                               behindLiveSeconds: 90, preserving: initial.viewport)
+        XCTAssertEqual(oldest.end.timeIntervalSince(oldest.start), 60)
+        XCTAssertEqual(oldest.start, now.addingTimeInterval(-90))
+        XCTAssertEqual(oldest.playing, 0)
+        XCTAssertTrue(oldest.showsOldestPoint)
+        let forward = LiveChannelTimelineLayout(now: now, program: nil, seekWindowSeconds: 75,
+                                                behindLiveSeconds: 70, preserving: oldest.viewport)
+        XCTAssertEqual(forward.start, oldest.start)
+        XCTAssertEqual(forward.playing, 20.0 / 60, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(forward.seekableStart), 15.0 / 60, accuracy: 0.0001)
+        let live = LiveChannelTimelineLayout(now: now, program: nil, seekWindowSeconds: 75,
+                                             behindLiveSeconds: 0, preserving: forward.viewport)
+        XCTAssertEqual(live.end, now)
+        XCTAssertEqual(live.end.timeIntervalSince(live.start), 60)
+        XCTAssertEqual(live.playing, 1)
+        XCTAssertFalse(live.showsOldestPoint, "The oldest footage is offscreen, not at the left edge.")
+    }
+
+    func testNewProgrammeDoesNotReframeRemoteTimelineWhileControlsAreVisible() {
+        let initial = LiveChannelTimelineLayout(
+            now: ten.addingTimeInterval(-2), program: program(9, 10), seekWindowSeconds: 600, behindLiveSeconds: 0
+        )
+        let now = ten.addingTimeInterval(8)
+        let rolled = LiveChannelTimelineLayout(
+            now: now, program: program(10, 12), earlierPrograms: [program(9, 10)],
+            seekWindowSeconds: 606, behindLiveSeconds: 10, preserving: initial.viewport
+        )
+        XCTAssertEqual(rolled.end.timeIntervalSince(rolled.start), 3_600)
+        XCTAssertEqual(rolled.playing, 1 - 10.0 / 3_600, accuracy: 0.0001)
+        XCTAssertEqual(rolled.boundaries.count, 1)
+    }
+
+    func testShortRemoteWindowShowsOnlyReachableHistoryWithoutZoomingIn() throws {
+        let initial = LiveChannelTimelineLayout(now: ten, program: nil, seekWindowSeconds: 9,
+                                                behindLiveSeconds: 0, minimumViewportDuration: 60)
+        XCTAssertEqual(try XCTUnwrap(initial.seekableStart), 51.0 / 60, accuracy: 0.0001)
+        let next = LiveChannelTimelineLayout(now: ten.addingTimeInterval(10), program: nil,
+                                             seekWindowSeconds: 19, behindLiveSeconds: 5, preserving: initial.viewport)
+        XCTAssertEqual(next.end.timeIntervalSince(next.start), 60)
+        XCTAssertEqual(next.playing, 55.0 / 60, accuracy: 0.0001)
+    }
+
     private func program(_ startHour: Double, _ endHour: Double) -> LiveChannelProgramInfo {
         LiveChannelProgramInfo(
             title: "P", start: Date(timeIntervalSince1970: startHour * 3_600),
@@ -122,6 +168,19 @@ final class LiveChannelTimelineScrubTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(scrub.behindLive), 60)
         scrub.change(translationX: 6_000, translationY: 0, speed: 5_000, windowSeconds: 60)
         XCTAssertEqual(try XCTUnwrap(scrub.behindLive), 0)
+    }
+
+    func testRemotePanKeepsItsSensitivityButHonorsTheLatestSeekLimit() throws {
+        var scrub = LiveChannelTimelineScrub()
+        scrub.begin(behindLive: 60)
+        scrub.change(translationX: -30, translationY: 0, speed: 100, windowSeconds: 3_600)
+        let locked = try XCTUnwrap(scrub.behindLive)
+        scrub.change(translationX: -130, translationY: 0, speed: 100, windowSeconds: 3_600)
+        let first = try XCTUnwrap(scrub.behindLive)
+        scrub.change(translationX: -230, translationY: 0, speed: 100, windowSeconds: 7_200)
+        XCTAssertEqual(try XCTUnwrap(scrub.behindLive) - first, first - locked, accuracy: 0.0001)
+        scrub.change(translationX: -231, translationY: 0, speed: 100, windowSeconds: 65)
+        XCTAssertEqual(scrub.end(), 65)
     }
 }
 #endif

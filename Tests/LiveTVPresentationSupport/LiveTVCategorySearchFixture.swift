@@ -52,7 +52,7 @@ struct LiveTVCategorySearchFixture: View {
                     Color.black
                         .accessibilityIdentifier("category-search-playback")
                         .accessibilityLabel(Text(playback.channel.name))
-                        .accessibilityValue(Text(verbatim: playback.isExpanded ? "Fullscreen" : "Preview"))
+                        .accessibilityValue(Text(verbatim: playback.input.isArchive ? "Replay" : (playback.isExpanded ? "Fullscreen" : "Preview")))
                 }
                 #endif
             }
@@ -132,6 +132,10 @@ private struct CategoryPreviewPlayer: View {
                     .accessibilityIdentifier("category-preview-expands")
                 Text(engine.identity.uuidString)
                     .accessibilityIdentifier("category-preview-engine")
+                if playback.input.isArchive, let program = playback.program {
+                    Text(verbatim: program.title)
+                        .accessibilityIdentifier("category-archive-title")
+                }
                 Text(engine.liveSnapshot.firstFrameReady && playbackEngine.hasPresentedVideoFrame
                     ? "Frame: ready" : "Frame: waiting")
                     .accessibilityIdentifier("category-preview-frame")
@@ -141,7 +145,7 @@ private struct CategoryPreviewPlayer: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("category-search-playback")
         .accessibilityLabel(Text(playback.channel.name))
-        .accessibilityValue(Text(verbatim: playback.isExpanded ? "Fullscreen" : "Preview"))
+        .accessibilityValue(Text(verbatim: playback.input.isArchive ? "Replay" : (playback.isExpanded ? "Fullscreen" : "Preview")))
     }
 }
 
@@ -305,7 +309,7 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
         }
         return try LiveTVPlaylistParser(baseURL: url).parse("""
         #EXTM3U
-        #EXTINF:-1 tvg-id="arena" group-title="Sports",Arena One
+        #EXTINF:-1 tvg-id="arena" group-title="Sports" catchup="append" catchup-days="2" catchup-source="?utc={utc}&duration={duration}",Arena One
         https://fixture.invalid/arena.m3u8
         #EXTINF:-1 tvg-id="stadium" group-title="Sports",Stadium Live
         https://fixture.invalid/stadium.m3u8
@@ -322,6 +326,7 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
         from url: URL, channels: [LiveTVPrototypeChannel], now: Date
     ) async throws -> LiveTVGuideImport {
         let start = Date(timeIntervalSince1970: floor(now.timeIntervalSince1970 / 1_800) * 1_800)
+        let historyStart = start.addingTimeInterval(-7_200)
         let titles = ["Matchday Live", "Championship Highlights", "World Sports", "The Sports Review", "News Today"]
         let slots = ProcessInfo.processInfo.arguments.contains("--guide-travel") ? 48 : 4
         let scheduled = channels.enumerated().filter {
@@ -336,6 +341,12 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
                     subtitle: "", start: start.addingTimeInterval(Double(slot) * 1_800),
                     end: start.addingTimeInterval(Double(slot + 1) * 1_800)
                 )
+            }
+            if channel.replayAvailability != nil {
+                listings.insert(LiveTVPrototypeProgram(
+                    id: "\(channel.id)-earlier", channelID: channel.id, title: "Morning Warmup",
+                    subtitle: "", start: historyStart, end: historyStart.addingTimeInterval(1_800)
+                ), at: 0)
             }
             if probesProgress, index == 2 || index == 4 {
                 // Give the active programme on row 3 and the gap on row 5 different
@@ -359,7 +370,8 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
         return .init(
             programs: programs, matchedChannelCount: scheduled.count,
             guideChannelCount: scheduled.count, programCount: programs.count,
-            coverageStart: start, coverageEnd: start.addingTimeInterval(Double(slots) * 1_800)
+            coverageStart: programs.map(\.start).min() ?? start,
+            coverageEnd: start.addingTimeInterval(Double(slots) * 1_800)
         )
     }
 }

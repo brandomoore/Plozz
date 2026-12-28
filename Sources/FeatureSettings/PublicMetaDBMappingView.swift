@@ -96,7 +96,7 @@ private struct PublicMetaDBMappingFields: View {
                 Text(verbatim: type.databaseName).tag(type)
             }
         }
-        .pickerStyle(.menu)
+        .settingsMenuPicker()
         SettingsInputRow("External ID", axis: .horizontal) {
             TextField("ID", text: $value)
                 .accessibilityIdentifier("publicmetadb.mapping.value")

@@ -185,10 +185,11 @@ class EvidenceTests(unittest.TestCase):
                 ["playbackMilliseconds", "acceptedReports", "songVisible"],
             )
 
-    def test_live_home_is_never_selected_by_a_suite(self):
-        self.assertEqual(performance.select(None, ["home-jellyfin-live"]), ["home-jellyfin-live"])
-        for suite in ("core", "network", "all"):
-            self.assertNotIn("home-jellyfin-live", performance.select(suite, None))
+    def test_live_home_and_seerr_are_never_selected_by_a_suite(self):
+        for name in ("home-jellyfin-live", "seerr-title-details-live", "channels-live-mixed"):
+            self.assertEqual(performance.select(None, [name]), [name])
+            for suite in ("core", "network", "all"):
+                self.assertNotIn(name, performance.select(suite, None))
 
     def test_live_home_broker_is_loopback_only(self):
         for address in ("https://example.test/config", "http://user:secret@127.0.0.1:1234/",
@@ -238,13 +239,30 @@ class EvidenceTests(unittest.TestCase):
             "requestedChannels", "coldBatchNanoseconds", "warmBatchNanoseconds", "indexedChannels",
         })
 
+    def test_mobile_guide_requires_visible_timings_for_every_phase(self):
+        name = "guide-first-visible-mobile"
+        self.assertEqual(performance.select(None, [name], "iOS"), [name])
+        with self.assertRaises(performance.Failure):
+            performance.select(None, [name], "tvOS")
+        sample = report(name)
+        performance.validate_report(sample, performance.SCENARIOS[name])
+        for phase in ("cold", "switch", "warm"):
+            incomplete = copy.deepcopy(sample)
+            incomplete["samples"][0]["counters"].pop(phase + "VisibleUs")
+            with self.subTest(phase=phase), self.assertRaises(performance.Failure):
+                performance.validate_report(incomplete, performance.SCENARIOS[name])
+
     def test_selection_is_explicit_and_narrow_by_default(self):
         self.assertEqual(set(performance.select(None, None)), {
             "sync-unchanged", "library-unchanged", "multi-share-scanning", "catalog-import", "watchlist-artwork-rehydration",
             "live-tv-schedule-capture", "live-tv-schedule-sync", "poster-preview-admission",
             "seek-generated-80ms", "seek-generated-180ms", "identity-unchanged-servers",
-            "home-single-collection-row", "home-multi-source-row", "home-overlapping-source-browse",
+            "series-cached-watch-update", "home-single-collection-row", "home-multi-source-row", "home-overlapping-source-browse",
         })
+        tracker = [f"tracker-history-{case}" for case in ("large", "slow", "throttled", "recovery")]
+        for platform in ("tvOS", "iOS"):
+            self.assertTrue(set(tracker) <= set(performance.select("network", None, platform)))
+            self.assertEqual(performance.select(None, tracker, platform), sorted(tracker))
         self.assertEqual(performance.select(None, ["guide-large-batches"]), ["guide-large-batches"])
         self.assertEqual(performance.select(None, ["poster-preview-admission"]),
                          ["poster-preview-admission"])

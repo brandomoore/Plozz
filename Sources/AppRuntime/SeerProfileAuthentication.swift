@@ -68,7 +68,7 @@ public enum SeerProfileAuthentication {
                     id: account.id, name: name, mediaServerType: account.server.provider == .plex ? 1 : 2,
                     serverName: account.server.name, serverURL: account.server.baseURL
                 ) { url in
-                    @MainActor @Sendable func requireCurrent() throws {
+                    let requireCurrent: @MainActor @Sendable () throws -> Void = {
                         guard profiles.activeProfileID == profile.id,
                               Set(accounts.activeAccountIDs(forProfile: profile.id)).contains(account.id),
                               let current = accounts.accounts.first(where: { $0.id == account.id }),
@@ -92,20 +92,8 @@ public enum SeerProfileAuthentication {
                         expectedID = account.userID
                         let authorization = JellyfinDeviceProfile(deviceID: accounts.deviceID)
                             .authorizationHeaderValue(token: token)
-                        result = try await auth.jellyfin { code in
-                            try await MainActor.run { try requireCurrent() }
-                            let endpoint = Endpoint(
-                                method: .post, path: "/QuickConnect/Authorize",
-                                queryItems: [URLQueryItem(name: "code", value: code)],
-                                headers: ["Authorization": authorization], redirectPolicy: .sameOrigin,
-                                allowsAutomaticAddressRetry: false
-                            )
-                            let approved = try await SeerAuthentication.makeHTTPClient().decode(
-                                Bool.self, from: endpoint, baseURL: account.server.baseURL
-                            )
-                            guard approved else { throw AppError.unauthorized }
-                            try await MainActor.run { try requireCurrent() }
-                        }
+                        result = try await auth.jellyfin(server: account.server.baseURL, authorization: authorization,
+                                                        requireCurrent: requireCurrent)
                     }
                     try requireCurrent()
                     guard result.mediaUserID?.replacingOccurrences(of: "-", with: "").lowercased()
@@ -128,31 +116,14 @@ public enum SeerProfileAuthentication {
                         let revision = accounts.credentialRevision(account)
                         let authorization = JellyfinDeviceProfile(deviceID: accounts.deviceID)
                             .authorizationHeaderValue(token: token)
-                        let endpoint = Endpoint(
-                            path: "/Streamyfin/config", headers: ["Authorization": authorization],
-                            redirectPolicy: .sameOrigin, allowsAutomaticAddressRetry: false
-                        )
                         do {
-                            let (data, response) = try await SeerAuthentication.makeHTTPClient(timeout: 3)
-                                .sendRaw(endpoint, baseURL: account.server.baseURL)
+                            let url = try await SeerAuthentication.suggestedAddress(server: account.server.baseURL,
+                                                                                    authorization: authorization)
                             guard !Task.isCancelled, profiles.activeProfileID == profileID,
                                   Set(accounts.activeAccountIDs(forProfile: profileID)).contains(account.id),
                                   let current = accounts.accounts.first(where: { $0.id == account.id }),
                                   current.connectionScopeKey == account.connectionScopeKey,
                                   accounts.credentialRevision(current) == revision else { return nil }
-                            if response.statusCode == 404 { return nil }
-                            guard response.statusCode == 200 else { throw AppError.invalidResponse }
-                            struct Plugin: Decodable {
-                                struct Settings: Decodable {
-                                    struct Value: Decodable { var value: String? }
-                                    var seerrServerUrl: Value?
-                                }
-                                var settings: Settings?
-                            }
-                            let plugin = try JSONDecoder().decode(Plugin.self, from: data)
-                            guard let raw = plugin.settings?.seerrServerUrl?.value,
-                                  let url = SeerConfig.normalizedBaseURL(from: raw),
-                                  SeerServerIdentity(baseURL: url) != nil else { return nil }
                             return url
                         } catch {
                             if !Task.isCancelled { PlozzLog.networking.debug("Seerr plugin address lookup did not respond") }

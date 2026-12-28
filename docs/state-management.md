@@ -19,6 +19,11 @@ every control.
 Views may own ephemeral presentation state. They may not own cross-screen timing,
 platform thresholds, or provider refresh policy.
 
+`MediaAliasLedgerModel` keeps a deleted profile tombstoned until its alias file
+and legacy Keychain records are purged. Startup sync, deletion and explicit
+profile restoration await the same per-profile cleanup off the main thread.
+Failed cleanup is retried before restoration can expose any old aliases.
+
 ## Cross-platform coordination
 
 1. **Name the invariant and its owner.** Write down what must remain true and
@@ -87,10 +92,11 @@ polish. Measured regressions these rules exist to prevent: a hero that paints
 then blanks to its no-image cover, a carousel that collapses from eight slides
 to three and reseats, and a Continue Watching row that empties under the viewer.
 
-- **Skeleton only without a snapshot.** `PlozziOSHomeView` paints the full-page
-  skeleton only when `HomeViewModel.hasPersistedSnapshot` is false. With a
-  snapshot on disk the page paints it on the frame it appears. Never gate this on
-  elapsed time.
+- **Reserve rows, not a second page.** The mobile shell keeps one Home model
+  per profile and source scope. Catalog availability updates the reader, not
+  the model's identity. Prepared discovery cards stay visible while unresolved
+  rows keep their configured placeholders. Continue Watching waits for live
+  history. Never gate first paint on elapsed time.
 - **A fold never takes the loud path.** A `reloadHome` that arrives at
   `.idle`/`.loading`/`.failed` against a page that has already shown content
   refreshes silently (`load(showLoadingState: false)`), so the settled rows and

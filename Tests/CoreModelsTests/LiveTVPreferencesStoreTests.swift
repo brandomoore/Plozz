@@ -234,4 +234,76 @@ final class LiveTVPreferencesStoreTests: XCTestCase {
         }
         XCTAssertEqual(defaults.string(forKey: key), "not-data")
     }
+
+    func testXtreamLiveFormatDefaultsToTransportStreamAndPreservesStoredValues() throws {
+        let defaults = makeDefaults()
+        let accountID = "xtream-account-1"
+        let profileID = "profile-1"
+        let preference = XtreamLiveFormatPreference(accountID: accountID, profileID: profileID)
+
+        // Fresh profile defaults to MPEG-TS without persisting or mutating UserDefaults.
+        XCTAssertEqual(try preference.load(from: defaults), .transportStream)
+        XCTAssertEqual(XtreamLiveFormat.transportStream.fileExtension(allowed: ["m3u8", "ts"]), "ts")
+        XCTAssertEqual(XtreamLiveFormat.transportStream.fileExtension(allowed: ["m3u8"]), "m3u8")
+        let encodedAccount = Data(accountID.utf8).base64EncodedString()
+        let baseKey = "com.plozz.iptv.liveFormat.\(encodedAccount)"
+        let scopedKey = SettingsKey.scoped(baseKey, namespace: profileID)
+        let legacyMigrationKey = SettingsKey.scoped("\(baseKey).defaultTSMigrated", namespace: profileID)
+        XCTAssertNil(defaults.object(forKey: scopedKey))
+        XCTAssertNil(defaults.object(forKey: legacyMigrationKey))
+
+        // Explicitly stored `.hls` values are preserved across loads without writing any migration key.
+        defaults.set(XtreamLiveFormat.hls.rawValue, forKey: scopedKey)
+        XCTAssertEqual(try preference.load(from: defaults), .hls)
+        XCTAssertEqual(try preference.load(from: defaults), .hls)
+        XCTAssertEqual(defaults.string(forKey: scopedKey), XtreamLiveFormat.hls.rawValue)
+        XCTAssertNil(defaults.object(forKey: legacyMigrationKey))
+
+        // Explicit save(.hls) and save(.transportStream) round-trip cleanly across instances.
+        try preference.save(.hls, to: defaults)
+        let reloaded = XtreamLiveFormatPreference(accountID: accountID, profileID: profileID)
+        XCTAssertEqual(try reloaded.load(from: defaults), .hls)
+        XCTAssertEqual(XtreamLiveFormat.hls.fileExtension(allowed: ["m3u8", "ts"]), "m3u8")
+        XCTAssertEqual(XtreamLiveFormat.hls.fileExtension(allowed: ["ts"]), "ts")
+        XCTAssertNil(defaults.object(forKey: legacyMigrationKey))
+
+        try reloaded.save(.transportStream, to: defaults)
+        XCTAssertEqual(try preference.load(from: defaults), .transportStream)
+        XCTAssertEqual(defaults.string(forKey: scopedKey), XtreamLiveFormat.transportStream.rawValue)
+        XCTAssertNil(defaults.object(forKey: legacyMigrationKey))
+
+        // Separate profile remains isolated at MPEG-TS default.
+        let other = XtreamLiveFormatPreference(accountID: accountID, profileID: "profile-2")
+        XCTAssertEqual(try other.load(from: defaults), .transportStream)
+
+        // Corrupt stored values still surface invalidStoredValue.
+        defaults.set(42, forKey: scopedKey)
+        XCTAssertThrowsError(try preference.load(from: defaults)) { error in
+            XCTAssertEqual(error as? LiveTVPreferencesStoreError, .invalidStoredValue)
+        }
+    }
+
+    func testPreferencesStoreReadCacheTracksExternalMutationsDeletionAndCorruption() throws {
+        let defaults = makeDefaults()
+        let store = LiveTVPreferencesStore(defaults: defaults, namespace: "profile-cache")
+        let first = LiveTVPreferences(favoriteIDs: ["ch-1"], recentChannelIDs: ["ch-1"])
+        try store.save(first)
+        XCTAssertEqual(try store.load(), first)
+
+        // Fresh store instance hits cache and still observes external UserDefaults writes.
+        let second = LiveTVPreferences(favoriteIDs: ["ch-2"], recentChannelIDs: ["ch-2", "ch-1"])
+        let key = SettingsKey.scoped(LiveTVPreferencesStore.baseKey, namespace: "profile-cache")
+        defaults.set(try JSONEncoder().encode(second), forKey: key)
+        XCTAssertEqual(try LiveTVPreferencesStore(defaults: defaults, namespace: "profile-cache").load(), second)
+
+        // External corruption is still reported and never masked by cached value.
+        defaults.set(Data("broken".utf8), forKey: key)
+        XCTAssertThrowsError(try store.load()) { error in
+            XCTAssertEqual(error as? LiveTVPreferencesStoreError, .decodingFailed)
+        }
+
+        // External removal returns .empty.
+        defaults.removeObject(forKey: key)
+        XCTAssertEqual(try store.load(), .empty)
+    }
 }

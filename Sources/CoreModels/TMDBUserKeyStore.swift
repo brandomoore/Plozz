@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Secure, household-global storage for the user's **bring-your-own-key** TMDB API
 /// token (Step 9).
@@ -29,6 +30,18 @@ public struct TMDBUserKeyStore: TMDBUserKeyStoring {
     /// The Keychain account key the raw BYOK token is stored under.
     public static let account = "com.plozz.metadata.tmdbUserKey"
 
+    private static let mutationRevisionLock = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+
+    /// Monotonic counter bumped whenever a BYOK token is saved or removed in this process,
+    /// allowing read-heavy paths (like Live TV logo resolution) to cache Keychain lookups safely.
+    public static var mutationRevision: UInt64 {
+        mutationRevisionLock.withLock { $0 }
+    }
+
+    private static func bumpMutationRevision() {
+        mutationRevisionLock.withLock { $0 &+= 1 }
+    }
+
     private let secureStore: SecureStoring
 
     public init(secureStore: SecureStoring) {
@@ -48,9 +61,11 @@ public struct TMDBUserKeyStore: TMDBUserKeyStoring {
             return
         }
         try secureStore.setString(trimmed, for: Self.account)
+        Self.bumpMutationRevision()
     }
 
     public func remove() throws {
         try secureStore.removeValue(for: Self.account)
+        Self.bumpMutationRevision()
     }
 }

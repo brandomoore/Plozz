@@ -119,6 +119,15 @@ A revisit cache is only free if it is small. Two rules, both enforced here:
 When adding a cache, ask: what is the largest thing a single page can put in it, and
 what does that cost on the smallest device we support?
 
+### Poster artwork
+
+Keep a visible placeholder in place while the first poster fades in over it
+(360 ms), even while scrolling. The page background must not flash between the
+two. In the native tvOS library grid, this also applies when a title arrives
+with prefetched artwork. Cached first frames, quality upgrades, and offscreen
+posters appear immediately. Reduce Motion disables the fade. Neither loading
+nor focus waits for the animation.
+
 ### Hero stages
 
 A hero is a page header that loads artwork and identity separately. Keep its
@@ -127,8 +136,14 @@ loading and reveal behavior stable:
 - Reserve the stage's final height before artwork resolves; never let a resource
   response change the hero band's geometry.
 - Mobile portrait detail shares Home's window-relative artwork height and mirrored
-  continuation. The title sits at the artwork's lower edge; metadata and actions
-  grow below it. Series seasons remain immediately below the complete header.
+  continuation. With the native vertical toolbar, Home leaves its paging dots
+  visible without scrolling, including when unfolded. On both displays the
+  detail action row rests 24 pt above the window bottom and scrolls with the
+  header. Larger text can grow the header without stretching the artwork. With
+  top chrome, the title sits at the artwork's lower edge and metadata and
+  actions grow below it. On wide detail heroes the credits sit at the trailing
+  content margin, with all lines sharing a leading edge. Series seasons remain
+  below the complete header.
 - Mobile detail lifts and fades in title, metadata, actions and visible rows in order after native entry,
   using available seed metadata without waiting for artwork, ratings, cast or
   related titles. Page-owned reveal state survives lazy hero reconstruction,
@@ -149,6 +164,18 @@ loading and reveal behavior stable:
   policy. It does not release the destination's source-ownership gate.
   Landscape detail seeds must be landscape; compact portrait detail can reuse
   Home's portrait artwork and its shared reflection/crop.
+- On Mac, opening Details from the Home hero keeps Home's hero height,
+  top-aligned crop and action inset on push and Back, even without a reusable
+  bitmap. A season can reuse its own backdrop; an episode opening its series
+  can pass only known parent artwork, never an episode still. Wait for the
+  detail request to finish before selecting a replacement so a cached
+  alternate from the Home listing cannot flash first. Scroll the artwork,
+  reflection and controls together. On push and Back, align the incoming
+  document with the visible hero during the dissolve, then ease it to its
+  native position without changing either scroll offset. Skip alignment
+  when the hero is offscreen. Reduce Motion skips the transition. Blend a different
+  backdrop beneath the shared shading and reflection. Without a seed, fade
+  in late artwork and its reflection together, not the controls or a warm image.
 - Reserve every asynchronously resolved action slot (trailer, versions, menu)
   from the first frame so the primary Play action never moves.
 - Mobile detail crossfades the Play placeholder to its resolved label over

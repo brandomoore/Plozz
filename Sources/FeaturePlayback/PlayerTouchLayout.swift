@@ -133,7 +133,9 @@ public struct PlayerTouchChromePadding: ViewModifier {
 }
 
 extension EnvironmentValues {
+    @Entry public var playerWaitsForWindowInsets: Bool = false
     @Entry var playerCameraCorners: [CGRect] = []
+    @Entry var playerCornerPadding: EdgeInsets = EdgeInsets()
 }
 
 public extension View {
@@ -142,8 +144,25 @@ public extension View {
         modifier(PlayerCameraSafeRow(minimumHitHeight: minimumHitHeight))
     }
 
+    func playerUpNextCorner(resting: Bool) -> some View {
+        modifier(PlayerUpNextCorner(resting: resting))
+    }
+
     func playerCameraSafeTimeline() -> some View {
         modifier(PlayerCameraSafeTimeline())
+    }
+}
+
+private struct PlayerUpNextCorner: ViewModifier {
+    let resting: Bool
+    @Environment(\.playerCornerPadding) private var padding
+
+    func body(content: Content) -> some View {
+        content
+            .playerCameraSafeRow()
+            .padding(EdgeInsets(
+                top: 0, leading: padding.leading, bottom: resting ? padding.bottom : 0, trailing: padding.trailing
+            ))
     }
 }
 
@@ -171,6 +190,7 @@ private struct PlayerCameraSafeTimeline: ViewModifier {
 
 private struct PlayerCameraSafeRow: ViewModifier {
     let minimumHitHeight: CGFloat
+    @Environment(\.playerWaitsForWindowInsets) private var waitsForInsets
     @Environment(\.playerCameraCorners) private var corners
     @Environment(\.layoutDirection) private var direction
     @State private var row = CGRect.zero
@@ -181,6 +201,7 @@ private struct PlayerCameraSafeRow: ViewModifier {
         let left = collisions.filter { $0.midX < row.midX }.map { $0.maxX - row.minX }.max() ?? 0
         let right = collisions.filter { $0.midX >= row.midX }.map { row.maxX - $0.minX }.max() ?? 0
         content
+            .opacity(waitsForInsets && !corners.isEmpty && row == .zero ? 0 : 1)
             .padding(.leading, direction == .rightToLeft ? right : left)
             .padding(.trailing, direction == .rightToLeft ? left : right)
             // Measure the row's OUTER allocation, never the child moved by the padding.
@@ -193,6 +214,7 @@ private struct PlayerCameraSafeRow: ViewModifier {
 #endif
 
 public struct PlayerGlassControlGroup<Content: View>: View {
+    @Environment(\.playerTabletopControls) private var tabletop
     private let content: Content
     @Environment(\.playerUsesNativeGlass) private var nativeGlass
 
@@ -202,7 +224,9 @@ public struct PlayerGlassControlGroup<Content: View>: View {
 
     public var body: some View {
         Group {
-            if nativeGlass, #available(iOS 26.0, tvOS 26.0, *) {
+            if tabletop {
+                HStack(spacing: 8) { content }
+            } else if nativeGlass, #available(iOS 26.0, tvOS 26.0, *) {
                 #if os(iOS)
                 controls.glassEffect(.clear, in: Capsule())
                 #else
@@ -228,6 +252,8 @@ private struct PlayerControlsGroupedKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    @Entry public var playerTabletopControls = false
+    @Entry var playerTabletopScrubbing = false
     var playerControlsGrouped: Bool {
         get { self[PlayerControlsGroupedKey.self] }
         set { self[PlayerControlsGroupedKey.self] = newValue }
@@ -244,9 +270,25 @@ extension View {
 
 private struct PlayerTouchTabModifier: ViewModifier {
     let selected: Bool
+    @Environment(\.playerTabletopScrubbing) private var scrubbing
     @Environment(\.playerUsesNativeGlass) private var nativeGlass
+    @Environment(\.playerTabletopControls) private var tabletop
 
     func body(content: Content) -> some View {
+        #if os(iOS)
+        if tabletop {
+            content.buttonStyle(PlayerTabletopButtonStyle())
+                .font(.headline)
+                .frame(height: scrubbing ? 44 : 54)
+        } else {
+            standardTab(content)
+        }
+        #else
+        standardTab(content)
+        #endif
+    }
+
+    @ViewBuilder private func standardTab(_ content: Content) -> some View {
         if nativeGlass, #available(iOS 26.0, tvOS 26.0, *) {
             content
                 .buttonStyle(PlayerNativeTouchTabStyle())

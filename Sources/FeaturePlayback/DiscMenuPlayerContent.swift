@@ -17,7 +17,7 @@ struct DiscMenuPlayerContent: View {
         ZStack {
             VideoSurfaceContainer(
                 engine: model.videoEngine, zoom: .init(),
-                fitsInsideSafeArea: false
+                fitsInsideSafeArea: false, ambientMode: model.controls.videoZoom.profileSettings?.settings.ambientMode == true
             )
             .ignoresSafeArea()
             DiscMenuArtwork(state: state)

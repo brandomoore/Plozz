@@ -19,7 +19,7 @@ extension MALClient {
         guard Self.supportsHistoryExport(item), let id = Self.exportID(item) else {
             throw TrackerHistoryExportError.unsupported
         }
-        let (owner, _) = try await exportMovie(id, accessToken: accessToken, validateScope: validateScope)
+        let (owner, _, _) = try await listTarget(id, accessToken: accessToken, validateScope: validateScope)
         return .init(userID: owner, mediaID: id)
     }
 
@@ -27,7 +27,7 @@ extension MALClient {
         _ target: MALHistoryExportTarget, accessToken: String,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerHistoryExportState {
-        let (owner, state) = try await exportMovie(
+        let (owner, state, _) = try await listTarget(
             target.mediaID, accessToken: accessToken, validateScope: validateScope
         )
         guard owner == target.userID else { throw TrackerHistoryError.scopeChanged }
@@ -35,6 +35,15 @@ extension MALClient {
     }
 
     func exportMovieCompletion(
+        _ target: MALHistoryExportTarget, accessToken: String,
+        authorize: @escaping @Sendable () async throws -> Void
+    ) async throws {
+        try await Self.mutationGate.runUnlessCancelled {
+            try await sendMovieCompletion(target, accessToken: accessToken, authorize: authorize)
+        }
+    }
+
+    private func sendMovieCompletion(
         _ target: MALHistoryExportTarget, accessToken: String,
         authorize: @escaping @Sendable () async throws -> Void
     ) async throws {
@@ -87,36 +96,39 @@ extension MALClient {
         item.providerID(.myAnimeList).flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil }
     }
 
-    private func exportMovie(
-        _ id: Int, accessToken: String,
+    func listTarget(
+        _ id: Int, kind: MediaItemKind? = .movie, accessToken: String,
         validateScope: @escaping @Sendable () async throws -> Void
-    ) async throws -> (Int, TrackerHistoryExportState) {
+    ) async throws -> (owner: Int, state: TrackerHistoryExportState, episodes: Int?) {
         guard id > 0 else { throw TrackerHistoryExportError.unsupported }
         let owner: MALHistoryOwner = try await historyRead(
             path: "/users/@me", accessToken: accessToken, validateScope: validateScope
         )
         guard owner.id > 0 else { throw TrackerHistoryError.invalidObservation }
-        let movie: MALExportMovie = try await historyRead(
+        let detail: MALListTargetDetail = try await historyRead(
             path: "/anime/\(id)",
             query: [.init(name: "fields", value:
-                "id,title,media_type,my_list_status{status,score,num_episodes_watched,is_rewatching,num_times_rewatched,updated_at}")],
+                "id,title,media_type,num_episodes,my_list_status{status,score,num_episodes_watched,is_rewatching,num_times_rewatched,updated_at}")],
             accessToken: accessToken, validateScope: validateScope
         )
-        guard movie.id == id else { throw TrackerHistoryError.invalidObservation }
-        guard movie.media_type == "movie" else { throw TrackerHistoryExportError.unsupported }
+        guard detail.id == id, detail.num_episodes.map({ $0 >= 0 }) ?? true else { throw TrackerHistoryError.invalidObservation }
+        if let kind, !(kind == .movie ? detail.media_type == "movie" : ["tv", "ova", "ona", "special"].contains(detail.media_type)) {
+            throw TrackerHistoryExportError.unsupported
+        }
         let observations: [TrackerHistoryObservation]
-        if movie.hasListStatus {
-            observations = try movie.observation().map { [$0] } ?? []
+        if detail.hasListStatus {
+            observations = try detail.observation().map { [$0] } ?? []
         } else {
             // An omitted optional field is not proof of absence. Fall back to
             // the complete authenticated list, never to an assumed empty entry.
             let snapshot = try await historySnapshot(
-                accessToken: accessToken, connectionID: "history-export-target", validateScope: validateScope
+                accessToken: accessToken, connectionID: "list-target", expectedOwner: owner.id,
+                target: (id, detail.media_type), validateScope: validateScope
             )
             observations = snapshot.observations.filter {
                 $0.identities.contains(.external(source: "myanimelist", value: String(id)))
             }
-            guard observations.count <= 1, observations.allSatisfy({ $0.kind == .movie }) else {
+            guard observations.count <= 1 else {
                 throw TrackerHistoryError.invalidObservation
             }
         }
@@ -124,18 +136,19 @@ extension MALClient {
             path: "/users/@me", accessToken: accessToken, validateScope: validateScope
         )
         guard after.id == owner.id else { throw TrackerHistoryError.scopeChanged }
-        return (owner.id, try .init(observations: observations))
+        return (owner.id, try .init(observations: observations), detail.num_episodes.flatMap { $0 == 0 ? nil : $0 })
     }
 }
 
-private struct MALExportMovie: Decodable {
+private struct MALListTargetDetail: Decodable {
     let id: Int
     let title: String?
     let media_type: String
+    let num_episodes: Int?
     let hasListStatus: Bool
     let my_list_status: MALHistoryEntry.Status?
 
-    private enum CodingKeys: String, CodingKey { case id, title, media_type, my_list_status }
+    private enum CodingKeys: String, CodingKey { case id, title, media_type, num_episodes, my_list_status }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -143,6 +156,7 @@ private struct MALExportMovie: Decodable {
         id = try values.decode(Int.self, forKey: .id)
         title = try values.decodeIfPresent(String.self, forKey: .title)
         media_type = try values.decode(String.self, forKey: .media_type)
+        num_episodes = try values.decodeIfPresent(Int.self, forKey: .num_episodes)
         my_list_status = try values.decodeIfPresent(MALHistoryEntry.Status.self, forKey: .my_list_status)
     }
 

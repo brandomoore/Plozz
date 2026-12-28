@@ -145,6 +145,61 @@ final class LiveTVSourceApprovalTests: XCTestCase {
         XCTAssertEqual(try approvals.status(source: source, context: context), .needsApproval)
     }
 
+    func testRemovingOneAccountKeepsTheOtherFourEnrollmentsAndIndependentPlaylist() throws {
+        let servers = (1...5).map { LiveTVServerSource(name: "Feed \($0)", accountID: "saved-\($0)") }
+        let playlist = makeSource()
+        let store = LiveTVApprovalAwareSourcesStore(
+            underlying: ApprovalTestSources(.init(playlists: [playlist], servers: servers)),
+            approvals: LiveTVSourceApprovalStore(defaults: makeDefaults(), profileID: "viewer")
+        )
+        try store.removeServer(accountID: "saved-3")
+        let saved = try store.load()
+        XCTAssertEqual(saved.servers, servers.filter { $0.accountID != "saved-3" })
+        XCTAssertEqual(saved.playlists, [playlist])
+    }
+
+    func testExplicitIPTVAddRestoresOnlyTheAddingViewersRemovedEnrollment() throws {
+        let defaults = makeDefaults()
+        let source = LiveTVServerSource(name: "Japan", accountID: "playlist")
+        let otherSource = LiveTVServerSource(name: "Canada", accountID: "other")
+        let playlist = makeSource()
+        func viewer(_ id: String) -> LiveTVApprovalAwareSourcesStore {
+            LiveTVApprovalAwareSourcesStore(
+                underlying: ApprovalTestSources(.init(playlists: [playlist], servers: [source, otherSource])),
+                approvals: .init(defaults: defaults, profileID: id)
+            )
+        }
+        let first = viewer("first"), second = viewer("second")
+        try first.applySyncedConfiguration(.init(playlists: [playlist], servers: [otherSource]))
+        try second.removeServer(accountID: source.accountID)
+        let firstDecision = LiveTVServerEnrollmentSuppressionStore(defaults: defaults, profileID: "first")
+        XCTAssertTrue(try firstDecision.wasAppliedFromSync(accountID: source.accountID))
+        try first.restoreRemovedServer(source)
+        try first.restoreRemovedServer(source)
+
+        XCTAssertEqual(try first.load().servers, [otherSource, source])
+        XCTAssertEqual(try first.load().playlists, [playlist])
+        XCTAssertFalse(try firstDecision.wasAppliedFromSync(accountID: source.accountID))
+        XCTAssertEqual(try second.load().servers, [otherSource])
+        XCTAssertTrue(try LiveTVServerEnrollmentSuppressionStore(defaults: defaults, profileID: "second")
+            .suppressedAccountIDs().contains(source.accountID))
+    }
+
+    func testExplicitIPTVAddRespectsHiddenSourceAndDoesNotPreemptFirstDiscovery() throws {
+        let source = LiveTVServerSource(name: "Japan", accountID: "playlist")
+        let store = LiveTVApprovalAwareSourcesStore(
+            underlying: ApprovalTestSources(.empty),
+            approvals: .init(defaults: makeDefaults(), profileID: "viewer")
+        )
+        try store.restoreRemovedServer(source)
+        XCTAssertTrue(try store.load().servers.isEmpty)
+        var hidden = source
+        hidden.isEnabled = false
+        try store.save(.init(servers: [hidden]))
+        try store.restoreRemovedServer(source)
+        XCTAssertEqual(try store.load().servers, [hidden])
+    }
+
     private func makeProfile() -> Profile {
         Profile(id: "child", name: "Child", isKidsProfile: true)
     }

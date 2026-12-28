@@ -1,9 +1,10 @@
 # Last.fm
 
-The existing TV music integration now includes **Listening history** in its
-connected account page. Mobile does not currently instantiate this service or
-wire its scrobbler; the shared history view does not add a mobile music playback
-pipeline.
+TV and native Mac use the same Last.fm approval flow. Browser approval is
+not a completed connection: Plozz must receive and save the session before it
+shows **Connected**. Native Mac uses the profile's local Keychain, not iCloud
+Keychain. Mobile does not currently wire the music scrobbler. The listening
+history browser is [not a v1 destination](../FeatureSettings/README.md).
 
 History browsing calls `user.getRecentTracks` with the app API key and the
 connected username. This endpoint needs neither the user's session key nor a

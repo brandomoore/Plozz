@@ -24,6 +24,29 @@ public struct AnimeMappedIDs: Sendable, Equatable, Hashable, Codable {
     public var isEmpty: Bool { anidb == nil && mal == nil && anilist == nil && kitsu == nil }
     /// Both list trackers can act once we have either of their native ids.
     public var hasMALAndAniList: Bool { mal != nil && anilist != nil }
+
+    /// Only catalog IDs can authorize a list write. Reject contradictory aliases
+    /// (including an episode's explicit parent ID) instead of picking a dictionary winner.
+    package init?(tracking item: MediaItem) {
+        self.init()
+        for (key, raw) in item.providerIDs {
+            let field: WritableKeyPath<Self, Int?>
+            let source = [key: raw]
+            if source.providerID(.aniList) != nil || (item.kind == .episode && source.providerID(.seriesAniList) != nil) {
+                field = \.anilist
+            } else if source.providerID(.myAnimeList) != nil || (item.kind == .episode && source.providerID(.seriesMal) != nil) {
+                field = \.mal
+            } else if source.providerID(.aniDB) != nil || (item.kind == .episode && source.providerID(.seriesAniDB) != nil) {
+                field = \.anidb
+            } else if key.lowercased() == "kitsu" {
+                field = \.kitsu
+            } else { continue }
+            guard let id = Int(raw.trimmingCharacters(in: .whitespacesAndNewlines)), id > 0,
+                  self[keyPath: field].map({ $0 == id }) ?? true else { return nil }
+            self[keyPath: field] = id
+        }
+        if isEmpty { return nil }
+    }
 }
 
 /// Resolves anime ids across AniDB ↔ MyAnimeList ↔ AniList ↔ Kitsu on demand and

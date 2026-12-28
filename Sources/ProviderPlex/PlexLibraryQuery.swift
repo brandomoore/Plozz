@@ -1,10 +1,23 @@
 import CoreModels
 import Foundation
 
+extension PlexProvider: TrackerSeriesRosterProviding {
+    package func trackerEpisodes(seriesID: String, page: PageRequest) async throws -> MediaPage {
+        let response = try await client.trackerEpisodes(ratingKey: seriesID, page: page)
+        let records = response.Metadata ?? []
+        guard response.offset == nil || response.offset == page.startIndex,
+              let total = response.totalSize ?? response.size.flatMap({ $0 < page.limit && page.startIndex == 0 ? $0 : nil })
+        else { throw AppError.invalidResponse }
+        return MediaPage(items: records.map(map(metadata:)), startIndex: page.startIndex, totalCount: total)
+    }
+}
+
 extension PlexProvider: MediaLibraryQueryProviding {
     public func supportedSortFields(in containerID: String, kind: MediaItemKind) -> [SortField] {
-        [.name, .year, .releaseDate, .criticRating, .communityRating, .userRating,
-         .contentRating, .runtime, .progress, .plays, .lastPlayed, .dateAdded, .random]
+        let shows = kind == .series && Self.collectionSectionID(containerID) == nil && client.isPersonalVideoSection(containerID) != true
+        return [.name, .year, .releaseDate, .criticRating, .communityRating, .userRating,
+         .contentRating, .runtime, .progress, .plays, .lastPlayed, .dateAdded]
+            + (shows ? [.lastEpisodeDateAdded] : []) + [.random]
     }
 
     public func libraryQueryCapabilities(in containerID: String, kind: MediaItemKind) -> LibraryQueryCapabilities {
@@ -18,8 +31,9 @@ extension PlexProvider: MediaLibraryQueryProviding {
             filters: LibraryFilter.allCases,
             nativeFilters: nativeFilters,
             nativeSortFields: nativeSortFields,
-            supportsGenres: true, supportsYears: true, nativeFacets: true
-        )
+            supportsGenres: true, supportsYears: true, nativeFacets: true,
+            isPersonalVideoLibrary: client.isPersonalVideoSection(containerID) == true
+        ).projected(using: trackerWatchHistory, regularEpisodeCounts: kind == .series || kind == .mixedLibrary)
     }
 
     public func libraryQueryFacets(in containerID: String, kind: MediaItemKind) async throws -> LibraryQueryFacets {
@@ -39,15 +53,26 @@ extension PlexProvider: MediaLibraryQueryProviding {
     }
 
     public func libraryQueryInventory(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        if let sectionID = Self.collectionSectionID(containerID) {
+            return try await collections(in: sectionID, page: .init(startIndex: page.startIndex, limit: page.limit))
+        }
         let fields = libraryQueryCapabilities(in: containerID, kind: kind).nativeSortFields
-        let sort = page.sort.field != .random && fields.contains(page.sort.field) ? page.sort : .default
+        let sort: CoreModels.SortDescriptor
+        if page.sort.field == .lastEpisodeDateAdded && kind == .series {
+            sort = .init(field: .lastEpisodeDateAdded, direction: .descending)
+        } else {
+            sort = page.sort.field != .random && fields.contains(page.sort.field) ? page.sort : .default
+        }
         let response = try await client.sectionItems(
             sectionID: containerID, type: Self.sectionType(forContainerKind: kind),
-            start: page.startIndex, size: page.limit, sort: sort
+            start: page.startIndex, size: page.limit, sort: sort,
+            includeStreams: page.sort.field != .lastEpisodeDateAdded || page.filters.filter.needsFileMetadata
         )
         guard let total = response.totalSize, total >= 0 else { throw AppError.invalidResponse }
-        return MediaPage(items: (response.Metadata ?? []).map { dto in
-            var item = map(metadata: dto)
+        let records = response.Metadata ?? []
+        let counts = try await specialCounts(for: records)
+        return MediaPage(items: records.map { dto in
+            var item = map(metadata: dto, libraryID: containerID, specials: counts)
             item.librarySortValues?.hasAtmos = dto.Media?.contains { media in
                 media.audioProfile?.localizedCaseInsensitiveContains("atmos") == true
                     || (media.Part ?? []).contains { part in
@@ -70,6 +95,7 @@ extension PlexProvider: MediaLibraryQueryProviding {
     }
 
     public func libraryQueryLetterIndex(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> [LibraryLetterIndexEntry] {
+        if needsWatchProjection(in: containerID, kind: kind, page: page) { return [] }
         guard page.sort.field == .name else { return [] }
         if page.usesServerCollections(for: kind) {
             // The movie facet is not an authoritative offset into a mixed collection grid.

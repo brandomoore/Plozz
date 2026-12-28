@@ -30,7 +30,16 @@ public enum TrackLabeling {
         return name.prefix(1).uppercased() + name.dropFirst()
     }
 
-    private static func trackLanguageName(forCode code: String?, in locale: Locale) -> String? {
+    private static let mandarin = LocalizedStringResource(
+        "Mandarin", comment: "Spoken Chinese language in playback language and track menus; not a writing system."
+    )
+
+    public static func trackLanguageName(forCode code: String?, in locale: Locale) -> String? {
+        if AudioLanguagePolicy.tag(code) == "cmn" {
+            var name = mandarin
+            name.locale = locale
+            return String(localized: name) // l10n:content - Track labels join localized names and source metadata in the current menu locale.
+        }
         guard let code, let base = LanguageMatch.normalized(code),
               let baseName = languageName(forCode: code, in: locale) else { return nil }
         // Locale extensions (calendar, numbering system, private use) are not
@@ -287,7 +296,7 @@ public enum TrackLabeling {
         )
     }
 
-    private static func versionTags(in title: String) -> [String] { // l10n:content - provider/container track title.
+    static func versionTags(in title: String) -> [String] { // l10n:content - provider/container track title.
         let known: Set<String> = ["VFQ", "VFF", "VFI", "VFB", "VQ", "VOF", "VOQ"]
         return title.uppercased().split { !$0.isLetter && !$0.isNumber }
             .map(String.init).reduce(into: []) { versions, word in
@@ -439,6 +448,18 @@ public enum TrackLabeling {
             if !isGenericTitle(detail) { return title }
         }
         return nil
+    }
+
+    /// Generated language and format labels are weaker mix identifiers than an authored dub name.
+    static func isDistinctiveAudioTitle(
+        _ title: String, language: String?, codec: String?, channels: Int?, // l10n:content - provider or container track title.
+        profile: String? = nil, isAtmos: Bool = false, isDTSX: Bool = false
+    ) -> Bool {
+        let name = languageName(forCode: language, in: Locale(identifier: "en"))
+        let format = audioFormatHint(codec: codec, channels: channels, isAtmos: isAtmos, profile: profile, isDTSX: isDTSX)
+        return ![name, language, channelLayoutName(channels), "Commentary", "Audio Description", "Default"]
+            .contains { $0?.caseInsensitiveCompare(title) == .orderedSame }
+            && !isAudioFormatTitle(title, languageName: name, codec: codec, channels: channels, format: format, profile: profile)
     }
 
     private static func retainingSourceTitle(
@@ -669,14 +690,16 @@ public extension Array where Element == MediaTrack {
     /// ones. Pass the resolved preferred language first, then fallbacks (e.g. the
     /// device language).
     func sortedByPreferredLanguage(_ preferredLanguages: [String?]) -> [MediaTrack] {
-        let prefs = preferredLanguages
-            .compactMap { LanguageMatch.normalized($0) }
-            .reduce(into: [String]()) { acc, code in if !acc.contains(code) { acc.append(code) } }
+        let prefs = preferredLanguages.compactMap { $0 }
         guard !prefs.isEmpty else { return self }
 
         func rank(_ track: MediaTrack) -> Int {
-            guard let code = LanguageMatch.normalized(track.language) else { return prefs.count }
-            return prefs.firstIndex(of: code) ?? prefs.count
+            for (index, preference) in prefs.enumerated() {
+                if track.kind == .audio {
+                    if let rank = AudioLanguagePolicy.rank(track, for: preference) { return index * 3 + rank }
+                } else if LanguageMatch.matches(track.language, preference) { return index * 3 }
+            }
+            return prefs.count * 3
         }
 
         return enumerated()

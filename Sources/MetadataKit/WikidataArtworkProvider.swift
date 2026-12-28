@@ -88,6 +88,8 @@ public struct WikidataArtworkProvider: ArtworkProvider {
             if let qid = await searchQID(statement: "\(property)=\(tmdb)") { return qid }
         }
         // 3) Label search (least precise; only used when no id resolves).
+        // A label alone cannot distinguish a dated series from its namesake.
+        if query.isTV, query.year != nil { return nil }
         return await searchQIDByTitle(query.title)
     }
 

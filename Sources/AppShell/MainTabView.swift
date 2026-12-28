@@ -2,6 +2,7 @@
 import SwiftUI
 import AppRuntime
 import CoreModels
+import CoreSecureStore
 import CoreNetworking
 import CoreUI
 import CrashReporting
@@ -14,12 +15,14 @@ import MediaTransportCore
 import MetadataKit
 import FeatureSearch
 import FeatureSettings
+import EnginePlozzigen
 import FeatureProfiles
 import RatingsService
 import TraktService
 import SeerService
 import SimklService
 import WetrakrService
+import MDBListService
 import AniListService
 import MALService
 import LastFmService
@@ -143,12 +146,11 @@ struct MainTabView: View {
             case .home:
                 switch activeLibraryNavigationDestination {
                 case .home, .library, .allLibraries: return true
-                case .watchlist, .upcoming, .discover, .search, .music, .settings: return false
+                case .watchlist, .upcoming, .search, .music, .settings: return false
                 case .liveTV: return false
                 }
             case .watchlist: return activeLibraryNavigationDestination == .watchlist
             case .upcoming: return activeLibraryNavigationDestination == .upcoming
-            case .discover: return activeLibraryNavigationDestination == .discover
             case .search: return activeLibraryNavigationDestination == .search
             case .liveTV: return activeLibraryNavigationDestination == .liveTV
             case .music: return activeLibraryNavigationDestination == .music
@@ -159,7 +161,7 @@ struct MainTabView: View {
     }
 
     private enum MainTab: String {
-        case home, watchlist, upcoming, discover, search
+        case home, watchlist, upcoming, search
         case liveTV
         case music, settings
     }
@@ -250,6 +252,7 @@ struct MainTabView: View {
     private struct HomeRequestDestinationRouter: View {
         let pendingPlay: PendingPlayRequest
         let screenshotDirector: ScreenshotDirector
+        let onMediaLink: () -> Void
         let onRequireHome: () -> Void
 
         var body: some View {
@@ -257,7 +260,8 @@ struct MainTabView: View {
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
                 .task(id: pendingPlay.request) {
-                    guard pendingPlay.request != nil else { return }
+                    guard let request = pendingPlay.request else { return }
+                    if request.isMediaLink { onMediaLink() }
                     onRequireHome()
                 }
                 .task(id: screenshotDirector.request) {
@@ -275,10 +279,9 @@ struct MainTabView: View {
             Color.clear
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
-                .onChange(of: TopShelfSettingsModel.shared.settings, initial: true) { _, settings in
-                    TopShelfPublisher.settingsDidChange(settings)
-                    guard settings.isEnabled else { return }
-                    runtime.homeViewModel.existingValue(forKey: runtime.scopeKey)?.publishCurrentContent()
+                .onChange(of: runtime.topShelf.authorizationID, initial: true) { _, authorization in
+                    guard authorization != nil else { return }
+                    runtime.homeViewModel.existingValue(forKey: runtime.modelKey)?.publishCurrentContent()
                 }
         }
     }
@@ -380,6 +383,7 @@ struct MainTabView: View {
     private var trakt: TraktService { syncServices.trakt }
     private var simkl: SimklService { syncServices.simkl }
     private var wetrakr: WetrakrService { syncServices.wetrakr }
+    @Environment(\.mdbListService) private var mdbList
     private var seer: SeerService { syncServices.seer }
     private var anilist: AniListService { syncServices.anilist }
     private var mal: MALService { syncServices.mal }
@@ -417,6 +421,7 @@ struct MainTabView: View {
     let homeRuntime: HomeTabRuntime
     var upcomingAccounts: @MainActor () -> [ResolvedAccount] = { [] }
     var upcomingWatchlist: @MainActor () -> [MediaItem] = { [] }
+    var refreshWatchlist: @MainActor () async -> Void = {}
     let isAccountIncludedInActiveProfile: (String) -> Bool
     let onSetAccountIncluded: (String, Bool) -> Void
     let onSaveProfile: (ProfileDraft) -> Void
@@ -461,6 +466,7 @@ struct MainTabView: View {
     /// set from the eager identity index. Threaded into Home/Search/Browse merging,
     /// the detail picker and the watch fan-out so all read one consistent set.
     let identitySources: @Sendable (MediaItem) -> [MediaSourceRef]
+    var searchTitleIndex: IdentityIndexSnapshotStore?
     /// The identity index's publish counter, threaded to the cross-server browse so
     /// a long merge re-folds when the index grows. Defaulted for previews/tests.
     var identityRevision: @Sendable () -> Int = { 0 }
@@ -520,11 +526,12 @@ struct MainTabView: View {
     /// is why playing from deep in a media-share folder tree only fired once the
     /// user backed all the way out to Home. HomeTab/SearchTab write these bindings.
     @State private var playRequest: PlayRequest?
-    @State private var resumePrompt: MediaItem?
+    @State private var resumePrompt: PlaybackResumeIntent?
     @State private var pendingPlaylistOrigin: VideoPlaylistPlaybackOrigin?
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.transientStatusPresenter) private var cinemaStatus
 
     /// The selected root tab, persisted so it survives MainTabView being torn
     /// down and rebuilt — e.g. the add-server flow swaps the whole root out for
@@ -564,6 +571,8 @@ struct MainTabView: View {
     /// A title the in-player Cast card asked for, waiting to be pushed once the
     /// player has closed. Same hand-off as `pendingPersonRoute`.
     @State private var pendingTitleRoute: MediaItem?
+    @Environment(TVSearchIntentInbox.self) private var searchInbox: TVSearchIntentInbox?
+    @State private var pendingSearchTerm: String?
     @State private var retainsExplicitHomeEntry = false
     @State private var retainsExplicitWatchlistEntry = false
     /// Settings navigation identity owned above all three navigation shells.
@@ -780,7 +789,6 @@ struct MainTabView: View {
         case .home, .library, .allLibraries: return .home
         case .watchlist: return .watchlist
         case .upcoming: return .upcoming
-        case .discover: return .discover
         case .search: return .search
         case .liveTV: return .liveTV
         case .music: return .music
@@ -798,6 +806,25 @@ struct MainTabView: View {
             libraryNavigationSelection.wrappedValue = .liveTV
         }
         NotificationCenter.default.post(name: LiveTVGuideButton.pressed, object: nil)
+    }
+
+    private func openDictatedSearch(_ id: UUID) {
+        guard isLiveTVProfileAuthorized(),
+              let term = searchInbox?.take(id: id, for: activeProfile.id),
+              activeNavigationDestinations.contains(.search) else { return }
+        pendingSearchTerm = term
+        pendingPersonRoute = nil
+        pendingTitleRoute = nil
+        pendingPlaylistOrigin = nil
+        resumePrompt = nil
+        playRequest = nil
+        showNowPlaying = false
+        if navigationStyle == .tabBar {
+            selectedTab.wrappedValue = .search
+        } else {
+            if navigationStyle == .sidebar { nativeSidebarFocus.begin(.search) }
+            libraryNavigationSelection.wrappedValue = .search
+        }
     }
 
     private func openWatchlist() {
@@ -826,7 +853,6 @@ struct MainTabView: View {
         case .home: return .home
         case .watchlist: return .watchlist
         case .upcoming: return .upcoming
-        case .discover: return .discover
         case .search: return .search
         case .liveTV: return .liveTV
         case .music: return .music
@@ -870,7 +896,8 @@ struct MainTabView: View {
         RealtimePlaybackScrobbler(
             trakt: trakt.playbackScrobbler(),
             simkl: SimklServiceFactory.make(namespace: liveTVPreferencesNamespace).scrobbler,
-            wetrakr: wetrakr.playbackScrobbler()
+            wetrakr: wetrakr.playbackScrobbler(),
+            mdbList: mdbList?.playbackScrobbler()
         )
     }
 
@@ -922,9 +949,8 @@ struct MainTabView: View {
     /// different server's container id. Better to drop the row.
     private var availableRailLibraries: [AggregatedLibrary] {
         let liveAccountIDs = Set(accounts.map(\.account.id))
-        return railLibraries.filter {
-            liveAccountIDs.contains($0.accountID) && homeVisibility.isEnabled($0.key)
-        }
+        return NavigationRailPlan.includedLibraries(railLibraries, accountIDs: liveAccountIDs,
+                                                    visibility: homeVisibility.visibility)
     }
 
     private var navigationAvailability: NavigationContentAvailability {
@@ -1061,7 +1087,7 @@ struct MainTabView: View {
     private var railLibrariesKey: String {
         let ids = accounts.map(\.account.connectionScopeKey).sorted()
         let disabled = homeVisibility.visibility.disabledKeys.sorted()
-        return (ids + ["|\(plexIdentityGeneration)|"] + disabled).joined(separator: ",")
+        return (ids + ["|\(plexIdentityGeneration)|\(accountsProviders.activeSignInGeneration)|"] + disabled).joined(separator: ",")
     }
 
     private var resolvedPalette: ThemePalette {
@@ -1091,7 +1117,8 @@ struct MainTabView: View {
         HomeRuntimeScope.homeScopeKey(
             profileID: activeProfile.id,
             accounts: accounts.map(\.account),
-            plexIdentityGeneration: plexIdentityGeneration
+            plexIdentityGeneration: plexIdentityGeneration,
+            signInGeneration: accountsProviders.activeSignInGeneration
         )
     }
 
@@ -1113,6 +1140,51 @@ struct MainTabView: View {
             connectServer: onAddAccount,
             didConfigurePlaylist: onConfiguredIPTVPlaylist
         )
+    }
+
+    @Environment(ProfilesModel.self) private var sourceProfiles: ProfilesModel?
+
+    private func sourceScope(for profile: Profile) -> ProfileLibrariesScope {
+        ProfileLibrariesScope(
+            accounts: accountsProviders.accounts, activeProfile: profile,
+            discoveredLibraries: librariesStore.state, refreshingLibraryAccountIDs: librariesStore.refreshingAccountIDs,
+            unreachableLibraryAccountIDs: librariesStore.unreachableAccountIDs, libraryFailures: librariesStore.failures,
+            reloadLibraries: { await reloadLibrariesFromCurrentScope() }, homeVisibility: homeVisibility,
+            isAccountIncludedInActiveProfile: { sourceProfiles?.activeProfileID == profile.id && isAccountIncludedInActiveProfile($0) },
+            onSetAccountIncluded: { id, enabled in
+                guard sourceProfiles?.activeProfileID == profile.id else { return }
+                onSetAccountIncluded(id, enabled)
+                scheduleLibraryReloadFromCurrentScope(changedAccountID: id)
+            }, onAddAccount: onAddAccount, onAddUser: onAddUser, plexHomeUsersFetcher: plexHomeUsersFetcher,
+            onSelectPlexHomeUser: onSelectPlexHomeUser, onRescanShare: onRescanShare,
+            connectedIPTVMode: accountsProviders.connectedIPTVMode(accountID:)
+        )
+    }
+
+    private func profileLiveSection(_ presentation: LiveTVSourcesView.Presentation) -> some View {
+        LiveTVShellSourcesDestination(
+            profileID: activeProfile.id, preferencesNamespace: liveTVPreferencesNamespace,
+            accountsProviders: accountsProviders, connectServer: onAddAccount,
+            didConfigurePlaylist: onConfiguredIPTVPlaylist, isProfileAuthorized: isLiveTVProfileAuthorized,
+            sourcePresentation: presentation
+        )
+    }
+
+    private func sourceDestination(_ accountID: String, canManage: @escaping @MainActor () -> Bool) -> AnyView {
+        let profile = activeProfile
+        let owner = sourceProfiles
+        let pin = owner?.parentalPIN
+        let selection = owner?.selectionGeneration
+        return AnyView(ProfileSourceDetail(
+            profileID: profile.id, accountID: accountID, scope: { sourceScope(for: profile) },
+            isAuthorized: {
+                canManage() && isLiveTVProfileAuthorized() && owner?.activeProfileID == profile.id
+                    && owner?.selectionGeneration == selection
+                    && owner?.activeProfile.effectiveLockRevision == profile.effectiveLockRevision
+                    && owner?.activeProfile.effectiveKidsProfileRevision == profile.effectiveKidsProfileRevision
+                    && owner?.parentalPIN == pin
+            }, liveControls: { profileLiveSection(.profileAccount(accountID)) }
+        ).environment(owner))
     }
 
     private var settingsViewContent: some View {
@@ -1139,6 +1211,7 @@ struct MainTabView: View {
                 makeTraktHistoryImport: syncServices.makeTraktHistoryImport,
                 makeSimklHistoryImport: syncServices.makeSimklHistoryImport,
                 makeWetrakrHistoryImport: syncServices.makeWetrakrHistoryImport,
+                mdbListHistory: syncServices.mdbListHistory,
                 makeAniListHistoryImport: syncServices.makeAniListHistoryImport,
                 makeMALHistoryImport: syncServices.makeMALHistoryImport,
                 seer: seer,
@@ -1200,6 +1273,13 @@ struct MainTabView: View {
             )
             .settingsPageBackground()
             .environment(Self.subtitleStyleDestination)
+            #if os(tvOS)
+            .environment(\.makeHDMIAudioTestPlayer, { [audioController, themeMusicController] in
+                audioController.suspendForSpeakerTest()
+                themeMusicController.stop()
+                return HDMIAudioTestPlayer()
+            })
+            #endif
     }
 
     /// Extracted from `body`: the `HomeTab` initializer takes ~40 arguments and,
@@ -1224,6 +1304,7 @@ struct MainTabView: View {
                 accounts: accounts,
                 upcomingAccounts: upcomingAccounts,
                 upcomingWatchlist: upcomingWatchlist,
+                refreshWatchlist: refreshWatchlist,
                 isProfileAuthorized: isLiveTVProfileAuthorized,
                 configuredServerCount: displayAccounts.count,
                 libraryPreferencesNamespace: liveTVPreferencesNamespace,
@@ -1290,6 +1371,8 @@ struct MainTabView: View {
     private var musicTabContent: some View {
         MusicAvailabilityScope(
             availability: musicAvailability,
+            accounts: accounts,
+            profileID: activeProfile.id,
             controller: audioController,
             authenticatedHTTPResolver: authenticatedHTTPResolver,
             appTheme: themeModel.theme,
@@ -1303,7 +1386,13 @@ struct MainTabView: View {
             let runtime = homeRuntime
             return SearchTab(
                 accounts: accounts,
+                musicAvailability: musicAvailability, audioController: audioController, showNowPlaying: $showNowPlaying,
                 isProfileAuthorized: isLiveTVProfileAuthorized,
+                profileID: activeProfile.id,
+                navigationStyleModel: navigationStyleModel,
+                libraryPreferencesNamespace: liveTVPreferencesNamespace,
+                upcomingAccounts: upcomingAccounts,
+                pendingWatchMutations: pendingWatchMutations,
                 detailSnapshotCache: detailSnapshotCache,
                 authenticatedHTTPResolver: authenticatedHTTPResolver,
                 seer: seer,
@@ -1326,13 +1415,15 @@ struct MainTabView: View {
                 enqueueWatchMutation: enqueueWatchMutation,
                 watchBridge: watchBridge,
                 identitySources: identitySources,
+                searchTitleIndex: searchTitleIndex,
                 continueWatchingSnapshot: { runtime.continueWatchingForDetail },
                 onSubtitleStyleChanged: { subtitleStyleModel.style = $0 },
                 playRequest: $playRequest,
                 resumePrompt: $resumePrompt,
                 pendingPersonRoute: $pendingPersonRoute,
                 pendingTitleRoute: $pendingTitleRoute,
-                isActiveTab: isActive ?? isActiveTab(.search)
+                isActiveTab: isActive ?? isActiveTab(.search),
+                dictatedTerm: $pendingSearchTerm
             )
             .id(homeScopeKey)
     }
@@ -1418,10 +1509,6 @@ struct MainTabView: View {
             return AnyView(watchlistTabContent(
                 isActive: isActive
             ))
-        case .discover:
-            return AnyView(homeTabContent(
-                root: .discover, id: "\(homeScopeKey)|discover", isActive: isActive
-            ))
         case .upcoming:
             return AnyView(homeTabContent(
                 root: .upcoming, id: "\(homeScopeKey)|upcoming", isActive: isActive
@@ -1474,11 +1561,6 @@ struct MainTabView: View {
             return AnyView(RootNavigationTabLabel(
                 title: navigationTitles(NavigationLibraryLayout.upcomingKey, default: Text("Upcoming")),
                 systemImage: "calendar", usesCompactSidebarText: navigationStyle == .sidebar
-            ))
-        case .discover:
-            return AnyView(RootNavigationTabLabel(
-                title: navigationTitles(NavigationLibraryLayout.discoverKey, default: Text("Discover")), systemImage: "sparkles",
-                usesCompactSidebarText: navigationStyle == .sidebar
             ))
         case .liveTV:
             return AnyView(liveTVTabLabel)
@@ -1675,10 +1757,6 @@ struct MainTabView: View {
         switch activeLibraryNavigationDestination {
         case .home, .watchlist:
             return AnyView(homeBackedRailDestination)
-        case .discover:
-            return AnyView(homeTabContent(
-                root: .discover, id: "\(homeScopeKey)|discover", isActive: true
-            ))
         case .upcoming:
             return AnyView(homeTabContent(
                 root: .upcoming, id: "\(homeScopeKey)|upcoming", isActive: true
@@ -1815,6 +1893,12 @@ struct MainTabView: View {
             accounts: accountsProviders, isAuthorized: isLiveTVProfileAuthorized,
             navigate: {
                 guard isLiveTVProfileAuthorized() else { return false }
+                if HomeLiveTVRuntime.model(profileID: activeProfile.id).spokenRequest != nil {
+                    playRequest = nil
+                    resumePrompt = nil
+                    pendingPlaylistOrigin = nil
+                    showNowPlaying = false
+                }
                 retainsExplicitLiveTVEntry = true
                 if navigationStyle == .tabBar {
                     selectedTab.wrappedValue = .liveTV
@@ -1839,6 +1923,23 @@ struct MainTabView: View {
         }
         #if os(tvOS)
         .onContinueUserActivity(LiveTVGuideButton.activityType) { _ in openLiveTVGuide() }
+        .onReceive(NotificationCenter.default.publisher(for: HomeViewPlaybackHandoff.requested)) { _ in
+            playRequest = nil
+            resumePrompt = nil
+            pendingPlaylistOrigin = nil
+        }
+        .onChange(of: audioController.presentationRequest?.id, initial: true) { _, id in
+            guard let id, let command = audioController.consumePresentation(id),
+                  isLiveTVProfileAuthorized(), audioController.hasActivePlayback else { return }
+            showNowPlaying = command != .minimize
+        }
+        .onChange(of: audioController.hasActivePlayback) { _, active in
+            if !active { showNowPlaying = false }
+        }
+        .onChange(of: homeRuntime.mediaLinkPresentationReady && scenePhase == .active && isLiveTVProfileAuthorized()
+                  ? searchInbox?.pending?.id : nil, initial: true) { _, id in
+            if let id { openDictatedSearch(id) }
+        }
         #endif
         .background {
             // Switching tabs is `MainTabView`'s job, so the capture rig's tab
@@ -1865,6 +1966,7 @@ struct MainTabView: View {
             HomeRequestDestinationRouter(
                 pendingPlay: homeRuntime.pendingPlay,
                 screenshotDirector: homeRuntime.screenshotDirector,
+                onMediaLink: { showNowPlaying = false },
                 onRequireHome: requireHomeDestination
             )
         }
@@ -1916,6 +2018,7 @@ struct MainTabView: View {
             HeroArtDiagnostics.armLatchIfTracing()
         }
         .onChange(of: homeScopeKey) { previous, current in
+            pendingSearchTerm = nil
             // TEMPORARY. `homeScopeKey` is the `.id()` of BOTH tab subtrees, so
             // every change destroys and rebuilds the whole Home/Search tree —
             // including any detail page pushed on top of it. That is the only
@@ -1963,10 +2066,15 @@ struct MainTabView: View {
             behavior: subtitleBehaviorModel.settings,
             style: subtitleStyleModel.style,
             playbackSettingsModel: playbackModel,
+            circadian: nightShiftModel,
+            playbackPreferences: PlaybackPreferencesStore(namespace: liveTVPreferencesNamespace),
             spoilerSettings: spoilerModel.settings,
             subtitlePolicy: subtitlePolicyModel.resolvedPolicy(behavior: subtitleBehaviorModel.settings),
             audioPolicy: audioPolicyModel.resolvedPolicy(settings: playbackModel.settings),
             seriesTrackStore: seriesTrackStore,
+            subtitleProfileID: activeProfile.id,
+            isKids: activeProfile.isKids,
+            disabledLibraryKeys: homeVisibility.visibility.disabledKeys,
             versionPreferences: VersionPreferenceStore(namespace: liveTVPreferencesNamespace),
             scrobbler: playbackScrobbler,
             watchBridge: watchBridge,
@@ -1980,6 +2088,12 @@ struct MainTabView: View {
             // that can see both.
             onOpenPerson: openPersonFromPlayer,
             onOpenTitle: openTitleFromPlayer,
+            seer: seer,
+            cinemaActions: CinemaPreviewActionBar.factory(
+                profileID: activeProfile.id, profiles: sourceProfiles, accounts: accountsProviders,
+                isAuthorized: isLiveTVProfileAuthorized, identitySources: identitySources,
+                handler: mediaItemActionHandler, seer: seer, status: cinemaStatus
+            ),
             continueWatching: { [homeRuntime] in homeRuntime.continueWatchingRow }
         )
     }
@@ -1995,6 +2109,13 @@ struct MainTabView: View {
         let _ = plozzPrintChanges { Self._printChanges() }
         let _ = PlozzBodyRate.tick("MainTabView")
         return playbackShell
+        .homeAmbientGradientScope(homeRuntime.scopeKey)
+        .environment(\.profileSourceGuideStore, { id in
+            guard sourceProfiles?.activeProfileID == id, activeProfile.id == id else { return nil }
+            return LiveTVSourceStorage.approvalAwareStore(profileID: id, namespace: liveTVPreferencesNamespace)
+        })
+        .environment(\.profileSourceDestination, sourceDestination)
+        .environment(\.profileSourcePlaylists, { AnyView(profileLiveSection(.profilePlaylists)) })
         #if os(tvOS)
         .background(
             TVProfilePlaybackPresence(
@@ -2015,7 +2136,7 @@ struct MainTabView: View {
         )
         .environment(\.themeMusicPreviewResolver, {
             try await ThemeMusicPreviewResolver.resolve(
-                content: homeRuntime.homeViewModel.existingValue(forKey: homeRuntime.scopeKey)?.state.value,
+                content: homeRuntime.homeViewModel.existingValue(forKey: homeRuntime.modelKey)?.state.value,
                 accounts: currentAccounts()
             )
         })
@@ -2024,10 +2145,10 @@ struct MainTabView: View {
             "\(seer.connectionRevision)|\(activeProfile.id)|\(activeProfile.seerrUserID.map(String.init) ?? "admin")|\(activeProfile.seerrServerIdentity?.canonicalURL ?? "")"
         )
         .environment(heroTrailerController)
-        .environment(\.heroTrailerPlayerFactory, HeroTrailerPlayerFactory { player, surface, title, dismiss in
+        .environment(\.heroTrailerPlayerFactory, HeroTrailerPlayerFactory { player, surface, title, showsControls, dismiss in
             BorrowedTrailerPlayer(
-                player: player, surface: surface, title: title,
-                settings: playbackModel.settings, palette: resolvedPalette, onDismiss: dismiss
+                player: player, surface: surface, title: title, showsControls: showsControls,
+                playbackSettings: playbackModel, circadian: nightShiftModel, palette: resolvedPalette, onDismiss: dismiss
             )
         })
         .onChange(of: isLiveTVProfileAuthorized(), initial: true) { _, authorized in
@@ -2077,6 +2198,8 @@ struct MainTabView: View {
             libraryNavigationEntryOverride = .music
         }
         .task(id: accounts.map(\.account.id)) {
+            await homeRuntime.startupWorkGate.waitUntilReleased()
+            guard !Task.isCancelled else { return }
             onWarmIdentityIndex()
         }
         .task(id: musicProbeKey) {
@@ -2088,11 +2211,12 @@ struct MainTabView: View {
         }
         .task(id: musicProbeKey, priority: .utility) {
             guard scenePhase == .active else { return }
-            // Everything network-bound runs at LOW priority and out of the
-            // critical launch window so the Home page (movies/TV) — the first
-            // thing the user sees — always wins the launch network/CPU. The
-            // synchronous seed above already shows the tab; the probe only
-            // refreshes its presence, so it can afford to yield.
+            // Everything network-bound runs at LOW priority and after Home's
+            // initial live rows settle (or the startup fallback expires) so the
+            // Home page always wins the launch network/CPU. The synchronous seed
+            // above already shows the tab; the probe only refreshes its presence.
+            await homeRuntime.startupWorkGate.waitUntilReleased()
+            guard !Task.isCancelled, scenePhase == .active else { return }
             await musicAvailability.probe(accounts: accounts, visibility: homeVisibility.visibility)
             guard showsMusicDestination else { return }
             // Defer the heavy multi-account landing prefetch until after Home has
@@ -2102,8 +2226,9 @@ struct MainTabView: View {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled, showsMusicDestination else { return }
             await MusicLandingPrefetch.warm(
-                accounts: musicAvailability.detectedAccounts,
-                visibleLibraryIDs: musicAvailability.visibleLibraryIDs
+                accounts: musicAvailability.currentDetectedAccounts(in: accounts),
+                visibleLibraryIDs: musicAvailability.visibleLibraryIDs,
+                profileID: activeProfile.id
             )
         }
         .mediaItemActionHandler(mediaItemActionHandler)
@@ -2149,10 +2274,10 @@ struct MainTabView: View {
     /// **app-wide disabled** libraries change. Music availability keys off the
     /// enabled (disabled) state, not the Home-only "Show on Home" bit, so hiding a
     /// library from Home no longer re-probes Music while disabling it does.
-    private var musicProbeKey: String {
-        let ids = accounts.map(\.account.connectionScopeKey).sorted()
-        let disabled = homeVisibility.visibility.disabledKeys.sorted()
-        return (ids + ["|", scenePhase == .active ? "active" : "inactive"] + disabled).joined(separator: ",")
+    private var musicProbeKey: [[String]] {
+        [[activeProfile.id, scenePhase == .active ? "active" : "inactive"],
+         accounts.map(MusicContext.viewerKey), accounts.map(\.account.connectionScopeKey),
+         homeVisibility.visibility.disabledKeys.sorted()]
     }
 }
 #endif

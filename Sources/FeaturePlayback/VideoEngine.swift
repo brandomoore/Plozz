@@ -53,6 +53,30 @@ public struct PlayerEngineCapabilities: OptionSet, Sendable {
     public static let dualSubtitleDecode = PlayerEngineCapabilities(rawValue: 1 << 4)
     /// The shared host can proportionally resize the video-only surface.
     public static let videoZoom = PlayerEngineCapabilities(rawValue: 1 << 5)
+    public static let volumeBoost = PlayerEngineCapabilities(rawValue: 1 << 6)
+    /// Volume Boost is offered only as an explicit alternative to native spatial audio.
+    public static let surroundVolumeBoost = PlayerEngineCapabilities(rawValue: 1 << 7)
+}
+
+public typealias PlayerVolumeBoost = CoreModels.PlayerVolumeBoost
+
+public struct SpatialBoostPrompt: Identifiable, Equatable, Sendable {
+    public let id = UUID()
+    public let trackID: Int
+    public let level: PlayerVolumeBoost
+
+    public init(trackID: Int, level: PlayerVolumeBoost) {
+        self.trackID = trackID
+        self.level = level
+    }
+}
+
+extension PlayerVolumeBoost {
+    func stepped(_ direction: Int) -> Self {
+        let levels = Self.allCases
+        guard let index = levels.firstIndex(of: self) else { return self }
+        return levels[min(levels.count - 1, max(0, index + direction.signum()))]
+    }
 }
 
 /// A primary authored ASS frame replaces the preceding frame at `itemTime`
@@ -90,7 +114,7 @@ public protocol ScheduledASSArtworkSink: AnyObject {
 public protocol VideoEngine: AnyObject {
     var canChangeDolbyVisionFELConversion: Bool { get }
     var canChangeVideoUpscaling: Bool { get }
-    func setVideoUpscaling(_ selection: VideoUpscaling) async throws
+    func setVideoUpscaling(_ selection: PlaybackVideoUpscaling) async throws
     #if canImport(UIKit)
     var discMenu: DiscMenuPlaybackState? { get }
     func discVideos() async throws -> [DiscVideo]
@@ -120,11 +144,15 @@ public protocol VideoEngine: AnyObject {
 
     /// iOS opt-in for audio to continue without PiP or an external display.
     func setBackgroundAudioEnabled(_ enabled: Bool)
+    #if os(iOS)
+    func setExternalDisplayActive(_ active: Bool)
+    #endif
     var needsBackgroundReload: Bool { get }
     /// An established session's tracks and capabilities are temporarily unavailable.
     var isSessionReloading: Bool { get }
     var maximumPlaybackSpeed: Double { get }
     var streamingFailure: StreamingPlaybackFailure? { get }
+    var networkFilePlaybackEvidence: NetworkFilePlaybackEvidence? { get }
     var streamingOutputDynamicRange: SourceDynamicRange? { get }
     var streamingOutputVideoCodec: DirectPlayVideoCodec? { get }
     var diagnosticRoute: PlaybackFailureEvidence.Route? { get }
@@ -164,9 +192,9 @@ public protocol VideoEngine: AnyObject {
     /// engine is inert until `load` is called again.
     func stop()
 
-    /// Stops playback but optionally keeps the current display (HDR/Dolby Vision)
-    /// mode programmed on the panel, so a same-dynamic-range episode hand-off
-    /// (e.g. DV → DV) doesn't flap the TV to SDR and back. Only engines that
+    /// Stops playback but optionally keeps the current display mode programmed on
+    /// the panel, so a same-dynamic-range episode hand-off doesn't flap the TV
+    /// (DV → SDR → DV, or 24 Hz → UI rate → 24 Hz with Match Frame Rate). Only engines that
     /// program the panel act on it; others perform a normal stop. Defaulted in the
     /// protocol extension so existing engines need no change.
     func stop(preserveDisplayMode: Bool)
@@ -199,6 +227,10 @@ public protocol VideoEngine: AnyObject {
     /// Attempt immediate audio-only correction; false never triggers a seek/reload.
     func setAudioDelayLive(_ seconds: TimeInterval) -> Bool
     var audioDelaySeconds: TimeInterval { get }
+    var volumeBoost: PlayerVolumeBoost { get }
+    var spatialBoostPrompt: SpatialBoostPrompt? { get }
+    func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool)
+    func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool)
 
     /// Shifts subtitles relative to video by `seconds` (positive = subs later,
     /// negative = subs earlier). No-op when the engine doesn't advertise
@@ -298,8 +330,8 @@ public protocol VideoEngine: AnyObject {
     /// Stream facts the engine read from its OWN probe (real dynamic range, audio
     /// codec/layout, coded dimensions). Authoritative for sources with no provider
     /// metadata — chiefly SMB shares, where there is no server to describe the
-    /// file. `nil` until the engine has probed, or for engines that don't expose
-    /// it (native/`AVPlayer`, whose facts come from provider metadata + the item).
+    /// file. Native playback can report its confirmed active soundtrack without
+    /// a video probe. `nil` until an engine has facts to publish.
     var probedSourceFacts: EngineProbedSourceFacts? { get }
 
     /// Aspect ratio of the video image presented inside the engine's output view.
@@ -419,7 +451,7 @@ public protocol VideoEngine: AnyObject {
 public extension VideoEngine {
     var canChangeDolbyVisionFELConversion: Bool { false }
     var canChangeVideoUpscaling: Bool { false }
-    func setVideoUpscaling(_ selection: VideoUpscaling) async throws {
+    func setVideoUpscaling(_ selection: PlaybackVideoUpscaling) async throws {
         throw AppError.unknown("This playback route cannot change upscaling.")
     }
     #if canImport(UIKit)
@@ -443,6 +475,7 @@ public extension VideoEngine {
     func updateFrameSubtitlePresentation(eligible: Bool, offset: Double) -> Bool { false }
     func supportsSubtitleTimingAdjustments(for track: MediaTrack) -> Bool { true }
     var streamingFailure: StreamingPlaybackFailure? { nil }
+    var networkFilePlaybackEvidence: NetworkFilePlaybackEvidence? { nil }
     var streamingOutputDynamicRange: SourceDynamicRange? { nil }
     var streamingOutputVideoCodec: DirectPlayVideoCodec? { nil }
     var diagnosticRoute: PlaybackFailureEvidence.Route? { nil }
@@ -460,6 +493,11 @@ public extension VideoEngine {
     var previewFrameGeneration: UInt64? { nil }
     #endif
     func setBackgroundAudioEnabled(_ enabled: Bool) {}
+    #if os(iOS)
+    func setExternalDisplayActive(_ active: Bool) {
+        nowPlayingPlayer?.preventsDisplaySleepDuringVideoPlayback = !active
+    }
+    #endif
 
     /// Default: the engine's playback resources survive background suspension.
     func reloadAfterForeground() async throws {}
@@ -535,6 +573,10 @@ public extension VideoEngine {
     func setAudioDelay(_ seconds: TimeInterval) {}
     func setAudioDelayLive(_ seconds: TimeInterval) -> Bool { false }
     var audioDelaySeconds: TimeInterval { 0 }
+    var volumeBoost: PlayerVolumeBoost { .off }
+    var spatialBoostPrompt: SpatialBoostPrompt? { nil }
+    func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {}
+    func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool) {}
     func setSubtitleDelay(_ seconds: TimeInterval) {}
     func updateSubtitleStyle(_ style: SubtitleStyle) {}
     func setDialogEnhanceEnabled(_ enabled: Bool) {}

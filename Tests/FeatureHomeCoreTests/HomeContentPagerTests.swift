@@ -4,6 +4,32 @@ import XCTest
 @testable import TestSupportPerformance
 
 final class HomeContentPagerTests: XCTestCase {
+    func testListCursorRetainsFirstRankAcrossEmptyAndAliasOnlyPagesWithoutMergingKinds() async throws {
+        let source = HomeContentSource(mdbList: .init(id: 1, title: "List"))
+        let pager = HomeContentPager(sources: [source]) { _, start, _ in
+            switch start {
+            case 0:
+                return .init(items: [], nextOffset: 3)
+            case 3:
+                return .init(items: [
+                    .init(id: "first", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "12", "Imdb": "tt012"])
+                ], nextOffset: 4)
+            case 4:
+                return .init(items: [
+                    .init(id: "duplicate", title: "Alias", kind: .movie, providerIDs: ["imdb": "tt012"])
+                ], nextOffset: 5)
+            case 5:
+                return .init(items: [
+                    .init(id: "second", title: "Series", kind: .series, providerIDs: ["Tmdb": "12"])
+                ], nextOffset: nil)
+            default: throw AppError.invalidResponse
+            }
+        }
+        let result = try await pager.loadAll()
+        XCTAssertEqual(result.items.map(\.id), ["first", "second"])
+        XCTAssertFalse(result.hasMore)
+    }
+
     func testInventoryRefillsWindowBeforeItsSlowTailCompletes() async throws {
         for slowOffset in [200, 600] {
             let fixture = ContentFixture(counts: [1_400], reportsTotals: true, delay: .milliseconds(1))
@@ -156,6 +182,31 @@ final class HomeContentPagerTests: XCTestCase {
         XCTAssertEqual(requests.filter { $0.start == 0 }.count, 2)
     }
 
+    func testPinnedShelfDiscardsLookaheadFailuresPastItsNewEnd() async throws {
+        let fixture = ContentFixture(counts: [110], reportsTotals: true, totalHint: 181, failureStarts: [120, 180])
+        let pager = HomeContentPager(sources: [.init(home: .recentlyAdded)]) { _, start, limit in
+            var page = try await fixture.page(fixture.sources[0], start: start, limit: limit)
+            page.allowsParallelShelfPages = true
+            return page
+        }
+        let result = try await pager.loadAll()
+        XCTAssertEqual(result.items.map(\.id), (0..<110).map { "0-\($0)" })
+        let requests = await fixture.requests
+        XCTAssertTrue(requests.contains { $0.start == 120 })
+    }
+
+    func testLookaheadCannotDiscardAnAccountAccessDenial() async throws {
+        let fixture = ContentFixture(counts: [110], reportsTotals: true, totalHint: 181)
+        let pager = HomeContentPager(sources: [.init(home: .recentlyAdded)]) { _, start, limit in
+            if start >= 120 { throw AppError.unauthorized }
+            var page = try await fixture.page(fixture.sources[0], start: start, limit: limit)
+            page.allowsParallelShelfPages = true
+            return page
+        }
+        do { _ = try await pager.loadAll(); XCTFail("An expired account cannot publish the shelf") }
+        catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+    }
+
     func testCompleteInventoryRejectsOversizedAndNonadvancingPages() async throws {
         for oversized in [false, true] {
             let pager = HomeContentPager(sources: ContentFixture(counts: [1]).sources) { _, start, limit in
@@ -300,6 +351,28 @@ final class HomeContentPagerTests: XCTestCase {
         XCTAssertEqual(retry.items.count, 8)
         let requests = await fixture.requests
         XCTAssertEqual(requests.filter { $0.source == 1 && $0.start == 0 }.count, 1)
+    }
+
+    func testSelectedContinuationDoesNotConsumeAnotherSourcesBufferOrRetryAnOutage() async throws {
+        let fixture = ContentFixture(counts: [3, 9], failing: [0])
+        let pager = fixture.pager()
+        let first = try await pager.loadNext(limit: 3)
+        let healthy = fixture.sources[1].id
+        let unavailable = fixture.sources[0].id
+        XCTAssertEqual(first.items.map(\.id), ["1-0", "1-1", "1-2"])
+        let more = try await pager.loadNext(limit: 2, from: [healthy])
+        XCTAssertEqual(more.items.map(\.id), ["1-0", "1-1", "1-2", "1-3", "1-4"])
+        let before = await fixture.requests
+        XCTAssertEqual(before.filter { $0.source == 0 }.count, 1)
+        await fixture.recover()
+        let retry = try await pager.loadNext(limit: 3, from: [unavailable])
+        XCTAssertEqual(retry.items.map(\.id), more.items.map(\.id) + ["0-0", "0-1", "0-2"])
+        XCTAssertEqual(retry.continuingSources, [healthy])
+        let after = await fixture.requests
+        XCTAssertEqual(after.filter { $0.source == 1 }.count, before.filter { $0.source == 1 }.count)
+        let last = try await pager.loadNext(limit: 6)
+        XCTAssertEqual(last.items.map(\.id), retry.items.map(\.id) + ["1-5", "1-6", "1-7", "1-8"])
+        XCTAssertFalse(last.hasMore)
     }
 
     func testCancellationLeavesCursorUncommittedAndDrainsOwnedRequests() async throws {

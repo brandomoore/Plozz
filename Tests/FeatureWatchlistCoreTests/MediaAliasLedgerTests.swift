@@ -469,6 +469,140 @@ final class MediaAliasLedgerTests: XCTestCase {
         XCTAssertNil(captured[key.recordName])
     }
 
+    func testStartupPurgeKeepsMainActorResponsiveAndRevivalWaitsForDeletion() async throws {
+        let directory = testStorageDirectory()
+        defer { XCTAssertNoThrow(try FileManager.default.removeItem(at: directory)) }
+        let original = await MediaAliasLedgerModel(storageDirectory: directory)
+        try await original.removeProfile("deleted")
+        let entered = expectation(description: "Legacy removal started")
+        let release = DispatchSemaphore(value: 0)
+        let secure = AliasSecureStoreDouble(beforeFirstRemove: {
+            entered.fulfill()
+            guard release.wait(timeout: .now() + 5) == .success else {
+                throw AliasStoreFailure.write
+            }
+        })
+        let durable = try DurableLocalStateStore(secureStore: secure)
+        let model = await MediaAliasLedgerModel(durableStore: durable, storageDirectory: directory)
+        let capture = Task { try await model.captureAllAliasSyncRecords(profileIDs: []) }
+        await fulfillment(of: [entered], timeout: 5)
+
+        let request = evidence(.movie, title: "Revived", year: 2020)
+        let restored = Task { @MainActor in
+            // This main-actor turn can only run once the revival attempt suspends.
+            Task { @MainActor in
+                defer { release.signal() }
+                let url = directory.appendingPathComponent("deleted-profiles-v1.json")
+                do {
+                    let state = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+                    XCTAssertEqual(state?["profileIDs"] as? [String], ["deleted"])
+                } catch {
+                    XCTFail("Could not read the deletion tombstone: \(error)")
+                }
+            }
+            return try await model.resolveOrCreate(profileID: "deleted", evidence: request)
+        }
+        let captured = await capture.result
+        let alias = try await restored.value
+        _ = try captured.get()
+        let reloaded = await MediaAliasLedgerModel(durableStore: durable, storageDirectory: directory)
+        let found = try await reloaded.lookup(profileID: "deleted", evidence: request)
+        XCTAssertEqual(found, alias)
+    }
+
+    func testRevivalRetriesFailedPurgeBeforeReadingOldAliases() async throws {
+        let directory = testStorageDirectory()
+        defer { XCTAssertNoThrow(try FileManager.default.removeItem(at: directory)) }
+        let original = await MediaAliasLedgerModel(storageDirectory: directory)
+        let request = evidence(.movie, title: "Deleted", year: 2020)
+        _ = try await original.resolveOrCreate(profileID: "p", evidence: request)
+        let secure = AliasSecureStoreDouble(beforeFirstRemove: { throw AliasStoreFailure.write })
+        let model = await MediaAliasLedgerModel(
+            durableStore: try DurableLocalStateStore(secureStore: secure), storageDirectory: directory
+        )
+        do {
+            try await model.removeProfile("p")
+            XCTFail("Expected removal failure")
+        } catch AliasStoreFailure.write {}
+        try await model.activate(profileID: "p")
+        let found = try await model.lookup(profileID: "p", evidence: request)
+        XCTAssertNil(found)
+    }
+
+    @MainActor
+    func testWaitingRosterCannotReviveANewerDeletion() async throws {
+        let directory = testStorageDirectory()
+        defer { XCTAssertNoThrow(try FileManager.default.removeItem(at: directory)) }
+        let original = MediaAliasLedgerModel(storageDirectory: directory)
+        try await original.removeProfile("a")
+        try await original.removeProfile("b")
+        let model = MediaAliasLedgerModel(storageDirectory: directory)
+        try await model.removeProfile("a") // Only B still needs startup cleanup.
+
+        let store = try AtomicFileMediaAliasStore(directoryURL: directory, profileID: "b")
+        let file = store.fileURL.deletingLastPathComponent().appendingPathComponent(".state.lock")
+        let locked = expectation(description: "B's storage is held")
+        let release = DispatchSemaphore(value: 0)
+        let holder = Task.detached {
+            var error: NSError?
+            NSFileCoordinator().coordinate(writingItemAt: file, options: .forMerging, error: &error) { _ in
+                locked.fulfill()
+                XCTAssertEqual(release.wait(timeout: .now() + 5), .success)
+            }
+            if let error { throw error }
+        }
+        await fulfillment(of: [locked], timeout: 5)
+        let started = expectation(description: "Roster waiting on B")
+        let stale = Task { @MainActor in
+            started.fulfill()
+            try await model.loadProfiles(["a", "b"])
+        }
+        await fulfillment(of: [started], timeout: 5)
+        try await model.activate(profileID: "a")
+        try await model.removeProfile("a")
+        release.signal()
+        try await holder.value
+        let result = await stale.result
+        XCTAssertThrowsError(try result.get()) {
+            XCTAssertEqual($0 as? MediaAliasLedgerError, .profileDeleted("a"))
+        }
+        let key = MediaStateRecordKey(profileID: "a", aliasID: id(1))
+        let reloaded = MediaAliasLedgerModel(storageDirectory: directory)
+        let captured = try await reloaded.captureAllAliasSyncRecords(
+            profileIDs: [], fallback: [key.recordName: Data([1])]
+        )
+        XCTAssertNil(captured[key.recordName])
+    }
+
+    func testDeletionInvalidatesAnInFlightColdLoad() async throws {
+        let directory = testStorageDirectory()
+        defer { XCTAssertNoThrow(try FileManager.default.removeItem(at: directory)) }
+        let entered = expectation(description: "Legacy alias load started")
+        let release = DispatchSemaphore(value: 0)
+        let secure = AliasSecureStoreDouble(beforeFirstRead: {
+            entered.fulfill()
+            guard release.wait(timeout: .now() + 5) == .success else { throw AliasStoreFailure.load }
+        })
+        let model = await MediaAliasLedgerModel(
+            durableStore: try DurableLocalStateStore(secureStore: secure), storageDirectory: directory
+        )
+        let request = evidence(.movie, title: "Obsolete", year: 2020)
+        let loading = Task { try await model.resolveOrCreate(profileID: "p", evidence: request) }
+        await fulfillment(of: [entered], timeout: 5)
+        let deletion = Task { @MainActor in
+            Task { @MainActor in release.signal() }
+            try await model.removeProfile("p")
+        }
+        let result = await loading.result
+        try await deletion.value
+        XCTAssertThrowsError(try result.get()) {
+            XCTAssertEqual($0 as? MediaAliasLedgerError, .profileDeleted("p"))
+        }
+        try await model.activate(profileID: "p")
+        let found = try await model.lookup(profileID: "p", evidence: request)
+        XCTAssertNil(found)
+    }
+
     func testCorruptDeletionStateIsQuarantinedWithoutBrickingAliases() async throws {
         let directory = testStorageDirectory()
         defer {
@@ -893,6 +1027,13 @@ private final class AliasSecureStoreDouble: SecureStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: String] = [:]
     var failNextWrite = false
+    private var beforeFirstRemove: (@Sendable () throws -> Void)?
+    private var beforeFirstRead: (@Sendable () throws -> Void)?
+
+    init(beforeFirstRemove: (@Sendable () throws -> Void)? = nil, beforeFirstRead: (@Sendable () throws -> Void)? = nil) {
+        self.beforeFirstRemove = beforeFirstRemove
+        self.beforeFirstRead = beforeFirstRead
+    }
 
     func setString(_ value: String, for key: String) throws {
         lock.lock()
@@ -911,12 +1052,20 @@ private final class AliasSecureStoreDouble: SecureStoring, @unchecked Sendable {
     }
 
     func readString(for key: String) throws -> String? {
-        string(for: key)
+        try lock.withLock {
+            let action = beforeFirstRead
+            beforeFirstRead = nil
+            try action?()
+            return values[key]
+        }
     }
 
     func removeValue(for key: String) throws {
         lock.lock()
         defer { lock.unlock() }
+        let action = beforeFirstRemove
+        beforeFirstRemove = nil
+        try action?()
         values[key] = nil
     }
 

@@ -154,6 +154,7 @@ private struct SettingsCategoryFocus: ViewModifier {
         .modifier(SettingsSectionFocusPreference(scope: scope, selected: navigation.section == route))
         .disabled(!canReceiveFocus)
         .accessibilityIdentifier("settings-section-\(route)")
+        .id(route)
         .accessibilityAddTraits(focused ? .isSelected : [])
         .navigationEntryFocus(navigation.section == route ? .content : nil)
         .background {
@@ -187,38 +188,6 @@ private struct SettingsSectionFocusPreference: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-struct SettingsSectionLabel: View {
-    let title: Text
-    let icon: String?
-    let assetIcon: String?
-    let value: Text?
-    let subtitle: Text?
-    var subtitleContent: AnyView?
-    var accessorySymbol = "chevron.forward"
-
-    var body: some View {
-        SettingsRowLabel(icon: icon, assetIcon: assetIcon, title: title, secondary: {
-            Group {
-                if let subtitleContent {
-                    subtitleContent
-                } else {
-                    subtitle
-                }
-            }
-            .font(SettingsRowMetrics.helperFont)
-            .settingsRowSecondary()
-            .lineLimit(2)
-        }, trailing: {
-            HStack(spacing: 10) {
-                value?.font(.caption).settingsRowSecondary()
-                Image(systemName: accessorySymbol)
-                    .font(.caption.weight(.semibold))
-                    .settingsRowSecondary()
-            }
-        })
     }
 }
 

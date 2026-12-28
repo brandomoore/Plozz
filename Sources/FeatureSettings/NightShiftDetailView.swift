@@ -281,9 +281,9 @@ private struct NightShiftScheduleControl: View {
         commit: @escaping (Int) -> Void
     ) -> some View {
         SettingsStepper(
-            options: Self.clockOptions,
+            options: NightShiftSettingsModel.manualClockOptions,
             selection: Binding(
-                get: { Self.nearestClockOption(to: minutes) },
+                get: { NightShiftSettingsModel.nearestManualClockOption(to: minutes) },
                 set: { commit($0) }
             ),
             wraps: true,
@@ -294,25 +294,6 @@ private struct NightShiftScheduleControl: View {
         )
     }
 
-    /// Every step across a day (00:00 … 23:45 at the manual step granularity),
-    /// the option set the manual on/off steppers cycle through.
-    private static let clockOptions: [Int] =
-        Array(stride(from: 0, to: 24 * 60, by: NightShiftSettingsModel.manualStepMinutes))
-
-    /// Snaps an arbitrary minutes-since-midnight value onto the nearest clock
-    /// option so a persisted off-grid time still highlights a valid step. Uses
-    /// circular distance so a time just before midnight (e.g. 23:59) snaps to
-    /// 00:00 rather than the linearly-closer 23:45.
-    private static func nearestClockOption(to minutes: Int) -> Int {
-        let wrapped = ((minutes % 1440) + 1440) % 1440
-        func circularDistance(_ option: Int) -> Int {
-            let raw = abs(option - wrapped)
-            return min(raw, 1440 - raw)
-        }
-        return clockOptions.min(by: {
-            circularDistance($0) < circularDistance($1)
-        }) ?? wrapped
-    }
 }
 
 // MARK: - Unified mode

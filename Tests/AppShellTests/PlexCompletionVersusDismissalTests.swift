@@ -155,7 +155,7 @@ final class PlexCompletionVersusDismissalTests: XCTestCase {
         XCTAssertEqual(pending, 0)
     }
 
-    func testUnsupportedExplicitDismissalFallsBackToClearingProgress() async {
+    func testRejectedDismissalDoesNotEraseProgressOrAcknowledgeRemoval() async {
         let http = PlexCompletionHTTPClient()
         await http.rejectDismissal()
         let reconciler = reconciler(http: http)
@@ -165,8 +165,8 @@ final class PlexCompletionVersusDismissalTests: XCTestCase {
         ))
         await reconciler.drain()
         let requests = await http.requests
-        XCTAssertEqual(requests.map(\.path), ["/actions/removeFromContinueWatching", "/:/progress"])
+        XCTAssertEqual(requests.map(\.path), ["/actions/removeFromContinueWatching"])
         let pending = await reconciler.pendingCount
-        XCTAssertEqual(pending, 0)
+        XCTAssertEqual(pending, 1)
     }
 }

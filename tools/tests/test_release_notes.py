@@ -60,6 +60,7 @@ class ReleaseNotesToolTests(unittest.TestCase):
                     "Shared",
                     {"text": "TV only", "platforms": ["tvOS"]},
                     {"text": "Phone only", "platforms": ["iOS"]},
+                    {"text": "Desktop only", "platforms": ["macOS"]},
                 ],
             )
 
@@ -80,6 +81,9 @@ class ReleaseNotesToolTests(unittest.TestCase):
                 "iOS",
             )
 
+            mac = self.run_tool(catalog, "render", "--release-id", "release/001", "--platform", "macOS")
+            self.assertEqual(mac.returncode, 0, mac.stderr)
+            self.assertEqual(mac.stdout.strip(), "New\n• Desktop only")
             self.assertEqual(tv.returncode, 0, tv.stderr)
             self.assertEqual(tv.stdout.strip(), "New\n• Shared\n• TV only")
             self.assertEqual(ios.returncode, 0, ios.stderr)
@@ -245,6 +249,16 @@ class ReleaseNotesToolTests(unittest.TestCase):
             data["releases"][1]["id"] = "release/050"
             path.write_text(json.dumps(data))
             self.assertNotEqual(self.run_tool(path, "validate").returncode, 0)
+
+    def test_older_apple_version_can_receive_a_later_dated_store_hotfix(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.revised_catalog(Path(temp), versions=("2026.11.29", "2026.12.2"))
+            data = json.loads(path.read_text())
+            data["releases"][0].update(marketingVersion="2026.11.29", releasedAt="2026-11-29")
+            data["releases"][1].update(marketingVersion="2026.11.24", releasedAt="2026-12-02")
+            path.write_text(json.dumps(data))
+            result = self.run_tool(path, "validate")
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_public_dates_sort_numerically_across_months(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

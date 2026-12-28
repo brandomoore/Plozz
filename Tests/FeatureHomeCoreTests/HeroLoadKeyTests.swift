@@ -31,6 +31,26 @@ final class HeroLoadKeyTests: XCTestCase {
         )
     }
 
+    func testLiveOpeningWaitsForPreferredSourceButNotForUnrelatedFeeds() {
+        let rows = HomeContent(latest: [item()], watchlist: [item()])
+        var settings = HeroSettings.default
+        let pending = curation(settings, revision: 0, content: rows, loadingRows: [.continueWatching, .libraries])
+        let emptyHistory = curation(settings, revision: 0, content: rows, loadingRows: [.libraries])
+        XCTAssertNil(pending.openingSource)
+        XCTAssertTrue(emptyHistory.isAwaitingSources)
+        XCTAssertEqual(emptyHistory.openingSource, .recentlyAdded)
+        XCTAssertNotEqual(pending, emptyHistory)
+        XCTAssertTrue(curation(settings, revision: 0, content: rows).canRetainOpening(from: emptyHistory))
+        let resumed = HomeContent(continueWatching: [item("resume")], latest: rows.latest)
+        XCTAssertFalse(curation(settings, revision: 0, content: resumed).canRetainOpening(from: emptyHistory))
+        settings.sources = [.randomFromLibrary, .recentlyAdded]
+        XCTAssertNil(curation(settings, revision: 0, content: rows).openingSource)
+        settings.sources = [.watchlist, .recentlyAdded]
+        XCTAssertEqual(curation(settings, revision: 0, content: rows).openingSource, .watchlist)
+        settings.isEnabled = false
+        XCTAssertNil(curation(settings, revision: 0, content: rows).openingSource)
+    }
+
     func testPendingEmptySourcesCannotCompleteHeroAndReadyEmptySourcesRestartCuration() {
         let dependencies: [(HeroSourceKind, HomeRowKind)] = [
             (.continueWatching, .continueWatching), (.recentlyAdded, .recentlyAdded),
@@ -131,6 +151,83 @@ final class HeroLoadKeyTests: XCTestCase {
             curation(featured, revision: 1),
             curation(featured, revision: 1, scopeID: ObjectIdentifier(otherScope))
         )
+    }
+
+    func testMergedSameIDAccountReplacementRestartsEnabledRows() throws {
+        // Plex rating keys are server-local; both active servers can use "42".
+        let movie = MediaItem(id: "42", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "42"])
+        let first = movie.taggingSource("account-a")
+        let second = movie.taggingSource("account-b")
+        let merged = MediaItemMerger.merge([first, second])
+        XCTAssertEqual(merged.count, 1)
+        let original = try XCTUnwrap(merged.first)
+        let replacement = try XCTUnwrap(MediaItemMerger.merge([second]).first)
+        XCTAssertEqual(original.id, replacement.id)
+        XCTAssertEqual(original.sourceAccountID, "account-a")
+        XCTAssertEqual(replacement.sourceAccountID, "account-b")
+        let before = HomeViewModel.Content(
+            continueWatching: [original], latest: [original], watchlist: [original]
+        )
+        let after = HomeViewModel.Content(
+            continueWatching: [replacement], latest: [replacement], watchlist: [replacement]
+        )
+        for source: HeroSourceKind in [.continueWatching, .recentlyAdded, .watchlist] {
+            var settings = HeroSettings.default
+            settings.sources = [source]
+            let opening = curation(settings, revision: 0, content: before)
+            let updated = curation(settings, revision: 0, content: after)
+            XCTAssertFalse(updated.canRetainOpening(from: opening))
+            XCTAssertNotEqual(
+                opening, updated,
+                "\(source) must reload when the primary account changes within the same Home scope."
+            )
+        }
+        var unrelated = HeroSettings.default
+        unrelated.sources = [.randomFromLibrary]
+        XCTAssertEqual(
+            curation(unrelated, revision: 0, content: before),
+            curation(unrelated, revision: 0, content: after)
+        )
+    }
+
+    func testRowProgressDoesNotRestartCuration() {
+        let original = item().taggingSource("account-a")
+        var updated = original
+        updated.resumePosition = 120
+        updated.playedPercentage = 0.25
+        updated.downloadProgress = 0.5
+        updated.availability = .processing
+        let before = HomeViewModel.Content(
+            continueWatching: [original], latest: [original], watchlist: [original]
+        )
+        let after = HomeViewModel.Content(
+            continueWatching: [updated], latest: [updated], watchlist: [updated]
+        )
+        for source: HeroSourceKind in [.continueWatching, .recentlyAdded, .watchlist] {
+            var settings = HeroSettings.default
+            settings.sources = [source]
+            XCTAssertEqual(
+                curation(settings, revision: 0, content: before),
+                curation(settings, revision: 0, content: after)
+            )
+        }
+    }
+
+    func testWatchlistBecomingPlayableRehydratesSameIDHeroOnlyOnce() {
+        var settings = HeroSettings.default
+        settings.sources = [.watchlist]
+        var row = MediaItem(id: "global", title: "Film", kind: .movie,
+                            watchlistAliasID: MediaAliasID(), locallyValidatedPlayableSource: false)
+        func key(_ item: MediaItem) -> HeroCurationLoadKey {
+            curation(settings, revision: 0, content: .init(watchlist: [item]))
+        }
+        let initial = key(row)
+        row.locallyValidatedPlayableSource = true
+        row.sources = [.init(accountID: "library", itemID: "42", kind: .movie)]
+        let owned = key(row)
+        XCTAssertNotEqual(initial, owned)
+        row.heroBackdropURL = URL(string: "https://library.example/new-revision")
+        XCTAssertEqual(owned, key(row))
     }
 
     func testWatchlistIntentRollbackReloadsWithoutRowIDChanges() {

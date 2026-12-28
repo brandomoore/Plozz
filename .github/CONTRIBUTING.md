@@ -42,9 +42,10 @@ findings. No specific tool/model is required. Agent review does not replace
 tests or author responsibility. See [agent guidance](../AGENTS.md).
 
 Complete the [PR template](pull_request_template.md): explain the outcome,
-affected sources/platforms, [verification](#tests), and review status. Include
-screenshots or recordings for visible changes. Keep evidence current and
-address CI failures before requesting merge.
+affected sources/platforms, [verification](#tests), and review status. For UI
+changes, a screenshot or short recording is a helpful courtesy, not a PR
+requirement. See [visual review](../docs/screenshots.md#feature-review).
+Keep evidence current and address CI failures before requesting merge.
 
 Keep defects from active, unreleased work in its current task or existing issue.
 Do not open a new bug issue merely to fix or commit them. A branch push, main
@@ -59,8 +60,16 @@ not just Jellyfin and Plex. Shares and IPTV each group several protocols:
 | --- | --- |
 | Media servers | Jellyfin, Plex, Emby, Silo |
 | Music server | Navidrome / Subsonic / OpenSubsonic (music-only; development/TestFlight) |
-| Network shares | SMB, WebDAV, NFS, SFTP, FTP |
-| IPTV | M3U playlists and Xtream accounts; XMLTV guides |
+| Network shares | SMB, WebDAV, NFS, SFTP, FTP/FTPS |
+| IPTV / Live TV | M3U playlists and Xtream accounts with XMLTV guides; authorized Plex, Jellyfin and Emby channels; scheduled library channels |
+
+These describe current code support, not availability in every distributed
+build. Music is implemented on Apple TV, iPhone and iPad; this checkout gates
+mobile music and Navidrome/Subsonic onboarding to development/TestFlight.
+Features depend on the source, platform and release channel. Shares use
+Plozz's local catalog and watch state rather than a media server's library or
+transcoding APIs; Subsonic contributes music only. Live TV remains experimental
+and Plozz supplies no channels or IPTV subscription.
 
 **Jellyfin and Plex are co-equal backends.** Use `MediaProvider` above the provider
 layer and respect capability differences. Emby shares Jellyfin's implementation
@@ -80,7 +89,10 @@ and discussions before [filing a report](https://github.com/brandomoore/Plozz/is
 Reuse matching issues; distinguish related problems and post-release regressions.
 
 - **Bug report:** describe expected and actual behavior, reproduction steps when
-  known, affected media source, app version/build, and device/OS.
+  known, affected media source, app version/build, and device/OS. If you sent
+  diagnostics from **Settings → Help & Diagnostics → Send Diagnostics**, include
+  the five-character **Report code** in your GitHub issue or Discord bug post.
+  Sending diagnostics is optional.
 - **Feature request:** explain the problem and intended outcome.
 - **Translation correction:** include the language, screen, current wording, and
   suggested correction.
@@ -136,9 +148,29 @@ Keep attribution with the change, not only in a PR comment or the README:
   the original contribution and its integration. Do not silently rewrite
   published history to repair credit.
 
-Update [CONTRIBUTORS.md](../CONTRIBUTORS.md) for newly credited contributors and
-adapted work. Its persistent source references complement Git history; they
-do not replace it. The app-delivery issue rules above still apply.
+Before landing **each merged or adopted community PR**, link it under its author's
+entry in [CONTRIBUTORS.md](../CONTRIBUTORS.md), even if the original commits are
+retained or the author is already listed. Count each PR once. For a first
+contribution, add the README portrait and its provenance; keep the contributor
+order in sync when counts change. The app-delivery issue rules above still apply.
+
+## Branch cleanup
+
+Landed branches are deleted automatically. GitHub removes a pull request's head
+branch when it merges, and [Delete landed branches](workflows/branch-cleanup.yml)
+removes any other branch whose tip a push to `main` brought in, such as a direct
+merge. Squash or rebase merges, branches with an open pull request, and branches
+with newer commits are kept. If you keep working on a landed branch, pushing it
+again recreates it.
+
+Tidy a clone, or sweep leftovers, with the dry run first (add `--apply` to delete):
+
+```bash
+python3 tools/prune-merged-branches.py --local --fetch
+```
+
+Branches checked out in any worktree are kept. To sweep remote leftovers, run
+the workflow manually and tick **apply**.
 
 ## Building & running
 
@@ -156,9 +188,71 @@ open Plozz.xcodeproj
 ```
 
 Run **Plozz** (tvOS) or **PlozziOS** (iOS/iPadOS) on an installed simulator.
+For the experimental native desktop build, run **PlozzMac** on My Mac
+(Apple silicon, macOS 15 or later). See [Mac support and testing](../Sources/AppShellMac/README.md).
 `project.yml` and `Package.swift` are authoritative: use the wrapper, not bare
 XcodeGen; never commit the generated project. Regenerate after source-file moves,
 additions, or removals.
+
+For local command-line builds, use `tools/xcbuild.sh` instead of choosing a
+new DerivedData or package folder for each task:
+
+```bash
+tools/xcbuild.sh macos test -only-testing:PlozzMacOffscreenTests/OffscreenProbeTests
+tools/xcbuild.sh ios --regen
+tools/xcbuild.sh tvos
+PLOZZ_SIM_ID="$UDID" tools/xcbuild.sh ios -scheme PlozziOSPresentationTests test \
+  -only-testing:PlozziOSPresentationTests/LibraryNavigationTests
+```
+
+The wrapper generates a missing project. Pass `--regen` after project inputs
+or source paths change. Debug app and hosted test builds reuse
+`.build/xcbuild/<platform>-debug` inside this checkout, including the private
+SwiftPM checkout. iPhone and iPad simulators share the iOS build. Each test
+run gets its own `.build/xcresults` directory. Xcode still checks inputs and
+rebuilds changed code; the wrapper never installs a previous binary.
+If a stale shared repository cache lacks a locked revision, retry with
+`PLOZZ_PACKAGE_CACHE_PATH="$PWD/.build/package-cache"` rather than deleting
+shared data or changing the pin.
+
+Builds using the same folder wait automatically. Independent worktrees can
+build in parallel. Within a worktree, regenerating or moving `Plozz.xcodeproj`
+also waits for other participating builds. Keep manual Xcode runs, standalone
+generation and specialized workflows that don't take these locks separate.
+Use the existing package, focus, device and archive runners for those
+purposes; don't point custom overrides at another writer's folders.
+
+For repeated simulator navigation and captures, use a
+[warm UI session](../docs/agent-device-debugging.md#warm-ui-sessions).
+TV, iPhone and iPad probes default to direct simulator input and capture
+for supported commands. Mac probes stay offscreen. Keep XCTest for regression
+assertions, gesture coverage and remote-specific behavior.
+
+Apple HomeView uses the iPhone app's [CarPlay Audio scene](https://developer.apple.com/documentation/carplay/audio),
+not a separate app target. Signed builds require CarPlay Audio on the iOS App ID
+and in its provisioning profile. The iPhone app declares `LongFormVideo` as its
+initial AirPlay route-sharing policy so the system can route video before
+playback starts. HomeView movie playback also selects that policy when it
+activates the audio session, including after music playback. Side-by-side builds with a different bundle ID
+do not inherit the canonical app's entitlement. When testing the scene, exercise
+both a cold connection and a switch to a locked profile while browsing. Use a
+session that reports no video support to verify the library remains browsable.
+On iOS 26.4 and later, playable rows request system video presentation; the
+system decides whether to show video or fall back to Now Playing. Verify an
+actual picture on HomeView separately from library visibility. On Jellyfin and
+Emby, HomeView prefers the original file. For Matroska or an HEVC tag that
+needs repair, it requests a remux. Jellyfin negotiates HLS using its
+transcoding profile, but the playback URL must request both video and audio
+stream copy; an offer requiring a codec change is not used for repair. Verify that
+compatible MP4 files still direct play. After switching profiles, verify that
+HomeView Live TV shows the new profile's channels without waiting for program
+titles and that no channels from the previous profile remain selectable.
+Try a known-working channel with a phone guide preview already active. The
+preview must not veto a HomeView tune; provider tuner limits still apply.
+Also cold-launch the iPhone into an IPTV profile: an unchanged account refresh
+must not interrupt the first lineup load or an active channel stream. The guide
+should load when foreground storage becomes available, without a tab switch;
+an interrupted request is not evidence that the source has zero channels.
 
 Normal builds need no Java disc runtime. See
 [disc navigation](../docs/playback-engines.md#native-only-distribution-and-experimental-local-builds)
@@ -222,7 +316,9 @@ from hardware, and compilation from behavior. Docs-only changes need no app buil
 
 ### Screenshots
 
-See [screenshots](../docs/screenshots.md) for fixtures and capture commands.
+For a visible fix or feature, the [visual review tools](../docs/screenshots.md#feature-review)
+can capture a single view or compare affected platforms. Share only sanitized
+media you have permission to publish; ordinary manual screenshots are welcome too.
 
 ### Performance debugging
 
@@ -252,9 +348,11 @@ stay thin. Start with the relevant owner:
 | --- | --- |
 | Models, provider contracts, networking | [CoreModels](../Sources/CoreModels/README.md), [CoreNetworking](../Sources/CoreNetworking/README.md) |
 | Shared behavior and runtime composition | `Feature*Core` modules, [AppRuntime](../Sources/AppRuntime), [state management](../docs/state-management.md) |
-| Platform UI and shared components | [AppShell](../Sources/AppShell/README.md) (TV), [AppShelliOS](../Sources/AppShelliOS), [CoreUI](../Sources/CoreUI/README.md) |
+| Platform UI and shared components | [AppShell](../Sources/AppShell/README.md) (TV), [AppShelliOS](../Sources/AppShelliOS), [AppShellMac](../Sources/AppShellMac/README.md), [CoreUI](../Sources/CoreUI/README.md) |
 | Providers | [Jellyfin/Emby](../Sources/ProviderJellyfin/README.md), [Plex](../Sources/ProviderPlex/README.md), [Silo](../Sources/ProviderSilo/README.md), [Subsonic](../Sources/ProviderSubsonic/README.md), [shares](../Sources/ProviderShare) |
 | Home, playback, music, Live TV | [FeatureHome](../Sources/FeatureHome/README.md), [FeaturePlayback](../Sources/FeaturePlayback/README.md), [FeatureMusic](../Sources/FeatureMusic/README.md), [FeatureLiveTV](../Sources/FeatureLiveTV) |
+| Featured titles | [HeroKit](../Sources/HeroKit) for cross-platform curation, presentation and episode resolution, [SharedRendering](../Sources/SharedRendering) for artwork fades and paging progress |
+| Home, row and tag browsing | [HomeBrowseKit](../Sources/HomeBrowseKit) for feed aggregation, snapshots, row presentation and the portable browser, [SharedRendering](../Sources/SharedRendering) for sorting and filtering controls |
 | Discovery, accounts, profiles | [FeatureDiscovery](../Sources/FeatureDiscovery/README.md), [FeatureAuth](../Sources/FeatureAuth/README.md), [FeatureProfiles](../Sources/FeatureProfiles/README.md) |
 | Search and settings | [FeatureSearch](../Sources/FeatureSearch/README.md), [FeatureSettings](../Sources/FeatureSettings/README.md) |
 | Metadata, ratings, tracking | [MetadataKit](../Sources/MetadataKit/README.md), [RatingsService](../Sources/RatingsService/README.md), [TraktService](../Sources/TraktService/README.md), [WetrakrService](../Sources/WetrakrService/README.md), [CoreTrackerAuth](../Sources/CoreTrackerAuth/README.md) |

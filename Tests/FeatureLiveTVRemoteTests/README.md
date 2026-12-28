@@ -127,8 +127,8 @@ fades: it has no display-mode switch to settle, and a black veil is not video ev
   Rendered-text checks verify that native source actions remain readable both
   focused and unfocused in Dark and Light appearances without requiring the
   retired custom style's solid fill.
-- Setup-card coverage checks matching dimensions, all three remote actions,
-  stacked narrow/accessibility layouts, and right-to-left Light appearance.
+- Setup-panel coverage checks the heading beside three vertically reachable actions,
+  the heading above them at narrow/accessibility sizes, and mirrored columns in RTL.
   Screenshot attachments preserve each layout for visual review.
 - Automatic-channel fixtures exercise the enable-first management route,
   preparing/empty/failure states, opt-out and optional custom-channel creation.

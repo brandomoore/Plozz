@@ -47,6 +47,14 @@ public struct DetailInformationSections: View {
     /// Only omit prose already accessible in the header. A focused episode
     /// can have a different synopsis from the series represented below.
     private let overviewAlreadyShown: String?
+    private let onSelectTag: ((String, MediaItem) -> Void)?
+
+    // Round like a single-line action even when the tag wraps to several lines.
+    #if os(tvOS)
+    @ScaledMetric(relativeTo: .body) private var tagCornerRadius: CGFloat = 34
+    #else
+    @ScaledMetric(relativeTo: .body) private var tagCornerRadius: CGFloat = 24
+    #endif
 
     @State private var showsFullOverview = false
     @State private var expandedGroup: InformationGroup?
@@ -58,6 +66,7 @@ public struct DetailInformationSections: View {
     @Environment(\.plozzCardFocusStyle) private var cardFocusStyle
     @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
+    @Environment(\.detailInformationRatings) private var detailInformationRatings
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
 
     public init(
@@ -67,7 +76,8 @@ public struct DetailInformationSections: View {
         selectedVersion: MediaVersion? = nil,
         externalAvailability: ExternalTitleAvailability? = nil,
         spoilerSettings: SpoilerSettings = .default,
-        overviewAlreadyShown: String? = nil
+        overviewAlreadyShown: String? = nil,
+        onSelectTag: ((String, MediaItem) -> Void)? = nil
     ) {
         self.item = item
         self.horizontalInset = horizontalInset
@@ -76,6 +86,7 @@ public struct DetailInformationSections: View {
         self.externalAvailability = externalAvailability
         self.spoilerSettings = spoilerSettings
         self.overviewAlreadyShown = overviewAlreadyShown
+        self.onSelectTag = onSelectTag
     }
 
     public var body: some View {
@@ -87,7 +98,7 @@ public struct DetailInformationSections: View {
                     .frame(maxWidth: .infinity)
             }
             if hasContent {
-                sectionBody
+                informationContent
                     .environment(\.plozzNativeInformationFocus, true)
                     .plozzAdaptiveCardSurface(fillOpacity: ThemePalette.detailGradientSurfaceFillOpacity)
                     .frame(maxWidth: maximumContentWidth, alignment: .leading)
@@ -165,6 +176,38 @@ public struct DetailInformationSections: View {
         #else
         horizontalSizeClass == .regular ? DetailInformationLayout.maximumMobileContentWidth : .infinity
         #endif
+    }
+
+    @ViewBuilder private var informationContent: some View {
+        let tags = browseTags
+        if let onSelectTag, !tags.isEmpty {
+            VStack(alignment: .leading, spacing: sectionSpacing) {
+                if hasAbout || hasRatings || !informationGroups.isEmpty { sectionBody }
+                detailSection(title: "Tags") {
+                    WrappingHStackLayout(spacing: tagSpacing, lineSpacing: tagSpacing) {
+                        ForEach(tags, id: \.self) { tag in
+                            Button {
+                                onSelectTag(tag, item)
+                            } label: {
+                                Label {
+                                    Text(verbatim: tag).fixedSize(horizontal: false, vertical: true)
+                                } icon: {
+                                    EmptyView()
+                                }
+                            }
+                            .plozzInlineActionButton(borderShape: .roundedRectangle(radius: tagCornerRadius))
+                            .tint(palette.primaryText)
+                            .accessibilityLabel(Text(verbatim: tag))
+                        }
+                    }
+                    #if os(tvOS)
+                    .focusSection()
+                    #endif
+                }
+            }
+        } else {
+            sectionBody
+        }
     }
 
     @ViewBuilder
@@ -297,7 +340,7 @@ public struct DetailInformationSections: View {
             ) {
                 ForEach(sortedRatings) { rating in
                     RatingTile(rating: rating)
-                        .accessibilityIdentifier("detail-rating-\(rating.source.rawValue)")
+                        .accessibilityIdentifier("detail-rating-\(RatingProviderID(rating).key)")
                 }
                 if let summary = familyGuidanceSummary {
                     FamilyGuidanceTile(item: item, summary: summary)
@@ -341,7 +384,20 @@ public struct DetailInformationSections: View {
         if hasRatings { result.append("ratings") }
         if isSingleRating, !detailFacts.isEmpty { result.append("details") }
         result += informationGroups.filter { !isSingleRating || $0.id != "details" }.map(\.id)
+        if !browseTags.isEmpty { result.append("tags") }
         return result
+    }
+
+    var browseTags: [String] {
+        onSelectTag == nil ? [] : MediaDetailFact.uniqueValues(item.tags, options: .caseInsensitive)
+    }
+
+    private var tagSpacing: CGFloat {
+        #if os(tvOS)
+        PlozzTheme.Spacing.large
+        #else
+        PlozzTheme.Spacing.small
+        #endif
     }
 
     private var bandTopPadding: CGFloat {
@@ -391,7 +447,7 @@ public struct DetailInformationSections: View {
         spoilerSettings.shouldHideRatings(for: item)
     }
     private var hasContent: Bool {
-        hasAbout || hasRatings || !informationGroups.isEmpty
+        hasAbout || hasRatings || !informationGroups.isEmpty || !browseTags.isEmpty
     }
 
     var hasAbout: Bool {
@@ -628,7 +684,7 @@ public struct DetailInformationSections: View {
     @ViewBuilder
     private func overviewText(_ overview: String) -> some View {
         #if os(tvOS)
-        Text(verbatim: overview.overviewPlainText)
+        Text(overview.overviewWithoutLinks)
         #else
         Text(overview.overviewMarkdownWithLegibleLinks(
             textColor: palette.primaryText,
@@ -665,78 +721,25 @@ public struct DetailInformationSections: View {
     }
 
     var sortedRatings: [ExternalRating] {
-        // Header preferences select a preview, never a subset of the detail scores.
-        item.ratings.sorted { $0.sortRank < $1.sortRank }
+        detailInformationRatings ?? item.ratings.sorted { $0.sortRank < $1.sortRank }
     }
 
     var familyGuidanceSummary: FamilyGuidanceSummary? {
-        guard item.kind == .movie || item.kind == .series,
-              let summary = item.familyGuidance, summary.hasContent else { return nil }
-        return summary
+        item.familyGuidanceSummary
     }
 
     var hasRatings: Bool { !sortedRatings.isEmpty || familyGuidanceSummary != nil }
 
     /// "Details" — the editorial facts about the *title* itself.
     private var detailFacts: [InformationFact] {
-        var facts: [InformationFact] = []
-        // The exact day when the server knows it, the bare year when it doesn't.
-        // Never both: "Released 14 Apr 2019" already contains "Year 2019", and a
-        // list of facts that restates one of its own entries reads as a bug.
-        if let released = item.releaseDateLabel {
-            facts.append(InformationFact(
-                id: "released",
-                label: LocalizedStringResource(
-                    "mediaDetail.fact.released",
-                    defaultValue: "Released",
-                    comment: "Label on a movie or episode's detail page beside the date it first came out. A noun-style field label ('Released: 14 Apr 2019'), not a verb or a status."
-                ),
-                value: released
-            ))
-        } else if let year = item.productionYear {
-            facts.append(InformationFact(id: "year", label: "Year", value: String(year)))
-        }
-        if let runtime = item.runtime?.runtimeBadgeText {
-            facts.append(InformationFact(id: "runtime", label: "Runtime", value: runtime))
-        }
-        if item.kind == .series {
-            if let status = item.seriesStatus {
-                var name = status.displayName
-                name.locale = locale
-                let value = String(localized: name) // l10n:content - Measured fact text resolves on each render with the environment locale.
-                facts.append(InformationFact(id: "series-status", label: "Status", value: value))
-            }
-            if let count = item.catalogSeasonCount, count > 0 {
-                facts.append(InformationFact(id: "seasons", label: "Total Seasons", value: count.formatted()))
-            }
-            if let count = item.catalogEpisodeCount, count > 0 {
-                facts.append(InformationFact(id: "episodes", label: "Total Episodes", value: count.formatted()))
-            }
-        }
-        if let code = nonempty(item.originalLanguage),
-           !["xx", "und", "zxx", "mul"].contains(code.lowercased()),
-           let language = Locale.current.localizedString(forLanguageCode: code) {
-            facts.append(InformationFact(id: "original-language", label: "Original Language", value: language))
-        }
-        if showsContentRatings, let rating = nonempty(item.officialRating) {
-            facts.append(InformationFact(id: "content-rating", label: "Content Rating", value: rating))
-        }
-        if let originalTitle = nonempty(item.originalTitle), originalTitle != item.title {
-            facts.append(InformationFact(id: "original-title", label: "Original Title", value: originalTitle))
-        }
-        appendListFact(id: "genres", label: "Genres", values: item.genres, to: &facts)
-        appendListFact(id: "tags", label: "Tags", values: item.tags, to: &facts)
-        return facts
+        MediaDetailFact.details(for: item, locale: locale, showsContentRatings: showsContentRatings,
+                                includesTags: onSelectTag == nil).map(InformationFact.init)
     }
 
     /// "Crew" — the people and studios behind the title (the photo cast rail above
     /// covers the on-screen cast; this carries the crew the rail doesn't).
     private var crewFacts: [InformationFact] {
-        var facts: [InformationFact] = []
-        appendListFact(id: "directors", label: "Directed By", values: crew(kind: "director"), to: &facts)
-        appendListFact(id: "writers", label: "Written By", values: crew(kind: "writer"), to: &facts)
-        appendListFact(id: "studios", label: "Studios", values: item.studios, to: &facts)
-        return facts
+        MediaDetailFact.crew(for: item).map(InformationFact.init)
     }
 
     private var availabilityFacts: [InformationFact] {
@@ -884,38 +887,6 @@ public struct DetailInformationSections: View {
         case .local: return "Local network"
         case .remote: return "Remote"
         case .unknown, nil: return nil
-        }
-    }
-
-    private func appendListFact(
-        id: String,
-        label: LocalizedStringResource,
-        values: [String],
-        to facts: inout [InformationFact]
-    ) {
-        let unique = orderedUnique(values)
-        guard !unique.isEmpty else { return }
-        facts.append(InformationFact(
-            id: id,
-            label: label,
-            value: ListFormatter.localizedString(byJoining: unique),
-            listValues: unique
-        ))
-    }
-
-    private func crew(kind: String) -> [String] {
-        item.people.compactMap { person in
-            person.kind?.caseInsensitiveCompare(kind) == .orderedSame ? person.name : nil
-        }
-    }
-
-    private func orderedUnique(_ values: [String]) -> [String] {
-        var seen = Set<String>()
-        return values.compactMap { value in
-            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return nil }
-            let key = trimmed.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-            return seen.insert(key).inserted ? trimmed : nil
         }
     }
 
@@ -1491,6 +1462,12 @@ struct InformationFact: Identifiable {
 
     func needsExpansion(textTruncated: Bool) -> Bool {
         hasOmittedValues || textTruncated
+    }
+}
+
+private extension InformationFact {
+    init(_ fact: MediaDetailFact) {
+        self.init(id: fact.id, label: fact.label, value: fact.value, listValues: fact.listValues)
     }
 }
 

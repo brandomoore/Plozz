@@ -6,6 +6,7 @@ import SwiftUI
 struct PrototypeBrowseSidebar: View {
     @Bindable var model: LiveTVPrototypeModel
     let configuration: LiveTVSourcesConfiguration
+    var serverChoices: [LiveTVServerChoice] = []
     @Binding var active: Bool
     @Binding var lastFocusedControl: Control?
     let focusRequest: Int
@@ -65,8 +66,11 @@ struct PrototypeBrowseSidebar: View {
 
     private var readyCategoryFocusRequest: Int? {
         #if os(tvOS)
-        // The shared owner can focus the laid-out control while its pane is moving.
-        if requestNativeFocus != nil { return restoresCategoryFocus ? categoryFocusRequest : nil }
+        // Try during the reveal; if UIKit rejected the moving target, try the
+        // settled layout. A confirmed focus request is never replayed.
+        if requestNativeFocus != nil, restoresCategoryFocus {
+            return isRevealing ? -categoryFocusRequest : categoryFocusRequest
+        }
         #endif
         return restoresCategoryFocus && !isRevealing ? categoryFocusRequest : nil
     }
@@ -83,8 +87,8 @@ struct PrototypeBrowseSidebar: View {
         VStack(alignment: .leading, spacing: PrototypeLayout.gap) {
             #if os(tvOS)
             PrototypeBrowseSourceMenu(
-                configuration: configuration, selectedSourceID: model.configuredSourceID,
-                includesLibraryChannels: model.channels.contains { $0.source == .plozz },
+                configuration: configuration, serverChoices: serverChoices, selectedSourceID: model.configuredSourceID,
+                includesLibraryChannels: model.includesLibraryChannels,
                 selectSource: selectSource, addSource: addSource
             )
             .modifier(PrototypeSidebarNativeControl())
@@ -92,7 +96,6 @@ struct PrototypeBrowseSidebar: View {
             .onMoveCommand { move(from: .source, direction: $0) }
             .background { nativeFocusRequest(for: .source) }
             .prototypeFocusGate(isFocusDisabled(.source))
-            .padding(.top, PrototypeLayout.gap)
 
             HStack(spacing: PrototypeLayout.gap) {
                 Button(action: search) {
@@ -147,7 +150,7 @@ struct PrototypeBrowseSidebar: View {
                                 .contentShape(Rectangle())
                             }
                             #if os(tvOS)
-                            .buttonStyle(PrototypeButtonStyle(padded: false, surface: .control))
+                            .buttonStyle(PrototypeButtonStyle(padded: false, surface: .category))
                             .focusEffectDisabled()
                             .onMoveCommand { move(from: .category(category), direction: $0) }
                             #else
@@ -184,13 +187,13 @@ struct PrototypeBrowseSidebar: View {
                 }
                 .accessibilityIdentifier("live-tv-category-list")
                 .onChange(of: readyCategoryFocusRequest, initial: true) { _, request in
-                    guard request != nil else { return }
+                    guard request != nil, isRestoringFocus else { return }
                     let target = entryTarget
                     if case .category = target, !hasFocusedControl || target != lastFocusedControl {
                         proxy.scrollTo(target)
                     }
                     #if os(tvOS)
-                    if requestNativeFocus == nil { focused = target }
+                    if requestNativeFocus == nil || !isRevealing { focused = target }
                     #else
                     focused = target
                     #endif
@@ -208,8 +211,17 @@ struct PrototypeBrowseSidebar: View {
             priority: .automatic
         )
         #endif
-        .onChange(of: focused) { _, target in
+        .onChange(of: focused) { previous, target in
             guard let target else { return }
+            guard !isRestoringFocus || target == entryTarget else { return }
+            #if os(tvOS)
+            if previous == nil, hasFocusedControl, active, restoresCategoryFocus, target != entryTarget {
+                // Native sidebar navigation can land on Source by geometry.
+                // Redirect only after focus has actually returned to this pane.
+                focused = entryTarget
+                return
+            }
+            #endif
             hasFocusedControl = true
             if target == entryTarget {
                 completedCategoryFocusRequest = categoryFocusRequest
@@ -305,10 +317,16 @@ private struct PrototypeSidebarNativeControl: ViewModifier {
 
     func body(content: Content) -> some View {
         sized(content)
-            .plozzActionButton(role: .secondary)
+            .buttonStyle(.bordered)
             .buttonBorderShape(iconOnly ? .circle : .capsule)
             .controlSize(.regular)
-            .tint(palette.accent)
+            .tint(sidebarTint)
+    }
+
+    private var sidebarTint: Color? {
+        // On tvOS 26 a bordered button uses the tint as its entire resting fill.
+        if #available(tvOS 26.0, *) { return nil }
+        return palette.accent
     }
 
     @ViewBuilder private func sized(_ content: Content) -> some View {

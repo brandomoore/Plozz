@@ -28,7 +28,9 @@ final class LiveChannelExternalPlaybackPolicyTests: XCTestCase {
         XCTAssertFalse(second.allowsExternalPlayback)
         policy.isAllowed = true
         XCTAssertTrue(second.allowsExternalPlayback)
-        XCTAssertTrue(second.usesExternalPlaybackWhileExternalScreenIsActive)
+        XCTAssertFalse(second.usesExternalPlaybackWhileExternalScreenIsActive)
+        second.usesExternalPlaybackWhileExternalScreenIsActive = true
+        XCTAssertFalse(second.usesExternalPlaybackWhileExternalScreenIsActive)
         XCTAssertFalse(first.allowsExternalPlayback)
     }
 

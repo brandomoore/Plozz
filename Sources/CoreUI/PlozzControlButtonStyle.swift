@@ -63,18 +63,29 @@ struct PlozzGlassPillButtonModifier: ViewModifier {
 /// selected — matching the reference where only the current season is a pill.
 public struct PlozzSeasonTabStyle: ButtonStyle {
     var isSelected: Bool
+    var horizontalPadding: CGFloat
 
     public init(isSelected: Bool) {
+        self.init(isSelected: isSelected, horizontalPadding: PlozzContentTabsLayout.horizontalPadding)
+    }
+
+    public init(isSelected: Bool, horizontalPadding: CGFloat) {
         self.isSelected = isSelected
+        self.horizontalPadding = horizontalPadding
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        TabBody(configuration: configuration, isSelected: isSelected)
+        TabBody(configuration: configuration, isSelected: isSelected, horizontalPadding: horizontalPadding)
     }
+
+    /// Whether a chip carries a glass/material backing view at all: only the
+    /// selected season does. Unselected chips are text plus the solid focus pill.
+    static func mountsBasePill(isSelected: Bool) -> Bool { isSelected }
 
     private struct TabBody: View {
         let configuration: ButtonStyle.Configuration
         let isSelected: Bool
+        let horizontalPadding: CGFloat
         @Environment(\.isFocused) private var isFocused
         @Environment(\.plozzReduceTransparency) private var reduceTransparency
         @Environment(\.plozzReducePanelGlass) private var reducePanelGlass
@@ -104,21 +115,23 @@ public struct PlozzSeasonTabStyle: ButtonStyle {
                 // swipe. The scale lift below still animates — that's the nice bit on
                 // single left/right steps, and being pure geometry it leaves no ghost.
                 .transaction { $0.animation = nil }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 10)
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, PlozzContentTabsLayout.verticalPadding)
                 .background(pill)
                 .scaleEffect(configuration.isPressed ? 0.96 : (isFocused ? 1.06 : 1.0))
                 .animation(.easeOut(duration: 0.16), value: isFocused)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
         }
 
-        /// Two always-present layers (stable identity — the view-tree shape never
-        /// changes with focus/selection, so focus moves freely):
+        /// Two layers inside the label's background. The button and its label keep
+        /// one identity whatever the focus or selection — only this background's
+        /// contents change, which never moves focus:
         ///
         ///  - `basePill`: the glass "button" pill, shown for the *selected* season
-        ///    while it is NOT the focused tab. The expensive Liquid Glass layer, but
-        ///    it is only ever visible on the single selected chip — never on chips
-        ///    the focus flies across — so fast swipes don't pay for glass.
+        ///    while it is NOT the focused tab. It is the expensive Liquid Glass (or
+        ///    material) layer, so it is MOUNTED only on the selected chip: an eager
+        ///    season bar of 20+ chips otherwise kept 20+ zero-opacity glass views
+        ///    alive, each still costing its backing layer on every frame.
         ///  - `focusPill`: a cheap *solid* bright capsule that rides focus.
         ///
         /// Crucially the opacities here switch with **no animation** (`.transaction`
@@ -131,7 +144,9 @@ public struct PlozzSeasonTabStyle: ButtonStyle {
         private var pill: some View {
             let shape = Capsule(style: .continuous)
             return ZStack {
-                basePill(shape).opacity(isSelected && !isFocused ? 1 : 0)
+                if PlozzSeasonTabStyle.mountsBasePill(isSelected: isSelected) {
+                    basePill(shape).opacity(isSelected && !isFocused ? 1 : 0)
+                }
                 focusPill(shape).opacity(isFocused ? 1 : 0)
             }
             .transaction { $0.animation = nil }

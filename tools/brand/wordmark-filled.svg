@@ -1,0 +1,49 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<use xlink:href="#stroke0_1476_7514" fill="url(#paint0_linear_1476_7514)"/>
+<use xlink:href="#stroke0_1476_7514" fill="url(#paint1_linear_1476_7514)"/>
+<use xlink:href="#stroke0_1476_7514" fill="url(#paint2_linear_1476_7514)"/>
+<defs>
+<linearGradient id="paint0_linear_1476_7514" x1="156.231" y1="488.212" x2="943.731" y2="488.212" gradientUnits="userSpaceOnUse">
+<stop stop-color="#D9ADEE"/>
+<stop offset="0.19" stop-color="#AEB8F2"/>
+<stop offset="0.36" stop-color="#A2DFEC"/>
+<stop offset="0.52" stop-color="#B8E6CE"/>
+<stop offset="0.68" stop-color="#FFE3A9"/>
+<stop offset="0.83" stop-color="#F0B0CC"/>
+<stop offset="1" stop-color="#B7B5F3"/>
+</linearGradient>
+<linearGradient id="paint1_linear_1476_7514" x1="162.214" y1="444.572" x2="837.429" y2="719.92" gradientUnits="userSpaceOnUse">
+<stop stop-color="white" stop-opacity="0"/>
+<stop offset="0.12" stop-color="white" stop-opacity="0"/>
+<stop offset="0.17" stop-color="white" stop-opacity="0.95"/>
+<stop offset="0.185" stop-color="white"/>
+<stop offset="0.225" stop-color="white" stop-opacity="0.08"/>
+<stop offset="0.38" stop-color="white" stop-opacity="0"/>
+<stop offset="0.43" stop-color="white"/>
+<stop offset="0.445" stop-color="white"/>
+<stop offset="0.49" stop-color="white" stop-opacity="0"/>
+<stop offset="0.63" stop-color="white" stop-opacity="0"/>
+<stop offset="0.68" stop-color="white" stop-opacity="0.98"/>
+<stop offset="0.69" stop-color="white"/>
+<stop offset="0.735" stop-color="white" stop-opacity="0"/>
+<stop offset="0.87" stop-color="white" stop-opacity="0"/>
+<stop offset="0.91" stop-color="white"/>
+<stop offset="0.925" stop-color="white"/>
+<stop offset="0.97" stop-color="white" stop-opacity="0"/>
+<stop offset="1" stop-color="white" stop-opacity="0"/>
+</linearGradient>
+<linearGradient id="paint2_linear_1476_7514" x1="549.981" y1="266.132" x2="549.981" y2="710.292" gradientUnits="userSpaceOnUse">
+<stop stop-color="white" stop-opacity="0.16"/>
+<stop offset="0.055" stop-color="white" stop-opacity="0.3"/>
+<stop offset="0.14" stop-color="white" stop-opacity="0.85"/>
+<stop offset="0.21" stop-color="white"/>
+<stop offset="0.415" stop-color="white"/>
+<stop offset="0.48" stop-color="white" stop-opacity="0.945"/>
+<stop offset="0.565" stop-color="white" stop-opacity="0.525"/>
+<stop offset="0.655" stop-color="white" stop-opacity="0.055"/>
+<stop offset="0.74" stop-color="white" stop-opacity="0"/>
+<stop offset="1" stop-color="white" stop-opacity="0"/>
+</linearGradient>
+<path id="stroke0_1476_7514" d="M202 422C251.706 422 292 462.383 292 512.198C292 562.014 251.706 602.397 202 602.397H201.499C189.614 602.398 179.979 612.033 179.979 623.918V676.011C179.978 694.783 164.761 710 145.989 710C127.218 710 112 694.782 112 676.011V512.198C112 462.383 152.294 422 202 422ZM350.5 341C369.554 341 385 356.446 385 375.5V567.5C385 586.554 369.554 602 350.5 602C331.446 602 316 586.554 316 567.5V375.5C316 356.446 331.446 341 350.5 341ZM499 422C548.705 422 589 462.295 589 512C589 561.705 548.705 602 499 602C449.295 602 409 561.705 409 512C409 462.295 449.295 422 499 422ZM714.819 422C734.801 422 751 438.199 751 458.181C751 463.975 749.608 469.685 746.941 474.83L717.701 531.245C711.616 542.986 720.137 557 733.361 557C743.103 557 751 564.897 751 574.639V579.5C751 591.926 740.926 602 728.5 602H646.787C628.127 602 613 586.873 613 568.213C613 562.965 614.223 557.788 616.571 553.095L646.746 492.786C652.673 480.941 644.06 467 630.814 467C620.976 467 613 459.024 613 449.186V444.5C613 432.074 623.074 422 635.5 422H714.819ZM876.819 422C896.801 422 913 438.199 913 458.181C913 463.975 911.608 469.685 908.941 474.83L879.701 531.245C873.616 542.986 882.137 557 895.361 557C905.103 557 913 564.897 913 574.639V579.5C913 591.926 902.926 602 890.5 602H808.787C790.127 602 775 586.873 775 568.213C775 562.965 776.223 557.788 778.571 553.095L808.746 492.786C814.673 480.941 806.06 467 792.814 467C782.976 467 775 459.024 775 449.186V444.5C775 432.074 785.074 422 797.5 422H876.819Z"/>
+</defs>
+</svg>

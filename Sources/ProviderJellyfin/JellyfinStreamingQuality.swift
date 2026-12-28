@@ -2,7 +2,11 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-extension JellyfinProvider: StreamingSessionReleasing {
+extension JellyfinProvider: StreamingSessionReleasing, VideoPlaybackSessionReleasing {
+    public func releaseVideoPlaybackSession(itemID: String, sessionID: String) async throws {
+        await releaseStreamingEncoding(sessionID)
+    }
+
     public func playbackInfo(
         for itemID: String, mediaSourceID: String?, forceTranscode: Bool,
         streaming: StreamingPlaybackOptions
@@ -100,6 +104,12 @@ extension PlaybackInfoResponse {
     }
 }
 
+enum CopyOfferRejection: String, Error {
+    case missingURL, invalidURL, notHLS, unknownSourceVideo, unknownSelectedAudio
+    case noVideoOffer, noAudioOffer, incompatibleVideo, incompatibleAudio
+    case videoCopyDisabled, audioCopyDisabled, staticFile
+}
+
 extension MediaSourceInfo {
     mutating func boundEmbyOriginalTranscodingBitrate() throws {
         guard let TranscodingUrl else { return }
@@ -183,9 +193,51 @@ extension MediaSourceInfo {
         return quality.permitsOriginal(bitrate: Bitrate, width: video?.Width, height: video?.Height)
     }
 
+    /// Accept a server-issued HLS offer only when both selected streams can be copied.
+    func copyOnlyHLSURL(original: MediaSourceInfo, audio: MediaTrack?) throws(CopyOfferRejection) -> String {
+        guard let TranscodingUrl else { throw .missingURL }
+        guard var url = URLComponents(string: TranscodingUrl) else { throw .invalidURL }
+        guard url.path.lowercased().hasSuffix(".m3u8") else { throw .notHLS }
+        guard let videoCodec = original.MediaStreams?.first(where: { $0.Type == "Video" })?.Codec?.lowercased()
+            else { throw .unknownSourceVideo }
+        guard let audioCodec = audio?.codec?.lowercased() else { throw .unknownSelectedAudio }
+        var query = url.queryItems ?? []
+        func values(_ key: String) -> [String] {
+            query.filter { $0.name.caseInsensitiveCompare(key) == .orderedSame }
+                .compactMap { $0.value?.lowercased() }
+        }
+        for (key, codec) in [("VideoCodec", videoCodec), ("AudioCodec", audioCodec)] {
+            let offered = values(key).flatMap { $0.split(separator: ",").map(String.init) }
+            guard !offered.isEmpty else { throw key == "VideoCodec" ? .noVideoOffer : .noAudioOffer }
+            guard offered.contains(codec) || offered.contains("copy") else {
+                throw key == "VideoCodec" ? .incompatibleVideo : .incompatibleAudio
+            }
+        }
+        guard !values("AllowVideoStreamCopy").contains("false") else { throw .videoCopyDisabled }
+        guard !values("AllowAudioStreamCopy").contains("false") else { throw .audioCopyDisabled }
+        guard !values("Static").contains("true") else { throw .staticFile }
+        // The repair path excludes selected bitmap subtitles. Jellyfin can still
+        // return its default Encode method even after we requested external text.
+        Self.useExternalSubtitles(in: &query)
+        query.removeAll { $0.name.caseInsensitiveCompare("alwaysBurnInSubtitleWhenTranscoding") == .orderedSame }
+        query.removeAll { ["videocodec", "audiocodec"].contains($0.name.lowercased()) }
+        query += [.init(name: "VideoCodec", value: "copy"), .init(name: "AudioCodec", value: "copy")]
+        url.queryItems = query
+        guard let result = url.string else { throw .invalidURL }
+        return result
+    }
+
+    private static func useExternalSubtitles(in query: inout [URLQueryItem]) {
+        let hadIndexes = query.contains { $0.name.caseInsensitiveCompare("SubtitleStreamIndexes") == .orderedSame }
+        query.removeAll { ["subtitlestreamindex", "subtitlestreamindexes", "subtitlemethod", "manifestsubtitles"].contains($0.name.lowercased()) }
+        query += [.init(name: "SubtitleStreamIndex", value: "-1"), .init(name: "SubtitleMethod", value: "External")]
+        if hadIndexes { query.append(.init(name: "SubtitleStreamIndexes", value: "-1")) }
+    }
+
     /// Apply bounds to the server-issued rendition, never to an original-file URL.
     func boundedTranscodingURL(
-        _ options: StreamingPlaybackOptions, supportsHEVC: Bool, forceVideoTranscode: Bool = false
+        _ options: StreamingPlaybackOptions, supportsHEVC: Bool, forceVideoTranscode: Bool = false,
+        provider: ProviderKind = .jellyfin
     ) throws -> String {
         try options.quality.validate()
         guard let TranscodingUrl, var url = URLComponents(string: TranscodingUrl) else {
@@ -225,12 +277,7 @@ extension MediaSourceInfo {
         } else {
             // Emby can still burn its default track when the index is -1 but
             // the delivery method is omitted. Explicitly keep subtitles out of HLS.
-            set("SubtitleStreamIndex", "-1")
-            if query.contains(where: { $0.name.caseInsensitiveCompare("SubtitleStreamIndexes") == .orderedSame }) {
-                set("SubtitleStreamIndexes", "-1")
-            }
-            set("SubtitleMethod", "External")
-            query.removeAll { $0.name.caseInsensitiveCompare("ManifestSubtitles") == .orderedSame }
+            Self.useExternalSubtitles(in: &query)
         }
         let videoCodec = query.first { $0.name.caseInsensitiveCompare("VideoCodec") == .orderedSame }?.value
         let offeredCodecs = (videoCodec ?? "").lowercased().split(separator: ",")
@@ -256,6 +303,7 @@ extension MediaSourceInfo {
         } else if let codec = offeredCodecs.first(where: { $0 == "h264" || $0 == "hevc" }) {
             set("VideoCodec", codec)
         } else {
+            HTTPResponseDiagnostics.recordValidationFailure(.noOfferedVideoCodec, route: .playbackNegotiation)
             throw StreamingQualityError.noCompatibleStream
         }
         let selectedCodec = query.first { $0.name.caseInsensitiveCompare("VideoCodec") == .orderedSame }?.value?.lowercased()
@@ -273,6 +321,13 @@ extension MediaSourceInfo {
         }
         if requiresConversion {
             set("AudioCodec", "aac")
+        }
+        // Emby can reset fMP4 timestamps after a far seek. TS keeps H.264/AAC
+        // continuous without changing the server's encode or stream-copy decision.
+        if provider == .emby, selectedCodec == "h264", url.path.lowercased().hasSuffix(".m3u8"),
+           query.contains(where: { $0.name.lowercased() == "audiocodec" && $0.value?.lowercased() == "aac" }),
+           query.contains(where: { $0.name.lowercased() == "segmentcontainer" && $0.value?.lowercased() == "mp4" }) {
+            set("SegmentContainer", "ts")
         }
         url.queryItems = query
         guard let value = url.string else { throw StreamingQualityError.unavailable }

@@ -57,7 +57,80 @@ final class ProfileDraftTests: XCTestCase {
 final class ProfilePhotoCandidateTests: XCTestCase {
     private func url(_ s: String) -> URL { URL(string: s)! }
 
+    func testNameEditDoesNotRestoreReplacedOrRemovedServerPhoto() {
+        let source = ProfilePhotoSource(accountID: "borrowed")
+        var profile = Profile(name: "Viewer", avatarImageURL: nil, avatarPhotoSource: source)
+        var draft = ProfileDraft(id: profile.id, name: "New name", avatarSymbol: "star", colorIndex: 0,
+                                 avatarImageURL: "https://example.test/old")
+        draft.applyAvatar(to: &profile)
+        XCTAssertNil(profile.avatarImageURL)
+        XCTAssertEqual(profile.avatarPhotoSource, source)
+        profile.avatarImageURL = "https://example.test/new"
+        draft.avatarPhotoSource = source
+        draft.applyAvatar(to: &profile)
+        XCTAssertEqual(profile.avatarImageURL, "https://example.test/new")
+        draft.avatarImageURL = nil
+        draft.avatarPhotoSource = nil
+        draft.avatarEmoji = "X"
+        draft.applyAvatar(to: &profile)
+        XCTAssertNil(profile.avatarPhotoSource)
+        XCTAssertNil(profile.avatarImageURL)
+        XCTAssertEqual(profile.avatarEmoji, "X")
+    }
+
+    func testOnlyAnAvatarChoiceTouchesTheServerPhoto() {
+        let source = ProfilePhotoSource(accountID: "plex", homeUserID: "kid")
+        var restored = Profile(name: "Viewer")
+        restored.setAvatarPhoto("plozz-profile-photo://kid/r", source: source)
+        // Opened before the photo was restored; only the name changed.
+        let rename = ProfileDraft(id: restored.id, name: "New name", avatarSymbol: restored.avatarSymbol,
+                                  colorIndex: 0, avatarPhotoChanged: false)
+        rename.applyAvatar(to: &restored)
+        XCTAssertEqual(restored.avatarPhotoSource, source)
+        XCTAssertNil(restored.avatarPhotoDeclined)
+        XCTAssertNil(rename.declinesServerPhoto)
+
+        let symbol = ProfileDraft(id: nil, name: "Kid", avatarSymbol: "star.fill", colorIndex: 0)
+        XCTAssertEqual(symbol.declinesServerPhoto, true)
+        symbol.applyAvatar(to: &restored)
+        XCTAssertNil(restored.avatarPhotoSource)
+        XCTAssertFalse(restored.awaitsServerPhoto)
+
+        // Live-saved Symbol, then back to the original photo, must reinstate it.
+        let back = ProfileDraft(id: restored.id, name: "Viewer", avatarSymbol: restored.avatarSymbol, colorIndex: 0,
+                                avatarImageURL: "plozz-profile-photo://kid/r", avatarPhotoSource: source)
+        back.applyAvatar(to: &restored)
+        XCTAssertEqual(restored.avatarPhotoSource, source)
+        XCTAssertNil(restored.avatarPhotoDeclined)
+    }
+
+    @MainActor
+    func testUntouchedSuggestedEmojiCanAcquirePhotoButPickedEmojiCannot() throws {
+        let suite = "ProfilePhotoSuggestion.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = ProfilesModel(store: ProfileStore(defaults: defaults))
+        var draft = ProfileDraft(id: nil, name: "Viewer", avatarSymbol: "person.fill", colorIndex: 1,
+                                 linkedAccountID: "server", avatarEmoji: "X", avatarPhotoChanged: false)
+        let suggested = model.addAwaitingSetup(draft, isKids: false)
+        draft.avatarPhotoChanged = true
+        let picked = model.addAwaitingSetup(draft, isKids: false)
+        let source = ProfilePhotoSource(accountID: "server")
+        try model.applyServerPhoto(URL(string: "plozz-profile-photo://server/one"), source: source,
+                                   restores: { $0.linkedAccountID == "server" }) { _ in nil }
+        XCTAssertEqual(model.profiles.first { $0.id == suggested.id }?.avatarPhotoSource, source)
+        XCTAssertEqual(model.profiles.first { $0.id == picked.id }, picked)
+        var customized = model.activeProfile
+        draft.applyAvatar(to: &customized)
+        model.update(customized)
+        model.seedDefaultProfileIdentity(name: "Viewer", avatarImageURL: "https://example.test/owner", photoSource: source)
+        XCTAssertNil(model.activeProfile.avatarPhotoSource)
+        XCTAssertEqual(model.activeProfile.avatarEmoji, "X")
+    }
+
     func testGravatarDefaultsAreRecognized() {
+        XCTAssertEqual(ServerProfilePhoto.gravatarPhotoProbe(url("https://gravatar.com/avatar/abc?s=240&default=mm")),
+                       url("https://gravatar.com/avatar/abc?s=240&d=404"))
         XCTAssertTrue(ProfilePhotoCandidate.isLikelyDefaultAvatar(
             url("https://www.gravatar.com/avatar/abc123?s=200&d=mm")))
         XCTAssertTrue(ProfilePhotoCandidate.isLikelyDefaultAvatar(

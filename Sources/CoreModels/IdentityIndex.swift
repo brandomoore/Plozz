@@ -17,6 +17,8 @@ public struct IndexedSource: Hashable, Sendable, Codable {
     public var accountID: String
     /// **This server's** local id for the title (Jellyfin item id / Plex ratingKey).
     public var itemID: String
+    /// Optional for snapshots written before library-scoped discovery.
+    public var libraryID: String?
     /// The backend kind — labels the picker and routes future per-backend logic.
     public var providerKind: ProviderKind?
     /// Friendly server name for the picker, when known.
@@ -44,6 +46,7 @@ public struct IndexedSource: Hashable, Sendable, Codable {
     public init(
         accountID: String,
         itemID: String,
+        libraryID: String? = nil,
         providerKind: ProviderKind? = nil,
         serverName: String? = nil,
         accountName: String? = nil,
@@ -54,6 +57,7 @@ public struct IndexedSource: Hashable, Sendable, Codable {
     ) {
         self.accountID = accountID
         self.itemID = itemID
+        self.libraryID = libraryID
         self.providerKind = providerKind
         self.serverName = serverName
         self.accountName = accountName
@@ -78,6 +82,7 @@ public struct IndexedSource: Hashable, Sendable, Codable {
         MediaSourceRef(
             accountID: accountID,
             itemID: itemID,
+            libraryID: libraryID,
             kind: kind,
             providerKind: providerKind,
             serverName: serverName,
@@ -163,6 +168,105 @@ public struct IdentityIndexSnapshot: Sendable, Equatable {
 
     public var isEmpty: Bool { byIdentity.isEmpty }
 
+    /// Built off the main actor only after a search miss. Ordinary identity
+    /// snapshots, including temporary merge snapshots, pay no indexing cost.
+    public actor SearchTitles {
+        private struct Entry: Hashable {
+            let title: String
+            let libraryID: String?
+        }
+        private struct Bucket: Hashable {
+            let account: String
+            let prefix: String
+            let length: Int
+        }
+        private let snapshot: IdentityIndexSnapshot
+        private let visibleItems: [MediaItem]
+        private var indexed: [Bucket: Set<Entry>]?
+
+        fileprivate init(_ snapshot: IdentityIndexSnapshot) {
+            self.snapshot = snapshot
+            visibleItems = []
+        }
+
+        /// A client without a catalog index can use already-loaded titles as hints.
+        /// Only the presenting owner attests to the spelling on a merged card.
+        package init(visibleItems: [MediaItem]) {
+            snapshot = .empty
+            self.visibleItems = visibleItems
+        }
+
+        private func prepare() throws {
+            guard indexed == nil else { return }
+            var titles: [Bucket: Set<Entry>] = [:]
+            func add(_ title: String, account: String, library: String?) {
+                guard !title.isEmpty, title.utf8.count <= 100 else { return }
+                let bucket = Bucket(account: account, prefix: String(title.prefix(2)), length: title.count)
+                titles[bucket, default: []].insert(Entry(title: title, libraryID: library))
+            }
+            for item in visibleItems where item.kind == .movie || item.kind == .series {
+                try Task.checkCancellation()
+                guard let owner = item.sourceAccountID, !item.isPersonalVideo else { continue }
+                add(MediaItemIdentity.normalizedTitle(item.title), account: owner, library: item.libraryID)
+            }
+            for sources in snapshot.byIdentity.values {
+                try Task.checkCancellation()
+                for source in sources {
+                    if let title = source.normalizedTitle, source.kind == .movie || source.kind == .series {
+                        add(title, account: source.accountID, library: source.libraryID)
+                    }
+                }
+            }
+            indexed = titles
+        }
+
+        public func correction(_ typo: SearchTitleTypo, accountID: String, scope: LibraryMatchScope,
+                               otherwise spelling: String?) throws -> String? {
+            guard scope.includesAccount(accountID) else { return nil }
+            try prepare()
+            let query = typo.words.joined(separator: " ")
+            let prefix = String(query.prefix(2))
+            let length = query.count
+            let buckets = ((length - 1)...(length + 1)).compactMap {
+                indexed?[Bucket(account: accountID, prefix: prefix, length: $0)]
+            }
+            guard buckets.reduce(0, { $0 + $1.count }) <= 256 else { return nil }
+            var correction: String?
+            for bucket in buckets {
+                try Task.checkCancellation()
+                for row in bucket where scope.allows(accountID: accountID, libraryID: row.libraryID) && typo.accepts(row.title) {
+                    if let correction, correction != row.title { return nil }
+                    correction = row.title
+                }
+            }
+            return correction ?? spelling
+        }
+
+        /// Find a single attested spacing, not a dictionary guess. Reuse the spelling index;
+        /// the second prefix covers titles whose first word is one letter (e.g. "X Men").
+        public func spacedTitle(for query: LibrarySearchQuery, accountID: String, scope: LibraryMatchScope) throws -> String? {
+            guard let term = query.compactTitleTerm, scope.includesAccount(accountID) else { return nil }
+            try prepare()
+            let prefixes = [String(term.prefix(2)), String(term.prefix(1)) + " "]
+            var title: String?
+            var inspected = 0
+            for prefix in prefixes {
+                for spaces in 1...3 {
+                    try Task.checkCancellation()
+                    guard let rows = indexed?[Bucket(account: accountID, prefix: prefix, length: term.count + spaces)] else { continue }
+                    inspected += rows.count
+                    guard inspected <= 256 else { return nil }
+                    for row in rows where scope.allows(accountID: accountID, libraryID: row.libraryID)
+                        && row.title.replacingOccurrences(of: " ", with: "") == term {
+                        if let title, title != row.title { return nil }
+                        title = row.title
+                    }
+                }
+            }
+            return title
+        }
+    }
+
     /// The number of distinct identities indexed — diagnostics only.
     public var identityCount: Int { byIdentity.count }
 
@@ -213,6 +317,12 @@ public struct IdentityIndexSnapshot: Sendable, Equatable {
             }
         }
         return unambiguousSources(result)
+    }
+
+    /// Direct candidates only. Link resolution checks the receiving viewer's
+    /// libraries and refetches each item before merging or offering a choice.
+    public func candidates(forCatalogIdentity identity: MediaIdentity) -> [IndexedSource] {
+        byIdentity[identity] ?? []
     }
 
     /// The transitive, **kind-scoped** connected-component union for a set of seed
@@ -525,7 +635,8 @@ public actor IdentityIndex {
     public func ingest(
         _ items: [MediaItem],
         accountID: String,
-        serverInfo: SourceServerInfo? = nil
+        serverInfo: SourceServerInfo? = nil,
+        libraryID: String? = nil
     ) {
         guard !items.isEmpty else { return }
         // While an account is rebuilding, ingest into its shadow bucket so the live
@@ -541,6 +652,7 @@ public actor IdentityIndex {
             let source = IndexedSource(
                 accountID: accountID,
                 itemID: item.id,
+                libraryID: item.libraryID ?? libraryID,
                 providerKind: serverInfo?.providerKind,
                 serverName: serverInfo?.serverName,
                 accountName: serverInfo?.accountName,
@@ -811,12 +923,7 @@ public enum IdentityEnrichment {
                     } catch is CancellationError {
                         return Result(indexable: [], inconclusive: true, interruption: .cancelled)
                     } catch let error as AppError {
-                        switch error {
-                        case .rateLimited, .unauthorized, .cancelled:
-                            return Result(indexable: [], inconclusive: true, interruption: error)
-                        default:
-                            return Result(indexable: [], inconclusive: true)
-                        }
+                        return Result(indexable: [], inconclusive: true, interruption: error.interruptsAccountReads ? error : nil)
                     } catch {
                         return Result(indexable: [], inconclusive: true)
                     }
@@ -859,6 +966,7 @@ public enum IdentityEnrichment {
 public final class IdentityIndexSnapshotStore: @unchecked Sendable {
     private let lock = NSLock()
     private var snapshot: IdentityIndexSnapshot
+    private var searchTitles: IdentityIndexSnapshot.SearchTitles?
     private var revisionCounter = 0
 
     public init(_ snapshot: IdentityIndexSnapshot = .empty) {
@@ -888,7 +996,18 @@ public final class IdentityIndexSnapshotStore: @unchecked Sendable {
     public func update(_ snapshot: IdentityIndexSnapshot) {
         lock.lock(); defer { lock.unlock() }
         self.snapshot = snapshot
+        searchTitles = nil
         revisionCounter &+= 1
+    }
+
+    /// Pin spelling evidence to precisely this snapshot even if a different
+    /// profile is installed while the literal search is in flight.
+    public func titleLookup() -> IdentityIndexSnapshot.SearchTitles {
+        lock.lock(); defer { lock.unlock() }
+        if let searchTitles { return searchTitles }
+        let lookup = IdentityIndexSnapshot.SearchTitles(snapshot)
+        searchTitles = lookup
+        return lookup
     }
 
     /// A `@Sendable` reader for ``revision``, to hand to an incremental merge

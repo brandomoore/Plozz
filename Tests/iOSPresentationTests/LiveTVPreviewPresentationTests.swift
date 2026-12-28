@@ -13,6 +13,178 @@ import XCTest
 
 @MainActor
 final class LiveTVPreviewPresentationTests: XCTestCase {
+    func testTabletopUsesOnlyHorizontalDivisionsInsideThePlayer() {
+        let size = CGSize(width: 669, height: 951)
+        let fold = CGRect(x: 0, y: 460, width: 669, height: 31)
+        let layout = PlayerTabletop(size: size, division: fold)
+        XCTAssertEqual(size.height - layout.reflectionHeight, fold.midY)
+        XCTAssertEqual(layout.controlsInset, fold.maxY)
+        let flat = PlayerTabletop(size: size, division: CGRect(x: 0, y: 475, width: 669, height: 0), isActive: false)
+        XCTAssertEqual(flat.horizontalFoldY, 475)
+        XCTAssertFalse(flat.isActive)
+        XCTAssertEqual(flat.controlsInset, 0)
+        XCTAssertEqual(PlayerTabletop(size: size), PlayerTabletop())
+        XCTAssertEqual(PlayerTabletop(size: size, division: CGRect(x: 320, y: 0, width: 29, height: 951)), PlayerTabletop())
+        XCTAssertEqual(PlayerTabletop(size: size, division: fold.offsetBy(dx: 0, dy: 500)), PlayerTabletop())
+    }
+
+    func testFoldingRevealsMirrorBeforeLayoutChangesWithoutCoveringVideo() throws {
+        let view = VideoPresentationView.VideoPreviewReflectionView(frame: CGRect(x: 0, y: 0, width: 660, height: 940))
+        view.videoSize = view.bounds.size
+        view.picture = CGRect(x: 0, y: 332, width: 660, height: 276)
+        view.horizontalFoldY = 470
+        view.hingeAngle = .pi
+        view.layoutIfNeeded()
+        XCTAssertNil(view.mirror.superlayer)
+        var activity: [Bool] = []
+        view.onMirrorActivityChange = { [weak view] in
+            guard let view else { return }
+            activity.append(view.showsMirror)
+            view.updateDarkReflection(isActive: view.showsMirror)
+        }
+        view.hingeAngle = 165 * .pi / 180
+        view.layoutIfNeeded()
+        let surroundings = try XCTUnwrap(view.layer.mask?.mask?.mask?.sublayers?.first)
+        XCTAssertNil(surroundings.animation(forKey: "visibility"))
+        XCTAssertEqual(surroundings.opacity, 1)
+        XCTAssertEqual(view.mirror.frame.minY, view.picture.maxY, accuracy: 0.01)
+        let firstHeight = view.mirror.frame.height
+        view.hingeAngle = 145 * .pi / 180
+        view.layoutIfNeeded()
+        XCTAssertGreaterThan(view.mirror.frame.height, firstHeight)
+        XCTAssertEqual(view.source.frame, view.bounds)
+        view.hingeAngle = .pi
+        view.layoutIfNeeded()
+        XCTAssertNil(view.mirror.superlayer)
+        XCTAssertEqual(activity, [true, false])
+    }
+
+    func testTabletopReflectionFillsThePaneWithoutLetterboxingAndSoftensAtTheEdge() throws {
+        let reflection = VideoPresentationView.VideoPreviewReflectionView(frame: CGRect(x: 0, y: 0, width: 660, height: 940))
+        reflection.videoSize = CGSize(width: 660, height: 470)
+        reflection.insets.bottom = 470
+        reflection.tabletop = true
+        for ratio in [2.39, 16.0 / 9, 4.0 / 3] {
+            let width = min(660, 470 * ratio)
+            let height = width / ratio
+            reflection.picture = CGRect(x: (660 - width) / 2, y: (470 - height) / 2, width: width, height: height)
+            reflection.layoutIfNeeded()
+            let source = reflection.source
+            let bottom = try XCTUnwrap(source.superview?.superview?.superview?.layer as? CAReplicatorLayer)
+            XCTAssertEqual(bottom.instanceCount, 1)
+            XCTAssertTrue(reflection.subviews.compactMap { $0 as? UIVisualEffectView }.allSatisfy(\.isHidden))
+            XCTAssertEqual(reflection.mirror.affineTransform().d, -1)
+            XCTAssertEqual(reflection.mirror.frame.minY, 470, accuracy: 0.01)
+            XCTAssertEqual(reflection.mirror.frame.width, width, accuracy: 0.01)
+            let reflectedEnd = reflection.mirror.frame.maxY
+            XCTAssertGreaterThan(reflectedEnd, reflection.bounds.maxY)
+            XCTAssertEqual((source.superview?.layer as? CAReplicatorLayer)?.instanceCount, 1)
+            let visibility = try XCTUnwrap(reflection.layer.mask?.mask?.mask)
+            let fade = try XCTUnwrap(visibility.sublayers?.first?.mask as? CAGradientLayer)
+            XCTAssertEqual(fade.frame.minY, 470)
+            let colors = try XCTUnwrap(fade.colors as? [CGColor])
+            XCTAssertEqual(colors.first?.alpha, 0)
+            XCTAssertEqual(colors.last?.alpha, 0)
+            let peak = try XCTUnwrap(colors.map(\.alpha).max())
+            XCTAssertGreaterThan(peak, 0.75)
+            XCTAssertLessThan(peak, 1)
+            let stops = zip(try XCTUnwrap(fade.locations), colors).map { ($0.doubleValue, $1.alpha) }
+            let peakDepth = try XCTUnwrap(stops.first { $0.1 == peak }).0
+            XCTAssertTrue((0.15...0.23).contains(peakDepth))
+            let darkDepth = try XCTUnwrap(stops.first { $0.0 > peakDepth && $0.1 == 0 }).0
+            XCTAssertEqual(fade.frame.minY + darkDepth * fade.frame.height, reflection.bounds.maxY, accuracy: 0.01)
+            XCTAssertTrue(stops.contains { $0.0 >= 0.5 && $0.1 > peak * 0.7 })
+            XCTAssertTrue(stops.contains { $0.0 > 0.9 && $0.1 > 0 && $0.1 < peak / 4 })
+            XCTAssertGreaterThanOrEqual(reflectedEnd + 0.01, fade.frame.minY + darkDepth * fade.frame.height)
+        }
+        reflection.tabletop = false
+        reflection.insets = .zero
+        reflection.layoutIfNeeded()
+        XCTAssertNil(reflection.layer.mask)
+        XCTAssertTrue(try XCTUnwrap(reflection.subviews.first { $0 is UIVisualEffectView }).isHidden)
+    }
+
+    func testTabletopReflectionRecedesAsHingeFlattensWithoutMovingThePicture() throws {
+        let view = VideoPresentationView.VideoPreviewReflectionView(frame: CGRect(x: 0, y: 0, width: 660, height: 940))
+        view.videoSize = CGSize(width: 660, height: 470)
+        view.picture = CGRect(x: 0, y: 97, width: 660, height: 276)
+        view.insets.bottom = 470
+        view.tabletop = true
+        view.layoutIfNeeded()
+        let fade = try XCTUnwrap(view.layer.mask?.mask?.mask?.sublayers?.first?.mask as? CAGradientLayer)
+        let mirror = view.mirror
+        let fullDepth = fade.frame.height
+        func brightReach() throws -> CGFloat {
+            let colors = try XCTUnwrap(fade.colors as? [CGColor])
+            let peak = try XCTUnwrap(colors.map(\.alpha).max())
+            let lastBright = try XCTUnwrap(colors.lastIndex { $0.alpha >= peak * 0.9 })
+            return CGFloat(try XCTUnwrap(fade.locations)[lastBright].doubleValue) * fade.frame.height
+        }
+        let uprightReach = try brightReach()
+        let ramp = try XCTUnwrap(mirror.sublayers?.first?.mask as? CAGradientLayer)
+        let alphas = try XCTUnwrap(ramp.colors as? [CGColor]).map(\.alpha)
+        XCTAssertEqual(alphas.first, 1)
+        XCTAssertEqual(alphas.last, 1)
+        XCTAssertEqual(alphas.min(), 0)
+        XCTAssertGreaterThan(ramp.startPoint.y, ramp.endPoint.y)
+        let picture = view.source.convert(view.source.bounds, to: view)
+        let uprightHeight = mirror.frame.height
+        view.hingeAngle = .pi / 3
+        view.layoutIfNeeded()
+        XCTAssertGreaterThan(mirror.frame.height, uprightHeight)
+        XCTAssertEqual(fade.frame.height, fullDepth)
+        XCTAssertGreaterThan(try brightReach(), uprightReach)
+        XCTAssertEqual(fade.opacity, 1)
+        view.hingeAngle = 128 * .pi / 180
+        view.layoutIfNeeded()
+        XCTAssertGreaterThan(mirror.frame.height, fullDepth * 1.2)
+        XCTAssertLessThan(mirror.frame.height, uprightHeight)
+        XCTAssertLessThan(try brightReach(), uprightReach)
+        let partiallyOpenHeight = mirror.frame.height
+        view.hingeAngle = .pi * 5 / 6
+        view.layoutIfNeeded()
+        XCTAssertLessThan(fade.frame.height, fullDepth)
+        XCTAssertEqual(fade.frame.minY, 470)
+        XCTAssertGreaterThan(fade.opacity, 0)
+        XCTAssertLessThan(fade.opacity, 1)
+        let flattenedBlur = try XCTUnwrap(ramp.colors as? [CGColor]).map(\.alpha)
+        XCTAssertGreaterThan(try XCTUnwrap(flattenedBlur.min()), 0)
+        XCTAssertEqual(mirror.frame.minY, picture.maxY, accuracy: 0.01)
+        XCTAssertLessThan(mirror.frame.height, partiallyOpenHeight)
+        XCTAssertGreaterThan(mirror.frame.height, fade.frame.height)
+        XCTAssertEqual(view.source.convert(view.source.bounds, to: view), picture)
+        view.hingeAngle = .pi
+        view.layoutIfNeeded()
+        XCTAssertEqual(fade.opacity, 0)
+        view.hingeAngle = .pi / 2
+        view.layoutIfNeeded()
+        XCTAssertEqual(fade.frame.height, fullDepth)
+        XCTAssertEqual(fade.opacity, 1)
+        view.tabletop = false
+        view.layoutIfNeeded()
+        XCTAssertNil(mirror.superlayer)
+    }
+
+    func testTabletopBlurPreservesColorAndDiffusesEdges() async throws {
+        let bounds = CGRect(x: 0, y: 0, width: 128, height: 80)
+        let red = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 64, height: 80))
+        let image = red.composited(over: CIImage(color: .blue).cropped(to: bounds))
+        let result = await VideoPreviewColorWorker().mirror(in: image)
+        let frame = try XCTUnwrap(result)
+        let context = CIContext()
+        func pixel(_ image: CGImage, _ x: CGFloat) -> [UInt8] {
+            var rgba = [UInt8](repeating: 0, count: 4)
+            context.render(CIImage(cgImage: image), toBitmap: &rgba, rowBytes: 4,
+                           bounds: CGRect(x: x, y: 40, width: 1, height: 1),
+                           format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            return rgba
+        }
+        XCTAssertEqual(pixel(frame.near, 0), [255, 0, 0, 255])
+        XCTAssertEqual(pixel(frame.far, 127), [0, 0, 255, 255])
+        XCTAssertGreaterThan(pixel(frame.near, 62)[2], 0)
+        XCTAssertGreaterThan(pixel(frame.far, 56)[2], pixel(frame.near, 56)[2])
+    }
+
     func testNativeToolbarSearchEditsAndClearsTheQueryWithoutTokens() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -584,37 +756,48 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
 
         reflection.updateColors(red)
         if UIAccessibility.isReduceMotionEnabled {
-            XCTAssertNil(gradient.animation(forKey: "colors"))
+            XCTAssertNil(gradient.animationKeys())
+            XCTAssertEqual(gradient.opacity, 1)
             reflection.updateColors([])
             XCTAssertNil(gradient.colors)
             return
         }
-        let fadeIn = try XCTUnwrap(gradient.animation(forKey: "colors") as? CABasicAnimation)
-        XCTAssertTrue(try XCTUnwrap(fadeIn.fromValue as? [CGColor]).allSatisfy { $0.alpha == 0 })
-        XCTAssertTrue(try XCTUnwrap(fadeIn.toValue as? [CGColor]).allSatisfy { $0.alpha > 0.8 })
-        XCTAssertEqual(fadeIn.duration, 0.6, accuracy: 0.001)
-        try await Task.sleep(for: .milliseconds(750))
+        let fadeIn = try XCTUnwrap(gradient.animation(forKey: "visibility") as? CABasicAnimation)
+        XCTAssertEqual(fadeIn.fromValue as? Float, 0)
+        XCTAssertEqual(fadeIn.toValue as? Float, 1)
+        XCTAssertEqual(fadeIn.duration, 3, accuracy: 0.001)
+        try await Task.sleep(for: .milliseconds(500))
+        let entering = try XCTUnwrap(gradient.presentation()?.opacity)
+        XCTAssertGreaterThan(entering, 0)
+        reflection.updateColors(blue)
+        try await Task.sleep(for: .milliseconds(800))
+        let brighter = try XCTUnwrap(gradient.presentation()?.opacity)
+        XCTAssertGreaterThan(brighter, entering)
+        XCTAssertLessThan(brighter, 1, "New colors must not replace the longer reveal with a palette crossfade.")
         reflection.updateColors([])
-        let fadeOut = try XCTUnwrap(gradient.animation(forKey: "colors") as? CABasicAnimation)
-        let start = try XCTUnwrap(fadeOut.fromValue as? [CGColor])
-        XCTAssertTrue(start.allSatisfy { $0.alpha > 0.8 })
-        XCTAssertTrue(try XCTUnwrap(fadeOut.toValue as? [CGColor]).allSatisfy { $0.alpha == 0 })
+        let fadeOut = try XCTUnwrap(gradient.animation(forKey: "visibility") as? CABasicAnimation)
+        XCTAssertEqual(fadeOut.fromValue as? Float, brighter)
+        XCTAssertEqual(fadeOut.toValue as? Float, 0)
         try await Task.sleep(for: .milliseconds(150))
         reflection.updateColors([])
-        let repeatedClear = try XCTUnwrap(gradient.animation(forKey: "colors") as? CABasicAnimation)
-        XCTAssertEqual(repeatedClear.fromValue as? [CGColor], start, "Repeated loading updates must not restart the fade.")
-        let visible = try XCTUnwrap(gradient.presentation()?.colors as? [CGColor])
-        XCTAssertTrue(visible.allSatisfy { $0.alpha > 0 && $0.alpha < 0.9 })
-        reflection.updateColors(blue)
-        let interrupted = try XCTUnwrap(gradient.animation(forKey: "colors") as? CABasicAnimation)
-        XCTAssertEqual(interrupted.fromValue as? [CGColor], visible, "The next channel must start at the visible colors.")
-        XCTAssertEqual(interrupted.toValue as? [CGColor], gradient.colors as? [CGColor])
+        let repeatedClear = try XCTUnwrap(gradient.animation(forKey: "visibility") as? CABasicAnimation)
+        XCTAssertEqual(repeatedClear.fromValue as? Float, brighter, "Repeated loading updates must not restart the fade.")
+        let visible = try XCTUnwrap(gradient.presentation()?.opacity)
+        XCTAssertGreaterThan(visible, 0)
+        XCTAssertLessThan(visible, brighter)
+        let displayed = try XCTUnwrap(gradient.presentation()?.colors as? [CGColor])
+        reflection.updateColors(red)
+        let interrupted = try XCTUnwrap(gradient.animation(forKey: "visibility") as? CABasicAnimation)
+        XCTAssertEqual(interrupted.fromValue as? Float, visible)
+        let palette = try XCTUnwrap(gradient.animation(forKey: "colors") as? CABasicAnimation)
+        XCTAssertEqual(palette.fromValue as? [CGColor], displayed)
+        XCTAssertEqual(palette.toValue as? [CGColor], gradient.colors as? [CGColor])
         reflection.updateColors([], animated: false)
         XCTAssertNil(gradient.colors)
-        XCTAssertNil(gradient.animation(forKey: "colors"))
+        XCTAssertNil(gradient.animationKeys())
         reflection.updateColors(blue)
-        let returning = try XCTUnwrap(gradient.animation(forKey: "colors") as? CABasicAnimation)
-        XCTAssertTrue(try XCTUnwrap(returning.fromValue as? [CGColor]).allSatisfy { $0.alpha == 0 })
+        let returning = try XCTUnwrap(gradient.animation(forKey: "visibility") as? CABasicAnimation)
+        XCTAssertEqual(returning.fromValue as? Float, 0)
     }
 
     func testDarkReflectionFadesWithoutFadingThePicture() async throws {
@@ -650,7 +833,7 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
             let fadeIn = try XCTUnwrap(surroundings.animation(forKey: "visibility") as? CABasicAnimation)
             XCTAssertEqual(fadeIn.fromValue as? Float, 0)
             XCTAssertEqual(fadeIn.toValue as? Float, 1)
-            XCTAssertEqual(fadeIn.duration, 0.6, accuracy: 0.001)
+            XCTAssertEqual(fadeIn.duration, 3, accuracy: 0.001)
             try await Task.sleep(for: .milliseconds(750))
             reflection.updateDarkReflection(isActive: false)
             let fadeOut = try XCTUnwrap(surroundings.animation(forKey: "visibility") as? CABasicAnimation)
@@ -756,13 +939,10 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
                 XCTAssertEqual(colors.count, 3)
                 XCTAssertTrue(colors.contains { $0.alpha > 0.5 }, "Dim decoded footage must still yield visible color.")
                 if !UIAccessibility.isReduceMotionEnabled {
-                    let fade = try XCTUnwrap(gradient.animation(forKey: "colors") as? CABasicAnimation)
-                    let start = try XCTUnwrap(fade.fromValue as? [CGColor])
-                    let end = try XCTUnwrap(fade.toValue as? [CGColor])
-                    XCTAssertEqual(start.count, colors.count)
-                    XCTAssertTrue(start.allSatisfy { $0.alpha == 0 }, "The first palette must fade in from transparent.")
-                    XCTAssertEqual(end, colors)
-                    XCTAssertEqual(fade.duration, 0.6, accuracy: 0.001)
+                    let fade = try XCTUnwrap(gradient.animation(forKey: "visibility") as? CABasicAnimation)
+                    XCTAssertEqual(fade.fromValue as? Float, 0, "The first palette must fade in from transparent.")
+                    XCTAssertEqual(fade.toValue as? Float, 1)
+                    XCTAssertEqual(fade.duration, 3, accuracy: 0.001)
                 } else {
                     XCTAssertNil(gradient.animation(forKey: "colors"))
                 }
@@ -776,8 +956,8 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
                 XCTAssertFalse(video.isPreviewColorSampling)
                 XCTAssertEqual(gradient.frame, glowBounds, "Channel changes retain the area needed to fade out.")
                 if !UIAccessibility.isReduceMotionEnabled {
-                    let fade = try XCTUnwrap(gradient.animation(forKey: "colors") as? CABasicAnimation)
-                    XCTAssertTrue(try XCTUnwrap(fade.toValue as? [CGColor]).allSatisfy { $0.alpha == 0 })
+                    let fade = try XCTUnwrap(gradient.animation(forKey: "visibility") as? CABasicAnimation)
+                    XCTAssertEqual(fade.toValue as? Float, 0)
                 }
                 if let item { XCTAssertEqual(item.outputs.count, originalOutputs) }
                 let stoppedCount = video.previewColorSampleCount
@@ -785,7 +965,17 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
                 XCTAssertEqual(video.previewColorSampleCount, stoppedCount)
                 video.updateReflection(height: 0)
                 XCTAssertNil(gradient.colors)
-                XCTAssertNil(gradient.animation(forKey: "colors"), "Leaving the inline presentation cancels its fade.")
+                XCTAssertNil(gradient.animationKeys(), "Leaving the inline presentation cancels its fade.")
+                video.updateReflection(height: 214, tabletop: true)
+                let compositor = try XCTUnwrap(video.subviews.first as? VideoPresentationView.VideoPreviewReflectionView)
+                let mirrorDeadline = ContinuousClock.now + .seconds(4)
+                while compositor.mirror.contents == nil, ContinuousClock.now < mirrorDeadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                XCTAssertNotNil(compositor.mirror.contents, filename)
+                video.updateReflection(height: 0)
+                XCTAssertNil(compositor.mirror.contents)
+                if let item { XCTAssertEqual(item.outputs.count, originalOutputs) }
                 video.updateReflection(height: 180, lightAppearance: true)
                 NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
                 XCTAssertFalse(video.isPreviewColorSampling)
@@ -921,8 +1111,8 @@ private final class PreviewState {
     var showsPreview = false
 }
 
-private struct PreviewGuideFixture: View {
-    let state: PreviewState
+struct PreviewGuideFixture: View {
+    private let state: PreviewState
     @State private var model = LiveTVPrototypeModel()
     @State private var imports = LiveTVPrototypeImportModel(configuration: .empty)
     @State private var selectedID: String?
@@ -933,6 +1123,17 @@ private struct PreviewGuideFixture: View {
     @State private var offset: TimeInterval = 0
     @State private var time = Date()
     @State private var timeline: CGFloat = 0
+
+    fileprivate init(state: PreviewState) {
+        self.state = state
+    }
+
+    init(model: LiveTVPrototypeModel, imports: LiveTVPrototypeImportModel, now: Date) {
+        state = PreviewState()
+        _model = State(initialValue: model)
+        _imports = State(initialValue: imports)
+        _time = State(initialValue: now)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -957,7 +1158,7 @@ private struct PreviewGuideFixture: View {
                         isRestoringFocus: false, restoresPlaybackFocus: false, watchOrigin: nil,
                         focusRestored: { _ in }, tune: { _ in }, details: { _ in },
                         openControls: {}, openSources: {}, openGuideTime: {}, openToolbar: nil,
-                        isLoading: false, loadFailed: false, reload: {}
+                        isLoading: model.channels.isEmpty && imports.isLoading, loadFailed: false, reload: {}
                     )
                 }
             }

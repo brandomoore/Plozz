@@ -380,9 +380,14 @@ private actor PendingWatchMetadata {
     func recordPlayback(at date: Date) { lastPlayedAt = date }
 
     func response(_ request: LoopbackHTTPServer.Request) async -> LoopbackHTTPServer.Response {
-        let path = URLComponents(string: "http://localhost" + request.target)?.path
-        let detail = kind == .plex ? "/library/metadata/item" : "/Users/viewer/Items/item"
-        guard request.method == "GET", path == detail else {
+        let url = URLComponents(string: "http://localhost" + request.target)
+        let isDetail = switch kind {
+        case .plex: url?.path == "/library/metadata/item"
+        case .jellyfin: url?.path == "/Users/viewer/Items" && url?.queryItems?.contains(.init(name: "Ids", value: "item")) == true
+        case .emby: url?.path == "/Users/viewer/Items/item"
+        default: false
+        }
+        guard request.method == "GET", isDetail else {
             writes.append(request.target)
             return .json("{}")
         }
@@ -397,10 +402,11 @@ private actor PendingWatchMetadata {
                 "duration":1800000,"viewOffset":900000,"lastViewedAt":\(Int(observed.timeIntervalSince1970))}]}}
                 """)
         }
-        return .json("""
+        let item = """
             {"Id":"item","Name":"Fixture","Type":"Episode","RunTimeTicks":18000000000,
             "UserData":{"PlaybackPositionTicks":9000000000,"LastPlayedDate":"\(observed.ISO8601Format())"}}
-            """)
+            """
+        return .json(kind == .jellyfin ? "{\"Items\":[\(item)]}" : item)
     }
 
     func release() {

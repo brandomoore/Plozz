@@ -14,10 +14,11 @@ public struct ExternalPlaybackCompletion: Sendable {
     public let position: TimeInterval
     public let watchedPercent: Double
     public let reportedAt: Date
+    public var trackerOnlyWatchHistory = false
 
     public func enqueue(_ mutation: WatchMutation, using reconciler: WatchStateReconciler) async throws -> Bool {
         let persisted = OSAllocatedUnfairLock(initialState: false)
-        let accepted = await reconciler.enqueue(mutation) {
+        let accepted = await reconciler.enqueue(reconciler.preparingSourceDelivery(mutation, trackerOnly: trackerOnlyWatchHistory)) {
             persisted.withLock { $0 = true }
         }
         guard !accepted || persisted.withLock({ $0 }) else { throw ExternalPlayerError.persistence }
@@ -35,12 +36,14 @@ public struct ExternalPlaybackContext {
     public let resolver: any AuthenticatedHTTPResourceResolving
     public let offlineResolver: (any OfflinePlaybackResolving)?
     public let networkFileResolver: (any MediaTransportNetworkFileResolving)?
+    public let matroskaTitle: (@Sendable (URL) async -> String?)?
 
     public init(
         profileID: String, authorizationID: String, accounts: [ResolvedAccount],
         isAuthorized: Bool, resolver: any AuthenticatedHTTPResourceResolving,
         offlineResolver: (any OfflinePlaybackResolving)? = nil,
-        networkFileResolver: (any MediaTransportNetworkFileResolving)? = nil
+        networkFileResolver: (any MediaTransportNetworkFileResolving)? = nil,
+        matroskaTitle: (@Sendable (URL) async -> String?)? = nil
     ) {
         self.profileID = profileID
         self.authorizationID = authorizationID
@@ -49,6 +52,7 @@ public struct ExternalPlaybackContext {
         self.resolver = resolver
         self.offlineResolver = offlineResolver
         self.networkFileResolver = networkFileResolver
+        self.matroskaTitle = matroskaTitle
     }
 
     public var identity: String {
@@ -89,6 +93,7 @@ public final class ExternalPlaybackRuntime {
         let createdAt: Date
         var isTrailer: Bool?
         var isExtra: Bool?
+        var trackerOnlyWatchHistory: Bool?
         var streamingSessionID: String?
         var stripsURLPassword: Bool?
         var position: TimeInterval?
@@ -389,9 +394,15 @@ public final class ExternalPlaybackRuntime {
                     if subtitles.count == 8 { break }
                 }
             }
+            var title = request.sourceFileName ?? request.item.title
+            if selection.player == .nativePlayer, let readTitle = initial.matroskaTitle,
+               Self.isDirectMatroska(request, url: mediaURL) {
+                title = await readTitle(mediaURL) ?? title
+                try checkCurrent()
+            }
             let link = try ExternalPlayerURL.make(
                 settings: selection, mediaURL: mediaURL,
-                title: request.sourceFileName ?? request.item.title,
+                title: title,
                 position: settings.resumeRewindInterval.applied(to: startPosition ?? request.startPosition),
                 subtitles: subtitles, callbackScheme: callbackScheme, nonce: nonce, allowPassword: allowPassword,
                 ownedLocalURLs: preparedRelay.map { Set([$0.mediaURL] + $0.subtitleURLs) } ?? []
@@ -405,6 +416,7 @@ public final class ExternalPlaybackRuntime {
                     mediaURLDigest: Self.digest(mediaURL, strippingPassword: stripsPassword),
                     duration: request.item.runtime.flatMap { $0.isFinite && $0 > 0 ? $0 : nil },
                     createdAt: Date(), isTrailer: item.isTrailer, isExtra: item.isExtra,
+                    trackerOnlyWatchHistory: settings.trackerOnlyWatchHistory || provider.trackerWatchHistory?.enabled == true,
                     streamingSessionID: request.streamingSessionID,
                     stripsURLPassword: stripsPassword ? true : nil
                 ))
@@ -443,6 +455,17 @@ public final class ExternalPlaybackRuntime {
             }
             throw error
         }
+    }
+
+    private static func isDirectMatroska(_ request: PlaybackRequest, url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        guard request.deliveryMode == .directPlay, !request.isTranscoding, !request.isManifestStream,
+              request.playbackSource?.isManifestStream != true, !["m3u8", "mpd"].contains(ext)
+        else { return false }
+        if let container = request.sourceMetadata?.container, !container.isEmpty {
+            return ["mkv", "matroska"].contains(container.lowercased())
+        }
+        return (request.sourceFileName as NSString?)?.pathExtension.lowercased() == "mkv" || ext == "mkv"
     }
 
     private func resolveURL(
@@ -591,7 +614,8 @@ public final class ExternalPlaybackRuntime {
             // The durable outbox owns retries and cross-server/tracker convergence.
             try await onProgress(ExternalPlaybackCompletion(
                 id: pending.id, item: item, position: boundedPosition, watchedPercent: percent,
-                reportedAt: pending.returnedAt ?? pending.createdAt
+                reportedAt: pending.returnedAt ?? pending.createdAt,
+                trackerOnlyWatchHistory: pending.trackerOnlyWatchHistory == true || account.provider.trackerWatchHistory?.enabled == true
             ))
             guard current() else { return }
             clearReceipt()

@@ -5,6 +5,11 @@ import SwiftUI
 
 struct LiveTVSourceProviderIcon: View {
     let source: LiveTVPrototypeSource?
+    #if os(tvOS)
+    var size: CGFloat = 40
+    #else
+    var size: CGFloat = 30
+    #endif
 
     var provider: ProviderKind? {
         switch source {
@@ -26,12 +31,19 @@ struct LiveTVSourceProviderIcon: View {
                 .frame(width: size, height: size)
         }
     }
+}
 
-    private var size: CGFloat {
-        #if os(tvOS)
-        40
-        #else
-        30
-        #endif
+struct LiveTVPlaylistSourceIcon: View {
+    let source: LiveTVPlaylistSource
+    let size: CGFloat
+
+    var body: some View {
+        ProviderSiteIcon(url: source.playlistURL, size: size) {
+            #if os(tvOS)
+            Image(systemName: source.importedPlaylistID == nil ? "antenna.radiowaves.left.and.right" : "doc")
+            #else
+            Image(systemName: source.importedPlaylistID == nil ? "list.bullet.rectangle" : "doc")
+            #endif
+        }
     }
 }

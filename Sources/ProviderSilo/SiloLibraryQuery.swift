@@ -20,7 +20,7 @@ extension SiloProvider: MediaLibraryQueryProviding {
         }
     }
     public func libraryQueryInventorySortKey(_ field: SortField) -> SortField {
-        [.plays, .lastPlayed, .progress].contains(field) ? field : .name
+        trackerWatchHistory?.enabled != true && [.plays, .lastPlayed, .progress].contains(field) ? field : .name
     }
     public func libraryQueryCapabilities(in containerID: String, kind: MediaItemKind) -> LibraryQueryCapabilities {
         LibraryQueryCapabilities(
@@ -28,7 +28,7 @@ extension SiloProvider: MediaLibraryQueryProviding {
             nativeFilters: [.all, .hdr, .dolbyVision, .unwatched, .inProgress, .unmatched],
             nativeSortFields: Set(supportedSortFields(in: containerID, kind: kind)),
             supportsGenres: true, supportsYears: true, nativeFacets: true
-        )
+        ).projected(using: trackerWatchHistory)
     }
 
     static func libraryFilterQuery(_ filters: LibraryFilters) throws -> [URLQueryItem] {
@@ -78,7 +78,7 @@ extension SiloProvider: MediaLibraryQueryProviding {
     }
 
     public func libraryQueryInventory(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
-        let nativeSort = supportedSortFields(in: containerID, kind: kind).contains(page.sort.field) ? page.sort : .default
+        let nativeSort = libraryQueryCapabilities(in: containerID, kind: kind).nativeSortFields.contains(page.sort.field) ? page.sort : .default
         var result = try await items(
             in: containerID, kind: kind,
             page: .init(startIndex: page.startIndex, limit: page.limit, sort: nativeSort)

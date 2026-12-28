@@ -79,6 +79,7 @@ class PrivacyManifestTests(unittest.TestCase):
             ("Plozz", "App/Privacy/tvOS/PrivacyInfo.xcprivacy"),
             ("PlozziOS", "App/Privacy/iOS/PrivacyInfo.xcprivacy"),
             ("PlozzTopShelf", "TopShelf/PrivacyInfo.xcprivacy"),
+            ("PlozzWidgets", "App/Privacy/Widgets/PrivacyInfo.xcprivacy"),
         ):
             with self.subTest(target=target):
                 self.assertIn(f"- path: {path}\n        buildPhase: resources", targets[target])
@@ -376,7 +377,7 @@ class HostedRunnerTests(unittest.TestCase):
         (self.root / "tools/lib").mkdir(parents=True)
         (self.root / "Plozz.xcodeproj").mkdir()
         (self.root / "Plozz.xcodeproj/project.pbxproj").touch()
-        for name in ("run-focus-tests.sh", "run-bounded.py", "xcresult-summary.py"):
+        for name in ("run-focus-tests.sh", "run-bounded.py", "xcresult-summary.py", "lib/local-build.sh"):
             shutil.copyfile(ROOT / "tools" / name, self.root / "tools" / name)
         (self.root / "tools/lib/apple-build-lease.sh").write_text(
             "acquire_apple_build_shared_lease() { :; }\ninstall_apple_build_lease_traps() { :; }\n"
@@ -430,7 +431,9 @@ class HostedRunnerTests(unittest.TestCase):
                 del env[key]
         env.update(
             PATH=f"{self.bin}:{env['PATH']}", PLOZZ_SIM_ID="owned-fixture-simulator",
-            PLOZZ_FOCUS_BUILD_TIMEOUT="11", PLOZZ_FOCUS_TEST_TIMEOUT="13", **overrides,
+            PLOZZ_FOCUS_BUILD_TIMEOUT="11", PLOZZ_FOCUS_TEST_TIMEOUT="13",
+            PLOZZ_HOST_BUILD_SLOTS_DIR=str(self.root / ".host-build-slots"),
+            **overrides,
         )
         result = subprocess.run(
             ["bash", "tools/run-focus-tests.sh", "-only-testing:PlozzFocusTests/Fixture"],
@@ -697,7 +700,7 @@ class CacheKeyTests(unittest.TestCase):
         before = self.keys()
         names = (
             "project.yml", "tools/generate-project.sh", ".github/workflows/ci.yml",
-            "tools/run-tests.sh", "tools/run-focus-tests.sh", "tools/lib/swift-package-storage.sh",
+            "tools/run-tests.sh", "tools/run-focus-tests.sh", "tools/lib/swift-package-storage.sh", "tools/lib/local-build.sh",
             "Plozz.xcodeproj/project.pbxproj", "Plozz.xcodeproj/Plozz.xcscheme",
         )
         for name in names:

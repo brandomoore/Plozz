@@ -64,7 +64,7 @@ extension TrackerTokenCoordinator {
         store: any TrackerTokenStoring,
         configuration: TrackerSharedRefreshConfiguration,
         revision: UInt64,
-        exchange: (@Sendable (String) async throws -> TrackerTokens)?
+        exchange: (@Sendable (TrackerTokens) async throws -> TrackerTokens)?
     ) async throws -> String? {
         let key = store.coordinationID
         let state = try loadSharedState(key, configuration: configuration)
@@ -188,7 +188,7 @@ extension TrackerTokenCoordinator {
                         // A timeout is not proof that Trakt did not consume it.
                         let refreshed: TrackerTokens
                         do {
-                            refreshed = try await exchange(previous.refreshToken)
+                            refreshed = try await exchange(previous)
                                 .inheritingAccountIdentity(from: previous)
                         } catch is HTTPRequestNotSentError {
                             try checkSharedRevision(key, revision)

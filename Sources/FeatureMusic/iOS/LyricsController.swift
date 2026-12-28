@@ -66,10 +66,7 @@ final class LyricsController {
             activeIndex = nil
             return
         }
-        activeIndex = lyrics.lines.lastIndex { line in
-            guard let start = line.start else { return false }
-            return start <= estimatedElapsed + 0.3
-        }
+        activeIndex = lyrics.activeLineIndex(at: estimatedElapsed)
     }
 }
 

@@ -18,6 +18,22 @@ import XCTest
 ///  - a cold (empty) index degrades to the caller's own sources — never dropping
 ///    a write.
 final class IdentityIndexTests: XCTestCase {
+    func testSpellingLookupAbstainsOnAmbiguityAndDropsPriorSnapshotOnReplacement() async throws {
+        let query = try XCTUnwrap(SearchTitleTypo(LibrarySearchQuery("Hallowen")))
+        let titles = ["halloween", "hallowed"].enumerated().map { index, title in
+            IndexedSource(accountID: "a", itemID: "\(index)", libraryID: "\(index)", kind: .movie, normalizedTitle: title)
+        }
+        let store = IdentityIndexSnapshotStore(.init(byIdentity: [.sameItemID("fixture"): titles]))
+        let index = store.titleLookup()
+        let ambiguous = try await index.correction(query, accountID: "a", scope: .unrestricted, otherwise: "halloween")
+        XCTAssertNil(ambiguous)
+        let scoped = try await index.correction(query, accountID: "a", scope: .init(accountIDs: ["a"], disabledKeys: ["a:1"]), otherwise: nil)
+        XCTAssertEqual(scoped, "halloween")
+        store.update(.empty)
+        let afterSwitch = try await store.titleLookup().correction(query, accountID: "a", scope: .unrestricted, otherwise: nil)
+        XCTAssertNil(afterSwitch)
+    }
+
     // MARK: Builders
 
     private func movie(_ id: String, account: String, tmdb: String) -> MediaItem {
@@ -497,7 +513,8 @@ final class IdentityIndexTests: XCTestCase {
         var clock = Date(timeIntervalSince1970: 10_000)
         let source = IdentityIndex(now: { clock })
         let info = SourceServerInfo(providerKind: .jellyfin, serverName: "JF", accountName: "me")
-        await source.ingest([movie("j1", account: "jf", tmdb: "42")], accountID: "jf", serverInfo: info)
+        await source.ingest([movie("j1", account: "jf", tmdb: "42")], accountID: "jf",
+                            serverInfo: info, libraryID: "movies")
         await source.ingest([movie("p1", account: "plex", tmdb: "42")], accountID: "plex",
                             serverInfo: SourceServerInfo(providerKind: .plex))
         await source.finishRebuild(for: "jf")
@@ -518,6 +535,7 @@ final class IdentityIndexTests: XCTestCase {
         let refs = snapshot.sourceRefs(for: movie("probe", account: "jf", tmdb: "42"))
         XCTAssertEqual(Set(refs.map(\.id)), ["jf:j1", "plex:p1"],
                        "A restored index must expose the same cross-server union it persisted")
+        XCTAssertEqual(refs.first { $0.accountID == "jf" }?.libraryID, "movies")
         XCTAssertEqual(snapshot.crossServerIdentityCount, 1)
         // Restored accounts are warm so the first post-boot stop fans out immediately.
         let jfWarm = await restored.isWarm("jf")
@@ -818,7 +836,10 @@ final class IdentityIndexTests: XCTestCase {
             var ids: [String] = []
             func record(_ id: String) { ids.append(id) }
         }
-        for failure in [AppError.rateLimited(retryAfter: 120), .unauthorized, .cancelled] {
+        let failures: [AppError] = [
+            .rateLimited(retryAfter: 120), .unauthorized, .profilePINRequired(accountID: "silo", revision: .init()), .cancelled
+        ]
+        for failure in failures {
             let calls = Calls()
             let items = (0..<200).map { guidlessPlexSeries("p\($0)", account: "plex") }
             let result = await IdentityEnrichment.prepare(items, concurrency: 1) { item in

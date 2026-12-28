@@ -336,7 +336,7 @@ final class ShareSeasonWatchStateTests: XCTestCase {
         XCTAssertEqual(special.unwatchedEpisodeCount, 0)
         let partial = try await provider.item(id: ShareCatalogID.series(seriesKey))
         XCTAssertEqual(partial.unwatchedEpisodeCount, 4)
-        XCTAssertEqual(partial.playedPercentage, 0.2)
+        XCTAssertNil(partial.playedPercentage)
         let records = await makeWatchStore(durable).recordsSnapshot()
         XCTAssertEqual(Set(records.keys), Set(extraPaths.map(ShareCatalogID.file)))
         XCTAssertTrue(records.values.allSatisfy(\.played))
@@ -347,6 +347,14 @@ final class ShareSeasonWatchStateTests: XCTestCase {
         XCTAssertEqual(unwatched.unwatchedEpisodeCount, 1)
         let after = await makeWatchStore(durable).recordsSnapshot()
         XCTAssertTrue(after.values.allSatisfy { !$0.played })
+        for season in 1...2 {
+            try await provider.setPlayed(true, itemID: ShareCatalogID.season(seriesKey, season))
+        }
+        let finished = try await provider.item(id: ShareCatalogID.series(seriesKey))
+        XCTAssertTrue(finished.isPlayed)
+        XCTAssertEqual(finished.unwatchedEpisodeCount, 0)
+        let specials = try await provider.item(id: specialID)
+        XCTAssertEqual(specials.unwatchedEpisodeCount, 1)
     }
 
     func testContainerActionPreservesNewerEpisodeAndKnownRuntime() async throws {

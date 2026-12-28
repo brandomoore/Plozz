@@ -1001,6 +1001,23 @@ extension LiveTVXMLTVParser {
 
 extension XMLTVDelegate {
     private func normalizedText(_ text: String) -> String? {
+        // Avoid allocating a substring per word for already-spaced ASCII prose.
+        // Non-ASCII and irregular whitespace retain Character's exact semantics.
+        var storage = text
+        let normalized: String? = storage.withUTF8 { bytes in
+            var start = 0, end = bytes.count
+            while start < end, bytes[start] == 32 { start += 1 }
+            while start < end, bytes[end - 1] == 32 { end -= 1 }
+            var previousSpace = false
+            for byte in bytes[start..<end] {
+                if byte >= 128 || (9...13).contains(byte) || (previousSpace && byte == 32) { return nil }
+                previousSpace = byte == 32
+            }
+            return start == 0 && end == bytes.count ? text : String(decoding: bytes[start..<end], as: UTF8.self)
+        }
+        if let normalized {
+            return normalized.isEmpty ? nil : normalized
+        }
         let result = text.split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
         return result.isEmpty ? nil : result

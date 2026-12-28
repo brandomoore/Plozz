@@ -12,6 +12,7 @@ public struct TrackerPlaybackSample: Codable, Equatable, Sendable {
     public let episode: Int?
     public let episodeEnd: Int?
     public let ordering: EpisodeOrdering?
+    public let isPersonalVideo: Bool?
     public let position: TimeInterval
     public let duration: TimeInterval
     public let isFinal: Bool
@@ -34,6 +35,7 @@ public struct TrackerPlaybackSample: Codable, Equatable, Sendable {
         episode = item.episodeNumber
         episodeEnd = item.episodeNumberEnd
         ordering = item.episodeOrdering
+        isPersonalVideo = item.isPersonalVideo ? true : nil
         self.position = min(position, duration)
         self.duration = duration
         self.isFinal = isFinal

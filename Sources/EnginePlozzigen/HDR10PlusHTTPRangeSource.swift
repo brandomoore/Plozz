@@ -13,6 +13,7 @@ protocol HDR10PlusRangeSource: AnyObject, Sendable {
 final class HDR10PlusHTTPRangeSource: NSObject, HDR10PlusRangeSource, URLSessionDataDelegate,
     @unchecked Sendable {
     private let url: URL
+    private let authorization: String?
     private let budget: HDR10PlusProbeBudget
     private let condition = NSCondition()
     private var session: URLSession?
@@ -31,9 +32,11 @@ final class HDR10PlusHTTPRangeSource: NSObject, HDR10PlusRangeSource, URLSession
     init(
         url: URL,
         budget: HDR10PlusProbeBudget,
-        configuration: URLSessionConfiguration = .ephemeral
+        configuration: URLSessionConfiguration = .ephemeral,
+        authorization: String? = nil
     ) {
         self.url = url
+        self.authorization = authorization
         self.budget = budget
         super.init()
         configuration.urlCache = nil
@@ -81,6 +84,7 @@ final class HDR10PlusHTTPRangeSource: NSObject, HDR10PlusRangeSource, URLSession
         request.timeoutInterval = min(budget.remainingTime, budget.limits.requestTimeout)
         request.setValue("bytes=\(offset)-\(offset + Int64(allowed) - 1)", forHTTPHeaderField: "Range")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
         let current = session.dataTask(with: request)
         task = current
         current.resume()
@@ -191,7 +195,7 @@ final class HDR10PlusHTTPRangeSource: NSObject, HDR10PlusRangeSource, URLSession
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
         condition.lock()
-        let follow = !closed && self.task === task && budget.isActive && redirects < 3
+        let follow = !closed && self.task === task && budget.isActive && redirects < 3 && authorization == nil
             && request.url.map { Self.sameOrigin(url, $0) } == true
         var redirected: URLRequest?
         if follow {

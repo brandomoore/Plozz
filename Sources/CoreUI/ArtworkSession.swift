@@ -21,6 +21,11 @@ public enum ArtworkSession {
         (@MainActor @Sendable (AuthenticatedArtworkReference) async throws -> Data)?
 
     public static func data(from url: URL) async throws -> (Data, URLResponse) {
+        if url.scheme == ProfilePhotoCache.scheme {
+            let data = try ProfilePhotoCache.shared.read(url)
+            return (data, URLResponse(url: url, mimeType: "image/png", expectedContentLength: data.count,
+                                      textEncodingName: nil))
+        }
         guard url.scheme == AuthenticatedArtworkReference.scheme else {
             return try await shared.data(from: url)
         }

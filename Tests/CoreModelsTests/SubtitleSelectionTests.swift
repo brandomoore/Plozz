@@ -2,6 +2,18 @@ import XCTest
 @testable import CoreModels
 
 final class SubtitleSelectionTests: XCTestCase {
+    func testRenewedSidecarDoesNotFollowAReassignedStreamPath() {
+        let saved = MediaTrack(id: 4, kind: .subtitle, displayTitle: "English", sourceTitle: "Signs", language: "eng",
+                               deliverySource: .localFile(URL(fileURLWithPath: "/subtitles/4.srt")), isExternal: true)
+        var other = saved
+        other.sourceTitle = "Full"
+        var renewed = saved
+        renewed.id = 9
+        renewed.deliverySource = .localFile(URL(fileURLWithPath: "/subtitles/9.srt"))
+        XCTAssertEqual(saved.matchingDeliveredSubtitle(in: [other, renewed]), renewed)
+        XCTAssertNil(saved.matchingDeliveredSubtitle(in: [other]))
+    }
+
     func testCallersWithoutSDHPreferencePreserveExistingStreamOrder() {
         let sdh = MediaTrack(id: 1, kind: .subtitle, displayTitle: "English SDH", language: "en")
         let regular = MediaTrack(id: 2, kind: .subtitle, displayTitle: "English", language: "en")
@@ -99,10 +111,14 @@ final class SubtitleSelectionTests: XCTestCase {
         )
     }
 
-    func testForcedOnlyFallsBackToAnyForced() {
-        let candidates = [sub(0, "en"), sub(1, "fr", forced: true)]
+    func testForcedOnlyDoesNotSelectEnglishWhenFrenchForcedIsMissing() {
+        let candidates = [sub(0, "fra"), sub(1, "eng", forced: true)]
         XCTAssertEqual(
-            SubtitleSelector.decide(candidates: candidates, mode: .forcedOnly, preferredLanguage: "en"),
+            SubtitleSelector.decide(candidates: candidates, mode: .forcedOnly, preferredLanguage: "fr-CA"),
+            .none
+        )
+        XCTAssertEqual(
+            SubtitleSelector.decide(candidates: candidates, mode: .forcedOnly, preferredLanguage: nil),
             .select(id: 1)
         )
     }

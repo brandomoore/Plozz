@@ -3,7 +3,54 @@ import CoreNetworking
 import CryptoKit
 import Foundation
 
-public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityReporting,
+extension SubsonicProvider: ServerProfilePhotoProviding {
+    public func currentProfilePhoto() async throws -> ServerProfilePhoto? {
+        var endpoint = Endpoint(path: "/rest/getAvatar.view",
+                                queryItems: client.query([.init(name: "username", value: session.userID)]),
+                                headers: ["Cache-Control": "no-store"], redirectPolicy: .sameOrigin,
+                                allowsAutomaticAddressRetry: false)
+        endpoint.maximumResponseBytes = ServerProfilePhoto.maximumBytes
+        let (data, response) = try await client.http.sendRaw(endpoint, baseURL: client.baseURL)
+        if response.statusCode == 404 { return nil }
+        try response.validateSuccessStatus()
+        let code: Int?
+        switch data.first(where: { ![9, 10, 13, 32].contains($0) }) {
+        case 123: // JSON protocol error
+            let result = try JSONDecoder().decode(SubsonicEnvelope.self, from: data).response
+            guard result.status == "failed" else { throw AppError.invalidResponse }
+            code = result.error?.code
+        case 60: // Some servers always use XML for errors from binary endpoints.
+            guard data.count <= 16_384, data.range(of: Data("<!DOCTYPE".utf8)) == nil else {
+                throw AppError.invalidResponse
+            }
+            let parser = XMLParser(data: data)
+            let failure = SubsonicAvatarFailure()
+            parser.delegate = failure
+            guard parser.parse(), failure.failed else { throw AppError.invalidResponse }
+            code = failure.code
+        default: return .bytes(data)
+        }
+        switch code {
+        case 70: return nil
+        case 40, 44: throw AppError.unauthorized
+        case 50: throw AppError.accessRestricted
+        default: throw AppError.invalidResponse
+        }
+    }
+}
+
+private final class SubsonicAvatarFailure: NSObject, XMLParserDelegate {
+    var failed = false
+    var code: Int?
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                qualifiedName: String?, attributes: [String: String]) {
+        if name == "subsonic-response" { failed = attributes["status"] == "failed" }
+        if failed, name == "error" { code = attributes["code"].flatMap(Int.init) }
+    }
+}
+
+public final class SubsonicProvider: MediaProvider, MusicSearchProvider, CapabilityReporting,
     MusicFeedbackProviding, ProviderHTTPResourceResolving, AuthenticatedArtworkProviding, Sendable {
     public let kind: ProviderKind = .subsonic
     public let session: UserSession
@@ -71,6 +118,60 @@ public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityRep
         return [MediaLibrary(id: "music", title: session.server.name, kind: .folder, isMusic: true)]
     }
 
+    public func searchMusic(query: String, limit: Int, libraryIDs: [String]?) async throws -> MusicPage {
+        try Task.checkCancellation()
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let budget = min(limit, 100)
+        guard !term.isEmpty, budget > 0, libraryIDs?.contains("music") != false else { return MusicPage() }
+
+        // search3 has no playlist lane. getPlaylists would fetch the whole list on every keystroke.
+        let response = try await client.request("search3", [
+            .init(name: "query", value: term),
+            .init(name: "artistCount", value: String(budget)),
+            .init(name: "albumCount", value: String(budget)),
+            .init(name: "songCount", value: String(budget))
+        ])
+        guard let results = response.searchResult3 else { throw AppError.invalidResponse }
+        let songs = (results.song ?? []).filter {
+            !$0.id.isEmpty && $0.isVideo != true && $0.contentType?.hasPrefix("video/") != true
+        }
+        var page = MusicPage(
+            artists: (results.artist ?? []).filter { !$0.id.isEmpty }.prefix(budget).map(mapArtist),
+            albums: (results.album ?? []).filter { !$0.id.isEmpty }.prefix(budget).map(mapAlbum),
+            tracks: songs.prefix(budget).map(mapTrack)
+        )
+        page.totalCount = page.count
+        return page
+    }
+
+    public func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+        guard libraryID == "music", !term.isEmpty else { throw AppError.accessRestricted }
+        guard page.startIndex >= 0, page.startIndex < Int.max - 501, page.limit > 0 else { throw AppError.invalidResponse }
+        if kind == .playlist {
+            return try await musicItems(in: "", kind: kind, page: page, libraryIDs: [libraryID])
+        }
+        guard kind != .genre else { throw AppError.notFound }
+        let limit = min(page.limit, 500)
+        let field = kind == .track ? "song" : kind.rawValue
+        let result = try await client.request("search3", [
+            .init(name: "query", value: term),
+            .init(name: "artistCount", value: kind == .artist ? String(limit) : "0"),
+            .init(name: "albumCount", value: kind == .album ? String(limit) : "0"),
+            .init(name: "songCount", value: kind == .track ? String(limit) : "0"),
+            .init(name: "\(field)Offset", value: String(page.startIndex))
+        ])
+        guard let result = result.searchResult3 else { throw AppError.invalidResponse }
+        var hits = MusicPage(startIndex: page.startIndex)
+        switch kind {
+        case .artist: hits.artists = (result.artist ?? []).map(mapArtist)
+        case .album: hits.albums = (result.album ?? []).map(mapAlbum)
+        case .track: hits.tracks = (result.song ?? []).map(mapTrack)
+        default: throw AppError.invalidResponse
+        }
+        hits.totalCount = hits.endIndex + (hits.count == limit ? 1 : 0)
+        return hits
+    }
+
     public func musicItems(
         in containerID: String, kind: MusicItemKind, page: PageRequest, libraryIDs: [String]?
     ) async throws -> MusicPage {
@@ -132,6 +233,27 @@ public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityRep
         }
     }
 
+    public func recentlyPlayed(limit: Int) async throws -> [MusicAlbum] {
+        try await recentlyPlayed(limit: limit, libraryIDs: nil)
+    }
+
+    public func recentlyPlayed(limit: Int, libraryIDs: [String]?) async throws -> [MusicAlbum] {
+        guard limit > 0, libraryIDs?.contains("music") != false else { return [] }
+        let count = min(limit, 500)
+        let response = try await client.request("getAlbumList2", [
+            .init(name: "type", value: "recent"), .init(name: "size", value: String(count))
+        ])
+        guard let list = response.albumList2 else { throw AppError.invalidResponse }
+        return (list.album ?? []).prefix(count).map { album in
+            var result = mapAlbum(album)
+            if let played = album.played {
+                result.lastPlayedAt = (try? Date(played, strategy: .iso8601))
+                    ?? (try? Date(played, strategy: .iso8601.time(includingFractionalSeconds: true)))
+            }
+            return result
+        }
+    }
+
     public func artist(id: String) async throws -> MusicArtist { mapArtist(try await artistNode(id)) }
     public func album(id: String) async throws -> MusicAlbum { mapAlbum(try await albumNode(id)) }
 
@@ -169,8 +291,20 @@ public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityRep
 
     public func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest {
         let song = try await songNode(trackID)
-        let direct = ["mp3", "aac", "m4a", "flac", "alac", "wav", "aiff", "aif", "mp4"]
-            .contains(song.suffix?.lowercased() ?? "")
+        let hint = MediaFormatHint(container: song.suffix, mimeType: song.contentType)
+        let mimeContainer: String? = switch hint.mimeType?.split(separator: ";").first {
+        case "audio/flac", "audio/x-flac": "flac"
+        case "audio/eac3", "audio/ec3": "eac3"
+        case "audio/mp4", "audio/x-m4a": "m4a"
+        default: nil
+        }
+        let container = hint.container ?? mimeContainer
+        let codec = NativeMusicFormat.codec(nil, container: container) ?? container
+        let direct = container.map {
+            ["mp3", "aac", "flac", "alac", "wav", "aiff", "aif"].contains($0)
+                || NativeMusicFormat.mp4Containers.contains($0)
+                || NativeMusicFormat.enhancedAC3Containers.contains($0)
+        } ?? false
         let resource = try AuthenticatedHTTPResource(pathBase: .configuredBaseURL, path: "rest/stream.view", queryItems: [
             .init(name: "id", value: trackID),
             .init(name: "format", value: direct ? "raw" : "mp3")
@@ -178,19 +312,19 @@ public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityRep
         let locator = try AuthenticatedHTTPPlaybackLocator(
             provider: .subsonic, accountID: context.accountID, credentialRevision: context.credentialRevision,
             itemID: trackID, deliveryMode: direct ? .directFile : .serverTranscode,
-            formatHint: MediaFormatHint(container: direct ? song.suffix : "mp3"),
+            formatHint: MediaFormatHint(container: direct ? container : "mp3"),
             purpose: .audioStream, resource: resource
         )
         return AudioPlaybackRequest(
             track: mapTrack(song), playbackSource: .authenticatedHTTP(locator),
             isTranscoding: !direct,
-            quality: PlaybackQuality(isDirectPlay: direct, codec: song.suffix, container: song.suffix,
+            quality: PlaybackQuality(isDirectPlay: direct, codec: codec, container: container,
                                      bitrate: direct ? song.bitRate.flatMap {
                                          (0...Int.max / 1000).contains($0) ? $0 * 1000 : nil
                                      } : nil,
                                      sampleRate: direct ? song.samplingRate : nil,
-                                     bitDepth: direct ? song.bitDepth : nil,
-                                     channels: song.channelCount, transcodeCodec: direct ? nil : "mp3")
+                                     bitDepth: direct && codec != "eac3" ? song.bitDepth : nil,
+                                     channels: direct ? song.channelCount : nil, transcodeCodec: direct ? nil : "mp3")
         )
     }
 

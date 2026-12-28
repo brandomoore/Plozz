@@ -6,6 +6,7 @@ import CoreNetworking
 ///
 /// MAL uses form-encoded bodies for OAuth and the list update endpoints, not JSON.
 struct MALClient: Sendable {
+    static let mutationGate = ConcurrencyLimiter(limit: 1)
     let config: MALConfig
     let http: HTTPClient
 
@@ -112,25 +113,6 @@ struct MALClient: Sendable {
 
     // MARK: - Anime list
 
-    /// `GET /v2/anime?q=…` — searches MAL's catalog, returning the top match's id.
-    /// Fallback for anime whose AniDB id isn't in the ARM map (e.g. brand-new
-    /// seasons), so a MAL-only user still gets list updates.
-    func searchAnimeID(title: String, accessToken: String) async throws -> Int? {  // l10n:content — media title used as a MyAnimeList search query parameter
-        let endpoint = Endpoint(
-            method: .get,
-            path: "/anime",
-            queryItems: [
-                URLQueryItem(name: "q", value: title),
-                URLQueryItem(name: "limit", value: "1"),
-                URLQueryItem(name: "fields", value: "id")
-            ],
-            headers: ["Authorization": "Bearer \(accessToken)"]
-        )
-        let result = try await http.decode(MALAnimeSearchResponse.self, from: endpoint, baseURL: apiBaseURL)
-        return result.data.first?.node.id
-    }
-
-    /// `PATCH /v2/anime/{anime_id}/my_list_status` — updates the user's list entry.
     /// `GET /v2/users/@me/animelist?status=plan_to_watch` — the plan-to-watch list.
     func planToWatch(accessToken: String) async throws -> MALAnimeListResponse {
         let limit = 1_000
@@ -196,7 +178,7 @@ struct MALClient: Sendable {
         let endpoint = Endpoint(
             method: .delete,
             path: "/anime/\(animeID)/my_list_status",
-            headers: ["Authorization": "Bearer \(accessToken)"]
+            headers: ["Authorization": "Bearer \(accessToken)"], redirectPolicy: .doNotFollow
         )
         _ = try await http.send(endpoint, baseURL: apiBaseURL)
     }
@@ -224,10 +206,20 @@ struct MALClient: Sendable {
             headers: [
                 "Authorization": "Bearer \(accessToken)",
                 "Content-Type": "application/x-www-form-urlencoded"
-            ]
+            ], redirectPolicy: .doNotFollow
         )
         endpoint.body = formBody(parameters)
-        _ = try await http.send(endpoint, baseURL: apiBaseURL)
+        endpoint.maximumResponseBytes = 1_024 * 1_024
+        endpoint.redactsURLForLogging = true
+        let (data, response) = try await http.send(endpoint, baseURL: apiBaseURL)
+        guard response.statusCode == 200, data.count <= 1_024 * 1_024 else { throw AppError.invalidResponse }
+        let reply: MALHistoryEntry.Status
+        do { reply = try JSONDecoder().decode(MALHistoryEntry.Status.self, from: data) }
+        catch { throw AppError.invalidResponse }
+        let entry = MALHistoryEntry(node: .init(id: animeID, title: nil, media_type: nil), list_status: reply)
+        let observed = try entry.observation().mutationListProgress()
+        guard reply.is_rewatching == false, status.map({ $0.rawValue == reply.status }) ?? true,
+              numWatchedEpisodes.map({ $0 == observed.episodesWatched }) ?? true else { throw AppError.invalidResponse }
     }
 
     // MARK: - Helpers

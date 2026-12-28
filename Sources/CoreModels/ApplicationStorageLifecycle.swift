@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 public protocol ApplicationStorageParticipant: AnyObject, Sendable {
     func prepareForSuspension() async
@@ -6,7 +7,7 @@ public protocol ApplicationStorageParticipant: AnyObject, Sendable {
 
 /// Process-wide admission for actor-confined stores. Register before opening a
 /// connection, and check admission before each new operation or lazy reopen.
-public final class ApplicationStorageLifecycle: @unchecked Sendable {
+public final class ApplicationStorageLifecycle: Observable, @unchecked Sendable {
     public static let shared = ApplicationStorageLifecycle()
 
     private struct Participant {
@@ -14,6 +15,7 @@ public final class ApplicationStorageLifecycle: @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    private let observation = ObservationRegistrar()
     private var active = true
     private var revision: UInt64?
     private var participants: [ObjectIdentifier: Participant] = [:]
@@ -21,6 +23,12 @@ public final class ApplicationStorageLifecycle: @unchecked Sendable {
     public init() {}
 
     public var isActive: Bool { lock.withLock { active } }
+
+    /// UI tasks observe admission; SQLite progress handlers use the untracked fast path.
+    public var acceptsCatalogLoads: Bool {
+        observation.access(self, keyPath: \.acceptsCatalogLoads)
+        return isActive
+    }
 
     public func checkAccess() throws {
         guard isActive else { throw CancellationError() }
@@ -34,7 +42,9 @@ public final class ApplicationStorageLifecycle: @unchecked Sendable {
     }
 
     public func setApplicationActive(_ active: Bool, revision: UInt64) async {
-        let stores = transition(active: active, revision: revision)
+        let stores = observation.withMutation(of: self, keyPath: \.acceptsCatalogLoads) {
+            transition(active: active, revision: revision)
+        }
         await withTaskGroup(of: Void.self) { group in
             for store in stores {
                 group.addTask { await store.prepareForSuspension() }

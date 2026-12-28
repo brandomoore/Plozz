@@ -53,8 +53,10 @@ public final class LiveChannelExternalPlaybackPolicy {
         if player.allowsExternalPlayback != isAllowed {
             player.allowsExternalPlayback = isAllowed
         }
-        if player.usesExternalPlaybackWhileExternalScreenIsActive != isAllowed {
-            player.usesExternalPlaybackWhileExternalScreenIsActive = isAllowed
+        // Keep explicit AirPlay available without letting AVPlayer replace the
+        // second-screen scene (and its subtitle overlay) with video alone.
+        if player.usesExternalPlaybackWhileExternalScreenIsActive {
+            player.usesExternalPlaybackWhileExternalScreenIsActive = false
         }
     }
 }

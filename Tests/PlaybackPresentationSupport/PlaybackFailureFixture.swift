@@ -1,14 +1,19 @@
 import CoreModels
 import CoreUI
+import FeatureSettings
 @testable import FeaturePlayback
 import SwiftUI
 
 struct PlaybackFailureFixture: View {
+    var versions: PlayerVersionMenuModel?
     @State private var closed = false
     @State private var action = ""
     private var arguments: [String] { ProcessInfo.processInfo.arguments }
 
     private var report: PlaybackDiagnosticReport {
+        if versions != nil {
+            return .onDemand(error: .sourceUnavailable, provider: .jellyfin, engine: nil, stage: .preparation)
+        }
         if arguments.contains("--failure-live") {
             return .playback(.init(failure: .startupTimedOut))
         }
@@ -33,17 +38,22 @@ struct PlaybackFailureFixture: View {
                 }
             } else {
                 StreamingPlaybackFailureView(
-                    message: report.message!, report: report,
+                    message: report.message!, report: report, versions: versions,
                     onRetry: { action = "Retried" }, onDismiss: { closed = true }
                 )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
+        .onAppear { versions?.onSelect = { action = "Selected \($0)" } }
+        .onDisappear { versions?.onSelect = nil }
         .overlay(alignment: .bottom) {
             Text(verbatim: action).foregroundStyle(.white).accessibilityIdentifier("failure-fixture-action")
         }
         .environment(\.themePalette, arguments.contains("--failure-light") ? .light : .dark)
+        .environment(\.diagnosticSubmissionForm, IssueDiagnosticSubmissionForm(
+            sharingEnabled: .constant(true), isConfigured: true, submit: { _, _ in .failed }
+        ))
         .environment(\.colorScheme, arguments.contains("--failure-light") ? .light : .dark)
         .environment(\.layoutDirection, arguments.contains("--failure-rtl") ? .rightToLeft : .leftToRight)
         .environment(\.plozzReducePanelGlass, arguments.contains("--failure-reduced"))

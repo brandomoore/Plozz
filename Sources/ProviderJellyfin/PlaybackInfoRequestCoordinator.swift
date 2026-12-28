@@ -7,10 +7,13 @@ import Foundation
 public actor PlaybackInfoRequestCoordinator {
     public static let shared = PlaybackInfoRequestCoordinator()
 
+    struct ServerBusy: Error {}
+
     struct Key: Hashable, Sendable {
         let scope: UUID
         let userID: String
         let itemID: String
+        var revision: String?
     }
 
     private final class Cancellation: @unchecked Sendable {
@@ -52,6 +55,28 @@ public actor PlaybackInfoRequestCoordinator {
 
     init(backoff: Duration) {
         self.backoff = backoff
+    }
+
+    /// Only read-only inventory may resume automatically; never replay a POST
+    /// that might already have allocated a playback session.
+    func inventory(
+        server: String, key: Key, retryRateLimit: Bool = true,
+        onlyIfIdle: Bool = false,
+        operation: @escaping @Sendable () async throws -> PlaybackInfoResponse
+    ) async throws -> PlaybackInfoResponse {
+        // A page that has gone by must never leave a backlog ahead of Play.
+        if onlyIfIdle, active[server] != nil || blocked[server].map({ $0.until > .now }) == true {
+            throw ServerBusy()
+        }
+        do {
+            return try await run(server: server, inventoryKey: key, operation: operation)
+        } catch let error as AppError {
+            guard !onlyIfIdle, retryRateLimit, case .rateLimited = error,
+                  let pause = blocked[server], case .rateLimited = pause.error,
+                  ContinuousClock.now.duration(to: pause.until) <= .seconds(30) else { throw error }
+            try await Task.sleep(until: pause.until, clock: .continuous)
+            return try await run(server: server, inventoryKey: key, operation: operation)
+        }
     }
 
     func run(

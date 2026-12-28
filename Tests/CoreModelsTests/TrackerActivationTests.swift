@@ -4,6 +4,21 @@ import XCTest
 
 final class TrackerActivationTests: XCTestCase {
     @MainActor
+    func testOptInOnlyTrackerSnapshotDoesNotAdmitUnseenProfilesOrGrants() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let activation = TrackerActivationStore("mdblist", defaults: defaults, defaultEnabled: false)
+        let snapshot = activation.snapshot()
+        XCTAssertNil(snapshot.admission(for: "first"))
+        try activation.setEnabled(true, for: "first")
+        XCTAssertNotNil(snapshot.admission(for: "first"))
+        XCTAssertNil(snapshot.admission(for: "replacement"))
+        activation.setNamespace("other") {}
+        XCTAssertNil(activation.admission(for: "first"))
+    }
+
+    @MainActor
     func testPauseIsPerGrantAndProfileAndDoesNotReviveOldAdmission() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -71,6 +86,21 @@ final class TrackerActivationTests: XCTestCase {
         await restored.drain()
         let sent = await playback.sent
         XCTAssertEqual(sent, ["server", "simkl"])
+    }
+
+    func testDelayedStopCannotBorrowNewGrantOrSuppressUnrelatedPendingWork() async {
+        let recorder = MirrorRecorder(["trakt": "new", "simkl": "same"])
+        let reconciler = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: recorder)
+        func watch(_ id: String) -> WatchMutation {
+            let intent = TraktScrobbleIntent(kind: .movie, title: nil, year: nil, seasonNumber: nil,
+                                             episodeNumber: nil, providerIDs: ["tmdb": id], progress: 100)
+            return WatchMutation(capturedAt: Date(), canonicalMediaID: id, targets: [], trakt: intent)
+        }
+        await reconciler.enqueue(watch("1"))
+        await reconciler.finishLiveSession(accountID: "server", itemID: "2", mutation: watch("2"),
+                                           trackerAdmissions: ["trakt": "old", "simkl": "same"])
+        let sent = await recorder.sent
+        XCTAssertEqual(sent.sorted(), ["simkl", "simkl", "trakt"])
     }
 
     func testPendingWorkForReplacedAdmissionIsNotDeliveredOnRetry() async {

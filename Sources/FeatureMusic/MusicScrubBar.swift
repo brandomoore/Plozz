@@ -1,7 +1,46 @@
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 import UIKit
+import CoreModels
 import CoreUI
+
+struct MusicFormatBadge: View {
+    let quality: PlaybackQuality
+    @ScaledMetric(relativeTo: .caption) private var scale: CGFloat = 1
+
+    var body: some View {
+        if let format = quality.detectedFormat {
+            let label: Text = switch format {
+            case .atmos: Text(verbatim: "Atmos")
+            case .lossless: Text(quality.headline)
+            case .codec(let name): Text(verbatim: name)
+            }
+            HStack(spacing: 4 * scale) {
+                Image(systemName: symbol(for: format))
+                    .accessibilityHidden(true)
+                label
+            }
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(.primary.opacity(0.85))
+            .padding(.horizontal, 7 * scale)
+            .padding(.vertical, 2 * scale)
+            .background(.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 5 * scale))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Audio format \(label)"))
+            .accessibilityValue(Text(verbatim: quality.detail ?? ""))
+        }
+    }
+
+    private func symbol(for format: PlaybackQuality.DetectedFormat) -> String {
+        switch format {
+        case .atmos: "dot.radiowaves.left.and.right"
+        case .lossless: "waveform.path"
+        case .codec: quality.isDirectPlay ? "waveform" : "arrow.triangle.2.circlepath"
+        }
+    }
+}
 
 /// Observable scrub state shared between the UIKit gesture surface (which writes
 /// it) and the SwiftUI bar (which only reads it). Keeping the gesture handling in

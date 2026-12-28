@@ -53,6 +53,7 @@ public struct LiveChannelEngineSnapshot: Equatable, Sendable {
     public var position: TimeInterval
     public var bufferedPosition: TimeInterval
     public var seekableRange: ClosedRange<TimeInterval>?
+    public var canSeekArchive: Bool
     public var behindLiveSeconds: TimeInterval?
     public var route: LiveChannelEngineRoute
     public var isAtLiveEdge: Bool?
@@ -63,6 +64,7 @@ public struct LiveChannelEngineSnapshot: Equatable, Sendable {
         position: TimeInterval = 0,
         bufferedPosition: TimeInterval = 0,
         seekableRange: ClosedRange<TimeInterval>? = nil,
+        canSeekArchive: Bool = false,
         behindLiveSeconds: TimeInterval? = nil,
         route: LiveChannelEngineRoute = .none,
         isAtLiveEdge: Bool? = nil
@@ -72,26 +74,32 @@ public struct LiveChannelEngineSnapshot: Equatable, Sendable {
         self.position = position
         self.bufferedPosition = bufferedPosition
         self.seekableRange = seekableRange
+        self.canSeekArchive = canSeekArchive
         self.behindLiveSeconds = behindLiveSeconds
         self.route = route
         self.isAtLiveEdge = isAtLiveEdge
     }
 }
 
+public typealias LiveChannelRewindPolicy = CoreModels.LiveChannelRewindPolicy
+
 /// Process-wide audio and display ownership for independently retained live players.
 public struct LiveChannelOutputPolicy: Equatable, Sendable {
     public var isAudible: Bool
     public var sharesAudioSession: Bool
     public var suppressesDisplayMatching: Bool
+    public var allowsFastJoin: Bool
 
     public init(
         isAudible: Bool = true,
         sharesAudioSession: Bool = false,
-        suppressesDisplayMatching: Bool = false
+        suppressesDisplayMatching: Bool = false,
+        allowsFastJoin: Bool = true
     ) {
         self.isAudible = isAudible
         self.sharesAudioSession = sharesAudioSession
         self.suppressesDisplayMatching = suppressesDisplayMatching
+        self.allowsFastJoin = allowsFastJoin
     }
 }
 
@@ -114,9 +122,18 @@ public protocol LiveChannelEngine: VideoEngine {
     var recoverableProgrammeIssue: LibraryChannelError? { get }
     var currentLibraryItem: LibraryChannelItem? { get }
     func configureLiveOutput(_ policy: LiveChannelOutputPolicy)
+    #if os(iOS)
+    /// Keep the live player running while AVKit takes over, including before will-start.
+    func setLivePresentationContinuation(_ enabled: Bool)
+    #endif
     func setWatching(_ isWatching: Bool)
     func loadChannel(_ input: LiveChannelInput) async throws
+    func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws
+    func loadChannel(_ input: LiveChannelInput, localRewind: Bool, preparesRewind: Bool) async throws
+    func promoteLocalRewind() -> Bool
+    func demoteLocalRewind() -> Bool
     func loadLive(url: URL, httpHeaders: [String: String]) async
+    func loadArchive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval?) async throws
     func seekToLiveEdge() async
     /// A scrub preview `seconds` into the seekable window (from its oldest end),
     /// or nil when the engine can't produce one.
@@ -124,6 +141,11 @@ public protocol LiveChannelEngine: VideoEngine {
 }
 
 public extension LiveChannelEngine {
+    func promoteLocalRewind() -> Bool { false }
+    func demoteLocalRewind() -> Bool { false }
+    func loadChannel(_ input: LiveChannelInput, localRewind: Bool, preparesRewind: Bool) async throws {
+        try await loadChannel(input, localRewind: localRewind)
+    }
     var isAudioOnlyPlaybackReady: Bool { false }
     var onLiveOutputReadinessChanged: (@MainActor () -> Void)? {
         get { nil }
@@ -140,12 +162,23 @@ public extension LiveChannelEngine {
         set {}
     }
     func configureLiveOutput(_ policy: LiveChannelOutputPolicy) {}
+    #if os(iOS)
+    func setLivePresentationContinuation(_ enabled: Bool) {}
+    #endif
     func setWatching(_ isWatching: Bool) {}
     func liveScrubThumbnail(secondsIntoWindow seconds: TimeInterval, maxWidth: Int) async -> CGImage? { nil }
+    func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws {
+        try await loadChannel(input)
+    }
+    func loadArchive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval?) async throws {
+        throw LiveChannelInputError.unsupportedSource
+    }
     func loadChannel(_ input: LiveChannelInput) async throws {
         switch input {
         case .stream(let url, let headers):
             await loadLive(url: url, httpHeaders: headers)
+        case .archive(let url, let headers, let duration):
+            try await loadArchive(url: url, httpHeaders: headers, requestedDuration: duration)
         case .libraryChannel:
             throw LiveChannelInputError.unsupportedSource
         }

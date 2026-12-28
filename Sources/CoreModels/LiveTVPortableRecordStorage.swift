@@ -1,10 +1,57 @@
 import Foundation
 import os
+import zlib
+
+/// A packed journal record must save at least half its payload. Charging that
+/// half even when the file is smaller also bounds the work to reopen the journal.
+enum LiveTVJournalPayload {
+    static let journalLimit = 128 * 1_024 * 1_024
+    static let unpackedLimit = journalLimit * 2
+
+    static func packedBudget(_ count: Int) -> Int { (count + 1) / 2 }
+
+    static func pack(_ bytes: Data) throws -> Data? {
+        guard bytes.count >= 8 * 1_024 else { return nil }
+        var length = UInt(packedBudget(bytes.count) - 4)
+        var result = Data(count: Int(length) + 4)
+        let status = result.withUnsafeMutableBytes { output in
+            output.storeBytes(of: UInt32(bytes.count).bigEndian, as: UInt32.self)
+            return bytes.withUnsafeBytes { input in
+                compress2(output.bindMemory(to: UInt8.self).baseAddress?.advanced(by: 4), &length,
+                          input.bindMemory(to: UInt8.self).baseAddress, UInt(bytes.count), Z_BEST_SPEED)
+            }
+        }
+        if status == Z_BUF_ERROR { return nil }
+        guard status == Z_OK else { throw CocoaError(.fileWriteUnknown) }
+        result.count = Int(length) + 4
+        return result
+    }
+
+    static func unpack(_ bytes: Data) throws -> Data {
+        guard bytes.count > 4 else { throw LiveTVPortableStateError.invalidRecord }
+        let expected = bytes.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+        guard (1...LiveTVPortableRecord.maximumBytes).contains(expected),
+              bytes.count <= packedBudget(expected) else { throw LiveTVPortableStateError.invalidRecord }
+        var length = UInt(expected)
+        var consumed = UInt(bytes.count - 4)
+        var output = Data(count: expected)
+        let status = output.withUnsafeMutableBytes { destination in
+            bytes.withUnsafeBytes { source in
+                uncompress2(destination.bindMemory(to: UInt8.self).baseAddress, &length,
+                            source.bindMemory(to: UInt8.self).baseAddress?.advanced(by: 4), &consumed)
+            }
+        }
+        guard status == Z_OK, consumed == bytes.count - 4, length == expected else {
+            throw LiveTVPortableStateError.invalidRecord
+        }
+        return output
+    }
+}
 
 /// Worker-written backing, immutable after publication; never an authoritative sync store.
 final class LiveTVPortableRecordStorage: @unchecked Sendable {
     static let maximumResidentBytes = 4 * 1_024 * 1_024
-    static let maximumStoredBytes = 128 * 1_024 * 1_024
+    static let maximumStoredBytes = LiveTVJournalPayload.unpackedLimit
     private static let logger = Logger(subsystem: "com.plozz.app", category: "live-tv-sync")
     private(set) var residentBytes = 0
     private(set) var storedBytes = 0

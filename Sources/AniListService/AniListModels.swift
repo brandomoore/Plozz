@@ -58,19 +58,10 @@ struct AniListSaveMediaListData: Decodable {
 
 struct AniListMediaListEntry: Decodable {
     let id: Int
+    let userId: Int
+    let mediaId: Int
     let status: String?
     let progress: Int?
-}
-
-/// Search result for looking up anime by external IDs.
-struct AniListSearchData: Decodable {
-    let Media: AniListMediaResult?
-}
-
-struct AniListMediaResult: Decodable {
-    let id: Int
-    let title: AniListTitle?
-    let episodes: Int?
 }
 
 struct AniListTitle: Decodable {
@@ -121,10 +112,7 @@ struct AniListPlanningData: Decodable, Equatable {
     var Page: AniListPlanningPage?
 }
 
-struct AniListMediaListLookup: Decodable, Equatable {
-    var id: Int?
-}
-
-struct AniListMediaListLookupData: Decodable, Equatable {
-    var MediaList: AniListMediaListLookup?
+struct AniListDeleteData: Decodable {
+    struct Result: Decodable { let deleted: Bool }
+    let DeleteMediaListEntry: Result
 }

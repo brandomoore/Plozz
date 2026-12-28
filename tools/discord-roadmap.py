@@ -11,12 +11,12 @@ from pathlib import Path
 import re
 import runpy
 import sys
-from urllib.parse import quote
 
 
 RES = runpy.run_path(str(Path(__file__).with_name("testflight-resolutions.py")))
 ANN = RES["ANNOUNCEMENTS"]
 BRIDGE = ANN.BRIDGE
+app_store_builds = ANN.app_store_builds
 Error = BRIDGE.BridgeError
 CHANNEL = "1567621289106219069"
 MAINTAINER = "brandomoore"
@@ -50,49 +50,6 @@ def title_text(text):
     return re.sub(r"([\\`*_{}\[\]()<>#|~])", r"\\\1", text).replace("@", "@\u200b")
 
 
-def app_store_builds(apple):
-    apps, _ = ANN.apple_collection(apple, "/apps", {"filter[bundleId]": ANN.BUNDLE, "limit": 200})
-    app = ANN.only(apps, "Plozz App Store Connect app")
-    versions, included = ANN.apple_collection(
-        apple, f"/apps/{quote(app['id'], safe='')}/appStoreVersions",
-        {"include": "build", "limit": 200},
-    )
-    current = {}
-    for version in versions:
-        attributes = version["attributes"]
-        platform = attributes["platform"]
-        if platform not in ANN.PLATFORMS:
-            continue
-        # Both Apple API spellings are explicit distribution states, not approval,
-        # preorder, phased-release progress, or pending developer release.
-        state = attributes.get("appVersionState") or attributes.get("appStoreState")
-        if state not in ("READY_FOR_DISTRIBUTION", "READY_FOR_SALE"):
-            continue
-        number = ANN.NOTES.version_parts(attributes["versionString"], (3,))
-        previous = current.get(platform)
-        if previous:
-            previous_number = ANN.NOTES.version_parts(previous["attributes"]["versionString"], (3,))
-            if number == previous_number:
-                raise Error("Duplicate distributed App Store versions exist for one platform.")
-            if number < previous_number:
-                continue
-        # Apple can retain the distribution state on superseded versions.
-        current[platform] = version
-    releases = []
-    for platform, version in current.items():
-        attributes = version["attributes"]
-        build = ANN.related(version, "build", included)
-        if build.get("processingState") != "VALID":
-            raise Error("A live App Store version has an unverified build.")
-        ANN.NOTES.build_parts(build["version"])
-        ANN.NOTES.version_parts(attributes["versionString"], (3,))
-        releases.append({
-            "marketing": attributes["versionString"], "build": build["version"],
-            "platforms": {platform},
-        })
-    return releases
-
-
 def verified_releases(releases, published):
     result = []
     for release in releases:
@@ -123,8 +80,6 @@ def delivery_stage(receipt, events, beta, store):
     if not any(d["issue"] == receipt["issue"] and set(d["platforms"]) == set(receipt["platforms"])
                for d in declarations):
         raise Error("A roadmap delivery receipt does not match its fixing commit.")
-    if not RES["ancestor"](commit, "HEAD"):
-        raise Error("A roadmap fixing commit is not in the checked-out main history.")
     declared = datetime.fromisoformat(RES["git"]("show", "-s", "--format=%cI", commit))
     if any(e.get("event") == "reopened" and datetime.fromisoformat(
             e["created_at"].replace("Z", "+00:00")) >= declared for e in events):
@@ -318,7 +273,7 @@ def main():
     index = BRIDGE.GitHubIndex(github)
     apple = BRIDGE.API("App Store Connect", ANN.apple_token())
     published = github.pages(f"/repos/{BRIDGE.REPO}/releases")
-    beta = verified_releases(ANN.available_builds(apple, (0,)), published)
+    beta = verified_releases(ANN.available_builds(apple, (0,), platforms=ANN.RESOLUTION_PLATFORMS), published)
     store = verified_releases(app_store_builds(apple), published)
     stages = board(index, beta, store)
     synchronize(discord, channel, stages, publish=publish, pin=args.pin_guide, read_only=args.make_read_only)

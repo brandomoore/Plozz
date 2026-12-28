@@ -66,6 +66,8 @@ public struct CrashReportContext: Sendable {
         let platform = "tvOS"
         #elseif os(iOS)
         let platform = "iOS"
+        #elseif os(macOS)
+        let platform = "macOS"
         #else
         let platform = "Apple OS"
         #endif

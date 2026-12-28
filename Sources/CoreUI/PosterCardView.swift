@@ -3,6 +3,31 @@ import SwiftUI
 import CoreModels
 import MetadataKit
 
+public struct WatchlistRemovalOverlay: View {
+    public init() {}
+
+    static var status: LocalizedStringResource {
+        LocalizedStringResource(
+            "watchlist.status.removing", defaultValue: "Removing…",
+            comment: "Status shown over dimmed artwork while a title is being removed from the Watchlist."
+        )
+    }
+
+    public var body: some View {
+        ZStack {
+            Color.black.opacity(0.76)
+            VStack(spacing: 10) {
+                ProgressView().controlSize(.large).tint(.white)
+                Text(Self.status)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.white)
+            }
+        }
+        .allowsHitTesting(false)
+        .transition(.opacity)
+    }
+}
+
 /// A focusable poster/landscape card for a `MediaItem`, with artwork, a watched
 /// progress bar, and title/subtitle. The standard building block of Home rows
 /// and library grids.
@@ -22,15 +47,20 @@ public struct PosterCardView: View {
     /// at a glance is the whole job of the card.
     private let showsSeriesArtwork: Bool
     private let textlessBackdropStore: TextlessBackdropStore
+    private var textlessKey: String?
+    private var textlessResolutionIdentity: String?
     private let enablesAsyncArtworkFallback: Bool
     private let reservesSubtitleSpace: Bool
     /// Caller-owned caption context without changing the navigable media item's metadata.
     private let captionSubtitle: LocalizedStringResource?
+    private let compactCaptionSubtitle: CompactCardSubtitle?
+    private let accessibilitySubtitle: LocalizedStringResource?
     /// Optional caller-owned context cue. It occupies the artwork's top-leading
     /// slot, leaving watch state (top-trailing) and progress (bottom) untouched.
     ///
     /// Callers distinguish localized copy from preformatted content with `Text`.
-    private let statusCueText: Text?
+    private var statusCueText: Text?
+    private var libraryMark: MediaLibraryMark?
     /// When `true`, selecting the card starts playback immediately (Continue
     /// Watching, landscape library rows) rather than opening a detail page. Such
     /// cards show the resume chip — play glyph + progress bar + time-remaining —
@@ -57,9 +87,11 @@ public struct PosterCardView: View {
 
     private struct ArtworkOnlyConfiguration {
         let cornerRadius: CGFloat
+        let cornerStyle: RoundedCornerStyle
         let playbackTextSize: CGFloat
         let playbackInset: CGFloat
         let showsPlaybackIndicators: Bool
+        let showsCornerStatus: Bool
     }
 
     @PlozzCardFocus private var isFocused: Bool
@@ -76,7 +108,11 @@ public struct PosterCardView: View {
     @State private var settledTextlessIdentity: String?
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
     @Environment(\.plozzMetrics) private var metrics
+    @Environment(\.themePalette) private var palette
+    @Environment(\.plozzArtworkSourceReady) private var artworkSourceReady
     @Environment(\.locale) private var locale
+    @Environment(\.plozzShowsLibraryStatusText) private var showsLibraryStatusText
+    @Environment(\.plozzSeerConnected) private var seerConnected
     @Environment(\.plozzShowsUnwatchedEpisodeCount) private var showsUnwatchedEpisodeCount
     @Environment(\.plozzShowsProgressBars) private var showsProgressBars
     /// Per-profile card presentation (framed glass card vs borderless artwork).
@@ -121,6 +157,8 @@ public struct PosterCardView: View {
         enablesAsyncArtworkFallback: Bool = true,
         reservesSubtitleSpace: Bool = true,
         captionSubtitle: LocalizedStringResource? = nil,
+        compactCaptionSubtitle: CompactCardSubtitle? = nil,
+        accessibilitySubtitle: LocalizedStringResource? = nil,
         statusCue: Text? = nil,
         playsOnSelect: Bool = false,
         showsResumeChip: Bool = false,
@@ -142,6 +180,8 @@ public struct PosterCardView: View {
         self.enablesAsyncArtworkFallback = enablesAsyncArtworkFallback && artworkPolicy.allowsOnlineFallback
         self.reservesSubtitleSpace = reservesSubtitleSpace
         self.captionSubtitle = captionSubtitle
+        self.compactCaptionSubtitle = compactCaptionSubtitle
+        self.accessibilitySubtitle = accessibilitySubtitle
         self.statusCueText = statusCue
         self.playsOnSelect = playsOnSelect
         self.showsResumeChipOverride = showsResumeChip
@@ -162,7 +202,7 @@ public struct PosterCardView: View {
     }
 
     private var hidesPlaybackStatus: Bool {
-        hideThumbnail || presentationArtworkPolicy.area == .continueWatching
+        hideThumbnail || presentationArtworkPolicy.area == .continueWatching || libraryMark == .notInLibrary
     }
 
     /// A poster-shaped episode card is masked by *narrowing its sources*, not by
@@ -200,6 +240,17 @@ public struct PosterCardView: View {
     }
 
     private var cardAccessibilityValue: String? {
+        guard var label = libraryMark?.accessibilityLabel else { return cardAccessibilitySubtitle }
+        label.locale = locale
+        let status = String(localized: label) // l10n:content — native poster accessibility boundary
+        return [cardAccessibilitySubtitle, status].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private var cardAccessibilitySubtitle: String? {
+        if var accessibilitySubtitle {
+            accessibilitySubtitle.locale = locale
+            return String(localized: accessibilitySubtitle) // l10n:content — native accessibility boundary
+        }
         let subtitle = usesProgressOnly ? cardSubtitle(showsRuntime: true)
             : (showsSeriesArtwork ? nil : subtitleText)
         guard var count = MediaPlaybackIndicatorState(item).episodeCountAccessibilityLabel(
@@ -229,18 +280,41 @@ public struct PosterCardView: View {
     /// Reuses Home's artwork and playback chrome inside a caller-owned button,
     /// without installing a second focus target, context menu, or detail transition.
     public func artworkOnly(
-        cornerRadius: CGFloat, playbackTextSize: CGFloat, playbackInset: CGFloat,
-        showsPlaybackIndicators: Bool = true
+        cornerRadius: CGFloat, cornerStyle: RoundedCornerStyle = .continuous, playbackTextSize: CGFloat, playbackInset: CGFloat,
+        showsPlaybackIndicators: Bool = true, showsCornerStatus: Bool = true
     ) -> Self {
         var result = self
         result.artworkOnlyConfiguration = ArtworkOnlyConfiguration(
-            cornerRadius: cornerRadius, playbackTextSize: playbackTextSize,
-            playbackInset: playbackInset, showsPlaybackIndicators: showsPlaybackIndicators
+            cornerRadius: cornerRadius, cornerStyle: cornerStyle, playbackTextSize: playbackTextSize,
+            playbackInset: playbackInset, showsPlaybackIndicators: showsPlaybackIndicators,
+            showsCornerStatus: showsCornerStatus
         )
         return result
     }
 
     public var body: some View {
+        // Share the lookup identity across this rendering and its callbacks, not
+        // the answer: preparation may settle between first paint and the next read.
+        var card = self
+        if showsLibraryStatusText, statusCueText == nil, artworkOnlyConfiguration == nil {
+            card.libraryMark = MediaPlaybackIndicatorState(item).visibleLibraryMark(
+                hidesStatus: hidesPlaybackStatus, seerConnected: seerConnected
+            )
+            if card.libraryMark == .notInLibrary {
+                card.statusCueText = Text(MediaLibraryMark.notInLibrary.accessibilityLabel)
+            }
+        }
+        if usesLogoArtwork, seriesSource.prefersTextlessBackdrop {
+            let key = TextlessBackdropStore.key(for: item)
+            card.textlessKey = key
+            if enablesAsyncArtworkFallback {
+                card.textlessResolutionIdentity = "\(key)|\(seriesSource.identity)"
+            }
+        }
+        return card.renderedCard
+    }
+
+    @ViewBuilder private var renderedCard: some View {
         if let configuration = artworkOnlyConfiguration {
             artworkSurface(
                 cornerRadius: configuration.cornerRadius,
@@ -338,7 +412,7 @@ public struct PosterCardView: View {
         if showsSeriesArtwork {
             return style == .poster ? .extendedPortrait(blurredReflection: !reduceTransparency) : .extended
         }
-        if PosterCardPresentation.fitsContainerArtwork(for: item.kind) { return .fitted }
+        if PosterCardPresentation.fitsArtwork(for: item) { return .fitted }
         return hideThumbnail && !nativeUsesProtectedArtwork ? .blurred : .original
     }
 
@@ -378,18 +452,20 @@ public struct PosterCardView: View {
                 NativeTVPoster(
                     image: image,
                     artworkIdentity: identity,
+                    revealSubject: item.stablePresentationID,
                     treatment: nativePosterTreatment,
                     aspectRatio: borderlessAspectRatio,
                     fallbackWidth: size.width,
                     title: nativePosterTitle,
                     subtitle: cardAccessibilityValue,
-                    overlay: nativePosterOverlay(hasArtwork: image != nil),
+                    overlay: nativePosterOverlay(hasArtwork: image != nil, unavailable: unavailable(image, identity)),
                     indicators: hidesPlaybackStatus ? nil : .media(nativePlaybackIndicators.statusOnly),
                     artworkBackground: NativePosterArtworkBackground(
                         dimming: usesLogoArtwork && !suppressesSeriesLogo ? nativeArtworkDimming : 0,
                         scrim: showsResumeChip ? resumeChipOverlay.artworkScrim
                             : nativePlaybackIndicators.withoutStatus.artworkScrim
                     ),
+                    overlayContentToken: nativeOverlayContentToken(unavailable: unavailable(image, identity)),
                     focus: $isFocused,
                     source: detailTransitionSource,
                     action: selectCard
@@ -413,16 +489,78 @@ public struct PosterCardView: View {
 
     private var nativeArtworkReady: Bool { !usesLogoArtwork || textlessAnswerReady }
 
-    private func nativePosterOverlay(hasArtwork: Bool) -> some View {
+    private func unavailable(_ image: UIImage?, _ identity: String?) -> Bool {
+        nativeArtworkReady && image == nil && identity != nil
+    }
+
+    /// Everything ``nativePosterOverlay(hasArtwork:unavailable:)`` draws from
+    /// beyond the inputs ``NativePosterOverlayKey`` already compares. Focus is
+    /// deliberately absent for real artwork: the overlay reads it live through
+    /// ``PosterFocusReader``, so a focus move never needs to re-host it.
+    private struct NativeOverlayInputs: Equatable {
+        let item: MediaItem
+        let style: Style
+        let artworkPolicy: CardArtworkPolicy
+        let presentationPolicy: ArtworkPresentationPolicy
+        let spoilerSettings: SpoilerSettings
+        let showsSeriesArtwork: Bool
+        let showsResumeChip: Bool
+        let downloadState: MediaDownloadBadgeState?
+        let showsActionsMenu: Bool
+        let isPendingRemoval: Bool
+        let usesLogoArtwork: Bool
+        let suppressesSeriesLogo: Bool
+        let seriesArtworkReferences: [ArtworkReference]
+        let logoScope: String?
+        let captionsHidden: Bool
+        let playbackHeight: CGFloat
+        let showsUnwatchedEpisodeCount: Bool
+        let playbackDetails: ContinueWatchingPlaybackDetails
+        let landscapeTitleLogo: LandscapeTitleLogo
+        let unavailable: Bool
+        /// The placeholder's caption colors follow the drawn focus outline.
+        let placeholderFocused: Bool
+    }
+
+    /// `nil` when the overlay draws something that can't be compared (a
+    /// caller-built status cue), which keeps re-hosting it on every update.
+    private func nativeOverlayContentToken(unavailable: Bool) -> NativePosterOverlayContentToken? {
+        guard statusCueText == nil else { return nil }
+        return NativePosterOverlayContentToken(NativeOverlayInputs(
+            item: item,
+            style: style,
+            artworkPolicy: artworkPolicy,
+            presentationPolicy: inheritedArtworkPolicy,
+            spoilerSettings: spoilerSettings,
+            showsSeriesArtwork: showsSeriesArtwork,
+            showsResumeChip: showsResumeChip,
+            downloadState: downloadState,
+            showsActionsMenu: showsActionsMenu,
+            isPendingRemoval: isPendingRemoval,
+            usesLogoArtwork: usesLogoArtwork,
+            suppressesSeriesLogo: usesLogoArtwork && suppressesSeriesLogo,
+            seriesArtworkReferences: usesLogoArtwork ? seriesArtworkReferences : [],
+            logoScope: usesLogoArtwork ? continueWatchingLogoScope : nil,
+            captionsHidden: captionsHidden,
+            playbackHeight: artworkOnlyPlaybackHeight,
+            showsUnwatchedEpisodeCount: showsUnwatchedEpisodeCount,
+            playbackDetails: playbackDetails,
+            landscapeTitleLogo: landscapeTitleLogo,
+            unavailable: unavailable,
+            placeholderFocused: unavailable && !focusStyle.usesSystemEffect && surfaceFocused
+        ))
+    }
+
+    private func nativePosterOverlay(hasArtwork: Bool, unavailable: Bool) -> some View {
         PosterFocusReader(focus: $isFocused) { focused in
-            nativePosterIndicators(hasArtwork: hasArtwork)
+            nativePosterIndicators(hasArtwork: hasArtwork, unavailable: unavailable)
                 .plozzChromeFocused(focused)
         }
     }
 
-    private func nativePosterIndicators(hasArtwork: Bool) -> some View {
+    private func nativePosterIndicators(hasArtwork: Bool, unavailable: Bool) -> some View {
         ZStack {
-            if !hasArtwork {
+            if unavailable {
                 if PosterCardPresentation.usesFolderArtwork(for: item.kind) {
                     folderPlaceholderArtwork
                 } else {
@@ -460,13 +598,14 @@ public struct PosterCardView: View {
         cornerRadius: CGFloat, badgeInset: CGFloat, progressInset: CGFloat,
         showsIndicators: Bool = true
     ) -> some View {
-        Color.clear
+        let cornerStyle = artworkOnlyConfiguration?.cornerStyle ?? .continuous
+        return Color.clear
             .overlay { artwork }
             .overlay(alignment: .topLeading) { statusCue(inset: badgeInset) }
             .overlay {
                 if showsIndicators {
                     MediaCardPlaybackIndicators(
-                        item: item, hidesStatus: hidesPlaybackStatus,
+                        item: item, hidesStatus: hidesPlaybackStatus || artworkOnlyConfiguration?.showsCornerStatus == false,
                         showsProgressBar: !showsResumeChip && showsProgressBars,
                         badgeInset: badgeInset, progressHeight: metrics.progressBarHeight,
                         progressHorizontalInset: progressInset, progressBottomInset: progressInset,
@@ -477,9 +616,9 @@ public struct PosterCardView: View {
             }
             .overlay { if showsIndicators { resumeChip } }
             .overlay { pendingRemovalOverlay }
-            .plozzCardArtworkClip(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .plozzCardArtworkClip(RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle))
             .plozzMediaEdge(
-                cornerRadius: cornerRadius,
+                cornerRadius: cornerRadius, cornerStyle: cornerStyle,
                 isEnabled: MediaArtworkPlaceholder.Symbol(for: item) == .playback
             )
     }
@@ -615,7 +754,8 @@ public struct PosterCardView: View {
                     horizontalInset: borderlessCaptionInset,
                     reservesSubtitleSpace: reservesSubtitleSpace,
                     isFocused: isFocused,
-                    usesPosterTypography: style == .poster
+                    usesPosterTypography: style == .poster,
+                    compactSubtitle: compactCaptionSubtitle
                 )
                 // Push the caption down on focus with a pure transform, never a layout
                 // change: the gap slot is always reserved at its focused size (see
@@ -633,6 +773,7 @@ public struct PosterCardView: View {
         #endif
         .focusableCard(
             isFocused: $isFocused, cornerRadius: borderlessCornerRadius,
+            accessibilityLabel: libraryMark == nil ? nil : cardAccessibilityTitle,
             accessibilityValue: cardAccessibilityValue, action: selectCard)
         // A borderless card's focus halo + scale bloom extend *beyond* the layout
         // bounds. `compositingGroup` composites them as one unit without clipping;
@@ -685,25 +826,7 @@ public struct PosterCardView: View {
     @ViewBuilder
     private var pendingRemovalOverlay: some View {
         if isPendingRemoval {
-            ZStack {
-                Color.black.opacity(0.76)
-                VStack(spacing: 10) {
-                    ProgressView()
-                        .controlSize(.large)
-                        .tint(.white)
-                    Text(
-                        LocalizedStringResource(
-                            "watchlist.status.removing",
-                            defaultValue: "Removing…",
-                            comment: "Status shown over dimmed artwork while a title is being removed from the Watchlist."
-                        )
-                    )
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.white)
-                }
-            }
-            .allowsHitTesting(false)
-            .transition(.opacity)
+            WatchlistRemovalOverlay()
         }
     }
 
@@ -771,11 +894,15 @@ public struct PosterCardView: View {
                 font: .system(size: captionSubtitleFontSize),
                 color: subtitleColor,
                 inset: inset,
-                isFocused: isFocused
+                isFocused: isFocused,
+                compactText: compactCaptionSubtitle
             )
         } else if reservesSubtitleSpace {
             Text(verbatim: " ")
                 .font(.system(size: captionSubtitleFontSize))
+                #if os(tvOS)
+                .fixedSize(horizontal: false, vertical: true)
+                #endif
                 .hidden()
         }
     }
@@ -878,7 +1005,8 @@ public struct PosterCardView: View {
     private var showsCaption: Bool { !captionsHidden }
 
     private var placeholderTitle: Text? {
-        captionsHidden && (!showsSeriesArtwork || style == .poster) ? primaryText : nil
+        guard captionsHidden else { return nil }
+        return showsSeriesArtwork && style == .landscape ? seriesDisplayTitle : primaryText
     }
 
     /// Whether the resume chip names the episode, because no caption will.
@@ -957,7 +1085,7 @@ public struct PosterCardView: View {
 
     @ViewBuilder
     private var artwork: some View {
-        resolvedArtwork
+        if artworkSourceReady { resolvedArtwork } else { palette.fill }
     }
 
     private var transitionArtworkCornerRadius: CGFloat {
@@ -1045,7 +1173,7 @@ public struct PosterCardView: View {
             pinIdentity: artworkPolicy.pinIdentity(for: item),
             content: { image in
                 image.resizable()
-                    .aspectRatio(contentMode: PosterCardPresentation.fitsContainerArtwork(for: item.kind) ? .fit : .fill)
+                    .aspectRatio(contentMode: PosterCardPresentation.fitsArtwork(for: item) ? .fit : .fill)
                     .blur(radius: hideThumbnail && spoilerSettings.mode == .blur ? 28 : 0)
                     .overlay(alignment: .topTrailing) {
                         if PosterCardPresentation.usesFolderArtwork(for: item.kind) {
@@ -1062,7 +1190,7 @@ public struct PosterCardView: View {
                 }
             }
         )
-        .showingPlaceholderWhileLoading(placeholderTitle != nil)
+        .revealingVisiblePoster()
     }
 
     private var artworkVariant: ArtworkImageVariant {
@@ -1106,10 +1234,8 @@ public struct PosterCardView: View {
         ArtworkRouter.seriesArtworkItem(for: episode)
     }
 
-    /// Media posters reject landscape stills, but a container's curated cover
-    /// may legitimately be landscape or square.
     private var posterAspectGuard: CGFloat? {
-        style == .poster && !PosterCardPresentation.preservesContainerArtwork(for: item.kind) ? 0.9 : nil
+        PosterCardPresentation.maximumAspectRatio(for: item, style: style)
     }
 
     /// Spoiler-safe art for `.placeholder` mode: only ever **series-level** art,
@@ -1135,7 +1261,7 @@ public struct PosterCardView: View {
         ) {
             neutralPlaceholder
         }
-        .showingPlaceholderWhileLoading(placeholderTitle != nil)
+        .revealingVisiblePoster()
     }
 
     /// Server-supplied series art, ordered for this card's shape: a poster card
@@ -1143,7 +1269,7 @@ public struct PosterCardView: View {
     /// keeps the other as a last resort — a cropped poster still identifies the
     /// show, and a blank card does not.
     private var placeholderArtworkReferences: [ArtworkReference] {
-        item.seriesArtworkReferences(prefersPortrait: style == .poster)
+        item.protectedSeriesArtworkReferences(prefersPortrait: style == .poster)
     }
 
     /// Last-resort series art from the metadata router, so a show whose server
@@ -1172,8 +1298,10 @@ public struct PosterCardView: View {
             ? (style == .poster ? metrics.posterArtworkCornerRadius : metrics.landscapeArtworkCornerRadius)
             : borderlessCornerRadius
         return MediaArtworkPlaceholder(
-            tint: subtitleColor, symbol: .init(for: item), cornerRadius: radius,
-            title: placeholderTitle, titleColor: titleColor
+            tint: subtitleColor, symbol: .init(for: item), cornerRadius: artworkOnlyConfiguration?.cornerRadius ?? radius,
+            cornerStyle: artworkOnlyConfiguration?.cornerStyle ?? .continuous,
+            title: placeholderTitle, titleColor: titleColor,
+            titleFont: .system(size: metrics.cardTitleFontSize, weight: .semibold)
         )
     }
 
@@ -1199,14 +1327,14 @@ public struct PosterCardView: View {
     /// disk synchronously, so on every launch after a show's first appearance
     /// ``TextlessBackdropStore/hasAnswer(for:)`` is already true on the first
     /// frame and the picture goes straight up. Only a show being seen for the
-    /// very first time waits, and it waits showing the same neutral placeholder
+    /// very first time waits, and it waits showing the same blank artwork surface
     /// every card already shows while its art loads — not the wrong picture.
     private var seriesArtwork: some View {
         Group {
             if textlessAnswerReady {
                 seriesArtworkPicture
             } else {
-                neutralPlaceholder
+                palette.fill
             }
         }
         // Settles this show's source, then lets the body re-read it. A plain
@@ -1218,17 +1346,15 @@ public struct PosterCardView: View {
         .accessibilityLabel(seriesDisplayTitle)
     }
 
-    private var textlessResolutionIdentity: String? {
-        guard usesLogoArtwork, style == .landscape, enablesAsyncArtworkFallback,
-              seriesSource.prefersTextlessBackdrop else { return nil }
-        return "\(TextlessBackdropStore.key(for: item))|\(seriesSource.identity)"
+    private var textlessOutcome: TextlessBackdropStore.Outcome? {
+        textlessKey.flatMap { textlessBackdropStore.outcome(forKey: $0) }
     }
 
     private func prepareTextlessArtwork() async {
-        guard let identity = textlessResolutionIdentity,
-              !textlessBackdropStore.hasAnswer(for: item) else { return }
+        guard let key = textlessKey, let identity = textlessResolutionIdentity,
+              textlessOutcome == nil else { return }
         textlessBackdropStore.warm(for: item, variant: artworkVariant)
-        await Self.settleTextlessAnswer(for: item, store: textlessBackdropStore)
+        await Self.settleTextlessAnswer(forKey: key, store: textlessBackdropStore)
         guard !Task.isCancelled else { return }
         settledTextlessIdentity = identity
     }
@@ -1239,9 +1365,9 @@ public struct PosterCardView: View {
     /// switched off entirely — must not leave the card blank. Past the deadline
     /// the server's art is used, which is exactly its job: the fallback for when
     /// nothing better can be had.
-    private static func settleTextlessAnswer(for item: MediaItem, store: TextlessBackdropStore) async {
+    private static func settleTextlessAnswer(forKey key: String, store: TextlessBackdropStore) async {
         await withTaskGroup(of: Void.self) { group in
-            group.addTask { await store.answerSettled(for: item) }
+            group.addTask { await store.answerSettled(forKey: key) }
             group.addTask {
                 try? await Task.sleep(nanoseconds: textlessAnswerDeadlineNanoseconds)
             }
@@ -1256,8 +1382,7 @@ public struct PosterCardView: View {
 
     /// A prior show's or profile's completed wait cannot release this lookup early.
     private var textlessAnswerReady: Bool {
-        style == .poster || !enablesAsyncArtworkFallback || !seriesSource.prefersTextlessBackdrop
-            || settledTextlessIdentity == textlessResolutionIdentity || textlessBackdropStore.hasAnswer(for: item)
+        textlessResolutionIdentity == nil || settledTextlessIdentity == textlessResolutionIdentity || textlessOutcome != nil
     }
 
     private var seriesArtworkPicture: some View {
@@ -1280,23 +1405,26 @@ public struct PosterCardView: View {
             // frame off, and never by the blurred blow-up that costs the picture
             // its whole lower half.
             content: { image in
-                if usesLandscapeTitleLogo {
-                    image.resizable().aspectRatio(contentMode: .fill)
-                } else if style == .poster {
-                    ExtendedArtworkFill(
-                        image: image, artworkAspectRatio: 2.0 / 3.0, sideCrop: 0,
-                        minimumReflectionShare: needsPortraitReflection
-                            ? PlozzTheme.Metrics.continueWatchingPortraitReflectionShare : 0,
-                        progressivelyBlursReflection: !reduceTransparency && needsPortraitReflection
-                    )
-                } else {
-                    ExtendedArtworkFill(image: image)
+                Group {
+                    if usesLandscapeTitleLogo {
+                        image.resizable().aspectRatio(contentMode: .fill)
+                    } else if style == .poster {
+                        ExtendedArtworkFill(
+                            image: image, artworkAspectRatio: 2.0 / 3.0, sideCrop: 0,
+                            minimumReflectionShare: needsPortraitReflection
+                                ? PlozzTheme.Metrics.continueWatchingPortraitReflectionShare : 0,
+                            progressivelyBlursReflection: !reduceTransparency && needsPortraitReflection
+                        )
+                    } else {
+                        ExtendedArtworkFill(image: image)
+                    }
                 }
+                .overlay { if !suppressesSeriesLogo { seriesLogo } }
             }
         ) {
             neutralPlaceholder
         }
-        .overlay { if !suppressesSeriesLogo { seriesLogo } }
+        .revealingVisiblePoster()
     }
 
     private var titleBearingArtwork: Set<ArtworkReference> {
@@ -1307,8 +1435,7 @@ public struct PosterCardView: View {
         seriesSource.suppressesLogo(
             artworkAlreadyCarriesTitle: artworkAlreadyCarriesTitle,
             hasCurrentArtwork: !usesLandscapeTitleLogo || resolvedLogoArtworkIdentity == seriesSource.identity,
-            textlessBackdropSuppressesLogo: seriesSource.prefersTextlessBackdrop
-                && textlessBackdropStore.suppressesLogo(for: item)
+            textlessBackdropSuppressesLogo: textlessOutcome?.suppressesLogo(for: item) == true
         )
     }
 
@@ -1322,7 +1449,7 @@ public struct PosterCardView: View {
     /// answer is fetched rather than inferred, and why reading it here (during
     /// body, synchronously) is what keeps the switch invisible.
     private var seriesArtworkReferences: [ArtworkReference] {
-        seriesSource.references(textlessBackdrop: textlessBackdropStore.backdrop(for: item))
+        seriesSource.references(textlessBackdrop: textlessOutcome?.backdrop)
     }
 
     private var seriesSource: ContinueWatchingArtworkSource {
@@ -1335,7 +1462,7 @@ public struct PosterCardView: View {
 
     private var preferredSeriesArtwork: ArtworkReference? {
         guard usesLogoArtwork else { return nil }
-        return seriesSource.primaryReference(textlessBackdrop: textlessBackdropStore.backdrop(for: item))
+        return seriesSource.primaryReference(textlessBackdrop: textlessOutcome?.backdrop)
     }
 
     private var seriesArtworkFallback: (@Sendable () async -> URL?)? {
@@ -1393,7 +1520,9 @@ public struct PosterCardView: View {
             statusCueText
                 .font(.system(size: metrics.cardStatusCueFontSize, weight: .semibold))
                 .foregroundStyle(.white)
-                .lineLimit(1)
+                .lineLimit(libraryMark == .notInLibrary ? 2 : 1)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(libraryMark == .notInLibrary ? 0.8 : 1)
                 .padding(.horizontal, metrics.cardStatusCueHorizontalPadding)
                 .padding(.vertical, metrics.cardStatusCueVerticalPadding)
                 .background(.black.opacity(0.72), in: Capsule(style: .continuous))
@@ -1446,7 +1575,7 @@ struct ContinueWatchingSeriesLogo: View {
                     onResolve: { logoTone = $0 }
                 ) {
                     title
-                        .font(.system(size: max(17, width * 0.092), weight: .bold, design: .rounded))
+                        .font(PlozzTypography.font(size: max(17, width * 0.092), weight: .bold))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
@@ -1493,6 +1622,14 @@ struct ContinueWatchingSeriesLogo: View {
 /// SwiftUI. Folders retain the shared poster footprint/focus mechanics but never
 /// look like playable, unwatched media.
 enum PosterCardPresentation {
+    static func fitsArtwork(for item: MediaItem) -> Bool {
+        item.isPersonalVideo || fitsContainerArtwork(for: item.kind)
+    }
+
+    static func maximumAspectRatio(for item: MediaItem, style: PosterCardView.Style) -> CGFloat? {
+        style == .poster && !item.isPersonalVideo && !preservesContainerArtwork(for: item.kind) ? 0.9 : nil
+    }
+
     static func fitsContainerArtwork(for kind: MediaItemKind) -> Bool {
         kind == .playlist || kind == .folder
     }
@@ -1502,20 +1639,8 @@ enum PosterCardPresentation {
         kind == .collection || kind == .playlist || kind == .folder
     }
 
-    /// Roles that commonly carry title text, not pixel-level text detection.
-    /// This hint prefers cleaner backgrounds and protects Continue Watching from
-    /// duplicate titles; it must not veto an explicit row-logo choice.
-    /// Genre or provider identity cannot establish whether an image contains text.
     static func titleBearingArtwork(for item: MediaItem) -> Set<ArtworkReference> {
-        var titled: Set<ArtworkReference> = []
-        if let poster = item.seriesPosterURL { titled.insert(.remote(poster)) }
-        // A movie or series shows its own art, where `posterURL` is the poster.
-        if item.kind != .episode, let poster = item.posterURL { titled.insert(.remote(poster)) }
-        item.artworkSelections
-            .filter { [.seriesPoster, .poster, .landscapeCard].contains($0.placement) }
-            .flatMap(\.references)
-            .forEach { titled.insert($0) }
-        return titled
+        item.titleBearingArtwork
     }
 
     static func continueWatchingPrimaryReference(
@@ -1588,7 +1713,7 @@ enum PosterCardPresentation {
     }
 
     static func showsWatchStatus(for kind: MediaItemKind) -> Bool {
-        kind != .folder && kind != .collection && kind != .playlist
+        MediaPlaybackIndicatorPresentation.showsWatchStatus(for: kind)
     }
 
     static func showsPlaybackIndicators(for kind: MediaItemKind) -> Bool {
@@ -1609,6 +1734,7 @@ enum PosterCardPresentation {
 
 /// Folder names stay in the caption when enabled, otherwise inside the placeholder.
 struct FolderPlaceholderArtwork: View {
+    @Environment(\.plozzMetrics) private var metrics
     let foreground: Color
     let background: Color
     let isFocused: Bool
@@ -1620,6 +1746,7 @@ struct FolderPlaceholderArtwork: View {
             background
             ArtworkPlaceholderContent(
                 title: title, foreground: foreground,
+                titleFont: .system(size: metrics.cardTitleFontSize, weight: .semibold),
                 symbol: Image(systemName: "folder.fill")
                     .symbolRenderingMode(.hierarchical)
                     .font(.system(size: iconSize, weight: .medium))
@@ -1759,37 +1886,6 @@ private struct CardAccessibilityMetadata: ViewModifier {
 #endif
 
 public extension MediaItem {
-    func posterCaptionText(spoilerSettings: SpoilerSettings) -> Text {
-        if kind == .episode, let parentTitle, !parentTitle.isEmpty {
-            return Text(verbatim: parentTitle)
-        }
-        if spoilerSettings.shouldHideText(for: self) {
-            return Text(spoilerSettings.maskedTitle(for: self))
-        }
-        return Text(verbatim: title)
-    }
-
-    /// Shared provider metadata for SwiftUI cards and native library cells.
-    func posterCaptionSubtitle(showsSubtitle: Bool = true, showsRuntime: Bool = true, // l10n:content — joins provider metadata and locale-resolved remaining time for native captions
-                               continueWatchingSpoilers: SpoilerSettings? = nil, locale: Locale = .current) -> String? {
-        var parts: [String] = []
-        if showsSubtitle, let spoilers = continueWatchingSpoilers, kind == .episode, let code = seasonEpisodeLabel {
-            parts.append(code)
-            let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !spoilers.shouldHideText(for: self), let parentTitle, !parentTitle.isEmpty,
-               !name.isEmpty, name != parentTitle, name != code {
-                parts.append(name)
-            }
-        } else if showsSubtitle, let subtitle = subtitle?.trimmingCharacters(in: .whitespacesAndNewlines), !subtitle.isEmpty {
-            parts.append(subtitle)
-        }
-        if showsRuntime, let runtime = cardRuntimeText?.trimmingCharacters(in: .whitespacesAndNewlines), !runtime.isEmpty {
-            let remaining = LocalizedStringResource("\(runtime) left", locale: locale)
-            parts.append(cardRuntimeIsRemaining ? String(localized: remaining) : runtime) // l10n:content — final card caption/accessibility string in the view's locale
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
     /// Library-image candidates for bounded card prefetch. Display resolution
     /// may use additional fallbacks after these preferred candidates fail.
     func artworkCandidates(
@@ -1797,7 +1893,7 @@ public extension MediaItem {
         artworkPolicy: CardArtworkPolicy = .standard,
         policy: ArtworkPresentationPolicy = .init()
     ) -> [URL] {
-        if artworkPolicy == .extra {
+        if artworkPolicy == .extra || isPersonalVideo {
             return artworkPolicy.references(for: self, style: style, policy: policy).compactMap {
                 if case .remote(let url) = $0 { return url }
                 return nil
@@ -1843,7 +1939,7 @@ public extension PosterCardView {
         let ladder = item.kind == .episode
             ? item.seriesArtworkReferences(prefersPortrait: false)
             : policy.references(for: item, style: .landscape, prefersLandscapeKeyArt: false, policy: presentationPolicy)
-        guard presentationPolicy.prefersTextlessArtwork else { return ladder }
+        guard !item.isPersonalVideo, presentationPolicy.prefersTextlessArtwork else { return ladder }
         return PosterCardPresentation.preferringTextless(
             TextlessBackdropStore.shared.backdrop(for: item),
             over: ladder

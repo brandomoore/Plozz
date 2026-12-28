@@ -3,6 +3,7 @@ import CoreModels
 import CoreNetworking
 import CoreUI
 import FeatureHomeCore
+@testable import FeatureSettings
 import Observation
 import SwiftUI
 import UIKit
@@ -13,6 +14,31 @@ import XCTest
 @MainActor
 final class LibraryPresentationTests: XCTestCase {
     private var capturedImage: CGImage?
+
+    func testConfiguredPlexLibraryShowsSettingsOnlyAfterAFailedLocalConnection() async throws {
+        let app = PlozziOSAppModel()
+        let local = try XCTUnwrap(URL(string: "http://192.168.1.2:32400"))
+        for (outcome, localRoutes, hubError, expectsSettings) in [
+            (LibraryPresentationProvider.Outcome.failed, [local], nil as AppError?, true),
+            (.failed, [], nil, false),
+            (.loaded, [local], nil, false),
+            (.loaded, [local], .serverUnreachable, false)
+        ] {
+            let provider = LibraryPresentationProvider(artwork: nil, outcome: outcome, hubError: hubError, kind: .plex, localRoutes: localRoutes)
+            try await withLibrary(provider: provider, appModel: app, size: .init(width: 390, height: 844),
+                                  sizeClass: .compact) { window, model in
+                for mode in [LibraryContentMode.titles, .recommended] {
+                    await model.setContentMode(mode)
+                    try await self.settle(window)
+                    let text = try self.capture(window, name: "configured-plex-\(mode)-\(outcome)-\(localRoutes.count)", scale: 2)
+                        .compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+                    XCTAssertEqual(text.contains("Try Again"), outcome == .failed || (mode == .recommended && hubError != nil), text)
+                    XCTAssertEqual(text.contains("Open Settings"), expectsSettings, text)
+                    XCTAssertEqual(text.contains("Turn on Local Network"), expectsSettings, text)
+                }
+            }
+        }
+    }
 
     func testSettingsScanCardGivesEachLibraryVerticalRowInsets() throws {
         let first = ShareScanState(name: "Movies", isScanning: true, directoriesScanned: 185, directoriesPending: 400)
@@ -137,33 +163,16 @@ final class LibraryPresentationTests: XCTestCase {
         }
     }
 
-    func testActiveFilterHasVisibleIndicatorInIconOnlyToolbar() async throws {
-        let appModel = PlozziOSAppModel()
-        var unfilteredPixels: Data?
-        for count in [0, 1] {
-            try await withPresentation(
-                Color.clear
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            BrowseFilterMenu(activeCount: count, summary: count == 0 ? "" : "Movies") {
-                                Text("All")
-                            }
-                            .labelStyle(.iconOnly)
-                        }
-                    },
-                appModel: appModel, size: CGSize(width: 390, height: 844), sizeClass: .compact
-            ) { window in
-                try await waitForHostedLayout(window)
-                let bar = try XCTUnwrap(self.navigationBar(in: window))
-                let button = try XCTUnwrap(self.descendants(bar).compactMap { $0 as? UIButton }.first)
-                _ = try self.captureImage(window, name: "toolbar-filter-active-\(count)")
-                let pixels = try self.imagePixels(in: button.convert(button.bounds, to: window).integral)
-                if count == 0 {
-                    unfilteredPixels = pixels
-                } else {
-                    XCTAssertNotEqual(pixels, unfilteredPixels, "An active filter must remain visible without its text label.")
-                }
-            }
+    func testIconOnlyFilterLabelKeepsPlainSymbolWithAndWithoutSelection() throws {
+        func render(_ label: some View) throws -> Data {
+            let renderer = ImageRenderer(content: label.labelStyle(.iconOnly).font(.title2))
+            return try XCTUnwrap(renderer.uiImage?.pngData())
+        }
+
+        let plain = try render(Label("Filter", systemImage: "line.3.horizontal.decrease"))
+        for (count, summary) in [(0, ""), (1, "Movies"), (2, "Movies, Unwatched")] {
+            let label = BrowseFilterLabel(activeCount: count, summary: summary)
+            XCTAssertEqual(try render(label), plain, "Unexpected filter icon for \(count) selections.")
         }
     }
 
@@ -289,27 +298,123 @@ final class LibraryPresentationTests: XCTestCase {
                 try await waitForHostedLayout(window)
                 _ = try self.capture(window, name: "collection-cover-\(Int(size.width))x\(Int(size.height))")
                 let image = try XCTUnwrap(self.capturedImage)
-                var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
-                try pixels.withUnsafeMutableBytes {
-                    let context = try XCTUnwrap(CGContext(
-                        data: $0.baseAddress, width: image.width, height: image.height,
-                        bitsPerComponent: 8, bytesPerRow: image.width * 4,
-                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                    ))
-                    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-                }
-                var leftEdge = 0, rightEdge = 0, artworkPixels = 0
-                for index in stride(from: 0, to: pixels.count, by: 4) {
-                    if pixels[index] > 150, pixels[index + 1] < 100, pixels[index + 2] > 150 { leftEdge += 1 }
-                    if pixels[index] < 100, pixels[index + 1] > 150, pixels[index + 2] < 100 { rightEdge += 1 }
-                    if pixels[index] > 180, pixels[index + 1] > 120, pixels[index + 1] < 170,
-                       pixels[index + 2] > 50, pixels[index + 2] < 100 { artworkPixels += 1 }
-                }
+                let (leftEdge, rightEdge, artworkPixels, _) = try self.artworkPixelCounts(in: image)
                 XCTAssertGreaterThan(artworkPixels, 1_000, "Custom-ratio artwork must load rather than being rejected.")
                 XCTAssertEqual(leftEdge, 0, "Filling the poster crops the wide cover's left edge.")
                 XCTAssertEqual(rightEdge, 0, "Filling the poster crops the wide cover's right edge.")
             }
         }
+    }
+
+    func testPhoneBrowseFitsThreePostersWithoutStretchingASparseRow() async throws {
+        let artwork = try await seedArtwork(edgeMarkers: true)
+        let appModel = PlozziOSAppModel()
+        let items = (0..<3).map {
+            MediaItem(id: "poster-\($0)", title: "Poster \($0)", kind: .movie, posterURL: artwork,
+                      allowsTitleBasedMetadataMatching: false)
+        }
+        let width: CGFloat = 402
+        let inset = PlozziOSPageLayout.horizontalInset(for: .compact)
+        var fullRow = CGRect.null
+        for count in [3, 2] {
+            let provider = LibraryPresentationProvider(artwork: artwork, titleItems: Array(items.prefix(count)))
+            try await withLibrary(provider: provider, appModel: appModel, size: CGSize(width: width, height: 874),
+                                  sizeClass: .compact) { window, model in
+                await model.setContentMode(.titles)
+                try await waitForHostedLayout(window)
+                let image = try self.captureImage(window, name: "phone-browse-\(count)-posters")
+                let (_, _, _, bounds) = try self.artworkPixelCounts(in: image)
+                XCTAssertEqual(bounds.minX, inset, accuracy: 2)
+                if count == 3 {
+                    XCTAssertEqual(bounds.maxX, width - inset, accuracy: 2)
+                    XCTAssertLessThan(bounds.height, width / 2, "All three posters must fit on one row.")
+                    fullRow = bounds
+                } else {
+                    XCTAssertEqual(bounds.height, fullRow.height, accuracy: 1)
+                    XCTAssertGreaterThan(bounds.maxX, width / 2)
+                    XCTAssertLessThan(bounds.maxX, width * 2 / 3, "The third slot must stay empty.")
+                }
+            }
+        }
+    }
+
+    func testPersonalVideosUseLandscapeGridAndMixedRecentlyAddedSlots() async throws {
+        let url = try await seedArtwork(size: CGSize(width: 400, height: 225), edgeMarkers: true)
+        let item = MediaItem(id: UUID().uuidString, title: "Personal video", kind: .movie, isPersonalVideo: true, posterURL: url)
+        let appModel = PlozziOSAppModel()
+        let size = CGSize(width: 1024, height: 768)
+        let provider = LibraryPresentationProvider(artwork: url, kind: .plex, titleItems: [item])
+        try await withLibrary(provider: provider, appModel: appModel, size: size, sizeClass: .regular) { window, model in
+            await model.setContentMode(.titles)
+            XCTAssertEqual(model.gridStyle, .landscape)
+            try await waitForHostedLayout(window)
+            let image = try self.captureImage(window, name: "personal-video-grid")
+            try self.assertLandscapeThumbnail(in: image, minimumWidth: 230)
+        }
+        let movie = MediaItem(id: "movie", title: "Catalog movie", kind: .movie)
+        try await withPresentation(
+            PlozziOSHomeMediaRail(
+                title: Text("Recently Added"), items: [movie, item], style: .poster, appModel: appModel,
+                usesPersonalVideoLayout: true
+            ), appModel: appModel, size: size, sizeClass: .regular
+        ) { window in
+            try await waitForHostedLayout(window)
+            let image = try self.captureImage(window, name: "personal-video-mixed-row")
+            let metrics = PlozzMetrics.touch(density: .standard, dynamicTypeSize: .large)
+            try self.assertLandscapeThumbnail(in: image, minimumWidth: metrics.posterWidth + 1)
+        }
+        try await withPresentation(
+            PlozziOSLibraryRecommendationRow(
+                section: LibrarySection(id: "similar", title: "Similar", items: [movie, item]),
+                spoilerSettings: .default, showsSeriesArtwork: false, onSelect: { _, _ in }
+            ).environment(\.plozziOSHomeViewportWidth, size.width),
+            appModel: appModel, size: size, sizeClass: .regular
+        ) { window in
+            try await waitForHostedLayout(window)
+            let image = try self.captureImage(window, name: "personal-video-mixed-recommendations")
+            let metrics = PlozzMetrics.touch(density: .standard, dynamicTypeSize: .large)
+            let fitted = PlozziOSHomeRailLayout<EmptyView>.posterMetrics(
+                in: size.width, inset: PlozziOSMediaRailLayout.pageInset(for: .regular),
+                metrics: metrics, cardStyle: .borderless
+            )
+            try self.assertLandscapeThumbnail(in: image, minimumWidth: fitted.posterWidth + 1)
+        }
+    }
+
+    private func assertLandscapeThumbnail(in image: CGImage, minimumWidth: CGFloat) throws {
+        let (left, right, center, bounds) = try artworkPixelCounts(in: image)
+        XCTAssertGreaterThan(left, 200)
+        XCTAssertGreaterThan(right, 200)
+        XCTAssertGreaterThan(center, 200)
+        XCTAssertGreaterThan(bounds.width, minimumWidth, "A wide image fitted into a narrow poster slot is not a landscape card.")
+        XCTAssertEqual(bounds.width / max(1, bounds.height), 16.0 / 9, accuracy: 0.08)
+    }
+
+    private func artworkPixelCounts(in image: CGImage) throws -> (left: Int, right: Int, center: Int, bounds: CGRect) {
+        var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        try pixels.withUnsafeMutableBytes {
+            let context = try XCTUnwrap(CGContext(
+                data: $0.baseAddress, width: image.width, height: image.height,
+                bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        var left = 0, right = 0, center = 0
+        var bounds = CGRect.null
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            let isLeft = pixels[index] > 150 && pixels[index + 1] < 100 && pixels[index + 2] > 150
+            let isRight = pixels[index] < 100 && pixels[index + 1] > 150 && pixels[index + 2] < 100
+            if isLeft { left += 1 }
+            if isRight { right += 1 }
+            if isLeft || isRight {
+                let p = index / 4
+                bounds = bounds.union(CGRect(x: p % image.width, y: p / image.width, width: 1, height: 1))
+            }
+            if pixels[index] > 180, pixels[index + 1] > 120, pixels[index + 1] < 170,
+               pixels[index + 2] > 50, pixels[index + 2] < 100 { center += 1 }
+        }
+        return (left, right, center, bounds)
     }
 
     func testCollectionProgressKeepsCardsVisibleAndFailureOffersDetails() async throws {
@@ -500,6 +605,9 @@ final class LibraryPresentationTests: XCTestCase {
                 let initialOffset = page.contentOffset.y + page.adjustedContentInset.top
                 XCTAssertEqual(initialOffset, 0, accuracy: 0.5)
                 let bar = try XCTUnwrap(self.navigationBar(in: window))
+                XCTAssertEqual(bar.backItem?.title, "Home")
+                XCTAssertEqual(bar.topItem?.largeTitleDisplayMode, .never,
+                               "A pushed library keeps its inline title and native Back button.")
                 let borderY = bar.convert(bar.bounds, to: window).maxY
                 _ = try self.captureImage(window, name: "header-\(sizeClass)-\(light)-initial")
                 let initialBorder = try self.headerPixels(y: borderY)
@@ -553,9 +661,8 @@ final class LibraryPresentationTests: XCTestCase {
                         try await self.settle(window)
                         let tabs = try XCTUnwrap(self.scrollViews(in: window).dropFirst().first)
                         let frame = tabs.convert(tabs.bounds, to: window)
-                        let text = try self.capture(window, name: "shared-library-\(sizeClass)-\(light)-\(selection)")
-                        try self.assertSelectedTab(selection, observations: text, window: window)
-                        libraryPixels = try self.imagePixels(in: frame)
+                        libraryPixels = try self.tabPixels(tabs, in: window, selected: selection,
+                                                          name: "shared-library-\(sizeClass)-\(light)-\(selection)")
                         libraryHeight = frame.height
                     }
                     let model = ItemDetailViewModel(provider: provider, itemID: "series")
@@ -571,11 +678,10 @@ final class LibraryPresentationTests: XCTestCase {
                     ) { window in
                         let tabs = try XCTUnwrap(self.scrollViews(in: window).dropFirst().first)
                         let frame = tabs.convert(tabs.bounds, to: window)
-                        let text = try self.capture(window, name: "shared-seasons-\(sizeClass)-\(light)-\(selection)")
-                        try self.assertSelectedTab(selection, observations: text, window: window)
+                        let seasonPixels = try self.tabPixels(tabs, in: window, selected: selection,
+                                                              name: "shared-seasons-\(sizeClass)-\(light)-\(selection)")
                         XCTAssertEqual(frame.height, libraryHeight, accuracy: 0.5)
                         XCTAssertGreaterThanOrEqual(frame.height, 44)
-                        let seasonPixels = try self.imagePixels(in: frame)
                         XCTAssertEqual(seasonPixels.count, libraryPixels.count)
                         // Independent native material captures can round in opposite directions by one 8-bit step.
                         let maximumDifference = zip(seasonPixels, libraryPixels)
@@ -691,7 +797,8 @@ final class LibraryPresentationTests: XCTestCase {
 
     private func headerPixels(y: CGFloat) throws -> Data {
         let image = try XCTUnwrap(capturedImage)
-        let rect = CGRect(x: 0, y: y - 2, width: CGFloat(image.width), height: 4).integral
+        // Sample directly under "Cinema", outside the native Back and query button shadows.
+        let rect = CGRect(x: CGFloat(image.width) / 2 - 32, y: y - 2, width: 64, height: 4).integral
         return try imagePixels(in: rect)
     }
 
@@ -779,6 +886,28 @@ final class LibraryPresentationTests: XCTestCase {
         XCTAssertLessThanOrEqual(tab.boundingBox.maxX, 1)
         XCTAssertLessThan((1 - tab.boundingBox.midY) * window.bounds.height, 230,
                           "Navigation remains at the top through every content state.")
+    }
+
+    private func tabPixels(_ tabs: UIScrollView, in window: UIWindow, selected: LibraryContentMode, name: String) throws -> Data {
+        let frame = tabs.convert(tabs.bounds, to: window)
+        XCTAssertLessThan(frame.maxY, 230, "Navigation remains at the top through every content state.")
+        let page = try captureImage(window, name: name, scale: 2)
+        let crop = try XCTUnwrap(page.cropping(to: frame.applying(.init(scaleX: 2, y: 2)).integral))
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: crop).perform([request])
+        let tab = try recognizedLabelBounds(String(localized: selected.displayName), in: request.results ?? [])
+        XCTAssertGreaterThanOrEqual(tab.boundingBox.minX, 0)
+        XCTAssertLessThanOrEqual(tab.boundingBox.maxX, 1)
+        // Compare the tab layers, not noise or page content refracted by the window compositor.
+        let bounds = CGRect(origin: .zero, size: tabs.bounds.size)
+        let image = UIGraphicsImageRenderer(bounds: bounds).image { context in
+            tabs.layer.render(in: context.cgContext)
+        }
+        capturedImage = try XCTUnwrap(image.cgImage)
+        let pixels = try imagePixels(in: bounds.applying(.init(scaleX: image.scale, y: image.scale)))
+        XCTAssertTrue(pixels.contains { $0 > 128 }, "Missing rendered tab content")
+        return pixels
     }
 
     private func recognizedLabelBounds(
@@ -882,7 +1011,7 @@ final class LibraryPresentationTests: XCTestCase {
         try await withPresentation(
             PlozziOSLibraryGridView(
                 viewModel: model, title: library.title, provider: provider, settings: appModel.settings
-            ),
+            ).environment(\.plexLocalNetworkProbe, { _ in .denied }),
             appModel: appModel, size: size, sizeClass: sizeClass, dynamicTypeSize: dynamicTypeSize,
             light: light, cardStyle: cardStyle, pushed: pushed
         ) { window in
@@ -1036,17 +1165,21 @@ private struct LibraryPresentationProvider: MediaProvider, CapabilityReporting, 
     var hubError: AppError?
     var collectionGate: LibraryPresentationCollectionGate?
     var kind: ProviderKind = .jellyfin
+    var localRoutes: [URL] = []
     var watchlistItems: [MediaItem] = []
+    var titleItems: [MediaItem]?
     let capabilities: ProviderCapability = [.video, .libraryCollections, .videoPlaylists]
     var session: UserSession {
         UserSession(
-            server: MediaServer(id: "fixture", name: "Cinema", baseURL: URL(string: "https://library.example.test")!, provider: kind),
+            server: MediaServer(id: "fixture", name: "Cinema", baseURL: URL(string: "https://library.example.test")!,
+                                provider: kind, connectionURLs: localRoutes),
             userID: "viewer", userName: "Viewer", deviceID: "fixture", accessToken: "fixture"
         )
     }
 
     private func titles(kind: MediaItemKind, count: Int = 24) -> [MediaItem] {
         if outcome == .empty { return [] }
+        if kind == .movie, let titleItems { return titleItems }
         let names = ["Northern Lights", "The Last Voyage", "Into the Wild", "A Quiet Morning", "Beyond the Horizon", "Nightfall"]
         return (0..<count).map { index in
             MediaItem(

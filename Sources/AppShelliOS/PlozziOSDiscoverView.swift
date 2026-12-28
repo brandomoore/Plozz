@@ -5,46 +5,42 @@ import CoreUI
 import FeatureHomeCore
 import SwiftUI
 
-struct PlozziOSDiscoverView: View {
+struct PlozziOSDiscoverView<Header: View>: View {
     let appModel: PlozziOSAppModel
-    let onShowSettings: () -> Void
-    @Environment(\.locale) private var locale
-    @Environment(\.plozziOSIsOverflowDestination) private var isOverflowDestination
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
+    let browseModel: DiscoverBrowseModel
+    let isActive: Bool
+    @ViewBuilder let header: () -> Header
 
     var body: some View {
-        if appModel.isActiveProfileAuthorized, !appModel.profiles.activeProfile.isKids {
-            let scope = appModel.navigationLibrariesScopeKey
-            let visibility = appModel.settings.homeVisibility.visibility
-            DiscoverBrowseView(model: DiscoverRuntime.makeModel(
-                namespace: appModel.profiles.activeNamespace,
-                accounts: appModel.accountsProviders.homeAccounts,
-                identitySources: appModel.identityIndex.identitySourcesProvider,
-                visibility: visibility,
-                seer: appModel.seerService,
-                language: locale.identifier,
-                pendingWatchMutations: { await appModel.pendingWatchMutations() },
-                isCurrent: {
-                    appModel.isActiveProfileAuthorized && !appModel.profiles.activeProfile.isKids
-                        && appModel.navigationLibrariesScopeKey == scope
-                        && appModel.settings.homeVisibility.visibility == visibility
-                }
-            ), pageActions: {
-                PlozziOSSettingsAvatarButton(action: onShowSettings)
-                    .accessibilityIdentifier("discover-settings-avatar")
-            }) { feed, items, loading, loadMore in
+        DiscoverBrowseView(model: browseModel, isActive: isActive, embeddedInSearch: true, scrollHeader: header) { feed, items, loading, loadMore in
+            if items.isEmpty && loading {
+                PlozziOSHomeSkeletonRail(
+                    title: Text(feed.title), style: .poster,
+                    showsCaption: appModel.settings.cardStyle.captions.showsLabels(in: .home)
+                )
+            } else {
                 PlozziOSHomeMediaRail(
                     title: Text(feed.title), items: items, style: .poster, appModel: appModel,
-                    loadingPlaceholderCount: loading ? 6 : 0,
-                    onLoadMore: loadMore
+                    loadingPlaceholderCount: loading ? 6 : 0, onLoadMore: loadMore
                 )
             }
-            .id("\(scope)|\(appModel.seerService.connectionRevision)|\(locale.identifier)|\(visibility.disabledKeys.sorted())")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar(sizeClass == .compact && !isOverflowDestination && !usesVerticalToolbar ? .hidden : .visible,
-                     for: .navigationBar)
         }
+    }
+}
+
+extension PlozziOSSearchAudience {
+    @MainActor func makeBrowseModel(appModel: PlozziOSAppModel, language: String) -> DiscoverBrowseModel {
+        DiscoverRuntime.makeModel(
+            namespace: appModel.profiles.activeNamespace, accounts: appModel.accountsProviders.homeAccounts,
+            identitySources: appModel.identityIndex.identitySourcesProvider,
+            visibility: appModel.settings.homeVisibility.visibility, seer: appModel.seerService,
+            language: language,
+            pendingWatchMutations: { [weak appModel] in await appModel?.pendingWatchMutations() ?? [] },
+            isCurrent: { [weak appModel] in
+                guard let appModel else { return false }
+                return permitsDiscovery(in: appModel)
+            }
+        )
     }
 }
 #endif

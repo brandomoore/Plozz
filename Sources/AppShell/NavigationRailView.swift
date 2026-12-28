@@ -450,8 +450,6 @@ struct NavigationRailView: View {
             item(.watchlist, symbol: "bookmark.fill", label: Text(Self.watchlistTitle))
         case .upcoming:
             item(.upcoming, symbol: "calendar", label: Text("Upcoming"))
-        case .discover:
-            item(.discover, symbol: "sparkles", label: Text("Discover"))
         case .liveTV:
             item(
                 .liveTV, symbol: "antenna.radiowaves.left.and.right",

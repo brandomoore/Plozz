@@ -10,11 +10,13 @@ public enum RatingsServiceFactory {
     public static func make(
         config: RatingsServiceConfig = .resolved(),
         http: HTTPClient = URLSessionHTTPClient(),
-        cacheDirectory: URL? = defaultCacheDirectory()
+        cacheDirectory: URL? = defaultCacheDirectory(),
+        includeAniList: Bool = true
     ) -> any ExternalRatingsProviding {
         // AniList anime scores are keyless and per-IP, so they're always on — the
         // anime experience never depends on any configured key.
-        var providers: [any ExternalRatingsProviding] = [AniListRatingsProvider()]
+        var providers: [any ExternalRatingsProviding] = []
+        if includeAniList { providers.append(AniListRatingsProvider()) }
 
         // TMDb is the broad-coverage source, and the only one that reaches media
         // shares (SMB/WebDAV/local), which have no server metadata to fall back
@@ -32,6 +34,7 @@ public enum RatingsServiceFactory {
             )
         }
 
+        guard !providers.isEmpty else { return DisabledRatingsProvider() }
         let base: any ExternalRatingsProviding = providers.count == 1
             ? providers[0]
             : CompositeRatingsProvider(providers)

@@ -9,6 +9,7 @@ import CoreUI
 /// same screen so an existing choice remains selected without special-case copy.
 struct SelectNavigationStyleView: View {
     @Bindable var appState: AppState
+    var setupBack: (() -> Void)? = nil
     let onContinue: () -> Void
     @Environment(\.themePalette) private var palette
     @FocusState private var focus: Field?
@@ -58,7 +59,7 @@ struct SelectNavigationStyleView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { AppBackground(palette: palette).ignoresSafeArea() }
         .onAppear { focus = .style(selectedStyle) }
-        .onExitCommand { onContinue() }
+        .onExitCommand(perform: setupBack ?? onContinue)
     }
 
     private func styleCard(_ style: NavigationStyle) -> some View {

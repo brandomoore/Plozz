@@ -28,9 +28,19 @@ final class StubHTTPClient: HTTPClient, @unchecked Sendable {
     private(set) var sentHeaders: [[String: String]] = []
     private(set) var sentBaseURLs: [URL] = []
     private(set) var sentRedirectPolicies: [Endpoint.RedirectPolicy] = []
+    private(set) var playbackTimeoutPaths: [String] = []
 
     func stub(pathSuffix: String, json: String, status: Int = 200) {
         stub(pathSuffix: pathSuffix, requiring: [], json: json, status: status)
+    }
+
+    func stubPresentation(_ id: String, user: String = "u1", kind: ProviderKind = .jellyfin, json: String) {
+        if kind == .emby {
+            stub(pathSuffix: "/Users/\(user)/Items/\(id)", json: json)
+        } else {
+            stub(pathSuffix: "/Users/\(user)/Items", requiring: [.init(name: "Ids", value: id)],
+                 json: #"{"Items":[\#(json)]}"#)
+        }
     }
 
     func stub(
@@ -77,6 +87,7 @@ final class StubHTTPClient: HTTPClient, @unchecked Sendable {
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         lock.lock()
         sentPaths.append(endpoint.path)
+        if endpoint.usesPlaybackTimeout { playbackTimeoutPaths.append(endpoint.path) }
         sentMethods.append(endpoint.method)
         if let body = endpoint.body { sentBodies[endpoint.path] = body }
         sentQueryItems.append(endpoint.queryItems)

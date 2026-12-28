@@ -3,6 +3,58 @@
     import CoreModels
     import CoreUI
 
+    public extension View {
+        func homeEditorSnapshot(_ snapshot: any HomeContentSnapshotProviding) -> some View {
+            environment(\.homeContentSnapshot, snapshot)
+                .environment(\.upcomingRowPreview, { title, releases, layout, spoilers, isShowcase in
+                    AnyView(UpcomingHomeRow(
+                        title: title, releases: releases, layout: layout, spoilers: spoilers,
+                        isShowcase: isShowcase, onSeeAll: nil
+                    ).homePreviewPresentation(isShowcase: isShowcase))
+                })
+        }
+
+        func refreshHomeAtContentBoundaries(
+            _ model: HomeViewModel, visibility: HomeLibraryVisibility, isVisible: Bool
+        ) -> some View {
+            background {
+                if isVisible {
+                    HomeContentBoundaryObserver(model: model, visibility: visibility)
+                        .id(ObjectIdentifier(model))
+                }
+            }
+        }
+    }
+
+    private struct HomeContentBoundaryObserver: View {
+        let model: HomeViewModel
+        let visibility: HomeLibraryVisibility
+        var body: some View {
+            let boundary = model.nextEpisodeBoundary(for: visibility)
+            let listDeadline = model.nextMDBListRefresh
+            Color.clear.frame(width: 0, height: 0)
+                .task(id: visibility.rowCustomization?.resolvedDefaults) {
+                    await model.refreshServerLayoutIfNeeded(for: visibility)
+                }
+                .task(id: boundary) {
+                    guard let boundary else { return }
+                    do {
+                        try await Task.sleep(for: .seconds(max(0, boundary.timeIntervalSinceNow)))
+                    } catch { return }
+                    guard !Task.isCancelled else { return }
+                    model.recheckEpisodeRelease(at: boundary, for: visibility)
+                }
+                .task(id: listDeadline) {
+                    guard let listDeadline else { return }
+                    do {
+                        try await Task.sleep(for: .seconds(max(0, listDeadline.timeIntervalSinceNow)))
+                    } catch { return }
+                    guard !Task.isCancelled else { return }
+                    model.refreshMDBListsIfDue(at: listDeadline)
+                }
+        }
+    }
+
     public struct UpcomingView<TrailingToolbar: ToolbarContent>: View {
         @Bindable private var model: UpcomingFeedModel
         @Environment(\.themePalette) private var palette
@@ -191,6 +243,7 @@
                         calendarButton
                         UpcomingFilterMenu(model: model)
                     }
+                    .plozziOSPageActions()
                     trailingToolbar
                 }
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { availableSize = $0 }
@@ -300,8 +353,8 @@
 
         private var agendaMetrics: PlozzMetrics {
             guard sizeClass == .compact else { return metrics }
-            return PlozziOSHomeRailLayout<EmptyView>.posterMetrics(
-                in: agendaSize.width,
+            return PlozziOSPosterGridLayout.compactAgendaMetrics(
+                viewport: agendaSize.width,
                 inset: PlozziOSMediaRailLayout.pageInset(for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing),
                 metrics: metrics, cardStyle: cardStyle
             )
@@ -596,7 +649,6 @@
                         }
                     }
                     .environment(\.plozzNavigationContentInset, 0)
-                    .environment(\.plozzCardCaptionView, .home)
                     #else
                     VStack(alignment: .leading, spacing: 12) {
                         dayTitle(day)
@@ -607,6 +659,7 @@
                     }
                     #endif
                 }
+                .environment(\.plozzCardCaptionView, .home)
                 .frame(minHeight: day == days.last ? minimumLastDayHeight : 0, alignment: .top)
                 #if os(tvOS)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -650,27 +703,39 @@
     public struct UpcomingHomeRow: View {
         public let title: Text
         public let releases: [UpcomingRelease]
-        public let onSeeAll: () -> Void
+        public let onSeeAll: (() -> Void)?
         private let onFocusEntered: (() -> Void)?
         private let onFocusChange: ((MediaItem?) -> Void)?
         private let onCardFocused: ((MediaItem) -> Void)?
         @Environment(\.mediaItemNavigator) private var navigate
-        @Environment(\.locale) private var locale
+        private let isShowcase: Bool
+        private let layout: CollectionSection.CardStyle?
+        private let spoilers: SpoilerSettings
+        private var posterStyle: PosterCardView.Style { layout == .landscape ? .landscape : .poster }
+        #if os(tvOS)
+        @State private var focusedRelease: UpcomingRelease.ID?
+        #endif
+
         #if os(iOS)
             @Environment(\.plozzCardStyle) private var cardStyle
             @Environment(\.mediaItemArtworkNavigator) private var navigateArtwork
         #endif
 
         public init(
-            title: Text = Text("Coming Soon"),
+            title: Text = Text("Upcoming"),
             releases: [UpcomingRelease],
+            layout: CollectionSection.CardStyle? = nil, spoilers: SpoilerSettings = .default,
+            isShowcase: Bool = false,
             onFocusEntered: (() -> Void)? = nil,
             onFocusChange: ((MediaItem?) -> Void)? = nil,
             onCardFocused: ((MediaItem) -> Void)? = nil,
-            onSeeAll: @escaping () -> Void
+            onSeeAll: (() -> Void)?
         ) {
             self.title = title
             self.releases = releases
+            self.layout = layout
+            self.spoilers = spoilers
+            self.isShowcase = isShowcase
             self.onSeeAll = onSeeAll
             self.onFocusEntered = onFocusEntered
             self.onFocusChange = onFocusChange
@@ -678,22 +743,78 @@
         }
 
         public var body: some View {
+            rail
+                .environment(\.plozzShowsProgressBars, false)
+                .environment(\.plozzShowsUnwatchedEpisodeCount, false)
+                .environment(\.plozzWatchStatusIndicator, .hidden)
+        }
+
+        @ViewBuilder private var rail: some View {
+            if layout == nil || (layout == .featured && !isShowcase) {
+                FeaturedMediaRowPresentation(title: title, releaseCards: layout == nil, onBrowse: onSeeAll) { size in
+                    ForEach(releases) { release in
+                        let control = FeaturedCardControl(
+                            item: release.item, size: size, spoilers: spoilers, subtitle: SeriesUpcoming.releaseLine(for: release),
+                            release: layout == nil ? release : nil,
+                            onFocus: { reportFocus($0, release: release) },
+                            onSelect: { navigate?(release.item) }
+                        ) { EmptyView() }
+                        #if os(iOS)
+                        control.artworkNavigation { source in
+                            if let navigateArtwork { navigateArtwork(release.item, source) }
+                            else { navigate?(release.item) }
+                        }
+                        .allowsHitTesting(onSeeAll != nil)
+                        .id(release.id)
+                        #else
+                        control
+                        #endif
+                    }
+                    #if os(tvOS)
+                    if let onSeeAll {
+                        MediaRowBrowseCard(width: size.width, featuredSize: size, onFocus: { onFocusEntered?() }, action: onSeeAll)
+                    }
+                    #endif
+                }
+                #if os(tvOS)
+                .task(id: focusedRelease) {
+                    guard let focusedRelease, let onFocusChange else { return }
+                    do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+                    onFocusChange(releases.first { $0.id == focusedRelease }?.item)
+                }
+                #endif
+            } else {
+                standardRail
+            }
+        }
+
+        private func reportFocus(_ focused: Bool, release: UpcomingRelease) {
+            #if os(tvOS)
+            guard isShowcase else { return }
+            if focused {
+                onCardFocused?(release.item)
+                onFocusEntered?()
+                focusedRelease = release.id
+            } else if focusedRelease == release.id {
+                focusedRelease = nil
+            }
+            #endif
+        }
+
+        @ViewBuilder private var standardRail: some View {
             #if os(tvOS)
                 MediaRowView(
-                    title: title, items: releases.map(\.item), style: .landscape,
+                    title: title, items: releases.map(\.item), style: posterStyle, spoilerSettings: spoilers,
                     leadingInset: 0, onFocusEntered: onFocusEntered,
                     onFocusChange: onFocusChange, onCardFocused: onCardFocused,
-                    statusCue: { item in
-                        guard
-                            let release = releases.first(where: {
-                                $0.item.stablePresentationID == item.stablePresentationID
-                            })
-                        else { return nil }
-                        return statusCue(for: release)
-                    },
                     onSelect: { navigate?($0) }
                 )
+                .cardSubtitles { item in
+                    releases.first { $0.item.stablePresentationID == item.stablePresentationID }
+                        .map { SeriesUpcoming.releaseLine(for: $0) }
+                }
                 .browsingRow(onSeeAll)
+                .transformEnvironment(\.plozzCardCaptionsHidden) { if isShowcase { $0 = true } }
             #elseif os(iOS)
                 PlozziOSHomeRailLayout { metrics in
                     PlozziOSMediaSection(
@@ -707,12 +828,17 @@
                                     else { navigate?(release.item) }
                                 } label: {
                                     PosterCardView(
-                                        item: release.item, style: .landscape,
-                                        reservesSubtitleSpace: false, statusCue: statusCue(for: release)
+                                        item: release.item, style: posterStyle, spoilerSettings: spoilers,
+                                        captionSubtitle: SeriesUpcoming.releaseLine(for: release),
+                                        compactCaptionSubtitle: release.compactCaption
                                     ) {}
                                 }
                                 .buttonStyle(.plain)
-                                .frame(width: metrics.cardSlotWidth(for: .landscape, cardStyle: cardStyle))
+                                .allowsHitTesting(onSeeAll != nil)
+                                .accessibilityLabel(spoilers.shouldHideText(for: release.item)
+                                    ? Text(spoilers.maskedTitle(for: release.item)) : Text(verbatim: release.item.title))
+                                .accessibilityValue(Text(SeriesUpcoming.releaseLine(for: release)))
+                                .frame(width: metrics.cardSlotWidth(for: posterStyle, cardStyle: cardStyle))
                             }
                         }
                     }
@@ -720,17 +846,12 @@
                 .environment(\.plozzCardCaptionView, .home)
             #endif
         }
+    }
 
-        private func statusCue(for release: UpcomingRelease) -> Text {
-            let date = release.date.formatted(.dateTime.month(.abbreviated).day().locale(locale))
-            if let subtitle = release.subtitle {
-                return Text(LocalizedStringResource(
-                    "upcoming.release.status",
-                    defaultValue: "\(date) · \(subtitle)",
-                    comment: "Coming Soon card cue. First placeholder is a locale-formatted release date; second is an already localized season/episode subtitle. Preserve both; their order and separator may be adapted."
-                ))
-            }
-            return Text(verbatim: date)
+    private extension UpcomingRelease {
+        var compactCaption: CompactCardSubtitle {
+            let line = SeriesUpcoming.compactReleaseLine(for: self)
+            return CompactCardSubtitle(short: Text(line.short), minimum: Text(date, format: line.dateFormat))
         }
     }
 
@@ -743,6 +864,16 @@
             @Environment(\.mediaItemArtworkNavigator) private var navigateArtwork
         #endif
 
+        private var spokenSubtitle: LocalizedStringResource {
+            let date = release.date
+            let format = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
+            let dateFormat = release.datePrecision == .dateAndTime ? format.hour().minute() : format
+            if let subtitle = release.subtitle {
+                return SeriesUpcoming.releaseDetail(subtitle, date: date, format: dateFormat)
+            }
+            return "Digital release \(date, format: dateFormat)"
+        }
+
         var body: some View {
             #if os(iOS)
             MediaArtworkZoomButton(id: release.item.stablePresentationID) { source in
@@ -750,6 +881,8 @@
                 else { navigate?(release.item) }
             } label: { card }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: release.item.title))
+            .accessibilityValue(Text(spokenSubtitle))
             #else
             card
             #endif
@@ -758,11 +891,15 @@
         private var card: some View {
             PosterCardView(
                 item: release.item, style: .poster, captionSubtitle: release.posterSubtitle,
+                accessibilitySubtitle: spokenSubtitle,
                 focusRequest: focusRequest,
                 onFocusRequestHandled: {
                     if let focusRequest { onFocusRequestHandled?(focusRequest) }
                 }
             ) { navigate?(release.item) }
+            .environment(\.plozzShowsProgressBars, false)
+            .environment(\.plozzShowsUnwatchedEpisodeCount, false)
+            .environment(\.plozzWatchStatusIndicator, .hidden)
         }
     }
 

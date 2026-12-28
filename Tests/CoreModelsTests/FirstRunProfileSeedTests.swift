@@ -12,6 +12,34 @@ final class FirstRunProfileSeedStoreTests: XCTestCase {
         return defaults
     }
 
+    @MainActor
+    func testLegacyRenameDoesNotUndoAvatarChoiceOrEchoStrippedPhotoFields() throws {
+        let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
+        var profile = model.activeProfile
+        profile.avatarEmoji = nil
+        profile.avatarPhotoDeclined = true
+        var legacy = ProfileSyncDTO(profile: profile)
+        legacy.name = "Renamed"
+        legacy.avatarPhotoDeclined = nil
+        let renamed = legacy.merged(into: profile)
+        XCTAssertFalse(renamed.awaitsServerPhoto)
+        XCTAssertEqual(ProfileSyncDTO(profile: renamed), legacy)
+
+        let source = ProfilePhotoSource(accountID: "plex", homeUserID: "viewer")
+        let cached = URL(string: "plozz-profile-photo://viewer/one")!
+        let thumb = URL(string: "https://plex.tv/users/viewer/avatar")!
+        profile.setAvatarPhoto(cached.absoluteString, source: source, publicURL: thumb.absoluteString)
+        legacy = ProfileSyncDTO(profile: profile)
+        legacy.avatarImageURL = nil
+        model.update(legacy.merged(into: profile))
+        try model.applyServerPhoto(cached, source: source, publicURL: thumb) { _ in nil }
+        XCTAssertEqual(model.activeProfile.avatarImageURL, cached.absoluteString)
+        XCTAssertEqual(ProfileSyncDTO(profile: model.activeProfile), legacy)
+        let moved = thumb.appending(queryItems: [.init(name: "v", value: "2")])
+        try model.applyServerPhoto(cached, source: source, publicURL: moved) { _ in nil }
+        XCTAssertEqual(ProfileSyncDTO(profile: model.activeProfile).avatarImageURL, moved.absoluteString)
+    }
+
     func testFirstRunSetupFlagDefaultsFalseAndPersists() {
         let defaults = makeDefaults()
         let store = ProfileStore(defaults: defaults)
@@ -27,6 +55,79 @@ final class FirstRunProfileSeedStoreTests: XCTestCase {
 
 @MainActor
 final class FirstRunProfileSeedModelTests: XCTestCase {
+    func testBorrowedPhotoFollowsRemovalAndReplacementUntilViewerChoosesAnEmoji() throws {
+        let defaults = makeDefaults()
+        let model = ProfilesModel(store: ProfileStore(defaults: defaults))
+        let source = ProfilePhotoSource(accountID: "other-account", homeUserID: "borrowed-user")
+        let old = "https://fixture.test/original"
+        let new = URL(string: "https://fixture.test/replacement")!
+        model.seedDefaultProfileIdentity(name: "Viewer", avatarImageURL: old)
+        try model.applyServerPhoto(nil, source: source) { $0 == old ? source : nil }
+        XCTAssertNil(model.activeProfile.avatarImageURL)
+        XCTAssertEqual(model.activeProfile.avatarPhotoSource, source)
+        try model.applyServerPhoto(new, source: source) { _ in nil }
+        let reopened = ProfilesModel(store: ProfileStore(defaults: defaults)).activeProfile
+        XCTAssertEqual(reopened.avatarImageURL, new.absoluteString)
+        let portable = ProfileSyncDTO(profile: reopened)
+        XCTAssertEqual(portable.avatarImageURL, new.absoluteString)
+        XCTAssertEqual(portable.makeProfile().avatarPhotoSource, source)
+        XCTAssertEqual(portable.merged(into: reopened).avatarImageURL, new.absoluteString)
+        XCTAssertNil(reopened.homeUserBinding(forPlexAccount: source.accountID))
+        XCTAssertNil(reopened.linkedAccountID)
+        var emoji = reopened
+        emoji.avatarPhotoSource = nil
+        emoji.avatarImageURL = nil
+        emoji.avatarEmoji = "X"
+        model.update(emoji)
+        try model.applyServerPhoto(new, source: source) { _ in nil }
+        XCTAssertEqual(model.activeProfile, emoji)
+    }
+
+    func testRefreshRelinksPhotoSourceWrittenByAnotherDevice() throws {
+        let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
+        var profile = model.activeProfile
+        profile.setAvatarPhoto("https://plex.tv/users/kid/avatar", source: .init(accountID: "other-device", homeUserID: "kid"))
+        model.update(profile)
+        let local = ProfilePhotoSource(accountID: "this-device", homeUserID: "kid")
+        let cached = URL(string: "plozz-profile-photo://owner/revision")!
+        let publicURL = URL(string: "https://plex.tv/users/kid/avatar?v=2")!
+        try model.applyServerPhoto(cached, source: local, publicURL: publicURL,
+                                   relinks: { $0.homeUserID == "kid" }) { _ in nil }
+        XCTAssertEqual(model.activeProfile.avatarPhotoSource, local)
+        XCTAssertEqual(model.activeProfile.avatarImageURL, cached.absoluteString)
+        XCTAssertEqual(ProfileSyncDTO(profile: model.activeProfile).avatarImageURL, publicURL.absoluteString)
+    }
+
+    func testRefreshRestoresLostPhotoButNotRemovedPhoto() throws {
+        let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
+        var profile = model.activeProfile
+        profile.setAvatarPhoto(nil, source: nil)
+        profile.avatarEmoji = nil
+        profile.plexHomeImportIdentity = PlexHomeImportIdentity(ownerUserID: "owner", homeUserID: "kid")
+        model.update(profile)
+        let source = ProfilePhotoSource(accountID: "plex", homeUserID: "kid")
+        let cached = URL(string: "plozz-profile-photo://kid/revision")!
+        let restores: (Profile) -> Bool = { $0.plexHomeImportIdentity?.homeUserID == "kid" }
+
+        profile.avatarPhotoDeclined = true
+        model.update(profile)
+        try model.applyServerPhoto(cached, source: source, restores: restores) { _ in nil }
+        XCTAssertNil(model.activeProfile.avatarImageURL)
+        XCTAssertEqual(ProfileSyncDTO(profile: model.activeProfile).merged(into: profile).avatarPhotoDeclined, true)
+
+        profile.avatarPhotoDeclined = nil
+        model.update(profile)
+        try model.applyServerPhoto(cached, source: source, restores: restores) { _ in nil }
+        XCTAssertEqual(model.activeProfile.avatarPhotoSource, source)
+        XCTAssertEqual(model.activeProfile.avatarImageURL, cached.absoluteString)
+
+        // A photo cached before fallbacks existed gains one without new pixels.
+        let publicURL = URL(string: "https://plex.tv/users/kid/avatar")!
+        XCTAssertNil(model.activeProfile.avatarPhotoFallbackURL)
+        try model.applyServerPhoto(cached, source: source, publicURL: publicURL, restores: restores) { _ in nil }
+        XCTAssertEqual(ProfileSyncDTO(profile: model.activeProfile).avatarImageURL, publicURL.absoluteString)
+    }
+
     private func makeDefaults() -> UserDefaults {
         let suite = "FirstRunProfileSeedModelTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

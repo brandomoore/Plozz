@@ -36,16 +36,47 @@ struct StreamingPlaybackFailureView: View {
     let message: LocalizedStringResource
     let report: PlaybackDiagnosticReport?
     var showsForcedTranscodingHint = false
+    var onRetryOriginal: (() -> Void)?
+    var versions: PlayerVersionMenuModel?
     let onRetry: (() -> Void)?
     let onDismiss: () -> Void
+    @State private var choosingVersion = false
 
     var body: some View {
+        // A full-screen cover would tear down the player on disappearance.
+        if choosingVersion, let versions, !versions.alternatives.isEmpty {
+            MediaVersionPicker(
+                versions: versions.alternatives, selectedVersionID: nil,
+                onClose: { choosingVersion = false }, onSelect: versions.select
+            )
+            #if os(tvOS)
+            .onExitCommand { choosingVersion = false }
+            #endif
+        } else {
+            failure
+        }
+    }
+
+    private var failure: some View {
         PlaybackFailureView(
             message: message, report: report,
-            recoveryHint: showsForcedTranscodingHint
+            recoveryHint: onRetryOriginal != nil ? "Original quality may use more data."
+                : showsForcedTranscodingHint
                 ? "Force transcoding is on. Try turning it off in Streaming quality."
-                : nil
+                : nil,
+            onRetry: onRetry
         ) {
+            if case .onDemand(.sourceUnavailable, _, _, .preparation, _, _, _) = report,
+               let versions, !versions.alternatives.isEmpty {
+                Button("Choose a version") { choosingVersion = true }
+                    .plozzActionButton(role: .secondary)
+                    .accessibilityIdentifier("playback-failure-version")
+            }
+            if let onRetryOriginal {
+                Button("Try original quality", action: onRetryOriginal)
+                    .plozzActionButton(role: .secondary)
+                    .accessibilityIdentifier("playback-failure-original")
+            }
             if let onRetry {
                 Button("Retry", action: onRetry)
                     .plozzActionButton(role: .primary)

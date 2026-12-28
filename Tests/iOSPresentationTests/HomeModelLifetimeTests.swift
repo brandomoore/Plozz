@@ -211,12 +211,13 @@ final class HomeModelLifetimeTests: XCTestCase {
         return controller.children.lazy.compactMap { self.tabController(in: $0) }.first
     }
 
-    func testRootUpdatesReuseTheSameHomeModel() {
+    func testRootUpdatesReuseTheSameHomeModel() async {
         let app = PlozziOSAppModel()
         let box = LazyViewState<HomeViewModel>()
         var models: [HomeViewModel] = []
         let start = ContinuousClock.now
         for index in 0..<24 {
+            if index == 1 { await app.ensureTrackersScopedToActiveProfile() }
             let shell = PlozziOSTabShell(
                 appModel: app, homeViewModelBox: box, onAddServer: {},
                 showingSettings: .constant(index.isMultiple(of: 2)),

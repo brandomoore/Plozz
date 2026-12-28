@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import CoreModels
 import CoreNetworking
+import MediaTransportCore
 import FeatureAuthCore
 import CryptoKit
 import FeatureLiveTVCore
@@ -34,6 +35,15 @@ import CoreUI
 @Observable
 public final class AccountsProvidersModel {
     @ObservationIgnored public var onLocalAccountAuthentication: (String) -> Void = { _ in }
+    public private(set) var activeSignInGeneration: UInt64 = 0
+
+    public func didAuthenticateLocally(accountID: String) {
+        onLocalAccountAuthentication(accountID)
+        // A successful relink may return the same token. Consumers must still
+        // rebuild captured providers, but only for the current profile's sources.
+        if activeAccountIDs.contains(accountID) { activeSignInGeneration &+= 1 }
+    }
+
     /// All signed-in accounts, in stable order.
     public private(set) var accounts: [Account] = []
     /// Whether `accounts` reflects what is on disk yet. `false` until the first
@@ -42,12 +52,18 @@ public final class AccountsProvidersModel {
     /// throw away a perfectly good snapshot during launch, before the account store
     /// has been read, and the page has to re-fetch everything.
     public private(set) var hasResolvedAccounts = false
-    /// The subset of `accounts` currently included in the active set. Sourced
-    /// from the active profile (falling back to the household-global active set
-    /// for the default profile).
-    public private(set) var activeAccountIDs: Set<String> = []
+    private var publishedAccountIDs: Set<String> = []
+    private var publishedProfileID: String?
+    private var publishedSelection: [String]?
+    /// Do not reuse the previous profile's grants between a switch or failed
+    /// write and the account hub's next publication.
+    public var activeAccountIDs: Set<String> {
+        guard !accountSelectionIsUnavailable, publishedProfileID == profilesModel.activeProfileID,
+              publishedSelection == profilesModel.storedActiveAccountIDs(for: profilesModel.activeProfileID)
+        else { return [] }
+        return publishedAccountIDs
+    }
     /// Snapshot on reload so rendering picker badges never reads the Keychain.
-    private var householdActiveAccountIDs: [String] = []
     @ObservationIgnored private var lastReloadedViewer: AutomaticSignInStore.Session.ProfileAccess?
 
     /// An explicit selection has no locally available accounts, including when
@@ -68,11 +84,51 @@ public final class AccountsProvidersModel {
     /// media-share local-media context.
     @ObservationIgnored
     private let profilesModel: ProfilesModel
+    @ObservationIgnored private let serverPhotos = ServerPhotoRefresh()
+
+    public func refreshProfilePhotos() {
+        serverPhotos.schedule(hub: self, profiles: profilesModel, foreground: true)
+    }
+
+    func applyAccountPhoto(_ url: URL?, homeUserID: String?, expected: Account) throws {
+        guard let index = accounts.firstIndex(where: { $0.id == expected.id }),
+              accounts[index].credentialRevision == expected.credentialRevision else { throw AppError.conflict }
+        let current = accounts[index]
+        var updated = current
+        updated.setPhoto(url, homeUserID: homeUserID)
+        guard updated != current else { return }
+        try accountStore.updateAvatar(expected: current, url: url, homeUserID: homeUserID)
+        accounts[index] = updated
+    }
     @ObservationIgnored
     private var liveTVAuthorizationCache: [String: (fingerprint: String, digest: String)] = [:]
     @ObservationIgnored private var sourceDiagnosticObserver: ObservationLease?
-    @ObservationIgnored private var historySyncControllers: [String: (activation: String, controller: TrackerHistorySyncController)] = [:]
-    public private(set) var trackerHistorySyncIsForeground = false
+    public let historyRuntime = TrackerHistoryRuntime()
+    public var historyProfile: Profile { profilesModel.activeProfile }
+    @ObservationIgnored public var activePlaybackSettings: @MainActor () -> PlaybackSettingsModel? = { nil }
+    @ObservationIgnored public weak var trackerLibraryIndex: IdentityIndexSnapshotStore?
+    @ObservationIgnored private var fallbackPlaybackSettings: PlaybackSettingsModel?
+    @ObservationIgnored private var trackerWatchHistoryLoader: TrackerWatchHistoryLoader?
+    public func bindTrackerWatchHistory(_ readers: [any TrackerHistorySyncReading],
+                                        isAuthorized: @escaping @MainActor () -> Bool) {
+        trackerWatchHistoryLoader = TrackerWatchHistoryLoader(readers: readers) { [weak self] in
+            guard let self else { return nil }
+            return (trackerWatchHistory, profilesModel.activeNamespace, isAuthorized(), trackerHistorySyncIsForeground)
+        }
+    }
+
+    public var trackerWatchHistory: TrackerWatchHistory {
+        let namespace = profilesModel.activeNamespace
+        let model: PlaybackSettingsModel
+        if let active = activePlaybackSettings(), active.namespace == namespace { model = active }
+        else if let fallbackPlaybackSettings, fallbackPlaybackSettings.namespace == namespace { model = fallbackPlaybackSettings }
+        else {
+            model = PlaybackSettingsModel(store: PlaybackSettingsStore(namespace: namespace))
+            fallbackPlaybackSettings = model
+        }
+        model.trackerWatchHistory.libraryIndex = trackerLibraryIndex
+        return model.trackerWatchHistory
+    }
 
     /// The auth token to use for an account id, preferring an in-memory Plex
     /// Home-user override over the account's stored (admin) token. Injected so the
@@ -84,6 +140,7 @@ public final class AccountsProvidersModel {
     public var credentialRevision: @MainActor (Account) -> CredentialRevision = { $0.credentialRevision }
     @ObservationIgnored
     public var cloudTokenResolver: @MainActor (Account, CredentialRevision) async throws -> String? = { _, _ in nil }
+    @ObservationIgnored var embyConnectService: (String) -> EmbyConnectService = { .init(deviceID: $0) }
     /// Fired after `reloadAccounts` recomputes the active set, with the resolved
     /// active ids and the full account list, so the media-share runtime can update
     /// its preferred-account keys without the hub knowing about media shares.
@@ -107,6 +164,7 @@ public final class AccountsProvidersModel {
         self.registry = registry
         self.profilesModel = profilesModel
         self.removedAccountIDs = removedAccountIDs
+        try? prepareSourceRegistration()
         let token = NotificationCenter.default.addObserver(
             forName: LiveTVSourceDiagnostics.snapshotRequested, object: nil, queue: .main
         ) { [weak self] _ in
@@ -148,19 +206,35 @@ public final class AccountsProvidersModel {
         ).downloadUserID
     }
 
+    public func profileUnlockAccount(for error: AppError) -> Account? {
+        guard case let .profilePINRequired(id, revision) = error, !accountSelectionIsUnavailable else { return nil }
+        return navigationAccounts.first { $0.id == id && $0.credentialRevision == revision && $0.server.provider == .silo }
+    }
+
     public func makeAccountReauthentication(
-        account: Account, isAuthorized: @escaping () -> Bool, onComplete: @escaping () -> Void
+        account: Account, profilePINOnly: Bool = false,
+        isAuthorized: @escaping () -> Bool, onComplete: @escaping () -> Void
     ) -> AccountReauthenticationModel {
         let profile = AutomaticSignInStore.Session.ProfileAccess(profilesModel.activeProfile)
+        let generation = profilesModel.selectionGeneration
         return AccountReauthenticationModel(
             account: account, deviceID: deviceID, store: accountStore,
             isAuthorized: { [weak self] in
                 guard let self else { return false }
-                return profile == .init(self.profilesModel.activeProfile) && isAuthorized()
+                return generation == self.profilesModel.selectionGeneration
+                    && profile == .init(self.profilesModel.activeProfile) && isAuthorized()
+                    && (try? self.profilesModel.confirmedSourceMembership(for: profile.id).contains(account.id)) == true
             },
+            profileVerifier: profilePINOnly ? { [weak self] in
+                guard let self, self.accounts.contains(account),
+                      let verifier = self.provider(forAccountID: account.id) as? any ServerProfilePINVerifying
+                else { throw AppError.conflict }
+                return verifier
+            } : nil,
+            onAuthenticated: { [weak self] in self?.onLocalAccountAuthentication(account.id) },
             onComplete: { [weak self] in
                 guard let self else { return }
-                self.onLocalAccountAuthentication(account.id)
+                if self.activeAccountIDs.contains(account.id) { self.activeSignInGeneration &+= 1 }
                 self.registry.invalidate(accountID: account.id)
                 self.reloadAccounts()
                 onComplete()
@@ -169,17 +243,23 @@ public final class AccountsProvidersModel {
     }
 
     private var accountSelectionIsUnavailable: Bool {
-        profilesModel.unconfirmedAccountSelectionProfileIDs.contains(profilesModel.activeProfileID)
+        !profilesModel.sourceMembershipsPrepared ||
+            profilesModel.unconfirmedAccountSelectionProfileIDs.contains(profilesModel.activeProfileID)
     }
 
     /// Sync may record a question before the account's provider is known.
     /// Only locally present, active Plex accounts can require an identity choice.
+    public var pendingIdentityAccount: Account? {
+        let pending = profilesModel.activeProfile.pendingIdentityAccountIDs
+        guard !pending.isEmpty else { return nil }
+        let active = activeAccountIDs
+        return accounts.filter {
+            $0.server.provider == .plex && active.contains($0.id) && pending.contains($0.id)
+        }.min { $0.id < $1.id }
+    }
+
     public var activeProfileAwaitsIdentity: Bool {
-        profilesModel.activeProfile.awaitsIdentity(
-            amongAccounts: accounts.lazy.filter {
-                self.activeAccountIDs.contains($0.id) && $0.server.provider == .plex
-            }.map(\.id)
-        )
+        pendingIdentityAccount != nil
     }
 
     public var liveTVServerChoices: [LiveTVServerChoice] {
@@ -229,152 +309,6 @@ public final class AccountsProvidersModel {
         }) else {
             throw WatchMutationServerScopeError.unavailable
         }
-    }
-
-    public func makeTrackerHistoryImportSession(
-        tracker: any TrackerHistoryReading, reconciler: WatchStateReconciler,
-        syncStore: DurableLocalStateStore? = nil,
-        index: @escaping @MainActor @Sendable () -> IdentityIndexSnapshot,
-        isPlexIdentityResolved: @escaping @MainActor @Sendable (String) -> Bool,
-        isAuthorized: @escaping @MainActor @Sendable () -> Bool
-    ) -> TrackerHistoryImportSession {
-        let connection = tracker.historyConnectionID
-        let syncTracker = tracker as? any TrackerHistorySyncReading
-        let activation = syncTracker?.historyActivationID
-        let session = makeTrackerHistoryImportSession(
-            purpose: .enrollment, reconciler: reconciler,
-            readSnapshot: {
-                guard let connection else { throw TrackerHistoryError.scopeChanged }
-                return try await tracker.historySnapshot(expectedConnectionID: connection)
-            },
-            index: index, isPlexIdentityResolved: isPlexIdentityResolved,
-            isAuthorized: {
-                isAuthorized() && connection != nil && tracker.historyConnectionID == connection
-                    && (syncTracker == nil || (activation != nil && syncTracker?.historyActivationID == activation))
-            }
-        )
-        if let syncStore, let tracker = syncTracker, let activation,
-           let identity = tracker.historySyncIdentity, identity.trackerID == tracker.historySyncTrackerID,
-           (tracker.historySyncNamespace ?? ProfileStore.defaultProfileID) == watchMutationServerScope.profileID {
-            bindTrackerHistorySync(tracker, store: syncStore)
-            let scope = watchMutationServerScope
-            let controller: TrackerHistorySyncController
-            if let entry = historySyncControllers[identity.trackerID], entry.activation == activation,
-               entry.controller.identity == identity, entry.controller.contextScope == scope,
-               entry.controller.supportedCategories == tracker.historySyncCategories {
-                controller = entry.controller
-            } else {
-                historySyncControllers[identity.trackerID]?.controller.stop()
-                controller = TrackerHistorySyncController(
-                    identity: identity, scope: scope, store: syncStore,
-                    supportedCategories: tracker.historySyncCategories,
-                    isAuthorized: { [weak self, weak tracker] in
-                        guard let self else { return false }
-                        return self.trackerHistorySyncIsForeground && isAuthorized()
-                            && !self.pendingHistorySyncRevocations.contains(.init(
-                                profileID: scope.profileID, trackerID: identity.trackerID
-                            ))
-                            && tracker?.historyActivationID == activation && tracker?.historySyncIdentity == identity
-                            && self.watchMutationServerScope == scope
-                            && self.isCurrentWatchMutationServerScope(scope, isPlexIdentityResolved: isPlexIdentityResolved)
-                    },
-                    makeSession: { [weak self, weak tracker] selectedScope, permitsDelivery in
-                        guard let self else { throw TrackerHistoryError.scopeChanged }
-                        // Enrollment rechecks the full profile; a delivery session
-                        // may only compare and apply to selected media shares.
-                        let sharesOnly = !selectedScope.accounts.isEmpty
-                            && selectedScope.accounts.allSatisfy { $0.providerKind == .mediaShare }
-                        return self.makeTrackerHistoryImportSession(
-                            purpose: sharesOnly ? .transfer : .enrollment, reconciler: reconciler, scope: selectedScope,
-                            readSnapshot: {
-                                guard let tracker, let connection = tracker.historyConnectionID else {
-                                    throw TrackerHistoryError.scopeChanged
-                                }
-                                return try await tracker.historySnapshot(expectedConnectionID: connection)
-                            },
-                            index: index, isPlexIdentityResolved: isPlexIdentityResolved,
-                            isAuthorized: permitsDelivery
-                        )
-                    }
-                )
-                historySyncControllers[identity.trackerID] = (activation, controller)
-            }
-            session.ongoingSync = controller
-        }
-        return session
-    }
-
-    private struct HistorySyncRevocationScope: Hashable {
-        let profileID: String
-        let trackerID: String
-    }
-
-    private var pendingHistorySyncRevocations: Set<HistorySyncRevocationScope> = []
-
-    public func bindTrackerHistorySync(_ tracker: any TrackerHistorySyncReading, store: DurableLocalStateStore?) {
-        tracker.onHistorySyncDisconnect = { [weak self, weak tracker] in
-            guard let self, let tracker else { throw TrackerHistoryError.scopeChanged }
-            let scope = HistorySyncRevocationScope(
-                profileID: tracker.historySyncNamespace ?? ProfileStore.defaultProfileID,
-                trackerID: tracker.historySyncTrackerID
-            )
-            self.pendingHistorySyncRevocations.insert(scope)
-            do {
-                guard let store else { throw TrackerHistorySyncError.revocationFailed }
-                if let controller = self.historySyncControllers[scope.trackerID]?.controller,
-                   controller.contextScope.profileID == scope.profileID {
-                    controller.disable()
-                    if let error = controller.error { throw error }
-                } else {
-                    try TrackerHistorySyncController.revokePermission(
-                        store: store, profileID: scope.profileID, trackerID: scope.trackerID
-                    )
-                }
-                self.pendingHistorySyncRevocations.remove(scope)
-            } catch {
-                throw TrackerHistorySyncError.revocationFailed
-            }
-        }
-    }
-
-    public func stopTrackerHistorySync() {
-        for entry in historySyncControllers.values { entry.controller.stop() }
-    }
-
-    public func setTrackerHistorySyncForeground(_ foreground: Bool) {
-        trackerHistorySyncIsForeground = foreground
-        if !foreground { stopTrackerHistorySync() }
-    }
-
-    private func makeTrackerHistoryImportSession(
-        purpose: TrackerHistoryImportSession.Purpose, reconciler: WatchStateReconciler,
-        scope selectedScope: WatchMutationServerScope? = nil,
-        readSnapshot: @escaping @MainActor @Sendable () async throws -> TrackerHistorySnapshot,
-        index: @escaping @MainActor @Sendable () -> IdentityIndexSnapshot,
-        isPlexIdentityResolved: @escaping @MainActor @Sendable (String) -> Bool,
-        isAuthorized: @escaping @MainActor @Sendable () -> Bool
-    ) -> TrackerHistoryImportSession {
-        let scope = selectedScope ?? watchMutationServerScope
-        let contextScope = watchMutationServerScope
-        let destinations = scope.accounts.compactMap { identity -> TrackerHistoryImportSession.Destination? in
-            guard let account = accounts.first(where: { $0.id == identity.accountID }) else { return nil }
-            let homeName = profilesModel.activeProfile.homeUserBinding(forPlexAccount: account.id)?.name
-            return .init(account: account, userName: homeName)
-        }
-        let current: @MainActor @Sendable () -> Bool = { [weak self] in
-            guard let self, isAuthorized(), self.watchMutationServerScope == contextScope else { return false }
-            return self.isCurrentWatchMutationServerScope(scope, isPlexIdentityResolved: isPlexIdentityResolved)
-        }
-        return TrackerHistoryImportSession(
-            purpose: purpose, scope: scope, destinations: destinations, reconciler: reconciler, readSnapshot: readSnapshot,
-            index: index,
-            resolveProvider: { [weak self] accountID in
-                guard let self, current(), scope.accounts.contains(where: { $0.accountID == accountID }),
-                      let provider = self.provider(forAccountID: accountID) else { throw TrackerHistoryError.scopeChanged }
-                return provider
-            },
-            isAuthorized: current
-        )
     }
 
     public func isCurrentWatchMutationServerScope(
@@ -474,11 +408,8 @@ public final class AccountsProvidersModel {
 
     /// The active account that drives the current single-provider UI.
     public var primaryActiveAccount: Account? {
-        // A profile that chose to watch nothing has no primary account. Without
-        // this the `?? accounts.first` below answered with the household's first
-        // server, so Settings showed every server off while Home played from one.
-        if watchesNothingByChoice || accountSelectionIsUnavailable { return nil }
-        return accounts.first { activeAccountIDs.contains($0.id) } ?? accounts.first
+        guard !accountSelectionIsUnavailable else { return nil }
+        return accounts.first { activeAccountIDs.contains($0.id) }
     }
 
     /// The active accounts paired with their resolved providers. Multi-account
@@ -508,6 +439,7 @@ public final class AccountsProvidersModel {
     /// "choose your libraries" step (which fans a library-listing call out over
     /// the just-added accounts). Tokens are resolved on demand.
     public func resolvedAccounts(withIDs ids: [String]) -> [ResolvedAccount] {
+        guard !accountSelectionIsUnavailable else { return [] }
         if let localProviders {
             return accounts.compactMap { account in
                 guard ids.contains(account.id), activeAccountIDs.contains(account.id),
@@ -516,7 +448,7 @@ public final class AccountsProvidersModel {
             }
         }
         return ids.compactMap { id in
-            guard let account = accounts.first(where: { $0.id == id }),
+            guard activeAccountIDs.contains(id), let account = accounts.first(where: { $0.id == id }),
                   let token = tokenResolver(account.id),
                   let provider = resolveProvider(
                       for: providerResolutionContext(for: account, token: token)
@@ -526,35 +458,14 @@ public final class AccountsProvidersModel {
         }
     }
 
-    /// The accounts the unified Home/Search fan out over. Normally the active
-    /// set; falls back to the primary account so the signed-in UI is never empty
-    /// when the active-id set is empty for a reason the user didn't ask for.
-    ///
-    /// The fallback is deliberately NOT applied when the profile chose to watch
-    /// nothing — that's an instruction, not a gap to paper over, and honouring it
-    /// is what stops a Kids Profile with every server switched off still being
-    /// fed the household's first server.
-    public var homeAccounts: [ResolvedAccount] {
-        let active = resolvedActiveAccounts
-        if localProviders != nil { return active }
-        if !active.isEmpty { return active }
-        if watchesNothingByChoice { return [] }
-        guard let account = primaryActiveAccount,
-              let token = tokenResolver(account.id),
-              let provider = resolveProvider(
-                  for: providerResolutionContext(for: account, token: token)
-              )
-        else { return [] }
-        return [resolvedAccount(account, provider: provider)]
-    }
+    /// Home and Search resolve exactly the active profile's available sources.
+    public var homeAccounts: [ResolvedAccount] { resolvedActiveAccounts }
 
     /// Configured sources for navigation, not authorization to access their data.
     /// Pending credentials must not turn a media profile into a Live-TV-only one.
     public var navigationAccounts: [Account] {
-        guard !watchesNothingByChoice, !accountSelectionIsUnavailable else { return [] }
-        let active = accounts.filter { activeAccountIDs.contains($0.id) }
-        if !active.isEmpty { return active }
-        return primaryActiveAccount.map { [$0] } ?? []
+        let ids = activeAccountIDs
+        return accounts.filter { ids.contains($0.id) }
     }
 
     private func resolvedAccount(_ account: Account, provider: any MediaProvider) -> ResolvedAccount {
@@ -570,8 +481,8 @@ public final class AccountsProvidersModel {
     /// library/item from the merged Home back to its owning provider. Tokens are
     /// resolved on demand and never stored on the value.
     public func provider(forAccountID id: String) -> (any MediaProvider)? {
+        guard activeAccountIDs.contains(id), !accountSelectionIsUnavailable else { return nil }
         if let localProviders {
-            guard activeAccountIDs.contains(id), !accountSelectionIsUnavailable else { return nil }
             return localProviders[id]
         }
         guard let account = accounts.first(where: { $0.id == id }),
@@ -585,7 +496,7 @@ public final class AccountsProvidersModel {
         for account: Account,
         token: String
     ) -> ProviderResolutionContext {
-        let localMediaContext = [.mediaShare, .iptv, .plex].contains(account.server.provider)
+        let localMediaContext = account.server.provider.supportsVideoHistoryProjection
             ? LocalMediaContext(
                 accountID: account.id,
                 profileID: profilesModel.activeProfileID,
@@ -605,13 +516,41 @@ public final class AccountsProvidersModel {
         } else {
             cloudTokenResolver = nil
         }
+        let embyConnectionToken: (@Sendable () async throws -> String)?
+        if account.server.provider == .emby, accountStore.requiresEmbyConnectExchange(for: account) {
+            let generation = profilesModel.selectionGeneration
+            embyConnectionToken = { @MainActor [weak self] in
+                guard let self else { throw CancellationError() }
+                @MainActor func currentAccount() throws -> Account {
+                    guard self.profilesModel.selectionGeneration == generation,
+                          self.localProviders == nil, self.activeAccountIDs.contains(account.id),
+                          let current = self.accounts.first(where: { $0.id == account.id }),
+                          current.credentialRevision == revision else { throw AppError.conflict }
+                    return current
+                }
+                let expected = try currentAccount()
+                guard let grant = try self.accountStore.embyConnectGrant(for: expected) else { throw AppError.conflict }
+                let session = try await self.embyConnectService(expected.deviceID).reconnect(grant, account: expected)
+                try Task.checkCancellation()
+                guard try currentAccount() == expected,
+                      try self.accountStore.embyConnectGrant(for: expected) == grant else { throw AppError.conflict }
+                return session.accessToken
+            }
+        } else {
+            embyConnectionToken = nil
+        }
         return ProviderResolutionContext(
             session: account.session(token: token),
             accountID: account.id,
             credentialRevision: revision,
             localMediaContext: localMediaContext,
-            cloudTokenResolver: cloudTokenResolver
+            trackerWatchHistory: account.server.provider.supportsVideoHistoryProjection ? trackerWatchHistory : nil,
+            cloudTokenResolver: cloudTokenResolver, embyConnectionToken: embyConnectionToken
         )
+    }
+
+    public func trackerWatchHistory(forProfileID id: String) -> TrackerWatchHistory? {
+        profilesModel.activeProfileID == id ? trackerWatchHistory : nil
     }
 
     /// Resolves a provider through the registry, logging any resolution error
@@ -630,14 +569,28 @@ public final class AccountsProvidersModel {
     }
 
     /// The active account ids for a specific profile, filtered to accounts that
-    /// are still signed in. Only an unset selection inherits the household set;
-    /// missing selected accounts never authorize other accounts.
+    /// are still signed in. Absent IDs are retained but never authorize another account.
     public func activeAccountIDs(forProfile id: String) -> [String] {
+        guard profilesModel.sourceMembershipsPrepared else { return [] }
         let known = Set(accounts.map(\.id))
-        if let stored = profilesModel.storedActiveAccountIDs(for: id) {
-            return stored.filter { known.contains($0) }
+        return (profilesModel.storedActiveAccountIDs(for: id) ?? []).filter(known.contains)
+    }
+
+    /// A signed-out connection may be recoverable on another device, but its
+    /// descriptor is not a discovery result and cannot be advertised to peers.
+    public func scopedSetupDescriptors(_ candidates: [SyncedAccountDescriptor]) -> [SyncedAccountDescriptor] {
+        guard !accountSelectionIsUnavailable else { return [] }
+        let members = Set(profilesModel.storedActiveAccountIDs(for: profilesModel.activeProfileID) ?? [])
+        return candidates.compactMap { candidate in
+            guard members.contains(candidate.id) else { return nil }
+            guard candidate.provider == .iptv else { return candidate }
+            var display = candidate
+            display.serverName = candidate.provider.displayName
+            display.candidateBaseURLs = []
+            display.userName = ""
+            display.avatarURL = nil
+            return display
         }
-        return householdActiveAccountIDs.filter { known.contains($0) }
     }
 
     public func profileShowsPINLock(_ profile: Profile) -> Bool {
@@ -647,23 +600,113 @@ public final class AccountsProvidersModel {
         )
     }
 
-    /// Explicitly adding IPTV includes it in this viewer's selection, not just the household fallback.
-    public func includeIPTVAccountInActiveProfile(_ account: Account) throws {
-        guard account.server.provider == .iptv else { return }
+    public func prepareSourceRegistration() throws {
+        try profilesModel.prepareSourceMemberships {
+            let legacy = try accountStore.legacySourceSelection()
+            let removed = removedAccountIDs()
+            return (legacy.active.filter { !removed.contains($0) }, legacy.playlists)
+        }
+
+    }
+
+    public func connectedIPTVMode(accountID: String) throws -> IPTVCredential.Mode {
+        guard activeAccountIDs.contains(accountID),
+              accounts.contains(where: { $0.id == accountID && $0.server.provider == .iptv }),
+              try profilesModel.confirmedSourceMembership(for: profilesModel.activeProfileID).contains(accountID),
+              let token = accountStore.token(for: accountID) else { throw AppError.unauthorized }
+        return try IPTVCredential.decode(token).mode
+    }
+
+    public func configureAuthenticatedHTTP(_ resolver: ManagedAuthenticatedHTTPResolver) {
+        resolver.configure { [weak self] locator in
+            guard let self, activeAccountIDs.contains(locator.accountID),
+                  let published = accounts.first(where: { $0.id == locator.accountID }),
+                  let account = accountStore.loadAccounts().first(where: { $0.id == locator.accountID }),
+                  account.server.provider == locator.provider, published.server.provider == locator.provider,
+                  account.userID == published.userID, account.server.id == published.server.id,
+                  account.credentialRevision == published.credentialRevision,
+                  credentialRevision(account) == locator.credentialRevision,
+                  let token = tokenResolver(account.id), !token.isEmpty else {
+                throw MediaTransportError.authentication(reason: "inactive authenticated HTTP identity")
+            }
+            // After an address edit, an old provider must not override the freshly saved origin.
+            let provider = published.connectionScopeKey == account.connectionScopeKey
+                ? self.provider(forAccountID: account.id) : nil
+            let origin = provider as? any AuthenticatedHTTPOriginProviding
+            if account.server.provider == .emby, accountStore.requiresEmbyConnectExchange(for: account),
+               origin == nil { throw AppError.conflict }
+            guard account.server.provider != .plex || origin != nil else {
+                throw MediaTransportError.unsupportedCapability("dynamic authenticated HTTP origin")
+            }
+            return ManagedAuthenticatedHTTPResolver.Context(
+                provider: locator.provider, accountID: account.id, credentialRevision: locator.credentialRevision,
+                baseURL: origin?.authenticatedHTTPOrigin ?? account.server.baseURL, token: token,
+                resourceResolver: provider as? any ProviderHTTPResourceResolving, originProvider: origin,
+                connectionScopeKey: "\(profilesModel.selectionGeneration)|\(profilesModel.activeProfileID)|\(account.connectionScopeKey)"
+            )
+        }
+    }
+
+    public func beginSourceAuthentication() throws {
+        try prepareSourceRegistration()
+        try profilesModel.confirmPersistedProfile(profilesModel.activeProfile)
+        _ = try profilesModel.confirmedSourceMembership(for: profilesModel.activeProfileID)
+    }
+
+    /// Plex credentials stay staged until the Home identity flow commits its
+    /// explicit targets. Every other provider joins only the initiating profile.
+    public func connectAuthenticatedSource(_ account: Account) throws {
+        guard account.server.provider != .plex else { return }
         let profileID = profilesModel.activeProfileID
-        guard !accountSelectionIsUnavailable else {
-            PlozzLog.auth.error("IPTV setup could not read the current profile's server selection")
-            throw ProfilesModel.AccountSelectionError.unavailable
+        try profilesModel.addSourceMemberships([account.id], for: profileID)
+        if account.server.provider == .iptv {
+            let store = LiveTVSourceStorage.approvalAwareStore(profileID: profileID, namespace: profilesModel.activeNamespace)
+            try store.restoreRemovedServer(.init(
+                id: LiveTVServerEnrollmentCoordinator.sourceID(accountID: account.id),
+                name: account.server.name, accountID: account.id
+            ))
         }
-        guard var selected = profilesModel.storedActiveAccountIDs(for: profileID),
-              !selected.contains(account.id) else { return }
-        selected.append(account.id)
-        profilesModel.setActiveAccountIDs(selected, for: profileID)
-        guard !accountSelectionIsUnavailable,
-              Set(profilesModel.storedActiveAccountIDs(for: profileID) ?? []) == Set(selected) else {
-            PlozzLog.auth.error("IPTV setup could not save the current profile's server selection")
-            throw ProfilesModel.AccountSelectionError.unavailable
+    }
+
+    public func registerMediaShare(
+        _ prepared: PreparedMediaShareAccount, using service: MediaShareAccountConfigurationService
+    ) throws {
+        try beginSourceAuthentication()
+        try service.persist(prepared)
+        try connectAuthenticatedSource(prepared.account)
+    }
+
+    public func needsPlexConnectionDecision(for accountID: String) throws -> Bool {
+        let roster = try profilesModel.confirmedSourceRoster()
+        return try !roster.contains {
+            if $0.homeUserBinding(forPlexAccount: accountID) != nil { return true }
+            return try profilesModel.confirmedSourceMembership(for: $0.id).contains(accountID)
         }
+    }
+
+    public func beginsFirstRun(adding provider: ProviderKind) throws -> Bool {
+        guard !profilesModel.firstRunProfileSetupComplete else { return false }
+        if accounts.isEmpty { return true }
+        // A failed or cancelled Plex Home decision leaves staged credentials,
+        // not a configured viewer. Retrying must still complete first run.
+        guard provider == .plex, accounts.allSatisfy({ $0.server.provider == .plex }),
+              try profilesModel.confirmedSourceRoster().count == 1 else { return false }
+        return try profilesModel.confirmedSourceMembership(for: profilesModel.activeProfileID).isEmpty
+    }
+
+    public func recoverablePlaylistAccountIDs(referencedBy configuration: LiveTVSourcesConfiguration) -> Set<String> {
+        profilesModel.legacyPlaylistRecoveryIDs.intersection(configuration.servers.map(\.accountID))
+            .intersection(accounts.filter { $0.server.provider == .iptv }.map(\.id))
+    }
+
+    public func recoverPlaylistAccount(
+        _ id: String, referencedBy configuration: LiveTVSourcesConfiguration, for profileID: String
+    ) throws {
+        guard recoverablePlaylistAccountIDs(referencedBy: configuration).contains(id),
+              accountStore.loadAccounts().contains(where: { $0.id == id && $0.server.provider == .iptv }),
+              !removedAccountIDs().contains(id) else { throw AppError.unauthorized }
+        try profilesModel.restoreLegacyPlaylistMembership(id, for: profileID)
+        refreshActiveAccountSelection()
     }
 
     /// Reloads accounts from the store and recomputes the active set for the
@@ -671,6 +714,7 @@ public final class AccountsProvidersModel {
     /// `onActiveAccountsChanged` so the media-share runtime can update its
     /// preferred-account keys.
     public func reloadAccounts(updatingServerAddressesFor addressAccountID: String? = nil) {
+        try? prepareSourceRegistration()
         profilesModel.retryUnconfirmedAccountSelections()
         liveTVAuthorizationCache = [:]
         let removed = removedAccountIDs()
@@ -682,8 +726,7 @@ public final class AccountsProvidersModel {
         // must be retried on a later reload.
         let updated = accountStore.loadAccounts().filter { !removed.contains($0.id) }
         let viewer = AutomaticSignInStore.Session.ProfileAccess(profilesModel.activeProfile)
-        let householdIDs = accountStore.activeAccountIDs()
-        let selectedIDs = Set(profilesModel.storedActiveAccountIDs(for: viewer.id) ?? householdIDs)
+        let selectedIDs = Set(profilesModel.storedActiveAccountIDs(for: viewer.id) ?? [])
         if let addressAccountID,
            viewer == lastReloadedViewer, !accountSelectionIsUnavailable,
            activeAccountIDs == selectedIDs.intersection(updated.map(\.id)),
@@ -698,13 +741,14 @@ public final class AccountsProvidersModel {
             registry.updateServerAddresses(accountID: addressAccountID,
                                            alternatives: account.server.alternateConnectionURLs ?? [])
         } else {
-            // Silo locators refer to grants owned by the instance that negotiated
-            // them. An unchanged login must survive refreshes on either side of start.
+            // Silo grants, IPTV relays and active share views depend on provider identity.
             let retained = updated.compactMap { account -> ProviderResolutionContext? in
-                guard account.server.provider == .silo, viewer == lastReloadedViewer,
+                let isMediaShare = account.server.provider == .mediaShare
+                guard [.mediaShare, .silo, .iptv].contains(account.server.provider), viewer == lastReloadedViewer,
                       localProviders == nil, !accountSelectionIsUnavailable,
                       activeAccountIDs.contains(account.id), selectedIDs.contains(account.id),
-                      let token = tokenResolver(account.id), !token.isEmpty else { return nil }
+                      // Guest shares expose a confirmed, empty credential.
+                      let token = tokenResolver(account.id), isMediaShare || !token.isEmpty else { return nil }
                 return providerResolutionContext(for: account, token: token)
             }
             registry.invalidateCache(preserving: retained)
@@ -713,7 +757,6 @@ public final class AccountsProvidersModel {
         onAccountsInvalidated()
         accounts = updated
         hasResolvedAccounts = true
-        householdActiveAccountIDs = householdIDs
         publishActiveAccountSelection()
     }
 
@@ -722,7 +765,7 @@ public final class AccountsProvidersModel {
     public func refreshActiveAccountSelection() {
         profilesModel.retryUnconfirmedAccountSelections()
         let resolved = Set(activeAccountIDs(forProfile: profilesModel.activeProfileID))
-        for id in activeAccountIDs.subtracting(resolved) {
+        for id in publishedAccountIDs.subtracting(resolved) {
             registry.invalidate(accountID: id)
         }
         onAccountsInvalidated()
@@ -731,12 +774,15 @@ public final class AccountsProvidersModel {
 
     private func publishActiveAccountSelection() {
         let resolved = Set(activeAccountIDs(forProfile: profilesModel.activeProfileID))
-        activeAccountIDs = resolved
+        publishedProfileID = profilesModel.activeProfileID
+        publishedSelection = profilesModel.storedActiveAccountIDs(for: profilesModel.activeProfileID)
+        publishedAccountIDs = resolved
         watchesNothingByChoice = resolved.isEmpty
             && !accountSelectionIsUnavailable
             && profilesModel.storedActiveAccountIDs(for: profilesModel.activeProfileID) != nil
         recordLiveTVAccountState(.accountsReloaded)
         onActiveAccountsChanged(resolved, accounts)
+        serverPhotos.schedule(hub: self, profiles: profilesModel, foreground: false)
     }
 
     private func recordLiveTVAccountState(_ event: LiveTVSourceDiagnostics.Event) {

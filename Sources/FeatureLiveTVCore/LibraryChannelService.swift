@@ -18,6 +18,10 @@ public struct LibraryChannelProviderContext: Sendable {
         self.provider = provider
         self.allowedLibraryIDs = allowedLibraryIDs
     }
+
+    func isLibrarySource(_ library: MediaLibrary) -> Bool {
+        allowedLibraryIDs.contains(library.id) && !library.isServerCollectionDirectory
+    }
 }
 
 public struct LibraryChannelLibraryChoice: Identifiable, Equatable, Sendable {
@@ -189,7 +193,9 @@ public final class LibraryChannelService {
         for id in Set(loaded.flatMap(\.revisions).map(\.snapshotID)) {
             if let value = try await snapshotStore.snapshot(id: id, profileID: profileID) {
                 retainedItemCount += value.items.count
-                guard retainedItemCount <= 200_000 else { throw LibraryChannelError.catalogTooLarge }
+                guard retainedItemCount <= LibraryChannelPortableState.maximumSyncedItems else {
+                    throw LibraryChannelError.catalogTooLarge
+                }
                 cached[id] = value
             }
             else { unavailable = true }
@@ -238,7 +244,7 @@ public final class LibraryChannelService {
         for context in contexts.values.sorted(by: { $0.accountID < $1.accountID }) {
             let libraries = try await context.provider.libraries()
             try check(stamp)
-            choices += libraries.filter { context.allowedLibraryIDs.contains($0.id) }.map {
+            choices += libraries.filter(context.isLibrarySource).map {
                 LibraryChannelLibraryChoice(
                     reference: LibraryChannelLibrary(accountID: context.accountID, libraryID: $0.id),
                     name: $0.title, serverName: context.provider.session.server.name
@@ -276,7 +282,7 @@ public final class LibraryChannelService {
         guard isLoaded else { throw LibraryChannelError.storageFailed }
         let previous = definitions
         guard try store.load() == previous else { throw LibraryChannelError.publicationConflict }
-        let providerContexts = Array(contexts.values)
+        let providerContexts = contexts.values.sorted { $0.accountID < $1.accountID }
         let performance = PerformanceDiagnostics.shared.begin(
             .automaticChannels, metrics: .init(accounts: providerContexts.count)
         )
@@ -288,44 +294,11 @@ public final class LibraryChannelService {
         let cachedSchedules = schedules
         let progress = LibraryChannelPreparationReporter(report: reportProgress)
         let catalogTask = Task.detached(priority: .utility) {
-            var catalog = LibraryChannelAutomaticCatalog()
-            var failures: [LibraryChannelSourceFailure] = []
-            for context in providerContexts.sorted(by: { $0.accountID < $1.accountID }) {
-                do {
-                    let source = try await LibraryChannelAutomaticCatalog.fetch(
-                        contexts: [context], reportProgress: { update in
-                            await progress.receive(update, accountID: context.accountID)
-                        }
-                    ) {
-                        try await self.checkAutomatic(stamp: stamp, automaticStamp: automaticStamp)
-                    }
-                    catalog.skippedItemCount += source.skippedItemCount
-                    catalog.queriedItemCount += source.queriedItemCount
-                    guard catalog.queriedItemCount <= LibraryChannelPortableState.maximumItems else {
-                        throw LibraryChannelError.catalogTooLarge
-                    }
-                    // An entirely malformed response is not evidence that saved channels were deleted.
-                    guard !source.entries.isEmpty || source.invalidMetadataItemCount == 0 else {
-                        throw LibraryChannelError.invalidSnapshot
-                    }
-                    catalog.entries += source.entries
-                    catalog.libraries += source.libraries
-                    catalog.accessibleLibraries.formUnion(source.accessibleLibraries)
-                } catch let error as CancellationError {
-                    throw error
-                } catch let error as LibraryChannelError {
-                    try await self.checkAutomatic(stamp: stamp, automaticStamp: automaticStamp)
-                    guard error == .invalidSnapshot || error == .catalogChanged else { throw error }
-                    PlozzLog.app.error("Automatic Plozz channel source rejected: \(error)")
-                    failures.append(LibraryChannelSourceFailure(
-                        accountID: context.accountID, serverName: context.provider.session.server.name, error: error))
-                } catch {
-                    try await self.checkAutomatic(stamp: stamp, automaticStamp: automaticStamp)
-                    failures.append(LibraryChannelSourceFailure(
-                        accountID: context.accountID, serverName: context.provider.session.server.name, error: error))
-                }
+            try await LibraryChannelAutomaticCatalog.scan(
+                contexts: providerContexts, progress: progress
+            ) {
+                try await self.checkAutomatic(stamp: stamp, automaticStamp: automaticStamp)
             }
-            return (catalog, failures)
         }
         let fetched: (LibraryChannelAutomaticCatalog, [LibraryChannelSourceFailure])
         do {
@@ -415,60 +388,51 @@ public final class LibraryChannelService {
             let needsParents = recipe.includesEpisodes && recipe.ordering != .movies
                 && (!recipe.genres.isEmpty || !recipe.allowedRatings.isEmpty || !recipe.includeUnrated
                     || !recipe.includeTitles.isEmpty || !recipe.excludeTitles.isEmpty)
-            let parents = needsParents ? try await seriesMetadata(
-                library: library, context: context, stamp: stamp, limit: 200_000 - queriedCount
-            ) : [:]
-            queriedCount += parents.count
+            var parents: [String: MediaItem] = [:]
             var kinds: [MediaItemKind] = []
+            if needsParents { kinds.append(.series) }
             if recipe.includesMovies { kinds.append(.movie) }
             if recipe.includesEpisodes && recipe.ordering != .movies { kinds.append(.episode) }
-            for kind in kinds {
-                var page = PageRequest(limit: 250)
-                var total: Int?
-                repeat {
-                    try check(stamp)
-                    let result = try await context.provider.libraryChannelItems(
-                        in: library.libraryID, kind: kind, page: page
-                    )
-                    try check(stamp)
-                    guard result.startIndex == page.startIndex, result.totalCount >= 0,
-                          result.items.count <= page.limit,
-                          result.items.count <= result.totalCount - result.startIndex,
-                          total.map({ $0 == result.totalCount }) ?? true else {
-                        throw LibraryChannelError.catalogChanged
+            let reader = LibraryChannelPageReader(
+                provider: context.provider, queries: kinds.map { .init(libraryID: library.libraryID, kind: $0) }
+            )
+            try await reader.read(checkAuthorization: { try check(stamp) }) { query, result in
+                guard result.totalCount - result.startIndex <= LibraryChannelPortableState.maximumItems - queriedCount else {
+                    throw LibraryChannelError.catalogTooLarge
+                }
+                queriedCount += result.items.count
+                for var item in result.items {
+                    try Task.checkCancellation()
+                    if query.kind == .series {
+                        guard item.kind == .series, item.libraryID == library.libraryID,
+                              parents.updateValue(item, forKey: item.id) == nil else {
+                            throw LibraryChannelError.catalogChanged
+                        }
+                        continue
                     }
-                    total = result.totalCount
-                    guard result.items.count > 0 || page.startIndex >= result.totalCount else {
-                        throw LibraryChannelError.catalogChanged
+                    guard item.kind == query.kind, item.libraryID == library.libraryID else {
+                        throw LibraryChannelError.invalidSnapshot
                     }
-                    queriedCount += result.items.count
-                    guard queriedCount <= 200_000 else { throw LibraryChannelError.catalogTooLarge }
-                    for var item in result.items {
-                        guard item.kind == kind, item.libraryID == library.libraryID else {
-                            throw LibraryChannelError.invalidSnapshot
-                        }
-                        let key = "\(library.id):\(item.id)"
-                        guard seen.insert(key).inserted else { throw LibraryChannelError.catalogChanged }
-                        if let seriesID = item.seriesID, let parent = parents[seriesID] {
-                            if item.genres.isEmpty { item.genres = parent.genres }
-                            if item.officialRating == nil { item.officialRating = parent.officialRating }
-                            if item.parentTitle == nil { item.parentTitle = parent.title }
-                        }
-                        guard recipe.includes(item) else { continue }
-                        guard let runtime = item.runtime, runtime.isFinite, runtime >= 1, runtime <= 604_800 else {
-                            invalidDurations += 1
-                            continue
-                        }
-                        items.append(try LibraryChannelItem(
-                            item: item, library: library, serverID: context.provider.session.server.id,
-                            userID: context.provider.session.userID
-                        ))
-                        guard items.count <= LibraryChannelSnapshot.maximumItems else {
-                            throw LibraryChannelError.catalogTooLarge
-                        }
+                    let key = "\(library.id):\(item.id)"
+                    guard seen.insert(key).inserted else { throw LibraryChannelError.catalogChanged }
+                    if let seriesID = item.seriesID, let parent = parents[seriesID] {
+                        if item.genres.isEmpty { item.genres = parent.genres }
+                        if item.officialRating == nil { item.officialRating = parent.officialRating }
+                        if item.parentTitle == nil { item.parentTitle = parent.title }
                     }
-                    page.startIndex += result.items.count
-                } while page.startIndex < (total ?? 0)
+                    guard recipe.includes(item) else { continue }
+                    guard let runtime = item.runtime, runtime.isFinite, runtime >= 1, runtime <= 604_800 else {
+                        invalidDurations += 1
+                        continue
+                    }
+                    items.append(try LibraryChannelItem(
+                        item: item, library: library, serverID: context.provider.session.server.id,
+                        userID: context.provider.session.userID
+                    ))
+                    guard items.count <= LibraryChannelSnapshot.maximumItems else {
+                        throw LibraryChannelError.catalogTooLarge
+                    }
+                }
             }
         }
         let snapshot = try LibraryChannelSnapshot(
@@ -564,7 +528,14 @@ public final class LibraryChannelService {
     }
 
     public func isAuthorized(_ item: LibraryChannelItem) -> Bool {
-        guard isActive(), let context = contexts[item.library.accountID],
+        isActive() && Self.allows(item, contexts: contexts, discoveredLibraries: discoveredLibraries)
+    }
+
+    nonisolated private static func allows(
+        _ item: LibraryChannelItem, contexts: [String: LibraryChannelProviderContext],
+        discoveredLibraries: Set<LibraryChannelLibrary>?
+    ) -> Bool {
+        guard let context = contexts[item.library.accountID],
               context.allowedLibraryIDs.contains(item.library.libraryID),
               discoveredLibraries?.contains(item.library) ?? true else { return false }
         return context.provider.session.server.id == item.serverID && context.provider.session.userID == item.userID
@@ -717,13 +688,7 @@ public final class LibraryChannelService {
             let slots = try schedule.slots(from: first, to: end)
             guard (slots.last?.end ?? first) >= end else { throw LibraryChannelError.catalogTooLarge }
             updated[index].publishedThrough = max(definition.publishedThrough, slots.last?.endSeconds ?? 0)
-            result += slots.filter { isAuthorized($0.item) }.map {
-                LiveTVPrototypeProgram(
-                    id: $0.id, channelID: definition.catalogID, title: $0.item.seriesTitle ?? $0.item.title,
-                    subtitle: $0.item.seriesTitle == nil ? "" : $0.item.title, start: $0.start, end: $0.end,
-                    libraryItem: $0.item
-                )
-            }
+            result += slots.filter { isAuthorized($0.item) }.map { Self.program($0, channelID: definition.catalogID) }
         }
         if updated != definitions {
             let previous = definitions
@@ -732,6 +697,76 @@ public final class LibraryChannelService {
             notifyStoredChange(replacing: previous)
         }
         return result
+    }
+
+    nonisolated private static func program(_ slot: LibraryChannelSlot, channelID: String) -> LiveTVPrototypeProgram {
+        LiveTVPrototypeProgram(
+            id: slot.id, channelID: channelID, title: slot.item.seriesTitle ?? slot.item.title,
+            subtitle: slot.item.seriesTitle == nil ? "" : slot.item.title, start: slot.start, end: slot.end,
+            libraryItem: slot.item
+        )
+    }
+
+    public static func programSearchLoader(
+        service: LibraryChannelService?, isAuthorized: @escaping @MainActor @Sendable () -> Bool
+    ) -> LiveTVGeneratedProgramLoader {
+        { [weak service] ids, range, matcher, limit in
+            guard let service, isAuthorized() else { throw LibraryChannelError.authorizationChanged }
+            let programs = try await service.searchPrograms(ids: ids, range: range, matcher: matcher, limit: limit)
+            guard isAuthorized() else { throw LibraryChannelError.authorizationChanged }
+            return programs
+        }
+    }
+
+    private func searchPrograms(
+        ids: Set<String>, range: DateInterval, matcher: LiveTVProgramSearchMatcher, limit: Int
+    ) async throws -> [LiveTVPrototypeProgram] {
+        let stamp = generation
+        try check(stamp)
+        let selected = definitions.compactMap { definition -> LibraryChannelSchedule? in
+            guard ids.contains(definition.catalogID), playbackEligibilityID(channelID: definition.id) != nil
+            else { return nil }
+            return schedules[definition.id]
+        }
+        guard !selected.isEmpty else { return [] }
+        let worker = Task.detached(priority: .userInitiated) { [store, contexts, discoveredLibraries] in
+            try Task.checkCancellation()
+            var result = LiveTVProgramSearchResults(limit: limit)
+            for schedule in selected {
+                let slots = try schedule.matchingSlots(in: range, limit: result.limit) { item in
+                    Self.allows(item, contexts: contexts, discoveredLibraries: discoveredLibraries)
+                        && matcher.matches(item.seriesTitle ?? item.title)
+                }
+                for slot in slots { result.insert(Self.program(slot, channelID: schedule.definition.catalogID)) }
+            }
+            let revision = store.changeRevision
+            guard Self.containsSearchSchedules(selected, in: try store.load()) else {
+                throw LibraryChannelError.publicationConflict
+            }
+            return (result.sorted, revision)
+        }
+        let (programs, revision) = try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: { worker.cancel() }
+        try check(stamp)
+        guard revision == store.changeRevision, Self.containsSearchSchedules(selected, in: definitions),
+              selected.allSatisfy({ playbackEligibilityID(channelID: $0.definition.id) != nil }),
+              programs.allSatisfy({ $0.libraryItem.map(isAuthorized) == true }) else {
+            throw LibraryChannelError.authorizationChanged
+        }
+        return programs
+    }
+
+    nonisolated private static func containsSearchSchedules(
+        _ selected: [LibraryChannelSchedule], in definitions: [LibraryChannelDefinition]
+    ) -> Bool {
+        selected.allSatisfy { schedule in
+            let expected = schedule.definition
+            guard let current = definitions.first(where: { $0.id == expected.id }) else { return false }
+            // A guide publication may advance the horizon without changing any search result.
+            return current.isEnabled && current.profileID == expected.profileID && current.sourceID == expected.sourceID
+                && current.revisions == expected.revisions
+        }
     }
 
     private func notifyStoredChange(replacing previous: [LibraryChannelDefinition]) {
@@ -790,38 +825,6 @@ public final class LibraryChannelService {
         }
         await staging.release(lease)
         try await retainReferencedSnapshots()
-    }
-
-    private func seriesMetadata(
-        library: LibraryChannelLibrary, context: LibraryChannelProviderContext, stamp: UUID, limit: Int
-    ) async throws -> [String: MediaItem] {
-        var result: [String: MediaItem] = [:]
-        var page = PageRequest(limit: 250)
-        var total: Int?
-        repeat {
-            try check(stamp)
-            let response = try await context.provider.libraryChannelItems(
-                in: library.libraryID, kind: .series, page: page
-            )
-            try check(stamp)
-            guard response.startIndex == page.startIndex, response.totalCount >= 0,
-                  response.items.count <= page.limit,
-                  response.items.count <= response.totalCount - response.startIndex,
-                  total.map({ $0 == response.totalCount }) ?? true,
-                  !response.items.isEmpty || page.startIndex >= response.totalCount else {
-                throw LibraryChannelError.catalogChanged
-            }
-            guard response.totalCount <= limit else { throw LibraryChannelError.catalogTooLarge }
-            total = response.totalCount
-            for item in response.items {
-                guard item.kind == .series, item.libraryID == library.libraryID,
-                      result.updateValue(item, forKey: item.id) == nil else {
-                    throw LibraryChannelError.catalogChanged
-                }
-            }
-            page.startIndex += response.items.count
-        } while page.startIndex < (total ?? 0)
-        return result
     }
 
     private func prune(_ definition: inout LibraryChannelDefinition, at now: Date) {

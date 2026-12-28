@@ -43,6 +43,18 @@ final class MediaItemSortOrderTests: XCTestCase {
         }
     }
 
+    func testShelfGroupsByShowOnlyForExplicitNameSort() {
+        func episode(_ id: String, _ parent: String?, _ key: String) -> MediaItem {
+            MediaItem(id: id, title: id, kind: .episode, parentTitle: parent, librarySortValues: .init(sortName: key))
+        }
+        let items = [episode("ten", "The ’Burbs", "10"), episode("orphan", nil, "delta"),
+                     episode("two", "The ’Burbs", "2"), item("Bravo")]
+        let sort = CoreModels.SortDescriptor(field: .name, direction: .ascending)
+        XCTAssertEqual(HomeContentQuery(sort: sort).applying(to: items).map(\.id), ["Bravo", "two", "ten", "orphan"])
+        XCTAssertEqual(MediaItemSortOrder.sorted(items, by: sort).map(\.id), ["two", "ten", "Bravo", "orphan"])
+        XCTAssertEqual(HomeContentQuery().applying(to: items), items)
+    }
+
     private func item(
         _ title: String,
         year: Int? = nil,
@@ -80,6 +92,21 @@ final class MediaItemSortOrderTests: XCTestCase {
             sorted(items, CoreModels.SortDescriptor(field: .name, direction: .ascending)),
             ["Rocky", "Rocky 2", "Rocky 10"]
         )
+    }
+
+    func testLeadingApostrophesSortUnderTheFollowingLetterInBothDirections() {
+        for title in ["The 'Burbs", "The ’Burbs", "‘Burbs"] {
+            let burbs = item(title)
+            let items = [item("Delta"), burbs, item("Bravo")]
+            XCTAssertEqual(sorted(items, .init(field: .name, direction: .ascending)), ["Bravo", title, "Delta"])
+            XCTAssertEqual(sorted(items, .init(field: .name, direction: .descending)), ["Delta", title, "Bravo"])
+            XCTAssertEqual(MediaItemSortOrder.alphabetBucket(for: burbs), "B")
+        }
+        XCTAssertEqual(MediaItemSortOrder.sortName(item("O'Brien")), "o'brien")
+        XCTAssertEqual(MediaItemSortOrder.sortName(item("’")), "’")
+        var overridden = item("The ’Burbs")
+        overridden.librarySortValues = .init(sortName: "'Custom")
+        XCTAssertEqual(MediaItemSortOrder.sortName(overridden), "'custom")
     }
 
     func testDescendingNameSortReverses() {

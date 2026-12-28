@@ -20,6 +20,8 @@ import SwiftUI
 /// invalidation where it belongs: this small view, and nothing else.
 struct MusicAvailabilityScope: View {
     let availability: MusicAvailabilityModel
+    let accounts: [ResolvedAccount]
+    let profileID: String
     let controller: AudioPlaybackController
     let authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
     let appTheme: AppTheme
@@ -28,7 +30,8 @@ struct MusicAvailabilityScope: View {
 
     var body: some View {
         MusicTabView(
-            accounts: availability.detectedAccounts,
+            accounts: availability.currentDetectedAccounts(in: accounts),
+            profileID: profileID,
             visibleLibraryIDs: availability.visibleLibraryIDs,
             controller: controller,
             authenticatedHTTPResolver: authenticatedHTTPResolver,

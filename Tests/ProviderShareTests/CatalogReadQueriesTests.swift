@@ -106,6 +106,55 @@ final class CatalogReadQueriesTests: XCTestCase {
             """))
     }
 
+    func testStudioLookupAndPagesUseOnlyVisibleLogicalMovieMetadata() throws {
+        let (conn, url) = openConnection()
+        defer { try? FileManager.default.removeItem(at: url) }
+        seedMovie(conn, relPath: "a.mkv", title: "Cars", movieKey: "cars-1080")
+        seedMovie(conn, relPath: "b.mkv", title: "Cars", movieKey: "cars-2160")
+        XCTAssertTrue(conn.exec("UPDATE assets SET movie_group_key='cars' WHERE title='Cars';"))
+        seedMovie(conn, relPath: "u.mkv", title: "Up")
+        seedMovie(conn, relPath: "l.mkv", title: "Legacy")
+        XCTAssertTrue(conn.exec("UPDATE assets SET movie_key=NULL WHERE rel_path='l.mkv';"))
+        seedMovie(conn, relPath: "other.mkv", title: "Other")
+        seedMovie(conn, relPath: "bad.mkv", title: "Corrupt field")
+        seedSeries(conn, key: "show", title: "Unrelated Show", firstSeen: 1, year: nil)
+
+        seedLocalField(conn, itemID: "f:a.mkv", field: .studios, valueJSON: #"["Pixar","Pixar"]"#)
+        seedLocalField(conn, itemID: "f:u.mkv", field: .studios, valueJSON: #"["Pixar"]"#)
+        seedLocalField(conn, itemID: "f:b.mkv", field: .studios, valueJSON: #"["Hidden version"]"#)
+        seedLocalField(conn, itemID: "series:show", field: .studios, valueJSON: #"["Hidden show"]"#)
+        seedLocalField(conn, itemID: "f:gone.mkv", field: .studios, valueJSON: #"["Hidden orphan","Pixar"]"#)
+        seedLocalField(conn, itemID: "f:other.mkv", field: .studios, valueJSON: #"["Other company"]"#)
+        seedLocalField(conn, itemID: "f:bad.mkv", field: .studios, valueJSON: #"["Hidden malformed",3]"#)
+        XCTAssertTrue(conn.exec("""
+            INSERT INTO metadata_values (item_id, field, source, value_json) VALUES
+            ('f:other.mkv','studios','filename','["Hidden fallback","Pixar"]'),
+            ('f:l.mkv','studios','filename','["Pixar"]');
+            """))
+
+        let queries = makeQueries(conn)
+        XCTAssertEqual(queries.search(query: "Pixar", limit: 10), [])
+        let studio = LibraryStudio(id: "Pixar", name: "Pixar")
+        let cache = ShareStudioFacetCache()
+        XCTAssertEqual(try queries.movieStudios(matching: "PIX", cache: cache), [studio])
+        XCTAssertEqual(try queries.movieStudios(matching: "Hidden", cache: cache), [])
+        XCTAssertEqual(try makeQueries(conn, normalizedReady: false).movieStudios(matching: "Pix", cache: cache), [])
+        let first = try queries.studioMovies(studio, page: .init(limit: 2))
+        let next = try queries.studioMovies(studio, page: .init(startIndex: first.endIndex, limit: 2))
+        XCTAssertEqual([first.startIndex, next.startIndex], [0, 2])
+        XCTAssertEqual([first.totalCount, next.totalCount], [3, 3])
+        let cards = first.items + next.items
+        XCTAssertEqual(cards.map(\.id), ["movie:cars", "f:l.mkv", "movie:up"])
+        XCTAssertTrue(cards.allSatisfy { $0.kind == .movie && $0.libraryID == ShareCatalogID.moviesLibrary })
+        XCTAssertEqual(first.items.first?.versions.count, 2)
+        XCTAssertFalse(next.hasMore)
+        XCTAssertTrue(conn.exec("DELETE FROM assets WHERE title='Cars';"))
+        let refreshed = try queries.studioMovies(studio, page: .init())
+        XCTAssertEqual(refreshed.items.map(\.id), ["f:l.mkv", "movie:up"])
+        XCTAssertTrue(conn.exec("DELETE FROM assets;"))
+        XCTAssertEqual(try queries.movieStudios(matching: "Pix", cache: cache), [])
+    }
+
 
     // MARK: - Recently Added ordering
 
@@ -216,7 +265,27 @@ final class CatalogReadQueriesTests: XCTestCase {
         XCTAssertEqual(titles.first, "New Show", "the newer discovery leads regardless of kind")
     }
 
-    // MARK: - empty / counts
+    func testLatestCardsExposeTitleDiscoveryDatesWithoutChangingSourceOrder() {
+        let (conn, url) = openConnection()
+        defer { try? FileManager.default.removeItem(at: url) }
+        seedMovieTimed(conn, relPath: "M/A.mkv", title: "Alpha", firstSeen: 600, modified: 600)
+        seedMovieTimed(conn, relPath: "M/B.mkv", title: "Alpha", firstSeen: 1_800, modified: 1_800)
+        seedEpisode(conn, relPath: "S/E1.mkv", seriesKey: "show", seriesTitle: "Zulu", season: 1, episode: 1, firstSeen: 300)
+        seedEpisode(conn, relPath: "S/E2.mkv", seriesKey: "show", seriesTitle: "Zulu", season: 1, episode: 2, firstSeen: 1_200)
+        let queries = makeQueries(conn)
+        let items = queries.latest(limit: 10)
+        XCTAssertEqual(queries.latest(limit: 1, libraries: [.movies]).map(\.title), ["Alpha"])
+        XCTAssertEqual(queries.latest(limit: 1, libraries: [.tv]).map(\.title), ["Zulu"])
+        XCTAssertTrue(queries.latest(limit: 1, libraries: [.anime]).isEmpty)
+        XCTAssertEqual(items.map(\.title), ["Zulu", "Alpha"])
+        XCTAssertEqual(items.map { $0.librarySortValues?.dateAdded?.timeIntervalSince1970 }, [300, 600])
+        for direction in [SortDirection.ascending, .descending] {
+            let sorted = HomeContentQuery(sort: .init(field: .dateAdded, direction: direction)).applying(to: items)
+            XCTAssertEqual(sorted.map(\.title), direction == .ascending ? ["Zulu", "Alpha"] : ["Alpha", "Zulu"])
+        }
+
+        // MARK: - empty / counts
+    }
 
     func testEmptyCatalog() {
         let (conn, _) = openConnection()
@@ -350,6 +419,26 @@ final class CatalogReadQueriesTests: XCTestCase {
         XCTAssertEqual(Set(first).count, 4)
     }
 
+    func testLastEpisodeDateAddedPagesSeriesByLatestFirstSeenNotShowAge() {
+        let (conn, _) = openConnection()
+        seedSeries(conn, key: "old", title: "Old", firstSeen: 10, year: 1990)
+        seedSeries(conn, key: "new", title: "New", firstSeen: 20, year: 2020)
+        seedEpisode(conn, relPath: "TV/old/S01E02.mkv", seriesKey: "old", seriesTitle: "Old",
+                    season: 1, episode: 2, firstSeen: 30)
+        seedEpisode(conn, relPath: "TV/new/S01E01-4K.mkv", seriesKey: "new", seriesTitle: "New",
+                    season: 1, episode: 1, firstSeen: 40)
+        let queries = makeQueries(conn)
+        XCTAssertEqual(seriesTitles(queries, field: .dateAdded, direction: .descending), ["New", "Old"])
+        for direction in SortDirection.allCases {
+            let sort = CoreModels.SortDescriptor(field: .lastEpisodeDateAdded, direction: direction)
+            let items = (0..<2).flatMap { queries.series(in: .tv, offset: $0, limit: 1, sort: sort) }
+            XCTAssertEqual(items.map(\.title), direction == .ascending ? ["New", "Old"] : ["Old", "New"])
+            let old = items.first { $0.title == "Old" }
+            XCTAssertEqual(old?.librarySortValues?.dateAdded?.timeIntervalSince1970, 10)
+            XCTAssertEqual(old?.librarySortValues?.lastEpisodeDateAdded?.timeIntervalSince1970, 30)
+        }
+    }
+
     func testSeriesGridHonorsStoredSortFields() {
         let (conn, _) = openConnection()
         seedSeries(conn, key: "alpha", title: "Alpha", firstSeen: 30, year: 2001)
@@ -439,6 +528,22 @@ final class CatalogReadQueriesTests: XCTestCase {
         XCTAssertFalse(q.latest(limit: 10).isEmpty)
         XCTAssertEqual(q.search(query: "Alpha", limit: 10).first?.title, "Alpha")
         XCTAssertFalse(q.search(query: "Beta", limit: 10).isEmpty)
+    }
+
+    func testCreditSearchChecksStoredNamesAndLibraryBeforeTakingLimit() {
+        let (conn, _) = openConnection()
+        seedMovie(conn, relPath: "Movies/Work.mkv", title: "Work")
+        seedMovie(conn, relPath: "Movies/Other.mkv", title: "Other")
+        seedSeries(conn, key: "hidden", title: "Hidden", firstSeen: 3, year: nil)
+        XCTAssertTrue(conn.exec("""
+            INSERT INTO enrichment(item_id, cast_json, enriched_at, enrich_version) VALUES
+              ('movie:work','[{"id":"42","name":"Alex Rivera","kind":"Director"}]',1,1),
+              ('movie:other','[{"id":"12","name":"Someone Else","role":"Alex Rivera"}]',2,1),
+              ('series:hidden','[{"id":"42","name":"Alex Rivera"}]',3,1);
+            """))
+        let hits = makeQueries(conn).itemsWithPerson(id: nil, name: "Riv", limit: 1, searchLibraries: [.movies])
+        XCTAssertEqual(hits.map(\.title), ["Work"])
+        XCTAssertEqual(hits.first?.people.first?.name, "Alex Rivera")
     }
 
     // MARK: - canonical id folding / asset existence

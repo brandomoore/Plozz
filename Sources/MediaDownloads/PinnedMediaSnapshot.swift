@@ -14,7 +14,17 @@ import Foundation
 /// pinned folder is relocated wholesale.
 public struct PinnedMediaSnapshot: Codable, Sendable, Hashable {
     public enum ArtworkRole: CaseIterable, Sendable {
-        case landscape, poster
+        case landscape, poster, logo
+
+        public func placements(for item: MediaItem) -> [ArtworkPlacement] {
+            if self == .poster { return [.poster] }
+            if self == .logo { return [.logo] }
+            return switch item.kind {
+            case .episode: [.detailBackdrop, .episodeThumbnail, .poster, .seriesPoster]
+            case .season: [.detailBackdrop, .poster, .seriesPoster]
+            default: [.detailBackdrop, .poster]
+            }
+        }
     }
 
     public var title: String  // l10n:content — server-supplied media title
@@ -29,11 +39,13 @@ public struct PinnedMediaSnapshot: Codable, Sendable, Hashable {
     public var artworkFileName: String?
     /// Movie or owning-series poster, separate from the landscape/episode image.
     public var posterArtworkFileName: String?
+    public var logoArtworkFileName: String?
 
     public func artworkFileName(for role: ArtworkRole) -> String? {
         switch role {
         case .landscape: artworkFileName
         case .poster: posterArtworkFileName
+        case .logo: logoArtworkFileName
         }
     }
     /// Series title for an episode download (the show name, e.g. "One Piece"),
@@ -72,6 +84,7 @@ public struct PinnedMediaSnapshot: Codable, Sendable, Hashable {
         sourceUserID: String? = nil,
         artworkFileName: String? = nil,
         posterArtworkFileName: String? = nil,
+        logoArtworkFileName: String? = nil,
         seriesTitle: String? = nil,
         seriesID: String? = nil,
         seasonNumber: Int? = nil,
@@ -94,6 +107,7 @@ public struct PinnedMediaSnapshot: Codable, Sendable, Hashable {
         self.sourceUserID = sourceUserID
         self.artworkFileName = artworkFileName
         self.posterArtworkFileName = posterArtworkFileName
+        self.logoArtworkFileName = logoArtworkFileName
         self.seriesTitle = seriesTitle
         self.seriesID = seriesID
         self.seasonNumber = seasonNumber
@@ -111,7 +125,7 @@ public struct PinnedMediaSnapshot: Codable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case title, kind, year, sourceAccountID, sourceItemID, sourceUserID, artworkFileName
-        case posterArtworkFileName
+        case posterArtworkFileName, logoArtworkFileName
         case seriesTitle, seriesID, seasonNumber, episodeNumber, runtime, providerIDs
         case libraryID, seasonID, overview, officialRating, genres, resumePosition, isPlayed
     }
@@ -136,6 +150,7 @@ public struct PinnedMediaSnapshot: Codable, Sendable, Hashable {
             String.self, forKey: .artworkFileName
         )
         posterArtworkFileName = try container.decodeIfPresent(String.self, forKey: .posterArtworkFileName)
+        logoArtworkFileName = try container.decodeIfPresent(String.self, forKey: .logoArtworkFileName)
         seriesTitle = try container.decodeIfPresent(
             String.self, forKey: .seriesTitle
         )

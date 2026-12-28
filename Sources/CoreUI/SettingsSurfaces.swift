@@ -236,6 +236,7 @@ struct OptionalSurfaceShadow: ViewModifier {
 
 private struct SettingsGroupSurface<SurfaceShape: InsettableShape>: ViewModifier {
     let shape: SurfaceShape
+    var opaque = false
     @Environment(\.themePalette) private var palette
     @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
@@ -245,7 +246,7 @@ private struct SettingsGroupSurface<SurfaceShape: InsettableShape>: ViewModifier
         content.modifier(PlozzSurfaceModifier(
             level: .raised, shape: shape,
             surfaceOverride: gradientEnabled ? palette.gradientSurface : nil,
-            opaqueGradient: gradientEnabled && reduceTransparency
+            opaqueGradient: gradientEnabled && (opaque || reduceTransparency)
         ))
         #else
         content.modifier(PlozzSurfaceModifier(
@@ -255,6 +256,48 @@ private struct SettingsGroupSurface<SurfaceShape: InsettableShape>: ViewModifier
         #endif
     }
 }
+
+#if os(iOS)
+/// Reuse one texture of the page's artwork gradient for solid, movable cards.
+package struct HomeEditCardSurfaces: ViewModifier {
+    @Environment(\.ambientBackdropModel) private var ambient
+    @Environment(\.artworkGradientTintSaturation) private var saturation
+    @Environment(\.themePalette) private var palette
+    @Environment(\.gradientBackgroundsEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var surface = NativeGradientCardSurface()
+
+    package init() {}
+
+    package func body(content: Content) -> some View {
+        content
+            .environment(\.settingsGradientCardSurface, surface)
+            .background {
+                if enabled {
+                    NativeGradientViewport(
+                        surface: surface,
+                        style: .init(
+                            colors: AmbientGradientBackground.meshColors(
+                                tint: ambient?.colors, palette: palette, tintSaturation: saturation
+                            ),
+                            palette: palette, informationSurfaceOpacity: 0
+                        ),
+                        reduceMotion: reduceMotion
+                    )
+                    .ignoresSafeArea()
+                }
+            }
+    }
+}
+
+package extension View {
+    func homeEditCardSurface() -> some View {
+        modifier(SettingsGroupSurface(
+            shape: RoundedRectangle(cornerRadius: MobileSettingsMetrics.groupCornerRadius), opaque: true
+        ))
+    }
+}
+#endif
 
 public extension View {
     /// Shares the Settings backdrop with native cards' page-aligned surface.

@@ -11,6 +11,45 @@ import Vision
 #if os(tvOS)
 @MainActor
 final class MediaRowEpisodeEntryHostedTests: XCTestCase {
+    func testSwiftUICaptionRewindsOnBlurAndWhenReduceMotionIsEnabledMidScroll() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        func caption(focused: Bool, reduced: Bool) -> some View {
+            PlozzMarqueeText(text: Text(verbatim: "Original Surround - Studio Commentary"), font: .body,
+                             color: .white, inset: 12, isFocused: focused)
+                .frame(width: 260)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black)
+                .environment(\._accessibilityReduceMotion, reduced)
+        }
+        let host = UIHostingController(rootView: caption(focused: false, reduced: false))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        let region = CGRect(x: window.bounds.midX - 130, y: window.bounds.midY - 30, width: 260, height: 60)
+        func pixels() throws -> Data {
+            try XCTUnwrap(captionImage(window, region: region).pngData())
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        _ = try recognizedText("Original", in: captionImage(window, region: region))
+        let resting = try pixels()
+        for reduced in [false, true] {
+            host.rootView = caption(focused: true, reduced: false)
+            let deadline = ContinuousClock.now + .seconds(4)
+            while try pixels() == resting, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertTrue(try pixels() != resting, "Exercise an in-flight scroll, not a title that never moved.")
+            host.rootView = caption(focused: reduced, reduced: reduced)
+            for delay in [80, 320, 1_100] {
+                try await Task.sleep(for: .milliseconds(delay))
+                XCTAssertTrue(try pixels() == resting, "The complete resting caption must be restored and stay still.")
+            }
+        }
+    }
+
     func testLoadedEpisodesReplaceThePlaceholderWithoutLeavingTheHero() async throws {
         try await assertUnfocusedEpisodeLoad(entranceEnabledBeforeData: false)
     }
@@ -385,6 +424,51 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
             }.count >= 3
         }
         return CGFloat(try XCTUnwrap(firstRow, "The episode title must remain rendered during focus changes."))
+    }
+
+    func testUpcomingCardKeepsReleaseLegibleOverDimArtworkInBothFocusStyles() async throws {
+        let art = try await seedImage(striped: true)
+        let episode = MediaItem(
+            id: "upcoming:fixture:s2e7", title: "The Hidden Room", kind: .episode,
+            seasonNumber: 2, episodeNumber: 7, backdropURL: art,
+            scheduledAirDate: try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Date()))
+        )
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        window.frame.size = CGSize(width: 720, height: 480)
+        for style in [CardFocusStyle.system, .highlight] {
+            window.rootViewController = UIHostingController(rootView:
+                EpisodeColumnCard(item: episode, spoilerSettings: .init(isEnabled: true, mode: .blur), action: {})
+                    .environment(\.plozzCardFocusStyle, style)
+                    .environment(\.themePalette, .dark)
+                    .preferredColorScheme(.dark)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black)
+            )
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            // Sample the stripes above the centered release label, not the label's material.
+            func stripeContrast(_ image: UIImage, around label: CGRect) throws -> Int {
+                let center = Int(label.midX)
+                let values = try stride(from: center - 88, through: center + 88, by: 8).map {
+                    Int(try pixel(image, x: $0, y: Int(label.midY) - 72)[1])
+                }
+                return try XCTUnwrap(values.max()) - XCTUnwrap(values.min())
+            }
+            let label = try recognizedText("Releases tomorrow", in: screenshot(window))
+            await waitUntil { (try? stripeContrast(screenshot(window), around: label)) ?? 0 > 5 }
+            let rendered = screenshot(window)
+            let contrast = try stripeContrast(rendered, around: label)
+            XCTAssertGreaterThan(contrast, 5, "Upcoming art must not disappear")
+            XCTAssertLessThan(contrast, 25, "Upcoming art must not look playable")
+            let attachment = XCTAttachment(image: rendered)
+            attachment.name = "upcoming-episode-\(style)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
     }
 
     func testDetailEpisodeLabelsHonorPresetsAndOverrides() async throws {
@@ -960,13 +1044,19 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
         XCTAssertTrue(condition(), "Native hosted episode entry did not reach the expected destination")
     }
 
-    private func seedImage(variants: [ArtworkImageVariant] = [.landscapeCard]) async throws -> URL {
+    private func seedImage(variants: [ArtworkImageVariant] = [.landscapeCard], striped: Bool = false) async throws -> URL {
         let url = URL(string: "https://episode-entry.example.test/\(UUID()).png")!
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 9), format: format).image {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 9), format: format).image { context in
             UIColor.red.setFill()
-            $0.fill(CGRect(x: 0, y: 0, width: 16, height: 9))
+            context.fill(CGRect(x: 0, y: 0, width: 16, height: 9))
+            if striped {
+                UIColor.white.setFill()
+                for x in stride(from: 0, to: 16, by: 2) {
+                    context.fill(CGRect(x: x, y: 0, width: 1, height: 9))
+                }
+            }
         }
         let data = try XCTUnwrap(image.pngData())
         let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)

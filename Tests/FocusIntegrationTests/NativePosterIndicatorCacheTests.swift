@@ -1,6 +1,7 @@
 #if os(tvOS)
 import CoreModels
 @testable import CoreUI
+@testable import SharedRendering
 import SwiftUI
 import UIKit
 import XCTest
@@ -222,7 +223,7 @@ final class NativePosterIndicatorCacheTests: XCTestCase {
             NativeLibraryPosterBitmap.Presentation(item: item, spoilerSettings: .default, environment: hidden)
         )
         var hosted = EnvironmentValues()
-        hosted.copyHostedPresentation(from: hidden)
+        hosted.copyHostedPresentation(from: hidden, isEnabled: hidden.isEnabled)
         XCTAssertFalse(hosted.plozzShowsProgressBars)
     }
 

@@ -15,7 +15,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CATALOG = ROOT / "App" / "Resources" / "ReleaseNotes.json"
 CATEGORIES = ("New", "Updated", "Fixed")
-PLATFORMS = ("tvOS", "iOS")
+DEFAULT_PLATFORMS = ("tvOS", "iOS")
+PLATFORMS = (*DEFAULT_PLATFORMS, "macOS")
 
 
 def fail(message: str) -> None:
@@ -120,8 +121,8 @@ def validate_catalog(catalog: Any) -> dict[str, Any]:
                 fail(f"{release_id} has an invalid release year")
             if date(*version_tuple).isoformat() != released_at:
                 fail(f"{release_id} version date must match releasedAt")
-        if previous_version is not None and version_tuple > previous_version:
-            fail("release versions must be sorted newest first")
+        if previous_marketing_version == apple_version and previous_version is not None and version_tuple > previous_version:
+            fail("release versions must be sorted newest first within each Apple version")
         if previous_marketing_version is not None and apple_version > previous_marketing_version:
             fail("Apple marketing versions must be sorted newest first")
         if not isinstance(released_at, str) or not re.fullmatch(
@@ -215,7 +216,7 @@ def render(
         visible = []
         for item in section["items"]:
             text, platforms = normalized_item(item, release["id"])
-            if platform is None or platforms is None or platform in platforms:
+            if platform is None or platform in (platforms or DEFAULT_PLATFORMS):
                 visible.append(text)
         if not visible:
             continue

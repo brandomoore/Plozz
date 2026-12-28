@@ -25,6 +25,31 @@ private actor StubAuthenticatedStreamProber: AuthenticatedHTTPStreamProbing {
 }
 
 final class EmbyProviderParityTests: XCTestCase {
+    func testAccountPhotoReadsFreshBytesAtTheSameEndpointAndDistinguishesRemovalFromRefusal() async throws {
+        let path = "/Users/u1/Images/Primary"
+        for kind in [ProviderKind.emby, .jellyfin] {
+            let http = StubHTTPClient()
+            http.stubSequence(pathSuffix: path, jsons: ["first", "replacement"])
+            let provider = JellyfinProvider(session: makeSession(provider: kind), http: http)
+            for expected in ["first", "replacement"] {
+                guard case .bytes(let data) = try await provider.currentProfilePhoto() else {
+                    return XCTFail("Expected the server's current image")
+                }
+                XCTAssertEqual(data, Data(expected.utf8))
+            }
+            XCTAssertEqual(http.sentPaths, [path, path])
+            XCTAssertTrue(http.sentHeaders.allSatisfy { $0["Authorization"] != nil && $0["Cache-Control"] == "no-cache" })
+            http.error = .notFound
+            let removed = try await provider.currentProfilePhoto()
+            XCTAssertNil(removed)
+            http.error = .unauthorized
+            do {
+                _ = try await provider.currentProfilePhoto()
+                XCTFail("Authentication failure is not deletion")
+            } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+        }
+    }
+
     private func makeSession(provider: ProviderKind = .emby) -> UserSession {
         UserSession(
             server: MediaServer(
@@ -47,6 +72,57 @@ final class EmbyProviderParityTests: XCTestCase {
         XCTAssertTrue(provider.kind.usesMediaBrowserAPI)
     }
 
+    func testEmbyDetailReadsTagItemsWithoutFlatTags() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/Users/u1/Items/movie", json: """
+        {"Id":"movie","Name":"Dune","Type":"Movie","TagItems":[
+          {"Name":"Based on a novel","Id":123},{"Name":"Space opera","Id":456},
+          {"Name":"Oscar winner","Id":789}
+        ]}
+        """)
+        let provider = JellyfinProvider(session: makeSession(), http: http)
+        let movie = try await provider.item(id: "movie")
+        XCTAssertEqual(movie.tags, ["Based on a novel", "Space opera", "Oscar winner"])
+    }
+
+    func testEmbyDetailKeepsFlatTagsAndAddsDistinctNamedReferences() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/Users/u1/Items/show", json: """
+        {"Id":"show","Type":"Series","Tags":["Drama","Requested by Sam"],"TagItems":[
+          {"Name":" drama ","Id":"1"},{"Id":2},{"Name":"  "},{"Name":" Miniseries "},{"Name":"Miniseries"}
+        ]}
+        """)
+        let provider = JellyfinProvider(session: makeSession(), http: http)
+        let show = try await provider.item(id: "show")
+        XCTAssertEqual(show.tags, ["Drama", "Requested by Sam", "Miniseries"])
+    }
+
+    func testTagPagesScopeNativeFilterAndVerifyExactNamesAcrossBothTagFormats() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let http = StubHTTPClient()
+            http.stub(pathSuffix: "/Users/u1/Items", json: """
+            {"TotalRecordCount":12,"Items":[
+              {"Id":"1","Type":"Movie","Tags":["Space & Time"]},
+              {"Id":"2","Type":"Series","TagItems":[{"Name":" space & TIME ","Id":123}]},
+              {"Id":"3","Type":"Movie","Tags":["Space & Time travel"],"Genres":["Space & Time"]}
+            ]}
+            """)
+            let provider = JellyfinProvider(session: makeSession(provider: kind), http: http)
+            let page = try await provider.taggedPage("Space & Time", in: "mixed", kind: .mixedLibrary, start: 6, limit: 10)
+            XCTAssertEqual(page.items.map(\.id), ["1", "2"])
+            XCTAssertEqual(page.nextOffset, 9)
+            let query = try XCTUnwrap(http.sentQueryItems.first)
+            XCTAssertEqual(query.first { $0.name == "Tags" }?.value, "Space & Time")
+            XCTAssertEqual(query.first { $0.name == "Limit" }?.value, "10")
+            XCTAssertEqual(query.first { $0.name == "ParentId" }?.value, "mixed")
+            XCTAssertEqual(query.first { $0.name == "IncludeItemTypes" }?.value, "Movie,Series")
+            XCTAssertTrue(query.first { $0.name == "Fields" }?.value?.split(separator: ",").contains("Tags") == true)
+            let literal = try await provider.taggedPage("Space|Time", in: "mixed", kind: .mixedLibrary, start: 0, limit: 10)
+            XCTAssertTrue(literal.items.isEmpty)
+            XCTAssertFalse(http.sentQueryItems.last?.contains { $0.name == "Tags" } == true)
+        }
+    }
+
     func testReportedSeriesStatusIsIndependentOfLocalEpisodeCountsOnBothServers() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let http = StubHTTPClient()
@@ -65,30 +141,51 @@ final class EmbyProviderParityTests: XCTestCase {
         }
     }
 
-    func testContinueWatchingUsesTheSeriesLogoForBothJellyfinAndEmby() async throws {
+    func testContinueWatchingUsesTheSeriesArtworkRevisionsForBothJellyfinAndEmby() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let http = StubHTTPClient()
             http.stub(pathSuffix: "/Users/u1/Items/Resume", json: """
             {"Items":[{"Id":"episode","Name":"Episode","Type":"Episode","SeriesId":"show",
               "SeriesName":"The Show","ProviderIds":{"Tmdb":"episode-tmdb"},
+              "SeriesPrimaryImageTag":"cover","ParentLogoItemId":"show","ParentLogoImageTag":"revision",
+              "ParentBackdropItemId":"show","ParentBackdropImageTags":["wide","alternate"],
               "UserData":{"PlaybackPositionTicks":1200000000,"Played":false}}],"TotalRecordCount":1}
             """)
             http.stub(pathSuffix: "/Shows/NextUp", json: #"{"Items":[],"TotalRecordCount":0}"#)
-            http.stub(pathSuffix: "/Users/u1/Items", requiring: [URLQueryItem(name: "Ids", value: "show")],
-                      json: #"{"Items":[{"Id":"show","Name":"The Show","Type":"Series"}]}"#)
-            http.stub(pathSuffix: "/Users/u1/Items/show", json: """
-            {"Id":"show","Name":"The Show","Type":"Series","ImageTags":{"Logo":"revision"}}
+            http.stubPresentation("show", kind: kind, json: """
+            {"Id":"show","Name":"The Show","Type":"Series","ImageTags":{"Logo":"revision","Primary":"cover"},
+             "BackdropImageTags":["wide","alternate"]}
             """)
             let provider = JellyfinProvider(session: makeSession(provider: kind), http: http)
-            let items = try await provider.continueWatching(limit: 10)
+            let items = try await provider.continueWatching(limit: 10, includeSeriesRecency: false)
             let episode = try XCTUnwrap(items.first)
             let detail = try await provider.item(id: "show")
-            XCTAssertEqual(episode.logoURL?.path, detail.logoURL?.path)
+            XCTAssertEqual(episode.logoURL, detail.logoURL)
+            XCTAssertEqual(episode.seriesPosterURL, try XCTUnwrap(detail.posterURL))
+            XCTAssertEqual(episode.fallbackArtworkURL, try XCTUnwrap(detail.backdropURL))
             XCTAssertTrue(episode.logoURL?.path.hasSuffix("/Items/show/Images/Logo") == true)
             XCTAssertEqual(episode.id, "episode")
             XCTAssertEqual(episode.providerID(.tmdb), "episode-tmdb")
             XCTAssertEqual(episode.resumePosition, 120)
             XCTAssertFalse(episode.isPlayed)
+        }
+    }
+
+    func testNextUpDoesNotApplySeasonImageRevisionsToSeriesURLs() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let http = StubHTTPClient()
+            http.stub(pathSuffix: "/Users/u1/Items/Resume", json: #"{"Items":[],"TotalRecordCount":0}"#)
+            http.stub(pathSuffix: "/Shows/NextUp", json: """
+            {"Items":[{"Id":"next","Type":"Episode","SeriesId":"show",
+              "ParentBackdropItemId":"season","ParentBackdropImageTags":["wide"],
+              "ParentLogoItemId":"season","ParentLogoImageTag":"logo"}],"TotalRecordCount":1}
+            """)
+            let provider = JellyfinProvider(session: makeSession(provider: kind), http: http)
+            let items = try await provider.continueWatching(limit: 1, includeSeriesRecency: false)
+            let episode = try XCTUnwrap(items.first)
+            XCTAssertEqual(episode.fallbackArtworkURL, provider.imageURL(itemID: "show", kind: .backdrop, maxWidth: 1280))
+            XCTAssertEqual(episode.logoURL, provider.imageURL(itemID: "show", kind: .logo, maxWidth: 720))
+            XCTAssertEqual(episode.seriesPosterURL, provider.imageURL(itemID: "show", kind: .primary, maxWidth: 500))
         }
     }
 
@@ -375,14 +472,14 @@ final class EmbyProviderParityTests: XCTestCase {
                  {"Index":2,"Type":"Audio","Codec":"truehd","Channels":8,"Profile":"Atmos","IsDefault":false}]
                 """
                 let stub = StubHTTPClient()
-                stub.stub(pathSuffix: "/Users/u1/Items/dv", json: """
+                stub.stubPresentation("dv", kind: kind, json: """
                 {"Id":"dv","Name":"DV","Type":"Movie","MediaStreams":\(streams),
                  "MediaSources":[{"Id":"dv-file","Container":"mkv","MediaStreams":\(streams)},
                                  {"Id":"sdr-file","Container":"mp4","MediaStreams":[
                    {"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080,"VideoRangeType":"SDR"}]}]}
                 """)
                 let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
-                let item = try await provider.item(id: "dv")
+                let item = try await provider.downloadVersionItem(id: "dv")
                 XCTAssertEqual(item.technicalBadges.map(\.label),
                                ["4K", "Dolby Vision", "Dolby Digital+", "Dolby Atmos"], range)
                 XCTAssertEqual(item.technicalBadges[1].detail, compatibility, range)
@@ -493,7 +590,7 @@ final class EmbyProviderParityTests: XCTestCase {
 
     func testAtmosProbeCapabilityIsEmbyOnly() async throws {
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Users/u1/Items/plain", json: """
+        stub.stubPresentation("plain", json: """
         {"Id":"plain","Name":"Plain","Type":"Movie",
          "MediaStreams":[{"Index":0,"Type":"Audio","Codec":"eac3","Channels":6}],
          "MediaSources":[{"Id":"source","Container":"mkv",

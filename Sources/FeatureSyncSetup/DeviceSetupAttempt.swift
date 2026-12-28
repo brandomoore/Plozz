@@ -41,7 +41,7 @@ struct DeviceSetupAttempt {
         case SyncPairingError.commitmentMismatch, SyncPairingError.decryptionFailed,
              SyncPairingError.kindMismatch: reason = .verification
         case BonjourPairingError.listenerFailed: reason = .listener
-        case BonjourPairingError.connectionFailed: reason = .connection
+        case BonjourPairingError.connectionFailed, BonjourPairingError.localNetworkDenied: reason = .connection
         case BonjourPairingError.framing: reason = .framing
         case BonjourPairingError.timedOut: reason = .timeout
         case is DecodingError: reason = .framing

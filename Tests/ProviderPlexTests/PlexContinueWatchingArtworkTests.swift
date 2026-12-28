@@ -27,6 +27,7 @@ final class PlexContinueWatchingArtworkTests: XCTestCase {
         http.stub(pathSuffix: "/library/metadata/900", json: """
         {"MediaContainer":{"size":1,"Metadata":[
           {"ratingKey":"900","type":"show","title":"The Series","year":2002,
+           "thumb":"/library/metadata/900/thumb/123","art":"/library/metadata/900/art/456",
            "Guid":[{"id":"tmdb://show-9"},{"id":"imdb://ttSeries"},{"id":"tvdb://show-tvdb"}],
            "Image":[{"type":"clearLogo","url":"/library/metadata/900/clearLogo/123"}]}
         ]}}
@@ -52,6 +53,8 @@ final class PlexContinueWatchingArtworkTests: XCTestCase {
         XCTAssertFalse(items[0].isPlayed)
         XCTAssertEqual(items[0].lastPlayedAt, Date(timeIntervalSince1970: 1_700_000_000))
         let detail = try await provider.item(id: "900")
+        XCTAssertEqual(items[0].seriesPosterURL, try XCTUnwrap(detail.posterURL))
+        XCTAssertEqual(items[0].fallbackArtworkURL, try XCTUnwrap(detail.backdropURL))
         XCTAssertEqual(items[0].logoURL, detail.logoURL,
                        "Continue Watching and Details must use the same server-provided clearLogo.")
         XCTAssertEqual(items[0].artworkReferences(for: .logo), detail.artworkReferences(for: .logo))

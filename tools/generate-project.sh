@@ -1,7 +1,7 @@
 #!/bin/sh
 # generate-project.sh — regenerate Plozz.xcodeproj via XcodeGen AND bake an
 # auto-incrementing build number into it, so CFBundleVersion lands natively in
-# every target's Info.plist at build time. The app and the Top Shelf extension
+# every target's Info.plist at build time. Both apps and their extensions
 # share the baked value (lockstep), and because it's a real build setting there's
 # no fragile post-build plist editing to race with embedding/codesigning.
 #
@@ -23,11 +23,13 @@ set -eu
 cd "$(dirname "$0")/.."
 
 BAKE_ONLY=0
+spec=project.yml
 for arg in "$@"; do
   case "$arg" in
     --bake-only) BAKE_ONLY=1 ;;
+    --mac-direct) spec=project-mac-direct.yml ;;
     -h|--help)
-      echo "usage: tools/generate-project.sh [--bake-only]"
+      echo "usage: tools/generate-project.sh [--bake-only] [--mac-direct]"
       echo "  --bake-only  update version/build settings in an existing project without running XcodeGen"
       exit 0
       ;;
@@ -49,15 +51,24 @@ export PLOZZ_ID_SUFFIX="${PLOZZ_ID_SUFFIX:-}"
 export PLOZZ_NAME_SUFFIX="${PLOZZ_NAME_SUFFIX:-}"
 export PLOZZ_PAIRING_SERVICE_TYPE="${PLOZZ_PAIRING_SERVICE_TYPE:-_plozz-pair._tcp}"
 export PLOZZ_URL_SCHEME="${PLOZZ_URL_SCHEME:-plozz}"
+export PLOZZ_MAC_NOTES_PATH=App/Resources/ReleaseNotes.json
+if [ "$spec" = project-mac-direct.yml ]; then
+  export PLOZZ_MAC_NOTES_PATH=.build/mac-direct/ReleaseNotes.json
+fi
 # tvOS entitlements paths — canonical by default. A --branded build overrides
 # these with the stripped variants (User Management + App Group removed) so a
 # fresh per-branch App ID can sign without those special capabilities.
 export PLOZZ_TV_APP_ENTITLEMENTS="${PLOZZ_TV_APP_ENTITLEMENTS:-App/Resources/Plozz.entitlements}"
 export PLOZZ_TV_TOPSHELF_ENTITLEMENTS="${PLOZZ_TV_TOPSHELF_ENTITLEMENTS:-TopShelf/TopShelf.entitlements}"
-# iOS entitlements path — same story as tvOS above. A --branded build overrides it
-# with the stripped variant so a fresh per-branch App ID can sign without the
-# canonical app's Push / iCloud / Associated Domains capabilities.
-export PLOZZ_IOS_APP_ENTITLEMENTS="${PLOZZ_IOS_APP_ENTITLEMENTS:-App/PlozziOS/PlozziOS.entitlements}"
+# A suffixed app (branded, first-run or unsigned) must never share the canonical
+# widget snapshot. First-run may supply its own isolated host CloudKit claims.
+if [ -n "$PLOZZ_ID_SUFFIX" ]; then
+  export PLOZZ_IOS_APP_ENTITLEMENTS="${PLOZZ_IOS_APP_ENTITLEMENTS:-App/PlozziOS/PlozziOS.branded.entitlements}"
+  export PLOZZ_WIDGET_ENTITLEMENTS="Widgets/PlozzWidgets.branded.entitlements"
+else
+  export PLOZZ_IOS_APP_ENTITLEMENTS="${PLOZZ_IOS_APP_ENTITLEMENTS:-App/PlozziOS/PlozziOS.entitlements}"
+  export PLOZZ_WIDGET_ENTITLEMENTS="Widgets/PlozzWidgets.entitlements"
+fi
 
 # Xcode resolves xcconfig includes before scheme pre-actions run, so linking the
 # local override from a scheme is one build too late. Restore it here before
@@ -77,6 +88,10 @@ workspace_package_lock="${proj_dir}/project.xcworkspace/xcshareddata/swiftpm/Pac
 generation_signature="$(
   {
     shasum -a 256 project.yml Package.swift "$canonical_package_lock"
+    if [ "$spec" = project-mac-direct.yml ]; then
+      shasum -a 256 "$spec"
+      printf 'Sparkle=%s\n' "${PLOZZ_SPARKLE_PATH:?Use tools/build-mac-direct.sh}"
+    fi
     printf '%s\n' \
       "PLOZZ_ID_SUFFIX=${PLOZZ_ID_SUFFIX}" \
       "PLOZZ_NAME_SUFFIX=${PLOZZ_NAME_SUFFIX}" \
@@ -84,11 +99,12 @@ generation_signature="$(
       "PLOZZ_URL_SCHEME=${PLOZZ_URL_SCHEME}" \
       "PLOZZ_TV_APP_ENTITLEMENTS=${PLOZZ_TV_APP_ENTITLEMENTS}" \
       "PLOZZ_TV_TOPSHELF_ENTITLEMENTS=${PLOZZ_TV_TOPSHELF_ENTITLEMENTS}" \
-      "PLOZZ_IOS_APP_ENTITLEMENTS=${PLOZZ_IOS_APP_ENTITLEMENTS}"
+      "PLOZZ_IOS_APP_ENTITLEMENTS=${PLOZZ_IOS_APP_ENTITLEMENTS}" \
+      "PLOZZ_WIDGET_ENTITLEMENTS=${PLOZZ_WIDGET_ENTITLEMENTS}"
     # XcodeGen expands directory sources into concrete file references. Git pulls
     # can change that set while leaving this ignored project behind, so paths are
     # part of the signature even though ordinary source-content edits are not.
-    find App Sources Tests TopShelf -type f -print | LC_ALL=C sort
+    find App Sources Tests TopShelf Widgets -type f -print | LC_ALL=C sort
   } | shasum -a 256 | awk '{print $1}'
 )"
 
@@ -105,7 +121,7 @@ elif [ ! -f "$generation_signature_file" ] \
 fi
 
 if [ "$should_generate" = "1" ]; then
-  xcodegen generate
+  xcodegen generate --spec "$spec"
   printf '%s\n' "$generation_signature" > "$generation_signature_file"
 fi
 

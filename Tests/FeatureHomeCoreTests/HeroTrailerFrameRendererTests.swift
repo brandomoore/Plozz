@@ -1,10 +1,11 @@
 #if canImport(AVFoundation)
 import CoreImage
 import XCTest
-@testable import FeatureHomeCore
+@testable import SharedRendering
 
 @MainActor
 final class HeroTrailerFrameRendererTests: XCTestCase {
+    #if canImport(UIKit)
     func testIdleControllerAndEmptyHandoffDoNotInitializeCoreImage() async {
         let controller = HeroTrailerController()
         let initial = await controller.handoffRenderer.contextIdentity
@@ -15,6 +16,7 @@ final class HeroTrailerFrameRendererTests: XCTestCase {
         XCTAssertNil(afterStop)
         XCTAssertNil(controller.handoffImage)
     }
+    #endif
 
     func testActualFrameInitializesAndReusesContext() async throws {
         let renderer = HeroTrailerFrameRenderer()

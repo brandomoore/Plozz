@@ -10,10 +10,32 @@ import SwiftUI
 
 struct PlayerLayoutFixture: View {
     fileprivate static let capturesFilm = ProcessInfo.processInfo.arguments.contains("--capture-open-movie")
+    fileprivate static let movie: MediaItem? = {
+        guard capturesFilm, ProcessInfo.processInfo.arguments.contains("--tabletop-player"),
+              let path = ProcessInfo.processInfo.environment["PLOZZ_SHOTS_FILM_METADATA"] else { return nil }
+        do {
+            let data = try Data(contentsOf: URL(fileURLWithPath: path))
+            let item = try JSONDecoder().decode(MediaItem.self, from: data)
+            precondition(item.kind == .movie, "Expected a movie for tabletop playback.")
+            return item
+        } catch {
+            preconditionFailure("Could not read the tabletop movie metadata: \(error)")
+        }
+    }()
+    fileprivate static var videoURL: URL {
+        let url = capturesFilm
+            ? URL.documentsDirectory.appendingPathComponent("player-capture.mp4")
+            : Bundle.main.url(forResource: "four-three", withExtension: "mp4")
+        guard let url, FileManager.default.fileExists(atPath: url.path) else {
+            preconditionFailure("Missing local player reference video.")
+        }
+        return url
+    }
     private static let populated = ProcessInfo.processInfo.arguments.contains("--populated-player")
     private static let sample = MediaItem(id: "sample", title: "Big Buck Bunny", kind: .movie, versions: [
         .init(id: "hd", width: 1920, height: 1080), .init(id: "sd", width: 854, height: 480)
     ])
+    @State private var tabletop = PlayerTabletop()
     @State private var showsVersions = false
     @State private var version = "hd"
     @State private var model: PlayerViewModel
@@ -25,19 +47,33 @@ struct PlayerLayoutFixture: View {
     private let continueWatchingFixture = ProcessInfo.processInfo.arguments.contains("--continue-watching-player-fixture")
 
     init() {
-        let provider = PlayerLayoutProvider()
+        let provider = PlayerLayoutProvider(movie: Self.movie.map { PlaybackRequest(item: $0, streamURL: Self.videoURL) })
         let isContinueWatching = ProcessInfo.processInfo.arguments.contains("--continue-watching-player-fixture")
-        let episode = MediaItem(id: "layout", title: "Mud", kind: isContinueWatching ? .movie : .episode, seriesID: "series")
+        let allTabs = ProcessInfo.processInfo.arguments.contains("--all-player-tabs")
+        let item = Self.movie ?? MediaItem(
+            id: "layout", title: "Mud", kind: isContinueWatching ? .movie : .episode, seriesID: "series"
+        )
         let playlist = VideoPlaylistPlaybackContext(
-            origin: .init(playlistID: "playlist", accountID: "layout", index: 0, totalCount: 1, item: episode),
+            origin: .init(playlistID: "playlist", accountID: "layout", index: 0, totalCount: 1, item: item),
             provider: provider
         )
         let model = PlayerViewModel(
-            provider: provider, itemID: episode.id, episodeItem: episode,
+            provider: provider, itemID: item.id, episodeItem: item,
             streamingOptions: Self.populated ? .init(quality: .hd1080) : nil,
-            playlistContext: isContinueWatching ? nil : playlist
+            engineFactory: EngineFactory(makeNative: { NativeVideoEngine(style: $0, startsMuted: true) }),
+            preferencesStore: PlaybackPreferencesStore(namespace: "player-layout-fixture"),
+            playlistContext: isContinueWatching || Self.movie != nil ? nil : playlist
         )
-        if isContinueWatching {
+        if let movie = Self.movie {
+            model.controls.title = movie.title
+            model.controls.controlsVisible = true
+            if ProcessInfo.processInfo.arguments.contains("--capture-movie-info") {
+                PlayerScreenshotHook.pendingPanel = .info
+            }
+            _model = State(initialValue: model)
+            return
+        }
+        if isContinueWatching || allTabs {
             model.continueWatchingSnapshot = {
                 ["plex", "silo"].map { (accountID: String) in
                     MediaItem(
@@ -50,7 +86,8 @@ struct PlayerLayoutFixture: View {
         model.controls.duration = ProcessInfo.processInfo.arguments.contains("--long-video") ? 5_400 : 1_200
         model.controls.currentSeconds = ProcessInfo.processInfo.arguments.contains("--timeline-rollovers") ? 0 : 600
         model.controls.bufferedSeconds = 900
-        model.controls.title = Self.capturesFilm ? "Big Buck Bunny" : "Wayward"
+        let filmTitle = ProcessInfo.processInfo.environment["PLOZZ_SHOTS_FILM_TITLE"] ?? Self.sample.title
+        model.controls.title = Self.capturesFilm ? filmTitle : "Wayward"
         model.controls.subtitle = Self.capturesFilm ? "" : "S1 E4 - Mud"
         model.controls.intendsPause = !Self.capturesFilm && !ProcessInfo.processInfo.arguments.contains("--playing")
         model.controls.isScrubbing = ProcessInfo.processInfo.arguments.contains("--scrubbing")
@@ -59,6 +96,15 @@ struct PlayerLayoutFixture: View {
             ? [] : [.playbackSpeed]
         if ProcessInfo.processInfo.arguments.contains("--playback-menu") {
             model.controls.engineCapabilities.formUnion([.videoZoom, .dialogEnhance])
+        }
+        if ProcessInfo.processInfo.arguments.contains("--circadian-schedule") {
+            let defaults = UserDefaults(suiteName: "CircadianScheduleFixture.\(UUID().uuidString)")!
+            let profile = NightShiftSettingsModel(store: NightShiftSettingsStore(defaults: defaults))
+            if ProcessInfo.processInfo.arguments.contains("--circadian-always-on") {
+                profile.settings.isEnabled = true
+                profile.settings.scheduleMode = .alwaysOn
+            }
+            model.controls.circadian = profile
         }
         if Self.populated {
             model.controls.audioOptions = TrackMenuBuilder.audioOptions(
@@ -75,10 +121,18 @@ struct PlayerLayoutFixture: View {
             model.controls.engineCapabilities.insert(.audioDelay)
         }
         model.controls.infoCard.cast = [MediaPerson(id: "actor", name: "Actor", role: "Character")]
+        if allTabs || ProcessInfo.processInfo.arguments.contains("--matched-player-song") {
+            model.controls.infoCard.headline = "Part 1"
+            model.controls.infoCard.overview = "An episode with a recognized soundtrack and a full set of player controls."
+            model.controls.infoCard.episodeTag = "S1 · E1"
+            model.controls.infoCard.hasPreviousEpisode = true
+            model.controls.infoCard.hasNextEpisode = true
+        }
         _model = State(initialValue: model)
     }
 
     private struct PlayerLayoutProvider: StreamingQualityProviding {
+        let movie: PlaybackRequest?
         let kind = ProviderKind.jellyfin
         let session = UserSession(
             server: MediaServer(id: "layout", name: "Layout", baseURL: URL(string: "https://fixture.invalid")!,
@@ -94,34 +148,55 @@ struct PlayerLayoutFixture: View {
         func item(id: String) async throws -> MediaItem { throw AppError.notFound }
         func children(of itemID: String) async throws -> [MediaItem] { [] }
         func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
-        func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
+        func playbackInfo(for itemID: String) async throws -> PlaybackRequest {
+            guard let movie, movie.item.id == itemID else { throw AppError.notFound }
+            return movie
+        }
         func playbackInfo(for itemID: String, mediaSourceID: String?, forceTranscode: Bool,
-                          streaming: StreamingPlaybackOptions) async throws -> PlaybackRequest { throw AppError.notFound }
+                          streaming: StreamingPlaybackOptions) async throws -> PlaybackRequest {
+            try await playbackInfo(for: itemID)
+        }
         func releaseStreamingSession(_ request: PlaybackRequest) async {}
         func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
         func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
     }
 
     var body: some View {
+        let originalControls = ProcessInfo.processInfo.arguments.contains("--tabletop-original-controls")
+        // Exercise the lower pane on ordinary landscape simulators without requiring a physical fold.
+        let layout = !tabletop.isActive && ProcessInfo.processInfo.arguments.contains("--tabletop-menu")
+            ? PlayerTabletop(size: CGSize(width: 669, height: 490), division: CGRect(x: 0, y: 1, width: 669, height: 14))
+            : tabletop
         ZStack {
             (chapterScrollFixture ? Color(red: 0.25, green: 0.45, blue: 0.65)
                 : ProcessInfo.processInfo.arguments.contains("--white-video") ? Color.white : .black)
                 .ignoresSafeArea()
-            if ProcessInfo.processInfo.arguments.contains("--live-presentation-row") {
+            if ProcessInfo.processInfo.arguments.contains("--tabletop-levels") {
+                Color.clear.tabletopLevels(enabled: true).frame(height: 160).padding()
+            } else if ProcessInfo.processInfo.arguments.contains("--player-level-meters") {
+                LevelMeterFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--live-presentation-row") {
                 LivePresentationRowFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--native-avkit") {
                 NativePlayerGlassFixture(showsControls: true).ignoresSafeArea()
             } else {
-                if ProcessInfo.processInfo.arguments.contains("--video") {
+                if ProcessInfo.processInfo.arguments.contains("--tabletop-player") {
+                    TabletopVideoFixture(model: model)
+                        .tabletopPicture(tabletop)
+                } else if ProcessInfo.processInfo.arguments.contains("--video") {
                     NativePlayerGlassFixture(showsControls: false).ignoresSafeArea()
+                        .accessibilityIdentifier("fixture-video-surface")
                 }
                 if ProcessInfo.processInfo.arguments.contains("--live-player") {
                     LivePlayerLayoutFixture()
+                        .tabletopControls(tabletop)
+                        .environment(\.tabletopLevelsEnabled, tabletop.isActive)
                 } else {
                     PlozziOSPlayerControlsOverlay(
                         viewModel: model, keyboardActions: PlozziOSPlayerKeyboardActions(),
                         hasVersions: Self.populated, versionsPresented: showsVersions,
-                        onShowVersions: { showsVersions = true }, onClose: {}
+                        onShowVersions: { showsVersions = true }, onClose: {},
+                        tabletop: layout, classicTabletopControls: originalControls
                     )
                     .plozzSheet(isPresented: $showsVersions) {
                         PlozziOSPlayerVersionSheet(item: Self.sample, mediaSourceID: version) { version = $0 }
@@ -132,7 +207,14 @@ struct PlayerLayoutFixture: View {
                 }
             }
         }
+        .observePlayerTabletop($tabletop)
+        .playerTouchLevelSession()
         .statusBarHidden()
+        .background {
+            if let profile = model.controls.circadian {
+                Color.clear.installNightShiftOverlay(profile)
+            }
+        }
         .onChange(of: model.controls.isScrubbing) { _, active in
             if active { scrubStarts += 1 }
         }
@@ -167,6 +249,14 @@ struct PlayerLayoutFixture: View {
             }
         }
         .task {
+            if ProcessInfo.processInfo.arguments.contains("--all-player-tabs") {
+                await model.load()
+                model.controls.infoCard.chapters = [
+                    .init(start: 0, title: "Opening"), .init(start: 540, title: "The journey")
+                ]
+                model.controls.songRecognition.isAvailable = true
+                return
+            }
             guard chapterScrollFixture else { return }
             await model.load()
             model.controls.duration = 3_600
@@ -177,6 +267,15 @@ struct PlayerLayoutFixture: View {
             }
         }
         .overlay(alignment: .topTrailing) {
+            if ProcessInfo.processInfo.arguments.contains("--matched-player-song"), model.controls.songRecognition.state == .idle {
+                Button("Recognize song") {
+                    model.controls.songRecognition.isAvailable = true
+                    model.controls.songRecognition.heard(.init(
+                        title: "Arrival at the Castle", artist: "Score Composer", artworkURL: nil, appleMusicURL: nil
+                    ))
+                }
+                .padding(90)
+            }
             if continueWatchingFixture {
                 Text(verbatim: "\(continueWatchingSelection):\(continueWatchingSelections)")
                     .accessibilityIdentifier("player-cw-selection")
@@ -220,6 +319,22 @@ struct PlayerLayoutFixture: View {
             .frame(width: expanded ? nil : 280, height: expanded ? nil : 158)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .ignoresSafeArea()
+        }
+    }
+
+    private struct LevelMeterFixture: View {
+        @State private var brightness = PlayerTouchGestureState()
+        @State private var volume = PlayerTouchGestureState()
+
+        var body: some View {
+            ZStack {
+                PlayerTouchGestureFeedbackView(state: brightness)
+                PlayerTouchGestureFeedbackView(state: volume)
+            }
+            .onAppear {
+                brightness.showLevel(.brightness, value: 0.5)
+                volume.showLevel(.volume, value: 0.5)
+            }
         }
     }
 
@@ -311,6 +426,7 @@ struct PlayerLayoutFixture: View {
                 }
             }
             .task { if PlayerLayoutFixture.populated { await tracks.start() } }
+            .modifier(SpatialBoostAlert(prompt: tracks.audioEffects.spatialBoostPrompt, resolve: tracks.resolveSpatialBoost))
             .onDisappear { tracks.stop() }
         }
     }
@@ -322,7 +438,31 @@ struct PlayerLayoutFixture: View {
         static let captions: [MediaTrack] = [.init(id: 2, kind: .subtitle, displayTitle: "English", language: "en", codec: "srt")]
         var status = VideoEngineStatus.ready
         var isPaused = false
-        let capabilities: PlayerEngineCapabilities = [.videoZoom]
+        var capabilities: PlayerEngineCapabilities = ProcessInfo.processInfo.arguments.contains("--boost-menu")
+            ? [.videoZoom, .volumeBoost] : [.videoZoom]
+        var volumeBoost = PlayerVolumeBoost.off
+        var spatialBoostPrompt: SpatialBoostPrompt?
+        func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool) {
+            // Discover the spatial requirement while the submenu is open and still reads Off.
+            if boost == .quarter {
+                capabilities.insert(.surroundVolumeBoost)
+                onTracksChanged?()
+                return
+            }
+            guard replacingSpatialAudio == capabilities.contains(.surroundVolumeBoost) else { return }
+            if boost == .double, replacingSpatialAudio {
+                spatialBoostPrompt = SpatialBoostPrompt(trackID: 1, level: boost)
+                return
+            }
+            Task { @MainActor [weak self] in
+                self?.volumeBoost = boost
+                self?.onTracksChanged?()
+            }
+        }
+        func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
+            spatialBoostPrompt = nil
+            volumeBoost = keepOn ? prompt.level : .off
+        }
         let currentTime: TimeInterval = 10
         let duration: TimeInterval = 0
         let furthestObservedPosition: TimeInterval = 10
@@ -352,18 +492,60 @@ struct PlayerLayoutFixture: View {
     private var light: Bool { ProcessInfo.processInfo.arguments.contains("--light") }
 }
 
+private struct TabletopVideoFixture: View {
+    let model: PlayerViewModel
+    private var engine: any VideoEngine { model.videoEngine }
+    @State private var replay: Task<Void, Never>?
+
+    var body: some View {
+        CustomPlayerContainer(
+            engine: engine, model: model.controls, subtitleModel: model.liveSubtitles,
+            actions: PlayerActions(), scrubPreview: nil, authenticatedHTTPResolver: nil,
+            showsSharedControls: false,
+            themePalette: ThemePaletteBox(
+                makeControls: { _, _, _ in AnyView(EmptyView()) },
+                makeSkipButton: { _, _, _, _ in AnyView(EmptyView()) },
+                makeUpNextCard: { _, _, _, _ in AnyView(EmptyView()) }
+            )
+        )
+            .ignoresSafeArea()
+            .task {
+                if PlayerLayoutFixture.movie != nil {
+                    await model.load()
+                    guard !Task.isCancelled else { return }
+                }
+                if PlayerLayoutFixture.capturesFilm {
+                    engine.onEnded = { [weak engine, _replay] in
+                        _replay.wrappedValue = Task { @MainActor in
+                            await engine?.seek(to: 0)
+                            guard !Task.isCancelled else { return }
+                            engine?.play()
+                        }
+                    }
+                }
+                guard PlayerLayoutFixture.movie == nil else { return }
+                await engine.load(request: PlaybackRequest(
+                    item: MediaItem(id: "tabletop", title: "Tabletop", kind: .movie), streamURL: PlayerLayoutFixture.videoURL
+                ), startPosition: 0)
+            }
+            .onDisappear {
+                engine.onEnded = nil
+                replay?.cancel()
+                if PlayerLayoutFixture.movie != nil {
+                    Task { await model.stop() }
+                } else {
+                    engine.stop()
+                }
+            }
+    }
+}
+
 private struct NativePlayerGlassFixture: UIViewControllerRepresentable {
     let showsControls: Bool
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
-        let url = PlayerLayoutFixture.capturesFilm
-            ? URL.documentsDirectory.appendingPathComponent("player-capture.mp4")
-            : Bundle.main.url(forResource: "four-three", withExtension: "mp4")
-        guard let url, FileManager.default.fileExists(atPath: url.path) else {
-            preconditionFailure("Missing local player reference video.")
-        }
-        controller.player = AVPlayer(url: url)
+        controller.player = AVPlayer(url: PlayerLayoutFixture.videoURL)
         controller.showsPlaybackControls = showsControls
         controller.allowsVideoFrameAnalysis = false
         if PlayerLayoutFixture.capturesFilm {

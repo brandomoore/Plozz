@@ -1,9 +1,29 @@
 {
-  "purpose": "README community contributor portraits, displayed at 64 pixels.",
+  "purpose": "Source portraits for the README contributor links. The profiles/ tiles center each portrait above its GitHub username on a flat #12171e background with a #30363d border and a one-pixel wordmark-color ring at 25% opacity. The -light variants use #f6f8fa with inverted borders, rings and text, preserving portrait colors.",
   "treatment": "Centered circular crops with transparent, antialiased edges; no other artwork changes.",
   "rights": "Profile images belong to their respective owners. Plozz's license does not relicense these images.",
   "retrievedOn": "2026-11-16",
   "images": [
+    {
+      "file": "Fletcher-Alderton.png",
+      "label": "Fletcher-Alderton",
+      "profile": "https://github.com/Fletcher-Alderton",
+      "source": "https://avatars.githubusercontent.com/u/109054210?v=4&s=256",
+      "retrievedOn": "2026-12-15",
+      "sourceSha256": "2d1a77614ce7da29c295c56f9e7fcd171cb1ed571cfe8c57d1a1c13ffab7e9c8",
+      "sha256": "45fe30357fca9933971817b6cbb9e43c77821946ddde8ad9bfc8b9dd4e0bc3e8",
+      "dimensions": [128, 128]
+    },
+    {
+      "file": "gbballpack.png",
+      "label": "gbballpack",
+      "profile": "https://github.com/gbballpack",
+      "source": "https://avatars.githubusercontent.com/u/39963341?v=4&s=256",
+      "retrievedOn": "2026-12-07",
+      "sourceSha256": "831c1a794f9899a333e78682a97eebcb3eb986c467ed1405e6fca3e545220012",
+      "sha256": "7ea0ac70b15dbb1332ddd74eaa899f407a9c45897b85e98ccc467f1809dcfafe",
+      "dimensions": [128, 128]
+    },
     {
       "file": "kristofferR.png",
       "label": "kristofferR",
@@ -15,6 +35,16 @@
         128,
         128
       ]
+    },
+    {
+      "file": "lenisko.png",
+      "label": "lenisko",
+      "profile": "https://github.com/lenisko",
+      "source": "https://avatars.githubusercontent.com/u/10072920?v=4&s=256",
+      "retrievedOn": "2026-12-07",
+      "sourceSha256": "f403ac647543f4fa9d5b973406c7a85c1e75f7e249ebe1900ef8e541adb35bf8",
+      "sha256": "0aa82a38c69e9137c8b26d340ab4e77ac44a4c27e412a862ee1f83729fd3e232",
+      "dimensions": [128, 128]
     },
     {
       "file": "MargeyShah.png",
@@ -53,6 +83,26 @@
       ]
     },
     {
+      "file": "pkajaba.png",
+      "label": "pkajaba",
+      "profile": "https://github.com/pkajaba",
+      "source": "https://avatars.githubusercontent.com/u/15980400?v=4&s=256",
+      "retrievedOn": "2026-12-15",
+      "sourceSha256": "b07bdce65e28885797729aeec9414c5d33cb169d88c369c5389a54fa522b00ba",
+      "sha256": "903e14c3ecd538191703d6c544a9316f7b224dfe4d83fd95d30cc0da74be8b36",
+      "dimensions": [128, 128]
+    },
+    {
+      "file": "sumps71.png",
+      "label": "sumps71",
+      "profile": "https://github.com/sumps71",
+      "source": "https://avatars.githubusercontent.com/u/90020775?v=4&s=256",
+      "retrievedOn": "2026-12-15",
+      "sourceSha256": "29bc227cab11fceccccf129c014f6d086a9ac37ad7c96c4791b93ce30af6a52e",
+      "sha256": "277b2705b57baef16fff3e0021997357edab84d4f4eb8bdc892e1ffe3135cdd8",
+      "dimensions": [128, 128]
+    },
+    {
       "file": "teymourb.png",
       "label": "teymourb",
       "profile": "https://github.com/teymourb",
@@ -63,6 +113,16 @@
         128,
         128
       ]
+    },
+    {
+      "file": "tobiasosDev.png",
+      "label": "tobiasosDev",
+      "profile": "https://github.com/tobiasosDev",
+      "source": "https://avatars.githubusercontent.com/u/17859972?v=4&s=256",
+      "retrievedOn": "2026-12-11",
+      "sourceSha256": "f67f3f7283a999365b94f064eb53668ddb9b6812097b5677dc6c82c5715ac0b6",
+      "sha256": "e3365373b44c6989f27e0d4073b4cfc7f0609624a1fec58c654098ea9c946c0f",
+      "dimensions": [128, 128]
     },
     {
       "file": "tresby.png",

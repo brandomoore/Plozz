@@ -109,6 +109,10 @@ trap 'apple_build_lease_signal_exit 129' HUP
 trap 'apple_build_lease_signal_exit 130' INT
 trap 'apple_build_lease_signal_exit 143' TERM
 trap cleanup_deploy_ios EXIT
+source tools/lib/local-build.sh
+configure_plozz_shared_build_caches
+configure_plozz_build_concurrency
+lock_plozz_build deploy-ios write
 
 # --- Opt-in per-branch app (--branded) ---------------------------------------
 # Installs a SEPARATE app `com.thatcube.Plozz.<slug>` named "Plozz <slug>" so this
@@ -123,9 +127,7 @@ if [[ "$BRANDED" == "1" ]]; then
   [[ -z "$SLUG" ]] && SLUG="branch"
   export PLOZZ_ID_SUFFIX=".$SLUG"
   export PLOZZ_NAME_SUFFIX=" $SLUG"
-  # A fresh per-branch App ID can't auto-provision the canonical app's Push /
-  # iCloud / Associated Domains capabilities, so sign against the stripped
-  # entitlements (all three degrade gracefully — see the branded plist).
+  # Generation also strips the widget's App Group whenever the ID is suffixed.
   export PLOZZ_IOS_APP_ENTITLEMENTS="App/PlozziOS/PlozziOS.branded.entitlements"
   REGEN=1
   echo "▸ Branded build: installing separate app com.thatcube.Plozz.$SLUG (\"Plozz $SLUG\")"
@@ -153,7 +155,11 @@ if [[ -f "$ASC_KEY_PATH" ]]; then
   )
 fi
 
-BUILD_SETTING_OVERRIDES=("SWIFT_OPTIMIZATION_LEVEL=$OPTIMIZATION_LEVEL")
+BUILD_SETTING_OVERRIDES=(
+  "SWIFT_OPTIMIZATION_LEVEL=$OPTIMIZATION_LEVEL"
+  COMPILER_INDEX_STORE_ENABLE=NO
+  ${PLOZZ_SHARED_CACHE_ARGS[@]+"${PLOZZ_SHARED_CACHE_ARGS[@]}"}
+)
 if [[ "$INCLUDE_METADATA_KEYS" != "1" ]]; then
   # Only when --keyless is passed explicitly, to exercise the no-key path.
   BUILD_SETTING_OVERRIDES+=("TMDB_BEARER_TOKEN=" "OMDB_API_KEY=")
@@ -235,7 +241,7 @@ PREBUILD_APP_PATH="$(
     "${PACKAGE_RESOLUTION_ARGS[@]}" \
     ${BUILD_SETTING_OVERRIDES[@]+"${BUILD_SETTING_OVERRIDES[@]}"} \
     -showBuildSettings 2>/dev/null \
-    | awk -F' = ' '/ CODESIGNING_FOLDER_PATH / { print $2; exit }'
+    | awk -F' = ' '/ CODESIGNING_FOLDER_PATH / && $2 ~ /\/Plozz\.app$/ { app=$2 } END { print app }'
 )"
 if [[ -n "$PREBUILD_APP_PATH" ]]; then
   tools/l10n-prune-stale-products.sh "$PREBUILD_APP_PATH"
@@ -244,12 +250,14 @@ fi
 if [[ "$NO_BUILD" != "1" ]]; then
   echo "▸ Building universal iPhone/iPad app…"
   set -o pipefail
-  "${BOUNDED[@]}" "$BUILD_TIMEOUT" "iOS build" -- xcodebuild \
+  plozz_run_in_host_build_slot \
+    "${BOUNDED[@]}" "$BUILD_TIMEOUT" "iOS build" -- xcodebuild \
     -project "$PROJECT" \
     -scheme "$SCHEME" \
     -configuration "$CONFIG" \
     -destination "$BUILD_DESTINATION" \
     "${PACKAGE_RESOLUTION_ARGS[@]}" \
+    ${PLOZZ_XCODE_JOBS_ARGS[@]+"${PLOZZ_XCODE_JOBS_ARGS[@]}"} \
     -allowProvisioningUpdates \
     ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"} \
     ${BUILD_SETTING_OVERRIDES[@]+"${BUILD_SETTING_OVERRIDES[@]}"} \
@@ -275,7 +283,7 @@ if [[ -z "$APP_PATH" ]]; then
       "${PACKAGE_RESOLUTION_ARGS[@]}" \
       ${BUILD_SETTING_OVERRIDES[@]+"${BUILD_SETTING_OVERRIDES[@]}"} \
       -showBuildSettings 2>/dev/null \
-      | awk -F' = ' '/ CODESIGNING_FOLDER_PATH / { print $2; exit }'
+      | awk -F' = ' '/ CODESIGNING_FOLDER_PATH / && $2 ~ /\/Plozz\.app$/ { app=$2 } END { print app }'
   )"
 fi
 
@@ -328,28 +336,16 @@ echo "✓ Build $BUILD ready ($(du -sh "$APP_PATH" | awk '{print $1}'))."
 # trust problem rather than "this UDID isn't in the profile". Checking here costs
 # milliseconds and turns it into an actionable message. Same spirit as the
 # metadata-key verification above: catch the silent/cryptic case at build time.
-if [[ ${#TARGET_UDIDS[@]} -gt 0 && -f "$APP_PATH/embedded.mobileprovision" ]]; then
-  PROFILE_PLIST="$(mktemp -t plozz-profile)"
-  if security cms -D -i "$APP_PATH/embedded.mobileprovision" > "$PROFILE_PLIST" 2>/dev/null; then
-    PROVISIONED="$(/usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' "$PROFILE_PLIST" 2>/dev/null || true)"
-    # An empty list means a distribution profile (no device list at all) — not
-    # something to second-guess here.
-    if [[ -n "$PROVISIONED" ]]; then
-      for udid in "${TARGET_UDIDS[@]}"; do
-        if ! grep -q "$udid" <<< "$PROVISIONED"; then
-          echo "✗ The provisioning profile doesn't include device $udid." >&2
-          echo "  Installing would fail with 0xe8008012 ('profile cannot be installed')." >&2
-          echo "  Usually a stale cached profile. Try, in order:" >&2
-          echo "    1. Make sure the device is connected and unlocked, then re-run." >&2
-          echo "    2. rm -rf ~/Library/Developer/Xcode/UserData/Provisioning\\ Profiles" >&2
-          echo "    3. Confirm the device is registered on the developer portal." >&2
-          rm -f "$PROFILE_PLIST"
-          exit 1
-        fi
-      done
-    fi
-  fi
-  rm -f "$PROFILE_PLIST"
+if [[ ${#TARGET_UDIDS[@]} -gt 0 ]]; then
+  for bundle in "$APP_PATH" "$APP_PATH"/PlugIns/*.appex; do
+    [[ -d "$bundle" ]] || continue
+    security cms -D -i "$bundle/embedded.mobileprovision" | python3 -c '
+import plistlib, sys
+devices = plistlib.load(sys.stdin.buffer).get("ProvisionedDevices")
+if devices is not None and not set(sys.argv[2:]).issubset(devices):
+    sys.exit(f"The provisioning profile for {sys.argv[1]} does not include every target device.")
+' "$(basename "$bundle")" "${TARGET_UDIDS[@]}"
+  done
 fi
 
 if [[ "$BUILD_ONLY" == "1" ]]; then

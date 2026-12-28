@@ -233,10 +233,12 @@ final class JellyfinLiveTVTests: XCTestCase {
             """)]
         ])
         let provider = provider(http, kind: .emby)
-        let available = try await provider.liveTVAvailability()
+        let discovery = try await provider.discoverLiveTV(forceRefresh: false)
+        let available = discovery.availability
         XCTAssertEqual(available.status, .available)
         XCTAssertEqual(available.channelCount, 1)
-        let channels = try await provider.liveTVChannels()
+        let channels = try await discovery.lineup(from: provider)
+        XCTAssertEqual(channels.map(\.id), ["847"])
         XCTAssertNil(channels.first?.currentProgramme)
         let lease = try await provider.openLiveTVChannel(id: "847")
         await lease.close()
@@ -247,6 +249,7 @@ final class JellyfinLiveTVTests: XCTestCase {
         XCTAssertEqual(locator.resource.path, "Videos/847/stream.ts")
         XCTAssertEqual(locator.playSessionID, "emby-viewer")
         let requests = await http.requests
+        XCTAssertEqual(requests.filter { $0.path == "/LiveTv/Channels" }.count, 1)
         XCTAssertFalse(requests.contains { $0.path == "/LiveStreams/Open" })
         XCTAssertFalse(requests.contains { $0.path.contains("TunerHosts") || $0.path.contains("Configuration") })
         XCTAssertEqual(requests.first { $0.path == "/LiveStreams/Close" }?.query("LiveStreamId"), "emby-own-consumer")
@@ -398,6 +401,50 @@ final class JellyfinLiveTVTests: XCTestCase {
         }
         let requests = await http.requests
         XCTAssertFalse(requests.contains { $0.path.contains("/stream") })
+    }
+
+    private func statelessChannelHTTP(container: String, gate: LiveTVFixtureGate? = nil) -> LiveTVFixtureHTTP {
+        LiveTVFixtureHTTP(["/Items/123/PlaybackInfo": [.init(json: """
+            {"PlaySessionId":"play-fixture","MediaSources":[{
+             "Id":"source-fixture","IsRemote":true,"IsInfiniteStream":true,"Protocol":"Http",
+             "SupportsDirectPlay":true,"SupportsDirectStream":true,"SupportsTranscoding":false,
+             "RequiresOpening":false,"RequiresClosing":false,"Container":"\(container)",
+             "RequiredHttpHeaders":{},"DirectStreamUrl":"https://edge.invalid/live"}]}
+            """, gate: gate)]])
+    }
+
+    func testCancelledStatelessNegotiationDoesNotStopAnEncoder() async throws {
+        let gate = LiveTVFixtureGate()
+        let http = statelessChannelHTTP(container: "ts", gate: gate)
+        let provider = provider(http)
+        let task = Task { try await provider.openLiveTVChannel(id: channelID) }
+        let requested = await http.expectationForRequest("/Items/123/PlaybackInfo")
+        await fulfillment(of: [requested], timeout: 2)
+        task.cancel()
+        await gate.release()
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled negotiation returned a lease")
+        } catch is CancellationError {}
+        let requests = await http.requests
+        XCTAssertEqual(requests.map(\.path), ["/Items/123/PlaybackInfo"])
+    }
+
+    func testExplicitlyStatelessRemoteChannelsUseTheAccountStreamRouteWithoutTunerCleanup() async throws {
+        for container in ["ts", "m3u8"] {
+            let http = statelessChannelHTTP(container: container)
+            let lease = try await provider(http).openLiveTVChannel(id: channelID)
+            await lease.report(.init(state: .started))
+            await lease.close()
+            guard case .authenticatedHTTP(let locator) = lease.playbackSource else {
+                return XCTFail("The server must authorize playback, not a raw media URL")
+            }
+            XCTAssertEqual(locator.resource.path, "Videos/123/stream.\(container)")
+            XCTAssertEqual(locator.deliveryMode, container == "m3u8" ? .hls : .directFile)
+            XCTAssertEqual(locator.resource.queryItems.first { $0.name == "MediaSourceId" }?.value, "source-fixture")
+            let requests = await http.requests
+            XCTAssertEqual(requests.map(\.path), ["/Items/123/PlaybackInfo", "/Sessions/Playing", "/Sessions/Playing/Stopped"])
+        }
     }
 
     func testOneCleanupFailureDoesNotSkipOtherOwnedCleanupOrRetry() async throws {

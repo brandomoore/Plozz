@@ -31,9 +31,10 @@ struct NavigationRailShell<Content: View>: View {
     var onRequireHome: () -> Void = {}
     var destinationFocus = NavigationDestinationFocusHandoff()
     @Environment(\.navigationStartupFocusAllowed) private var startupFocusAllowed
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
-        NavigationRailFocusHost { owner in
+        NavigationRailFocusHost(contentExitHeading: layoutDirection == .rightToLeft ? .left : .right) { owner in
             NavigationRailShellContent(
                 profile: profile, entries: entries, destinations: destinations,
                 selection: $selection, onOpenProfileSwitcher: onOpenProfileSwitcher,
@@ -136,6 +137,9 @@ private struct NavigationRailShellContent<Content: View>: View {
                         onFocusEntered: { contentEntry.wrappedValue = true }
                     )
                     .allowsHitTesting(false)
+                    .onChange(of: pinnedSidebarInteraction.searchResultsHaveFocus) { _, focused in
+                        if focused && presentation.shouldEnterSearchContent { contentEntry.wrappedValue = true }
+                    }
                     .accessibilityHidden(true)
                 }
                 // The rail makes room for itself by PUBLISHING an inset, never by

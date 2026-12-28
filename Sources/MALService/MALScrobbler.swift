@@ -51,7 +51,7 @@ final class MALProfileGeneration: @unchecked Sendable {
     }
 }
 
-/// Live MAL scrobbler. Updates the user's anime list when an episode finishes.
+/// Reports eligible movie and episode plays against current account list evidence.
 public actor MALScrobbler: MALScrobbling {
     private let client: MALClient
     private let auth: MALAuthService
@@ -90,34 +90,33 @@ public actor MALScrobbler: MALScrobbling {
     }
 
     public func scrobble(item: MediaItem, progress: Double, event: PlaybackEvent) async {
-        guard event == .stop, progress >= 80 else { return }
-        guard isAnime(item) else { return }
-        guard let grant = await validAccessToken() else { return }
-
-        do {
-            try await updateList(item: item, accessToken: grant.token, admission: grant.admission)
-            PlozzLog.playback.debug("MAL scrobble succeeded")
-        } catch {
-            PlozzLog.playback.debug("MAL scrobble failed (non-fatal)")
-        }
+        try? await scrobbleResult(item: item, progress: progress, event: event)
     }
 
     public func scrobbleResult(item: MediaItem, progress: Double, event: PlaybackEvent) async throws {
-        guard event == .stop, progress >= 80 else {
-            FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "mal", item: item, outcome: "skip(gate event=\(event) progress=\(Int(progress)))"))
+        guard event == .stop, (80...100).contains(progress) else {
+            FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "mal", item: item, outcome: "skip(playback gate)"))
             return
         }
-        guard isAnime(item) else {
-            FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "mal", item: item, outcome: "skip(not anime)"))
+        guard let play = AnimeListPlay(item), let ids = AnimeMappedIDs(tracking: item) else {
+            FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "mal", item: item, outcome: "skip(unsupported identity or numbering)"))
             return
         }
-        guard let grant = await validAccessToken() else {
+        let generation = profileGeneration.current
+        guard let grant = activation.capture(tokenStore.load, identity: \.stableAccountIdentity) else {
             FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "mal", item: item, outcome: "skip(not connected)"))
             return
         }
         do {
-            try await updateList(item: item, accessToken: grant.token, admission: grant.admission)
+            let mapped = ids.mal == nil ? await idMapper.enrich(ids) : ids
+            guard let malID = mapped.mal else { return }
+            try await MALClient.mutationGate.runUnlessCancelled { [self] in
+                let tokens = try await validTokens(grant.tokens, admission: grant.admission, generation: generation)
+                try await updateList(play, malID: malID, tokens: tokens, admission: grant.admission, generation: generation)
+            }
             FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "mal", item: item, outcome: "OK"))
+        } catch TrackerHistoryExportError.unsupported {
+            return
         } catch {
             FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "mal", item: item, outcome: "THROW(\(error))"))
             throw error
@@ -126,75 +125,39 @@ public actor MALScrobbler: MALScrobbling {
 
     // MARK: - Internal
 
-    private func updateList(item: MediaItem, accessToken: String, admission: String) async throws {
-        // Most anime libraries (Shoko/Jellyfin) tag only AniDB; resolve a MAL id
-        // on demand so MAL-only users still scrobble. No-op when one is present.
-        let mapped = await idMapper.enrich(extractMappedIDs(from: item.providerIDs))
-        guard playbackAdmissionID == admission else { return }
-        var malID = mapped.mal
-        // ARM misses brand-new seasons; fall back to a MAL catalog title search.
-        if malID == nil {
-            let title = item.parentTitle ?? item.title
-            malID = try? await client.searchAnimeID(title: title, accessToken: accessToken)
-            FanoutDiagnostics.emit("mal.resolve title=\"\(title)\" arm=nil search->\(malID.map(String.init) ?? "miss")")
-        } else {
-            FanoutDiagnostics.emit("mal.resolve via=arm/native id=\(malID!)")
+    private func updateList(
+        _ play: AnimeListPlay, malID: Int, tokens: MALTokens, admission: String, generation: UInt64
+    ) async throws {
+        let validate: @Sendable () async throws -> Void = { [self] in
+            try await WatchMutationDeliveryAuthorization.check()
+            try Task.checkCancellation()
+            guard profileGeneration.current == generation, playbackAdmissionID == admission,
+                  tokenStore.load() == tokens else { throw TrackerHistoryError.scopeChanged }
         }
-        guard let malID, playbackAdmissionID == admission else { return }
-
-        let episodeProgress = item.episodeNumber
+        let result = try await client.listTarget(
+            malID, kind: play == .movie ? .movie : .series, accessToken: tokens.accessToken, validateScope: validate
+        )
+        let existing = try result.state.observations.first?.mutationListProgress()
+        guard let update = try play.update(existing: existing, total: result.episodes) else { return }
+        try await validate()
         try await client.updateAnimeListStatus(
             animeID: malID,
-            status: .watching,
-            numWatchedEpisodes: episodeProgress,
-            accessToken: accessToken
+            status: update.completed ? .completed : (existing?.status == .watching ? nil : .watching),
+            numWatchedEpisodes: update.progress, accessToken: tokens.accessToken
         )
+        try await validate()
     }
 
     /// Returns a usable access token, refreshing an expired one.
-    private func validAccessToken() async -> (token: String, admission: String)? {
-        let generation = profileGeneration.current
-        guard let (tokens, admission) = activation.capture(tokenStore.load, identity: \.stableAccountIdentity) else { return nil }
-        guard tokens.isExpired else { return (tokens.accessToken, admission) }
-        do {
-            let refreshed = try await auth.refresh(tokens.refreshToken)
-                .inheritingAccountIdentity(from: tokens)
-            guard try profileGeneration.performIfCurrent(generation, operation: {
-                guard tokenStore.load() == tokens else { throw CancellationError() }
-                try tokenStore.save(refreshed)
-            }), playbackAdmissionID == admission else { return nil }
-            return (refreshed.accessToken, admission)
-        } catch {
-            PlozzLog.playback.debug("MAL token refresh failed (non-fatal)")
-            return nil
-        }
-    }
-
-    /// Determines if a media item is anime by checking for MAL/anime-specific IDs.
-    private func isAnime(_ item: MediaItem) -> Bool {
-        for (key, value) in item.providerIDs {
-            let k = key.lowercased()
-            if (k == "mal" || k == "myanimelist" || k == "anilist" || k == "anidb" || k == "kitsu"),
-               !value.trimmingCharacters(in: .whitespaces).isEmpty {
-                return true
-            }
-        }
-        return false
-    }
-
-    private func extractMappedIDs(from providerIDs: [String: String]) -> AnimeMappedIDs {
-        var ids = AnimeMappedIDs()
-        for (key, rawValue) in providerIDs {
-            let value = rawValue.trimmingCharacters(in: .whitespaces)
-            guard !value.isEmpty, let n = Int(value) else { continue }
-            switch key.lowercased() {
-            case "mal", "myanimelist": ids.mal = n
-            case "anilist": ids.anilist = n
-            case "anidb": ids.anidb = n
-            case "kitsu": ids.kitsu = n
-            default: continue
-            }
-        }
-        return ids
+    private func validTokens(_ tokens: MALTokens, admission: String, generation: UInt64) async throws -> MALTokens {
+        guard generation == profileGeneration.current, playbackAdmissionID == admission,
+              tokenStore.load() == tokens else { throw TrackerHistoryError.scopeChanged }
+        guard tokens.isExpired else { return tokens }
+        let refreshed = try await auth.refresh(tokens.refreshToken).inheritingAccountIdentity(from: tokens)
+        guard try profileGeneration.performIfCurrent(generation, operation: {
+            guard tokenStore.load() == tokens, playbackAdmissionID == admission else { throw CancellationError() }
+            try tokenStore.save(refreshed)
+        }) else { throw TrackerHistoryError.scopeChanged }
+        return refreshed
     }
 }

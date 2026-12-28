@@ -6,7 +6,7 @@ Plozz has three distinct version values:
 | --- | --- | --- |
 | Public release `version` | `2026.9.29` | Release date shown in About and update history |
 | Apple `marketingVersion` | `2026.9.25` | `CFBundleShortVersionString` and App Store Connect's version series |
-| `build` | `51` or `"51.1"` | `CFBundleVersion`, selected above existing TestFlight builds on either platform |
+| `build` | `51` or `"51.1"` | `CFBundleVersion`, selected above existing TestFlight builds across all platforms |
 
 Keep the familiar date-and-build identity: **2026.9.29 (45)**. About retains
 its separate Version and Build fields; tester notes and GitHub release titles
@@ -20,7 +20,14 @@ Use no leading zeros in build values. The first component is 1–9999 and later
 components are 0–99. Trailing zero components are numerically equivalent, so
 `51.1` and `51.1.0` cannot identify separate releases.
 
-Keep Apple's existing version series unless deliberately starting a new one.
+For paired iOS/tvOS delivery, keep Apple's existing version series only while it is open on **both** platforms.
+Compare the proposed Apple version with each platform's approved App Store
+versions before choosing an incremental release. An available TestFlight build
+does not mean Apple still accepts uploads for that version. If either platform
+has already approved it or a newer version, select and approve a newer Apple
+version for both. A higher build number alone cannot reopen a version.
+The beta lane checks App Store records before archiving and again before either
+upload. It stops on missing platform history and never edits App Store records.
 Apple says later external-testing builds of the same version **might not** need
 full review; this is not a guarantee. The beta lane still submits required review.
 See [Apple's external-testing guidance](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/).
@@ -44,6 +51,8 @@ Apple version. New entries use `YYYY.M.D` and an explicit three-part
 `marketingVersion`. The public date matches `releasedAt`; build numbers uniquely
 identify releases and order same-day updates. History continues to group notes
 by public date, while startup announcements track unseen release IDs/builds.
+An older Apple version can receive a later-dated App Store hotfix. Keep its
+original notes in build order; public dates are monotonic within each Apple version.
 
 ```sh
 # Read-only date proposal; never allocates a build or modifies the catalog.
@@ -65,11 +74,12 @@ Each intended distribution gets its own entry, notes, and build number. Retries
 reuse that exact identity; Git pushes and local builds do not allocate releases.
 Do not add a new entry merely to compile or merge code.
 The distribution lane uses the selected catalog build verbatim and rejects
-collisions or older values on either platform within the Apple version series.
+collisions or older values on iOS, tvOS or macOS within the Apple version series.
 An archive without a selected release defaults to the next whole-number build.
 
-Platform-specific notes use `{"text": "...", "platforms": ["tvOS"]}` or `["iOS"]`;
-plain strings apply to both. New-format rendered notes begin with the public
+Platform-specific notes use `{"text": "...", "platforms": ["tvOS"]}`, `["iOS"]` or
+`["macOS"]`. Unscoped items apply to iOS and tvOS, not to native Mac.
+New-format rendered notes begin with the public
 Plozz date and build so testers can identify the release even while TestFlight's
 Apple version is unchanged. For an empty platform, review the beta lane's exact fallback:
 
@@ -107,6 +117,103 @@ PLOZZ_RELEASE_ID=release/045 fastlane beta --env fastlane
 # Separate App Store upload; does not automatically submit App Store review.
 PLOZZ_RELEASE_ID=release/045 fastlane release --env fastlane
 ```
+
+### Direct Mac downloads
+
+Use `tools/build-mac-direct.sh arm64` or `tools/build-mac-direct.sh x86_64`
+for a local test. Each builds a sandboxed app and widget, creates a DMG and
+verifies the DMG and appcast signatures using a disposable test key. These
+ad-hoc builds and `example.invalid` feeds are **not for publication**.
+The script restores the normal Xcode project after building. Only the
+direct project links [Sparkle](https://sparkle-project.org/); the Mac App
+Store and TestFlight use Apple's updater. Keep the pinned archive checksum
+and Sparkle license in sync when upgrading.
+
+The direct app uses `com.thatcube.Plozz.Direct` and a separate widget group.
+It keeps the original Intel sandbox, not the Store sandbox. Builds 80 and 80.1
+shipped without iCloud. Future Developer ID builds require the same production
+CloudKit container and key-value store as the Apple app, and production push.
+Only the host receives those entitlements; the widget and Sparkle helpers
+do not. The DMGs still omit private service configuration. Intel build 80
+predates the updater and needs one manual replacement. Do not replace its
+assets or publish an Apple silicon build with its Intel-only notes.
+
+**Provisioning:** In Apple Developer, associate the explicit Direct App ID
+with the existing `iCloud.com.thatcube.Plozz` container and enable push.
+Do not create a Direct-specific container. Generate a Developer ID provisioning
+profile for the signing certificate **after** the association. Install it in
+Xcode and set `PLOZZ_DIRECT_PROFILE` to the installed `.provisionprofile` path
+or link it at `~/.config/plozz/mac-direct.provisionprofile`. Keep it outside Git.
+On renewal, update the link. An expired profile can prevent launch.
+
+Run `tools/build-mac-direct.sh arm64 --verify-cloud` and the same command
+with `x86_64` to check signing without notarization or upload. This verifies
+the profile before building and the embedded profile, host entitlements,
+widget isolation and signatures afterwards. These test DMGs use disposable
+update keys; do not distribute them. To verify real sync use a dedicated
+test iCloud account, opt in on a fresh installation and confirm the expected
+profiles, memberships and supported sign-ins arrive without resetting cloud
+data. A successful signing check alone does not establish a live transfer.
+
+For a separately approved direct release:
+
+1. Use a clean, committed release candidate. Add the approved Mac-only
+   direct notes in `App/Resources/Direct/ReleaseNotes.json` with the same
+   release ID, version, marketing version and build as the main catalog.
+   Increment `CFBundleVersion` even if the date hasn't changed. Submit the
+   Apple Mac build first. Fetch its `release/<build>` tag and build both
+   DMGs from that exact commit. A tag alone does not prove availability:
+   confirm external TestFlight availability for a beta or Mac App Store
+   availability for a stable release before publishing the matching feeds.
+   Never distribute an in-app updater in the Apple build.
+2. On the authorized signing Mac, use the verified Sparkle tools from a
+   local build (`.build/mac-direct/sparkle-*/bin`). On first setup only,
+   run `generate_keys --account com.thatcube.Plozz.Direct`, back up the
+   signing key securely and pin its **public** value in the release
+   environment as `PLOZZ_SPARKLE_PUBLIC_KEY`. The build only reads the
+   existing Keychain identity. Never regenerate it for an update.
+3. Set `PLOZZ_RELEASE_ID`, `PLOZZ_BUILD_NUMBER` and `PLOZZ_NOTARY_PROFILE`
+   (or the existing team API key environment). With Developer ID Application
+   signing available, run `tools/build-mac-direct.sh arm64 --distribution`
+   and `tools/build-mac-direct.sh x86_64 --distribution` serially.
+   Each verifies the sandbox and architecture, notarizes and staples the
+   image, then signs the final image and feed. Keep the two output paths.
+4. Verify launch and updating from the previous direct release on both
+   architectures. Attach `Plozz-AppleSilicon.dmg`, `Plozz-Intel.dmg` and
+   their `.sha256` files to the matching GitHub release with the corresponding
+   source. Check the public downloads against those hashes **before** copying
+   `arm64.xml` and `x86_64.xml` unchanged into `docs/mac-updates/` on `main`.
+   Update the README links to the verified release assets. Never use
+   `/releases/latest`: other platforms may ship independently.
+5. Verify each public feed against its signed original and check for updates
+   from an installed copy in Applications. The build does not publish feeds
+   or release assets. Keep the last working feed if a release fails.
+
+### Native Mac TestFlight
+
+Use the existing `com.thatcube.Plozz` app record. Before the first Mac beta,
+add the macOS platform with the approved Apple version in App Store Connect.
+The lane reads that version history before archiving and again before upload;
+it stops if history is missing and never creates or edits a store version.
+The public external group must already exist. No App Store submission is involved.
+
+Use a separate catalog entry with `["macOS"]` on every item. The Mac beta and
+paired beta reject each other's entries. Review the Mac rendering for the exact
+candidate before archiving. The pinned engine uses `Float16` on Mac, so this
+path targets Apple silicon only. It does not distribute an Intel build.
+
+```sh
+python3 tools/release-notes.py render --release-id "$PLOZZ_RELEASE_ID" --platform macOS
+# Only for an approved Mac-only candidate:
+fastlane beta platform:macos --env fastlane
+```
+
+This selects only `PlozzMac`, exports `build/Plozz-macOS.pkg`, checks the
+installer and embedded app/widget signatures, release identity, sandbox,
+App Group, production push and CloudKit, and verifies archive symbols.
+The same upload worker targets `Plozz External` and checks the returned
+`MAC_OS` build before distribution. Verify processing, beta review and
+external availability separately. Do not rerun an uncertain upload.
 
 ### Queued App Store screenshots
 
@@ -146,7 +253,7 @@ withdraw a submission or blindly reupload binaries to retry screenshots.
 `PLOZZ_MARKETING_VERSION` is an intentional Apple-version override, not the public
 release label. With a selected release it must match the catalog's Apple version.
 Never use that override merely to change the date shown in the app. Both platforms
-and Top Shelf share the Apple version/build; apps additionally bake `PlozzReleaseVersion`
+and their extensions share the Apple version/build; apps additionally bake `PlozzReleaseVersion`
 and `PlozzReleaseID`. About uses the public label; diagnostic reports retain the
 Apple version/build too. Crash-report and protocol version fields retain Apple's
 version identity.
@@ -165,11 +272,19 @@ Update the file when switching the worktree to a different task.
 
 The generator bakes this display-only value as `PlozzDevelopmentFeature`.
 Release configurations and selected distribution identities always suppress it.
-`CFBundleVersion`, Top Shelf parity, crash/protocol identifiers and release
+`CFBundleVersion`, extension parity, crash/protocol identifiers and release
 number allocation remain numeric and unchanged.
 
-Before uploading, both distribution lanes check both exported IPAs' platform, identifier,
+Before uploading, the paired distribution lanes check both exported IPAs' platform, identifier,
 Apple version/build, and public release version/ID. A mismatch stops both uploads.
+
+The canonical iOS archive embeds `PlugIns/PlozzWidgets.appex`
+(`com.thatcube.Plozz.Widgets`). In Certificates, Identifiers & Profiles, the host
+and widget IDs must both be assigned to `group.com.thatcube.Plozz`. WidgetKit
+does not need a separate App Store listing. Verify the app and widget signatures
+and their embedded profiles grant that exact group before distributing a new
+widget build. Do not copy the host's iCloud or Push entitlements to the widget.
+
 After delivery, tags pad the first build component and preserve hotfix suffixes:
 `release/051`, `release/051.1`, or `release/051.1.1`. Existing tags are never
 overwritten; changelogs compare with the preceding numeric release tag.
@@ -178,3 +293,13 @@ use the public date and build. Inspect `.build/testflight-uploads/` and both pla
 actual App Store Connect availability before reporting success. After partial
 success, never blindly rerun `beta`, increment the build, or reupload: reconcile
 the recorded per-platform outcomes first.
+
+GitHub **Latest** follows what is public on the App Store, not uploads or beta
+review. An App Store upload reuses its release or creates a prerelease. The
+hourly **Sync App Store releases** workflow also catches publication directly
+in App Store Connect. It reads the live version and linked build separately
+for Apple TV and iPhone/iPad and verifies each tag's release catalog. When
+platforms differ, both live tags are stable and the newest Apple version/build
+is Latest. TestFlight-only releases remain prereleases. The sync preserves
+release assets and existing notes and won't publish a draft or infer a missing
+source tag. Use the workflow's manual dispatch to reconcile sooner.

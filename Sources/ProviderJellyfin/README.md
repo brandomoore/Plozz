@@ -4,6 +4,10 @@ Shared Jellyfin/Emby implementation of `CoreModels.MediaProvider`. Both use the
 MediaBrowser API lineage and intentionally share one implementation so every
 supported capability remains at parity.
 
+Password sign-in, Quick Connect, the local Emby Connect exchange and playback
+reports use the same MediaBrowser client identity: Plozz, the device family
+(Mac, iPhone, iPad or Apple TV), the app version and the existing install ID.
+
 Home-row sources explicitly request `SortName`, `DateCreated`, `ProductionYear`,
 and `PremiereDate` for local saved sorting. Emby omits release metadata without
 those fields; assuming Jellyfin's default response silently turns release sorting
@@ -14,7 +18,8 @@ into name sorting. This applies to library, collection, playlist, and Home feeds
 - `JellyfinProvider` (the `MediaProvider` conformer) — libraries, items,
   continue-watching, latest, seasons/episodes, search, watched state,
   playback URL/streaming info, progress reporting, and Jellyfin Quick Connect.
-- Emby compatibility — password authentication, Emby UDP discovery, chapter
+- Emby compatibility — password authentication, Emby UDP discovery, identity-checked
+  local and remote addresses from Emby Connect, chapter
   intro/credit markers, BIF trickplay, combined theme media, and Emby playback
   negotiation while preserving the shared feature surface.
 - Delayed E-AC-3 JOC enrichment — when Emby omits Atmos from its API, Plozz
@@ -24,6 +29,11 @@ into name sorting. This applies to library, collection, playlist, and Home feeds
   at the seam (no DTO ever leaks above this module).
   Explicit series `Status` maps to production status on both Jellyfin and Emby;
   missing/unknown values stay absent. `ChildCount` is never a catalog total.
+  Details preserve flat `Tags` first, then add distinct names from Emby's
+  `TagItems` in server order. Tag IDs are not display text.
+  Tag browsing requests `Tags` in the library listing and verifies each
+  returned name. Literal commas and pipes use paged matching instead of the
+  server's multi-value filter.
 - `JellyfinDeviceProfile` + `JellyfinCapabilityProfile` — the
   direct-play / transcode capability matrix sent on `/PlaybackInfo`,
   parameterised by whether the on-device decode engine (Plozzigen) is linked
@@ -50,11 +60,24 @@ into name sorting. This applies to library, collection, playlist, and Home feeds
   flags, subtitle burn-in, and allowlisted reasons from the response or its
   transcode URL. Addresses, tokens, paths, and unknown reason text are never
   included. These facts explain why conversion was selected; they do not prove
-  why the resulting stream failed.
+  why the resulting stream failed. A failed source match records the source
+  count and distinguishes an empty response, a missing requested ID, and an
+  unavailable placeholder without recording any source identifiers.
 - `JellyfinMusicProvider` — music-library queries (artists, albums, tracks)
   surfaced through the shared provider abstraction.
 
 ## Invariants
+
+Series badges and completion use regular episodes when present. Jellyfin's
+series totals include specials, so the authenticated provider shares a short-lived
+index of Season 0 IDs across rows and reads current viewer counts for matching
+seasons in batches of up to 50. Discovery uses `/Items` with `UserId` and
+`IndexNumber=0`; the legacy user route can ignore that filter. Emby's native
+counts already exclude specials. Specials-only shows, season cards and unknown
+or inconsistent totals retain the server's state. No episode history is rewritten.
+Jellyfin series and mixed libraries filter Unwatched and In Progress locally
+before pagination. Unwatched can use corrected series totals; In Progress
+also checks episode resume positions.
 
 Known season/show watch actions carry their media kind through the shared watch
 capability. Jellyfin and Emby enumerate all episodes in validated, bounded pages,
@@ -126,8 +149,22 @@ records. It does not call PlaybackInfo or request media-source inventory. Missin
 records remain missing so the shared loader can retry/search without inventing
 ownership.
 
+Discover recovers missing library matches through the active viewer. Emby can
+look up a page of TMDb IDs in one request. Jellyfin ignores that filter, so it
+uses typed title searches instead. Concurrent Discover rails share a budget of
+four title lookups per authenticated provider. Results retain catalog order
+regardless of completion order. If any libraries are disabled, the lookup
+searches only eligible library roots. A candidate still needs matching external
+identity and a live, playable library record before it earns an owned badge.
+
+Episode cards use the series poster revision and the first inherited backdrop
+and logo revisions when their owner is the series. This keeps Continue Watching
+and series details on the same cached images after a server artwork change.
+Missing tags or a different parent keep the unversioned series fallback.
+
 Movie and series `Thumb` images populate the shared `landscapeCard` artwork
-placement, independently of Home/detail backdrop ordering. The same mapping
+placement, never the alternate hero backdrop. With one backdrop, Home and
+Details reuse it rather than switching to a thumbnail. The same mapping
 applies to Emby. Only advertised images are used; episode thumbnails keep their
 existing placement. Shared row presentation decides whether to use that key art
 or a clean backdrop with a logo; it does not branch on the server brand.
@@ -159,6 +196,10 @@ one badge. Selected audio stream profile, display title, and track title retain
 explicit Atmos/JOC or DTS:X hints. No other track or filename supplies those
 facts, and this does not add probes or requests.
 
+For an original MPEG-TS movie without per-track default flags, the selected
+source's `DefaultAudioStreamIndex` identifies a provider row, not a decoder
+index. Playback verifies the match against the file's audio tracks.
+
 ## Playback chapters
 
 Playback detail's `Chapters` array supplies chapter navigation on both backends.
@@ -188,8 +229,8 @@ or Emby, where this Jellyfin-specific API is unavailable. Plex and Silo retain
 their existing server-rating integrations.
 
 A nonempty valid cached set replaces ambiguous native scores and uses the shared
-provider-display contract: plain-text service names (except the existing approved
-TMDb mark), stable server order, and normalized scores with explicit scales.
+provider-display contract: local icons for known services, names for custom
+sources, stable server order, and normalized scores with explicit scales.
 Equivalent sources are deduplicated by positive vote count, keeping the first
 on ties. Existing Plozz rating visibility and spoiler controls still apply.
 No new setting is added, and the plugin's web-only presentation toggle is not
@@ -208,6 +249,17 @@ provider instance; there is no global ratings cache for this integration.
 
 ## Episode identity and order
 
+Jellyfin season rails use the same authenticated `/Shows/{seriesId}/Episodes`
+route as Jellyfin Web, with the selected season ID and `IsMissing=false`.
+An empty season stays empty; it is not retried as a generic folder.
+Emby and loose episodes retain their existing container queries.
+Both providers' child lists omit episodes marked `LocationType: Virtual`.
+Jellyfin uses that value for missing episodes even when it returns a title,
+synopsis, and artwork. An absent `MediaSources` list is not evidence of a
+missing file. Remote episodes, combined episode ranges, and virtual season
+containers are retained. Scheduled previews and the separate canonical episode
+roster do not establish playable library membership.
+
 `DisplayOrder` is retained as `MediaItem.episodeOrdering` for community-marker
 coordinate conversion, including Jellyfin/Emby's DVD (`altdvd`) and alternate
 (`alttwo`) spellings. Missing order stays absent; unrecognized values stay
@@ -215,6 +267,17 @@ unknown. Episode `ProviderIds.Tvdb` identifies the episode, not its series.
 The owning series provides its separate TVDB ID and order during playback.
 
 ## Library recommendations
+
+Explicitly sorting or filtering library Recently Added needs the complete
+video-only `/Items/Latest` shelf, not slices of successively wider results.
+A grouped entry can be a series, season, or episode. A season's index identifies
+the season; only episodes have episode numbers on their cards.
+A short grouped response is not proof that older shows are absent. For a full
+traversal the loader first gets the recursive item total from a one-record query
+for the same user, parent and item types, with collection grouping disabled. It
+asks the native shelf for that many candidates plus one, retaining only the final
+grouped response if the shelf grows. The count query never supplies display
+items. Source-order previews still ask only for a small prefix.
 
 Jellyfin's Home layout and Emby's legacy fallback read `CustomPrefs` from
 `/DisplayPreferences/usersettings` as nullable strings. An unset unrelated
@@ -247,6 +310,8 @@ feed cannot turn that failure into authoritative empty history. Home and
 series-resume callers receive the failure instead. Support details identify
 Resume and Next Up separately; bounded recent activity records only scope,
 endpoint counts and the number of successful feeds, without media or account IDs.
+Either feed establishes membership regardless of the saved offset. If both
+return an episode, Resume's copy wins without clearing brief progress.
 Upcoming requests the same complete membership with `includeSeriesRecency: false`.
 That skips parent-date and last-played-episode enrichment only; it must not drop
 Next Up, since series containers can omit otherwise valid viewing history.
@@ -326,6 +391,16 @@ covers full Int64 boundaries, exact IDs above 2^53, malformed IDs, library scope
 stable category identity after rows are reordered, and strict empty-envelope
 compatibility with refresh and cancellation.
 
+## Studio search
+
+`JellyfinLibraryStudios` searches `/Studios` by name in the signed-in user's
+movie library. Emby can return a zero facet total on a nonempty page, and can
+serialize studio IDs as strings in the index but integers in movie credits.
+Each suggestion requires a scoped `StudioIds` movie result with the same ID and
+name. When `ParentId` identifies a nested folder, the movie's user-scoped
+ancestors must include the library. A page with unrelated rows ends browsing
+at the verified subset; its server total no longer describes that subset.
+
 ## Library alphabet navigation
 
 The A–Z index first requests the library's total with `Limit=0`. A valid response
@@ -361,6 +436,14 @@ Artist browse uses `/Artists` and artist album queries use `ArtistIds`, includin
 performers on compilations whose album artist differs. Album metadata still
 retains its album artist.
 
+Global music search uses a bounded `SearchTerm` on `/Artists` and separate
+`MusicAlbum` and `Audio` item queries per visible `ParentId`. A single user-wide
+playlist query accepts only audio playlists. An empty selection skips all
+requests, including playlists. Global search omits total counts; paged
+lookups still request them. Title and person searches run concurrently,
+but only verified credits in enabled libraries contribute to results.
+Jellyfin and Emby share this path.
+
 Track loading resolves the container type first. Playlists use
 `/Playlists/{id}/Items` directly, without album sorting or item-ID deduplication;
 both playlists and albums load bounded 500-item pages until complete. Any failed
@@ -369,20 +452,49 @@ page fails the load rather than returning a playable partial playlist.
 The native audio player's universal request restricts **both container and
 codec** (`container|codec|codec,...`), independently of the video engine's broader
 capabilities. `JellyfinMusicDirectPlayProfile` owns the request and local quality
-prediction; unsupported pairs such as DTS-in-WAV request the AAC/HLS fallback.
-Quality remains a prediction of negotiation, not a measurement of server output.
+prediction. MP4-family audio can carry FLAC or E-AC-3, including JOC; native
+FLAC and elementary E-AC-3 are also advertised without a stereo cap. The
+music bitrate ceiling still applies. Unsupported pairs such as DTS-in-WAV
+request the AAC/HLS fallback. The player can refine the prediction from the
+delivered track, not the physical output.
 
 `JellyfinMusicProviderTests` covers performer relationships, playlist order,
 duplicates, pagination/failure, and matching request/quality profiles for Jellyfin
 and Emby. Universal-profile syntax is defined by released Jellyfin's
 [`UniversalAudioController`](https://github.com/jellyfin/jellyfin/blob/v10.11.0/Jellyfin.Api/Controllers/UniversalAudioController.cs).
 
+## Cinema Trailers
+
+`cinemaPreviews` reads the authenticated viewer's native `Items` result:
+`GET /Items/{id}/Intros?userId=…` on Jellyfin and
+`GET /Users/{userId}/Items/{id}/Intros` on Emby. Both servers choose the
+sequence and trailer count. An empty result is valid; the feature's own
+trailer list is not a substitute for the server's selection.
+Discover and Mixed can use a connected Plex server's promotional queue for
+a verified copy of the same movie when no eligible native trailer exists.
+An intro skipper alone does not supply trailers.
+
+Custom intros, codec clips and local trailers retain their own video IDs in
+server order. A file-system video may have an empty source list in the intro
+or detail response; the negotiated playback source must still be local.
+If a feature has no library ID and the viewer has hidden libraries, pre-show
+discovery requires exactly one enabled library among its viewer-visible
+ancestors. Only a trailer with a `ParentId` resolving to an accessible
+movie gets an advertised title; a folder, filename or title match is not
+enough. When libraries are hidden, the movie must belong to an enabled
+viewer library, verified by its direct parent or a unique matching ancestor.
+A virtual movie can identify a request target only with an exact
+TMDb ID; it never supplies a playable source. Preview playback uses normal
+`PlaybackInfo` negotiation for the clip,
+not its parent. It rejects changed identities, remote sources, placeholders
+and mismatched stream paths, releasing any pending encoding session on failure.
+
 ## Playback negotiation
 
 Remote-source descriptions can explicitly declare a file size while the bridge's
 structured `Size` field contains a conflicting value derived from another field.
 For remote sources only, one unambiguous byte-unit size in the source description
-owns the displayed/mapped file size and version sorting. Decimal GB/MB and French
+owns the displayed/mapped file size without changing `MediaSources` order. Decimal GB/MB and French
 Go/Mo are distinct from bitrate tokens such as Mb/Mbps; binary GiB/MiB keep their
 binary multipliers. Filenames, locators, and conflicting size declarations are not
 size evidence. Local sources retain the structured byte count, and raw source
@@ -402,11 +514,48 @@ Description languages never create selectable audio tracks, change playback
 preferences, override codecs, or leak into other versions.
 
 Remote movie/episode detail responses sometimes expose one generic source while
-`GET /Items/{id}/PlaybackInfo?UserId=...` contains the actual inventory.
-`item(id:)` is strictly presentation metadata: Home rows, focused heroes, detail
-pages and episode badges never request PlaybackInfo as background enrichment.
+`/Items/{id}/PlaybackInfo?UserId=...` contains the actual inventory. Jellyfin
+uses GET. Emby uses POST with `IsPlayback: false` and `AutoOpenLiveStream: false`:
+Emby 4.11.0.21 returns HTTP 500 for a bodyless GET. This request lists versions;
+the later playback negotiation still sends the device profile and selected source.
+`item(id:)` is strictly presentation metadata: Home rows, focused heroes and
+episode badges never request PlaybackInfo as background enrichment.
 GET is not proof of a cheap read: Jellyfin can refresh STRM metadata and run
 media probes while producing its playback inventory.
+
+On Jellyfin, browse a title through the viewer's `Items?Ids=…&Fields=…`
+collection, not the legacy single-item route, which returns all fields on
+10.11.11. Containers are never inventory targets. The title
+projection includes indexed dimensions. Only an individually opened, indexed
+single video file with a native file path may request primary `MediaStreams`;
+STRM, channel, multi-version and ambiguous records never take that path.
+Known version facts remain available for the same viewer, item and catalog
+revision. The hero uses the selected file's facts, not another file's HDR or
+audio. A settled detail page can prepare one movie or resolved episode on an
+idle Jellyfin server, excluding indexed single files and unversioned records.
+Only one prepared list of file facts is retained per provider for up to 30
+seconds. Version and Play recheck the viewer's projected title, then join or
+claim those facts only for the same item, type and catalog revision. Otherwise
+they fetch the authoritative inventory themselves. Preparation never opens a
+stream, chooses a file or supplies a negotiation response.
+For up to 30 seconds, a second explicit request on the same Jellyfin provider
+can reuse a validated multi-file list once after a fresh title read confirms
+the same item type and nonempty catalog revision. Missing or changed revisions
+require discovery again. Negotiation consumes the handoff and always requests
+a fresh playback decision. When that decision supplies the selected file's
+tracks, the projected chapters, trickplay and title metadata avoid a second
+all-fields lookup. Sparse decisions retain the full-detail track fallback.
+No playback session or stream URL is taken from the inventory response.
+When a Jellyfin inventory mixes detailed and sparse tracks at the same video
+height, Automatic keeps the sparse file's displayed bitrate but does not give
+it a quality bonus for that rate alone. The detailed file has both video frame
+rate and audio sample rate; the sparse one lacks both and has no video bitrate.
+All-sparse inventories retain their normal ranking. This does not reorder the
+picker, override a remembered or explicit file, or permit a different file at
+negotiation.
+Mobile download selection requests file details only for the chosen titles.
+Local trailers and special features use projected counts to skip empty legacy
+routes; an omitted count is not evidence that the list is empty.
 
 Play and explicitly opening Version use `playbackItem(id:)`, which requests this
 inventory for movies and episodes and requires it to succeed. Each version retains
@@ -420,9 +569,12 @@ IDs and unsupported/failed inventory requests block playback through its error
 presentation while leaving browsing available. Cancellation still propagates.
 An explicitly remote source whose ID is the item ID and whose description starts
 with the bridge's `No streams · ` marker is a negative lookup, not a file. It is
-excluded from inventories and rejected before creating a playback locator, even
-when the bridge supplies invented tracks and direct-play support. Ordinary file
-names and local files are not classified by loose keyword matching.
+excluded from both inventory and playback negotiation, even when the bridge
+supplies invented tracks and direct-play support. So is a source with the item's ID,
+the exact name `No streams found` and one of the server's stand-in paths
+(`/videos/no-streams` or `/remux/…`), which leads to a short clip. Default Play uses the first
+remaining source in server order; an explicit version never switches files.
+Ordinary file names and local files are not classified by loose keyword matching.
 An all-placeholder inventory throws `StreamingQualityError.noStreams`, distinct
 from a missing item, malformed response or connection failure. Detail pages can
 therefore offer a truthful, retryable `No streams found` action without treating
@@ -431,17 +583,21 @@ Both backends expose Version even when the cached list has zero or one source.
 Opening the overflow menu alone does not load it. The version page owns loading,
 failure and explicit Retry, and shares alternate-file resolution with the Play gate.
 
-`PlaybackInfoRequestCoordinator` admits one VOD inventory GET or negotiation POST
+`PlaybackInfoRequestCoordinator` admits one VOD inventory or negotiation request
 per server in this app process, with at most 16 queued requests. Concurrent inventory
-readers for the same client, user and item share in-flight work; changed credentials
+readers for the same client, user, item and revision share in-flight work; changed credentials
 do not share results. Queued work retains its caller's task-local diagnostics and
 authorization context. Cancelling a queued caller removes its work. Cancelling a
 started inventory reader does not free admission before the transport finishes;
 started negotiation responses still reach playback-session cleanup.
+Jellyfin VOD inventory and negotiation use a separate connection pool with
+60-second request and resource limits. Browsing keeps its short deadlines.
 An ambiguous timeout, connection failure, invalid response (including HTTP 5xx),
 or decoding failure stops queued requests and rejects new ones for at least
 30 seconds; longer numeric Retry-After values are safely bounded and honored.
-Nothing retries automatically when that pause expires. Inventory GET also disables address-failover
+Only a rate-limited inventory GET can retry once after a pause of up to 30 seconds.
+POST requests, ambiguous failures and longer waits do not retry automatically.
+Inventory requests also disable address-failover
 replay, so a lost response cannot trigger a second probe through the same server's
 other address.
 
@@ -450,12 +606,21 @@ still probe multiple files, and other clients, plugins and scans remain independ
 It does not establish the cause or resolution of a reported server OOM.
 
 Version-preparation diagnostics distinguish the item-detail GET from the inventory
-GET, transport timeouts from HTTP failures, and decoding from source validation.
+request, transport timeouts from HTTP failures, and decoding from source validation.
 Validation identifies an empty inventory, missing/blank/duplicate source IDs,
 an explicit unavailable placeholder, or server refusal without retaining source
 IDs or payloads. The shared version gate and explicit detail/episode discovery
 capture these facts through `PlaybackPreparationDiagnostics`; failures remain
 visible without converting an unavailable inventory into a playable fallback.
+
+Failed on-demand negotiations are recorded separately from version selection.
+The report distinguishes an HTTP authorization failure, a server refusal, a
+source that cannot transcode to the requested settings, and a rendition with
+no supported video codec. It retains neither media URLs nor credentials.
+An explicit conversion refusal does not trigger a futile codec retry. If the
+same version advertises direct play, the viewer can opt to retry at Original
+quality. This negotiates the pinned version again without changing profile
+limits or the next episode's quality. Authorization errors never offer this action.
 
 Inventory GET does not send a device profile, open a stream, or report playback.
 Its generated `PlaySessionId` is not an owned encoding session and needs no stop
@@ -505,6 +670,13 @@ Swiftfin's ordered
 [`AVPlayer transcoding profiles`](https://github.com/jellyfin/Swiftfin/blob/791fe1249e12ffd066c763f28b4291866a14ac49/Shared/Objects/VideoPlayerType/VideoPlayerType%2BAVPlayer.swift).
 `JellyfinPlaybackNegotiationTests` covers both backends, including cancellation
 against a transport that requires an uncancelled cleanup request.
+
+For managed H.264/AAC HLS, Plozz requests MPEG-TS segments instead of
+Emby's fMP4 segments. After a mid-title switch, Emby 4.10.2.0 returned
+consecutive fMP4 fragments whose audio and video timestamps restarted at zero;
+the same segments in MPEG-TS had continuous timestamps. This changes neither
+the selected quality nor stream-copy policy. Direct files, HEVC, other audio
+formats, and Jellyfin keep their existing delivery.
 
 ## Transcode dynamic range
 
@@ -560,6 +732,17 @@ read; its older-server stop fallback must never apply to Emby.
 `EmbyWatchStateTests` models the behavior reproduced against Emby 4.10.0.40 and
 checks persisted server state after marking, completion, rewatching, dismissal,
 reload, and failed-read recovery, not just successful HTTP responses.
+
+## Name order in Remux catalogs
+
+Remux smart libraries can replace `SortName` with a catalog default such as
+trending or digital release order. A `Remux` object on a view or item identifies
+that dialect for this client, not by server name or version. For movie and
+series browsing, `SeriesSortName` requests explicit title order in either
+direction. If the first page reveals the dialect before discovery, repeat that
+request once with only the key changed, before publishing any cards. Paging
+and alphabet jumps use the same server ordering without a local catalog scan.
+Ordinary Jellyfin, Emby and episode ordering are unchanged.
 
 ## Collections
 

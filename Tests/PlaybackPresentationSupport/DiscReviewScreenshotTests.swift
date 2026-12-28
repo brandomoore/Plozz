@@ -694,6 +694,19 @@ extension AtlasUI {
         frame("onboarding-provider-chooser","Free forever and open source."); app.terminate()
     }
     #if os(tvOS)
+    func testLiveEmbyConnectCodeAndRemoteBack() throws {
+        guard ProcessInfo.processInfo.environment["PLOZZ_LIVE_EMBY_CONNECT"] == "1" else {
+            throw XCTSkip("Opt in to contacting Emby Connect.")
+        }
+        start("onboarding")
+        defer { app.terminate() }
+        go(app.buttons["Emby"])
+        go(app.buttons["emby-connect-sign-in"])
+        XCTAssertTrue(app.staticTexts["connection-code"].waitForExistence(timeout: 20))
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(app.buttons["emby-connect-sign-in"].waitForExistence(timeout: 5))
+    }
+
     func testTrackerHome() { scenario("trackers",[("","trackers","@settings-page-trakt")]) }
     func provider(_ id:String,_ marker:String) {scenario("trackers",[("@settings-page-"+id,"tracker-"+id,marker)])}
     private func checkTrackingAccount(_ id: String, supportsSync: Bool = true, serversOnly: Bool = false) {

@@ -121,7 +121,7 @@ struct TrackActionButtons: View {
     let track: Track
     @EnvironmentObject private var env: MusicPlayerEnvironment
     var body: some View {
-        TrackNavigationButtons(track: track, surface: .player, showsSubtitles: true)
+        TrackNavigationButtons(track: track)
         Button("Clear Up Next", systemImage: "text.badge.minus") { env.playback.clearUpNext() }
             .disabled(env.playback.upNext.isEmpty)
         Button("Stop Playing", systemImage: "stop.fill") { env.playback.controller.stop() }
@@ -130,35 +130,17 @@ struct TrackActionButtons: View {
 
 struct TrackNavigationButtons: View {
     @EnvironmentObject private var env: MusicPlayerEnvironment
-    enum Surface { case player }
     let track: Track
-    let surface: Surface
-    let showsSubtitles: Bool
-    static func canNavigate(_ track: Track, surface: Surface) -> Bool {
-        track.source.sourceAccountID != nil && (track.source.albumID != nil || track.source.artistID != nil)
+
+    static func canNavigate(_ track: Track) -> Bool {
+        MusicTrackLinks.available(for: track.source)
     }
+
     var body: some View {
-        if let id = track.source.albumID {
-            Button {
-                env.navigate(to: .album(MusicAlbum(
-                    id: id, title: track.albumTitle ?? track.title,
-                    artistName: track.artistName, artistID: track.source.artistID,
-                    artworkURL: track.source.artworkURL,
-                    sourceAccountID: track.source.sourceAccountID
-                )), track: track)
-            } label: {
-                Label("Go to Album", systemImage: "square.stack")
-                if showsSubtitles, let title = track.albumTitle { Text(title) }
-            }
-        }
-        if let id = track.source.artistID {
-            Button {
-                env.navigate(to: .artist(MusicArtist(
-                    id: id, name: track.artistName, sourceAccountID: track.source.sourceAccountID
-                )), track: track)
-            } label: {
-                Label("Go to Artist", systemImage: "music.mic")
-                if showsSubtitles { Text(track.artistName) }
+        MusicTrackLinks(track: track.source) { target in
+            switch target {
+            case .album(let album): env.navigate(to: .album(album), track: track)
+            case .artist(let artist): env.navigate(to: .artist(artist), track: track)
             }
         }
     }

@@ -23,6 +23,7 @@ struct FocusHeroRow: Identifiable {
     /// wide art. The hero steers its backdrop off it. `nil` for poster rows.
     var cardArtwork: ((MediaItem) -> [ArtworkReference])? = nil
     var liveChannels: [HomeLiveTVChannel] = []
+    var releases: [UpcomingRelease] = []
 
     func acceptsEntry(at index: Int) -> Bool {
         (index == 0 && isPlaceholder) || hasUsableContent
@@ -163,6 +164,17 @@ enum FocusHeroLayout {
 
     static func availableDetailsHeight(columnOffset: CGFloat, minimumTop: CGFloat) -> CGFloat {
         max(0, lowestSlotTop + columnOffset - columnGap - minimumTop)
+    }
+
+    /// Reserve growth for a certificate and two synopsis lines before fitting
+    /// the rail. This budget is independent of which item's metadata has arrived.
+    static func additionalMetadataHeight(scale: CGFloat, metadataScale: CGFloat) -> CGFloat {
+        guard scale > 1 else { return 0 }
+        let style = PlozzTypography.heroDescription
+        let baseline = UIFont.systemFont(ofSize: style.pointSize).lineHeight
+        let enlarged = UIFont.systemFont(ofSize: style.scaled(by: scale).pointSize).lineHeight
+        return 36 * (metadataScale - 1) + style.scaled(by: scale).height(lineHeight: enlarged, lines: 2)
+            - style.height(lineHeight: baseline, lines: 2)
     }
 }
 
@@ -471,6 +483,7 @@ struct FocusHeroHomeView<RowContent: View>: View {
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
 
     // Reads nothing from `model`: this body builds the rows, and must not run
     // again when the pinned row or the hero title changes.
@@ -559,7 +572,7 @@ struct FocusHeroHomeView<RowContent: View>: View {
             } : nil,
             backReturnsToHero: featuredHero != nil,
             stagesRowViews: featuredHero != nil && !voiceOver,
-            allowsIdlePreparation: isFrontmost && scenePhase == .active
+            allowsIdlePreparation: isFrontmost && scenePhase == .active && !legacyTV
         )
         .ignoresSafeArea(.container, edges: .trailing)
         .environment(\.plozzRowTitleTightening, FocusHeroLayout.rowTitleTightening)
@@ -646,13 +659,14 @@ private struct FocusHeroArtworkPrefetch: View {
 private struct FocusHeroDetailsFootprint: View {
     let logoHeight: CGFloat
     let textScale: CGFloat
+    let metadataScale: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Color.clear
                 .frame(height: logoHeight)
                 .padding(.bottom, 6)
-            Text(verbatim: " ").font(.system(size: PlozzTypography.heroMetadata.scaled(by: textScale).pointSize, weight: .medium))
+            Text(verbatim: " ").font(.system(size: PlozzTypography.heroMetadata.scaled(by: metadataScale).pointSize, weight: .medium))
             Text(verbatim: " \n \n ")
                 .font(.system(size: PlozzTypography.heroDescription.scaled(by: textScale).pointSize))
                 .lineSpacing(PlozzTypography.heroDescription.scaled(by: textScale).lineSpacing)
@@ -796,25 +810,37 @@ private struct FocusHeroRowStack<RowContent: View>: View {
     @Environment(\.resetFocus) private var resetFocus
 
     var body: some View {
-        // Default-focus preference cannot stop an already-ready lower row
-        // from winning while the first native target is still being realized.
-        let awaitsFirstEntry = !hasEnteredContent && model.activeRowID == nil
-            && rows.first.map { $0.isPlaceholder || !$0.itemIDs.isEmpty || !$0.liveChannels.isEmpty } == true
+        // From the featured hero, Down targets a usable shelf, not an earlier
+        // loading slot. A rows-only Home still reserves its first loading target.
+        let reservedEntry: Int? = if backReturnsToHero {
+            rows.firstIndex(where: \.hasUsableContent)
+        } else if let first = rows.first, first.isPlaceholder || !first.itemIDs.isEmpty || !first.liveChannels.isEmpty {
+            0
+        } else {
+            nil
+        }
+        let entryIndex = reservedEntry ?? 0
+        let awaitsFirstEntry = !hasEnteredContent && model.activeRowID == nil && reservedEntry != nil
         let stages = stagesRowViews && rows.count > FocusHeroRow.initialShelfCount
         let nearby = stages ? FocusHeroRow.nearbyShelves(in: rows, active: model.activeIndex(in: rows)) : []
         let idleRows = stages && allowsIdlePreparation && model.hasFocusedUsableContent
             ? FocusHeroRow.idleShelfIDs(in: rows, nearby: nearby) : []
         VStack(alignment: .leading, spacing: FocusHeroLayout.rowSpacing) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                rowBody(row, index: index, stages: stages, mount: !stages || index < FocusHeroRow.initialShelfCount
+                FocusHeroShelf(
+                    rows: rows, index: index, model: model, rowContent: rowContent,
+                    hasEnteredContent: $hasEnteredContent,
+                    mount: !stages || index < FocusHeroRow.initialShelfCount
                         || nearby.contains(row.id) || prepared.contains(row.id),
-                        waitsForEntry: awaitsFirstEntry && index > 0)
-                    .navigationEntryFocus(index == 0 ? (row.isPlaceholder ? .pending : .content) : nil)
-                    .disabled(!stagesRowViews && awaitsFirstEntry && index > 0)
+                    stagesPosterPrefetch: stages, entryGate: stagesRowViews ? featuredEntry : nil,
+                    waitsForEntry: awaitsFirstEntry && index != entryIndex
+                )
+                    .navigationEntryFocus(index == entryIndex ? (row.isPlaceholder ? .pending : .content) : nil)
+                    .disabled(!stagesRowViews && awaitsFirstEntry && index != entryIndex)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         model.record(height: height, for: row.id)
                     }
-                    .prefersDefaultFocus(index == 0, in: focusScope)
+                    .prefersDefaultFocus(index == entryIndex, in: focusScope)
             }
         }
         .focusScope(focusScope)
@@ -837,9 +863,23 @@ private struct FocusHeroRowStack<RowContent: View>: View {
         onBackToTop?()
         if !backReturnsToHero { resetFocus(in: focusScope) }
     }
+}
 
-    @ViewBuilder
-    private func rowBody(_ row: FocusHeroRow, index: Int, stages: Bool, mount: Bool, waitsForEntry: Bool) -> some View {
+/// Keep the content builder and its native host outside the stack's changing
+/// focus and preparation state. Only the affected shelf receives new inputs.
+private struct FocusHeroShelf<RowContent: View>: View {
+    let rows: [FocusHeroRow]
+    let index: Int
+    let model: FocusHeroModel
+    let rowContent: (FocusHeroRow, FocusHeroRowReporter) -> RowContent
+    @Binding var hasEnteredContent: Bool
+    let mount: Bool
+    let stagesPosterPrefetch: Bool
+    let entryGate: FeaturedRowEntryGate?
+    let waitsForEntry: Bool
+
+    var body: some View {
+        let row = rows[index]
         let content = rowContent(row, reporter(for: row))
             .environment(\.plozzRowTitleOffset, {
                 model.resolvedActiveRowID(in: rows) == row.id ? -FocusHeroLayout.activeTitleLift : 0
@@ -849,8 +889,8 @@ private struct FocusHeroRowStack<RowContent: View>: View {
             content: content.fixedSize(horizontal: false, vertical: true)
                 .safeAreaPadding(.leading, FocusHeroLayout.maskHorizontalOverhang),
             motion: model.motion, kind: .row(row.id),
-            entrySourceRowIDs: entrySourceRowIDs(at: index), mount: mount, stagesPosterPrefetch: stages,
-            entryGate: stagesRowViews ? featuredEntry : nil, waitsForEntry: waitsForEntry
+            entrySourceRowIDs: entrySourceRowIDs(at: index), mount: mount, stagesPosterPrefetch: stagesPosterPrefetch,
+            entryGate: entryGate, waitsForEntry: waitsForEntry
         )
         .padding(.leading, -FocusHeroLayout.maskHorizontalOverhang)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1623,17 +1663,28 @@ struct FocusHeroColumn: View {
     @State var schedules = HeroScheduleLines()
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.plozzNavigationContentInset) private var navigationContentInset
-    @Environment(\.plozzAppTextScale) private var appTextScale
+    @Environment(\.plozzHeroBaseTextScale) private var appTextScale
     @Environment(\.focusHeroMinimumDetailsTop) private var navigationMinimumTop
     @Environment(\.focusHeroVisibleDetailsTop) private var navigationVisibleTop
     private var textScale: CGFloat { PlozzTypography.scale(local: settings.showcaseTextSize.scale, app: appTextScale) }
+    private var metadataScale: CGFloat { PlozzTypography.heroMetadataScale(local: settings.showcaseTextSize.scale, app: appTextScale) }
     private var hasCustomSizing: Bool {
         settings.showcaseLogoSize != .default || settings.showcaseTextSize != .default || appTextScale != 1
     }
 
+    private var focusedRelease: UpcomingRelease? {
+        guard let id = model.details?.item?.stablePresentationID,
+              let rowID = model.resolvedActiveRowID(in: rows) else { return nil }
+        return rows.first { $0.id == rowID }?.releases.first { $0.item.stablePresentationID == id }
+    }
+
+    private func reservesBadge(for item: MediaItem) -> Bool {
+        focusedRelease != nil || HeroScheduleLines.canShowLine(for: item)
+    }
+
     var body: some View {
         FocusHeroColumnMotion(
-            content: column.environment(\.metadataTextScale, textScale), model: model,
+            content: column.environment(\.metadataTextScale, metadataScale), model: model,
             fit: hasCustomSizing ? FocusHeroColumnFit(
                 minimumTop: max(FocusHeroLayout.columnTop,
                                 navigationMinimumTop ?? minimumDetailsTop ?? FocusHeroLayout.columnTop(for: navigationStyle)),
@@ -1646,8 +1697,8 @@ struct FocusHeroColumn: View {
                 guard let enrich, let item = model.subject?.item else { return }
                 await metadata.load(item, using: enrich)
             }
-            .task(id: schedules.fetchKey(for: model.subject?.item)) {
-                guard let item = model.subject?.item else { return }
+            .task(id: focusedRelease == nil ? schedules.fetchKey(for: model.subject?.item) : nil) {
+                guard focusedRelease == nil, let item = model.subject?.item else { return }
                 await schedules.loadCached([item])
                 // Fetch only the title the viewer settles on.
                 try? await Task.sleep(for: .milliseconds(400))
@@ -1658,7 +1709,10 @@ struct FocusHeroColumn: View {
 
     @ViewBuilder private var column: some View {
         let navigationTop = hasCustomSizing ? navigationMinimumTop : navigationVisibleTop ?? navigationMinimumTop
-        if let minimumDetailsTop = navigationTop ?? minimumDetailsTop {
+        if appTextScale > 1, model.details?.item != nil {
+            constrainedColumn(minimumTop: navigationVisibleTop ?? navigationTop ?? minimumDetailsTop
+                              ?? FocusHeroLayout.columnTop(for: navigationStyle))
+        } else if let minimumDetailsTop = navigationTop ?? minimumDetailsTop {
             constrainedColumn(minimumTop: minimumDetailsTop)
         } else {
             standardColumn
@@ -1668,8 +1722,8 @@ struct FocusHeroColumn: View {
     private var standardColumn: some View {
         let top = FocusHeroLayout.columnTop(for: navigationStyle)
         let reference = FocusHeroLayout.lowestSlotTop
-        let badgeHeadroom: CGFloat = model.details?.item.map(HeroScheduleLines.canShowLine(for:)) == true
-            ? 36 * textScale + 16 : 0
+        let badgeHeadroom: CGFloat = model.details?.item.map(reservesBadge(for:)) == true
+            ? 36 * metadataScale + 16 : 0
         // A block of fixed height just above the pinned row, its content pinned
         // to the block's top: the logo holds one place from title to title, and a
         // longer description only reaches further down.
@@ -1677,7 +1731,7 @@ struct FocusHeroColumn: View {
         // it, so no title can move where the logo sits.
         return FocusHeroDetailsFootprint(
             logoHeight: HeroLogoSizing.box(for: .showcase, size: settings.showcaseLogoSize).height,
-            textScale: textScale
+            textScale: textScale, metadataScale: metadataScale
         )
             .hidden()
             .overlay(alignment: .topLeading) {
@@ -1714,9 +1768,12 @@ struct FocusHeroColumn: View {
                 let item = metadata.item(for: item)
                 let box = HeroLogoSizing.box(for: .showcase, size: settings.showcaseLogoSize)
                 Group {
-                    if hasCustomSizing {
+                    if appTextScale > 1 {
+                        defaultConstrainedColumn(item: item, box: box)
+                            .modifier(FocusHeroContentFit(motion: model.motion))
+                    } else if hasCustomSizing {
                         VStack(alignment: .leading, spacing: 0) {
-                            if HeroScheduleLines.canShowLine(for: item) {
+                            if reservesBadge(for: item) {
                                 HeroScheduleBadge(text: "Upcoming")
                                     .lineLimit(1)
                                     .hidden()
@@ -1748,7 +1805,7 @@ struct FocusHeroColumn: View {
 
     private func defaultConstrainedColumn(item: MediaItem, box: CGSize) -> some View {
         FocusHeroConstrainedDetailsLayout(logoHeight: box.height) {
-            if HeroScheduleLines.canShowLine(for: item) {
+            if reservesBadge(for: item) {
                 // Reserve the native badge height before its data arrives.
                 HeroScheduleBadge(text: "Upcoming")
                     .lineLimit(1)
@@ -1780,13 +1837,13 @@ struct FocusHeroColumn: View {
         case .liveChannel(let channel):
             VStack(alignment: .leading, spacing: 12) {
                 Label("Live TV", systemImage: "antenna.radiowaves.left.and.right")
-                    .font(.system(size: PlozzTypography.heroMetadata.scaled(by: textScale).pointSize, weight: .semibold))
+                    .font(.system(size: PlozzTypography.heroMetadata.scaled(by: metadataScale).pointSize, weight: .semibold))
                 Text(verbatim: channel.name)
                     .font(.system(size: PlozzTypography.heroFallbackTitle.scaled(by: textScale).pointSize, weight: .bold))
                     .lineLimit(2)
                     .minimumScaleFactor(0.5)
                 Text(verbatim: channel.sourceName)
-                    .font(.system(size: PlozzTypography.heroMetadata.scaled(by: textScale).pointSize, weight: .medium))
+                    .font(.system(size: PlozzTypography.heroMetadata.scaled(by: metadataScale).pointSize, weight: .medium))
                     .foregroundStyle(.secondary)
             }
             .modifier(HeroTextLegibilityShadow(colorScheme: colorScheme))
@@ -1798,7 +1855,7 @@ struct FocusHeroColumn: View {
                     .minimumScaleFactor(0.5)
                 if !library.serverName.isEmpty {
                     Text(verbatim: library.serverName)
-                        .font(.system(size: PlozzTypography.heroMetadata.scaled(by: textScale).pointSize, weight: .medium))
+                        .font(.system(size: PlozzTypography.heroMetadata.scaled(by: metadataScale).pointSize, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -1834,7 +1891,7 @@ struct FocusHeroColumn: View {
         }
         .accessibilityIdentifier("showcase-title-logo")
         .overlay(alignment: .topLeading) {
-            if let line = schedules.line(for: item) {
+            if let line = focusedRelease.map({ SeriesUpcoming.releaseLine(for: $0) }) ?? schedules.line(for: item) {
                 HeroScheduleBadge(text: line)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -1862,7 +1919,7 @@ struct FocusHeroColumn: View {
                 let showsRatings = ratings.map { !$0.ratings.isEmpty || $0.age != nil } ?? false
                 if descriptionLines > 0, let description = HeroContentPolicy.homeDescription(for: presentation) {
                     // The ratings row takes the room of two description lines.
-                    Text(description.overviewPlainText)
+                    Text(description.overviewWithoutLinks)
                         .accessibilityIdentifier("showcase-description")
                         .font(.system(size: PlozzTypography.heroDescription.scaled(by: textScale).pointSize))
                         .foregroundStyle(.primary)
@@ -1885,7 +1942,7 @@ struct FocusHeroColumn: View {
         let presentation = HeroPresentation(item: item, artworkStyle: .landscape, surface: .home)
         return (
             settings.ratingPreferences.headerRatings(
-                from: item.ratings, isAnime: presentation.isAnime, hidesRatings: false
+                from: item.ratings, kind: presentation.kind, isAnime: presentation.isAnime, hidesRatings: false
             ),
             settings.ratingPreferences.headerFamilyGuidanceAge(
                 from: presentation.familyGuidanceAge, hidesRatings: false
@@ -1974,6 +2031,7 @@ final class FocusHeroLayoutMeasurement {
 
     var onMeasure: ((Sample) -> Void)?
     var onFocusScan: ((String, Int) -> Void)?
+    var onShelfUpdate: ((String) -> Void)?
     private var nestingDepth = 0
 
     func measure(surface: Surface, proposal: CGSize, operation: () -> CGSize) -> CGSize {
@@ -2044,11 +2102,13 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
     var stagesPosterPrefetch = false
     var entryGate: FeaturedRowEntryGate?
     var waitsForEntry = false
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeUIViewController(context: Context) -> Controller {
         let shelf = stagesPosterPrefetch ? StagedPosterShelf() : nil
         let controller = Controller(content: hostedContent(environment: context.environment, shelf: shelf), motion: motion,
-                   kind: kind, columnFit: columnFit, entrySourceRowIDs: entrySourceRowIDs)
+                   kind: kind, columnFit: columnFit, entrySourceRowIDs: entrySourceRowIDs,
+                   prefersFlatCompositing: context.environment.plozzPrefersFlatCompositing)
         controller.posterShelf = shelf
         controller.configureEntry(entryGate, waiting: waitsForEntry)
         controller.mount = mount
@@ -2062,6 +2122,7 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
         if mount { controller.mount = true }
         #if DEBUG
         controller.measurement = context.environment.focusHeroLayoutMeasurement
+        if case .row(let id) = kind { controller.measurement?.onShelfUpdate?(id) }
         #endif
         if stagesPosterPrefetch != (controller.posterShelf != nil) {
             controller.posterShelf = stagesPosterPrefetch ? StagedPosterShelf() : nil
@@ -2076,8 +2137,8 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
     private func hostedContent(environment source: EnvironmentValues, shelf: StagedPosterShelf?) -> AnyView {
         // Preserve public presentation/actions, not another hosting tree's
         // internal accessibility environment, which hides this tree's children.
-        AnyView(content.transformEnvironment(\.self) { target in
-            target.copyHostedPresentation(from: source)
+        AnyView(content.transformEnvironment(\.self) { [isEnabled] target in
+            target.copyHostedPresentation(from: source, isEnabled: isEnabled)
             target.plozzStagedPosterShelf = shelf
             #if DEBUG
             target.focusHeroLayoutMeasurement = source.focusHeroLayoutMeasurement
@@ -2116,6 +2177,11 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
         var entrySourceRowIDs: Set<String>
         private weak var entryGate: FeaturedRowEntryGate?
         private var waitsForEntry = false
+        /// Legacy hardware replaces the viewport's `layer.mask` (an offscreen
+        /// pass over every row, every frame) with this rectangular clip. A fade
+        /// painted in the page color would show over the hero artwork at rest;
+        /// the hard edge shows only while a row travels through it.
+        private let clipWindow: FocusHeroClipWindow?
 
         func configureEntry(_ gate: FeaturedRowEntryGate?, waiting: Bool) {
             if entryGate !== gate, let content = host.viewIfLoaded {
@@ -2148,12 +2214,13 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
         #endif
 
         init(content: AnyView, motion: FocusHeroRowMotion, kind: Kind, columnFit: FocusHeroColumnFit?,
-             entrySourceRowIDs: Set<String>) {
+             entrySourceRowIDs: Set<String>, prefersFlatCompositing: Bool = false) {
             host = UIHostingController(rootView: content)
             host.safeAreaRegions = []
             self.motion = motion
             self.kind = kind
             self.entrySourceRowIDs = entrySourceRowIDs
+            clipWindow = kind == .mask && prefersFlatCompositing ? FocusHeroClipWindow() : nil
             super.init(nibName: nil, bundle: nil)
             if kind == .column { motion.configureColumnFit(columnFit) }
         }
@@ -2168,6 +2235,9 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
             if kind == .column {
                 view.addSubview(columnContainer)
                 columnContainer.addSubview(host.view)
+            } else if let clipWindow {
+                view.addSubview(clipWindow)
+                clipWindow.addSubview(host.view)
             } else if mount {
                 view.addSubview(host.view)
             }
@@ -2179,8 +2249,11 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
             case .row(let id):
                 entryGate?.update(host.view, waitsForEntry: waitsForEntry)
                 motion.bindRow(id, view: host.view)
-                rowEntryGuides = [RowEntryGuide(in: host.view), RowEntryGuide(in: host.view)]
+                // Attach to UIKit's row container; the SwiftUI host can omit its own guides from focus search.
+                rowEntryGuides = [RowEntryGuide(in: view), RowEntryGuide(in: view)]
                 return
+            case .mask where clipWindow != nil:
+                motion.mask = clipWindow
             case .mask:
                 fade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
                 fade.startPoint = CGPoint(x: 0.5, y: 0)
@@ -2230,7 +2303,7 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
             var owner = NativeFocusRegion.owningController(of: focused)
             while let current = owner, !(current is Controller) { owner = current.parent }
             guard let source = owner as? Controller, source !== self, source.motion === motion,
-                  case .row = source.kind else {
+                  case .row(let sourceID) = source.kind, entrySourceRowIDs.contains(sourceID) else {
                 rowEntryGuides.forEach { $0.update(target: nil, frame: .zero) }
                 return
             }
@@ -2244,6 +2317,11 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
             var seen = Set<ObjectIdentifier>()
             var first: (item: any UIFocusItem, frame: CGRect)?
             var last: (item: any UIFocusItem, frame: CGRect)?
+            #if DEBUG
+            defer {
+                if case .row(let id) = kind { measurement?.onFocusScan?(id, seen.count) }
+            }
+            #endif
             while let container = containers.popLast() {
                 guard seen.insert(ObjectIdentifier(container)).inserted else { continue }
                 let area = container.coordinateSpace.convert(query, from: content)
@@ -2258,12 +2336,12 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
                 }
             }
             rowEntryGuides[0].update(target: first?.item, frame: first.map {
-                CGRect(x: query.minX, y: $0.frame.minY,
-                       width: max(0, $0.frame.minX - query.minX), height: $0.frame.height)
+                content.convert(CGRect(x: query.minX, y: $0.frame.minY,
+                       width: max(0, $0.frame.minX - query.minX), height: $0.frame.height), to: view)
             } ?? .zero)
             rowEntryGuides[1].update(target: last?.item, frame: last.map {
-                CGRect(x: $0.frame.maxX, y: $0.frame.minY,
-                       width: max(0, query.maxX - $0.frame.maxX), height: $0.frame.height)
+                content.convert(CGRect(x: $0.frame.maxX, y: $0.frame.minY,
+                       width: max(0, query.maxX - $0.frame.maxX), height: $0.frame.height), to: view)
             } ?? .zero)
         }
 
@@ -2285,8 +2363,11 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
             }
 
             func update(target: (any UIFocusItem)?, frame: CGRect) {
-                guide.preferredFocusEnvironments = target.map { [$0] } ?? []
-                guide.isEnabled = target != nil && frame.width > 1 && frame.height > 1
+                if guide.preferredFocusEnvironments.first !== target {
+                    guide.preferredFocusEnvironments = target.map { [$0] } ?? []
+                }
+                let enabled = target != nil && frame.width > 1 && frame.height > 1
+                if guide.isEnabled != enabled { guide.isEnabled = enabled }
                 if x.constant != frame.minX { x.constant = frame.minX }
                 if y.constant != frame.minY { y.constant = frame.minY }
                 if width.constant != frame.width { width.constant = frame.width }
@@ -2305,6 +2386,10 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
             if kind == .column { motion.applyColumnFit() }
             if case .row = kind { updateRowEntryGuides() }
             guard kind == .mask else { return }
+            if let clipWindow {
+                layoutClipWindow(clipWindow)
+                return
+            }
             let overhang = FocusHeroLayout.maskHorizontalOverhang
             let size = CGSize(width: view.bounds.width + overhang * 2,
                               height: FocusHeroLayout.screenHeight + FocusHeroLayout.fadeBand)
@@ -2315,6 +2400,102 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
                 fade.frame = CGRect(x: 0, y: 0, width: size.width, height: FocusHeroLayout.fadeBand)
                 solid.frame = CGRect(x: 0, y: FocusHeroLayout.fadeBand,
                                      width: size.width, height: FocusHeroLayout.screenHeight)
+            }
+        }
+
+        /// Same horizontal reach and bottom as the mask; the hard edge sits at
+        /// the middle of the mask's fade band, where the mask kept half the row.
+        /// The window's own translation is cancelled for its content (see
+        /// ``FocusHeroClipWindow``), so only the edge follows the viewport.
+        private func layoutClipWindow(_ clipWindow: FocusHeroClipWindow) {
+            let geometry = FocusHeroClipWindow.Geometry(viewSize: view.bounds.size)
+            UIView.performWithoutAnimation {
+                if clipWindow.bounds.size != geometry.size { clipWindow.bounds.size = geometry.size }
+                if clipWindow.center != geometry.center { clipWindow.center = geometry.center }
+                host.view.center = geometry.contentCenter(viewSize: view.bounds.size)
+            }
+        }
+    }
+}
+
+/// A rectangular clip whose top edge follows the Showcase viewport motion
+/// while its content stays where the unclipped host put it.
+///
+/// ``FocusHeroRowMotion`` drives `mask` through `transform` (stationary
+/// targets) and a `transform.translation.y` keyframe animation (viewport
+/// path). The layer mirrors both onto `bounds.origin.y`, which shifts its
+/// sublayers back by the same amount, so the rows never move with the clip.
+/// Clipping to an axis-aligned rectangle needs no offscreen pass.
+final class FocusHeroClipWindow: UIView {
+    struct Geometry: Equatable {
+        let size: CGSize
+        let center: CGPoint
+
+        init(viewSize: CGSize) {
+            let overhang = FocusHeroLayout.maskHorizontalOverhang
+            let edgeInset = FocusHeroLayout.fadeBand / 2
+            let height = FocusHeroLayout.screenHeight + FocusHeroLayout.fadeBand - edgeInset
+            size = CGSize(width: viewSize.width + overhang * 2, height: height)
+            center = CGPoint(x: viewSize.width / 2, y: edgeInset + height / 2)
+        }
+
+        /// The untransformed window's origin in its parent's coordinates.
+        var origin: CGPoint { CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2) }
+
+        func contentCenter(viewSize: CGSize) -> CGPoint {
+            CGPoint(x: viewSize.width / 2 - origin.x, y: viewSize.height / 2 - origin.y)
+        }
+    }
+
+    override class var layerClass: AnyClass { Layer.self }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        backgroundColor = .clear
+        isOpaque = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    final class Layer: CALayer {
+        static let followSuffix = ".plozz.clip-follow"
+
+        override var transform: CATransform3D {
+            get { super.transform }
+            set {
+                super.transform = newValue
+                follow(newValue.m42)
+            }
+        }
+
+        override func setAffineTransform(_ m: CGAffineTransform) {
+            super.setAffineTransform(m)
+            follow(m.ty)
+        }
+
+        private func follow(_ ty: CGFloat) {
+            guard bounds.origin.y != ty else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            bounds.origin.y = ty
+            CATransaction.commit()
+        }
+
+        override func add(_ animation: CAAnimation, forKey key: String?) {
+            super.add(animation, forKey: key)
+            guard let key, !key.hasSuffix(Self.followSuffix),
+                  let keyframes = animation as? CAKeyframeAnimation,
+                  keyframes.keyPath == "transform.translation.y",
+                  let mirror = keyframes.copy() as? CAKeyframeAnimation else { return }
+            mirror.keyPath = "bounds.origin.y"
+            super.add(mirror, forKey: key + Self.followSuffix)
+        }
+
+        override func removeAnimation(forKey key: String) {
+            super.removeAnimation(forKey: key)
+            if !key.hasSuffix(Self.followSuffix) {
+                super.removeAnimation(forKey: key + Self.followSuffix)
             }
         }
     }

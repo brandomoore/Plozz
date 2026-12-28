@@ -8,20 +8,26 @@ public final class LiveChannelOutputGroup {
     private var audibleID: UUID?
     private var displayOwnerID: UUID?
     private var displayRequests: Set<UUID> = []
+    private var fastJoinDisallowed: Set<UUID> = []
 
     public init() {}
 
     public func register(
-        _ engine: any LiveChannelEngine, id: UUID, audible: Bool, allowsDisplayMatching: Bool = true
+        _ engine: any LiveChannelEngine, id: UUID, audible: Bool,
+        allowsDisplayMatching: Bool = true, allowsFastJoin: Bool = true
     ) {
         if let previous = engines[id], previous !== engine {
             previous.configureLiveOutput(.init(
-                isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true
+                isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true,
+                allowsFastJoin: false
             ))
         }
+        if allowsFastJoin { fastJoinDisallowed.remove(id) }
+        else { fastJoinDisallowed.insert(id) }
         engine.configureLiveOutput(.init(
             isAudible: false, sharesAudioSession: true,
-            suppressesDisplayMatching: true
+            suppressesDisplayMatching: true,
+            allowsFastJoin: allowsFastJoin
         ))
         engines[id] = engine
         if allowsDisplayMatching { displayRequests.insert(id) }
@@ -52,20 +58,31 @@ public final class LiveChannelOutputGroup {
             audibleID = nil
             applyPolicies()
         }
+
+    }
+
+    func setFastJoinAllowed(_ allowed: Bool, id: UUID, engine: any LiveChannelEngine) {
+        guard engines[id] === engine else { return }
+        if allowed { fastJoinDisallowed.remove(id) }
+        else { fastJoinDisallowed.insert(id) }
+        applyPolicies()
     }
 
     /// Call before the departing engine stops. Only the last stop may reset shared output.
     public func unregister(_ id: UUID, engine expectedEngine: (any LiveChannelEngine)? = nil) {
         guard let engine = engines[id],
               expectedEngine == nil || expectedEngine === engine else { return }
+        let ownedDisplay = displayOwnerID == id
         engines.removeValue(forKey: id)
         displayRequests.remove(id)
+        fastJoinDisallowed.remove(id)
         if audibleID == id { audibleID = nil }
         reconcileDisplayOwner()
         engine.configureLiveOutput(.init(
             isAudible: false,
             sharesAudioSession: !engines.isEmpty,
-            suppressesDisplayMatching: !engines.isEmpty
+            suppressesDisplayMatching: !engines.isEmpty || !ownedDisplay,
+            allowsFastJoin: false
         ))
         applyPolicies()
     }
@@ -92,7 +109,8 @@ public final class LiveChannelOutputGroup {
             engine.configureLiveOutput(.init(
                 isAudible: id == audibleID,
                 sharesAudioSession: true,
-                suppressesDisplayMatching: id != displayOwnerID
+                suppressesDisplayMatching: id != displayOwnerID,
+                allowsFastJoin: !fastJoinDisallowed.contains(id)
             ))
         }
     }

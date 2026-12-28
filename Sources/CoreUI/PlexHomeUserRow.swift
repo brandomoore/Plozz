@@ -31,20 +31,22 @@ public struct PlexHomeUserRow: View {
     private let user: PlexHomeUser
     private let showsOwnerBadge: Bool
     private let accessory: Accessory
+    private let avatarURL: URL?
 
     public init(
-        user: PlexHomeUser,
+        user: PlexHomeUser, account: Account? = nil,
         showsOwnerBadge: Bool = false,
         accessory: Accessory = .none
     ) {
         self.user = user
+        self.avatarURL = account.map { $0.homePhotoURL(userID: user.id, fallback: user.avatarURL) } ?? user.avatarURL
         self.showsOwnerBadge = showsOwnerBadge
         self.accessory = accessory
     }
 
     public var body: some View {
         ServerUserRow(
-            provider: .plex, name: user.name, avatarURL: user.avatarURL,
+            provider: .plex, name: user.name, avatarURL: avatarURL,
             showsOwnerBadge: showsOwnerBadge, requiresPIN: user.requiresPIN, accessory: accessory
         )
     }

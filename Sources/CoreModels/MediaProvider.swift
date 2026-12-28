@@ -1,11 +1,43 @@
 import Foundation
 
+/// A settled detail page may prepare its one Play target. This never starts
+/// playback or substitutes for the explicit, viewer-checked playbackItem read.
+public protocol PlaybackInventoryPreparing: MediaProvider {
+    var accountID: String { get }
+    var credentialRevision: CredentialRevision { get }
+    /// Nil when nothing current was read, for example because the server was busy.
+    @discardableResult
+    func preparePlaybackInventory(id: String, kind: MediaItemKind) async throws -> PreparedPlaybackInventory?
+}
+
+/// A title's current versions, and where Play would read each original file.
+public struct PreparedPlaybackInventory: Sendable {
+    public let versions: [MediaVersion]
+    public let defaultSourceID: String
+    private let originalFile: @Sendable (String) -> AuthenticatedHTTPPlaybackLocator?
+
+    public init(
+        versions: [MediaVersion], defaultSourceID: String,
+        originalFile: @escaping @Sendable (String) -> AuthenticatedHTTPPlaybackLocator?
+    ) {
+        self.versions = versions
+        self.defaultSourceID = defaultSourceID
+        self.originalFile = originalFile
+    }
+
+    /// Nil when the address Play will use can't be known before it is negotiated.
+    public func originalFileLocator(for mediaSourceID: String) -> AuthenticatedHTTPPlaybackLocator? {
+        originalFile(mediaSourceID)
+    }
+}
+
 /// The provider abstraction that lets Plozz support multiple backends.
 ///
-/// Plozz ships **two** first-class conformers — `ProviderJellyfin.JellyfinProvider`
-/// and `ProviderPlex.PlexProvider` — and treats them as co-equal: features above
-/// this protocol are written once and work against either. Adding another backend
-/// (e.g. Overseerr) means writing one new conformer plus a `ProviderKind` case.
+/// Managed servers, IPTV, network shares and music-only Subsonic use this seam.
+/// Jellyfin and Emby share `ProviderJellyfin.JellyfinProvider`; Plex, Silo,
+/// shares, IPTV and Subsonic have their own adapters. Shared features respect
+/// provider capabilities rather than assuming every source has a video library,
+/// server-side transcoding or remote watch state.
 ///
 /// All methods are `async` and throw `AppError`. Implementations must:
 ///  * never log secrets/tokens;
@@ -16,6 +48,9 @@ public protocol MediaProvider: Sendable {
 
     /// The authenticated session this provider is bound to.
     var session: UserSession { get }
+
+    /// Profile-bound read projection. This does not grant any write capability.
+    var trackerWatchHistory: TrackerWatchHistory? { get }
 
     /// Catalog/search cards may expose one external ID but omit the other
     /// namespaces needed to match a title across providers. Fetch full details
@@ -29,7 +64,7 @@ public protocol MediaProvider: Sendable {
     var catalogResumeRequiresEnrichment: Bool { get }
 
     /// Browsing metadata may omit lazily resolved files. Offer explicit source
-    /// discovery when opening the version picker; never preload it while browsing.
+    /// discovery when opening the version picker; never preload it for browse rows.
     var playbackInventoryRequiresEnrichment: Bool { get }
 
     // MARK: Library browsing
@@ -42,6 +77,8 @@ public protocol MediaProvider: Sendable {
     func libraries() async throws -> [MediaLibrary]
 
     /// "Continue Watching" — resumable items and the provider's next-up episodes.
+    /// Mark `MediaItem.isServerWatchHistoryMember` only for cards returned in the
+    /// viewer's server-owned history feed, never for a local resume record alone.
     /// `Int.max` requests the complete feed; network providers must page with
     /// bounded request sizes rather than send that value as a server limit.
     func continueWatching(limit: Int) async throws -> [MediaItem]
@@ -106,6 +143,17 @@ public protocol MediaProvider: Sendable {
     /// backend has no (playable) trailer for the item.
     func trailers(for itemID: String) async throws -> [MediaItem]
 
+    /// Trailers attached to this movie that can play without leaving the player.
+    func cinemaTrailers(for itemID: String) async throws -> [MediaItem]
+
+    /// A sparse feature needs unambiguous viewer-library evidence when a library is hidden.
+    func cinemaFeatureLibraryID(for itemID: String) async throws -> String?
+
+    /// Server-selected clips in presentation order, excluding the main feature.
+    /// Resolve library membership when sparse trailer metadata would otherwise
+    /// cross a profile's hidden-library boundary.
+    func cinemaPreviews(for item: MediaItem, trailerCount: Int, requiresLibraryID: Bool) async throws -> [CinemaPreview]
+
     /// Local, playable bonus videos attached to an item.
     ///
     /// Each extra is an ordinary provider item and must resolve through the same
@@ -123,6 +171,9 @@ public protocol MediaProvider: Sendable {
     /// request. For potentially large containers (top-level libraries with
     /// hundreds of items) use `items(in:page:)` instead so the UI can page.
     func children(of itemID: String) async throws -> [MediaItem]
+
+    /// Library episodes for a specific season of a series, in playback order.
+    func episodes(inSeason seasonID: String, ofSeries seriesID: String) async throws -> [MediaItem]
 
     /// A single page of a container's children, for scalable browsing of large
     /// libraries. Implementations request only `page.limit` items starting at
@@ -230,6 +281,9 @@ public protocol MediaProvider: Sendable {
     /// guard against stale responses, so this need only perform a single query.
     func search(query: String, limit: Int) async throws -> [MediaItem]
 
+    /// True only when a keystroke cannot trigger network search or catalog synchronization.
+    var searchesOnDevice: Bool { get }
+
     /// Search, **excluding** the given libraries — used to keep **app-wide
     /// disabled** libraries out of Search results. `disabledLibraryIDs` are the
     /// provider-local library ids the user turned off app-wide; an empty array
@@ -241,6 +295,10 @@ public protocol MediaProvider: Sendable {
     /// that can't (Jellyfin) scope the query to the *remaining enabled* libraries
     /// and tag results. The default ignores the exclusions (safe fail-open).
     func search(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> [MediaItem]
+
+    /// Interactive Search may also retrieve titles credited to a matching person.
+    /// Return the matching native credits in `people` and keep the same library scope.
+    func searchIncludingCredits(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> MediaSearchPage
 
     // MARK: Playback
 
@@ -396,6 +454,11 @@ public protocol MediaProvider: Sendable {
 /// action without assuming a provider kind or a synthetic container id.
 public protocol MediaFileBrowsing: Sendable {
     var fileBrowserLibrary: MediaLibrary { get }
+    var rawFileBrowserRootID: String { get }
+}
+
+public extension MediaFileBrowsing {
+    var rawFileBrowserRootID: String { fileBrowserLibrary.id }
 }
 
 /// Additive capability for providers or container types that support only a
@@ -520,6 +583,21 @@ public enum MediaProviderURLIdentity {
 // doubles) inherit safe no-ops, so adding the capability never forces every
 // conformer to implement it.
 public extension MediaProvider {
+    var trackerWatchHistory: TrackerWatchHistory? { nil }
+
+    func projectingWatchHistory(_ item: MediaItem) -> MediaItem {
+        trackerWatchHistory?.project(item) ?? item
+    }
+
+    @MainActor package var projectedWatchRevision: UInt64? {
+        guard let trackerWatchHistory, trackerWatchHistory.enabled else { return nil }
+        return trackerWatchHistory.revision
+    }
+
+    func episodes(inSeason seasonID: String, ofSeries seriesID: String) async throws -> [MediaItem] {
+        try await children(of: seasonID)
+    }
+
     func trackerHistoryItem(id: String) async throws -> MediaItem {
         try await item(id: id)
     }
@@ -664,13 +742,20 @@ public extension MediaProvider {
     /// Default: no person records to search by name.
     func person(named name: String) async throws -> MediaPerson? { nil }
 
-    /// Default: ignore the exclusions and run the unscoped search. Providers that
-    /// can attribute results to a library (Plex `librarySectionID`) or scope the
-    /// query (Jellyfin `ParentId`) override this; everyone else inherits this
-    /// pass-through, so enabling app-wide "disable" only affects Search where the
-    /// provider can actually honour it.
+    var searchesOnDevice: Bool { false }
+
+    func searchIncludingCredits(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> MediaSearchPage {
+        let titles = try await search(query: query, limit: limit, excludingLibraries: disabledLibraryIDs)
+        return MediaSearchPage(candidates: titles, query: LibrarySearchQuery(query), limit: limit)
+    }
+
+    /// Providers with scoped server queries can filter before retrieval. A sparse
+    /// unscoped row cannot prove membership when a library is explicitly excluded.
     func search(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> [MediaItem] {
-        try await search(query: query, limit: limit)
+        let hits = try await search(query: query, limit: limit)
+        guard !disabledLibraryIDs.isEmpty else { return hits }
+        let disabled = Set(disabledLibraryIDs)
+        return hits.filter { $0.libraryID.map { !disabled.contains($0) } ?? false }
     }
 
     func remoteSubtitleSearch(itemID: String, language: String, preference: SubtitleSearchPreference) async throws -> [RemoteSubtitle] { [] }
@@ -728,6 +813,16 @@ public extension MediaProvider {
     /// trailers, Plex extras) override this; test doubles and other conformers
     /// inherit the safe empty result, so adding the capability stays additive.
     func trailers(for itemID: String) async throws -> [MediaItem] { [] }
+    func cinemaTrailers(for itemID: String) async throws -> [MediaItem] {
+        try await trailers(for: itemID).filter { !$0.isYouTubeTrailer && !$0.opensExternalSource }
+    }
+    func cinemaFeatureLibraryID(for itemID: String) async throws -> String? { nil }
+
+    func cinemaPreviews(for item: MediaItem, trailerCount: Int, requiresLibraryID: Bool) async throws -> [CinemaPreview] { [] }
+
+    func cinemaPreviews(for item: MediaItem, trailerCount: Int) async throws -> [CinemaPreview] {
+        try await cinemaPreviews(for: item, trailerCount: trailerCount, requiresLibraryID: false)
+    }
 
     /// Default: no attached local extras.
     func extras(for itemID: String) async throws -> [MediaExtra] { [] }
@@ -784,6 +879,10 @@ public struct PageRequest: Equatable, Sendable {
         collectionPresentation == .serverDefault && sort.field == .name && filters.isEmpty
     }
 
+    package var usesWatchHistory: Bool {
+        [.unwatched, .inProgress].contains(filters.filter) || [.progress, .plays, .lastPlayed].contains(sort.field)
+    }
+
     public func usesServerCollections(for kind: MediaItemKind) -> Bool {
         kind == .movie && allowsServerCollections
     }
@@ -822,6 +921,8 @@ public enum SortField: String, CaseIterable, Codable, Sendable {
     case name
     /// When the item was added to the library.
     case dateAdded
+    /// When the newest addition among a series' episodes entered the library.
+    case lastEpisodeDateAdded
     /// The item's original release/premiere date.
     case releaseDate
     /// Audience/community score.
@@ -854,6 +955,11 @@ public enum SortField: String, CaseIterable, Codable, Sendable {
                 "sortField.dateAdded",
                 defaultValue: "Date Added",
                 comment: "Library sort menu option."
+            )
+        case .lastEpisodeDateAdded:
+            return LocalizedStringResource(
+                "sortField.lastEpisodeDateAdded", defaultValue: "Last Episode Date Added",
+                comment: "Sort shows by when an episode was last added to the library, not by air date."
             )
         case .releaseDate:
             return LocalizedStringResource(

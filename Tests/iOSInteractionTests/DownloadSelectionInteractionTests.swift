@@ -124,14 +124,25 @@ final class DownloadSelectionInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sheets: 0"].exists)
     }
 
-    func testAlwaysAskStillConfirmsSingleVersion() {
-        relaunch(["--single-download-episode", "--one-download-version"])
-        app.buttons["Download Season"].tap()
-        let confirm = app.buttons["confirm-download-selection"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Queued: 1"].exists)
-        confirm.tap()
-        XCTAssertTrue(app.staticTexts["Queued: 1"].waitForExistence(timeout: 5))
+    func testAlwaysAskOffersQualityBeforeQueueingSingleVersionMovieAndEpisode() {
+        for kind in ["--download-movie", "--single-download-episode"] {
+            relaunch([kind, "--one-download-version"])
+            app.buttons["Download Season"].tap()
+            let confirm = app.buttons["confirm-download-selection"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+            let quality = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label == %@", "Quality, Original")
+            ).firstMatch
+            XCTAssertTrue(quality.exists, app.debugDescription)
+            quality.tap()
+            let reduced = app.buttons["720p • 4 Mbps"]
+            XCTAssertTrue(reduced.waitForExistence(timeout: 3))
+            XCTAssertTrue(app.buttons["Original"].exists)
+            reduced.tap()
+            XCTAssertFalse(app.staticTexts["Queued: 1"].exists)
+            confirm.tap()
+            XCTAssertTrue(app.staticTexts["Queued: 1"].waitForExistence(timeout: 5))
+        }
     }
 
     func testAutomaticPreparationErrorCanRetryWithoutPresentingASelectionSheet() {

@@ -267,9 +267,14 @@ private final class InMemorySecureStoringDouble: SecureStoring, @unchecked Senda
     var failRemovals = false
     var unreadableMembershipIDs: Set<String> = []
     var membershipReadsToFail = 0
+    var failNextMembershipReadback = false
     func setString(_ value: String, for key: String) throws {
         if failWrites || failedWriteKeys.contains(key) { throw CocoaError(.fileWriteUnknown) }
         storage[key] = value
+        if failNextMembershipReadback, key.hasPrefix("com.plozz.profile.activeAccounts.") {
+            membershipReadsToFail += 1
+            failNextMembershipReadback = false
+        }
     }
     func string(for key: String) -> String? {
         reads += 1
@@ -302,6 +307,245 @@ private final class InMemorySecureStoringDouble: SecureStoring, @unchecked Senda
 
 @MainActor
 final class ProfilesModelTests: XCTestCase {
+    #if os(tvOS)
+    func testInterfaceFollowsPlozzProfilesAcrossAppleTVUsers() throws {
+        let household = InMemorySecureStoringDouble()
+        let first = makeDefaults()
+        let second = makeDefaults()
+        func launch(_ defaults: UserDefaults) throws -> ProfilesModel {
+            try ProfilesModel(preparingForLaunch: ProfileStore(defaults: defaults, secureStore: household))
+        }
+        let primary = NavigationLibraryLayout(
+            order: [NavigationLibraryLayout.searchKey, NavigationLibraryLayout.homeKey, "plex:films"],
+            hiddenKeys: [NavigationLibraryLayout.upcomingKey, NavigationLibraryLayout.liveTVKey,
+                         NavigationLibraryLayout.allLibrariesKey]
+        )
+        NavigationLibraryLayoutStore(defaults: first).save(primary)
+        HomeLibraryVisibilityStore(defaults: first).save(.init(disabledKeys: ["plex:kids"]))
+        first.set(true, forKey: TopShelfSettingsModel.storageKey)
+        let otherLayout = NavigationLibraryLayout(order: ["jellyfin:series"], hiddenKeys: ["plex:films"])
+        let viewerID: String
+        do {
+            let profiles = try launch(first)
+            viewerID = profiles.add(name: "Viewer", activeAccountIDs: ["jellyfin"]).id
+            profiles.select(viewerID)
+            let ns = profiles.activeNamespace
+            NavigationLibraryLayoutStore(defaults: first, namespace: ns).save(otherLayout)
+            HomeLibraryVisibilityStore(defaults: first, namespace: ns).save(.init(disabledKeys: ["jellyfin:movies"]))
+            UIDensitySettingsStore(defaults: first, namespace: ns).save(.compact)
+            XCTAssertEqual(profiles.activeProfileID, viewerID)
+        }
+        do {
+            let profiles = try launch(second)
+            XCTAssertFalse(profiles.hasRememberedSelection)
+            XCTAssertNil(second.object(forKey: TopShelfSettingsModel.storageKey))
+            XCTAssertEqual(NavigationLibraryLayoutStore(defaults: second).load(), primary)
+            XCTAssertEqual(HomeLibraryVisibilityStore(defaults: second).load().disabledKeys, ["plex:kids"])
+            profiles.select(viewerID)
+            let ns = profiles.activeNamespace
+            XCTAssertEqual(profiles.storedActiveAccountIDs(for: viewerID), ["jellyfin"])
+            XCTAssertEqual(NavigationLibraryLayoutStore(defaults: second, namespace: ns).load(), otherLayout)
+            XCTAssertEqual(HomeLibraryVisibilityStore(defaults: second, namespace: ns).load().disabledKeys, ["jellyfin:movies"])
+            XCTAssertEqual(UIDensitySettingsStore(defaults: second, namespace: ns).load(), .compact)
+            NavigationStyleSettingsStore(defaults: second, namespace: ns).save(.tabBar)
+            NavigationLibraryLayoutStore(defaults: second, namespace: ns).save(.default)
+            profiles.select(ProfileStore.defaultProfileID)
+        }
+        let returning = try launch(first)
+        XCTAssertEqual(returning.activeProfileID, viewerID)
+        XCTAssertEqual(NavigationStyleSettingsStore(defaults: first, namespace: returning.activeNamespace).load(), .tabBar)
+        XCTAssertEqual(NavigationLibraryLayoutStore(defaults: first, namespace: returning.activeNamespace).load(), .default)
+        XCTAssertEqual(NavigationLibraryLayoutStore(defaults: first).load(), primary)
+    }
+
+    func testInterfaceRetryAndSyncedResetWinOverStaleAppleTVDefaults() throws {
+        let household = InMemorySecureStoringDouble()
+        let first = makeDefaults()
+        let second = makeDefaults()
+        let visibility = HomeLibraryVisibilityStore(defaults: first)
+        visibility.save(.init(disabledKeys: ["server:old"]))
+        do {
+            let profiles = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: first, secureStore: household))
+            household.failWrites = true
+            visibility.save(.init(disabledKeys: ["server:new"]))
+            XCTAssertNil(profiles.activeNamespace)
+        }
+        household.failWrites = false
+        _ = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: first, secureStore: household))
+        XCTAssertEqual(visibility.load().disabledKeys, ["server:new"])
+        do {
+            let profiles = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: second, secureStore: household))
+            XCTAssertEqual(HomeLibraryVisibilityStore(defaults: second).load().disabledKeys, ["server:new"])
+            ProfileSettingsTransfer.removeOne(baseKey: "com.plozz.homeLibraryVisibility", namespace: nil, defaults: second)
+            XCTAssertNil(profiles.activeNamespace)
+        }
+        _ = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: first, secureStore: household))
+        XCTAssertEqual(visibility.load(), .default)
+    }
+
+    func testInterfaceUsesProfileIDWhenBareNamespaceOwnershipDiffers() throws {
+        let household = InMemorySecureStoringDouble()
+        let first = makeDefaults()
+        let second = makeDefaults()
+        let layout = NavigationLibraryLayout(order: [NavigationLibraryLayout.searchKey])
+        do {
+            let profiles = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: first, secureStore: household))
+            let survivor = profiles.add(name: "Survivor")
+            NavigationLibraryLayoutStore(defaults: first).save(.init(hiddenKeys: [NavigationLibraryLayout.musicKey]))
+            NavigationLibraryLayoutStore(defaults: first, namespace: survivor.id).save(layout)
+            profiles.remove(ProfileStore.defaultProfileID)
+            XCTAssertEqual(profiles.activeNamespace, survivor.id)
+        }
+        let other = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: second, secureStore: household))
+        XCTAssertNil(other.activeNamespace)
+        XCTAssertEqual(NavigationLibraryLayoutStore(defaults: second).load(), layout)
+        try other.resetToPristineDefaultAfterSyncErasure()
+        XCTAssertNil(household.string(for: TVProfileInterfaceStore.storageKey))
+        XCTAssertEqual(NavigationLibraryLayoutStore(defaults: second).load(), .default)
+        let returning = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: first, secureStore: household))
+        XCTAssertEqual(NavigationLibraryLayoutStore(defaults: first, namespace: returning.activeNamespace).load(), .default)
+        XCTAssertNil(household.string(for: TVProfileInterfaceStore.storageKey))
+    }
+
+    func testUnreadableInterfaceDoesNotBlockProfileEntryOrOverwriteEitherCopy() throws {
+        let household = InMemorySecureStoringDouble()
+        let local = makeDefaults()
+        try household.setString("invalid", for: TVProfileInterfaceStore.storageKey)
+        let visibility = HomeLibraryVisibilityStore(defaults: local)
+        visibility.save(.init(disabledKeys: ["server:movies"]))
+        let profiles = try ProfilesModel(preparingForLaunch: ProfileStore(defaults: local, secureStore: household))
+        XCTAssertEqual(visibility.load().disabledKeys, ["server:movies"])
+        profiles.select(profiles.activeProfileID)
+        XCTAssertEqual(household.string(for: TVProfileInterfaceStore.storageKey), "invalid")
+    }
+    #endif
+
+    func testRetryAfterAnotherModelFinishesCutoverUsesDurableViewerSelections() throws {
+        let store = ProfileStore(defaults: makeDefaults())
+        let viewer = Profile(name: "Existing")
+        let removed = Profile(name: "Removed")
+        store.saveProfiles([viewer, removed])
+        store.setActiveAccountIDs(["old"], forProfile: removed.id)
+        let waiting = ProfilesModel(store: store)
+        XCTAssertThrowsError(try waiting.prepareSourceMemberships { throw CocoaError(.fileReadUnknown) })
+
+        let writer = ProfilesModel(store: store)
+        try writer.prepareSourceMemberships { (["plex"], []) }
+        writer.clearActiveAccountIDs(for: removed.id)
+        try waiting.prepareSourceMemberships { XCTFail("Must not inherit again"); return (["different"], []) }
+        XCTAssertEqual(waiting.storedActiveAccountIDs(for: viewer.id), ["plex"])
+        XCTAssertNil(waiting.storedActiveAccountIDs(for: removed.id))
+        XCTAssertEqual(try waiting.confirmedAccountMemberships(), [viewer.id: ["plex"]])
+        XCTAssertEqual(waiting.captureAccountMembership(for: viewer.id, fallback: nil), CanonicalJSON.encode(["plex"]))
+        XCTAssertNil(waiting.captureAccountMembership(for: removed.id, fallback: nil))
+    }
+
+    func testAdoptingCompletedCutoverCannotRestoreAGrantPendingRemoval() throws {
+        let secure = InMemorySecureStoringDouble()
+        let store = ProfileStore(defaults: makeDefaults(), secureStore: secure)
+        let waiting = ProfilesModel(store: store, defaultActiveAccountIDs: ["plex"])
+        let id = waiting.activeProfileID
+        let writer = ProfilesModel(store: store)
+        secure.failWrites = true
+        waiting.setActiveAccountIDs([], for: id)
+        secure.failWrites = false
+        try writer.prepareSourceMemberships { (["plex"], []) }
+        try waiting.prepareSourceMemberships { XCTFail("Already converted"); return ([], []) }
+        XCTAssertEqual(waiting.unconfirmedAccountSelectionProfileIDs, [id])
+        XCTAssertEqual(waiting.storedActiveAccountIDs(for: id), [])
+        XCTAssertNil(waiting.captureAccountMembership(for: id, fallback: nil))
+        writer.setActiveAccountIDs([], for: id)
+        XCTAssertTrue(waiting.retryUnconfirmedAccountSelections())
+        XCTAssertEqual(waiting.captureAccountMembership(for: id, fallback: nil), CanonicalJSON.encode([String]()))
+    }
+
+    func testInterruptedCutoverDoesNotSyncAnUnmigratedSelectionAsADeletion() throws {
+        let secure = InMemorySecureStoringDouble()
+        let store = ProfileStore(defaults: makeDefaults(), secureStore: secure)
+        let viewer = Profile(name: "Existing")
+        let optedOut = Profile(name: "Opted out")
+        store.saveProfiles([viewer, optedOut])
+        let model = ProfilesModel(store: store)
+        secure.unreadableMembershipIDs = [viewer.id]
+        XCTAssertThrowsError(try model.prepareSourceMemberships { (["plex"], []) })
+        secure.unreadableMembershipIDs = []
+
+        let membership = SyncRecordKey(kind: .membership, id: viewer.id).recordName
+        let profile = SyncRecordKey(kind: .profile, id: viewer.id).recordName
+        let bytes = try XCTUnwrap(CanonicalJSON.encode(["plex"]))
+        let profileBytes = try XCTUnwrap(CanonicalJSON.encode(ProfileSyncDTO(profile: viewer)))
+        var ledger = SyncLedger()
+        _ = ledger.applyFetched(saved: [
+            .init(recordName: membership, value: bytes, editedAt: 1, systemFields: Data()),
+            .init(recordName: profile, value: profileBytes, editedAt: 1, systemFields: Data())
+        ], deleted: [], now: 1)
+        var capture = [profile: profileBytes]
+        capture[membership] = model.captureAccountMembership(for: viewer.id, fallback: ledger.syncedValues()[membership])
+        let plan = ledger.reconcileLocal(desired: capture, now: 2)
+        XCTAssertTrue(plan.deletes.isEmpty)
+        XCTAssertTrue(plan.uploads.isEmpty)
+        XCTAssertEqual(capture[membership], bytes)
+        XCTAssertTrue(model.activeAccountIDs(for: viewer.id, fallback: ["plex"]).isEmpty)
+
+        store.setActiveAccountIDs([], forProfile: optedOut.id)
+        XCTAssertEqual(model.captureAccountMembership(for: optedOut.id, fallback: bytes), CanonicalJSON.encode([String]()))
+        try model.prepareSourceMemberships { XCTFail("Must use the frozen plan"); return ([], []) }
+        XCTAssertEqual(model.storedActiveAccountIDs(for: viewer.id), ["plex"])
+        XCTAssertEqual(model.storedActiveAccountIDs(for: optedOut.id), [])
+    }
+
+    func testInterruptedCutoverFreezesLegacyScopeAndPreservesExplicitAndAbsentIDs() throws {
+        let secure = InMemorySecureStoringDouble()
+        let store = ProfileStore(defaults: makeDefaults(), secureStore: secure)
+        let legacy = Profile(id: ProfileStore.defaultProfileID, name: "Original")
+        let explicit = Profile(name: "Explicit")
+        let cleared = Profile(name: "Cleared")
+        store.saveProfiles([legacy, explicit, cleared])
+        store.setActiveAccountIDs(["absent"], forProfile: explicit.id)
+        let model = ProfilesModel(store: store)
+        secure.unreadableMembershipIDs = [explicit.id]
+        XCTAssertThrowsError(try model.prepareSourceMemberships { (["old"], []) })
+        let added = model.add(name: "New")
+        model.clearActiveAccountIDs(for: cleared.id)
+        let fallback = try XCTUnwrap(CanonicalJSON.encode(["old"]))
+        XCTAssertNil(model.captureAccountMembership(for: cleared.id, fallback: fallback))
+        XCTAssertEqual(model.captureAccountMembership(for: added.id, fallback: fallback), CanonicalJSON.encode([String]()))
+        secure.unreadableMembershipIDs = []
+        let resumed = ProfilesModel(store: store)
+        try resumed.prepareSourceMemberships { XCTFail("Must use the frozen snapshot"); return (["old", "new"], []) }
+        XCTAssertEqual(try resumed.confirmedSourceMembership(for: legacy.id), ["old"])
+        XCTAssertEqual(try resumed.confirmedSourceMembership(for: explicit.id), ["absent"])
+        XCTAssertEqual(try resumed.confirmedSourceMembership(for: cleared.id), [])
+        XCTAssertEqual(try resumed.confirmedSourceMembership(for: added.id), [])
+        try resumed.addSourceMemberships(["new"], for: explicit.id)
+        XCTAssertEqual(try resumed.confirmedSourceMembership(for: explicit.id), ["absent", "new"])
+        XCTAssertEqual(try resumed.confirmedSourceMembership(for: legacy.id), ["old"])
+        XCTAssertEqual(try resumed.confirmedSourceMembership(for: added.id), [])
+        XCTAssertTrue(resumed.legacyPlaylistRecoveryIDs.isEmpty)
+    }
+
+    func testLegacyPlaylistRecoveryRequiresSingleExistingProfileAndExplicitConfirmation() throws {
+        for multiple in [false, true] {
+            let store = ProfileStore(defaults: makeDefaults())
+            let model = ProfilesModel(store: store, defaultActiveAccountIDs: ["kept"])
+            if multiple { _ = model.add(name: "Other") }
+            try model.prepareSourceMemberships { (["kept", "playlist"], ["kept", "playlist", "inactive"]) }
+            let id = model.activeProfileID
+            XCTAssertEqual(try model.confirmedSourceMembership(for: id), ["kept"])
+            if multiple {
+                XCTAssertTrue(model.legacyPlaylistRecoveryIDs.isEmpty)
+                XCTAssertThrowsError(try model.restoreLegacyPlaylistMembership("playlist", for: id))
+            } else {
+                XCTAssertEqual(model.legacyPlaylistRecoveryIDs, ["playlist"])
+                XCTAssertThrowsError(try model.restoreLegacyPlaylistMembership("inactive", for: id))
+                try model.restoreLegacyPlaylistMembership("playlist", for: id)
+                XCTAssertEqual(try model.confirmedSourceMembership(for: id), ["kept", "playlist"])
+                try model.updateSourceMemberships(adding: [], removing: ["playlist"], for: id)
+                XCTAssertThrowsError(try model.restoreLegacyPlaylistMembership("playlist", for: id))
+            }
+        }
+    }
+
     func testSyncErasureReportsSecureStoreFailureWithoutPretendingProfilesWereReset() throws {
         let suite = "ProfileErasure.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -326,7 +570,7 @@ final class ProfilesModelTests: XCTestCase {
         let store = ProfileStore(defaults: makeDefaults(), secureStore: secure)
         let model = ProfilesModel(store: store, defaultActiveAccountIDs: ["account"])
         let id = model.activeProfileID
-        secure.membershipReadsToFail = 1
+        secure.failNextMembershipReadback = true
         model.setActiveAccountIDs([], for: id)
         XCTAssertEqual(try store.readActiveAccountIDs(forProfile: id), [])
         XCTAssertEqual(model.unconfirmedAccountSelectionProfileIDs, [id])
@@ -387,7 +631,7 @@ final class ProfilesModelTests: XCTestCase {
         XCTAssertNil(model.captureAccountMembership(for: id, fallback: fallback))
     }
 
-    func testClearReadbackFailureWaitsForConfirmedAbsenceBeforeInheriting() {
+    func testClearReadbackFailureNeverInherits() {
         let secure = InMemorySecureStoringDouble()
         let store = ProfileStore(defaults: makeDefaults(), secureStore: secure)
         let model = ProfilesModel(store: store, defaultActiveAccountIDs: ["selected"])
@@ -397,7 +641,7 @@ final class ProfilesModelTests: XCTestCase {
         XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["household"]), [])
         XCTAssertTrue(model.retryUnconfirmedAccountSelections())
         XCTAssertNil(model.storedActiveAccountIDs(for: id))
-        XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["household"]), ["household"])
+        XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["household"]), [])
     }
 
     func testRemovingUnreadableProfileDropsItsPendingRecovery() throws {
@@ -432,10 +676,10 @@ final class ProfilesModelTests: XCTestCase {
         XCTAssertEqual(model.storedActiveAccountIDs(for: model.activeProfileID), [])
         model.clearActiveAccountIDs(for: model.activeProfileID)
         XCTAssertNil(model.storedActiveAccountIDs(for: model.activeProfileID))
-        XCTAssertEqual(model.activeAccountIDs(for: model.activeProfileID, fallback: ["fallback"]), ["fallback"])
+        XCTAssertEqual(model.activeAccountIDs(for: model.activeProfileID, fallback: ["fallback"]), [])
     }
 
-    func testFailedMembershipWritesKeepTheDurableSelectionInMemory() {
+    func testFailedMembershipWritesDenyAccessUntilTheRequestedSelectionIsConfirmed() {
         let secure = InMemorySecureStoringDouble()
         let model = ProfilesModel(
             store: ProfileStore(defaults: makeDefaults(), secureStore: secure),
@@ -443,7 +687,12 @@ final class ProfilesModelTests: XCTestCase {
         )
         secure.failWrites = true
         model.setActiveAccountIDs(["unsaved"], for: model.activeProfileID)
-        XCTAssertEqual(model.storedActiveAccountIDs(for: model.activeProfileID), ["account"])
+        XCTAssertEqual(model.storedActiveAccountIDs(for: model.activeProfileID), [])
+        XCTAssertFalse(model.retryUnconfirmedAccountSelections())
+        XCTAssertThrowsError(try model.confirmedSourceMembership(for: model.activeProfileID))
+        secure.failWrites = false
+        model.setActiveAccountIDs(["unsaved"], for: model.activeProfileID)
+        XCTAssertEqual(model.storedActiveAccountIDs(for: model.activeProfileID), ["unsaved"])
     }
 
     func testNewAndImportedProfileSelectionsSurviveModelSnapshots() {
@@ -503,11 +752,10 @@ final class ProfilesModelTests: XCTestCase {
         XCTAssertEqual(model.profiles.count, 1)
     }
 
-    func testActiveAccountIDsFallbackWhenUnset() {
+    func testUnsetSelectionNeverFollowsALiveHouseholdSet() {
         let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
         let id = model.activeProfile.id
-        // No stored subset → fall back to the supplied household default.
-        XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["g1", "g2"]), ["g1", "g2"])
+        XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["g1", "g2"]), [])
         model.setActiveAccountIDs(["only"], for: id)
         XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["g1", "g2"]), ["only"])
     }
@@ -520,7 +768,7 @@ final class ProfilesModelTests: XCTestCase {
     func testStoredActiveAccountIDsDistinguishesUnsetFromExplicitlyEmpty() {
         let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
         let id = model.activeProfile.id
-        // Never chose → nil (caller defaults to the household set).
+        // Never chose → nil (the legacy migration distinguishes this from []).
         XCTAssertNil(model.storedActiveAccountIDs(for: id))
         // Explicitly turned everything off → an empty array, NOT nil.
         model.setActiveAccountIDs([], for: id)

@@ -11,8 +11,7 @@ public enum RatingSource: String, Codable, Sendable, Hashable, CaseIterable {
     case rottenTomatoesAudience
     /// Metacritic Metascore (0–100).
     case metacritic
-    /// Letterboxd average rating (0–5). No public API yet — reserved so the UI
-    /// already supports it if a provider is added later.
+    /// Letterboxd average rating (0–5).
     case letterboxd
     /// AniList weighted community score (0–100), shown as a percentage. The rating
     /// that actually matters for anime — sourced keyless from the AniList API.
@@ -25,7 +24,7 @@ public enum RatingSource: String, Codable, Sendable, Hashable, CaseIterable {
     /// A backend's generic critic rating when the upstream source is
     /// unspecified.
     case critic
-    /// A server-selected rating service not otherwise known to this client.
+    /// A named service identified by the provider rather than a built-in source.
     case provider
 
     /// Human-readable label for the badge.
@@ -98,12 +97,10 @@ public enum RatingSource: String, Codable, Sendable, Hashable, CaseIterable {
         case .rottenTomatoes: return .tomato
         case .rottenTomatoesAudience: return .popcorn
         case .tmdb: return .tmdb
-        // Services with their own mark get it. The generic filled star is for
-        // sources with no branding to borrow: a server's own community score, or
-        // Letterboxd (whose score genuinely is a star rating).
         case .imdb: return .imdb
         case .anilist: return .anilist
-        case .letterboxd, .community, .provider: return .star
+        case .letterboxd: return .letterboxd
+        case .community, .provider: return .star
         case .critic: return .critic
         case .metacritic: return .metacritic
         }
@@ -174,8 +171,10 @@ public enum RatingFreshness: String, Sendable, Hashable {
 /// concrete symbol/emoji/chip; keeping it as an enum lets the choice be unit
 /// tested without importing SwiftUI.
 public enum RatingIcon: String, Sendable, Hashable {
-    /// A filled star — user/community/aggregate scores (Letterboxd, …).
+    /// A filled star for community and unattributed scores.
     case star
+    /// Letterboxd's three overlapping dots.
+    case letterboxd
     /// IMDb's branded yellow "IMDb" pill.
     case imdb
     /// AniList's branded "A" mark.
@@ -186,8 +185,23 @@ public enum RatingIcon: String, Sendable, Hashable {
     case tomato
     /// Rotten Tomatoes audience score.
     case popcorn
-    /// Metacritic's coloured Metascore chip.
+    /// Metacritic's circular mark.
     case metacritic
+    case metacriticUser
+    case trakt
+    case sensCritique
+    case betaSeries
+    case myAnimeList
+    case tvMaze
+    case mdbList
+    case simkl
+    case whatsOn
+    case alloCineCritics
+    case alloCineUsers
+    case rogerEbert
+    case publicMetaDB
+    /// An unrecognized service needs its name alongside the generic mark.
+    case custom
     /// A provider-supplied critic aggregate whose originating service is unknown.
     case critic
 }
@@ -211,6 +225,79 @@ public enum RatingScale: String, Codable, Sendable, Hashable {
         case .outOfFive: return 5
         }
     }
+
+    fileprivate func displayValue(_ value: Double) -> String {
+        switch self {
+        case .outOfFive, .outOfTen: String(format: "%.1f", value)
+        case .outOfHundred: String(Int(value.rounded()))
+        case .percent: "\(Int(value.rounded()))%"
+        }
+    }
+}
+
+/// Shared source identities for direct ratings and server-supplied rating caches.
+package struct RatingServiceSource {
+    // Ignore this ID before the generic provider fallback can turn it into a custom rating.
+    package static let retiredAverageID = "score_average"
+
+    package let family: String
+    package let source: RatingSource
+    package let name: String
+    let icon: RatingIcon
+
+    package init(_ key: String) {
+        switch key {
+        case "whatson_imdb", "simkl_imdb": family = "imdb"
+        case "whatson_tmdb": family = "tmdb"
+        case "whatson_trakt": family = "trakt"
+        case "whatson_tomatoes": family = "tomatoes"
+        case "whatson_popcorn", "audience": family = "popcorn"
+        case "whatson_metacritic": family = "metacritic"
+        case "metacriticus", "whatson_metacriticuser": family = "metacriticuser"
+        case "whatson_letterboxd": family = "letterboxd"
+        case "simkl_mal", "mal": family = "myanimelist"
+        case "score": family = "mdblist"
+        default: family = key
+        }
+        switch family {
+        case "tomatoes": source = .rottenTomatoes
+        case "popcorn": source = .rottenTomatoesAudience
+        default: source = RatingSource(rawValue: family) ?? .provider
+        }
+        let service: (name: String, icon: RatingIcon) = switch family { // l10n:content — rating-service names
+        case "trakt": ("Trakt", .trakt)
+        case "metacriticuser": ("Metacritic User", .metacriticUser)
+        case "senscritique": ("SensCritique", .sensCritique)
+        case "betaseries": ("BetaSeries", .betaSeries)
+        case "myanimelist": ("MyAnimeList", .myAnimeList)
+        case "tvmaze": ("TVmaze", .tvMaze)
+        case "mdblist": ("MDBList", .mdbList)
+        case "simkl": ("Simkl", .simkl)
+        case "whatson": ("WhatsOn", .whatsOn)
+        case "allocine_critics": ("AlloCine Critics", .alloCineCritics)
+        case "allocine_users": ("AlloCine Users", .alloCineUsers)
+        case "rogerebert": ("RogerEbert.com", .rogerEbert)
+        case "publicmetadb.overall": ("PublicMetaDB", .publicMetaDB)
+        default: source == .provider ? (key, .custom) : (source.displayName, source.icon)
+        }
+        icon = service.icon
+        if key.hasPrefix("whatson_") {
+            name = "\(service.name) (WhatsOn)"
+        } else if key.hasPrefix("simkl_") {
+            name = "\(service.name) (Simkl)"
+        } else {
+            name = service.name
+        }
+    }
+
+    package var scale: RatingScale {
+        switch source {
+        case .imdb, .tmdb: .outOfTen
+        case .rottenTomatoes, .rottenTomatoesAudience, .anilist: .percent
+        case .letterboxd: .outOfFive
+        default: .outOfHundred
+        }
+    }
 }
 
 /// A single rating from an external/critical source, in its native scale.
@@ -222,9 +309,9 @@ public struct ExternalRating: Codable, Hashable, Sendable, Identifiable {
         public var sourceID: String
         public var name: String
         public var value: String
-        public var order: Int
+        public var order: Int?
 
-        public init(sourceID: String, name: String, value: String, order: Int) {
+        public init(sourceID: String, name: String, value: String, order: Int? = nil) {
             self.sourceID = sourceID
             self.name = name
             self.value = value
@@ -241,13 +328,24 @@ public struct ExternalRating: Codable, Hashable, Sendable, Identifiable {
     public var ratingCount: Int?
     /// Upstream-provided verdict, when available.
     public var verdict: RatingVerdict?
-    /// A provider's selected text mark, formatted score and ordering.
+    /// A provider's selected source, formatted score and ordering.
     public var providerDisplay: ProviderDisplay?
 
     public var id: String { providerDisplay?.sourceID ?? source.rawValue }
     public var displayName: String { providerDisplay?.name ?? source.displayName }
     public var shortLabel: String { providerDisplay?.name ?? source.shortLabel }
     public var sortRank: Int { providerDisplay?.order ?? source.sortRank }
+
+    /// Resolve aliases by service ID, never by a server's free-form display name.
+    public var icon: RatingIcon {
+        guard let providerDisplay else { return source.icon }
+        // Keep the established typed marks, including Silo's rt_critic / rt_audience.
+        if source.hasFreshness || source == .tmdb || source == .letterboxd || source == .metacritic {
+            return source.icon
+        }
+        let service = RatingServiceSource(providerDisplay.sourceID)
+        return source == .provider || source == service.source ? service.icon : .custom
+    }
 
     public init(
         source: RatingSource,
@@ -288,28 +386,25 @@ public struct ExternalRating: Codable, Hashable, Sendable, Identifiable {
         return min(max(value / scale.maximum, 0), 1)
     }
 
-    /// A familiar, source-appropriate display string (e.g. `8.8`, `74%`,
-    /// `74/100`, `4.1/5`).
+    /// Compact score for headers, detail tiles, settings previews and accessibility.
     public var displayValue: String {
-        if let providerDisplay { return providerDisplay.value }
-        switch scale {
-        case .outOfTen:
-            // Always one decimal so a whole score reads as "7.0", not "7".
-            return String(format: "%.1f", value)
-        case .percent:
-            return "\(Int(value.rounded()))%"
-        case .outOfHundred:
-            return "\(Int(value.rounded()))/100"
-        case .outOfFive:
-            return "\(Self.trimmed(value))/5"
+        guard let text = providerDisplay?.value else { return scale.displayValue(value) }
+        // Cached and server-formatted scores can use different units than the raw value.
+        guard let (score, maximum) = Self.fraction(text), score >= 0, score <= maximum else { return text }
+        switch maximum {
+        case 5: return RatingScale.outOfFive.displayValue(score)
+        case 10: return RatingScale.outOfTen.displayValue(score)
+        case 100: return RatingScale.outOfHundred.displayValue(score)
+        default: return text
         }
     }
 
-    private static func trimmed(_ value: Double) -> String {
-        if value.rounded() == value {
-            return String(Int(value))
-        }
-        return String(format: "%.1f", value)
+    private static func fraction(_ text: String) -> (score: Double, maximum: Double)? {
+        guard let slash = text.firstIndex(of: "/"),
+              let score = Double(text[..<slash].trimmingCharacters(in: .whitespaces)),
+              let maximum = Double(text[text.index(after: slash)...].trimmingCharacters(in: .whitespaces))
+        else { return nil }
+        return (score, maximum)
     }
 
     /// Rotten Tomatoes-style freshness for this rating: fresh at ≥ 60% (on the
@@ -317,7 +412,10 @@ public struct ExternalRating: Codable, Hashable, Sendable, Identifiable {
     /// carry freshness (IMDb, Metacritic, user scores). The 60% cutoff matches
     /// Rotten Tomatoes' own "Fresh" threshold.
     public var freshness: RatingFreshness {
-        guard source.hasFreshness else { return .none }
+        switch icon {
+        case .tomato, .popcorn: break
+        default: return .none
+        }
         switch verdict {
         case .fresh, .hot, .positive: return .fresh
         case .rotten, .stale, .negative: return .rotten
@@ -342,12 +440,7 @@ public extension ExternalRating {
             return ExternalRating(source: source, value: number, scale: .percent)
         }
 
-        if let slashIndex = trimmed.firstIndex(of: "/") {
-            let numberPart = trimmed[trimmed.startIndex..<slashIndex]
-            let denomPart = trimmed[trimmed.index(after: slashIndex)...]
-            guard let number = Double(numberPart.trimmingCharacters(in: .whitespaces)),
-                  let denom = Double(denomPart.trimmingCharacters(in: .whitespaces))
-            else { return nil }
+        if let (number, denom) = fraction(trimmed) {
             let scale: RatingScale = denom >= 100 ? .outOfHundred : .outOfTen
             return ExternalRating(source: source, value: number, scale: scale)
         }

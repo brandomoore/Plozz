@@ -10,18 +10,20 @@ public struct LiveTVLoadingSkeleton: View {
     @Environment(\.plozzTopNavigationContentInsets) private var topNavigationInsets
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    public init() {}
+    private let nativeNavigation: Bool
+
+    public init(nativeNavigation: Bool = false) { self.nativeNavigation = nativeNavigation }
 
     public var body: some View {
         GeometryReader { geometry in
             let layout = PrototypePreviewLayout(
                 size: geometry.size, safeAreaInsets: geometry.safeAreaInsets,
-                navigationInset: navigationInset, topNavigationInsets: topNavigationInsets,
+                navigationInset: navigationInset, nativeNavigation: nativeNavigation, topNavigationInsets: topNavigationInsets,
                 largeText: typeSize.isAccessibilitySize
             )
             ZStack {
                 AppBackground(palette: palette)
-                PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: geometry.size.width) {
+                PrototypeGuidePlacement(frame: layout.browseFrame, canvasWidth: geometry.size.width) {
                     PrototypeBrowseLayout(layout: layout) {
                         #if os(iOS)
                         PrototypeLoadingToolbar().frame(height: 44)
@@ -87,7 +89,9 @@ struct PrototypePreviewHeroSkeleton: View {
             } else {
                 VStack(alignment: .leading, spacing: PrototypeLayout.smallGap) {
                     HStack(alignment: .top, spacing: PrototypeLayout.sectionGap) {
+                        #if !os(tvOS)
                         PrototypeSkeletonArtwork(size: layout.heroArtworkSize)
+                        #endif
                         PrototypeSkeletonHeroDetails()
                             .frame(maxWidth: .infinity, maxHeight: layout.heroArtworkSize.height, alignment: .topLeading)
                     }
@@ -229,10 +233,14 @@ struct PrototypeGuideSkeleton: View {
                 PrototypeGuideSkeletonRows(width: geometry.size.width)
             }
         }
+        #if os(tvOS)
+        .padding([.horizontal, .top], PrototypeLayout.sectionGap)
+        #else
         .padding([.leading, .top], PrototypeLayout.guideInset)
         .padding(.trailing, PrototypeLayout.guideTrailingInset)
         .background { PrototypeGuideSurface() }
         .clipShape(PrototypeLayout.guideShape)
+        #endif
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

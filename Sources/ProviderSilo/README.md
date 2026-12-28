@@ -1,5 +1,10 @@
 # Native Silo provider
 
+Movie studio search uses the profile's [scoped studio facet and rule query](https://github.com/Silo-Server/silo-server/blob/82d2a3b4265292df4242058ffd04a97eb7f43ed6/internal/apiv2/catalog_items.go),
+not title search. The selected facet value is an exact `studio is` rule in the same
+movie library. Pages use `seek` and exact totals; a server without the facet offers
+no studio suggestions.
+
 Per-library Recently Added reads the scoped library section, not the series
 catalog sorted by `added_at`. Episode and series cards keep their server order
 and identity, including when a series has a separate playable episode ID.
@@ -15,11 +20,20 @@ require server verification. Each connection retains that server profile's
 library restrictions and watch history; Plozz profiles choose which connections
 they use.
 
+Pairing and synced enrollment send the same device label and platform, for
+example **Plozz for Mac** and **macOS**. Silo controls the rest of the
+[approval page](https://github.com/Silo-Server/silo-server/blob/06d028e8dfd2412ddc17ac2557e14c5d78919309/web/src/pages/ActivateDevice.tsx),
+which may still refer to a TV. The sign-in poll and playback start identify
+the same installation. The server's `installation_id` and selected profile
+remain separate from the client's `X-Silo-Device-Id`.
+
 Silo's [native item detail](https://github.com/Silo-Server/silo-server/blob/66b836f82a32de2fb3e5dfae6c285c19eea1096d/contracts/api/v2/openapi.json)
 lists local trailer and teaser files in `extras`. Plozz plays the extra's own
 `content_id`, not the parent title or `file_id`. YouTube trailers and teasers
 in `videos` are external links; they never autoplay. Browsing a title does
-not trigger a server metadata refresh.
+not trigger a server metadata refresh. The trailers capability describes
+per-item refresh, not a feed of upcoming movies. Discover can use another
+connected Plex server's queue for a verified copy of the same movie.
 
 Nearby-server search probes Silo's standard HTTP port 8090 on directly connected
 private IPv4 LANs. It validates the native v2 system identity and pairing
@@ -45,7 +59,12 @@ ring and the same sign-in code shown by current Silo versions. Profile selection
 component and scroll card as Plex server-user selection, including focus-aware
 PIN indicators. These are Silo server profiles, not new Plozz household profiles.
 On mobile, browser approval stays primary and manual/QR alternatives share one
-disclosure instead of repeating the same instructions.
+disclosure instead of repeating the same instructions. On TV and mobile, setup
+and recovery use the shared four-digit keypad, like Silo's Apple client. Mac
+also accepts server PINs containing letters or a different number of characters.
+If the saved login itself needs renewal and cannot be recovered, the keypad
+returns to account sign-in. A profile lock stops queued Home and catalog reads
+for that account; it does not prevent other accounts from loading.
 
 If Silo advertises a configured public alias, Plozz keeps approval on the selected
 server's documented `/activate` page, including its reverse-proxy base path.
@@ -119,7 +138,9 @@ documented in the [upstream Home handlers](https://github.com/Silo-Server/silo-s
 Only video cards are displayed. Disabled Plozz libraries require exact membership
 in an enabled library; title matches alone never establish membership. Continue
 Watching and Next Up resolve the server-selected playable episode and retain
-resume state and verified parent artwork. Shared Home composition still owns
+resume state and verified parent artwork, including short offsets. A `/progress`
+entry alone does not establish Home membership: it can outlive dismissal.
+Shared Home composition still owns
 multi-server merging and explicit Plozz profile customizations.
 
 Within one batch refresh, enabled-library discovery, exact membership results
@@ -175,8 +196,15 @@ These Home and device-login contracts were checked at upstream revision
   JWT; this client recovery policy is not a claim that Silo refresh is single-use.
   A refresh proven by transport metrics not to have been transmitted
   restores the original credential for a later retry after an outage; missing
-  evidence is never treated as proof. Library errors retain their real cause,
-  so expired authentication offers sign-in rather than an endless offline retry.
+  evidence is never treated as proof. When Silo explicitly refuses renewal
+  with `503 provider_unavailable` or `503 dependency_unavailable`, it guarantees
+  the session is still valid. Plozz keeps the login and honors `Retry-After`
+  across app restarts (one minute when absent) before the next request can
+  renew it. An unrecognized 503 does not carry that guarantee.
+  An exact native `403 profile_verification_required` on a library read
+  asks for the saved server profile's PIN, not a new account sign-in. Verification
+  is never automatically retried. Only the proof is replaced, and only while
+  the viewer is authorized and the original login and credential still match.
   Silo logins are not cloned through device-to-device transfer or iCloud Keychain.
   With iCloud Sync enabled, the shared encrypted provider channel can use an
   existing login to approve an independent permanent device session. This
@@ -235,7 +263,7 @@ These Home and device-login contracts were checked at upstream revision
   hydration or progress inferred from rounded catalog runtime is used.
   Versions use the original Silo file ID.
   Parent series cards already present in the Home response fill missing episode
-  logos and `Series*` identities, including episodes also returned by progress.
+  series posters, backdrops, logos and `Series*` identities, including episodes also returned by progress.
   The exact series relationship is checked; resume state and playable episode
   IDs are not replaced. This reuses existing responses rather than adding a
   parent lookup per card. Series-detail resume uses the same inheritance.
@@ -303,7 +331,11 @@ in-progress episodes. Container progress uses watched / (watched + unplayed);
 missing counts stay unknown rather than becoming zero. Leaf progress uses the
 supplied position and duration, including a saved rewatch position. Existing
 Continue Watching and Home responses update position and percentage together.
-No extra requests, per-card detail hydration, or catalog scans are added.
+For a series detail with remaining episodes, one season listing checks whether
+Season 0 is included. Only a complete listing whose watched and remaining
+totals reconcile can change the series badge and completion. Specials-only
+shows keep their counts. Season browsing still fetches that listing just once;
+Home and browse do not add per-card detail requests or catalog scans.
 
 At upstream revision `dd3f7a604ade38bb537d9c6cc63d149ff3f484b5`, native catalog
 and Home cards expose completion through `user_state`, but do not expose the
@@ -318,9 +350,15 @@ consume the same rollup without additional client requests.
 
 Native Silo movie and episode libraries can supply automatic and custom Plozz
 channels. Discovery checks native playback availability first. Catalog pages use
-bounded `seek` windows and exact totals; up to four detail reads at a time obtain
-the concrete file ID, size and duration in seconds. Catalog metadata runtimes
-are not file durations. Multipart and combined-episode files are excluded rather
+sequential `seek` windows and exact totals. Within a page, up to four detail
+reads run at once. Each completion frees a slot for another read; results
+retain catalog order. Each client admits up to four detail reads in a burst
+and replenishes one slot every 10.5 ms, independently of interactive use
+and background identity enrichment. Servers can set lower limits, so the
+normal HTTP 429 cooldown still applies. Details supply the concrete
+file ID, size and duration in seconds, as well as air dates and explicit Director
+credits from `crew`. Catalog metadata runtimes are not file durations.
+Multipart and combined-episode files are excluded rather
 than scheduling an incomplete or duplicated episode. Account, selected Silo
 profile and library membership remain authoritative. Detail reads carry
 `library_id`; Silo applies its profile access and presentation-library membership
@@ -367,9 +405,15 @@ TV and mobile use the shared federated search through `MediaProvider.search`.
 Silo searches the native `/catalog` endpoint with `q`, scoped to each enabled
 video library and the authenticated server profile. Results preserve the server's
 order within each library, original content IDs, account/library attribution and
-episode relationships; duplicate content IDs appear once. Disabled Plozz
+episode relationships. Matches from enabled libraries take turns filling the
+result limit so a full movie library cannot hide TV results. Duplicate content IDs appear once. Disabled Plozz
 libraries are not queried. Authentication and server failures remain errors,
 not empty successful searches.
+
+For two- and three-character alphanumeric queries, native `q` only matches
+exact titles. Plozz keeps those hits and supplements them with one bounded
+`title contains` page per movie/series kind in each enabled library, using
+the same profile. It does not enumerate the catalog or expand episode titles.
 
 Catalog cursor sequences keep their initial page size (at most 200), including
 after a short nonterminal page. Silo binds `limit` into the cursor scope, so a
@@ -410,8 +454,11 @@ These contracts were checked against native v2 revision
 ## Detail ratings
 
 Native v2 detail ratings use the server-selected `ratings` list, preserving its
-order, plain-text source marks and preformatted values (including plugin
-sources). TMDB may use its approved mark. An explicit empty list stays empty:
+order, source names and preformatted values (including plugin sources).
+The shared formatter shortens numeric scores with explicit `/5`, `/10` or
+`/100` scales without deriving the displayed score from the normalized value.
+Known service IDs use local icons; custom names remain visible.
+An explicit empty list stays empty:
 external rating lookups, cached ratings and duplicate-title merges must not
 restore a source the administrator excluded. Raw `rating_*` values remain
 sorting facts, not a substitute display list. Older responses without `ratings`

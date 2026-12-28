@@ -53,13 +53,13 @@ final class MetadataKitTests: XCTestCase {
             item(genres: ["Animation"]), item(genres: ["Anime"]),
             item(providerIDs: ["AniList": "21"]), item(providerIDs: ["SeriesMal": "1"]), tagged
         ] {
-            XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: animated), .animation)
+            XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: animated), .automatic(isAnimation: true))
             XCTAssertEqual(ContentClassifier.videoUpscaling(.standard, for: animated), .standard)
             XCTAssertEqual(ContentClassifier.videoUpscaling(.off, for: animated), .off)
         }
         let unknown = item(title: "Anime in the title is not metadata")
-        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: unknown), .standard)
-        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: item(genres: ["Reanimation"])), .standard)
+        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: unknown), .automatic(isAnimation: false))
+        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: item(genres: ["Reanimation"])), .automatic(isAnimation: false))
         XCTAssertEqual(ContentClassifier.videoUpscaling(.animation, for: unknown), .animation)
     }
 
@@ -69,20 +69,23 @@ final class MetadataKitTests: XCTestCase {
         episode.sourceAccountID = "account"
         var series = MediaItem(id: "series", title: "Series", kind: .series, genres: ["Animation"])
         series.sourceAccountID = "account"
-        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .animation)
+        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .automatic(isAnimation: true))
         series.sourceAccountID = "other-account"
-        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .standard)
+        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .automatic(isAnimation: false))
         series.sourceAccountID = "account"
         episode.seriesID = "other-series"
-        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .standard)
+        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .automatic(isAnimation: false))
         episode.seriesID = "series"
         series.kind = .season
-        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .standard)
+        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .automatic(isAnimation: false))
     }
 
     func testOriginalAudioLanguageHeuristic() {
-        // Anime → Japanese original; everything else is unknown (nil) so the
-        // prefer-original policy defers to the container default.
+        var episode = item(kind: .episode, genres: ["Anime"])
+        episode.originalLanguage = "eng"
+        XCTAssertEqual(ContentClassifier.originalAudioLanguage(for: episode), "en")
+        episode.originalLanguage = "und"
+        XCTAssertEqual(ContentClassifier.originalAudioLanguage(for: episode), "ja")
         XCTAssertEqual(ContentClassifier.originalAudioLanguage(for: item(providerIDs: ["AniList": "21"])), "ja")
         XCTAssertEqual(ContentClassifier.originalAudioLanguage(for: item(genres: ["Anime"])), "ja")
         XCTAssertNil(ContentClassifier.originalAudioLanguage(for: item(kind: .movie, providerIDs: ["Tmdb": "1"])))
@@ -305,6 +308,19 @@ final class MetadataKitTests: XCTestCase {
             TMDbMetadataProvider.Image(file_path: "/neutral.jpg", iso_639_1: nil, vote_average: 1)
         ]
         XCTAssertEqual(TMDbMetadataProvider.bestImagePath(images, preferNeutral: true), "/neutral.jpg")
+    }
+
+    func testBothHeroPlacementsPreferHDNeutralOriginalsWithoutChangingPosterRanking() throws {
+        let payload = #"""
+        [{"file_path":"/small.jpg","width":1280,"vote_average":9},
+         {"file_path":"/hd.jpg","width":1920,"vote_average":7},
+         {"file_path":"/uhd.jpg","width":3840,"vote_average":6},
+         {"file_path":"/title.jpg","width":3840,"vote_average":10,"iso_639_1":"en"}]
+        """#
+        let images = try JSONDecoder().decode([TMDbMetadataProvider.Image].self, from: Data(payload.utf8))
+        XCTAssertEqual(TMDbMetadataProvider.rankedImagePaths(images, preferNeutral: true, limit: 2, fullWidthBackdrop: true),
+                       ["/uhd.jpg", "/hd.jpg"])
+        XCTAssertEqual(TMDbMetadataProvider.bestImagePath(images, preferNeutral: false), "/title.jpg")
     }
 
     func testBestLogoIncludesSVGAsPNGAndPrefersEnglish() {

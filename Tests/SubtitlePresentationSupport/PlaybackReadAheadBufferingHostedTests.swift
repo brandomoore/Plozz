@@ -2,11 +2,49 @@ import AVFoundation
 import CoreModels
 import EnginePlozzigen
 import FeaturePlayback
+import os
 import UIKit
 import XCTest
 
 @MainActor
 final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
+    func testRemoteMatroskaBoundsOnlyTheResumedOpeningRead() async throws {
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "song-performance", withExtension: "mkv", subdirectory: "Fixtures"
+        ))
+        let size = try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let limit = 4 * 1_024 * 1_024
+        XCTAssertGreaterThan(size, limit)
+        for start in [0.0, 15.0] {
+            let openingRead = OSAllocatedUnfairLock<Range<Int>?>(initialState: nil)
+            let server = try IPTVTestHTTPServer { request in
+                let response = IPTVTestHTTPServer.Response.rangedFile(file, size: size, type: "video/x-matroska", request: request)
+                // A parallel suffix prefetch can precede the first read from byte zero.
+                if request.hasPrefix("GET "), response.status == 200 || response.range?.lowerBound == 0 {
+                    openingRead.withLock { if $0 == nil { $0 = response.range ?? 0..<size } }
+                }
+                return response
+            }
+            addTeardownBlock { await server.stop() }
+            let url = try await server.start().appendingPathComponent("videos/42/stream")
+            let request = PlaybackRequest(
+                item: .init(id: "42", title: "Orbit", kind: .movie), streamURL: url, startPosition: start,
+                sourceMetadata: .init(container: "mkv", video: .init(codec: "h264", bitrate: 16_000_000))
+            )
+            try await withPlayer(preference: .automatic) { engine, _ in
+                await engine.load(request: request, startPosition: start)
+                let deadline = ContinuousClock.now + .seconds(15)
+                while !engine.isPlaybackPositionReady || engine.currentTime < start + 0.5 {
+                    try check(engine)
+                    guard ContinuousClock.now < deadline else { throw FixtureError.startup }
+                    try await Task.sleep(for: .milliseconds(25))
+                }
+                XCTAssertLessThan(engine.currentTime, start + 2)
+                XCTAssertEqual(openingRead.withLock { $0 }, 0..<(start > 0 ? limit : size))
+            }
+        }
+    }
+
     func testLargerReadAheadCarriesPlaybackThroughASourceOutageThatExhaustsAutomatic() async throws {
         let url = try await makeVideo()
         addTeardownBlock { try FileManager.default.removeItem(at: url) }
@@ -32,13 +70,9 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
         let longestFreeze: Double
     }
 
-    private func exercise(url: URL, size: Int, preference: PlaybackReadAhead) async throws -> Result {
-        let gate = SourceGate()
-        let server = try IPTVTestHTTPServer(beforeBodyChunk: { try await gate.wait() }) { request in
-            Self.response(for: request, file: url, size: size)
-        }
-        addTeardownBlock { await server.stop() }
-        let origin = try await server.start()
+    private func withPlayer<T>(
+        preference: PlaybackReadAhead, _ body: (PlozzigenVideoEngine, UIView) async throws -> T
+    ) async throws -> T {
         let sceneDeadline = ContinuousClock.now + .seconds(10)
         while !UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .foregroundActive }),
               ContinuousClock.now < sceneDeadline {
@@ -62,6 +96,24 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
         engine.configureLiveOutput(.init(isAudible: false, suppressesDisplayMatching: true))
+        return try await body(engine, video)
+    }
+
+    private func exercise(url: URL, size: Int, preference: PlaybackReadAhead) async throws -> Result {
+        let gate = SourceGate()
+        let server = try IPTVTestHTTPServer(beforeBodyChunk: { try await gate.wait() }) { request in
+            .rangedFile(url, size: size, type: "video/mp4", request: request)
+        }
+        addTeardownBlock { await server.stop() }
+        let origin = try await server.start()
+        return try await withPlayer(preference: preference) { engine, video in
+            try await measure(engine: engine, video: video, preference: preference, origin: origin,
+                              server: server, gate: gate, size: size)
+        }
+    }
+
+    private func measure(engine: PlozzigenVideoEngine, video: UIView, preference: PlaybackReadAhead,
+                         origin: URL, server: IPTVTestHTTPServer, gate: SourceGate, size: Int) async throws -> Result {
         let start = ContinuousClock.now
         await engine.load(
             request: PlaybackRequest(
@@ -77,7 +129,7 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
         XCTAssertTrue(engine.liveSnapshot.firstFrameReady)
         guard engine.liveSnapshot.firstFrameReady else { throw FixtureError.startup }
         let startup = seconds(start.duration(to: .now))
-        let frames = try FrameProbe(view: video)
+        let frames = try HostedPlaybackFrameProbe(view: video)
         defer { frames.close() }
         // Both runs get the same opportunity to fill while playback continues.
         try await Task.sleep(for: .seconds(10))
@@ -89,7 +141,17 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
         case .software:
             let cache = try XCTUnwrap(engine.liveTelemetry?.sessionCache)
             XCTAssertGreaterThan(cache.residentBytes, 0)
+            #if os(tvOS)
+            XCTAssertEqual(cache.storage, .memory)
             XCTAssertEqual(cache.effectiveBudgetBytes, 96 * 1_024 * 1_024)
+            #else
+            XCTAssertEqual(cache.storage, .disk)
+            // Disk budgets are clamped to available space, not the tvOS memory limit.
+            XCTAssertGreaterThan(cache.effectiveBudgetBytes, 0)
+            if preference == .automatic {
+                XCTAssertLessThanOrEqual(cache.effectiveBudgetBytes, 2 << 30)
+            }
+            #endif
             XCTAssertEqual(cache.targetSeconds, preference == .automatic ? 40 : 300)
         default:
             XCTFail("This fixture must exercise an engine-owned buffer.")
@@ -155,28 +217,6 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
 
     private func check(_ engine: PlozzigenVideoEngine) throws {
         if case .failed(let error) = engine.status { throw error }
-    }
-
-    private nonisolated static func response(
-        for request: String, file: URL, size: Int
-    ) -> IPTVTestHTTPServer.Response {
-        let header = request.components(separatedBy: "\r\n").first {
-            $0.lowercased().hasPrefix("range: bytes=")
-        }
-        guard let header else {
-            return .init(file: file, headers: ["Content-Type": "video/mp4", "Accept-Ranges": "bytes"])
-        }
-        let bounds = header.dropFirst("range: bytes=".count).split(separator: "-", omittingEmptySubsequences: false)
-        guard bounds.count == 2,
-              let first = Int(bounds[0]), first >= 0, first < size else { return .init(status: 416) }
-        let last = min(Int(bounds[1]) ?? (size - 1), size - 1)
-        guard last >= first else { return .init(status: 416) }
-        return .init(
-            file: file, status: 206,
-            headers: ["Content-Type": "video/mp4", "Accept-Ranges": "bytes",
-                      "Content-Range": "bytes \(first)-\(last)/\(size)"],
-            range: first..<(last + 1)
-        )
     }
 
     private func makeVideo() async throws -> URL {
@@ -278,58 +318,58 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
         Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 
-    @MainActor
-    private final class FrameProbe {
-        private let sampleLayer: AVSampleBufferDisplayLayer?
-        private let player: AVPlayer?
-        private let output: AVPlayerItemVideoOutput?
+    private enum FixtureError: Error { case encoding, startup }
+}
 
-        init(view: UIView) throws {
-            let layers = Self.layers(in: view.layer)
-            sampleLayer = layers.compactMap { $0 as? AVSampleBufferDisplayLayer }.first
-            player = layers.compactMap { ($0 as? AVPlayerLayer)?.player }.first
-            if let player {
-                let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
-                try XCTUnwrap(player.currentItem).add(output)
-                self.output = output
-            } else {
-                output = nil
-                _ = try XCTUnwrap(sampleLayer, "Require a real render surface.")
-            }
-        }
+@MainActor
+final class HostedPlaybackFrameProbe {
+    private let sampleLayer: AVSampleBufferDisplayLayer?
+    private let player: AVPlayer?
+    private let output: AVPlayerItemVideoOutput?
 
-        func close() {
-            if let output { player?.currentItem?.remove(output) }
-        }
-
-        func fingerprint() -> UInt64? {
-            let pixel: CVPixelBuffer?
-            if let player, let output {
-                pixel = output.copyPixelBuffer(forItemTime: player.currentTime(), itemTimeForDisplay: nil)
-            } else {
-                pixel = sampleLayer?.sampleBufferRenderer.displayedPixelBuffer()
-            }
-            guard let pixel else { return nil }
-            CVPixelBufferLockBaseAddress(pixel, .readOnly)
-            defer { CVPixelBufferUnlockBaseAddress(pixel, .readOnly) }
-            let planar = CVPixelBufferIsPlanar(pixel)
-            let address = planar ? CVPixelBufferGetBaseAddressOfPlane(pixel, 0) : CVPixelBufferGetBaseAddress(pixel)
-            let length = planar
-                ? CVPixelBufferGetBytesPerRowOfPlane(pixel, 0) * CVPixelBufferGetHeightOfPlane(pixel, 0)
-                : CVPixelBufferGetBytesPerRow(pixel) * CVPixelBufferGetHeight(pixel)
-            guard let address, length > 0 else { return nil }
-            let bytes = address.assumingMemoryBound(to: UInt8.self)
-            return stride(from: 0, to: length, by: max(1, length / 256)).reduce(UInt64(0)) {
-                ($0 &* 31) &+ UInt64(bytes[$1])
-            }
-        }
-
-        private static func layers(in root: CALayer) -> [CALayer] {
-            [root] + (root.sublayers ?? []).flatMap { layers(in: $0) }
+    init(view: UIView) throws {
+        let layers = Self.layers(in: view.layer)
+        sampleLayer = layers.compactMap { $0 as? AVSampleBufferDisplayLayer }.first
+        player = layers.compactMap { ($0 as? AVPlayerLayer)?.player }.first
+        if let player {
+            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+            try XCTUnwrap(player.currentItem).add(output)
+            self.output = output
+        } else {
+            output = nil
+            _ = try XCTUnwrap(sampleLayer, "Require a real render surface.")
         }
     }
 
-    private enum FixtureError: Error { case encoding, startup }
+    func close() {
+        if let output { player?.currentItem?.remove(output) }
+    }
+
+    func fingerprint() -> UInt64? {
+        let pixel: CVPixelBuffer?
+        if let player, let output {
+            pixel = output.copyPixelBuffer(forItemTime: player.currentTime(), itemTimeForDisplay: nil)
+        } else {
+            pixel = sampleLayer?.sampleBufferRenderer.displayedPixelBuffer()
+        }
+        guard let pixel else { return nil }
+        CVPixelBufferLockBaseAddress(pixel, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixel, .readOnly) }
+        let planar = CVPixelBufferIsPlanar(pixel)
+        let address = planar ? CVPixelBufferGetBaseAddressOfPlane(pixel, 0) : CVPixelBufferGetBaseAddress(pixel)
+        let length = planar
+            ? CVPixelBufferGetBytesPerRowOfPlane(pixel, 0) * CVPixelBufferGetHeightOfPlane(pixel, 0)
+            : CVPixelBufferGetBytesPerRow(pixel) * CVPixelBufferGetHeight(pixel)
+        guard let address, length > 0 else { return nil }
+        let bytes = address.assumingMemoryBound(to: UInt8.self)
+        return stride(from: 0, to: length, by: max(1, length / 256)).reduce(UInt64(0)) {
+            ($0 &* 31) &+ UInt64(bytes[$1])
+        }
+    }
+
+    private static func layers(in root: CALayer) -> [CALayer] {
+        [root] + (root.sublayers ?? []).flatMap { layers(in: $0) }
+    }
 }
 
 private actor SourceGate {

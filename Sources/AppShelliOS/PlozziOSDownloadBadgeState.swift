@@ -22,18 +22,6 @@ extension DownloadedMediaRecord {
         case .failed: return .failed
         }
     }
-
-    /// The coarse state the ACTION CATALOG needs — which of start / pause /
-    /// resume / remove to offer. Separate from `badgeState` (what to draw) so the
-    /// two can't be conflated: a failed download shows an error glyph but offers
-    /// "Resume".
-    var menuState: MediaItemDownloadState {
-        switch status {
-        case .queued, .preparing, .downloading: return .inFlight
-        case .paused, .failed: return .interrupted
-        case .completed: return .downloaded
-        }
-    }
 }
 
 extension PlozziOSAppModel {

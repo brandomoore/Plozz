@@ -7,6 +7,33 @@ import os
 
 @MainActor
 final class PlaybackDiagnosticsSamplerTests: XCTestCase {
+    func testPassthroughAndSourceQualityFollowIndependentRouteAndTrackChanges() {
+        let sampler = PlaybackDiagnosticsSampler()
+        defer { sampler.stop() }
+        var audio: MediaSourceMetadata.AudioStream? = .init(codec: "eac3", profile: "Atmos")
+        var telemetry: EngineLiveTelemetry? = .init(audioPipelineDescription: "Stream-copy (EAC3+JOC Atmos)",
+                                                    audioDelivery: .streamCopy, hdmiPassthroughActive: false)
+        sampler.start(player: nil, mode: .plozzigen, engineTelemetry: { telemetry },
+                      probedFacts: { .init(activeAudioTrack: audio) }, includesSystemMetrics: false)
+        sampler.sampleTick()
+        XCTAssertEqual(sampler.latest?.hdmiPassthroughDescription, "Inactive")
+        XCTAssertEqual(sampler.latest?.audioSourceQuality, "Lossy")
+        telemetry = .init(audioDelivery: .streamCopy, hdmiPassthroughActive: true)
+        sampler.sampleTick()
+        XCTAssertEqual(sampler.latest?.hdmiPassthroughDescription, "Active")
+        XCTAssertEqual(sampler.latest?.audioSourceQuality, "Lossy")
+        audio = .init(codec: "truehd", profile: "Atmos")
+        telemetry = .init(audioDelivery: .decoded, hdmiPassthroughActive: false)
+        sampler.sampleTick()
+        XCTAssertEqual(sampler.latest?.hdmiPassthroughDescription, "Inactive")
+        XCTAssertEqual(sampler.latest?.audioSourceQuality, "Lossless")
+        audio = nil
+        telemetry = nil
+        sampler.sampleTick()
+        XCTAssertNil(sampler.latest?.hdmiPassthroughDescription)
+        XCTAssertNil(sampler.latest?.audioSourceQuality)
+    }
+
     func testAudioDeliveryRefreshesAcrossLiveRoutesSeekingMissingTelemetryAndRestart() {
         let sampler = PlaybackDiagnosticsSampler()
         defer { sampler.stop() }

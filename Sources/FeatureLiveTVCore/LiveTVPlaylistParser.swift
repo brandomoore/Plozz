@@ -10,6 +10,11 @@ public struct LiveTVPlaylistImport: Codable, Sendable {
     public let declaredGuideURLs: [URL]
     public let permitsPersistence: Bool
     public let originURL: URL?
+    var replayTemplates: [String: M3UReplayTemplate] = [:]
+
+    private enum CodingKeys: String, CodingKey {
+        case channels, entryCount, skippedEntryCount, declaredGuideURLs, permitsPersistence, originURL
+    }
 
     public init(
         channels: [LiveTVPrototypeChannel], entryCount: Int, skippedEntryCount: Int,
@@ -32,13 +37,28 @@ public struct LiveTVPlaylistImport: Codable, Sendable {
                     logoURL: $0.logoURL, streamURL: $0.streamURL,
                     logoNeedsDarkBackground: $0.logoNeedsDarkBackground,
                     guideID: $0.guideID, guideName: $0.guideName, httpHeaders: $0.httpHeaders,
-                    language: $0.language, country: $0.country, groups: $0.groups
+                    language: $0.language, country: $0.country, groups: $0.groups,
+                    replayAvailability: $0.replayTemplate?.availability
                 )
             },
             entryCount: result.entryCount, skippedEntryCount: result.skippedEntryCount,
             declaredGuideURLs: result.declaredGuideURLs, permitsPersistence: result.permitsPersistence,
             originURL: result.originURL
         )
+        for channel in result.channels {
+            if let template = channel.replayTemplate { replayTemplates[channel.id] = template }
+        }
+    }
+
+    func replacingChannels(_ replacements: [LiveTVPrototypeChannel]) -> Self {
+        var result = Self(channels: replacements, entryCount: entryCount, skippedEntryCount: skippedEntryCount,
+                          declaredGuideURLs: declaredGuideURLs, permitsPersistence: permitsPersistence, originURL: originURL)
+        if !replayTemplates.isEmpty {
+            for (original, replacement) in zip(channels, replacements) {
+                if let template = replayTemplates[original.id] { result.replayTemplates[replacement.id] = template }
+            }
+        }
+        return result
     }
 }
 

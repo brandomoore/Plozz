@@ -83,6 +83,29 @@ final class PlaybackInfoRequestCoordinatorTests: XCTestCase {
         XCTAssertEqual(inventoryCalls, 1)
     }
 
+    func testDetailPreparationNeverQueuesBehindExplicitWork() async throws {
+        let coordinator = PlaybackInfoRequestCoordinator()
+        let release = Gate()
+        let active = Task {
+            try await coordinator.run(server: "server") {
+                await release.wait()
+                return try Self.response()
+            }
+        }
+        await waitForReaders(1, in: coordinator)
+        do {
+            _ = try await coordinator.inventory(
+                server: "server", key: .init(scope: UUID(), userID: "user", itemID: "next"), onlyIfIdle: true
+            ) {
+                XCTFail("A speculative read must not start on a busy server.")
+                return try Self.response()
+            }
+            XCTFail("Expected busy admission.")
+        } catch is PlaybackInfoRequestCoordinator.ServerBusy {}
+        await release.open()
+        _ = try await active.value
+    }
+
     func testQueuedWorkKeepsItsOwnTaskLocalContext() async throws {
         let coordinator = PlaybackInfoRequestCoordinator()
         let entered = Gate()
@@ -271,6 +294,53 @@ final class PlaybackInfoRequestCoordinatorTests: XCTestCase {
                 XCTFail("The server's Retry-After outlives the local backoff.")
             } catch { XCTAssertEqual(error as? AppError, failure) }
         }
+    }
+
+    func testInventoryRecoversFromOneRateLimitAndSurfacesRepeatedRefusal() async throws {
+        for recovers in [true, false] {
+            let coordinator = PlaybackInfoRequestCoordinator(backoff: .zero)
+            let calls = Counter()
+            let failure = AppError.rateLimited(retryAfter: 0.02)
+            let start = ContinuousClock.now
+            do {
+                let result = try await coordinator.inventory(
+                    server: "server", key: .init(scope: UUID(), userID: "user", itemID: "movie")
+                ) {
+                    await calls.increment()
+                    guard await calls.value > 1, recovers else { throw failure }
+                    return try Self.response()
+                }
+                XCTAssertTrue(recovers)
+                XCTAssertEqual(result.MediaSources.first?.Id, "file")
+            } catch {
+                XCTAssertFalse(recovers)
+                XCTAssertEqual(error as? AppError, failure)
+            }
+            let count = await calls.value
+            XCTAssertEqual(count, 2)
+            XCTAssertGreaterThanOrEqual(start.duration(to: .now), .milliseconds(20))
+        }
+    }
+
+    func testDismissingDuringInventoryCooldownDoesNotStartAnotherRequest() async throws {
+        let coordinator = PlaybackInfoRequestCoordinator(backoff: .zero)
+        let failure = AppError.rateLimited(retryAfter: 20)
+        do {
+            _ = try await coordinator.run(server: "server") { throw failure }
+            XCTFail("Expected initial refusal")
+        } catch { XCTAssertEqual(error as? AppError, failure) }
+        let starts = Counter()
+        let pending = Task {
+            try await coordinator.inventory(server: "server", key: .init(scope: UUID(), userID: "u", itemID: "m")) {
+                await starts.increment()
+                return try Self.response()
+            }
+        }
+        pending.cancel()
+        do { _ = try await pending.value; XCTFail("Expected cancellation") }
+        catch { XCTAssertTrue(error is CancellationError) }
+        let calls = await starts.value
+        XCTAssertEqual(calls, 0)
     }
 
     func testExplicitRetryCanProceedAfterBackoffExpires() async throws {

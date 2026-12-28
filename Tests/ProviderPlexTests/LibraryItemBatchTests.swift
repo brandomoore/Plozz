@@ -11,6 +11,22 @@ final class LibraryItemBatchTests: XCTestCase {
         ), http: http)
     }
 
+    func testTagBrowseUsesFreeformTagsNotGenreOrLabelAndKeepsTheRawCursor() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/library/sections/4/all", json: """
+        {"MediaContainer":{"offset":20,"totalSize":24,"Metadata":[
+          {"ratingKey":"1","type":"movie","title":"Other","Label":[{"tag":"Space"}],"Genre":[{"tag":"Space"}]},
+          {"ratingKey":"2","type":"movie","title":"First","Tag":[{"tag":"SPACE"}]},
+          {"ratingKey":"3","type":"movie","title":"Other","Tag":[{"tag":"Spacesuit"}]}
+        ]}}
+        """)
+        let page = try await provider(http: http).taggedPage("Space", in: "4", kind: .movie, start: 20, limit: 3)
+        XCTAssertEqual(page.items.map(\.id), ["2"])
+        XCTAssertEqual(page.items.first?.libraryID, "4")
+        XCTAssertEqual(page.nextOffset, 23)
+        XCTAssertEqual(http.sentPaths, ["/library/sections/4/all"])
+    }
+
     func testBatchRetainsNativeTitlesArtworkIdentityAndWatchState() async throws {
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/library/metadata/1,2", json: """
@@ -39,6 +55,34 @@ final class LibraryItemBatchTests: XCTestCase {
         """)
         let items = try await provider(http: http).libraryItems(ids: ["1", "2"])
         XCTAssertEqual(items.map(\.id), ["2"])
+    }
+
+    func testEpisodeDownloadBatchMatchesIndividualDetailEvenWhenSeasonChildrenAreSparse() async throws {
+        let http = StubHTTPClient()
+        let episode = """
+        {"ratingKey":"1","type":"episode","title":"Pilot","Media":[
+          {"id":101,"height":1080,"Part":[{"key":"/library/parts/11/file","file":"Pilot.HD.mkv"}]},
+          {"id":102,"height":2160,"Part":[{"key":"/library/parts/12/file","file":"Pilot.UHD.mkv"}]}]}
+        """
+        http.stub(pathSuffix: "/library/metadata/3/children", json: """
+        {"MediaContainer":{"Metadata":[{"ratingKey":"1","type":"episode","title":"Pilot",
+          "Media":[{"id":101,"height":1080}]}]}}
+        """)
+        http.stub(pathSuffix: "/library/metadata/1,2", json: """
+        {"MediaContainer":{"Metadata":[{"ratingKey":"2","type":"episode","title":"Second"},\(episode)]}}
+        """)
+        http.stub(pathSuffix: "/library/metadata/1", json: """
+        {"MediaContainer":{"Metadata":[\(episode)]}}
+        """)
+        let source: any DownloadVersionBatchProviding = provider(http: http)
+        let children = try await source.children(of: "3")
+        XCTAssertFalse(try XCTUnwrap(children.first).hasMultipleVersions)
+        let batch = try await source.downloadVersionItems(ids: ["1", "2"])
+        let exact = try XCTUnwrap(batch.first { $0.id == "1" })
+        let detail = try await source.item(id: "1")
+        XCTAssertEqual(exact.versions, detail.versions)
+        XCTAssertEqual(exact.versions.map(\.playbackMediaSourceID), ["101", "102"])
+        XCTAssertEqual(exact.versions.map(\.fileName), ["Pilot.HD.mkv", "Pilot.UHD.mkv"])
     }
 
     func testUnexpectedMissingAndDuplicateRatingKeysFail() async {

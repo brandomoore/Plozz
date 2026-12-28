@@ -3,6 +3,7 @@ import SwiftUI
 import CoreModels
 import CoreNetworking
 import CoreText
+import SharedRendering
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -39,19 +40,10 @@ private struct MediaBadgeScaleKey: EnvironmentKey {
 }
 
 private struct MetadataTextScaleKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 1
-}
-
-private struct ContentRatingVisibilityKey: EnvironmentKey {
-    static let defaultValue = ContentRatingSettingsStore.defaultShowsRatings
+    static let defaultValue: CGFloat? = nil
 }
 
 extension EnvironmentValues {
-    public var plozzShowsContentRatings: Bool {
-        get { self[ContentRatingVisibilityKey.self] }
-        set { self[ContentRatingVisibilityKey.self] = newValue }
-    }
-
     public var mediaBadgeScale: CGFloat {
         get { self[MediaBadgeScaleKey.self] }
         set { self[MediaBadgeScaleKey.self] = newValue }
@@ -59,14 +51,22 @@ extension EnvironmentValues {
 
     /// Scales text and its badge artwork together, independently of compact badge styling.
     public var metadataTextScale: CGFloat {
-        get { self[MetadataTextScaleKey.self] }
+        get { self[MetadataTextScaleKey.self] ?? 1 }
         set { self[MetadataTextScaleKey.self] = newValue }
+    }
+
+    fileprivate var mediaChipTextScale: CGFloat {
+        #if os(tvOS)
+        self[MetadataTextScaleKey.self] ?? MetadataBadgeSpacing.textScale(for: dynamicTypeSize)
+        #else
+        metadataTextScale
+        #endif
     }
 }
 
 public struct MediaBadgeRow: View {
     @Environment(\.mediaBadgeScale) private var containerScale
-    @Environment(\.metadataTextScale) private var textScale
+    @Environment(\.mediaChipTextScale) private var textScale
     private var scale: CGFloat { containerScale * textScale }
     private let badges: [MediaBadge]
 
@@ -87,9 +87,11 @@ public struct MediaBadgeRow: View {
 public struct MetadataMediaBadgeChip: View {
     private let badge: MediaBadge
     private let adjacentSpacing: CGFloat?
+    #if !os(tvOS)
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #endif
     @Environment(\.mediaBadgeScale) private var containerScale
-    @Environment(\.metadataTextScale) private var contentScale
+    @Environment(\.mediaChipTextScale) private var contentScale
 
     public init(badge: MediaBadge, adjacentSpacing: CGFloat? = nil) {
         self.badge = badge
@@ -99,21 +101,26 @@ public struct MetadataMediaBadgeChip: View {
     public var body: some View {
         MediaBadgeChip(
             badge: badge,
-            adjacentSpacing: adjacentSpacing ?? MetadataBadgeSpacing.betweenBadges * containerScale * textScale * contentScale
+            adjacentSpacing: adjacentSpacing ?? MetadataBadgeSpacing.betweenBadges * containerScale * textScale
         )
-            .environment(\.mediaBadgeScale, containerScale * compactScale * textScale)
+            .environment(\.mediaBadgeScale, containerScale * compactScale)
+            .environment(\.metadataTextScale, textScale)
     }
 
     private var compactScale: CGFloat {
         #if os(iOS)
-        18 / (badge.style == .prominent ? 22 : 26)
+        badge.compactFormatScale
         #else
         0.75
         #endif
     }
 
     private var textScale: CGFloat {
-        MetadataBadgeSpacing.textScale(for: dynamicTypeSize)
+        #if os(tvOS)
+        contentScale
+        #else
+        MetadataBadgeSpacing.textScale(for: dynamicTypeSize) * contentScale
+        #endif
     }
 }
 
@@ -121,9 +128,8 @@ public struct MetadataMediaBadgeChip: View {
 public struct MediaBadgeChip: View {
     private let badge: MediaBadge
     private let adjacentSpacing: CGFloat?
-    @Environment(\.themePalette) private var palette
     @Environment(\.mediaBadgeScale) private var containerScale
-    @Environment(\.metadataTextScale) private var textScale
+    @Environment(\.mediaChipTextScale) private var textScale
     private var scale: CGFloat { containerScale * textScale }
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     #if os(iOS)
@@ -145,15 +151,8 @@ public struct MediaBadgeChip: View {
         Group {
             if badge.style == .rating {
                 certificate
-            } else if badge.style == .prominent {
-                formatLabel
-                    .foregroundStyle(palette.backgroundBase)
-                    .padding(.horizontal, 6 * scale)
-                    .frame(height: 22 * scale)
-                    .background(palette.primaryText, in:
-                        RoundedRectangle(cornerRadius: 6 * scale, style: .continuous))
             } else {
-                outlinedFormat
+                MediaFormatBadge(badge: badge, scale: scale, font: PorcelainBadgeFont.font)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -165,50 +164,15 @@ public struct MediaBadgeChip: View {
         .accessibilityLabel(Text(verbatim: badge.accessibilityText))
     }
 
-    private var formatLabel: some View {
-        Text(verbatim: badge.compactDisplayLabel)
-            .font(PorcelainBadgeFont.font(size: 15 * scale, weight: 650))
-            .tracking(-0.2 * scale)
-            .lineLimit(1)
-            .environment(\.layoutDirection, .leftToRight)
-    }
-
-    private var outlinedFormat: some View {
-        HStack(spacing: 0) {
-            formatLabel
-                .padding(.leading, 8 * scale)
-                .padding(.trailing, (badge.detail?.isEmpty == false ? 4 : 8) * scale)
-            if let detail = badge.detail, !detail.isEmpty {
-                Text(verbatim: detail)
-                    .font(PorcelainBadgeFont.font(size: 12.5 * scale, weight: 600))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .padding(.leading, 4 * scale)
-                    .padding(.trailing, 7 * scale)
-                    .frame(height: 26 * scale)
-                    .background(palette.primaryText.opacity(0.11))
-                    .overlay(alignment: .leading) {
-                        Rectangle()
-                            .fill(palette.primaryText.opacity(0.28))
-                            .frame(width: scale)
-                    }
-            }
-        }
-        .foregroundStyle(palette.primaryText)
-        .frame(height: 26 * scale)
-        .background(badge.isAudio ? Color.clear : palette.primaryText.opacity(0.15))
-        .clipShape(Capsule())
-        .overlay {
-            Capsule().strokeBorder(palette.primaryText.opacity(0.72), lineWidth: scale)
-        }
-        .environment(\.layoutDirection, .leftToRight)
-    }
-
     private var certificate: some View {
         let rating = ContentRatingPresentation(badge.label)
         return HStack(spacing: 4 * scale) {
             Text(verbatim: rating.label)
+                #if os(tvOS)
+                .font(.custom("Bungee-Regular", fixedSize: ratingFontSize * scale))
+                #else
                 .font(.custom("Bungee-Regular", size: ratingFontSize * scale))
+                #endif
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: 150 * scale)
@@ -258,19 +222,6 @@ public struct MediaBadgeChip: View {
         #else
         3
         #endif
-    }
-}
-
-extension MediaBadge {
-    var compactDisplayLabel: String {  // l10n:content - technical format/codec names and standard abbreviations
-        switch label {
-        case "Dolby Vision": "DV"
-        case "Dolby Digital+": "DD+"
-        case "Dolby Digital": "DD"
-        case "Dolby TrueHD": "TrueHD"
-        case "Dolby Atmos": "Atmos"
-        default: label
-        }
     }
 }
 

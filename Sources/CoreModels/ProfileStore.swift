@@ -20,10 +20,14 @@ import OSLog
 public protocol ProfilePersisting: Sendable {
     /// All profiles, in stable (created-at) order.
     func loadProfiles() -> [Profile]
+    func readProfiles() throws -> [Profile]
     /// Replaces the full profile list.
     func saveProfiles(_ profiles: [Profile])
+    func readSourceMigration() throws -> ProfileSourceMigration?
+    func writeSourceMigration(_ migration: ProfileSourceMigration) throws
     /// The selected profile id, if one was persisted.
     func activeProfileID() -> String?
+    func activeProfileID(in roster: [Profile]) -> String?
     /// Persists (or clears) the selected profile id.
     func setActiveProfileID(_ id: String?)
     /// When each profile was last opened **on this device**, keyed by profile id.
@@ -92,6 +96,15 @@ public protocol ProfilePersisting: Sendable {
 }
 
 extension ProfilePersisting {
+    public func readProfiles() throws -> [Profile] { loadProfiles() }
+    public func activeProfileID(in roster: [Profile]) -> String? {
+        guard let id = activeProfileID(), roster.contains(where: { $0.id == id }) else { return nil }
+        return id
+    }
+    public func readSourceMigration() throws -> ProfileSourceMigration? { nil }
+    public func writeSourceMigration(_ migration: ProfileSourceMigration) throws {
+        throw ProfilesModel.AccountSelectionError.unavailable
+    }
     // Default no-op implementations so optional stores (tests/previews) do not
     // need to opt into the household-preferences additions to keep compiling.
     public func firstRunProfileSetupComplete() -> Bool { false }
@@ -106,6 +119,13 @@ extension ProfilePersisting {
     public func readActiveAccountIDs(forProfile profileID: String) throws -> [String]? {
         activeAccountIDs(forProfile: profileID)
     }
+}
+
+/// Installation-local cutover evidence. IDs only; never credentials or source URLs.
+public struct ProfileSourceMigration: Codable, Equatable, Sendable {
+    var pending: [String: [String]]
+    var recoveryProfileID: String?
+    var recoveryAccountIDs: Set<String>
 }
 
 public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
@@ -125,6 +145,7 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
     #endif
 
     private let profilesKey = "com.plozz.profiles.v1"
+    private let sourceMigrationKey = "com.plozz.profiles.sourceMembership.v1"
     private let pendingSharedMembershipKeysKey = "com.plozz.profiles.pendingSharedMembershipKeys"
     private let activeProfileIDKey = "com.plozz.profiles.activeID"
     private let perProfileActiveAccountsPrefix = "com.plozz.profile.activeAccounts."
@@ -153,12 +174,20 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         self.secureStore = secureStore
     }
 
+    #if os(tvOS)
+    @MainActor
+    fileprivate func prepareInterface(for profiles: [Profile], root: String?) throws -> TVProfileInterfaceStore? {
+        guard let secureStore, lock.withLock({ didMigrateShared }) else { return nil }
+        return try TVProfileInterfaceStore(defaults: defaults, household: secureStore, profiles: profiles, root: root)
+    }
+    #endif
+
     // MARK: Profiles
 
     /// Read-only installation evidence, before bootstrap creates a default.
     public func hasPersistedProfiles() throws -> Bool {
         lock.lock(); defer { lock.unlock() }
-        if defaults.data(forKey: profilesKey) != nil { return true }
+        if try defaultsDataLocked(profilesKey) != nil { return true }
         return try secureStore?.readString(for: profilesKey) != nil
     }
 
@@ -167,17 +196,56 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         return loadProfilesLocked()
     }
 
+    public func readProfiles() throws -> [Profile] {
+        lock.lock(); defer { lock.unlock() }
+        let data = try readProfileDataLocked(profilesKey)
+        return try data.map { try JSONDecoder().decode([Profile].self, from: $0) } ?? []
+    }
+
     public func saveProfiles(_ profiles: [Profile]) {
         lock.lock(); defer { lock.unlock() }
         saveProfilesLocked(profiles)
     }
 
+    public func readSourceMigration() throws -> ProfileSourceMigration? {
+        lock.lock(); defer { lock.unlock() }
+        let data: Data?
+        if let secureStore {
+            data = try secureStore.readString(for: sourceMigrationKey).map { Data($0.utf8) }
+        } else {
+            data = try defaultsDataLocked(sourceMigrationKey)
+        }
+        return try data.map { try JSONDecoder().decode(ProfileSourceMigration.self, from: $0) }
+    }
+
+    public func writeSourceMigration(_ migration: ProfileSourceMigration) throws {
+        lock.lock(); defer { lock.unlock() }
+        let data = try JSONEncoder().encode(migration)
+        if let secureStore {
+            // Until the shared roster has committed, the per-user defaults still
+            // own its memberships. Never publish a household-wide cutover then.
+            guard ensureSharedMigratedLocked() == nil, didMigrateShared else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try secureStore.setString(String(decoding: data, as: UTF8.self), for: sourceMigrationKey)
+        } else {
+            defaults.set(data, forKey: sourceMigrationKey)
+        }
+    }
+
     public func activeProfileID() -> String? {
         lock.lock(); defer { lock.unlock() }
-        let known = Set(loadProfilesLocked().map(\.id))
-        guard let id = defaults.string(forKey: activeProfileIDKey), known.contains(id) else {
-            return nil
-        }
+        return activeProfileIDLocked(in: loadProfilesLocked())
+    }
+
+    public func activeProfileID(in roster: [Profile]) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return activeProfileIDLocked(in: roster)
+    }
+
+    private func activeProfileIDLocked(in roster: [Profile]) -> String? {
+        guard let id = defaults.string(forKey: activeProfileIDKey),
+              roster.contains(where: { $0.id == id }) else { return nil }
         return id
     }
 
@@ -220,19 +288,24 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
 
     public func readActiveAccountIDs(forProfile profileID: String) throws -> [String]? {
         lock.lock(); defer { lock.unlock() }
-        let data: Data?
-        if let secureStore {
-            if ensureSharedMigratedLocked() != nil {
-                data = defaults.data(forKey: accountsKey(profileID))
-            } else {
-                guard didMigrateShared else { throw CocoaError(.fileReadUnknown) }
-                data = try secureStore.readString(for: accountsKey(profileID)).map { Data($0.utf8) }
-            }
-        } else {
-            data = defaults.data(forKey: accountsKey(profileID))
-        }
-        guard let data else { return nil }
+        guard let data = try readProfileDataLocked(accountsKey(profileID)) else { return nil }
         return try JSONDecoder().decode([String].self, from: data)
+    }
+
+    private func readProfileDataLocked(_ key: String) throws -> Data? {
+        if let secureStore {
+            if ensureSharedMigratedLocked() == nil {
+                guard didMigrateShared else { throw CocoaError(.fileReadUnknown) }
+                return try secureStore.readString(for: key).map { Data($0.utf8) }
+            }
+        }
+        return try defaultsDataLocked(key)
+    }
+
+    private func defaultsDataLocked(_ key: String) throws -> Data? {
+        guard let value = defaults.object(forKey: key) else { return nil }
+        guard let data = value as? Data else { throw CocoaError(.fileReadCorruptFile) }
+        return data
     }
 
     public func setActiveAccountIDs(_ ids: [String], forProfile profileID: String) {
@@ -276,9 +349,23 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
     /// Stored beside the profile list (the shared/secure store), so the whole
     /// household sees one PIN rather than one per Apple TV system user.
     public func parentalPIN() -> ParentalPIN? {
+        try? readParentalPIN()
+    }
+
+    package func householdPIN(in roster: [Profile]) throws -> ParentalPIN? {
+        if let anchor = roster.first, anchor.effectiveParentalPINRevision != nil { return anchor.parentalPIN }
+        return try readParentalPIN()
+    }
+
+    fileprivate func readParentalPIN() throws -> ParentalPIN? {
         lock.lock(); defer { lock.unlock() }
-        guard let data = sharedData(forKey: parentalPINKey) else { return nil }
-        return try? JSONDecoder().decode(ParentalPIN.self, from: data)
+        let data: Data?
+        if let secureStore {
+            data = try secureStore.readString(for: parentalPINKey).map { Data($0.utf8) }
+        } else {
+            data = try defaultsDataLocked(parentalPINKey)
+        }
+        return try data.map { try JSONDecoder().decode(ParentalPIN.self, from: $0) }
     }
 
     public func setParentalPIN(_ value: ParentalPIN?) {
@@ -293,7 +380,10 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
 
     public func resetForDebugging() {
         lock.lock(); defer { lock.unlock() }
-        for key in sharedMigrationMembershipKeys(for: loadProfilesLocked()).union([profilesKey]) {
+        #if os(tvOS)
+        removeShared(forKey: TVProfileInterfaceStore.storageKey)
+        #endif
+        for key in sharedMigrationMembershipKeys(for: loadProfilesLocked()).union([profilesKey, sourceMigrationKey]) {
             removeShared(forKey: key)
             defaults.removeObject(forKey: key)
         }
@@ -310,8 +400,11 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
 
     public func resetForSyncErasure() throws {
         lock.lock(); defer { lock.unlock() }
+        #if os(tvOS)
+        try secureStore?.removeValue(for: TVProfileInterfaceStore.storageKey)
+        #endif
         let keys = sharedMigrationMembershipKeys(for: loadProfilesLocked())
-            .union([profilesKey, legacyAskOnStartupKey, legacyProfilesEnabledKey, firstRunSetupKey, parentalPINKey])
+            .union([profilesKey, sourceMigrationKey, legacyAskOnStartupKey, legacyProfilesEnabledKey, firstRunSetupKey, parentalPINKey])
         for key in keys.sorted() {
             if let secureStore { try secureStore.removeValue(for: key) }
             defaults.removeObject(forKey: key)
@@ -378,11 +471,15 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
                 return []
             }
         } else {
-            existing = loadProfilesLocked()
+            do {
+                existing = try defaultsDataLocked(profilesKey).map {
+                    try JSONDecoder().decode([Profile].self, from: $0)
+                } ?? []
+            } catch { return [] }
         }
         guard existing.isEmpty else { return existing.sorted { $0.createdAt < $1.createdAt } }
 
-        let profile = Profile(
+        var profile = Profile(
             id: Self.defaultProfileID,
             name: defaultName,
             createdAt: Date(timeIntervalSince1970: 0), // sorts first, ahead of any later profile
@@ -391,6 +488,7 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
             // layered on later by `seedDefaultProfileIdentity` and wins).
             avatarEmoji: Profile.randomAvatarEmoji()
         )
+        profile.avatarPhotoDeclined = false
         saveProfilesLocked([profile])
         // Intentionally does *not* persist `activeProfileIDKey`: creating the
         // default profile is not an explicit user pick. The active id is only
@@ -493,7 +591,7 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
                 didMigrateShared = true
                 return nil
             }
-            guard let data = defaults.data(forKey: profilesKey) else {
+            guard let data = try defaultsDataLocked(profilesKey) else {
                 didMigrateShared = true
                 return nil
             }
@@ -504,7 +602,7 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
             // of partial writes. Keep the key journal until the roster commits.
             defaults.set(membershipKeys.sorted(), forKey: pendingSharedMembershipKeysKey)
             for key in membershipKeys.sorted() {
-                if let accData = defaults.data(forKey: key) {
+                if let accData = try defaultsDataLocked(key) {
                     _ = try JSONDecoder().decode([String].self, from: accData)
                     try secureStore.setString(String(decoding: accData, as: UTF8.self), for: key)
                 } else {
@@ -538,7 +636,16 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
 @MainActor
 @Observable
 public final class ProfilesModel {
-    public private(set) var profiles: [Profile]
+    #if os(tvOS)
+    @ObservationIgnored private var interfaceStore: TVProfileInterfaceStore?
+    #endif
+    public private(set) var profiles: [Profile] {
+        didSet {
+            #if os(tvOS)
+            interfaceStore?.updateProfiles(profiles, root: rootNamespaceOwnerID)
+            #endif
+        }
+    }
     /// A last-known profile held during split cloud delivery must not recreate
     /// its deleted cloud record while the remaining roster is still arriving.
     public var profilesForSync: [Profile] { profiles.filter { $0.pendingSyncedDeletion != true } }
@@ -546,6 +653,11 @@ public final class ProfilesModel {
         Set(profiles.filter { $0.pendingSyncedDeletion == true }.map(\.id))
     }
     private var accountSelections: [String: [String]] = [:]
+    /// A failed write is not recovered by reading the *old* grant successfully.
+    private var unconfirmedEdits: [String: [String]] = [:]
+    private var unconfirmedClears: Set<String> = []
+    private var sourceMigration: ProfileSourceMigration?
+    public var sourceMembershipsPrepared: Bool { sourceMigration?.pending.isEmpty == true }
     public private(set) var unconfirmedAccountSelectionProfileIDs: Set<String> = []
 
     public enum AccountSelectionError: Error, Equatable, LocalizedError {
@@ -620,18 +732,34 @@ public final class ProfilesModel {
     ///   - defaultName: name for the default profile created on first run.
     ///   - defaultActiveAccountIDs: the household's existing active account set,
     ///     inherited by the default profile.
-    public init(
+    public convenience init(
         store: ProfilePersisting = ProfileStore(),
         defaultName: String = "Me",
         defaultActiveAccountIDs: [String] = []
     ) {
-        self.store = store
         let migrated = store.migrateLegacyIfNeeded(
             defaultName: defaultName,
             defaultActiveAccountIDs: defaultActiveAccountIDs
         )
+        self.init(store: store, migrated: migrated, legacyPIN: store.parentalPIN())
+    }
+
+    public convenience init(preparingForLaunch store: ProfileStore) throws {
+        let roster = store.migrateLegacyIfNeeded(defaultName: "Me", defaultActiveAccountIDs: [])
+        guard let anchor = roster.first else { throw AccountSelectionError.unavailable }
+        // A revision (including an explicit removal) supersedes the legacy PIN.
+        // Without one, a failed legacy read cannot be treated as an absent PIN.
+        let pin = anchor.effectiveParentalPINRevision == nil ? try store.readParentalPIN() : store.parentalPIN()
+        self.init(store: store, migrated: roster, legacyPIN: pin)
+        #if os(tvOS)
+        interfaceStore = try store.prepareInterface(for: roster, root: rootNamespaceOwnerID)
+        #endif
+    }
+
+    private init(store: ProfilePersisting, migrated: [Profile], legacyPIN: ParentalPIN?) {
+        self.store = store
         self.profiles = migrated
-        let remembered = store.activeProfileID()
+        let remembered = store.activeProfileID(in: migrated)
         self.hasRememberedSelection = remembered != nil
         self.activeProfileID = remembered ?? migrated.first?.id ?? ProfileStore.defaultProfileID
         // Capture who owns the un-namespaced keys, ONCE, and keep it.
@@ -655,7 +783,7 @@ public final class ProfilesModel {
             // becoming some other profile's settings.
             self.rootNamespaceOwnerID = nil
         }
-        self.legacyLocalParentalPIN = store.parentalPIN()
+        self.legacyLocalParentalPIN = legacyPIN
         refreshAccountSelections()
         // Intentionally does *not* persist a defaulted selection: leaving it
         // unstored is what lets a fresh Apple TV system user get the picker.
@@ -765,7 +893,11 @@ public final class ProfilesModel {
     /// The one predicate every surface asks, so a new screen can't accidentally
     /// expose an escalation route the others close.
     public func canEditRestrictedSettings(of profile: Profile) -> Bool {
-        !(profile.isKids && enforcesKidsRestrictions)
+        Self.canEditRestrictedSettings(of: profile, parentalPIN: parentalPIN)
+    }
+
+    package static func canEditRestrictedSettings(of profile: Profile, parentalPIN: ParentalPIN?) -> Bool {
+        !(profile.isKids && parentalPIN != nil)
     }
 
     /// Whether switching from `from` to `to` has to be authorised first.
@@ -775,8 +907,11 @@ public final class ProfilesModel {
     /// closing the one route that matters: the child walking out of their own
     /// profile into an unrestricted one.
     public func requiresParentalPIN(switchingFrom from: Profile, to: Profile) -> Bool {
-        guard enforcesKidsRestrictions else { return false }
-        return from.isKids && !to.isKids
+        Self.requiresParentalPIN(switchingFrom: from, to: to, parentalPIN: parentalPIN)
+    }
+
+    package static func requiresParentalPIN(switchingFrom from: Profile, to: Profile, parentalPIN: ParentalPIN?) -> Bool {
+        parentalPIN != nil && from.isKids && !to.isKids
     }
 
     /// Whether `profile` is the default/primary one (drives `nil`-namespaced
@@ -841,8 +976,10 @@ public final class ProfilesModel {
         plexHomeUserAvatarURL: String? = nil,
         plexHomeUserBindings: [String: PlexHomeUserBinding]? = nil,
         avatarImageURL: String? = nil,
+        avatarPhotoSource: ProfilePhotoSource? = nil,
         avatarEmoji: String? = nil,
         avatarEmojiColorIndex: Int? = nil,
+        avatarPhotoDeclined: Bool? = nil,
         /// Set at CREATION, not by a follow-up `update`, so the profile is never
         /// durably present without it. A second write can fail (or the app can be
         /// killed between the two), and a persisted profile with no gate inherits
@@ -864,22 +1001,32 @@ public final class ProfilesModel {
             plexHomeUserAvatarURL: plexHomeUserAvatarURL,
             plexHomeUserBindings: plexHomeUserBindings,
             avatarImageURL: avatarImageURL,
+            avatarPhotoSource: avatarPhotoSource,
             avatarEmoji: avatarEmoji,
             avatarEmojiColorIndex: avatarEmojiColorIndex,
             plexHomeImportIdentity: plexHomeImportIdentity
         )
+        profile.avatarPhotoDeclined = avatarPhotoDeclined
         profile.isAwaitingSetup = isAwaitingSetup
+        profile.excludesLegacySourceInheritance = true
         // Through the revisioned setter, so a profile is never born with a Kids
         // flag that a stale peer could clear.
         profile.replaceKidsProfile(with: isKidsProfile)
+        // Store even an empty selection before publishing the profile. A new
+        // locally created profile must never be mistaken for an inherited one.
+        setActiveAccountIDs(activeAccountIDs, for: profile.id)
+        guard !unconfirmedAccountSelectionProfileIDs.contains(profile.id) else { return profile }
+        let previousRoster = profiles
         profiles.append(profile)
         profiles.sort { $0.createdAt < $1.createdAt }
+        store.saveProfiles(profiles)
+        guard (try? store.readProfiles()) == profiles else {
+            profiles = previousRoster
+            unconfirmedAccountSelectionProfileIDs.insert(profile.id)
+            return profile
+        }
         if profiles.contains(where: { $0.pendingSyncedDeletion == true }) {
             applySyncedProfileDTOs([:], deletions: [])
-        }
-        store.saveProfiles(profiles)
-        if !activeAccountIDs.isEmpty {
-            setActiveAccountIDs(activeAccountIDs, for: profile.id)
         }
         return profiles.first(where: { $0.id == profile.id }) ?? profile
     }
@@ -934,6 +1081,8 @@ public final class ProfilesModel {
             // child can do, which are resolved by revision so a stale sender
             // can't clear a Profile Lock, a Kids flag, or the Parental PIN.
             var incoming = p
+            incoming.excludesLegacySourceInheritance = byID[p.id]?.excludesLegacySourceInheritance
+            if byID[p.id] == nil { incoming.excludesLegacySourceInheritance = true }
             if let local = byID[p.id] { incoming.resolveSecurityFields(against: local) }
             byID[p.id] = incoming
         }
@@ -959,7 +1108,9 @@ public final class ProfilesModel {
             byID[p.id] = p
         }
         var changed = false
-        for p in incoming {
+        for var p in incoming {
+            p.excludesLegacySourceInheritance = byID[p.id]?.excludesLegacySourceInheritance
+            if byID[p.id] == nil { p.excludesLegacySourceInheritance = true }
             if byID[p.id] != p { changed = true }   // add or update (default included)
             if byID[p.id] == nil { order.append(p.id) }
             byID[p.id] = p
@@ -977,7 +1128,8 @@ public final class ProfilesModel {
     /// reproduces the exact same canonical bytes (the round-trip invariant). The
     /// original/default profile follows the same deletion rules as every other
     /// profile. A last-known deletion waits for the rest of a split cloud roster.
-    public func applySyncedProfileDTOs(_ upserts: [String: ProfileSyncDTO], deletions: Set<String>) {
+    public func applySyncedProfileDTOs(_ upserts: [String: ProfileSyncDTO], deletions: Set<String>,
+                                       photoSources: ProfilePhotoSourceSyncMap = .identity) {
         // Captured before the apply, so the fall-through below can tell whether
         // the profile leaving was a restricted one.
         let outgoingActive = activeProfile
@@ -992,10 +1144,12 @@ public final class ProfilesModel {
         for (id, dto) in upserts {
             guard !deletions.contains(id) else { continue }
             if let existing = byID[id] {
-                let merged = dto.merged(into: existing)
+                let merged = dto.merged(into: existing, photoSources: photoSources)
                 if merged != existing { byID[id] = merged; changed = true }
             } else {
-                byID[id] = dto.makeProfile(); order.append(id); changed = true
+                var profile = dto.makeProfile(photoSources: photoSources)
+                profile.excludesLegacySourceInheritance = true
+                byID[id] = profile; order.append(id); changed = true
             }
         }
         for id in deletions {
@@ -1041,6 +1195,47 @@ public final class ProfilesModel {
         store.saveProfiles(profiles)
     }
 
+    public func setSourceName(_ name: String, accountID: String, for profileID: String) throws {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard activeProfileID == profileID, !name.isEmpty, name.utf8.count <= 512,
+              let index = profiles.firstIndex(where: { $0.id == profileID }),
+              try confirmedSourceMembership(for: profileID).contains(accountID),
+              try store.readProfiles() == profiles else { throw AccountSelectionError.unavailable }
+        var updated = profiles
+        var names = updated[index].sourceNames ?? [:]
+        names[accountID] = name
+        updated[index].sourceNames = names
+        store.saveProfiles(updated)
+        guard try store.readProfiles() == updated else { throw AccountSelectionError.unavailable }
+        profiles = updated
+    }
+
+    /// `relinks` claims a source this device can't resolve (written by another
+    /// device's account) when it names the same server user as `source`.
+    public func applyServerPhoto(_ url: URL?, source: ProfilePhotoSource, publicURL: URL? = nil,
+                                 relinks: (ProfilePhotoSource) -> Bool = { _ in false },
+                                 restores: (Profile) -> Bool = { _ in false },
+                                 legacySource: (String?) -> ProfilePhotoSource?) throws {
+        var updated = profiles
+        for index in updated.indices where updated[index].pendingSyncedDeletion != true {
+            let current = updated[index]
+            // A profile whose photo was lost (not removed) still knows its server
+            // user, so that user's current photo is restored.
+            let matches = current.avatarPhotoSource.map { $0 == source || relinks($0) }
+                ?? (legacySource(current.avatarImageURL) == source
+                    || (url != nil && current.awaitsServerPhoto && restores(current)))
+            if matches {
+                updated[index].setAvatarPhoto(url?.absoluteString, source: source,
+                                              publicURL: url == nil ? nil : publicURL?.absoluteString)
+            }
+        }
+        guard updated != profiles else { return }
+        guard try store.readProfiles() == profiles else { throw AccountSelectionError.unavailable }
+        store.saveProfiles(updated)
+        guard try store.readProfiles() == updated else { throw AccountSelectionError.unavailable }
+        profiles = updated
+    }
+
     // MARK: First-run setup
 
     /// Whether the one-time first-run profile setup has completed.
@@ -1070,13 +1265,16 @@ public final class ProfilesModel {
     /// whoever just signed in. Only the default profile is touched, and empty
     /// values are ignored. Returns the updated profile (`nil` if none exists).
     @discardableResult
-    public func seedDefaultProfileIdentity(name: String, avatarImageURL: String?) -> Profile? {
+    public func seedDefaultProfileIdentity(name: String, avatarImageURL: String?,
+                                           photoSource: ProfilePhotoSource? = nil) -> Profile? {
         guard var profile = profiles.first else { return nil }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedName.isEmpty { profile.name = trimmedName }
-        if let avatarImageURL,
-           !avatarImageURL.trimmingCharacters(in: .whitespaces).isEmpty {
-            profile.avatarImageURL = avatarImageURL
+        let photoURL = avatarImageURL.flatMap {
+            $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0
+        }
+        if profile.awaitsServerPhoto || (photoSource != nil && profile.avatarPhotoSource == photoSource && profile.avatarImageURL == nil) {
+            profile.setAvatarPhoto(photoURL, source: photoSource)
         }
         update(profile)
         return profile
@@ -1097,10 +1295,16 @@ public final class ProfilesModel {
     }
 
     private func reloadPristineDefault() {
+        #if os(tvOS)
+        interfaceStore?.reset()
+        #endif
+        sourceMigration = nil
+        unconfirmedEdits = [:]
+        unconfirmedClears = []
         let migrated = store.migrateLegacyIfNeeded(defaultName: "Me", defaultActiveAccountIDs: [])
         profiles = migrated
         refreshAccountSelections()
-        let remembered = store.activeProfileID()
+        let remembered = store.activeProfileID(in: migrated)
         hasRememberedSelection = remembered != nil
         activeProfileID = remembered ?? migrated.first?.id ?? ProfileStore.defaultProfileID
     }
@@ -1137,6 +1341,8 @@ public final class ProfilesModel {
         preserveHouseholdPIN(in: &next)
         profiles = next
         accountSelections[id] = nil
+        unconfirmedEdits[id] = nil
+        unconfirmedClears.remove(id)
         unconfirmedAccountSelectionProfileIDs.remove(id)
         store.saveProfiles(profiles)
         // Keep the persisted former owner's ID as an abandonment marker. Clearing
@@ -1164,17 +1370,31 @@ public final class ProfilesModel {
 
     // MARK: Per-profile active accounts
 
-    /// The account subset for a profile, or `fallback` when it never set one.
+    /// Device Setup transfers explicit choices only. Omission preserves the
+    /// receiver's selection; an explicit empty list revokes every source.
+    package func applySetupMemberships(from snapshot: SyncConfigSnapshot, receiverWasConfigured: Bool,
+                                       restrictToAccountID: String? = nil) {
+        guard restrictToAccountID == nil else { return }
+        let accounts = Set(snapshot.accounts.map(\.id))
+        let local = Set(profilesForSync.map(\.id))
+        for profile in snapshot.profiles {
+            guard local.contains(profile.id),
+                  !receiverWasConfigured || profile.id != ProfileStore.defaultProfileID,
+                  let ids = snapshot.profileMemberships[profile.id] else { continue }
+            setActiveAccountIDs(ids.filter(accounts.contains), for: profile.id)
+        }
+    }
+
+    /// Absence no longer authorizes a live household fallback. Legacy sets are
+    /// frozen once by the account hub before it admits any source mutation.
     public func activeAccountIDs(for profileID: String, fallback: [String]) -> [String] {
-        storedActiveAccountIDs(for: profileID) ?? fallback
+        storedActiveAccountIDs(for: profileID) ?? []
     }
 
     /// The profile's *explicit* stored selection, or `nil` when it never chose
     /// one. Unlike ``activeAccountIDs(for:fallback:)`` this preserves the
-    /// difference between "never chose" (`nil` ⇒ default to all servers) and
-    /// "chose to watch nothing" (`[]`) — the distinction the per-server master
-    /// toggle on Settings → Your Servers & Libraries depends on to be able to
-    /// turn a server (and the last remaining server) off.
+    /// distinction between the absent wire value and an explicit empty list.
+    /// Neither grants access after cutover.
     /// Unreadable selections deny all accounts until a non-rendering retry succeeds;
     /// use `confirmedAccountMemberships()` for transfer instead of serializing that denial.
     public func storedActiveAccountIDs(for profileID: String) -> [String]? {
@@ -1182,15 +1402,200 @@ public final class ProfilesModel {
     }
 
     public func setActiveAccountIDs(_ ids: [String], for profileID: String) {
-        store.setActiveAccountIDs(ids, forProfile: profileID)
+        do {
+            try writeMembership(ids, for: profileID, replacing: true)
+        } catch {
+            unconfirmedAccountSelectionProfileIDs.insert(profileID)
+        }
+    }
+
+    /// A synced deletion represents no source access, not an invitation to
+    /// inherit accounts. Preserve the absent wire value for sync round trips.
+    public func clearActiveAccountIDs(for profileID: String) {
+        // An early synced clear must not be reinterpreted as legacy inheritance
+        // when an interrupted cutover resumes. Mark the existing profile before
+        // removing its wire value; unrecognized incoming profiles never inherit.
+        if sourceMigration?.pending.isEmpty != true,
+           var local = profiles.first(where: { $0.id == profileID }),
+           local.excludesLegacySourceInheritance != true {
+            local.excludesLegacySourceInheritance = true
+            update(local)
+            do { try confirmPersistedProfile(local) } catch {
+                setActiveAccountIDs([], for: profileID)
+                return
+            }
+        }
+        unconfirmedEdits[profileID] = nil
+        unconfirmedClears.insert(profileID)
+        store.clearActiveAccountIDs(forProfile: profileID)
         refreshAccountSelection(for: profileID)
     }
 
-    /// Clear a profile's explicit account selection (a synced membership deletion →
-    /// revert to "watches all servers").
-    public func clearActiveAccountIDs(for profileID: String) {
-        store.clearActiveAccountIDs(forProfile: profileID)
-        refreshAccountSelection(for: profileID)
+    public func confirmPersistedProfile(_ profile: Profile) throws {
+        guard try store.readProfiles().contains(profile), profiles.contains(profile),
+              profile.pendingSyncedDeletion != true else { throw AccountSelectionError.unavailable }
+    }
+
+    public func confirmedSourceRoster() throws -> [Profile] {
+        let durable = try store.readProfiles()
+        let ids = Set(durable.map(\.id))
+        guard !ids.isEmpty, !ids.contains(""), ids.count == durable.count, ids == Set(profiles.map(\.id)) else {
+            throw AccountSelectionError.unavailable
+        }
+        return durable
+    }
+
+    private func writeMembership(_ ids: [String], for id: String, replacing: Bool = false) throws {
+        unconfirmedClears.remove(id)
+        do {
+            // An explicit replacement needs no prior value. A failed readback
+            // still suspends access until the requested selection is confirmed.
+            if try replacing || store.readActiveAccountIDs(forProfile: id) != ids {
+                store.setActiveAccountIDs(ids, forProfile: id)
+            }
+            guard try store.readActiveAccountIDs(forProfile: id) == ids else {
+                throw AccountSelectionError.unavailable
+            }
+            accountSelections[id] = ids
+            unconfirmedEdits[id] = nil
+            unconfirmedAccountSelectionProfileIDs.remove(id)
+        } catch {
+            unconfirmedEdits[id] = ids
+            unconfirmedAccountSelectionProfileIDs.insert(id)
+            throw AccountSelectionError.unavailable
+        }
+    }
+
+    /// Receives the complete, pre-mutation legacy household selection, never an
+    /// error-shaped empty array. Persist the plan first: interrupted conversions
+    /// can only retry the original IDs, even if the account roster later grows.
+    public func prepareSourceMemberships(
+        legacy: () throws -> (active: [String], playlists: Set<String>)
+    ) throws {
+        if sourceMigration?.pending.isEmpty == true { return }
+        let roster = try confirmedSourceRoster()
+        var plan: ProfileSourceMigration
+        if let saved = try store.readSourceMigration() {
+            plan = saved
+            // Another model may have completed the cutover since our initial
+            // read. Adopt its durable grants AND removals, not our older cache.
+            if saved.pending.isEmpty { refreshAccountSelections() }
+        } else {
+            let snapshot = try legacy()
+            let eligible = roster.filter { $0.excludesLegacySourceInheritance != true && $0.pendingSyncedDeletion != true }
+            let singleViewer = roster.count == 1 && eligible.count == 1
+            // Freeze the roster and limits BEFORE reading any memberships. An
+            // unreadable peer can delay conversion but never enlarge its scope.
+            plan = ProfileSourceMigration(
+                pending: Dictionary(eligible.map { ($0.id, snapshot.active) }, uniquingKeysWith: { first, _ in first }),
+                recoveryProfileID: singleViewer ? roster[0].id : nil,
+                recoveryAccountIDs: singleViewer ? snapshot.playlists.intersection(snapshot.active) : []
+            )
+            try persistSourcePlan(plan)
+        }
+        if !plan.pending.isEmpty {
+            for profile in roster where plan.pending[profile.id] != nil {
+                let id = profile.id
+                guard profile.excludesLegacySourceInheritance != true, profile.pendingSyncedDeletion != true,
+                      let ids = plan.pending[id] else {
+                    if plan.recoveryProfileID == id { plan.recoveryAccountIDs = [] }
+                    continue
+                }
+                if unconfirmedEdits[id] != nil || unconfirmedClears.contains(id) {
+                    // Retry an interrupted conversion only against its frozen
+                    // target. Never restore an unrelated failed user edit.
+                    guard unconfirmedEdits[id] == ids else { throw AccountSelectionError.unavailable }
+                    try writeMembership(ids, for: id)
+                }
+                if let explicit = try store.readActiveAccountIDs(forProfile: id) {
+                    if plan.recoveryProfileID == id { plan.recoveryAccountIDs.subtract(explicit) }
+                    accountSelections[id] = explicit
+                    unconfirmedAccountSelectionProfileIDs.remove(id)
+                } else {
+                    try writeMembership(ids, for: id)
+                    if plan.recoveryProfileID == id { plan.recoveryAccountIDs = [] }
+                }
+            }
+            plan.pending = [:]
+            try persistSourcePlan(plan)
+        }
+        sourceMigration = plan
+    }
+
+    private func persistSourcePlan(_ plan: ProfileSourceMigration) throws {
+        try store.writeSourceMigration(plan)
+        guard try store.readSourceMigration() == plan else { throw AccountSelectionError.unavailable }
+    }
+
+    /// Verified read/modify/write retains absent IDs saved for reconnection.
+    public func addSourceMemberships(_ ids: [String], for profileID: String) throws {
+        try updateSourceMemberships(adding: ids, removing: [], for: profileID)
+    }
+
+    public func confirmedSourceMembership(for profileID: String) throws -> [String] {
+        do {
+            let saved = try store.readActiveAccountIDs(forProfile: profileID)
+            guard reflectsRequestedMembership(saved, for: profileID) else { throw AccountSelectionError.unavailable }
+            return saved ?? []
+        } catch {
+            unconfirmedAccountSelectionProfileIDs.insert(profileID)
+            throw AccountSelectionError.unavailable
+        }
+    }
+
+    public func updateSourceMemberships(adding: [String], removing: Set<String>, for profileID: String) throws {
+        guard sourceMigration?.pending.isEmpty == true,
+              let profile = profiles.first(where: { $0.id == profileID }) else {
+            throw AccountSelectionError.unavailable
+        }
+        try confirmPersistedProfile(profile)
+        let previous: [String]
+        do {
+            let durable = try store.readActiveAccountIDs(forProfile: profileID) ?? []
+            previous = unconfirmedClears.contains(profileID) ? []
+                : unconfirmedEdits[profileID].map { durable.filter(Set($0).contains) } ?? durable
+        } catch {
+            unconfirmedAccountSelectionProfileIDs.insert(profileID)
+            throw AccountSelectionError.unavailable
+        }
+        try applySourceChanges(adding: adding, removing: removing, previous: previous, for: profileID)
+    }
+
+    /// A profile editor has an explicit selection, not a legacy household fallback.
+    /// Never apply a stale draft over a membership changed by another device.
+    package func editSourceMemberships(adding: [String], removing: Set<String>, for profile: Profile,
+                                       expected: [String]) throws {
+        try confirmPersistedProfile(profile)
+        guard try store.readActiveAccountIDs(forProfile: profile.id) == expected,
+              storedActiveAccountIDs(for: profile.id) == expected else { throw AccountSelectionError.unavailable }
+        try applySourceChanges(adding: adding, removing: removing, previous: expected, for: profile.id)
+    }
+
+    private func applySourceChanges(adding: [String], removing: Set<String>, previous: [String], for profileID: String) throws {
+        var next = previous.filter { !removing.contains($0) }
+        for id in adding where !next.contains(id) { next.append(id) }
+        try writeMembership(next, for: profileID)
+    }
+
+    public var legacyPlaylistRecoveryIDs: Set<String> {
+        guard let plan = sourceMigration, plan.recoveryProfileID == activeProfileID,
+              profiles.count == 1, !activeProfile.isKids, !activeProfile.needsSetup,
+              !unconfirmedAccountSelectionProfileIDs.contains(activeProfileID) else { return [] }
+        return plan.recoveryAccountIDs.subtracting(accountSelections[activeProfileID] ?? [])
+    }
+
+    public func restoreLegacyPlaylistMembership(_ id: String, for profileID: String) throws {
+        guard activeProfileID == profileID, legacyPlaylistRecoveryIDs.contains(id),
+              var plan = try store.readSourceMigration(), plan.recoveryProfileID == profileID,
+              plan.recoveryAccountIDs.contains(id), try store.readProfiles() == profiles else {
+            throw AccountSelectionError.unavailable
+        }
+        // Consume before granting. Even a crash must not keep an old recovery
+        // authorization around after the viewer later removes this source.
+        plan.recoveryAccountIDs.remove(id)
+        try persistSourcePlan(plan)
+        sourceMigration = plan
+        try addSourceMemberships([id], for: profileID)
     }
 
     public func confirmedAccountMemberships() throws -> [String: [String]] {
@@ -1201,9 +1606,34 @@ public final class ProfilesModel {
         return accountSelections.filter { known.contains($0.key) }
     }
 
-    /// A storage failure is not a membership edit or deletion on other devices.
+    /// Refresh a long-lived sync projection after a local shell writes through ProfileStore.
+    /// Never interpret an unavailable roster as an instruction to delete the household.
+    package func refreshPersistedHousehold() throws {
+        let current = try store.readProfiles()
+        guard !current.isEmpty, Set(current.map(\.id)).count == current.count else {
+            throw AccountSelectionError.unavailable
+        }
+        if current != profiles { profiles = current }
+        let selected = store.activeProfileID(in: current)
+        hasRememberedSelection = selected != nil
+        if let id = selected ?? current.first?.id, activeProfileID != id { activeProfileID = id }
+        rootNamespaceOwnerID = store.rootNamespaceOwnerID().flatMap { id in
+            current.contains { $0.id == id && $0.pendingSyncedDeletion != true } ? id : nil
+        }
+        refreshAccountSelections()
+        guard unconfirmedAccountSelectionProfileIDs.isEmpty else { throw AccountSelectionError.unavailable }
+    }
+
+    /// An unreadable or not-yet-migrated selection is not a peer edit.
+    /// Fallback bytes are for sync only; they never authorize local access.
     public func captureAccountMembership(for profileID: String, fallback: Data?) -> Data? {
-        guard profiles.contains(where: { $0.id == profileID }) else { return nil }
+        guard let profile = profiles.first(where: { $0.id == profileID }) else { return nil }
+        if !sourceMembershipsPrepared, profile.excludesLegacySourceInheritance != true {
+            // A peer may have written an explicit choice while conversion was
+            // blocked. Publish that choice, but never turn legacy absence into a delete.
+            refreshAccountSelection(for: profileID)
+            if accountSelections[profileID] == nil { return fallback }
+        }
         if unconfirmedAccountSelectionProfileIDs.contains(profileID) { return fallback }
         return accountSelections[profileID].flatMap { CanonicalJSON.encode($0.sorted()) }
     }
@@ -1222,12 +1652,18 @@ public final class ProfilesModel {
         let known = Set(profiles.map(\.id))
         accountSelections = accountSelections.filter { known.contains($0.key) }
         unconfirmedAccountSelectionProfileIDs.formIntersection(known)
+        unconfirmedEdits = unconfirmedEdits.filter { known.contains($0.key) }
+        unconfirmedClears.formIntersection(known)
         for profile in profiles { refreshAccountSelection(for: profile.id) }
     }
 
     private func refreshAccountSelection(for profileID: String) {
         do {
-            accountSelections[profileID] = try store.readActiveAccountIDs(forProfile: profileID)
+            let saved = try store.readActiveAccountIDs(forProfile: profileID)
+            guard reflectsRequestedMembership(saved, for: profileID) else { throw AccountSelectionError.unavailable }
+            accountSelections[profileID] = saved
+            unconfirmedEdits[profileID] = nil
+            unconfirmedClears.remove(profileID)
             unconfirmedAccountSelectionProfileIDs.remove(profileID)
         } catch {
             let newlyUnavailable = unconfirmedAccountSelectionProfileIDs.insert(profileID).inserted
@@ -1237,6 +1673,11 @@ public final class ProfilesModel {
             }
             #endif
         }
+    }
+
+    private func reflectsRequestedMembership(_ saved: [String]?, for profileID: String) -> Bool {
+        if let requested = unconfirmedEdits[profileID] { return saved == requested }
+        return !unconfirmedClears.contains(profileID) || saved == nil
     }
 
 }

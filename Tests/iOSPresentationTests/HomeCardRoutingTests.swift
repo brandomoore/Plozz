@@ -1,7 +1,11 @@
 #if os(iOS)
 import CoreModels
+import CoreNetworking
 import CoreUI
+import FeatureAuth
+import FeatureHomeCore
 import Observation
+import ProviderJellyfin
 import SwiftUI
 import UIKit
 import XCTest
@@ -9,6 +13,101 @@ import XCTest
 
 @MainActor
 final class HomeCardRoutingTests: XCTestCase {
+    func testEditHomeMotionTracksIndependentWidgetRhythmsAndStopsAtRest() {
+        let size = CGSize(width: 400, height: 210)
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let samples = (0...240).map { frame in
+            HomeEditMotion(time: Double(frame) / 60, seed: 0).effectValue(size: size)
+        }
+        let positions = samples.map { center.applying($0) }
+        let horizontal = positions.map { $0.x - center.x }
+        let vertical = positions.map { $0.y - center.y }
+        let angles = samples.map { atan2($0.m12, $0.m11) * 180 / .pi }
+        func check(_ values: [CGFloat], amplitude: CGFloat, cyclesPerSecond: CGFloat) {
+            XCTAssertEqual(values.map(abs).max() ?? 0, amplitude, accuracy: 0.01)
+            let peaks = (1..<(values.count - 1)).filter { values[$0] > values[$0 - 1] && values[$0] >= values[$0 + 1] }
+            guard let first = peaks.first, let last = peaks.last, first < last else {
+                return XCTFail("Expected repeated peaks")
+            }
+            XCTAssertEqual(CGFloat(peaks.count - 1) * 60 / CGFloat(last - first), cyclesPerSecond, accuracy: 0.025)
+        }
+        check(horizontal, amplitude: 0.4, cyclesPerSecond: 3.726)
+        check(vertical, amplitude: 0.4, cyclesPerSecond: 3.515)
+        check(angles, amplitude: 0.428, cyclesPerSecond: 3.9)
+        XCTAssertTrue(HomeEditMotion(time: nil, seed: 42).effectValue(size: size).isIdentity)
+    }
+
+    func testEditHomeKeepsDiscoveredRowsAndUndoesRemovalWithoutRevertingLaterChanges() throws {
+        let suite = "HomeCardRoutingTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = HomeLibraryVisibilityStore(defaults: defaults, namespace: "viewer")
+        let model = HomeLibraryVisibilityModel(store: store)
+        let first = HomeServerRowDefinition(
+            accountID: "first", serverName: "First", providerKind: .plex,
+            section: .init(id: "movies", kind: .recommendations, title: "Movies")
+        )
+        let second = HomeServerRowDefinition(
+            accountID: "second", serverName: "Second", providerKind: .jellyfin,
+            section: .init(id: "movies", kind: .recommendations, title: "Movies")
+        )
+        let home = HomeSectionCatalog(libraries: [], serverRows: [first])
+        let inventory = HomeSectionCatalog(libraries: [], serverRows: [first, second])
+        func editor() -> PlozziOSHomeEditRows {
+            PlozziOSHomeEditRows(home: home, inventory: inventory, visibility: model.visibility)
+        }
+        model.useRowDefaults(.provider)
+        model.setShufflesRowsDaily(true)
+        model.setRowPinned(first.id, pinned: true)
+        let original = editor()
+        let index = try XCTUnwrap(original.sections.enabled.firstIndex(of: first.id))
+        let removal = try XCTUnwrap(OrderedVisibilityList.applying(.hide, to: first.id, in: original.sections))
+        original.save(removal.sections, to: model)
+        let hidden = editor()
+        XCTAssertFalse(hidden.rows.contains(where: { $0.id == first.id }))
+        XCTAssertEqual(hidden.rows.filter { $0.id == second.id }.count, 1)
+        model.setHomeRowName("My picks", for: second.id)
+        hidden.save(try XCTUnwrap(hidden.restoring(first.id, at: index)), to: model)
+        XCTAssertEqual(editor().rows.map(\.id), original.rows.map(\.id))
+        XCTAssertEqual(store.load().homeRowName(for: second.id), "My picks")
+        XCTAssertTrue(store.load().isRowPinned(first.id))
+        XCTAssertTrue(store.load().shufflesRowsDaily)
+        XCTAssertEqual(HomeLibraryVisibilityStore(defaults: defaults, namespace: "other").load(), .default)
+    }
+
+    func testEditHomeRejectsAnOldMoveAfterTheViewerChangedPresets() throws {
+        let suite = "HomeCardRoutingTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
+        let catalog = HomeSectionCatalog(libraries: [])
+        model.useRowDefaults(.combined)
+        let editor = PlozziOSHomeEditRows(home: catalog, inventory: catalog, visibility: model.visibility)
+        let move = try XCTUnwrap(OrderedVisibilityList.applying(.moveToTop, to: .libraries, in: editor.sections))
+        model.useRowDefaults(.provider)
+        let current = model.visibility
+        editor.save(move.sections, to: model)
+        XCTAssertEqual(model.visibility, current)
+    }
+
+    func testEditHomeCanUndoARecommendationAfterItDropsOutOfTheFeed() throws {
+        let library = AggregatedLibrary(
+            accountID: "viewer", accountName: "Viewer", serverName: "Movies", providerKind: .plex,
+            library: .init(id: "movies", title: "Movies", kind: .movie)
+        )
+        let id = HomeRowID.library(key: library.key, section: "new-releases")
+        let choice = HomeRowChoice(id: id, title: "New releases", library: library, isProviderDefault: true)
+        let catalog = HomeSectionCatalog(libraries: [library])
+        var visibility = HomeLibraryVisibility.default
+        visibility.rowCustomization = HomeRowCustomization(defaults: .custom, hidden: [id])
+        let editor = PlozziOSHomeEditRows(
+            home: catalog, inventory: catalog, visibility: visibility, removedChoice: choice
+        )
+        let restored = try XCTUnwrap(editor.restoring(id, at: 0))
+        XCTAssertEqual(restored.enabled.first, id)
+        XCTAssertFalse(restored.disabled.contains(id))
+    }
+
     func testDetailPrewarmingCannotReopenAnInactiveViewersCaches() throws {
         let app = PlozziOSAppModel()
         let current = try XCTUnwrap(app.detailRevisitResources(for: app.detailArtworkScopeID))
@@ -49,6 +148,136 @@ final class HomeCardRoutingTests: XCTestCase {
             var container = item
             container.kind = kind
             XCTAssertEqual(PlozziOSHomeMediaCard.resolvedItem(container, appModel: app, playsDirectly: false), container)
+        }
+    }
+
+    func testHomeDetailPreservesAlternateAccountsVerifiedEditionsAndDiscoveryRouting() {
+        let app = PlozziOSAppModel()
+        let movie = MediaItem(id: "202", title: "Orbit", kind: .movie, providerIDs: ["Tmdb": "42"], sourceAccountID: "owner")
+        app.identityIndex.identitySnapshotStore.update(IdentityIndexSnapshot(byIdentity: [
+            .external(source: "tmdb", value: "42"): [
+                IndexedSource(accountID: "owner", itemID: "101", providerKind: .emby, kind: .movie)
+            ]
+        ]))
+        func detail(_ card: MediaItem) -> MediaItem {
+            PlozziOSHomeMediaCard.resolvedItem(card, appModel: app, playsDirectly: false)
+        }
+        XCTAssertEqual(detail(movie.taggingSource("other")).id, "101")
+        var unverified = movie
+        unverified.locallyValidatedPlayableSource = false
+        XCTAssertEqual(detail(unverified).id, "101")
+        var merged = movie
+        merged.isMergedTitle = true
+        merged.sources = [.init(accountID: "owner", itemID: "101", kind: .movie,
+                                versions: [.init(id: "edition", height: 1080, videoCodec: "h264")])]
+        XCTAssertEqual(detail(merged).selectedVersionID, "edition")
+    }
+
+    func testNewEmbyMovieKeepsItsNativeIDThroughHomeActivationAndReload() async throws {
+        try await openReplacedEmbyMovie(detailReady: true)
+    }
+
+    func testRetryOpensNewEmbyMovieWhenItsDetailBecomesAvailableAfterThePoster() async throws {
+        try await openReplacedEmbyMovie(detailReady: false)
+    }
+
+    private func openReplacedEmbyMovie(detailReady: Bool) async throws {
+        let suite = "EmbyHome.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults),
+                                  accountStore: store, profileStore: ProfileStore(defaults: defaults))
+        let profile = app.profiles.add(name: "Viewer", isAwaitingSetup: false)
+        app.profiles.select(profile.id)
+        app.refreshActiveProfileSettings()
+        let server = MediaServer(id: "server", name: "Emby", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .emby)
+        let account = Account(id: "owner", server: server, userID: "viewer", userName: "Viewer", deviceID: "fixture")
+        let http = EmbyHomeHTTP()
+        try store.add(account, token: "fixture")
+        app.accountsProviders.registry.register(.emby) { context in
+            JellyfinProvider(session: context.session, accountID: account.id, http: http, interactiveHTTP: http)
+        }
+        app.profiles.setActiveAccountIDs([account.id], for: profile.id)
+        app.accountsProviders.tokenResolver = { _ in "fixture" }
+        app.accountsProviders.reloadAccounts()
+        let provider = try XCTUnwrap(app.accountsProviders.provider(forAccountID: account.id))
+        let section = ServerHomeSection(id: "emby:latest", kind: .recentlyAdded, libraryID: "movies")
+        func poster() async throws -> MediaItem {
+            let items = try await provider.serverHomeItems(section: section, limit: 10, excludingLibraryIDs: [])
+            return try XCTUnwrap(items.first).taggingSource(account.id)
+        }
+        let previous = try await poster()
+        app.identityIndex.identitySnapshotStore.update(IdentityIndexSnapshot(byIdentity: [
+            .external(source: "tmdb", value: "42"): [
+                IndexedSource(accountID: account.id, itemID: previous.id, libraryID: "movies", providerKind: .emby, kind: .movie)
+            ]
+        ]))
+        await http.replaceMovie(detailReady: detailReady)
+        let added = try await poster()
+        XCTAssertNotEqual(previous.id, added.id)
+        let environment = DetailOpenEnvironment(
+            resolveProvider: { id in
+                guard id == account.id else { throw AppError.unauthorized }
+                return provider
+            },
+            resolveOptionalProvider: { $0 == account.id ? provider : nil },
+            identitySources: app.identityIndex.identitySourcesProvider,
+            crossServerSourceResolver: nil, onlineTrailerResolver: { _ in [] }
+        )
+        let target = PlozziOSHomeMediaCard.resolvedItem(added, appModel: app, playsDirectly: false)
+        XCTAssertEqual(target.id, added.id)
+        XCTAssertEqual(target.libraryID, section.libraryID)
+        let model = try environment.makeViewModel(for: target, libraryOrigin: nil)
+        defer { model.suspendEnrichment() }
+        await model.load()
+        if !detailReady {
+            guard case .failed(.notFound) = model.state else {
+                return XCTFail("A genuinely missing detail must not succeed from the poster alone")
+            }
+            await http.replaceMovie(detailReady: true)
+            await model.reload()
+        }
+        XCTAssertEqual(model.state.value?.item.id, added.id)
+        XCTAssertEqual(model.state.value?.item.overview, "Fresh detail")
+        XCTAssertEqual(model.state.value?.item.sourceAccountID, account.id)
+        let openingReads = await http.detailReads
+        XCTAssertEqual(openingReads.prefix(2), [previous.id, added.id])
+        await model.reload()
+        XCTAssertEqual(model.state.value?.item.id, added.id)
+        XCTAssertFalse(model.playbackSources.contains { $0.itemID == previous.id })
+        let reads = await http.detailReads
+        // Supplemental stream metadata can also read the current record.
+        XCTAssertGreaterThan(reads.count, openingReads.count)
+        XCTAssertEqual(Set(reads.dropFirst(openingReads.count)), [added.id])
+    }
+
+    private actor EmbyHomeHTTP: HTTPClient {
+        private(set) var detailReads: [String] = []
+        private var current = "101"
+        private var detailReady = true
+
+        func replaceMovie(detailReady: Bool) {
+            current = "202"
+            self.detailReady = detailReady
+        }
+
+        func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+            guard endpoint.method == .get else { throw AppError.invalidResponse }
+            let movie = #"{"Id":"\#(current)","Name":"Orbit","Type":"Movie","ProviderIds":{"Tmdb":"42"}}"#
+            let body: String
+            switch endpoint.path {
+            case "/Users/viewer/Sections/latest/Items":
+                body = #"{"Items":[\#(movie)],"TotalRecordCount":1}"#
+            case "/Users/viewer/Items/101", "/Users/viewer/Items/202":
+                let id = String(endpoint.path.dropFirst("/Users/viewer/Items/".count))
+                detailReads.append(id)
+                guard id == current, detailReady else { throw AppError.notFound }
+                body = #"{"Id":"\#(current)","Name":"Orbit","Type":"Movie","Overview":"Fresh detail","ProviderIds":{"Tmdb":"42"}}"#
+            default: throw AppError.notFound
+            }
+            return (Data(body.utf8), try XCTUnwrap(HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)))
         }
     }
 

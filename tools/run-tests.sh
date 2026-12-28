@@ -56,6 +56,9 @@ source tools/lib/apple-build-lease.sh
 acquire_apple_build_shared_lease "plozz/run-tests"
 install_apple_build_lease_traps
 source tools/lib/swift-package-storage.sh
+source tools/lib/local-build.sh
+# Package scheme discovery can temporarily move the generated project.
+lock_plozz_build package-tests write
 
 PARALLEL="${PLOZZ_PARALLEL:-NO}"
 
@@ -83,16 +86,15 @@ fi
 # built-in timeout, that manifests as a "build" that silently hangs forever.
 #
 # Two defenses, both here:
-#   1. A per-worktree DerivedData dir (PLOZZ_DERIVED_DATA) so this checkout never
-#      contends with another worktree's build DB, and so a wedge can be cleared
-#      by nuking just this dir — never the shared cache.
-#   2. A phase-specific no-output watchdog: if the log stops growing past its
-#      deadline, the xcodebuild process tree is killed, this worktree's
-#      DerivedData is cleared, and the invocation is retried ONCE from clean.
+#   1. A locked per-worktree DerivedData dir, reused across suite selections.
+#   2. A phase-specific no-output watchdog. A timeout fails the run without
+#      deleting incremental products or retrying an expensive cold build.
 PLOZZ_DERIVED_DATA="${PLOZZ_DERIVED_DATA:-$PWD/.build/test-derived-data}"
 PLOZZ_TEST_RESULTS_DIR="${PLOZZ_TEST_RESULTS_DIR:-$PWD/.build/test-results}"
 PLOZZ_CLONED_SOURCE_PACKAGES="${PLOZZ_CLONED_SOURCE_PACKAGES:-$PLOZZ_DERIVED_DATA/SourcePackages}"
 configure_plozz_package_resolution "$PLOZZ_CLONED_SOURCE_PACKAGES"
+configure_plozz_shared_build_caches
+configure_plozz_build_concurrency
 PLOZZ_HANG_SECS="${PLOZZ_HANG_SECS:-180}"
 # Cold Swift batch compilation can stay quiet longer than a running test.
 PLOZZ_COMPILE_HANG_SECS="${PLOZZ_COMPILE_HANG_SECS:-600}"
@@ -311,7 +313,11 @@ ensure_package_scheme() {
   if [[ -d "Plozz.xcodeproj" ]]; then
     echo "run-tests.sh: Plozz.xcodeproj is shadowing the Swift package — moving it aside so 'Plozz-Package' resolves (restored on exit)."
     MOVED_PROJECT="$(pwd)/.Plozz.xcodeproj.run-tests-aside"
-    rm -rf "$MOVED_PROJECT"
+    if [[ -e "$MOVED_PROJECT" || -L "$MOVED_PROJECT" ]]; then
+      echo "run-tests.sh: existing project backup at $MOVED_PROJECT; refusing to overwrite it." >&2
+      MOVED_PROJECT=""
+      return 1
+    fi
     mv "Plozz.xcodeproj" "$MOVED_PROJECT"
     AVAILABLE_SCHEMES="$(list_schemes)"
   fi
@@ -337,14 +343,6 @@ reported_bundles_count() {
     | sed -E "s/Test Suite '([A-Za-z0-9_]+)\.xctest'.*/\1/" | sort -u | grep -c . || true
 }
 
-# True when xcodebuild has printed its terminal verdict for this run, i.e. the
-# tests actually executed and produced an answer. Used to distinguish "wedged
-# before producing a result" (a from-clean rebuild may genuinely help) from
-# "answered, then stalled in teardown" (a rebuild cannot change the answer).
-has_verdict() {
-  grep -qE '^[[:space:]]*\*\* TEST[A-Z ]* (SUCCEEDED|FAILED) \*\*' "$1" 2>/dev/null
-}
-
 # Running from the built manifest keeps SwiftPM graph refreshes from invalidating
 # test-bundle blueprints while Xcode 27 launches later bundles in a long matrix.
 _xcb_build_and_test() {
@@ -362,12 +360,15 @@ _xcb_build_and_test() {
     echo "run-tests.sh: missing scheme for build-for-testing." >&2
     return 1
   fi
-  xcodebuild build-for-testing "$@" \
+  plozz_run_in_host_build_slot xcodebuild build-for-testing "$@" \
     -resultBundlePath "$result_dir/Build.xcresult" \
     -destination "platform=tvOS Simulator,id=$PLOZZ_SIM_ID" \
     -parallel-testing-enabled "$PARALLEL" \
     -derivedDataPath "$PLOZZ_DERIVED_DATA" \
-    "${PACKAGE_RESOLUTION_ARGS[@]}" "${LEAN_SETTINGS[@]}" \
+    "${PACKAGE_RESOLUTION_ARGS[@]}" \
+    ${PLOZZ_SHARED_CACHE_ARGS[@]+"${PLOZZ_SHARED_CACHE_ARGS[@]}"} \
+    ${PLOZZ_XCODE_JOBS_ARGS[@]+"${PLOZZ_XCODE_JOBS_ARGS[@]}"} \
+    ${LEAN_SETTINGS[@]+"${LEAN_SETTINGS[@]}"} \
     CODE_SIGNING_ALLOWED=NO || return $?
 
   for arg in "$PLOZZ_DERIVED_DATA/Build/Products/${scheme}_"*.xctestrun; do
@@ -401,7 +402,7 @@ _xcb_once() {
 
   # Live-stream the summary lines so the run always shows progress (never a
   # silent multi-minute hang with no feedback).
-  ( tail -n +1 -F "$log" 2>/dev/null | grep --line-buffered -E "$SUMMARY_RE" || true ) &
+  /usr/bin/python3 tools/lib/follow-test-log.py "$log" "$SUMMARY_RE" &
   local tail_pid=$!
 
   # Reset the silence clock when the newly built manifest starts executing.
@@ -460,12 +461,8 @@ _xcb_once() {
 
   local status
   wait "$xcb_pid" 2>/dev/null; status=$?
-  # Kill the WHOLE streamer subtree, not just the subshell: the `tail -F` inside
-  # `( tail -F | grep )` is a child of the subshell, so `kill $tail_pid` leaves it
-  # orphaned — and because it inherited this pipeline's stdout, that orphan holds
-  # the pipe open forever, so `run-tests.sh | tail` never gets EOF and LOOKS hung
-  # long after the build actually finished. kill_tree reaps tail -F + grep too.
-  kill_tree "$tail_pid"
+  # The follower has no children and exits on its own if the runner dies.
+  kill "$tail_pid" 2>/dev/null || true
   wait "$tail_pid" 2>/dev/null || true
   if [[ $hung -eq 1 ]]; then
     return 124
@@ -487,32 +484,14 @@ _xcb_once() {
   return $status
 }
 
-# xcodebuild_test <log> <xcb-arg>...  -> returns xcodebuild's exit status. Self-
-# heals a wedged build once: on a watchdog kill, clears this worktree's
-# DerivedData and retries from clean.
+# xcodebuild_test preserves the watchdog's failure and all incremental products.
 xcodebuild_test() {
-  local log="$1"; shift
-  local attempt status
-  for attempt in 1 2; do
-    set +e
-    _xcb_once "$log" "$@"
-    status=$?
-    set -e
-    if [[ $status -eq 124 && $attempt -eq 1 ]]; then
-      # Only a wedge that produced NO verdict is worth a from-clean retry. If the
-      # tests already ran and reported, rebuilding cannot change the outcome — it
-      # just pays the full compile cost again to reprint the same failures.
-      if has_verdict "$log" || [[ $(reported_bundles_count "$log") -gt 0 ]]; then
-        echo "run-tests.sh: xcodebuild stalled after reporting results — not rebuilding an incomplete run." >&2
-        return 1
-      fi
-      echo "run-tests.sh: clearing DerivedData ($PLOZZ_DERIVED_DATA) and retrying the build once from clean." >&2
-      rm -rf "$PLOZZ_DERIVED_DATA"
-      continue
-    fi
-    [[ $status -eq 124 ]] && echo "run-tests.sh: FAILURE — xcodebuild wedged twice; the simulator/toolchain likely needs attention." >&2
-    return $status
-  done
+  local status=0
+  _xcb_once "$@" || status=$?
+  if [[ $status -eq 124 ]]; then
+    echo "run-tests.sh: watchdog timeout; keeping DerivedData for the next run." >&2
+  fi
+  return "$status"
 }
 
 # --- Decide the build strategy ------------------------------------------------
@@ -569,6 +548,7 @@ fi
 
 # --- Retry-once for flaky suites ---------------------------------------------
 if [[ $STATUS -ne 0 ]]; then
+  if [[ $STATUS -eq 124 ]]; then exit 124; fi
   if [[ $(reported_bundles_count "$MAIN_LOG") -lt ${EXPECTED_BUNDLES} ]]; then
     echo "FAILURE: the run did not finish every requested bundle. An isolated retry cannot complete the matrix."
     exit 1

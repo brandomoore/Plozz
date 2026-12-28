@@ -68,9 +68,7 @@ private final class PrerollContinuationBox: @unchecked Sendable {
 @MainActor
 @Observable
 public final class AudioPlaybackController {
-    public enum RepeatMode: Sendable, CaseIterable {
-        case off, all, one
-    }
+    public typealias RepeatMode = MusicRepeatMode
 
     /// Closure that resolves a playable stream (URL + fidelity) for a track
     /// (provider-backed), allowing the engine to stay decoupled from any concrete
@@ -174,7 +172,8 @@ public final class AudioPlaybackController {
     // MARK: Observable state
 
     /// The current play order (already shuffled when `isShuffled` is on).
-    public private(set) var queue: [MusicTrack] = [] {
+    public var queue: [MusicTrack] { playOrder.tracks }
+    private var playOrder = MusicQueueOrder() {
         didSet { queueRevision &+= 1 }
     }
     @ObservationIgnored private let presentation = MusicTransportPresentation()
@@ -206,7 +205,7 @@ public final class AudioPlaybackController {
         set { presentation.isWaitingForData = newValue }
     }
     public private(set) var isPlaying: Bool = false
-    public private(set) var isShuffled: Bool = false
+    public var isShuffled: Bool { playOrder.isShuffled }
     public var repeatMode: RepeatMode = .off
     /// Elapsed time of the current track, in seconds.
     public private(set) var currentTime: TimeInterval = 0
@@ -221,9 +220,27 @@ public final class AudioPlaybackController {
     /// panel and the lyrics toggle's enabled state.
     public private(set) var lyricsState: LyricsState = .idle
     /// Increments every time a *new* playback session begins (a `play` /
-    /// `playShuffled` call). The Music tab observes this to auto-present the
-    /// full-screen Now Playing player when the user starts a song.
+    /// `playShuffled` call). Mobile observes this to present Now Playing.
+    /// On tvOS only the selecting action presents it, never a retained tab.
     public private(set) var playbackStartToken: Int = 0
+
+    package struct PresentationRequest: Identifiable {
+        package let id = UUID()
+        package let command: SpokenPlaybackCommand
+    }
+    package private(set) var presentationRequest: PresentationRequest?
+
+    func requestPresentation(_ command: SpokenPlaybackCommand) {
+        guard hasActivePlayback else { return }
+        presentationRequest = PresentationRequest(command: command)
+    }
+
+    package func consumePresentation(_ id: UUID) -> SpokenPlaybackCommand? {
+        guard let request = presentationRequest, request.id == id else { return nil }
+        presentationRequest = nil
+        return request.command
+    }
+
     /// Increments once a track's **stop** report has actually been delivered to
     /// its server — the moment the play is recorded (Jellyfin marks it played,
     /// Plex scrobbles it). The Music landing view observes this to refresh its
@@ -245,6 +262,7 @@ public final class AudioPlaybackController {
     // MARK: Private
 
     private let player = AVQueuePlayer()
+    @ObservationIgnored private var formatObservation: NSKeyValueObservation?
     private var resolver: StreamURLResolver?
     private var lyricsResolver: LyricsResolver?
     private var lyricsRefresher: LyricsRefresher?
@@ -282,8 +300,6 @@ public final class AudioPlaybackController {
     /// the server's now-playing position fresh and lets Plex auto-scrobble as the
     /// timeline nears the end, without spamming (the time observer fires 4×/sec).
     private static let progressReportInterval: TimeInterval = 10
-    /// The unshuffled queue, so toggling shuffle off restores original order.
-    private var orderedQueue: [MusicTrack] = []
     private var playSessionID: String?
     /// Reports play lifecycle events to the current session's server
     /// (best-effort). Bound to the play session's provider; `nil` disables
@@ -346,7 +362,7 @@ public final class AudioPlaybackController {
     /// while the URL is still resolving (intent is recorded synchronously so
     /// re-entrant prepares dedupe).
     private struct PreparedNext {
-        let trackID: MusicTrack.ID
+        let occurrence: Int
         var item: AVPlayerItem?
         var quality: PlaybackQuality?
     }
@@ -359,6 +375,10 @@ public final class AudioPlaybackController {
     /// tearing the speaker connection down. Debouncing keeps the CURRENT track
     /// playing (route alive) until the user lands, then transitions just once.
     private var startTask: Task<Void, Never>?
+    /// In-flight AirPlay/HomePod session reactivation + preroll for `resume()`.
+    /// Cancelled by `pause()`, `stop()`, `scheduleStart()`, and `seek(to:)`.
+    @ObservationIgnored private(set) var resumeTask: Task<Void, Never>?
+    private let prepareBufferedOutput: @MainActor (AVPlayer) async -> Bool
     /// An outgoing end must not replace a selection still resolving or buffering.
     private var pendingStartOutgoingItemID: ObjectIdentifier?
     /// True while a buffered skip or local mobile selection is pending — the UI shows the target track but
@@ -413,7 +433,12 @@ public final class AudioPlaybackController {
     /// other's handle; both are gated by the watchdog and cancelled by `stop()`.
     private var stalledRetryTask: Task<Void, Never>?
 
-    public init(nowPlayingPublisher: (any NowPlayingPublishing)? = nil) {
+    public convenience init(nowPlayingPublisher: (any NowPlayingPublishing)? = nil) {
+        self.init(nowPlayingPublisher: nowPlayingPublisher, prepareBufferedOutput: Self.reactivateAndPreroll)
+    }
+
+    init(nowPlayingPublisher: (any NowPlayingPublishing)?, prepareBufferedOutput: @escaping @MainActor (AVPlayer) async -> Bool) {
+        self.prepareBufferedOutput = prepareBufferedOutput
         nowPlaying = nowPlayingPublisher ?? NowPlayingSession()
         player.actionAtItemEnd = .none
         installTimeObserver()
@@ -499,9 +524,7 @@ public final class AudioPlaybackController {
         self.lyricsRefresher = refreshLyrics
         self.reporter = reportPlayback
         self.playSessionID = playSessionID
-        self.orderedQueue = tracks
-        self.isShuffled = false
-        self.queue = tracks
+        playOrder = MusicQueueOrder(tracks)
         self.index = clampedStart
         playbackStartToken &+= 1
         scheduleStart(debounced: false)
@@ -527,9 +550,7 @@ public final class AudioPlaybackController {
         self.lyricsRefresher = refreshLyrics
         self.reporter = reportPlayback
         self.playSessionID = playSessionID
-        self.orderedQueue = tracks
-        self.isShuffled = true
-        self.queue = tracks.shuffled()
+        playOrder = MusicQueueOrder(tracks, shuffled: true)
         self.index = 0
         playbackStartToken &+= 1
         scheduleStart(debounced: false)
@@ -542,8 +563,35 @@ public final class AudioPlaybackController {
     public func resume() {
         guard hasActivePlayback else { return }
         enableRemoteCommands()
-        if player.currentItem == nil || startPending {
+        guard !isResolving, resumeTask == nil else { return }
+        guard let item = player.currentItem, !startPending else {
             scheduleStart(debounced: false)
+            return
+        }
+        guard !isPlaying || (player.rate == 0 && player.timeControlStatus == .paused) else { return }
+        isPlaying = true
+        reportPauseState(paused: false)
+        #if canImport(MediaPlayer)
+        updateNowPlayingInfo()
+        #endif
+        if requiresBufferedRouteTransition {
+            // On a HomePod / AirPlay 2 route the stream can park while paused,
+            // and `setActive(true)` alone is a no-op on an active session while
+            // bare `playImmediately` can race renegotiation. Use the same full
+            // deactivate→reactivate + preroll-gated start proven on seeks/skips.
+            let generation = trackTransitionGeneration
+            resumeTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.reactivateAndStart(
+                    generation: generation,
+                    path: "RESUME",
+                    expectedItem: item,
+                    requirePlaying: true
+                )
+                if !Task.isCancelled, self.trackTransitionGeneration == generation {
+                    self.resumeTask = nil
+                }
+            }
             return
         }
         // Re-assert the audio session in case it was deactivated while paused,
@@ -553,14 +601,11 @@ public final class AudioPlaybackController {
         try? AVAudioSession.sharedInstance().setActive(true)
         #endif
         player.playImmediately(atRate: 1.0)
-        isPlaying = true
-        reportPauseState(paused: false)
-        #if canImport(MediaPlayer)
-        updateNowPlayingInfo()
-        #endif
     }
 
     public func pause() {
+        resumeTask?.cancel()
+        resumeTask = nil
         if isResolving {
             trackTransitionGeneration &+= 1
             startTask?.cancel()
@@ -577,19 +622,11 @@ public final class AudioPlaybackController {
     }
 
     public func next() {
-        advance(by: 1, userInitiated: true)
+        advance(.next)
     }
 
     public func previous() {
-        // Match the platform convention: restart the track if we're more than a
-        // few seconds in, otherwise step back.
-        if currentTime > 3 {
-            lastTransportWasBackward = true
-            transportGeneration &+= 1
-            Task { await seek(to: 0) }
-            return
-        }
-        advance(by: -1, userInitiated: true)
+        advance(.previous)
     }
 
     /// Jumps to a specific queue position (e.g. tapping a row in Up Next).
@@ -602,6 +639,8 @@ public final class AudioPlaybackController {
 
     public func seek(to seconds: TimeInterval) async {
         guard nowPlaying.isActive, let item = player.currentItem else { return }
+        resumeTask?.cancel()
+        resumeTask = nil
         let generation = trackTransitionGeneration
         let target = max(0, seconds)
         diag("seek", "seek→\(String(format: "%.1f", target))s route=\(routeSummary()) preState=[\(playerStateSummary())]")
@@ -652,7 +691,7 @@ public final class AudioPlaybackController {
             // preroll confirms the buffer is armed, otherwise a stall-avoidance
             // `play()` — never force output against a still-refilling post-seek
             // buffer, which itself can drop the HomePod.
-            let prerolled = await prerollCurrentItem(timeout: 1.5)
+            let prerolled = await Self.prerollCurrentItem(player, timeout: 1.5)
             guard !Task.isCancelled, nowPlaying.isActive, isPlaying,
                   generation == trackTransitionGeneration, player.currentItem === item else { return }
             if prerolled {
@@ -670,61 +709,63 @@ public final class AudioPlaybackController {
     }
 
     public func toggleShuffle() {
-        setShuffle(!isShuffled)
+        guard !queue.isEmpty else { return }
+        index = playOrder.toggleShuffle(keeping: index)
+        refreshQueueTransport()
     }
 
     public func cycleRepeatMode() {
-        switch repeatMode {
-        case .off: repeatMode = .all
-        case .all: repeatMode = .one
-        case .one: repeatMode = .off
+        setRepeatMode(repeatMode.next)
+    }
+
+    var ownsNowPlaying: Bool { nowPlaying.isActive }
+
+    func setRepeatMode(_ mode: RepeatMode) {
+        repeatMode = mode
+        refreshQueueTransport()
+    }
+
+    func enqueue(_ tracks: [MusicTrack], next: Bool) throws {
+        guard let account = currentTrack?.sourceAccountID, !tracks.isEmpty,
+              tracks.allSatisfy({ $0.sourceAccountID == account && !$0.id.isEmpty }) else {
+            throw AppError.accessRestricted
         }
-        // Repeat mode changes what plays next (a wrap-around track, or the same
-        // track under repeat-one), so re-arm the treadmill for the new mode.
+        playOrder.insert(tracks, after: index, playNext: next)
+        refreshQueueTransport()
+    }
+
+    private func refreshQueueTransport() {
         clearPreparedNext(removeFromPlayer: true)
         prepareNextInQueue()
+        #if canImport(MediaPlayer)
+        updateNowPlayingInfo()
+        #endif
     }
 
     public func moveUpNext(fromOffset: Int, toOffset: Int) {
-        let start = index + 1
-        guard fromOffset >= 0, toOffset >= 0,
-              queue.indices.contains(start + fromOffset),
-              queue.indices.contains(start + toOffset) else { return }
-        let track = queue.remove(at: start + fromOffset)
-        queue.insert(track, at: start + toOffset)
-        if !isShuffled { orderedQueue = queue }
-        clearPreparedNext(removeFromPlayer: true)
-        prepareNextInQueue()
+        var edited = playOrder
+        guard edited.moveUpNext(after: index, fromOffset: fromOffset, toOffset: toOffset) else { return }
+        playOrder = edited
+        refreshQueueTransport()
     }
 
     public func clearHistory() {
         guard index > 0 else { return }
-        removeFromOrderedQueue(Array(queue.prefix(index)))
-        queue.removeFirst(index)
+        playOrder.clearHistory(before: index)
         // Removing history does not change the playing song.
         index = 0
-        clearPreparedNext(removeFromPlayer: true)
-        prepareNextInQueue()
+        refreshQueueTransport()
     }
 
     public func clearUpNext() {
         guard index + 1 < queue.count else { return }
-        removeFromOrderedQueue(Array(queue.dropFirst(index + 1)))
-        queue.removeSubrange((index + 1)...)
-        clearPreparedNext(removeFromPlayer: true)
-        prepareNextInQueue()
-    }
-
-    private func removeFromOrderedQueue(_ tracks: [MusicTrack]) {
-        for track in tracks {
-            if let position = orderedQueue.firstIndex(where: { $0.isSameQueueEntry(as: track) }) {
-                orderedQueue.remove(at: position)
-            }
-        }
+        playOrder.clearUpNext(after: index)
+        refreshQueueTransport()
     }
 
     /// Stops playback and clears the queue — hides the mini-player.
     public func stop() {
+        presentationRequest = nil
         // Report the current track's stop before we tear down so the server
         // closes its now-playing session and records the play position.
         reportStopIfNeeded(position: currentTime)
@@ -734,6 +775,8 @@ public final class AudioPlaybackController {
         // guard, and cold-start into an empty queue with a spurious `.start`).
         trackTransitionGeneration &+= 1
         startTask?.cancel()
+        resumeTask?.cancel()
+        resumeTask = nil
         stuckRecoveryTask?.cancel()
         stuckRecoveryTask = nil
         stalledRetryTask?.cancel()
@@ -748,11 +791,11 @@ public final class AudioPlaybackController {
         player.removeAllItems()
         preparedNext = nil
         isPlaying = false
-        queue = []
-        orderedQueue = []
+        playOrder = MusicQueueOrder()
         index = 0
         currentTime = 0
         duration = 0
+        formatObservation = nil
         currentQuality = nil
         lyricsLoadTask?.cancel()
         lyricsRefreshTask?.cancel()
@@ -762,80 +805,40 @@ public final class AudioPlaybackController {
         // Relinquish the system Play/Pause button so the video player can
         // receive it again once music is no longer playing.
         disableRemoteCommands()
-    }
-
-    // MARK: Shuffle
-
-    private func setShuffle(_ on: Bool) {
-        guard on != isShuffled else { return }
-        let current = currentTrack
-        if on {
-            var rest = orderedQueue
-            if let current, let pos = rest.firstIndex(of: current) {
-                rest.remove(at: pos)
-                queue = [current] + rest.shuffled()
-            } else {
-                queue = orderedQueue.shuffled()
-            }
-            index = 0
-        } else {
-            queue = orderedQueue
-            index = current.flatMap { queue.firstIndex(of: $0) } ?? 0
-        }
-        isShuffled = on
-        // The play order changed under the current track, so whatever we'd
-        // pre-enqueued as "next" is now wrong — drop it and re-arm the treadmill.
-        clearPreparedNext(removeFromPlayer: true)
-        prepareNextInQueue()
-    }
-
-    /// Builds a fresh random order for a repeat-all loop so each pass differs
-    /// (rather than replaying the same shuffled sequence). Reshuffles the whole
-    /// original list and nudges the just-finished track out of the first slot so
-    /// the new loop doesn't replay it back-to-back.
-    private func reshuffleForRepeat(justPlayed: MusicTrack?) {
-        var shuffled = orderedQueue.shuffled()
-        if shuffled.count > 1, let justPlayed, shuffled.first == justPlayed {
-            shuffled.swapAt(0, Int.random(in: 1..<shuffled.count))
-        }
-        queue = shuffled
+        sessionConfigured = false
     }
 
     // MARK: Queue advancement
 
-    private func advance(by offset: Int, userInitiated: Bool) {
-        guard hasActivePlayback else { return }
-        recordTransport(backward: offset < 0)
-        let next = index + offset
-        if next < 0 {
-            index = 0
-            scheduleStart(debounced: userInitiated)
-            return
+    func step(_ command: MusicTransportCommand) -> MusicQueueOrder.Step? {
+        playOrder.step(command, at: index, repeatMode: repeatMode,
+                       restartPrevious: command == .previous && MusicTransportCommand.restartsCurrentSong(at: currentTime))
+    }
+
+    private func advance(_ command: MusicTransportCommand) {
+        guard let step = step(command) else { return }
+        if command != .ended || repeatMode != .one {
+            recordTransport(backward: command == .previous)
         }
-        if next >= queue.count {
-            // Past the end: wrap on repeat-all, otherwise stop at the last track.
-            if repeatMode == .all {
-                if isShuffled {
-                    // Reshuffle for a fresh pass so each repeat-all loop differs
-                    // rather than replaying the same shuffled order. The loop track
-                    // is intentionally NOT pre-enqueued while shuffled (see
-                    // sequentialNextTrack), so drop any stale treadmill item and
-                    // take the normal start path into the newly shuffled order.
-                    reshuffleForRepeat(justPlayed: currentTrack)
-                    clearPreparedNext(removeFromPlayer: true)
-                }
-                index = 0
-                scheduleStart(debounced: userInitiated)
-            } else if userInitiated {
-                index = queue.count - 1
-                scheduleStart(debounced: userInitiated)
-            } else {
-                pause()
+        switch step {
+        case .restart:
+            let generation = trackTransitionGeneration
+            Task { [weak self] in
+                guard let self, generation == trackTransitionGeneration else { return }
+                await seek(to: 0)
             }
             return
+        case .play(let target):
+            index = target
+        case .reshuffle:
+            playOrder.reshuffle(avoiding: index)
+            clearPreparedNext(removeFromPlayer: true)
+            index = 0
+        case .finish:
+            pause()
+            return
         }
-        index = next
-        scheduleStart(debounced: userInitiated)
+        scheduleStart(debounced: command != .ended)
     }
 
     /// Called when the current item finishes on its own.
@@ -852,11 +855,7 @@ public final class AudioPlaybackController {
             diag("start", "Outgoing item ended while a requested transition is pending; preserving selection")
             return
         }
-        if repeatMode == .one {
-            scheduleStart(debounced: false)
-        } else {
-            advance(by: 1, userInitiated: false)
-        }
+        advance(.ended)
     }
 
     /// (Re)schedules a start of the current index. User-initiated skips are
@@ -875,16 +874,19 @@ public final class AudioPlaybackController {
         enableRemoteCommands()
         diag("skip", "scheduleStart debounced=\(debounced) index=\(index) track=\"\(currentTrack?.title ?? "nil")\" route=\(routeSummary())")
         startTask?.cancel()
+        resumeTask?.cancel()
+        resumeTask = nil
         trackTransitionGeneration &+= 1
         pendingStartOutgoingItemID = player.currentItem.map(ObjectIdentifier.init)
         isWaitingForData = true
         isResolving = true
         playbackFailed = false
+        formatObservation = nil
+        currentQuality = nil
         if !bufferedRoute {
             reportStopIfNeeded(position: currentTime)
             player.pause()
             isPlaying = true
-            currentQuality = nil
         }
         if debounced || !bufferedRoute {
             startPending = true
@@ -945,8 +947,8 @@ public final class AudioPlaybackController {
         // session deactivate→reactivate cycle to force the HomePod to re-establish
         // its AirPlay 2 stream (advanceToNextItem alone makes it re-negotiate, and a
         // plain play() into that window silently drops the sink).
-        if let prepared = preparedNext, prepared.trackID == track.id,
-           let item = prepared.item,
+        if let prepared = preparedNext, prepared.occurrence == playOrder.occurrences[index],
+           let item = prepared.item, item.status != .failed,
            player.items().count >= 2, player.items()[1] === item {
             diag("start", "FAST-PATH gen=\(generation) track=\"\(track.title)\" route=\(routeSummary()) preState=[\(playerStateSummary())]")
             // Close the OUTGOING track's session (its skip point on a manual next,
@@ -968,7 +970,7 @@ public final class AudioPlaybackController {
                 player.pause()
                 player.advanceToNextItem()
                 observeEnd(of: item)
-                await reactivateAndStart(generation: generation, path: "FAST-PATH")
+                await reactivateAndStart(generation: generation, path: "FAST-PATH", expectedItem: item)
                 guard generation == trackTransitionGeneration else {
                     diag("start", "FAST-PATH superseded after restart gen=\(generation) current=\(trackTransitionGeneration)")
                     return
@@ -1048,7 +1050,7 @@ public final class AudioPlaybackController {
                 clearPreparedNext(removeFromPlayer: true)
                 player.insert(item, after: player.currentItem)
                 diag("start", "HARD-PATH inserted (attempt \(attempt)), waiting to buffer route=\(routeSummary())")
-                await waitUntilReadyToPlay(item)
+                await waitForQueuedBuffer(item)
                 // A rapid skip / new queue may have superseded us while buffering.
                 // Drop the item we speculatively queued and let the newer transition win.
                 guard generation == trackTransitionGeneration else {
@@ -1098,7 +1100,7 @@ public final class AudioPlaybackController {
             player.pause()
             player.advanceToNextItem()
             observeEnd(of: ready)
-            await reactivateAndStart(generation: generation, path: "HARD-PATH")
+            await reactivateAndStart(generation: generation, path: "HARD-PATH", expectedItem: ready)
             guard generation == trackTransitionGeneration else {
                 diag("start", "HARD-PATH superseded after restart gen=\(generation) current=\(trackTransitionGeneration)")
                 return
@@ -1154,28 +1156,7 @@ public final class AudioPlaybackController {
         updateNowPlayingInfo()
         #endif
         loadArtwork(for: track)
-        await refreshDuration()
-        guard !Task.isCancelled, generation == trackTransitionGeneration else { return }
-        #if canImport(MediaPlayer)
-        updateNowPlayingInfo()
-        #endif
-    }
-
-    /// The track a natural end or a Next would advance to — the one worth
-    /// pre-enqueuing. `nil` when there's nothing to preroll (end of a non-repeating
-    /// queue, or repeat-one where the same item simply replays).
-    private func sequentialNextTrack() -> MusicTrack? {
-        guard hasActivePlayback else { return nil }
-        if repeatMode == .one { return nil }
-        let next = index + 1
-        if queue.indices.contains(next) { return queue[next] }
-        // Past the end: repeat-all loops back to the top (but a single-track queue
-        // has no distinct "next" to enqueue). While shuffled we deliberately DON'T
-        // pre-enqueue the loop-around — the queue is reshuffled at the wrap for a
-        // fresh pass, so any pre-enqueued loop track would be the wrong one. That
-        // costs a tiny gap once per full loop, which is fine.
-        if repeatMode == .all, queue.count > 1, !isShuffled { return queue.first }
-        return nil
+        observePlayingFormat()
     }
 
     /// Resolves and inserts the upcoming track behind the current item so it
@@ -1183,23 +1164,25 @@ public final class AudioPlaybackController {
     /// the async resolve bails if a newer transition superseded it, preventing a
     /// double-insert during rapid skipping.
     private func prepareNextInQueue() {
-        guard let resolver, let nextTrack = sequentialNextTrack() else {
+        // A shuffled wrap is not knowable yet, and Repeat One needs no successor.
+        guard let resolver, case .play(let next) = step(.ended), next != index else {
             clearPreparedNext(removeFromPlayer: true)
             return
         }
         // Already prepared (or preparing) for this exact track — leave it be.
-        if preparedNext?.trackID == nextTrack.id { return }
+        let occurrence = playOrder.occurrences[next]
+        if preparedNext?.occurrence == occurrence { return }
         clearPreparedNext(removeFromPlayer: true)
         let generation = trackTransitionGeneration
-        let trackID = nextTrack.id
+        let nextTrack = queue[next]
         // Record intent synchronously so a re-entrant prepare dedupes even before
         // the URL resolves; the item is filled in once resolved + inserted.
-        preparedNext = PreparedNext(trackID: trackID, item: nil, quality: nil)
+        preparedNext = PreparedNext(occurrence: occurrence, item: nil, quality: nil)
         Task { [weak self] in
             guard let self else { return }
             guard let resolved = await resolver(nextTrack),
                   self.trackTransitionGeneration == generation,
-                  self.preparedNext?.trackID == trackID,
+                  self.preparedNext?.occurrence == occurrence,
                   self.preparedNext?.item == nil else { return }
             let item = AVPlayerItem(url: resolved.url)
             // Buffer further ahead than the default so the pre-enqueued track has a
@@ -1211,7 +1194,7 @@ public final class AudioPlaybackController {
                 return
             }
             self.player.insert(item, after: self.player.currentItem)
-            self.preparedNext = PreparedNext(trackID: trackID, item: item, quality: resolved.quality)
+            self.preparedNext = PreparedNext(occurrence: occurrence, item: item, quality: resolved.quality)
         }
     }
 
@@ -1225,20 +1208,14 @@ public final class AudioPlaybackController {
         preparedNext = nil
     }
 
-    /// Waits until `item` has both loaded (`.readyToPlay`) *and* buffered enough to
-    /// keep up before a hard `advanceToNextItem()`. Gating on `.readyToPlay` alone
-    /// is only local readiness; AirPlay has far higher startup latency, so advancing
-    /// with a locally-ready-but-AirPlay-empty buffer stalls the speaker and drops
-    /// the route. Runs on the main actor; `Task.sleep` suspends without blocking.
-    private func waitUntilReadyToPlay(_ item: AVPlayerItem, timeout: TimeInterval = 8.0) async {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !Task.isCancelled, Date() < deadline {
-            if item.status == .failed { return }
-            if item.status == .readyToPlay,
-               item.isPlaybackLikelyToKeepUp || item.isPlaybackBufferFull {
-                return
-            }
-            try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
+    /// A progressive item can buffer behind the current song but stay `.unknown`
+    /// until advanced. Check the AirPlay buffer here and render readiness after
+    /// advancing; requiring both here makes even a healthy stream hit the timeout.
+    private func waitForQueuedBuffer(_ item: AVPlayerItem) async {
+        let deadline = ContinuousClock.now + .seconds(8)
+        while !Task.isCancelled, ContinuousClock.now < deadline {
+            if item.status == .failed || item.isPlaybackLikelyToKeepUp || item.isPlaybackBufferFull { return }
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 
@@ -1251,14 +1228,27 @@ public final class AudioPlaybackController {
     /// and start with `playImmediately` once armed, else fall back to a stall-
     /// avoidance `play()`. The player is expected to be paused on entry so the
     /// reactivation lands with output stopped. Generation-guarded by the caller.
-    private func reactivateAndStart(generation: Int, path: String) async {
-        #if canImport(AVFoundation) && !os(macOS)
-        let session = AVAudioSession.sharedInstance()
-        try? session.setActive(false, options: .notifyOthersOnDeactivation)
-        try? session.setActive(true)
-        #endif
-        let prerolled = await prerollCurrentItem(timeout: 1.5)
-        guard generation == trackTransitionGeneration else { return }
+    private func reactivateAndStart(
+        generation: Int,
+        path: String,
+        expectedItem: AVPlayerItem,
+        requirePlaying: Bool = false
+    ) async {
+        func ownsRestart() -> Bool {
+            !Task.isCancelled && generation == trackTransitionGeneration && nowPlaying.isActive
+                && (!requirePlaying || (isPlaying && hasActivePlayback))
+                && player.currentItem === expectedItem
+        }
+        guard ownsRestart(), player.rate == 0 else { return }
+        // The newly current item needs a chance to become ready before preroll.
+        // Never reset the route for a superseded handoff or a cancelled resume.
+        let deadline = ContinuousClock.now + .seconds(1.5)
+        while expectedItem.status == .unknown, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+            guard ownsRestart(), player.rate == 0 else { return }
+        }
+        let prerolled = await prepareBufferedOutput(player)
+        guard ownsRestart() else { return }
         if prerolled {
             player.playImmediately(atRate: 1.0)
         } else {
@@ -1267,14 +1257,23 @@ public final class AudioPlaybackController {
         diag("start", "\(path) post-advance reactivated prerolled=\(prerolled) route=\(routeSummary()) state=[\(playerStateSummary())]")
     }
 
+    private static func reactivateAndPreroll(_ player: AVPlayer) async -> Bool {
+        #if canImport(AVFoundation) && !os(macOS)
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        try? session.setActive(true)
+        #endif
+        return await prerollCurrentItem(player, timeout: 1.5)
+    }
+
     /// Awaits `AVPlayer.preroll(atRate:)` for the current item, returning whether it
     /// completed (`true`) before `timeout`. Preroll can only prime a `.readyToPlay`
     /// item, so a not-yet-ready item returns `false` immediately. The timeout
     /// guarantees a preroll that never calls back (e.g. a stalled network item)
     /// can't hang the caller.
     @discardableResult
-    private func prerollCurrentItem(timeout: TimeInterval) async -> Bool {
-        guard player.currentItem?.status == .readyToPlay else { return false }
+    private static func prerollCurrentItem(_ player: AVPlayer, timeout: TimeInterval) async -> Bool {
+        guard player.rate == 0, player.status == .readyToPlay, player.currentItem?.status == .readyToPlay else { return false }
         return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             let box = PrerollContinuationBox(continuation)
             player.preroll(atRate: 1.0) { finished in
@@ -1415,18 +1414,86 @@ public final class AudioPlaybackController {
         }
     }
 
-    private func refreshDuration() async {
+    private func observePlayingFormat() {
         guard let item = player.currentItem else { return }
         let generation = trackTransitionGeneration
-        let deadline = Date().addingTimeInterval(5)
-        while !Task.isCancelled, item.status != .readyToPlay, Date() < deadline {
-            if item.status == .failed { return }
-            try? await Task.sleep(nanoseconds: 50_000_000)
+        // A remote item can become ready well after the transport starts.
+        formatObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            Task { @MainActor [weak self, weak item] in
+                guard let self, let item, generation == self.trackTransitionGeneration,
+                      self.formatObservation != nil, self.player.currentItem === item, item.status != .unknown else { return }
+                self.formatObservation = nil
+                guard item.status == .readyToPlay else { return }
+                await self.refreshPlayingAsset(item, generation: generation)
+            }
         }
-        guard !Task.isCancelled, generation == trackTransitionGeneration, player.currentItem === item else { return }
+    }
+
+    private func refreshPlayingAsset(_ item: AVPlayerItem, generation: Int) async {
         let seconds = item.duration.seconds
         if seconds.isFinite, seconds > 0 {
             duration = seconds
+            #if canImport(MediaPlayer)
+            updateNowPlayingInfo()
+            #endif
+        }
+        // Universal Audio can negotiate a different format than predicted. Inspect
+        // the playing item, not a second request or the output route's channel count.
+        do {
+            let enabled = item.tracks.filter(\.isEnabled).compactMap(\.assetTrack).filter { $0.mediaType == .audio }
+            let tracks = enabled.isEmpty ? try await item.asset.loadTracks(withMediaType: .audio) : enabled
+            guard tracks.count == 1, let track = tracks.first,
+                  let description = try await track.load(.formatDescriptions).first,
+                  let format = description.audioStreamBasicDescription,
+                  !Task.isCancelled, generation == trackTransitionGeneration, player.currentItem === item else { return }
+            let codec: String
+            switch format.mFormatID {
+            case kAudioFormatFLAC: codec = "flac"
+            case kAudioFormatAppleLossless: codec = "alac"
+            case kAudioFormatLinearPCM: codec = "pcm"
+            case kAudioFormatEnhancedAC3: codec = "eac3"
+            case kAudioFormatAC3: codec = "ac3"
+            case kAudioFormatOpus: codec = "opus"
+            case kAudioFormatMPEGLayer3: codec = "mp3"
+            case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2,
+                 kAudioFormatMPEG4AAC_LD, kAudioFormatMPEG4AAC_ELD, kAudioFormatMPEG4AAC_ELD_SBR,
+                 kAudioFormatMPEG4AAC_ELD_V2, kAudioFormatMPEG4AAC_Spatial: codec = "aac"
+            default: return
+            }
+            // Only AAC and MP3 are requested as server conversion targets.
+            var quality = currentQuality ?? PlaybackQuality(isDirectPlay: true)
+            if (codec == "aac" || codec == "mp3") && (!quality.isDirectPlay || quality.isLossless || quality.codec == "eac3") {
+                quality = PlaybackQuality(isDirectPlay: false,
+                                          bitrate: quality.transcodeCodec == codec ? quality.bitrate : nil,
+                                          transcodeCodec: codec)
+            } else if !quality.isDirectPlay || (quality.codec != nil && quality.codec != codec) {
+                quality = PlaybackQuality(isDirectPlay: true, codec: codec)
+            } else {
+                quality.codec = codec
+            }
+            if !quality.isLossless { quality.bitDepth = nil }
+            if quality.isLossless {
+                quality.detectedFormat = .lossless
+            } else if codec == "eac3" {
+                let hasAtmos = description.audioFormatList.contains { entry in
+                    switch entry.mChannelLayoutTag {
+                    case kAudioChannelLayoutTag_Atmos_5_1_2, kAudioChannelLayoutTag_Atmos_5_1_4,
+                         kAudioChannelLayoutTag_Atmos_7_1_2, kAudioChannelLayoutTag_Atmos_7_1_4,
+                         kAudioChannelLayoutTag_Atmos_9_1_6: true
+                    default: false
+                    }
+                }
+                quality.detectedFormat = hasAtmos ? .atmos : .codec("E-AC-3")
+            } else {
+                quality.detectedFormat = .codec(codec == "ac3" ? "AC-3" : codec.uppercased())
+            }
+            if let rate = Int(exactly: format.mSampleRate), rate > 0 { quality.sampleRate = rate }
+            if format.mChannelsPerFrame > 0 { quality.channels = Int(format.mChannelsPerFrame) }
+            currentQuality = quality
+        } catch is CancellationError {
+            return
+        } catch {
+            PlozzLog.playback.debug("Music stream format unavailable; retaining provider metadata")
         }
     }
 
@@ -1542,7 +1609,11 @@ public final class AudioPlaybackController {
                 guard !self.startPending else { return }
                 // A queued callback can belong to the item replaced by a selection.
                 let seconds = self.player.currentTime().seconds
+                let previousEnabled = self.step(.previous) != nil
                 if seconds.isFinite { self.currentTime = seconds }
+                #if canImport(MediaPlayer)
+                if previousEnabled != (self.step(.previous) != nil) { self.updateNowPlayingInfo() }
+                #endif
                 if self.duration == 0, let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 {
                     self.duration = d
                 }
@@ -1651,7 +1722,6 @@ public final class AudioPlaybackController {
 
     private func configureSessionIfNeeded() {
         guard !sessionConfigured else { return }
-        sessionConfigured = true
         #if canImport(AVFoundation) && !os(macOS)
         do {
             let session = AVAudioSession.sharedInstance()
@@ -1665,9 +1735,17 @@ public final class AudioPlaybackController {
                 // Fall back to plain `.playback` if the policy variant is rejected.
                 try session.setCategory(.playback, mode: .default)
             }
+            // Advertise the source capability, not a forced speaker count or sample
+            // rate. AVPlayer manages multichannel spatialization and route changes.
+            do {
+                try session.setSupportsMultichannelContent(true)
+            } catch {
+                PlozzLog.playback.debug("Music multichannel capability unavailable; using system routing")
+            }
             try session.setActive(true)
+            sessionConfigured = true
         } catch {
-            // Non-fatal: audio still plays in the foreground without the session.
+            PlozzLog.playback.error("Music audio session activation failed")
         }
         #endif
     }
@@ -1730,6 +1808,7 @@ public final class AudioPlaybackController {
                     // playback so the HomePod (and any output) comes back.
                     if name == AVAudioSession.mediaServicesWereResetNotification {
                         self.sessionConfigured = false
+                        guard self.nowPlaying.isActive else { return }
                         self.configureSessionIfNeeded()
                         self.attemptPlaybackRecovery()
                     }
@@ -1940,8 +2019,8 @@ public final class AudioPlaybackController {
             info, state: isPlaying ? .playing : .paused,
             transport: .init(
                 canSeek: duration.isFinite && duration > 0,
-                hasNext: index + 1 < queue.count || repeatMode == .all,
-                hasPrevious: currentTime > 3 || index > 0 || repeatMode == .all
+                hasNext: step(.next) != nil,
+                hasPrevious: step(.previous) != nil
             )
         )
     }
@@ -1975,9 +2054,17 @@ public final class AudioPlaybackController {
         #endif
     }
 
+    #if os(tvOS)
+    package func suspendForSpeakerTest() {
+        guard nowPlaying.isActive else { return }
+        disableRemoteCommands()
+        relinquishNowPlaying()
+    }
+    #endif
+
     private func relinquishNowPlaying() {
         // An outgoing URL resolve or route-repair loop must not restart music
-        // after video has claimed the system session. Keep the queue for a later
+        // after another player takes over. Keep the queue for a later
         // explicit resume, but cancel all work capable of restarting transport.
         trackTransitionGeneration &+= 1
         if startTask != nil { startPending = true }

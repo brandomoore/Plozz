@@ -49,6 +49,13 @@ final class EnginePlaybackStatisticsTests: XCTestCase {
 }
 
 final class PlaybackDiagnosticsAudioEncodingTests: XCTestCase {
+    func testDTSQualityRequiresTheActualProfile() {
+        XCTAssertEqual(PlaybackDiagnostics.sourceQuality(for: .init(codec: "dca", profile: "DTS-HD MA + DTS:X")), "Lossless")
+        XCTAssertEqual(PlaybackDiagnostics.sourceQuality(for: .init(codec: "dts", profile: "DTS-HD HRA")), "Lossy")
+        XCTAssertEqual(PlaybackDiagnostics.sourceQuality(for: .init(codec: "dts")), "Unknown")
+        XCTAssertNil(PlaybackDiagnostics.sourceQuality(for: .init()))
+    }
+
     func testEncodingDescribesTheActiveEncoderRatherThanTheSourceCodecOrChannelCount() {
         let cases: [(String, LocalizedStringResource)] = [
             ("DTS → FLAC bridge", "Lossless encoding"),

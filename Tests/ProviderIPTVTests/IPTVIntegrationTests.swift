@@ -7,6 +7,118 @@ import Synchronization
 import XCTest
 
 final class IPTVIntegrationTests: XCTestCase {
+    func testXtreamReplayUsesAdvertisedChannelRetentionAndServerTimeBehindTheLease() async throws {
+        let start = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60 - 3_600)
+        let bytes = Data(repeating: 0x47, count: 188 * 4)
+        IPTVFixture.state.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            if url.path.contains("/timeshift/") { return (200, ["Content-Type": "video/mp2t"], bytes) }
+            let action = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "action" }
+            if url.lastPathComponent == "player_api.php", action == nil {
+                return (200, [:], Data(#"{"user_info":{"auth":1},"server_info":{"timezone":"Asia/Kathmandu"}}"#.utf8))
+            }
+            if action?.value == "get_live_streams" {
+                return (200, [:], Data("""
+                [{"name":"Archive","stream_id":10,"tv_archive":"1","tv_archive_duration":"2"},
+                 {"name":"Live only","stream_id":11,"tv_archive":0,"tv_archive_duration":2},
+                 {"name":"No retention","stream_id":12,"tv_archive":1}]
+                """.utf8))
+            }
+            return try Self.xtream(request)
+        }
+        let provider = try await makeXtreamGuideProvider { _, _, _, _, _ in [] }
+        let lineup = try await provider.liveTVChannels()
+        XCTAssertEqual(lineup.filter { $0.replayAvailability != nil }.map(\.id), ["live:10"])
+        XCTAssertEqual(lineup.first(where: { $0.id == "live:10" })?.replayAvailability?.retentionDays, 2)
+        let end = start.addingTimeInterval(121)
+        for (id, time) in [("live:11", start), ("live:12", start), ("live:10", start.addingTimeInterval(-2 * 86_400))] {
+            do {
+                _ = try await provider.openLiveTVReplay(id: id, start: time, end: time.addingTimeInterval(120))
+                XCTFail("Unadvertised or expired archive opened.")
+            } catch { XCTAssertEqual(error as? ServerLiveTVError, .noCompatibleStream) }
+        }
+        let lease = try await provider.openLiveTVReplay(id: "live:10", start: start, end: end)
+        guard case .authenticatedHTTP(let locator) = lease.playbackSource else { return XCTFail("Expected private delivery.") }
+        XCTAssertEqual(locator.itemID, "live:10")
+        let local = try await provider.resolveHTTPResource(locator)
+        XCTAssertEqual(local.host, "127.0.0.1")
+        XCTAssertFalse(local.absoluteString.contains("fixture-password"))
+        let (body, _) = try await URLSession.shared.data(from: local)
+        await lease.close()
+        XCTAssertEqual(body, bytes)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Kathmandu")
+        formatter.dateFormat = "yyyy-MM-dd:HH-mm"
+        let expected = "/prefix/timeshift/fixture-user/fixture-password/2/\(formatter.string(from: start))/10.ts"
+        let media = IPTVFixture.state.requests.compactMap(\.url).filter { $0.path.contains("/timeshift/") || $0.path.contains("/live/") }
+        XCTAssertFalse(media.isEmpty)
+        XCTAssertTrue(media.allSatisfy { $0.path == expected })
+    }
+
+    func testPlaylistAccountReplayOpensOnlyTheAdvertisedTemplateThroughTheProxy() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        let payload = Data(repeating: 0x47, count: 188 * 4)
+        IPTVFixture.state.handler = { request in
+            switch request.url?.path {
+            case "/list":
+                return (200, [:], Data("""
+                #EXTM3U
+                #EXTINF:-1 catchup="append" catchup-source="?start={utc}&length={duration}&token=archive-only" catchup-days="1",News
+                https://provider.test/news.ts|X-Fixture-Key=entry-only
+                """.utf8))
+            case "/news.ts":
+                return (200, ["Content-Type": "video/mp2t"], payload)
+            default: throw URLError(.unsupportedURL)
+            }
+        }
+        let credential = try IPTVCredential(mode: .playlist, address: XCTUnwrap(URL(string: "https://provider.test/list")))
+        let session = try await IPTVProvider.signIn(credential: credential, name: "Fixture", deviceID: "fixture",
+                                                    cacheDirectory: root, configuration: configuration())
+        let provider = try IPTVProvider(
+            context: .init(session: session, accountID: "list", credentialRevision: .init(),
+                           localMediaContext: .init(accountID: "list", profileID: "viewer", profileNamespace: nil)),
+            cacheDirectory: root, configuration: configuration()
+        )
+        addTeardownBlock { await provider.teardown() }
+        let channels = try await provider.liveTVChannels()
+        let channel = try XCTUnwrap(channels.first)
+        XCTAssertEqual(channel.replayAvailability?.retentionDays, 1)
+        let start = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) - 300)
+        let lease = try await provider.openLiveTVReplay(id: channel.id, start: start, end: start.addingTimeInterval(90))
+        guard case .authenticatedHTTP(let locator) = lease.playbackSource else { return XCTFail("Expected private delivery.") }
+        XCTAssertEqual(locator.itemID, channel.id)
+        let local = try await provider.resolveHTTPResource(locator)
+        XCTAssertEqual(local.host, "127.0.0.1")
+        XCTAssertFalse(local.absoluteString.contains("archive-only"))
+        let (body, _) = try await URLSession.shared.data(from: local)
+        await lease.close()
+        XCTAssertEqual(body, payload)
+        let media = IPTVFixture.state.requests.filter { $0.url?.path == "/news.ts" }
+        XCTAssertFalse(media.isEmpty)
+        XCTAssertTrue(media.allSatisfy {
+            $0.url?.query == "start=\(Int(start.timeIntervalSince1970))&length=90&token=archive-only"
+                && $0.value(forHTTPHeaderField: "X-Fixture-Key") == "entry-only"
+        })
+    }
+
+    func testCurrentOnlyNativeGuidePreservesNonoverlappingXMLTVHistory() async throws {
+        IPTVFixture.state.handler = { request in
+            if request.url?.query?.contains("action=get_simple_data_table") == true {
+                return (200, [:], Data(#"{"epg_listings":[{"id":"native","title":"TmV3cw==","start_timestamp":300,"stop_timestamp":500}]}"#.utf8))
+            }
+            return try Self.xtream(request)
+        }
+        let from = Date(timeIntervalSince1970: 100), middle = Date(timeIntervalSince1970: 300)
+        let index = SavedGuideIndex(saved: [
+            .init(id: "past", channelID: "live:10", title: "History", startDate: from, endDate: middle)
+        ])
+        let provider = try await makeXtreamGuideProvider(guideIndex: index) { _, _, _, _, _ in [] }
+        let rows = try await provider.liveTVGuide(channelIDs: ["live:10"], from: from, to: Date(timeIntervalSince1970: 500))
+        XCTAssertEqual(rows.map(\.id), ["past", "native"])
+    }
+
     func testGuideDownloadReportsBytesWithoutInventingTotalsForDecodedOrUnknownBodies() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try FileManager.default.removeItem(at: root) }
@@ -264,6 +376,8 @@ final class IPTVIntegrationTests: XCTestCase {
             )
             let resumed = try await provider.continueWatching(limit: 20)
             XCTAssertEqual(resumed.map(\.id), ["episode:30:31"])
+            XCTAssertEqual(resumed.first?.fallbackArtworkURL?.path, "/wide.jpg")
+            XCTAssertEqual(resumed.first?.backdropURL?.path, "/still.jpg")
             XCTAssertEqual(resumed.first?.resumePosition, 120)
             try await provider.removeFromContinueWatching(itemID: "episode:30:31")
             let dismissed = try await provider.continueWatching(limit: 20)
@@ -271,6 +385,39 @@ final class IPTVIntegrationTests: XCTestCase {
         } catch { await provider.teardown(); throw error }
         await provider.teardown()
         XCTAssertTrue(IPTVFixture.state.requests.allSatisfy { $0.url?.path.hasPrefix("/prefix/") == true })
+    }
+
+    func testVODSearchReservesLiteralTitlesAcrossEnabledCatalogs() async throws {
+        let movies = (0..<60).map { "#EXTINF:-1,About Time \($0)\nhttps://provider.test/movie/\($0).mkv" }
+        let playlist = (["#EXTM3U"] + movies + [
+            "#EXTINF:-1,Time II\nhttps://provider.test/movie/next.mkv",
+            "#EXTINF:-1,Time\nhttps://provider.test/movie/exact.mkv",
+            "#EXTINF:-1,Time S01E01\nhttps://provider.test/series/time.mp4",
+            "#EXTINF:-1,100%_Real\nhttps://provider.test/movie/literal.mkv"
+        ]).joined(separator: "\n") + "\n"
+        IPTVFixture.state.handler = { _ in (200, [:], Data(playlist.utf8)) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        let credential = try IPTVCredential(mode: .playlist, address: XCTUnwrap(URL(string: "https://provider.test/list")))
+        let session = try await IPTVProvider.signIn(credential: credential, name: "Fixture", deviceID: "device",
+                                                    cacheDirectory: root, configuration: configuration())
+        let provider = try IPTVProvider(
+            context: .init(session: session, accountID: "search", credentialRevision: .init(),
+                           localMediaContext: .init(accountID: "search", profileID: "viewer", profileNamespace: nil)),
+            cacheDirectory: root, configuration: configuration()
+        )
+        addTeardownBlock { await provider.teardown() }
+
+        let hits = try await provider.search(query: "tiME", limit: 3)
+        XCTAssertEqual(hits.count, 3)
+        XCTAssertEqual(Set(hits.filter { $0.title == "Time" }.map(\.kind)), [.series, .movie])
+        XCTAssertTrue(hits.contains { $0.title == "Time II" })
+        let scoped = try await provider.search(query: "time", limit: 3, excludingLibraries: ["movies"])
+        XCTAssertEqual(scoped.map(\.libraryID), ["series"])
+        let literal = try await provider.search(query: "%_", limit: 3)
+        XCTAssertEqual(literal.map(\.title), ["100%_Real"])
+        let broad = try await provider.search(query: "time 42", limit: 3)
+        XCTAssertEqual(broad.map(\.title), ["About Time 42"])
     }
 
     func testExternalXtreamVideosUseOriginWithoutOpeningALocalPlaybackSession() async throws {
@@ -1051,7 +1198,12 @@ final class IPTVIntegrationTests: XCTestCase {
             XCTFail("An indexed account does not use the document loader")
             return []
         }
-        let first = try await provider.liveTVGuide(channelIDs: ["live:10", "live:11"], from: from, to: to)
+        let previews = Mutex<[[String]]>([])
+        let first = try await provider.liveTVGuide(channelIDs: ["live:10", "live:11"], from: from, to: to) { rows in
+            XCTAssertTrue(Self.nativeGuideRequests().isEmpty)
+            previews.withLock { $0.append(rows.map(\.title)) }
+        }
+        XCTAssertEqual(previews.withLock { $0 }, [["Saved"]])
         XCTAssertEqual(first.map(\.title), ["Saved"])
         XCTAssertEqual(listingRequests(), ["11"], "Only the channel absent from the saved guide needs a native request")
         var downloads = await index.downloadsFor
@@ -1065,6 +1217,27 @@ final class IPTVIntegrationTests: XCTestCase {
         XCTAssertEqual(listingRequests(), ["11", "10", "11"])
         downloads = await index.downloadsFor
         XCTAssertEqual(downloads, [["live:10", "live:11"]])
+    }
+
+    func testNativeGuideDenialAfterPreviewRequiresSavedIndexRevalidation() async throws {
+        IPTVFixture.state.handler = { request in
+            if request.url?.query?.contains("get_simple_data_table") == true { return (403, [:], Data()) }
+            return try Self.twoChannelXtream(request)
+        }
+        let from = Date(timeIntervalSince1970: 100), to = Date(timeIntervalSince1970: 500)
+        let index = SavedGuideIndex(saved: [
+            .init(id: "saved", channelID: "live:10", title: "Saved", startDate: from, endDate: to)
+        ])
+        let provider = try await makeXtreamGuideProvider(guideIndex: index) { _, _, _, _, _ in [] }
+        do {
+            _ = try await provider.liveTVGuide(channelIDs: ["live:10", "live:11"], from: from, to: to) { rows in
+                XCTAssertEqual(rows.map(\.title), ["Saved"])
+            }
+            XCTFail("Indexed rows must not mask denied access.")
+        } catch { XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied) }
+        let invalidations = await index.invalidations
+        XCTAssertEqual(invalidations, 1)
+        XCTAssertEqual(listingRequests(), ["11"])
     }
 
     func testSuccessfulEmptyXtreamBatchStillRequestsStreamsWithoutGuideIDs() async throws {
@@ -1534,8 +1707,8 @@ final class IPTVIntegrationTests: XCTestCase {
                 )
                 XCTFail("An incomplete batch must retain its failure.")
             } catch where status == 401 || status == 403 {
-                // A credential failure is reported as itself, never as a partial answer.
-                XCTAssertEqual(error as? IPTVError, .authentication)
+                // Access denial must reach the guide owner, never as a partial answer.
+                XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied)
             } catch {
                 let partial = try XCTUnwrap(error as? ServerLiveTVPartialGuideError, "HTTP \(status): \(error)")
                 XCTAssertEqual(Set(partial.programmes.map(\.channelID)), ["live:10"])
@@ -1685,7 +1858,7 @@ final class IPTVIntegrationTests: XCTestCase {
                 XCTFail("The original error must remain visible")
             } catch {
                 if status == 401 || status == 403 || status == 200 {
-                    XCTAssertEqual(error as? IPTVError, .authentication)
+                    XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied)
                 } else if status == 0 {
                     XCTAssertEqual((error as? URLError)?.code, .timedOut)
                 } else if status == 429 {
@@ -1731,7 +1904,7 @@ final class IPTVIntegrationTests: XCTestCase {
                 XCTFail("A successful native row does not make the whole mixed batch complete.")
             } catch {
                 if status == 401 {
-                    XCTAssertEqual(error as? IPTVError, .authentication)
+                    XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied)
                 } else if status == 429 {
                     guard case AppError.rateLimited = error else { return XCTFail("Expected rate limit") }
                 } else { XCTAssertEqual(error as? IPTVError, .httpStatus(status)) }
@@ -1819,7 +1992,7 @@ final class IPTVIntegrationTests: XCTestCase {
                 channelIDs: ["live:10"], from: Date(timeIntervalSince1970: 100), to: Date(timeIntervalSince1970: 500)
             )
             XCTFail("A failed fallback must not look like an empty successful guide")
-        } catch { XCTAssertEqual(error as? IPTVError, .authentication) }
+        } catch { XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied) }
     }
 
     func testMissingExplicitXtreamGuideTriesOneStandardWholeGuideWithoutPerChannelFanout() async throws {
@@ -1902,7 +2075,7 @@ final class IPTVIntegrationTests: XCTestCase {
                 XCTFail("HTTP \(status) must remain an error")
             } catch {
                 if status < 0 { XCTAssertEqual((error as NSError).code, status) }
-                else if status == 401 || status == 403 { XCTAssertEqual(error as? IPTVError, .authentication) }
+                else if status == 401 || status == 403 { XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied) }
                 else if status == 405 || status == 501 { XCTAssertEqual(error as? IPTVError, .unsupported) }
                 else if status == 429 {
                     guard case AppError.rateLimited = error else { return XCTFail("Expected rate limiting") }
@@ -2036,7 +2209,7 @@ final class IPTVIntegrationTests: XCTestCase {
             } catch {
                 switch status {
                 case 200: XCTAssertEqual(error as? LiveTVSourceImportError, .invalidGuide)
-                case 401: XCTAssertEqual(error as? IPTVError, .authentication)
+                case 401: XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied)
                 case 429:
                     guard case AppError.rateLimited = error else { return XCTFail("Expected rate limiting") }
                 default: XCTAssertEqual(error as? IPTVError, .httpStatus(status))
@@ -2556,7 +2729,7 @@ final class IPTVIntegrationTests: XCTestCase {
         do {
             _ = try await provider.liveTVGuide(channelIDs: ["live:12"], from: Date(timeIntervalSince1970: 100), to: Date(timeIntervalSince1970: 500))
             XCTFail("Batch errors must surface even for an unguided viewport")
-        } catch { XCTAssertEqual(error as? IPTVError, .authentication) }
+        } catch { XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied) }
         XCTAssertTrue(listingRequests().isEmpty)
     }
 
@@ -2614,20 +2787,24 @@ final class IPTVIntegrationTests: XCTestCase {
             #EXTM3U
             #EXTINF:120 tvg-logo="https://provider.test/poster/fixture-private-key/image.jpg",Movie
             https://provider.test/movie/one.mp4
+            #EXTINF:120 tvg-logo="https://provider.test/poster/fixture-query-token/image.jpg",Another Movie
+            https://provider.test/movie/two.mp4
 
             """.utf8))
         }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let credential = try IPTVCredential(
-            mode: .playlist, address: XCTUnwrap(URL(string: "https://provider.test/list")),
+            mode: .playlist, address: XCTUnwrap(URL(string: "https://provider.test/list?token=fixture-query-token")),
             headers: ["X-Provider-Key": "fixture-private-key"]
         )
         let client = try IPTVClient(credential: credential, directory: root, configuration: configuration())
         let page = try await client.page(library: "movies", kind: .movie, page: .init(limit: 10))
-        XCTAssertEqual(page.totalCount, 1)
-        XCTAssertNil(page.items.first?.posterURL)
-        XCTAssertFalse(String(decoding: try JSONEncoder().encode(page.items), as: UTF8.self).contains("fixture-private-key"))
+        XCTAssertEqual(page.items.count, 2)
+        XCTAssertTrue(page.items.allSatisfy { $0.posterURL == nil })
+        let publicItems = String(decoding: try JSONEncoder().encode(page.items), as: UTF8.self)
+        XCTAssertFalse(publicItems.contains("fixture-private-key"))
+        XCTAssertFalse(publicItems.contains("fixture-query-token"))
     }
 
     func testHTTPImportIndexesAndPagesBeyondLegacyEntryLimit() async throws {
@@ -2806,7 +2983,11 @@ final class IPTVIntegrationTests: XCTestCase {
         case "get_series": payload = #"[{"series_id":30,"name":"Series"}]"#
         case "get_vod_info": payload = #"{"info":{"plot":"Movie plot"},"movie_data":{"container_extension":"mkv"}}"#
         case "get_series_info":
-            payload = #"{"info":{"plot":"Series plot"},"episodes":{"1":[{"id":31,"episode_num":1,"title":"Pilot","container_extension":"mp4","info":{"duration_secs":1800}}]}}"#
+            payload = """
+            {"info":{"plot":"Series plot","backdrop_path":["https://provider.test/wide.jpg"]},
+             "episodes":{"1":[{"id":31,"episode_num":1,"title":"Pilot","container_extension":"mp4",
+             "info":{"duration_secs":1800,"backdrop_path":"https://provider.test/still.jpg"}}]}}
+            """
         case "get_simple_data_table":
             payload = #"{"epg_listings":[{"id":"p1","title":"TmV3cw==","start_timestamp":"100","stop_timestamp":"400"}]}"#
         default: throw URLError(.unsupportedURL)

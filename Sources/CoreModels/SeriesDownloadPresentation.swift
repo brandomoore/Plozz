@@ -7,7 +7,7 @@ public struct SeriesDownloadPresentation: Equatable, Sendable {
 
     public var isVisible: Bool { hasLibraryDownloads || canRequestSeasons }
 
-    /// Request-only shows need a primary action, not just the toolbar's season manager.
+    /// Play or Resume takes precedence over a primary request action.
     public func showsHeroRequest(hasPlayAction: Bool) -> Bool {
         canRequestSeasons && !hasLibraryDownloads && !hasPlayAction
     }
@@ -24,7 +24,7 @@ public struct SeriesDownloadPresentation: Equatable, Sendable {
                 ($0.kind == .season || $0.kind == .episode) && $0.locallyValidatedPlayableSource
             }
         canRequestSeasons = item.kind == .series
-            && item.providerIDs["Tmdb"] != nil
+            && item.requestTMDbID != nil
             && seerConnected
     }
 

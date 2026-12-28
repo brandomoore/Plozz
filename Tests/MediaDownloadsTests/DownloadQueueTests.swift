@@ -192,6 +192,27 @@ private struct SubtitleStatusRejectingStore: DownloadedMediaStoring {
 }
 
 final class DownloadQueueTests: XCTestCase {
+    func testSpeedAndRemainingTimeResetAfterPauseAndReplacement() throws {
+        var record = try DownloadTestFactory.record(status: .downloading, totalBytes: 3_000)
+        let start = record.createdAt
+        var sampler = DownloadTransferSampler()
+        sampler.update([record], now: start)
+        record.bytesDownloaded = 1_000
+        sampler.update([record], now: start.addingTimeInterval(1))
+        let progress = try XCTUnwrap(sampler.metrics[record.identityKey])
+        XCTAssertEqual(progress.bytesPerSecond, 1_000)
+        XCTAssertEqual(progress.estimatedTimeRemaining, 2)
+        record.createdAt = start.addingTimeInterval(2)
+        sampler.update([record], now: record.createdAt)
+        XCTAssertTrue(sampler.metrics.isEmpty)
+        record.bytesDownloaded = 2_000
+        sampler.update([record], now: start.addingTimeInterval(3))
+        XCTAssertNotNil(sampler.metrics[record.identityKey])
+        record.status = .paused
+        sampler.update([record], now: start.addingTimeInterval(4))
+        XCTAssertTrue(sampler.metrics.isEmpty)
+    }
+
     func testSubtitleCompletionWaitIsScopedToTrackedCompletedGenerations() async throws {
         let registry = DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore())
         let directory = DownloadTestFactory.tempDirectory()
@@ -704,6 +725,7 @@ final class DownloadQueueTests: XCTestCase {
         var completed = try DownloadTestFactory.record(status: .completed)
         completed.snapshot.artworkFileName = "landscape.jpg"
         completed.snapshot.posterArtworkFileName = "poster.jpg"
+        completed.snapshot.logoArtworkFileName = "logo.png"
         _ = try await registry.beginDownload(completed)
         try await registry.markCompleted(
             identityKey: completed.identityKey,
@@ -715,7 +737,7 @@ final class DownloadQueueTests: XCTestCase {
             withIntermediateDirectories: true
         )
         try Data("offline-copy".utf8).write(to: originalURL)
-        for name in ["landscape.jpg", "poster.jpg"] {
+        for name in ["landscape.jpg", "poster.jpg", "logo.png"] {
             try Data(name.utf8).write(to: originalURL.deletingLastPathComponent().appendingPathComponent(name))
         }
 
@@ -728,7 +750,8 @@ final class DownloadQueueTests: XCTestCase {
         XCTAssertEqual(replacement?.status, .failed)
         XCTAssertEqual(replacement?.snapshot.artworkFileName, "landscape.jpg")
         XCTAssertEqual(replacement?.snapshot.posterArtworkFileName, "poster.jpg")
-        for name in ["landscape.jpg", "poster.jpg"] {
+        XCTAssertEqual(replacement?.snapshot.logoArtworkFileName, "logo.png")
+        for name in ["landscape.jpg", "poster.jpg", "logo.png"] {
             XCTAssertEqual(
                 try Data(contentsOf: originalURL.deletingLastPathComponent().appendingPathComponent(name)),
                 Data(name.utf8)

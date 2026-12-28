@@ -68,6 +68,226 @@ final class HomeAggregatorTests: XCTestCase {
         XCTAssertEqual(HomeAggregator.interleave([[], ["x"], []]), ["x"])
     }
 
+    func testPlaybackOriginControlsMembershipAndProgressAcrossRefreshes() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profile = Profile(id: "one", name: "One")
+        var a = MediaItem(id: "100", title: "Movie", kind: .movie, resumePosition: 80,
+                          providerIDs: ["Imdb": "tt100"], sourceAccountID: "a")
+        var b = a.taggingSource("b")
+        b.id = "200"
+        b.resumePosition = 200
+        b.lastPlayedAt = .now
+        b.overview = "A richer peer with newer progress"
+        func account(_ id: String, _ items: [MediaItem], fails: Bool = false) -> ResolvedAccount {
+            resolved(id, user: id, server: id, kind: .plex, provider: AggregatorStub(continueWatching: items, shouldFail: fails))
+        }
+        let accounts = [account("a", [a]), account("b", [b])]
+        func play(_ item: MediaItem, _ index: Int, at time: TimeInterval) {
+            ContinueWatchingOrigin.record(item, viewer: .init(account: accounts[index].account, profile: profile),
+                                         namespace: profile.id, defaults: defaults, now: Date(timeIntervalSince1970: time))
+        }
+        func load(_ accounts: [ResolvedAccount], cached: [String: [MediaItem]] = [:], namespace: String = "one") async -> [MediaItem] {
+            var aggregator = HomeAggregator()
+            aggregator.historyOrigin = ContinueWatchingOrigin(namespace: namespace, accounts: accounts, defaults: defaults)
+            aggregator.previousHistory = cached
+            return await aggregator.content(from: accounts).continueWatching
+        }
+        play(a, 0, at: 1)
+        let merged = await load(accounts)
+        XCTAssertEqual(merged.map(\.id), [a.id])
+        XCTAssertEqual(merged.first?.resumePosition, 80)
+        XCTAssertEqual(Set(merged.first?.allSourceAccountIDs ?? []), ["a", "b"])
+        let absent = await load([account("a", []), accounts[1]], cached: ["a": [a]])
+        XCTAssertTrue(absent.isEmpty, "A successful empty feed overrides a peer and the previous feed.")
+        let offline = await load([account("a", [], fails: true), accounts[1]], cached: ["a": [a]])
+        XCTAssertEqual(offline.map(\.id), [a.id])
+        let otherProfile = await load([account("a", []), accounts[1]], namespace: "two")
+        XCTAssertEqual(otherProfile.map(\.id), [b.id])
+        let differentUser = ResolvedAccount(account: accounts[0].account, provider: AggregatorStub(), plexHomeUserID: "other")
+        let otherViewer = await load([differentUser, accounts[1]])
+        XCTAssertEqual(otherViewer.map(\.id), [b.id])
+        play(b, 1, at: 2)
+        a.lastPlayedAt = .distantFuture
+        let switched = await load([account("a", [a]), accounts[1]])
+        XCTAssertEqual(switched.map(\.id), [b.id])
+        XCTAssertEqual(switched.first?.resumePosition, 200)
+    }
+
+    func testSeriesOriginChoosesItsOwnNextEpisodeNotPeersSuccessor() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let played = MediaItem(id: "episode1", title: "Pilot", kind: .episode, seasonNumber: 1,
+                               episodeNumber: 1, seriesID: "showA", providerIDs: ["SeriesTvdb": "200"], sourceAccountID: "a")
+        var successor = played
+        successor.id = "episode2"
+        successor.episodeNumber = 2
+        var stale = played.taggingSource("b")
+        stale.seriesID = "showB"
+        var unrelated = stale
+        unrelated.id = "other"
+        unrelated.providerIDs = ["SeriesTvdb": "300"]
+        unrelated.seriesID = "otherShow"
+        let a = resolved("a", user: "a", server: "a", kind: .emby, provider: AggregatorStub(continueWatching: [successor]))
+        let b = resolved("b", user: "b", server: "b", kind: .jellyfin, provider: AggregatorStub(continueWatching: [stale, unrelated]))
+        let profile = Profile(id: "profile", name: "Profile")
+        ContinueWatchingOrigin.record(played, viewer: .init(account: a.account, profile: profile),
+                                     namespace: profile.id, defaults: defaults)
+        var aggregator = HomeAggregator()
+        aggregator.historyOrigin = ContinueWatchingOrigin(namespace: profile.id, accounts: [a, b], defaults: defaults)
+        let content = await aggregator.unmergedContent(from: [a, b])
+        XCTAssertEqual(Set(content.continueWatching.map(\.id)), [successor.id, unrelated.id])
+    }
+
+    func testOnlyAConfirmedOriginTransitionDismissesMatchingPeers() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let kinds: [ProviderKind] = [.plex, .emby, .jellyfin, .silo, .mediaShare, .plex]
+        let profile = Profile(id: suite, name: "Viewer")
+        let mirror = ContinueWatchingRemovalSync(defaults: defaults)
+        let copies = kinds.indices.map {
+            MediaItem(id: "copy-\($0)", title: "Movie", kind: .movie,
+                      providerIDs: ["Imdb": "tt539"], sourceAccountID: "account-\($0)")
+        }
+        func accounts(_ feeds: [[MediaItem]], failing: Int? = nil) -> [ResolvedAccount] {
+            kinds.indices.map { i in
+                resolved("account-\(i)", user: "Viewer", server: "Server \(i)", kind: kinds[i],
+                         provider: AggregatorStub(kind: kinds[i], continueWatching: feeds[i],
+                                                  latest: [copies[i]], shouldFail: failing == i))
+            }
+        }
+        let full = copies.map { [$0] }
+        for i in kinds.indices {
+            let key = "account-\(i)"
+            let all = accounts(full)
+            let recorder = RemovalRecorder()
+            let handler = RemovalHandler(recorder, profile: profile, accounts: all)
+            func refresh(_ sources: [ResolvedAccount], preview: [MediaItem]) async {
+                await recorder.use(sources)
+                await mirror.reconcile(previews: [key: preview], accounts: sources, namespace: suite,
+                                       identitySources: { _ in [] }, handler: handler, isCurrent: { true })
+            }
+            ContinueWatchingOrigin.record(copies[i], viewer: .init(account: all[i].account, profile: profile),
+                                          namespace: suite, defaults: defaults)
+            var stale = full
+            stale[i] = []
+            await refresh(accounts(stale), preview: [copies[i]]) // Preview alone cannot arm the transition.
+            await refresh(accounts(stale), preview: [])
+            await refresh(all, preview: [copies[i]])
+            ContinueWatchingOrigin.record(copies[i], viewer: .init(account: all[i].account, profile: profile),
+                                          namespace: suite, defaults: defaults)
+            await refresh(all, preview: []) // Preview truncated; complete inventory still lists the movie.
+            await refresh(accounts(stale, failing: i), preview: [])
+            handler.enabled = false
+            await refresh(accounts(stale), preview: [])
+            let before = await recorder.dismissed
+            XCTAssertTrue(before.isEmpty)
+            handler.enabled = true
+            let offline = (i + 1) % kinds.count
+            await refresh(accounts(stale, failing: offline), preview: [])
+            let first = await recorder.dismissed
+            XCTAssertEqual(Set(first), Set(copies.indices.filter { $0 != i && $0 != offline }.map { copies[$0].id }))
+            var recovered = full.map { _ in [MediaItem]() }
+            recovered[offline] = [copies[offline]]
+            await refresh(accounts(recovered), preview: [])
+            let delivered = await recorder.dismissed
+            XCTAssertEqual(Set(delivered), Set(copies.indices.filter { $0 != i }.map { copies[$0].id }))
+            await refresh(all, preview: [copies[i]]) // A reappearance revokes the old removal.
+            await refresh(all, preview: [])
+            let after = await recorder.dismissed
+            XCTAssertEqual(after, delivered)
+        }
+    }
+
+    func testSeriesDisappearanceDismissesPeersOwnEpisodeWithoutChangingAnotherTitlesOrigin() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let kinds: [ProviderKind] = [.plex, .emby, .jellyfin]
+        let profile = Profile(id: suite, name: "Viewer")
+        let mirror = ContinueWatchingRemovalSync(defaults: defaults)
+        let recorder = RemovalRecorder()
+        func series(_ name: String, _ i: Int) -> MediaItem {
+            MediaItem(id: "\(name)-\(i)", title: name, kind: .series,
+                      providerIDs: ["Tvdb": name == "Alpha" ? "100" : "200"], sourceAccountID: "acct\(i)")
+        }
+        func episode(_ name: String, _ i: Int) -> MediaItem {
+            let show = series(name, i)
+            return MediaItem(id: "\(show.id)-ep", title: "Episode", kind: .episode, parentTitle: name,
+                             seasonNumber: 1, episodeNumber: i + 2, seriesID: show.id, sourceAccountID: show.sourceAccountID)
+        }
+        func sources(alphaListed: Bool) -> [ResolvedAccount] {
+            kinds.indices.map { i in
+                let rows = [episode("Beta", i)] + (i != 0 || alphaListed ? [episode("Alpha", i)] : [])
+                let stub = AggregatorStub(kind: kinds[i], continueWatching: rows,
+                                          latest: [series("Alpha", i), series("Beta", i)])
+                return resolved("acct\(i)", user: "Viewer", server: "Server \(i)", kind: kinds[i], provider: stub)
+            }
+        }
+        let all = sources(alphaListed: true)
+        let handler = RemovalHandler(recorder, profile: profile, accounts: all)
+        func play(_ name: String, _ i: Int) {
+            ContinueWatchingOrigin.record(episode(name, i), viewer: .init(account: all[i].account, profile: profile),
+                                          namespace: nil, defaults: defaults)
+        }
+        func refresh(_ listed: Bool) async {
+            let sources = sources(alphaListed: listed)
+            await recorder.use(sources)
+            await mirror.reconcile(previews: ["acct0": listed ? [episode("Alpha", 0)] : [], "acct1": [episode("Beta", 1)]],
+                                   accounts: sources, namespace: nil, identitySources: { _ in [] },
+                                   handler: handler, isCurrent: { true })
+        }
+        play("Alpha", 0)
+        play("Beta", 1)
+        await refresh(true)
+        await refresh(false)
+        let first = await recorder.dismissed
+        XCTAssertEqual(Set(first), [episode("Alpha", 1).id, episode("Alpha", 2).id])
+        play("Alpha", 1)
+        await refresh(false)
+        let next = await recorder.dismissed
+        XCTAssertEqual(next, first, "A new playback origin supersedes the older origin's missing transition.")
+    }
+
+    func testMixedServerSuccessorsSurviveOutageButNotAuthoritativeEmptyFeed() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let kinds: [ProviderKind] = [.plex, .jellyfin, .emby, .silo, .mediaShare, .plex, .mediaShare]
+        let profile = Profile(id: suite, name: "Viewer")
+        let cards = kinds.indices.map { index in
+            MediaItem(id: "episode\(index)", title: "Next episode", kind: .episode,
+                      seasonNumber: 1, episodeNumber: index + 2, seriesID: "show\(index)",
+                      providerIDs: ["SeriesTvdb": "539"], sourceAccountID: "source\(index)")
+        }
+        func source(_ i: Int, cards: [MediaItem], offline: Bool = false) -> ResolvedAccount {
+            resolved("source\(i)", user: "viewer", server: "server\(i)", kind: kinds[i],
+                     provider: AggregatorStub(kind: kinds[i], continueWatching: cards, shouldFail: offline))
+        }
+        let all = kinds.indices.map { source($0, cards: [cards[$0]]) }
+        for i in kinds.indices {
+            var played = cards[i]
+            played.id = "watched\(i)"
+            played.episodeNumber = 1
+            let owner = all[i].account
+            ContinueWatchingOrigin.record(played, viewer: .init(account: owner, profile: profile), namespace: suite,
+                                         defaults: defaults, now: Date(timeIntervalSince1970: Double(i + 1)))
+            var aggregator = HomeAggregator()
+            aggregator.historyOrigin = .init(namespace: suite, accounts: all, defaults: defaults)
+            let peers = all.enumerated().filter { $0.offset != i }.map(\.element)
+            let selected = await aggregator.content(from: peers + [all[i]])
+            XCTAssertEqual(selected.continueWatching.map(\.id), [cards[i].id], owner.id)
+            aggregator.previousHistory = [owner.id: [cards[i]]]
+            let outage = await aggregator.content(from: peers + [source(i, cards: [], offline: true)])
+            XCTAssertEqual(outage.continueWatching.map(\.id), [cards[i].id], owner.id)
+            let recovered = await aggregator.content(from: peers + [source(i, cards: [])])
+            XCTAssertTrue(recovered.continueWatching.isEmpty, owner.id)
+        }
+    }
+
     func testContentMergesTagsAndInterleavesAcrossAccounts() async {
         let plex = AggregatorStub(
             libraries: [library("L1", "Movies")],
@@ -491,8 +711,8 @@ final class HomeAggregatorTests: XCTestCase {
 }
 
 /// Configurable `MediaProvider` stub for aggregation tests.
-private final class AggregatorStub: MediaProvider, @unchecked Sendable {
-    let kind: ProviderKind = .jellyfin
+private final class AggregatorStub: CompleteWatchHistoryProviding, ContinueWatchingRemovable, @unchecked Sendable {
+    let kind: ProviderKind
     let session: UserSession
     private let stubbedLibraries: [MediaLibrary]
     private let stubbedContinueWatching: [MediaItem]
@@ -501,19 +721,21 @@ private final class AggregatorStub: MediaProvider, @unchecked Sendable {
     private let serverResults: [String: Result<[MediaItem], AppError>]
 
     init(
+        kind: ProviderKind = .jellyfin,
         libraries: [MediaLibrary] = [],
         continueWatching: [MediaItem] = [],
         latest: [MediaItem] = [],
         shouldFail: Bool = false,
         serverResults: [String: Result<[MediaItem], AppError>] = [:]
     ) {
+        self.kind = kind
         self.stubbedLibraries = libraries
         self.stubbedContinueWatching = continueWatching
         self.stubbedLatest = latest
         self.shouldFail = shouldFail
         self.serverResults = serverResults
         self.session = UserSession(
-            server: MediaServer(id: "s", name: "Home", baseURL: URL(string: "http://host")!, provider: .jellyfin),
+            server: MediaServer(id: "s", name: "Home", baseURL: URL(string: "http://host")!, provider: kind),
             userID: "u", userName: "User", deviceID: "d", accessToken: "TOKEN"
         )
     }
@@ -530,6 +752,9 @@ private final class AggregatorStub: MediaProvider, @unchecked Sendable {
         return stubbedContinueWatching
     }
 
+    func completeWatchHistory() async throws -> [MediaItem] { try await continueWatching(limit: .max) }
+    func removeFromContinueWatching(itemID: String) async throws { throw AppError.invalidResponse }
+
     func latest(limit: Int) async throws -> [MediaItem] {
         if shouldFail { throw AppError.serverUnreachable }
         return Array(stubbedLatest.prefix(limit))
@@ -541,15 +766,48 @@ private final class AggregatorStub: MediaProvider, @unchecked Sendable {
         serverResults.mapValues { $0.map { Array($0.prefix(limit)) } }
     }
 
-    func item(id: String) async throws -> MediaItem { throw AppError.notFound }
+    func item(id: String) async throws -> MediaItem {
+        guard let item = stubbedLatest.first(where: { $0.id == id }) else { throw AppError.notFound }
+        return item
+    }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         MediaPage(items: [], startIndex: 0, totalCount: 0)
     }
+
     func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
+}
+
+@MainActor
+private final class RemovalHandler: HistoryRemovalSyncHandling {
+    let outbox: WatchStateReconciler
+    let scope: WatchMutationServerScope
+    var enabled = true
+    init(_ recorder: RemovalRecorder, profile: Profile, accounts: [ResolvedAccount]) {
+        scope = .init(profile: profile, accounts: accounts.map(\.account))
+        outbox = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: recorder)
+    }
+    func historyRemovalDestination(namespace: String?) -> Destination? { enabled ? (scope, outbox) : nil }
+}
+
+private actor RemovalRecorder: WatchMutationAuthorizationEnforcing {
+    var dismissed: [String] = []
+    private var accounts: [ResolvedAccount] = []
+    func use(_ sources: [ResolvedAccount]) { accounts = sources }
+    func requireServerScope(_ scope: WatchMutationServerScope) throws {
+        guard scope.accounts.count == accounts.count else { throw AppError.invalidResponse }
+    }
+    func removeFromContinueWatching(on target: WatchMutationTarget, capturedAt: Date) async throws {
+        guard let peer = accounts.first(where: { $0.account.id == target.accountID }) else { throw AppError.invalidResponse }
+        try await WatchMutationDeliveryAuthorization.checkSourcePrecondition(provider: peer.provider, target: target)
+        dismissed.append(target.itemID)
+    }
+    func setPlayed(_ played: Bool, on target: WatchMutationTarget) throws { throw AppError.invalidResponse }
+    func setResumePosition(_ seconds: TimeInterval, on target: WatchMutationTarget, capturedAt: Date) throws { throw AppError.invalidResponse }
+    func scrobbleTrakt(_ intent: TraktScrobbleIntent) throws { throw AppError.invalidResponse }
 }
 
 private final class DelayedAggregatorStub: MediaProvider, @unchecked Sendable {

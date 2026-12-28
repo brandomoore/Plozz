@@ -6,14 +6,27 @@ import Foundation
 public actor DetailMetadataResolver {
     private let providerConfig: @Sendable () -> MetadataProviderConfig
     private let settingsStore: any MetadataProviderSettingsStoring
-    private let runtime = MetadataProviderRuntime.makeDefault()
+    private let runtime: MetadataProviderRuntime
+    private let baseline: MetadataEnrichmentConfig
 
     public init(
         providerConfig: @escaping @Sendable () -> MetadataProviderConfig,
         settingsStore: any MetadataProviderSettingsStoring = MetadataProviderSettingsStore()
     ) {
+        self.init(providerConfig: providerConfig, settingsStore: settingsStore,
+                  runtime: .makeDefault(), baseline: .resolved())
+    }
+
+    package init(
+        providerConfig: @escaping @Sendable () -> MetadataProviderConfig,
+        settingsStore: any MetadataProviderSettingsStoring,
+        runtime: MetadataProviderRuntime,
+        baseline: MetadataEnrichmentConfig
+    ) {
         self.providerConfig = providerConfig
         self.settingsStore = settingsStore
+        self.runtime = runtime
+        self.baseline = baseline
     }
 
     public func resolve(
@@ -29,7 +42,7 @@ public actor DetailMetadataResolver {
         ).filter { !$0.capabilities.isDisjoint(with: capabilities) }
         let pipeline = MetadataEnrichmentPipeline(
             providers: providers,
-            config: MetadataEnrichmentConfig.resolved().merged(withUserOverrides: settingsStore.load())
+            config: baseline.merged(withUserOverrides: settingsStore.load())
         )
         return await pipeline.enrich(
             Self.metadataQuery(for: item).forMetadataLanguage(language),
@@ -37,10 +50,23 @@ public actor DetailMetadataResolver {
         )
     }
 
+    public func promotedMovie(title: String, year: Int) async throws -> MediaItem? {
+        guard MetadataEnrichmentConfig.resolved().merged(withUserOverrides: settingsStore.load()).isEnabled(.tmdb)
+        else { return nil }
+        return try await TMDbDiscoveryProvider(access: providerConfig().tmdb).promotedMovie(title: title, year: year)
+    }
+
+    public func promotedMovie(tmdbID: Int) async throws -> MediaItem? {
+        guard MetadataEnrichmentConfig.resolved().merged(withUserOverrides: settingsStore.load()).isEnabled(.tmdb)
+        else { return nil }
+        return try await TMDbDiscoveryProvider(access: providerConfig().tmdb)
+            .title(tmdbID: tmdbID, kind: .movie, language: Locale.current.identifier)
+    }
+
     public func trailers(for item: MediaItem, limit: Int = 6) async -> [MediaItem] {
         guard item.allowsTitleBasedMetadataMatching,
               [.movie, .video, .series].contains(item.kind), !Task.isCancelled,
-              !settingsStore.load().isDisabled(.tmdb) else { return [] }
+              baseline.merged(withUserOverrides: settingsStore.load()).isEnabled(.tmdb) else { return [] }
         do {
             let provider = TMDbMetadataProvider(access: providerConfig().tmdb)
             let ids = try await provider.trailerVideoIDs(for: MetadataQuery(item), limit: limit)
@@ -56,6 +82,42 @@ public actor DetailMetadataResolver {
             PlozzLog.networking.error("Trailer metadata lookup failed; retaining available server trailers.")
             return []
         }
+    }
+
+    /// Fetch only the visible season, by exact parent identity. Never send filenames
+    /// or use a show-level overview when a provider lacks a numbered episode.
+    public func seasonOverviews(
+        for series: MediaItem, season: Int, missing: Set<Int>, language: String
+    ) async -> [Int: SourcedValue<String>] {
+        guard series.kind == .series, season >= 0, !missing.isEmpty, !OfflineMode.shared.isEnabled else { return [:] }
+        let query = MetadataQuery(series).forMetadataLanguage(language)
+        let config = baseline.merged(withUserOverrides: settingsStore.load())
+        let sources = config.orderedSources(for: .overview, query: query).filter { $0 == .tmdb || $0 == .tvmaze }
+        let tmdb = TMDbMetadataProvider(access: providerConfig().tmdb)
+        let languages = LanguageMatch.matches(language, "en") ? [language] : [language, "en"]
+        var result: [Int: SourcedValue<String>] = [:]
+        for language in languages {
+            for source in sources {
+                guard !Task.isCancelled, !OfflineMode.shared.isEnabled else { return [:] }
+                do {
+                    let batch: [Int: SourcedValue<String>]
+                    switch source {
+                    case .tmdb:
+                        guard let id = series.providerID(.tmdb).flatMap(Int.init) else { continue }
+                        batch = try await tmdb.seasonOverviews(seriesID: id, season: season, language: language)
+                    case .tvmaze where LanguageMatch.matches(language, "en"):
+                        batch = try await TVmazeClient().seasonOverviews(for: query, season: season)
+                    default: continue
+                    }
+                    result.merge(batch.filter { missing.contains($0.key) }) { first, _ in first }
+                    if result.count == missing.count { return result }
+                } catch {
+                    guard !Task.isCancelled, !(error is CancellationError) else { return [:] }
+                    PlozzLog.networking.error("Season episode descriptions unavailable from \(source.rawValue); trying fallback.")
+                }
+            }
+        }
+        return result
     }
 
     static func metadataQuery(for item: MediaItem) -> MetadataQuery {

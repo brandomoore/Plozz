@@ -163,6 +163,7 @@ public struct M3UPlaylistParser: Sendable {
         private var awaitingURL = false
         private var pendingHeaders: [String: String] = [:]
         private var defaultGroups: String?
+        private var headerCatchupCorrection: String?
         private var entryCount = 0
         private var skippedEntryCount = 0
         private var fallbackNumber = 0
@@ -239,6 +240,7 @@ public struct M3UPlaylistParser: Sendable {
                         // Optional guide declarations can exceed the line budget;
                         // they must not reject an otherwise valid channel list.
                         try consumeLine("#EXTM3U")
+                        headerCatchupCorrection = "" // Unknown header defaults; require an explicit per-entry correction.
                         PlozzLog.networking.error("IPTV header metadata exceeded the line limit; add a guide URL explicitly")
                         return
                     }
@@ -273,6 +275,7 @@ public struct M3UPlaylistParser: Sendable {
             if !hasPlaylistStart, directive == "#EXTM3U" {
                 hasPlaylistStart = true
                 let attributes = parser.parseAttributes(String(line.dropFirst("#EXTM3U".count)))
+                headerCatchupCorrection = attributes["catchup-correction"]
                 for key in ["url-tvg", "x-tvg-url", "tvg-url"] {
                     for address in (attributes[key] ?? "").split(separator: ",") {
                         if let url = parser.supportedURL(
@@ -382,12 +385,15 @@ public struct M3UPlaylistParser: Sendable {
                             logoNeedsDarkBackground: existing.logoNeedsDarkBackground,
                             guideID: existing.guideID, guideName: existing.guideName,
                             httpHeaders: existing.httpHeaders, language: existing.language,
-                            country: existing.country, groups: mergedGroups
+                            country: existing.country, groups: mergedGroups, replayTemplate: existing.replayTemplate
                         )
                     }
                 }
                 skippedEntryCount += 1
                 return
+            }
+            if entry.attributes["catchup-correction"] == nil, let headerCatchupCorrection {
+                entry.attributes["catchup-correction"] = headerCatchupCorrection
             }
             let channel = M3UPlaylistChannel(
                 id: channelID, number: parser.validChannelNumber(entry.attributes["tvg-chno"])
@@ -400,7 +406,8 @@ public struct M3UPlaylistParser: Sendable {
                 guideID: tvgID ?? parser.clean(entry.attributes["channel-id"]),
                 guideName: parser.clean(entry.attributes["tvg-name"]), httpHeaders: entry.headers,
                 language: parser.clean(entry.attributes["tvg-language"]),
-                country: parser.clean(entry.attributes["tvg-country"]), groups: groups
+                country: parser.clean(entry.attributes["tvg-country"]), groups: groups,
+                replayTemplate: M3UReplayTemplate(attributes: entry.attributes, liveURL: streamURL)
             )
             if indexesCatalog {
                 catalogEntries.append(CatalogEntry(
@@ -430,7 +437,7 @@ public struct M3UPlaylistParser: Sendable {
 
     private struct PendingEntry {
         let name: String
-        let attributes: [String: String]
+        var attributes: [String: String]
         let duration: TimeInterval?
         var headers: [String: String] = [:]
     }
@@ -545,7 +552,9 @@ public struct M3UPlaylistParser: Sendable {
                     index = text.index(after: index)
                 }
             }
-            if value.count <= 8_192 {
+            if key.hasPrefix("catchup"), result[key] != nil || value.count > 8_192 {
+                result[key] = ""
+            } else if value.count <= 8_192 {
                 result[key] = value
             }
         }

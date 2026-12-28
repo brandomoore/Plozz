@@ -242,241 +242,241 @@
       }
     },
     "NSLocalNetworkUsageDescription" : {
-      "comment" : "Shown when iOS asks permission to use the local network, which is how servers and shares are discovered.",
+      "comment" : "Shown when iOS asks to connect to a local media server or network share, or discover nearby devices for setup.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "يستخدم Plozz شبكتك المحلية لاكتشاف خوادم الوسائط ومشاركات الشبكة."
+            "value" : "يستخدم Plozz شبكتك المحلية للاتصال بخادم الوسائط لديك أو الموارد المشتركة على الشبكة والعثور على الأجهزة القريبة أثناء الإعداد."
           }
         },
         "bg" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz използва локалната ви мрежа, за да открива медийни сървъри и мрежови ресурси."
+            "value" : "Plozz използва локалната ви мрежа, за да се свързва с вашия медиен сървър или споделени мрежови ресурси и да намира устройства наблизо за настройване."
           }
         },
         "ca" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz utilitza la teva xarxa local per trobar servidors multimèdia i recursos compartits de xarxa."
+            "value" : "Plozz fa servir la xarxa local per connectar-se al teu servidor multimèdia o als recursos compartits de xarxa i detectar dispositius propers per a la configuració."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz používá místní síť k vyhledání mediálních serverů a síťových sdílení."
+            "value" : "Plozz používá místní síť k připojení k vašemu mediálnímu serveru nebo sdíleným prostředkům v síti a k vyhledávání zařízení v okolí pro nastavení."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz bruger dit lokale netværk til at finde medieservere og netværksdelinger."
+            "value" : "Plozz bruger dit lokale netværk til at oprette forbindelse til din medieserver eller netværksdelinger og finde enheder i nærheden til opsætning."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz verwendet dein lokales Netzwerk, um Medienserver und Netzwerkfreigaben zu finden."
+            "value" : "Plozz nutzt dein lokales Netzwerk, um sich mit deinem Medienserver oder Netzwerkfreigaben zu verbinden und Geräte in der Nähe für die Einrichtung zu finden."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Το Plozz χρησιμοποιεί το τοπικό σας δίκτυο για να εντοπίζει διακομιστές πολυμέσων και κοινόχρηστους φακέλους δικτύου."
+            "value" : "Το Plozz χρησιμοποιεί το τοπικό σας δίκτυο για να συνδέεται στον διακομιστή πολυμέσων σας ή σε κοινόχρηστους πόρους δικτύου και να βρίσκει κοντινές συσκευές για τη ρύθμιση."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plozz uses your local network to discover media servers and network shares."
+            "value" : "Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz usa tu red local para descubrir servidores multimedia y recursos compartidos de red."
+            "value" : "Plozz usa tu red local para conectarse a tu servidor multimedia o a recursos compartidos de red y encontrar dispositivos cercanos para la configuración."
           }
         },
         "fa" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz از شبکه محلی شما برای یافتن سرورهای رسانه و اشتراک‌های شبکه استفاده می‌کند."
+            "value" : "Plozz از شبکهٔ محلی شما برای اتصال به سرور رسانهٔ شما یا منابع اشتراکی شبکه و یافتن دستگاه‌های نزدیک برای راه‌اندازی استفاده می‌کند."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz käyttää lähiverkkoasi mediapalvelinten ja verkkojakojen löytämiseen."
+            "value" : "Plozz käyttää lähiverkkoasi yhteyden muodostamiseen mediapalvelimeesi tai verkkojakoihin sekä lähellä olevien laitteiden etsimiseen käyttöönottoa varten."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz utilise votre réseau local pour détecter les serveurs multimédias et les partages réseau."
+            "value" : "Plozz utilise votre réseau local pour se connecter à votre serveur multimédia ou à des partages réseau et trouver des appareils à proximité pour la configuration."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz משתמשת ברשת המקומית שלך כדי למצוא שרתי מדיה ושיתופי רשת."
+            "value" : "Plozz משתמש ברשת המקומית שלך כדי להתחבר לשרת המדיה שלך או לשיתופי רשת ולמצוא מכשירים קרובים לצורך הגדרה."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz मीडिया सर्वर और नेटवर्क शेयर खोजने के लिए आपके स्थानीय नेटवर्क का उपयोग करता है।"
+            "value" : "Plozz आपके मीडिया सर्वर या नेटवर्क शेयर से कनेक्ट करने और सेटअप के लिए आस-पास के डिवाइस ढूँढने हेतु आपके स्थानीय नेटवर्क का उपयोग करता है।"
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz koristi lokalnu mrežu za pronalaženje medijskih poslužitelja i mrežnih dijeljenja."
+            "value" : "Plozz upotrebljava vašu lokalnu mrežu za povezivanje s vašim medijskim poslužiteljem ili dijeljenim mrežnim resursima te pronalaženje obližnjih uređaja radi postavljanja."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "A Plozz a helyi hálózatot használja a médiaszerverek és hálózati megosztások felismeréséhez."
+            "value" : "A Plozz a helyi hálózatodon csatlakozik a médiaszerveredhez vagy a hálózati megosztásokhoz, és közeli eszközöket keres a beállításhoz."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz menggunakan jaringan lokal Anda untuk menemukan server media dan folder bersama jaringan."
+            "value" : "Plozz menggunakan jaringan lokal Anda untuk terhubung ke server media Anda atau sumber daya bersama di jaringan dan menemukan perangkat di sekitar untuk penyiapan."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz usa la rete locale per trovare server multimediali e condivisioni di rete."
+            "value" : "Plozz usa la rete locale per connettersi al tuo server multimediale o alle condivisioni di rete e trovare dispositivi nelle vicinanze per la configurazione."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozzはローカルネットワークを使用して、メディアサーバとネットワーク共有を検出します。"
+            "value" : "Plozzは、メディアサーバーやネットワーク共有への接続、および設定時に近くのデバイスを見つけるためにローカルネットワークを使用します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz는 로컬 네트워크를 사용하여 미디어 서버와 네트워크 공유를 검색합니다."
+            "value" : "Plozz는 미디어 서버나 네트워크 공유에 연결하고 설정 중 주변 기기를 찾기 위해 로컬 네트워크를 사용합니다."
           }
         },
         "ms" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz menggunakan rangkaian setempat anda untuk mengesan pelayan media dan perkongsian rangkaian."
+            "value" : "Plozz menggunakan rangkaian setempat anda untuk menyambung ke pelayan media atau perkongsian rangkaian anda serta mencari peranti berdekatan untuk persediaan."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz bruker det lokale nettverket ditt til å finne medieservere og nettverksdelinger."
+            "value" : "Plozz bruker lokalnettverket ditt til å koble til medieserveren eller delte nettverksressurser og finne enheter i nærheten for oppsett."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz gebruikt je lokale netwerk om mediaservers en gedeelde netwerkmappen te vinden."
+            "value" : "Plozz gebruikt je lokale netwerk om verbinding te maken met je mediaserver of gedeelde netwerkmappen en om apparaten in de buurt te vinden voor de configuratie."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz potrzebuje dostępu do sieci lokalnej, aby wykrywać serwery multimediów i udziały sieciowe."
+            "value" : "Plozz korzysta z sieci lokalnej, aby łączyć się z twoim serwerem multimediów lub udziałami sieciowymi i wykrywać pobliskie urządzenia na potrzeby konfiguracji."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "O Plozz usa sua rede local para encontrar servidores de mídia e compartilhamentos de rede."
+            "value" : "O Plozz usa sua rede local para se conectar ao seu servidor de mídia ou a compartilhamentos de rede e encontrar dispositivos próximos para configuração."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz folosește rețeaua ta locală pentru a găsi servere media și resurse de rețea partajate."
+            "value" : "Plozz folosește rețeaua locală pentru a se conecta la serverul dvs. media sau la resursele partajate în rețea și a găsi dispozitive din apropiere pentru configurare."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz использует локальную сеть для поиска медиасерверов и сетевых ресурсов."
+            "value" : "Plozz использует вашу локальную сеть для подключения к медиасерверу или общим сетевым ресурсам и поиска устройств поблизости для настройки."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz používa miestnu sieť na vyhľadanie mediálnych serverov a sieťových zdieľaní."
+            "value" : "Plozz používa vašu lokálnu sieť na pripojenie k vášmu mediálnemu serveru alebo zdieľaným sieťovým priečinkom a na vyhľadávanie zariadení v okolí pri nastavovaní."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz uporablja lokalno omrežje za iskanje predstavnostnih strežnikov in omrežnih souporab."
+            "value" : "Plozz uporablja vaše lokalno omrežje za povezavo z vašim predstavnostnim strežnikom ali omrežnimi mapami v skupni rabi ter za iskanje bližnjih naprav pri nastavitvi."
           }
         },
         "sr-Latn" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz koristi vašu lokalnu mrežu za pronalaženje medijskih servera i mrežnih resursa."
+            "value" : "Plozz koristi vašu lokalnu mrežu za povezivanje sa vašim medijskim serverom ili deljenim mrežnim fasciklama i za pronalaženje uređaja u blizini radi podešavanja."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz använder ditt lokala nätverk för att hitta medieservrar och nätverksdelningar."
+            "value" : "Plozz använder ditt lokala nätverk för att ansluta till din medieserver eller nätverksresurser och hitta enheter i närheten för konfiguration."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz ใช้เครือข่ายภายในของคุณเพื่อค้นหาเซิร์ฟเวอร์สื่อและโฟลเดอร์ที่แชร์บนเครือข่าย"
+            "value" : "Plozz ใช้เครือข่ายเฉพาะที่ของคุณเพื่อเชื่อมต่อกับเซิร์ฟเวอร์สื่อหรือโฟลเดอร์ที่แชร์บนเครือข่าย และค้นหาอุปกรณ์ใกล้เคียงสำหรับการตั้งค่า"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz, medya sunucularını ve ağ paylaşımlarını bulmak için yerel ağınızı kullanır."
+            "value" : "Plozz, medya sunucunuza veya ağ paylaşımlarına bağlanmak ve kurulum için yakındaki aygıtları bulmak üzere yerel ağınızı kullanır."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz використовує локальну мережу, щоб знаходити медіасервери й мережеві ресурси."
+            "value" : "Plozz використовує вашу локальну мережу для підключення до вашого медіасервера чи спільних мережевих ресурсів і пошуку пристроїв поблизу для налаштування."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz dùng mạng cục bộ của bạn để tìm máy chủ phương tiện và thư mục chia sẻ mạng."
+            "value" : "Plozz sử dụng mạng cục bộ của bạn để kết nối với máy chủ đa phương tiện hoặc các thư mục chia sẻ qua mạng và tìm thiết bị ở gần để thiết lập."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz 使用您的本地网络查找媒体服务器和网络共享。"
+            "value" : "Plozz 使用您的本地网络连接媒体服务器或网络共享，并查找附近的设备以进行设置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz 會使用你的本機網路，探索媒體伺服器與網路共享。"
+            "value" : "Plozz 會使用您的區域網路連接媒體伺服器或網路共享資源，並尋找附近的裝置以進行設定。"
           }
         },
         "bn" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz মিডিয়া সার্ভার ও নেটওয়ার্ক শেয়ার খুঁজে পেতে আপনার স্থানীয় নেটওয়ার্ক ব্যবহার করে।"
+            "value" : "Plozz আপনার মিডিয়া সার্ভার বা নেটওয়ার্ক শেয়ারের সঙ্গে সংযোগ করতে এবং সেটআপের জন্য কাছাকাছি ডিভাইস খুঁজে পেতে আপনার স্থানীয় নেটওয়ার্ক ব্যবহার করে।"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Plozz میڈیا سرورز اور نیٹ ورک شیئرز تلاش کرنے کے لیے آپ کا مقامی نیٹ ورک استعمال کرتا ہے۔"
+            "value" : "Plozz آپ کے میڈیا سرور یا نیٹ ورک پر شیئر کیے گئے فولڈرز سے جڑنے اور سیٹ اپ کے لیے قریبی آلات تلاش کرنے کے لیے آپ کا مقامی نیٹ ورک استعمال کرتا ہے۔"
           }
         }
       }

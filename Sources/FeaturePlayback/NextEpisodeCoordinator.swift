@@ -23,6 +23,7 @@ protocol NextEpisodeCoordinatorHost: AnyObject {
     var upNextProvider: any MediaProvider { get }
     var upNextAuthoritativeRange: SourceDynamicRange? { get }
     var upNextCurrentEngineKind: PlaybackEngineKind { get }
+    var upNextSourceFrameRate: Double? { get }
     var upNextBringUpStartedAt: Date? { get }
     func upNextDidPresentFirstFrame()
     func upNextResolveAndRoute(
@@ -84,9 +85,8 @@ final class NextEpisodeCoordinator {
     @ObservationIgnored private var lastUpNextDiagAt = Date.distantPast
 
     /// How long before the end to prefetch the next episode when the provider's
-    /// `playbackInfo` is NOT idempotent (Jellyfin) and no closing-credits marker
-    /// opened the Up Next window — a safety net for marker-less servers so the
-    /// hand-off is still resolved ahead of time without orphaning a session early.
+    /// `playbackInfo` is NOT idempotent (Jellyfin) and we are not already
+    /// in terminal credits. An early manual offer must not mint a session.
     static let windowedNextPrefetchLeadTime: TimeInterval = 90
 
     init(
@@ -151,8 +151,10 @@ final class NextEpisodeCoordinator {
         guard host?.upNextProvider.kind != .silo else { return nil }
         isPreparingHandoff = true
         defer { isPreparingHandoff = false }
-        if prefetchTarget?.id == episode.id,
-           prefetchTarget?.selectedVersionID == episode.selectedVersionID {
+        if let prefetchTarget, prefetchTarget.id == episode.id,
+           prefetchTarget.sourceAccountID == episode.sourceAccountID,
+           prefetchTarget.selectedVersionID == episode.selectedVersionID,
+           prefetchTarget.explicitVersionSelection == episode.explicitVersionSelection {
             if let task = nextEpisodePrefetchTask {
                 await withTaskCancellationHandler {
                     await task.value
@@ -205,8 +207,7 @@ final class NextEpisodeCoordinator {
     }
 
     /// Starts the next-episode prefetch for a NON-idempotent provider (Jellyfin)
-    /// once the hand-off window has opened — the closing-credits marker (Up Next
-    /// active) or, as a fallback for marker-less servers, the last
+    /// once the hand-off window has opened — terminal credits or the last
     /// ``windowedNextPrefetchLeadTime`` seconds. Keeps the minted session fresh.
     /// Called on the progress cadence and when neighbor resolution completes.
     /// Idempotent providers use the eager path.
@@ -217,7 +218,7 @@ final class NextEpisodeCoordinator {
         let engine = host.upNextEngine
         let duration = engine.duration
         let remaining = duration - engine.currentTime
-        let windowOpen = controls.upNextActive
+        let windowOpen = (!controls.upNextCard.dismissed && controls.isInTerminalCredits)
             || (duration > 0 && remaining > 0 && remaining <= Self.windowedNextPrefetchLeadTime)
         guard windowOpen else { return }
         startNextEpisodePrefetch(trigger: trigger)
@@ -236,7 +237,7 @@ final class NextEpisodeCoordinator {
         guard durUnknown || (remaining > 0 && remaining <= 60) else { return }
         guard Date().timeIntervalSince(lastUpNextDiagAt) >= 8 else { return }
         lastUpNextDiagAt = Date()
-        let creditsStart = controls.skipSegments.segments.first { $0.kind == .credits }?.start
+        let creditsStart = controls.skipSegments.segments.last { $0.kind == .credits }?.start
         HandoffDiagnostics.emit("upnext-state cDur=\(Int(cDur)) cCur=\(Int(cCur)) eDur=\(Int(host.upNextEngine.duration)) remaining=\(Int(remaining)) creditsStart=\(creditsStart.map { Int($0) }.map(String.init) ?? "none") card=\(controls.upNextCard.info != nil) show=\(playbackSettings.showUpNextCard) marker=\(controls.hasCreditsMarker) nearEndByTime=\(controls.isNearEndByTime) active=\(controls.upNextActive) presenting=\(controls.upNextCard.isPresenting) lead=\(Int(controls.upNextCard.leadSeconds))")
     }
 
@@ -257,25 +258,49 @@ final class NextEpisodeCoordinator {
         return prefetched
     }
 
-    /// Whether the panel's HDR/Dolby-Vision mode should be kept across this
-    /// hand-off — i.e. stop the outgoing engine WITHOUT resetting the display, so
-    /// the TV doesn't flap DV→SDR→DV between episodes. True only when both this
-    /// and the next episode play on the on-device engine in the SAME HDR/DV mode:
-    /// the incoming engine then re-applies identical criteria, so tvOS re-syncs
-    /// nothing. Any mismatch (different range, SDR, or a native-engine side) keeps
-    /// the normal full reset so a genuine mode change still happens.
+    /// Whether the panel's display mode should be kept across this hand-off, i.e.
+    /// stop the outgoing engine WITHOUT resetting the display. Resetting flaps an
+    /// HDR/DV panel through SDR, and with Match Frame Rate it drops an SDR panel to
+    /// the UI's refresh rate before the next episode switches it back. True only
+    /// when both this and the next episode play on the on-device engine in the SAME
+    /// known dynamic range; the incoming engine then applies its own criteria. Any
+    /// mismatch (different or unknown range, or a native-engine side) keeps the
+    /// normal full reset so a genuine mode change still happens.
     func shouldPreserveDisplayMode(forNext next: PlayerViewModel.PrefetchedPlayback?) -> Bool {
         guard let host else { return false }
-        let currentRange = host.upNextAuthoritativeRange
-        let nextRange = next?.handoffRange
-        let curMode = currentRange.map(HDRDisplayMode.init)
-        let nextMode = nextRange.map(HDRDisplayMode.init)
-        let bothPlozzigen = host.upNextCurrentEngineKind == .plozzigen && next?.engineKind == .plozzigen
-        let preserve = bothPlozzigen
-            && (curMode?.isHDR ?? false)
-            && curMode == nextMode
-        HandoffDiagnostics.emit("handoff display cur=\(curMode.map { "\($0)" } ?? "unknown") next=\(nextMode.map { "\($0)" } ?? "unknown") bothPlozzigen=\(bothPlozzigen) preserve=\(preserve)")
+        let preserve = keepsDisplayMode(forNext: next)
+        HandoffDiagnostics.emit(
+            "handoff display cur=\(host.upNextAuthoritativeRange.map { "\(HDRDisplayMode($0))" } ?? "unknown")"
+                + " next=\(next?.handoffRange.map { "\(HDRDisplayMode($0))" } ?? "unknown")"
+                + " curRate=\(Self.rateText(host.upNextSourceFrameRate))"
+                + " nextRate=\(Self.rateText(next?.request.sourceMetadata?.video?.frameRate))"
+                + " curEngine=\(host.upNextCurrentEngineKind.rawValue)"
+                + " nextEngine=\(next?.engineKind.rawValue ?? "none") preserve=\(preserve)"
+                + " inherit=\(expectsUnchangedDisplayMode(forNext: next))"
+        )
         return preserve
+    }
+
+    private func keepsDisplayMode(forNext next: PlayerViewModel.PrefetchedPlayback?) -> Bool {
+        guard let host, host.upNextCurrentEngineKind == .plozzigen, next?.engineKind == .plozzigen,
+              let currentRange = host.upNextAuthoritativeRange,
+              let nextRange = next?.handoffRange else { return false }
+        return HDRDisplayMode(currentRange) == HDRDisplayMode(nextRange)
+    }
+
+    /// Whether the incoming player may treat a kept mode as already matching, so
+    /// its veil lifts once the probe confirms the range. A kept mode still switches
+    /// when the frame rates are known to differ, and the veil must cover that.
+    func expectsUnchangedDisplayMode(forNext next: PlayerViewModel.PrefetchedPlayback?) -> Bool {
+        guard keepsDisplayMode(forNext: next) else { return false }
+        guard let lhs = host?.upNextSourceFrameRate, let rhs = next?.request.sourceMetadata?.video?.frameRate,
+              lhs.isFinite, rhs.isFinite, lhs > 0, rhs > 0 else { return false }
+        // Providers report 23.976 content as 23.976 or 23.976025; 24 is a distinct mode.
+        return abs(lhs - rhs) <= 0.01
+    }
+
+    private static func rateText(_ rate: Double?) -> String {
+        rate.map { String(format: "%.3f", $0) } ?? "unknown"
     }
 
     /// Releases a prefetched-but-unadopted server session so a back-out doesn't
@@ -288,7 +313,8 @@ final class NextEpisodeCoordinator {
                 + " session=\(HandoffDiagnostics.correlationID(request.playSessionID))"
                 + " encoding=\(HandoffDiagnostics.correlationID(request.streamingSessionID))"
         )
-        if request.streamingOptions != nil, let provider = host?.upNextProvider as? any StreamingQualityProviding {
+        if request.streamingOptions != nil || (host?.upNextProvider.trackerWatchHistory?.enabled == true && request.streamingSessionID != nil),
+           let provider = host?.upNextProvider as? any StreamingQualityProviding {
             await provider.releaseStreamingSession(request)
             return
         }
@@ -296,7 +322,7 @@ final class NextEpisodeCoordinator {
         guard let sessionID = request.playSessionID, !sessionID.isEmpty else { return }
         let progress = PlaybackProgress(
             itemID: request.item.id, playSessionID: sessionID, positionSeconds: 0, isPaused: true)
-        try? await host.upNextProvider.reportPlayback(progress, event: .stop)
+        try? await host.upNextProvider.reportVideoPlayback(progress, event: .stop)
         PlozzLog.playback.info("Released orphaned prefetched next-episode session")
     }
 
@@ -381,12 +407,9 @@ final class NextEpisodeCoordinator {
 
     // MARK: - Up Next card
 
-    /// Builds the spoiler-aware Up Next presentation for the resolved next episode
-    /// and publishes it to the controls model — or clears it when there's no next
-    /// episode or the card is disabled. The container only ever shows the card
-    /// during the closing-credits window (see ``PlayerControlsModel/upNextActive``).
-    func updateUpNextCard() {
-        guard playbackSettings.showUpNextCard, let next = host?.nextEpisodeCandidate else {
+    /// Publishes queue metadata only; the stream prefetch candidate remains series-specific.
+    func updateUpNextCard(for next: MediaItem?, playlistIndex: Int? = nil) {
+        guard playbackSettings.showUpNextCard, let next, !next.opensExternalSource, !next.isYouTubeTrailer else {
             controls.upNextCard.info = nil
             return
         }
@@ -397,7 +420,7 @@ final class NextEpisodeCoordinator {
         // it) and reliably readable. Fall back to the (spoiler-aware) episode title
         // only when the series title is unknown.
         let showName: Text
-        if let parentTitle = next.parentTitle {
+        if next.kind == .episode, let parentTitle = next.parentTitle {
             showName = Text(verbatim: parentTitle)
         } else if hideText {
             showName = Text(spoilerSettings.maskedTitle(for: next))
@@ -412,7 +435,10 @@ final class NextEpisodeCoordinator {
         let thumbnailURLs: [URL]
         let blur: Bool
         if hideThumb, spoilerSettings.mode == .placeholder {
-            thumbnailURLs = [next.fallbackArtworkURL, next.seriesPosterURL].compactMap { $0 }
+            thumbnailURLs = next.protectedSeriesArtworkReferences().compactMap {
+                guard case .remote(let url) = $0 else { return nil }
+                return url
+            }
             blur = false
         } else {
             thumbnailURLs = [next.backdropURL, next.fallbackArtworkURL].compactMap { $0 }
@@ -420,7 +446,7 @@ final class NextEpisodeCoordinator {
         }
 
         controls.upNextCard.info = UpNextInfo(
-            episode: next,
+            item: next, playlistIndex: playlistIndex,
             showName: showName,
             metaLine: metaLine,
             thumbnailURLs: thumbnailURLs,
@@ -432,7 +458,7 @@ final class NextEpisodeCoordinator {
     /// The Up Next card's secondary line, e.g. "S2 · E3 · 48m" — season/episode
     /// plus runtime. Season/episode numbers and runtime are never spoilers, so
     /// this is always shown even under a masked thumbnail.
-    static func upNextMeta(for item: MediaItem) -> String? {   // l10n:content — episode metadata from the server
+    static func upNextMeta(for item: MediaItem, locale: Locale = .current) -> String? {   // l10n:content — episode metadata from the server
         var parts: [String] = []
         if let season = item.seasonNumber, let episode = item.episodeNumber {
             parts.append("S\(season) · E\(episode)")
@@ -440,7 +466,7 @@ final class NextEpisodeCoordinator {
             parts.append("Episode \(episode)")
         }
         if let runtime = item.runtime, runtime > 0 {
-            parts.append(Self.upNextRuntimeLabel(runtime))
+            parts.append(Self.upNextRuntimeLabel(runtime, locale: locale))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -450,12 +476,12 @@ final class NextEpisodeCoordinator {
     /// Formatted rather than translated: Foundation already knows how each locale
     /// abbreviates hours and minutes, so this needs no catalog entry and cannot
     /// drift from the platform's own wording. (Same reasoning as SkipInterval.)
-    static func upNextRuntimeLabel(_ seconds: TimeInterval) -> String {   // l10n:content — locale-formatted duration
+    static func upNextRuntimeLabel(_ seconds: TimeInterval, locale: Locale = .current) -> String {   // l10n:content — locale-formatted duration
         let totalMinutes = max(0, Int(seconds / 60))
         let allowed: Set<Duration.UnitsFormatStyle.Unit> =
             totalMinutes >= 60 ? [.hours, .minutes] : [.minutes]
         return Duration.seconds(totalMinutes * 60)
-            .formatted(.units(allowed: allowed, width: .narrow))
+            .formatted(.units(allowed: allowed, width: .narrow).locale(locale))
     }
 }
 #endif

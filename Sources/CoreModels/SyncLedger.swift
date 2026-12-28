@@ -239,6 +239,31 @@ public struct SyncLedger: Codable, Hashable, Sendable {
     private mutating func tick(_ now: Int64) -> Int64 { clock = max(now, clock + 1); return clock }
     private mutating func observe(_ remote: Int64) { clock = max(clock, remote) }
 
+    /// A returning participant adopts confirmed server values, never pending
+    /// local uploads or deletes. No remote deletion is synthesized here.
+    public mutating func discardPendingEdits(excluding participates: (SyncRecordID) -> Bool) {
+        for (name, var entry) in entries where (entry.dirty || entry.pendingDelete) && !participates(name) {
+            if let value = entry.syncedValue {
+                entry.localValue = value
+                entry.editedAt = entry.syncedEditedAt
+                entry.dirty = false
+                entry.pendingDelete = false
+                entry.localCaptureDigest = nil
+                entries[name] = entry
+            } else {
+                entries[name] = nil
+            }
+            bumpRemoteRevision()
+        }
+    }
+
+    /// A joining category has no local authority. Install the verified current
+    /// server version even if an older client assigned it a lower logical clock.
+    public mutating func adoptVerifiedBaseline(saved: [SyncRemoteRecord], deleted: Set<SyncRecordID>, now: Int64) {
+        for record in saved { entries[record.recordName] = nil }
+        _ = applyFetched(saved: saved, deleted: Array(deleted), now: now)
+    }
+
     // MARK: Local reconcile
 
     /// Diff the freshly-captured canonical local state against the ledger and produce
@@ -254,11 +279,12 @@ public struct SyncLedger: Codable, Hashable, Sendable {
     /// deleted. The service passes `synthesizeDeletions: true` only for a trusted,
     /// fully-hydrated snapshot.
     public mutating func reconcileLocal(
-        desired: [SyncRecordID: Data], now: Int64, synthesizeDeletions: Bool = true
+        desired: [SyncRecordID: Data], now: Int64, synthesizeDeletions: Bool = true,
+        participates: (SyncRecordID) -> Bool = { _ in true }
     ) -> SyncPushPlan {
         var plan = SyncPushPlan()
 
-        for (name, value) in desired {
+        for (name, value) in desired where participates(name) {
             if var entry = entries[name] {
                 entry.localCaptureDigest = Data(SHA256.hash(data: value))
                 if entry.pendingDelete {
@@ -297,7 +323,7 @@ public struct SyncLedger: Codable, Hashable, Sendable {
         // capture.
         let serverBacked = entries.values.contains { $0.syncedValue != nil && !$0.pendingDelete }
         let deletionsSafe = synthesizeDeletions && !(desired.isEmpty && serverBacked)
-        for (name, var entry) in entries where desired[name] == nil && !entry.pendingDelete {
+        for (name, var entry) in entries where desired[name] == nil && !entry.pendingDelete && participates(name) {
             if !deletionsSafe {
                 plan.refusedDeletions.append(name)
                 continue

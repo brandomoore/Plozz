@@ -59,7 +59,8 @@ struct PlozziOSMusicDestination: View {
 
     var body: some View {
         MusicTabView(
-            accounts: music.availability.detectedAccounts,
+            accounts: music.availability.currentDetectedAccounts(in: appModel.accountsProviders.homeAccounts),
+            profileID: appModel.profiles.activeProfileID,
             visibleLibraryIDs: music.availability.visibleLibraryIDs,
             controller: music.player.controller,
             authenticatedHTTPResolver: appModel.authenticatedHTTPResolver,
@@ -73,8 +74,18 @@ struct PlozziOSMusicDestination: View {
             onNavigateBack: isOverflow ? { overflowNavigation?.returnToMore() } : nil,
             keepsNavigationBar: usesVerticalToolbar
         ) {
-            PlozziOSSettingsAvatarButton(action: onShowSettings)
-                .accessibilityIdentifier("music-settings-avatar")
+            // The landing action lives inside Music's own navigation stack.
+            ZStack {
+                if !usesVerticalToolbar {
+                    PlozziOSSettingsAvatarButton(action: onShowSettings)
+                        .accessibilityIdentifier("music-settings-avatar")
+                }
+            }
+            .toolbar {
+                if usesVerticalToolbar {
+                    PlozziOSSettingsToolbarItem(action: onShowSettings)
+                }
+            }
         }
         .id(music.authorizationID)
     }

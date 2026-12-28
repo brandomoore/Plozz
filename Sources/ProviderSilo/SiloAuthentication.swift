@@ -16,8 +16,9 @@ public struct SiloCredential: Codable, Sendable, CustomStringConvertible {
     public var accessToken: String
     public var refreshToken: String
     public var expiresAt: Date
-    public let profileToken: String?
+    public internal(set) var profileToken: String?
     public var refreshPending: Bool?
+    var refreshRetryAt: Date?
 
     public var description: String { "SiloCredential(<redacted>)" }
 
@@ -64,6 +65,7 @@ public struct SiloProfile: Decodable, Sendable, Identifiable, Equatable {
     public let name: String
     public let has_pin: Bool
     public let is_child: Bool
+    public var avatar_url: String? = nil
 }
 
 public struct SiloDeviceChallenge: Decodable, Sendable, CustomStringConvertible {
@@ -108,7 +110,7 @@ public struct SiloAuthentication: Sendable {
         }
     }
 
-    public func beginPairing(platform: String) async throws -> SiloDeviceChallenge {
+    public func beginPairing(platform: String = ClientDevice.current.platform) async throws -> SiloDeviceChallenge {
         struct Capability: Decodable {
             let state: String
             let protocol_versions: [Int]
@@ -119,18 +121,32 @@ public struct SiloAuthentication: Sendable {
               capability.protocol_versions.contains(2) else {
             throw SiloAuthenticationError.pairingUnavailable
         }
+        return try await startDeviceLogin(platform: platform, binding: nil)
+    }
+
+    func startDeviceLogin(platform: String, binding: String?) async throws -> SiloDeviceChallenge {
         struct Body: Encodable {
-            let device_name = "Plozz"
+            let device_name = SiloAPI.deviceName
             let device_platform: String
             let client_purpose = "device_login"
             let temporary = false
+            let binding: String?
         }
-        return try await request("/auth/device/start", method: .post, body: Body(device_platform: platform))
+        return try await request("/auth/device/start", method: .post, body: Body(device_platform: platform, binding: binding))
     }
 
-    public func poll(_ challenge: SiloDeviceChallenge) async throws -> SiloDevicePoll {
-        struct Body: Encodable { let device_code: String }
-        return try await request("/auth/device/poll", method: .post, body: Body(device_code: challenge.device_code))
+    public func poll(_ challenge: SiloDeviceChallenge, deviceID: String) async throws -> SiloDevicePoll {
+        try await pollDeviceLogin(challenge, deviceID: deviceID, platform: ClientDevice.current.platform, bindingSecret: nil)
+    }
+
+    func pollDeviceLogin(_ challenge: SiloDeviceChallenge, deviceID: String, platform: String,
+                         bindingSecret: String?) async throws -> SiloDevicePoll {
+        struct Body: Encodable { let device_code: String; let binding_secret: String? }
+        var endpoint = try SiloAPI.endpoint("/auth/device/poll", method: .post)
+            .jsonBody(Body(device_code: challenge.device_code, binding_secret: bindingSecret))
+        SiloAPI.identifyDevice(in: &endpoint.headers, deviceID: deviceID, platform: platform)
+        return try await SiloSetupRequest.decode(
+            SiloDevicePoll.self, endpoint: endpoint, baseURL: baseURL, http: http, stage: .poll)
     }
 
     public func profiles(token: String) async throws -> [SiloProfile] {
@@ -149,14 +165,17 @@ public struct SiloAuthentication: Sendable {
     }
 
     public func verifyPIN(_ pin: String, profile: SiloProfile, token: String) async throws -> String? {
+        try await verifyPIN(pin, profileID: profile.id, token: token)
+    }
+
+    func verifyPIN(_ pin: String, profileID: String, token: String) async throws -> String {
         struct Body: Encodable { let pin: String }
         struct Verification: Decodable { let valid: Bool; let profile_token: String? }
         let result: Verification = try await request(
-            "/profiles/\(try SiloAPI.pathComponent(profile.id))/verify-pin",
+            "/profiles/\(try SiloAPI.pathComponent(profileID))/verify-pin",
             method: .post, body: Body(pin: pin), token: token)
-        guard result.valid, let proof = result.profile_token, !proof.isEmpty else {
-            throw SiloAuthenticationError.incorrectPIN
-        }
+        guard result.valid else { throw SiloAuthenticationError.incorrectPIN }
+        guard let proof = result.profile_token, !proof.isEmpty else { throw AppError.invalidResponse }
         return proof
     }
 
@@ -180,6 +199,7 @@ public struct SiloAuthentication: Sendable {
             server: MediaServer(id: installationID, name: displayName, baseURL: baseURL, provider: .silo),
             userID: "\(tokens.user.id):\(profile.id)",
             userName: profile.name,
+            avatarURL: SiloProvider.resourceURL(profile.avatar_url, relativeTo: baseURL),
             deviceID: deviceID,
             accessToken: try credential.encoded())
     }
@@ -231,6 +251,15 @@ public struct SiloAuthentication: Sendable {
 }
 
 enum SiloAPI {
+    static let deviceName = "Plozz for \(ClientDevice.current.rawValue)" // l10n:content — server device label
+
+    static func identifyDevice(in headers: inout [String: String], deviceID: String,
+                               platform: String = ClientDevice.current.platform) {
+        headers["X-Silo-Device-Id"] = deviceID
+        headers["X-Silo-Device-Name"] = deviceName
+        headers["X-Silo-Device-Platform"] = platform
+    }
+
     static func endpoint(
         _ path: String, method: HTTPMethod = .get, query: [URLQueryItem] = [],
         token: String? = nil, profileID: String? = nil, profileToken: String? = nil

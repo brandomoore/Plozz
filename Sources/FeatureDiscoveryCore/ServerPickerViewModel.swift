@@ -68,9 +68,15 @@ public final class ServerPickerViewModel {
         store: LastServerStoring = UserDefaultsLastServerStore()
     ) {
         self.provider = provider
-        self.discovery = discovery ?? (provider == .silo
-            ? SiloServerDiscovery() as any ServerDiscovering
-            : UDPServerDiscovery(provider: provider) as any ServerDiscovering)
+        if let discovery { self.discovery = discovery }
+        else {
+            switch provider {
+            case .silo: self.discovery = SiloServerDiscovery()
+            case .jellyfin: self.discovery = JellyfinCompatibleDiscovery.jellyfin()
+            case .emby: self.discovery = JellyfinCompatibleDiscovery.emby()
+            default: self.discovery = UDPServerDiscovery(provider: provider)
+            }
+        }
         self.validator = validator ?? ServerValidator(provider: provider)
         self.store = store
     }

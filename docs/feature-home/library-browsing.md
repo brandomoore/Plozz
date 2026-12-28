@@ -2,6 +2,206 @@
 
 [Home task map](../../Sources/FeatureHome/README.md#where-to-look-first)
 
+In portrait at standard density, iPhone Library Browse fits three whole posters
+across on typical phones (375–440 pt wide). A short row starts at the same
+leading edge without enlarging its posters. Accessibility text sizes keep a
+single column.
+
+On Apple TV, choose **List** beside the browse controls in a library, on a
+Home row's **View All** page, or in Watchlist. The profile remembers one
+choice across all three, whether you open Watchlist from navigation or Home.
+**Grid** is the default; Recommended keeps its own layout.
+Move up or down to preview a title, select it to open it, or press and hold
+for the usual actions. The list follows the language's reading direction.
+The year, synopsis, and enabled ratings appear beside the poster when
+available. The preview follows Home's ratings and spoiler settings.
+
+With System focus, TV Library Browse, See all and Watchlist use the same
+reusable native grid and scrolling controls. Browse can scroll through unloaded
+slots because the library reports its total size. See all asks for the next page
+with about a screen and a half left, but can still reach the end of the loaded
+titles on a slow connection. Watchlist uses Home's saved items and pending
+removals. If a title moves as the shelf updates, focus follows the title
+rather than staying on its old slot. Custom focus effects retain their SwiftUI
+cards. Search keeps its mixed layout for titles, people and music.
+
+## Browse by tag
+
+Select a tag on a title's details page to open the same sortable, filterable
+grid as **View All**. It shows other movies and series with that tag in the
+current profile's enabled libraries, combining matching copies across servers.
+Back returns to the title. Offline, tags remain visible as text.
+
+`HomeBrowseKit` owns the shared `HomeRowBrowseModel`, including tag matching,
+source exclusion, paging and whole-result sorting. `FeatureHomeCore` supplies
+Home's discovery adapter for TV and mobile. Native Mac uses the current
+viewer’s authorized providers and the same query controls and wrapping layout.
+
+Matches use the whole tag name, ignoring case and surrounding whitespace.
+Jellyfin and Emby can filter on the server. Network shares use indexed NFO
+tags. Plex results depend on freeform tags supplied in library listings;
+genres and labels are not tags. Sparse catalogs may take longer to search.
+
+## Siri and Shortcuts
+
+Try “Search Plozz,” “Play a title in Plozz,” “Play a trailer in Plozz,” or
+“Watch live TV in Plozz.” Supply the title or channel name when prompted.
+You can also use a channel number, specify a source, or add and remove
+titles from your Watchlist. Unlock the profile in Plozz first.
+
+Control Playback, Seek and Set Volume apply to the current player. Seek
+takes seconds and requires a seekable stream. Volume changes the player,
+not the device, and requires a compatible playback route.
+
+On Mac and Apple TV, and in iPhone and iPad development and TestFlight builds,
+“Play music in Plozz” can start a song, album, artist or playlist. Shortcuts
+also offers shuffle, repeat, Play Next, Add to Queue and Now Playing.
+Show Queue opens the queue on Mac, iPhone and iPad. Apple TV can show
+lyrics when enabled. Siri availability and phrase recognition depend on
+the device, language and OS.
+
+## Open a title with a link
+
+Have your shortcut or automation open a `plozz://` URL on the iPhone, iPad,
+Apple TV or Mac running Plozz. Use the title ID your automation already knows:
+
+| URL | Result |
+| --- | --- |
+| `plozz://tmdb/movie/24428` | Open the details for *The Avengers* (2012). |
+| `plozz://tmdb/movie/24428?play` | Play *The Avengers* using the profile's usual resume preference. |
+| `plozz://tmdb/1585239` | Open the matching movie or series. If both match, choose one. |
+| `plozz://series/1396` | Open *Breaking Bad*, even if a movie has the same number. |
+| `plozz://series/1396-2` | Open the show with season 2 selected. |
+| `plozz://series/1396-2?play` | Play the next or in-progress episode **within season 2**. |
+| `plozz://series/1396-2-3` | Open the details for season 2, episode 3. |
+| `plozz://series/1396-2-3?play` | Play that episode, not the show's next unwatched episode. |
+| `plozz://imdb/tt2543164` | Open the matching IMDb title in your libraries. |
+
+By default, links open details. Append `?play` to request playback using the
+profile's resume preference. `plozz://movie/24428` is shorthand for
+`plozz://tmdb/movie/24428`. Series links also accept `plozz://tmdb/tv/` or
+`plozz://tmdb/series/` in place of `plozz://series/`, with the same suffixes.
+
+**Finding the ID:** Open the movie or show on TMDB and take the number after
+`/movie/` or `/tv/` in the address. For example,
+[*Breaking Bad*](https://www.themoviedb.org/tv/1396-breaking-bad) is `1396`.
+For a season or episode, use the **show's ID**, then append `-season` or
+`-season-episode` using the numbers shown in your library. Use season `0` for
+numbered specials (for example, `plozz://series/1396-0-1` if you own that
+special). If one file is labeled as covering two episodes, either number
+opens the same file; the link doesn't skip to the second episode within it.
+
+Plozz looks only in the current profile's accessible libraries. If more than
+one distinct title matches, Plozz asks you to choose. If the requested movie,
+season or episode is missing, Plozz won't open an online placeholder or play a
+different episode. Online metadata can stay off if your library supplies the
+ID and episode numbers.
+
+### Play a movie from your NAS on Apple TV
+
+The Apple TV opens the link; the NAS serves the video over SMB. If Plozz has
+indexed your NAS copy of [*The Avengers* (2012)](https://www.themoviedb.org/movie/24428-the-avengers)
+with TMDB ID `24428`, use `plozz://tmdb/movie/24428?play`. You don't need an
+SMB path, a Base64 key, or a filename change. If the file hasn't been matched,
+you can name it `The Avengers (2012) [tmdb-24428].mkv` and let Plozz scan the
+share. It can read that ID from the filename without an online lookup.
+
+If you run Home Assistant on your NAS, pair it with the Apple TV using the
+[Apple TV integration](https://www.home-assistant.io/integrations/apple_tv/#launching-apps).
+Use this action in your automation, replacing `media_player.living_room_apple_tv`
+with your TV's entity ID:
+
+```yaml
+action: media_player.play_media
+target:
+  entity_id: media_player.living_room_apple_tv
+data:
+  media_content_type: url
+  media_content_id: "plozz://tmdb/movie/24428?play"
+```
+
+### Link to a specific copy or file
+
+TMDB and IMDb links identify a title, not a particular file. Use
+`plozz://item/<key>` when you want one specific copy or edition, or a personal
+video with no catalog ID. The receiving profile needs access to the same
+source. For SMB, the configured share root and login must match. A raw `smb://`
+URL isn't an item key, and moving or renaming a file breaks its path-based link.
+
+An integration can generate the key outside Plozz. This Python example prints a link to
+`Family/Birthday.mp4` on the `Videos` share of `nas.local`, configured at the
+share root with guest access and the default SMB port:
+
+```python
+from base64 import urlsafe_b64encode
+from hashlib import sha256
+from unicodedata import normalize
+
+def b64(data):
+    return urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+def fingerprint(text):
+    return b64(sha256(normalize("NFC", text).encode("utf-8")).digest()[:12])
+
+owner = fingerprint("share:nas.local/videos#guest")
+path = "Family/Birthday.mp4"  # Relative to the configured root; preserve case.
+parts = [fingerprint(owner + "\0" + name) for name in path.split("/")]
+print(f"plozz://item/p1.{owner}.f.{'~'.join(parts)}")
+```
+
+For these inputs the URL is
+`plozz://item/p1.N3pXzXuZ3SHpTc2A.f.J2WkqqrkYXcZ-z_g~ud6glBFXPjhZfEZh`.
+
+For a server item, use `owner = fingerprint("provider|serverID|userID")`
+with the actual provider name (such as `jellyfin` or `plex`), server ID and user
+ID, not their display names. The key is `p1.<owner>.i.<item>`, where `item`
+is `b64(item_id.encode("utf-8"))`. For Plex, use the numeric server rating key.
+To pin one version, append `.` and the fingerprint of its provider file ID.
+
+For SMB, use the stored share server ID when available; older configurations
+can retain a legacy ID. New share-root IDs are `share:host/share#user`; roots
+below a share use `share:smb://host/share/Subfolder#user`. Host, share and login
+are lowercase; an empty login becomes `guest`. Keep subfolder case and include
+`:port` after the host only for non-default ports. Never include a password or
+access token. See the [reference encoder](../../Sources/CoreModels/MediaDeepLink.swift)
+and [share ID construction](../../Sources/ShareRuntimeCore/MediaShareAccountConfigurationService.swift).
+
+## Sort titles by name
+
+When Plozz derives a sort name, it ignores leading apostrophes: *The ’Burbs*
+sorts under **B** in either direction. Display titles and explicit sort names
+are unchanged. Server-paged libraries use the server’s own ordering.
+
+On Apple TV, the alphabet rail appears after scrolling a couple of rows in
+a large, name-sorted library with a usable index. It highlights the first
+visible row, not necessarily the focused title. Remux catalogs need an
+[explicit title sort](../../Sources/ProviderJellyfin/README.md#name-order-in-remux-catalogs)
+so their default ranking doesn't put the letters out of order.
+
+## Sort TV shows by their newest episode addition
+
+In a TV library’s Browse grid, **Last Episode Date Added** puts a show first
+when an episode is added, even if it aired years ago. Each show keeps one poster.
+Reverse the sort to see which shows have gone longest without an addition.
+**Date Added** still uses the show's own library date; **Release Date** uses its premiere.
+
+Plex, Jellyfin, Emby and Silo use library arrival dates. Indexed TV and anime
+shares use the date Plozz first saw the episode, not its file modification date.
+Adding another copy of the same numbered episode doesn't move the show up.
+A combined TV library uses the latest addition across copies of the same show.
+Mixed libraries, IPTV and raw file browsers do not offer this sort.
+
+## Emby Mixed Content
+
+Mixed Content libraries appear in Settings → Libraries. By default, Browse
+lists movies and series together, including titles nested in folders. Emby
+pages this list within the selected library; movies open as movies and series
+open as shows. Choose **Folders** to see the server's original hierarchy.
+Opening a folder lists its immediate children, even when it contains only one movie.
+An enabled Mixed Content library also keeps Upcoming available, even when it is
+the profile's only library.
+Ordinary folders and music libraries keep their existing behavior.
+
 ## Inline library collections
 
 Movie Browse follows the server's collection presentation automatically under
@@ -57,17 +257,26 @@ top-level destinations. Mobile retains its existing Watchlist destination handof
 temporarily admitting a hidden navigation entry without changing the saved layout.
 Both reuse the full profile-scoped Watchlist and its saved sorting/filtering
 preferences instead of creating a separate row browser.
-On TV, browser entry keeps query controls and later cards out of focus until
-the first grid item actually receives native focus. This also covers delayed
+
+On TV, browser entry keeps query controls and later titles out of focus until
+the first grid or list item actually receives native focus. This also covers delayed
 loads and nested Watchlist; empty and failed loads release the controls. Once
 entered, ordinary directional navigation and detail-return focus stay native.
-The shared row browser's sort and filter menus sit at the trailing end of the
-TV heading and in the top-right navigation toolbar on iPhone/iPad. Mobile uses
-a native inline navigation title rather than a second large content heading;
-long titles truncate to fit alongside Back and the menus. Watchlist
-and library grids use that same mobile toolbar placement, keeping supported
-query actions available while the content scrolls without adding a pinned
-content header.
+On iPhone and iPad, expanded rows use the same large, scrolling heading as
+pinned libraries. The grid and its loading placeholders use Home's artwork
+inset so the first poster aligns with the heading in both card styles.
+Back, Filter and Sort stay in the native toolbar, including
+the vertical rail on iPhone Duo. On TV, Filter and Sort sit at the trailing
+end of the heading.
+On iPhone and iPad, the expanded row keeps Home's ambient background (or the
+theme's solid color when gradients are off). Opening a row shows its already-loaded
+titles and cached posters immediately. A paged shelf still fetches from its original
+cursor, not the number of visible cards. Matching cards keep the Home row's order
+with fresh metadata; removed or ineligible cards are not copied from the preview.
+If another server becomes the primary copy of a merged title, its matching
+account and item references keep that title in its original Home position.
+Additional cards follow in source order. A first page without a usable preview or a
+replacement sort/filter shows grid placeholders; pagination keeps visible cards in place.
 Library Browse places Filter before Sort on both platforms, keeping Sort at the
 trailing end of the query controls.
 
@@ -76,7 +285,7 @@ inputs. Capturing the entire Home view causes a navigation update loop on iOS 18
 inside the production tab shell; standalone Home navigation does not reproduce
 it. Keep the shell-backed Films heading regression when changing this boundary.
 
-`HomeRowBrowseModel` preserves source order by default and loads additional
+`HomeRowBrowseModel` preserves the Home row's order by default and loads additional
 bounded pages as the grid advances. Library and collection rows use their existing
 container APIs. Provider Home feeds continue the exact feed: Plex uses its
 same-origin shelf key where available, while limit-only feeds extend their
@@ -97,7 +306,16 @@ Its hide-watched policy is reapplied after watch mutations for combined,
 per-library, and server rows; retained candidates can reappear when marked unwatched.
 
 Sorting and filtering first complete the shelf, then publish the whole-row
-result. Pending or failed queries never display a partially sorted page as a
+result. For a Jellyfin grouped movie/TV Recently Added library shelf (including
+the corresponding web Home section), the first explicit query uses a count and
+a complete native Latest response instead of downloading growing page prefixes.
+Later sorts and filters reuse those cards until the browser closes. This also
+applies to Emby library and legacy web shelves, not its native Home sections.
+Combined Recently Added completes each account independently: grouped feeds use
+their native snapshots, while offset-based feeds continue from their existing
+cursor. A custom row that includes a scoped web Recent feed uses the same native
+inventory for a saved or explicitly selected sort/filter.
+Pending or failed queries never display a partially sorted page as a
 complete answer. This can require more requests and memory than opening the
 default-order grid, especially for large collections. Custom rows retain their
 previous projection when any source fails a complete query; Retry resumes the
@@ -107,6 +325,42 @@ navigation/supersession, and profile/source visibility is checked again after
 asynchronous work. Watchlist reuses Home's full retained data in its existing tab;
 the preview does not reinterpret its account-wide membership. Browse controls
 are destination-local and do not change the Home row's settings or order.
+
+### MDBList rows
+
+Public links work without connecting an MDBList account. Home saves the validated
+owner and slug for a public feed, the numeric ID for an account list, or both
+for a single public link resolved while connected. The profile's Home settings
+also store the display name and availability choice, never a pasted URL or
+credential. The editor, Home and See all share 20-entry pages, sliced from a
+public feed or loaded by cursor from the API. Paging advances
+by raw list position, not by the number of visible cards. The first occurrence
+of a movie or show wins across duplicate IDs; a movie and a show can share a
+TMDb number. The ordinary Home preview bounds the number of entries inspected.
+
+**All titles** is the default for viewers allowed to discover titles. Unowned
+titles use Search's request mark when Seerr is connected and the not-in-library
+mark otherwise. Selecting a card opens details; it never submits a request.
+**In my libraries** remains available and an explicit selection is preserved.
+Restricted viewers only see verified library matches.
+
+The active viewer's identity index supplies
+candidate copies; Jellyfin, Emby and Plex can also suggest candidates on a cold
+index. Silo and indexed share titles depend on index coverage. Only a live
+library record of the right kind with a matching external ID and no conflicting
+IDs earns playback. Music-only libraries and live channels are not movie/show
+matches. An index hint alone cannot turn a discovery card into a playable item.
+
+Home caches list contents, not playback rights, for up to 12 hours. It
+rechecks visible list rows automatically while Home is open or on return,
+not on a guaranteed background schedule. Source order follows MDBList;
+shuffling Home rows does not shuffle titles. There is no MDBList row cap.
+Home loads one network-backed custom row at a time, so more rows can mean
+a longer wait for later previews.
+Edit lists on mdblist.com. **Trackers → MDBList → Refresh lists** expires the
+cached pages and requests a Home reload. Editing or removing a Home row never
+changes the list on MDBList.
+Playback and watch state always come from the viewer's authorized sources.
 
 ## Browse failures
 
@@ -199,8 +453,12 @@ library names or identifiers.
   library-scoped Continue Watching and Recently Added plus native Plex hubs
   or Jellyfin/Emby movie recommendation categories. TV uses Showcase, showing
   its mode tabs only while the first row is active; mobile uses touch-sized rows.
-  iPhone and iPad keep Recommended, Browse, Collections, and Playlists in a
+  iPhone and iPad keep Recommended, Browse, Collections, Playlists and Folders in a
   horizontally scrolling tab strip, limited to the provider's capabilities.
+  Settings → App navigation previews and edits that shared order. Open
+  **Edit library** from the library toolbar, its tab name in App navigation
+  or Settings → Sources, even if the library has no tab. Auto, Posters and
+  Landscape affect collection covers, not the titles inside a collection.
   `LibraryPresentationSettings` shares tab order/visibility and TV logo size
   across libraries, independently of Home and detail pages. Recommended row
   order/visibility is account-and-library-qualified within that profile.
@@ -310,8 +568,9 @@ library names or identifiers.
   partly visible posters must keep rendering until they leave the screen.
   Offscreen rows still recycle normally.
   Sort/filter choices are remembered per library, account, mode, and profile.
-  Genre/year options use each server's scoped facet endpoint; Jellyfin/Emby use
-  `/Items/Filters`, whose response contains genre names and years. Empty successful
+  Genre/year options use the selected user's library and media type. Jellyfin
+  returns both lists from `/Items/Filters`; Emby returns named items from
+  `/Genres` and `/Years` separately. Empty successful
   responses are cached, cancellation is not a load error, and actual failures
   retain a retry action separate from the selected quick filter.
   Facet requests belong to the library model and are shared across menu mounts,
@@ -331,6 +590,9 @@ library names or identifiers.
   watch state reuses file facts for up to two minutes without retaining stale
   history or repeating version hydration; catalog changes discard those facts.
   Watch/catalog changes invalidate query membership/history without scanning covered library views.
+  Marking a movie watched in **Unwatched** removes it without changing filters or reopening
+  the library. Badge updates are optimistic; after the write succeeds, the active
+  watch-dependent filter or sort rereads membership from the provider.
   A failed background refresh retains the grid and retries the refresh itself
   through Try Again, rather than only retrying failed paging requests.
   Series format/history queries roll up logical episodes, not alternate files.

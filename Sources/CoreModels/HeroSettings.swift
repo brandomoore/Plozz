@@ -61,7 +61,7 @@ public struct HeroSettings: Codable, Equatable, Sendable {
     /// Optional catalog credits on Home.
     public var showsDiscoverySources: Bool
 
-    /// Scores are optional Home chrome, independent of detail-page rating preferences.
+    /// Scores are optional Home chrome. Rating sources come from the shared detail-page selection.
     public var showsRatings: Bool
     public var ratingPreferences: DetailPageSettings
 
@@ -452,12 +452,14 @@ public final class InMemoryHeroSettingsStore: HeroSettingsStoring, @unchecked Se
 @Observable
 public final class HeroSettingsModel {
     public var settings: HeroSettings {
-        didSet { store.save(settings) }
+        didSet { if !reloading { store.save(settings) } }
     }
 
+    @ObservationIgnored private var reloading = false
     private let store: HeroSettingsStoring
     private var discoveryAllowed: @MainActor () -> Bool = { true }
     private var isSeerrConfigured: @MainActor () -> Bool = { false }
+    private var sharedRatingSources: @MainActor () -> DetailPageSettingsModel? = { nil }
 
     public init(store: HeroSettingsStoring = HeroSettingsStore()) {
         self.store = store
@@ -466,9 +468,34 @@ public final class HeroSettingsModel {
 
     public var allowsDiscovery: Bool { discoveryAllowed() }
 
+    package func reloadStoredValues() {
+        let updated = store.load()
+        guard updated != settings else { return }
+        reloading = true
+        settings = updated
+        reloading = false
+    }
+
     public var effectiveSettings: HeroSettings {
-        settings.applyingSeerrDefault(isConfigured: isSeerrConfigured())
+        var effective = settings.applyingSeerrDefault(isConfigured: isSeerrConfigured())
             .applyingDiscoveryPolicy(allowed: allowsDiscovery)
+        if let shared = sharedRatingSources() {
+            effective.ratingPreferences = effective.ratingPreferences.sharingRatingSources(of: shared.settings)
+        }
+        return effective
+    }
+
+    /// The rating sources Home shows. With a shared model this edits the details selection.
+    public var ratingSources: DetailPageSettings {
+        get { sharedRatingSources()?.settings ?? settings.ratingPreferences }
+        set {
+            if let shared = sharedRatingSources() { shared.settings = newValue } else { settings.ratingPreferences = newValue }
+        }
+    }
+
+    /// Home and details show the same rating sources; Home keeps only its own display switches.
+    public func setRatingSources(_ shared: @escaping @MainActor () -> DetailPageSettingsModel?) {
+        sharedRatingSources = shared
     }
 
     public func setSeerrConnection(_ isConfigured: @escaping @MainActor () -> Bool) {

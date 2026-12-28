@@ -4,6 +4,34 @@ import XCTest
 
 @MainActor
 final class HomeRowNameTests: XCTestCase {
+    func testLayoutOverrideIsPerProfileAndResetRestoresNativeLayoutWithoutRenaming() throws {
+        let suite = "HomeRowLayouts.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = HomeLibraryVisibilityStore(defaults: defaults)
+        let model = HomeLibraryVisibilityModel(store: store)
+        let id = HomeRowID.global(.upcoming)
+        let legacy = try JSONDecoder().decode(HomeLibraryVisibility.self, from: Data("{}".utf8))
+        XCTAssertNil(legacy.homeRowAppearance(for: id).style)
+        let appearance = HomeRowAppearance(style: .landscape, titleLogo: .on)
+        model.setHomeRowAppearance(appearance, for: id)
+        model.setHomeRowName("Next week", for: id)
+        model.useRowDefaults(.combined)
+        XCTAssertEqual(store.load().homeRowAppearance(for: id), appearance)
+        let other = HomeLibraryVisibilityStore(defaults: defaults, namespace: "other")
+        XCTAssertNil(other.load().homeRowAppearance(for: id).style)
+        ProfileSettingsTransfer.apply(ProfileSettingsTransfer.capture(namespace: nil, defaults: defaults),
+                                      namespace: "other", defaults: defaults)
+        model.setHomeRowAppearance(.init(), for: id)
+        XCTAssertEqual(store.load().homeRowAppearance(for: id), .init())
+        XCTAssertEqual(store.load().homeRowName(for: id), "Next week")
+        XCTAssertEqual(other.load().homeRowAppearance(for: id), appearance)
+        for excluded: HomeRowID in [.global(.continueWatching), .section("custom")] {
+            model.setHomeRowAppearance(appearance, for: excluded)
+            XCTAssertNil(store.load().homeRowAppearance(for: excluded).style)
+        }
+    }
+
     func testNamesPersistPerProfileWithoutChangingLayoutAndSurvivePresetChanges() throws {
         let suite = "HomeRowNames.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -134,12 +162,16 @@ final class HomeRowNameTests: XCTestCase {
         let id = HomeRowID.library(key: library.key, section: section.id)
         var visibility = HomeLibraryVisibility(rowCustomization: .init(defaults: .custom, shown: [id]))
         visibility.setHomeRowName("Friday favorites", for: id)
+        visibility.setHomeRowAppearance(.init(style: .poster), for: id)
         let entry = try XCTUnwrap(HomePresentationRow.resolve(rows: [], content: content, visibility: visibility).first)
         guard case let .library(row) = entry.source else { return XCTFail("Expected library row") }
         XCTAssertEqual(row.section.title, "Friday favorites")
         XCTAssertNil(row.section.localizedTitle)
         XCTAssertNil(row.section.localizedTitleSuffix)
         XCTAssertEqual(row.section.style, .landscape)
+        XCTAssertEqual(row.cardStyle, .poster)
+        XCTAssertEqual(row.showcaseCardStyle, .poster)
+        XCTAssertFalse(row.usesPersonalVideoLayout)
         XCTAssertEqual(row.section.items, [item])
         XCTAssertEqual(row.section.browseID, section.browseID)
         XCTAssertEqual(row.section.hasMore, section.hasMore)
@@ -171,6 +203,8 @@ final class HomeRowNameTests: XCTestCase {
         var visibility = HomeLibraryVisibility(rowCustomization: .init(defaults: .custom, shown: [.libraries, .liveTV]))
         visibility.setHomeRowName("My media", for: .libraries)
         visibility.setHomeRowName("On air", for: .liveTV)
+        visibility.setHomeRowAppearance(.init(style: .featured), for: .libraries)
+        visibility.setHomeRowAppearance(.init(style: .poster), for: .liveTV)
         let rows = HomePresentationRow.resolve(
             rows: HomeRow.rows(for: content, isLibraryVisible: { _ in true }),
             content: content, visibility: visibility, liveTV: .init(recentChannels: [], channels: [channel])
@@ -179,9 +213,11 @@ final class HomeRowNameTests: XCTestCase {
         XCTAssertEqual(libraries.choice.title, "My media")
         guard case let .home(row) = libraries.source else { return XCTFail("Expected libraries row") }
         XCTAssertEqual(row.customTitle, "My media")
+        XCTAssertEqual(row.layoutOverride, .featured)
         XCTAssertEqual(row.libraries, [library])
         let live = try XCTUnwrap(rows.first { $0.id == .liveTV })
         XCTAssertEqual(live.choice.title, "On air")
+        XCTAssertEqual(live.appearance.style, .poster)
         guard case let .liveTV(channels) = live.source else { return XCTFail("Expected live TV row") }
         XCTAssertEqual(channels, [channel])
     }

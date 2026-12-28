@@ -402,14 +402,9 @@ struct SkipMarkerRuleControls: View {
             .accessibilityIdentifier("skip-behavior-\(identifier)")
             .settingsSearchAnchor(searchID, fallbackFor: behavior.wrappedValue == .delayed ? [] : [delaySearchID])
             #else
-            Menu {
+            SettingsControlMenu(title, value: selectionSummary, inset: false) {
                 SkipBehaviorMenuContent(behaviors: behaviors, selection: behavior)
-            } label: {
-                SettingsMenuLabel(title, value: selectionSummary)
             }
-            .menuStyle(.button)
-            .accessibilityLabel(Text(title))
-            .accessibilityValue(selectionSummary)
             .accessibilityIdentifier("skip-behavior-\(identifier)")
             .settingsSearchAnchor(searchID, fallbackFor: behavior.wrappedValue == .delayed ? [] : [delaySearchID])
             #endif

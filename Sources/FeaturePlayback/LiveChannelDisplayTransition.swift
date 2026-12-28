@@ -9,9 +9,12 @@ import Observation
 final class LiveChannelDisplayTransition {
     let veil: HDRTransitionModel
     private(set) var isExiting = false
+    private(set) var waitsForSourceRange = false
     private var generation = UUID()
     private var acceptsDisplayEvents = false
     private var pendingRange: EffectiveDynamicRange?
+    // nil outside a retained SDR promotion; otherwise records what tvOS actually did.
+    private var promotedSDRDidSwitch: Bool?
 
     var hidesControls: Bool { !isExiting && veil.isVeiled }
 
@@ -21,19 +24,36 @@ final class LiveChannelDisplayTransition {
 
     func beginPlayback(
         isFullscreen: Bool, changesSource: Bool, range: SourceDynamicRange?,
-        settings: PlaybackSettings
+        wasMatchingDisplay: Bool = false, retainsPresentedPreview: Bool = false, settings: PlaybackSettings
     ) -> UUID {
         reset()
         veil.isDynamicRangeFadeEnabled = settings.fadeOnDynamicRangeChange
         veil.isFrameRateFadeEnabled = settings.fadeOnFrameRateChange
         if isFullscreen {
+            if !changesSource, retainsPresentedPreview, range == .sdr {
+                promotedSDRDidSwitch = false
+                return generation
+            }
             // A replaced player's range describes the old source, not the incoming channel.
             let hint = changesSource ? nil : range
+            let previous = changesSource && wasMatchingDisplay ? range.map(HDRDisplayMode.init) : .sdr
+            if hint == nil, previous?.isHDR != true,
+               settings.fadeOnDynamicRangeChange, !settings.fadeOnFrameRateChange {
+                // Probe in the guide's output mode. Only a confirmed range switch needs black.
+                waitsForSourceRange = true
+                return generation
+            }
             pendingRange = .awaitingEngineProbe(hint: hint)
-            veil.beginProbeTransition(
-                replacing: changesSource ? range.map(HDRDisplayMode.init) : .sdr, hint: hint)
+            veil.beginProbeTransition(replacing: previous, hint: hint)
         }
         return generation
+    }
+
+    /// Fast path when no fade veil is active: accept display events synchronously without an async Task hop.
+    func preparePlaybackImmediatelyIfUnveiled(_ token: UUID) -> Bool {
+        guard !veil.isVeiled, token == generation else { return false }
+        acceptsDisplayEvents = true
+        return true
     }
 
     /// The output policy/load must not run until the existing fade reaches black.
@@ -44,9 +64,9 @@ final class LiveChannelDisplayTransition {
         return true
     }
 
-    func update(range: SourceDynamicRange?, hasPresentedFrame: Bool, failed: Bool) {
-        guard !isExiting, acceptsDisplayEvents else { return }
-        if failed {
+    func update(range: SourceDynamicRange?, hasPresentedFrame: Bool, audioOnly: Bool = false, failed: Bool) {
+        guard !isExiting, acceptsDisplayEvents, !waitsForSourceRange else { return }
+        if failed || audioOnly {
             reset()
         } else if hasPresentedFrame, let range, let pendingRange {
             self.pendingRange = nil
@@ -57,6 +77,17 @@ final class LiveChannelDisplayTransition {
     func displayDidSettle() {
         guard acceptsDisplayEvents else { return }
         veil.displayDidSettle()
+    }
+
+    func displayWillSwitch() {
+        guard acceptsDisplayEvents, !isExiting, promotedSDRDidSwitch != nil else { return }
+        promotedSDRDidSwitch = true
+        veil.beginFrameRateTransition()
+    }
+
+    func exitKindForCurrentPlayback(range: SourceDynamicRange?, settings: PlaybackSettings) -> DisplayTransitionKind? {
+        if range == .sdr, promotedSDRDidSwitch == false { return nil }
+        return Self.exitKind(range: range, settings: settings)
     }
 
     static func exitKind(
@@ -94,7 +125,9 @@ final class LiveChannelDisplayTransition {
     func reset() {
         generation = UUID()
         acceptsDisplayEvents = false
+        waitsForSourceRange = false
         pendingRange = nil
+        promotedSDRDidSwitch = nil
         isExiting = false
         veil.cancelTransition()
     }

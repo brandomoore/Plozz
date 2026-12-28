@@ -27,7 +27,8 @@ final class ProviderRegistryCachingTests: XCTestCase {
         revision: CredentialRevision = CredentialRevision(
             rawValue: UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")!
         ),
-        profileID: String? = nil
+        profileID: String? = nil,
+        history: TrackerWatchHistory? = nil
     ) -> ProviderResolutionContext {
         let session = UserSession(
             server: MediaServer(
@@ -51,7 +52,8 @@ final class ProviderRegistryCachingTests: XCTestCase {
                     profileID: $0,
                     profileNamespace: $0
                 )
-            }
+            },
+            trackerWatchHistory: history
         )
     }
 
@@ -60,6 +62,19 @@ final class ProviderRegistryCachingTests: XCTestCase {
             server: MediaServer(id: "srv", name: "Home", baseURL: URL(string: "http://host")!, provider: .plex),
             userID: "u", userName: "User", deviceID: "d", accessToken: token
         )
+    }
+
+    func testReplacedProfileHistoryRebuildsWithoutCredentialRotation() throws {
+        let registry = ProviderRegistry()
+        registry.register(.plex) { StubProvider(session: $0.session) }
+        let first = context(token: "A", profileID: "profile", history: .init())
+        let next = context(token: "A", profileID: "profile", history: .init(enabled: true))
+        let original = try XCTUnwrap(registry.provider(for: first) as? StubProvider)
+        let replacement = try XCTUnwrap(registry.provider(for: next) as? StubProvider)
+        XCTAssertFalse(original === replacement)
+        registry.invalidateCache(preserving: [next])
+        let retained = try XCTUnwrap(registry.provider(for: next) as? StubProvider)
+        XCTAssertTrue(replacement === retained)
     }
 
     func testSameContextVendsSameInstanceAndBuildsOnce() throws {

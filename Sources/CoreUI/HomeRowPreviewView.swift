@@ -32,41 +32,40 @@ struct HomeRowPreviewScrollViewport: ViewModifier {
 }
 #endif
 
-/// The Home presentation without routing, playback, trailers or context actions.
-public struct HomeRowPreviewView: View {
-    private let title: Text
-    private let items: [MediaItem]
-    private let style: CollectionSection.CardStyle
-    private let spoilers: SpoilerSettings
-    private let hasMore: Bool
-    @Environment(\.plozzCardStyle) private var cardStyle
+public typealias UpcomingRowPreviewBuilder = @MainActor (
+    Text, [UpcomingRelease], CollectionSection.CardStyle?, SpoilerSettings, Bool
+) -> AnyView
+
+public extension EnvironmentValues {
+    @Entry var upcomingRowPreview: UpcomingRowPreviewBuilder? = nil
+}
+
+private struct HomePreviewPresentation: ViewModifier {
+    let isShowcase: Bool
     #if os(tvOS)
     @Environment(\.homeRowPreviewViewport) private var viewport
+    @Environment(\.plozzCardStyle) private var cardStyle
+    @Environment(\.plozzCardCaptionSettings) private var captions
     @Environment(\.plozzNavigationContentInset) private var navigationInset
     @Environment(\.plozzNavigationRootContentInset) private var rootNavigationInset
     @Environment(\.plozzPinnedSidebarActive) private var pinnedSidebarActive
-    @Environment(\.plozzNavigationStyle) private var navigationStyle
     @State private var columnWidth: CGFloat = 0
     #endif
 
-    public init(
-        title: Text, items: [MediaItem], style: CollectionSection.CardStyle,
-        spoilers: SpoilerSettings = .default, hasMore: Bool = false
-    ) {
-        self.title = title
-        self.items = items
-        self.style = style
-        self.spoilers = spoilers
-        self.hasMore = hasMore
-    }
-
-    public var body: some View {
-        row
+    func body(content: Content) -> some View {
+        content
             .environment(\.mediaItemActionHandler, nil)
             .environment(\.mediaItemNavigator, nil)
+            #if os(iOS)
+            .environment(\.mediaItemArtworkNavigator, nil)
+            #endif
             .environment(\.homeRowEditAction, nil)
+            .environment(\.plozzCardCaptionIsShowcase, isShowcase)
             .environment(\.plozzCardCaptionView, .home)
             #if os(tvOS)
+            .transformEnvironment(\.plozzMetrics) {
+                $0 = $0.matchingHomePosters(cardStyle: cardStyle, showsCaption: captions.showsLabels(in: .home, isShowcase: isShowcase))
+            }
             .environment(\.mediaRowSizingViewportWidth, sizingViewportWidth)
             .environment(\.plozzNavigationContentInset, 0)
             .environment(\.plozzPinnedSidebarActive, false)
@@ -81,17 +80,43 @@ public struct HomeRowPreviewView: View {
     private var sizingViewportWidth: CGFloat? {
         guard let viewport else { return nil }
         let navigationInset = rootNavigationInset ?? self.navigationInset
-        switch style {
-        case .poster:
-            // Home posters extend through the trailing safe area, but not the navigation gutter.
-            return viewport.width + viewport.trailingSafeAreaInset - (pinnedSidebarActive ? navigationInset : 0)
-        case .featured:
-            return viewport.width + (navigationStyle == .rail ? viewport.trailingSafeAreaInset : 0) - navigationInset
-        case .landscape:
-            return nil
-        }
+        // Home card rows extend through the trailing safe area, but not the navigation gutter.
+        return viewport.width + viewport.trailingSafeAreaInset - (pinnedSidebarActive ? navigationInset : 0)
     }
     #endif
+}
+
+public extension View {
+    func homePreviewPresentation(isShowcase: Bool) -> some View {
+        modifier(HomePreviewPresentation(isShowcase: isShowcase))
+    }
+}
+
+/// The Home presentation without routing, playback, trailers or context actions.
+public struct HomeRowPreviewView: View {
+    private let title: Text
+    private let items: [MediaItem]
+    private let style: CollectionSection.CardStyle
+    private let spoilers: SpoilerSettings
+    private let hasMore: Bool
+    private let isShowcase: Bool
+    @Environment(\.plozzCardStyle) private var cardStyle
+
+    public init(
+        title: Text, items: [MediaItem], style: CollectionSection.CardStyle,
+        spoilers: SpoilerSettings = .default, hasMore: Bool = false, isShowcase: Bool = false
+    ) {
+        self.title = title
+        self.items = items
+        self.style = style
+        self.spoilers = spoilers
+        self.hasMore = hasMore
+        self.isShowcase = isShowcase
+    }
+
+    public var body: some View {
+        row.homePreviewPresentation(isShowcase: isShowcase)
+    }
 
     @ViewBuilder private var row: some View {
         if style == .featured {

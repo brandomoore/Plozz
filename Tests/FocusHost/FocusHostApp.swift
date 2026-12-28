@@ -76,6 +76,10 @@ struct FocusHostApp: App {
 
     init() {
         firstFrame = SignInFirstFrameRun.requested()
+        signalProbeReadiness()
+        if let delay = ProcessInfo.processInfo.environment["PLOZZ_TEST_CONTROLS_DELAY"].flatMap(Double.init) {
+            UserDefaults.standard.register(defaults: [PlaybackControlsDelay.storageKey: delay])
+        }
         if ProcessInfo.processInfo.arguments.contains("--live-root-fixture") {
             URLProtocol.registerClass(SourceSmokeNetworkBlocker.self)
         }
@@ -83,12 +87,25 @@ struct FocusHostApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if let firstFrame {
+            fixture
+                // Same process-constant tier RootView injects, so
+                // `-PlozzHardwareTier legacy` renders the legacy compositing path.
+                .environment(\.plozzHardwareTier, HardwarePerformanceTier.resolve())
+        }
+    }
+
+    @ViewBuilder
+    private var fixture: some View {
+            if let name = ProcessInfo.processInfo.environment["PLOZZ_FEATURE_SHOT"] {
+                FeatureShot(name: name) { signalProbeReadiness(mounted: name) }
+            } else if let firstFrame {
                 SignInFirstFrameFixture(run: firstFrame)
             } else if ProcessInfo.processInfo.arguments.contains("--tracker-history-import-fixture") {
                 TrackerHistoryImportFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--publicmetadb-pairing-fixture") {
                 PublicMetaDBPairingFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--stream-sync-probe") {
+                StreamSyncProbe().ignoresSafeArea()
             } else if ProcessInfo.processInfo.arguments.contains("--ass-sync-capture") {
                 ASSSyncCapture().ignoresSafeArea()
             } else if ProcessInfo.processInfo.arguments.contains("--upcoming-capture-fixture") {
@@ -107,10 +124,14 @@ struct FocusHostApp: App {
                 LiveTVRootFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--multiview-fixture") {
                 MultiviewFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--trailer-folder-fixture") {
+                TrailerFolderFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--disc-review-fixture") {
                 DiscReviewFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--detail-information-fixture") {
                 DetailInformationFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--all-search-scopes") {
+                AllSearchScopesFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--discover-fixture") {
                 DiscoverBrowseFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--profile-pin-transition-fixture") {
@@ -129,16 +150,24 @@ struct FocusHostApp: App {
                 PlaybackFailureFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--setup-picker-fixture") {
                 SetupPickerFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--added-profile-setup-fixture") {
+                AddedProfileSetupFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--setup-summary-fixture") {
                 SetupSummaryFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--player-presentation-back-fixture") {
                 PlayerPresentationBackFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--plex-play-startup") {
+                PlexPlayStartupFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--disc-menu-input-fixture") {
                 DiscMenuInputFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--deep-link-resume-fixture") {
                 DeepLinkResumeFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--server-address-fixture") {
                 ServerAddressNavigationFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--probe-appearance-fixture") {
+                ProbeAppearanceFixture(page: .theme)
+            } else if ProcessInfo.processInfo.arguments.contains("--probe-cards-fixture") {
+                ProbeAppearanceFixture(page: .cards)
             } else if ProcessInfo.processInfo.arguments.contains("--read-ahead-settings-fixture") {
                 PlaybackReadAheadFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--external-player-settings-fixture") {
@@ -228,7 +257,6 @@ struct FocusHostApp: App {
             } else {
                 Color.black
             }
-        }
     }
 }
 

@@ -69,7 +69,6 @@ final class MediaLibraryMarkTests: XCTestCase {
                 subject.kind = kind
                 let mark = MediaLibraryMark.mark(for: subject, seerConnected: true)
                 XCTAssertEqual(mark, .requested)
-                XCTAssertEqual(mark?.systemImage, "clock")
                 XCTAssertEqual(
                     MediaPlaybackIndicatorState(subject).libraryMark(seerConnected: true),
                     .requested
@@ -108,8 +107,8 @@ final class MediaLibraryMarkTests: XCTestCase {
     }
 
     @MainActor
-    func testOutlinedClockKeepsTheSubtlePlusBadgeBackground() throws {
-        for size in [CGFloat(20), 21, 25, 42] {
+    func testClockFaceAndRimMatchThePlusBackground() throws {
+        for size in [CGFloat(20), 21, 24, 25, 42] {
             let plusRenderer = ImageRenderer(content: MediaLibraryMarkView(mark: .requestable, size: size))
             let clockRenderer = ImageRenderer(content: MediaLibraryMarkView(mark: .requested, size: size))
             plusRenderer.scale = 2
@@ -122,15 +121,18 @@ final class MediaLibraryMarkTests: XCTestCase {
             let plusPixels = try XCTUnwrap(plus.dataProvider?.data) as Data
             let clockPixels = try XCTUnwrap(clock.dataProvider?.data) as Data
             let bytesPerPixel = plus.bitsPerPixel / 8
-            // Sample inside the disc, away from both glyphs and the clock's outline.
-            let x = min(plus.width, clock.width) * 3 / 10
-            let y = min(plus.height, clock.height) * 7 / 10
-            let plusOffset = y * plus.bytesPerRow + x * bytesPerPixel
-            let clockOffset = y * clock.bytesPerRow + x * bytesPerPixel
-            let plusBackground = plusPixels[plusOffset..<(plusOffset + bytesPerPixel)]
-            let clockBackground = clockPixels[clockOffset..<(clockOffset + bytesPerPixel)]
-            XCTAssertTrue(plusBackground.contains { $0 > 0 }, "The sample must be inside the visible background.")
-            XCTAssertEqual(clockBackground, plusBackground, "The subtle grey background must stay unchanged.")
+            // Walk from the face toward the rim along a diagonal clear of both
+            // glyphs. Compare the transparent renders, including their alpha.
+            for percent in 68...82 {
+                let x = plus.width * (100 - percent) / 100
+                let y = plus.height * percent / 100
+                let plusOffset = y * plus.bytesPerRow + x * bytesPerPixel
+                let clockOffset = y * clock.bytesPerRow + x * bytesPerPixel
+                let plusBackground = plusPixels[plusOffset..<(plusOffset + bytesPerPixel)]
+                let clockBackground = clockPixels[clockOffset..<(clockOffset + bytesPerPixel)]
+                XCTAssertTrue(plusBackground.contains { $0 > 0 })
+                XCTAssertEqual(clockBackground, plusBackground, "Different backing at \(percent)% on the \(size)pt clock")
+            }
             for (name, image) in [("requestable", plus), ("requested", clock)] {
                 let attachment = XCTAttachment(image: UIImage(cgImage: image))
                 attachment.name = "\(name)-\(Int(size))pt"
@@ -138,6 +140,34 @@ final class MediaLibraryMarkTests: XCTestCase {
                 add(attachment)
             }
         }
+    }
+    #endif
+
+    #if canImport(UIKit)
+    @MainActor
+    func testFeaturedMDBListTitleUsesSearchMarkWithoutMarkingLibraryMatches() throws {
+        let size = CGSize(width: 300, height: 340)
+        let metrics = PlozzMetrics.touch(density: .standard)
+        func corner(owned: Bool, connected: Bool) throws -> Data {
+            let item = MediaItem(
+                id: "list-movie", title: "Movie", kind: .movie, discoverySources: [.mdbList],
+                allowsTitleBasedMetadataMatching: false, availability: owned ? nil : .unknown,
+                locallyValidatedPlayableSource: owned
+            )
+            let renderer = ImageRenderer(content: FeaturedCardArtwork(item: item, size: size)
+                .environment(\.plozzMetrics, metrics)
+                .environment(\.plozzSeerConnected, connected))
+            renderer.scale = 1
+            let image = try XCTUnwrap(renderer.uiImage?.cgImage)
+            let badge = try XCTUnwrap(image.cropping(to: CGRect(x: 240, y: 0, width: 60, height: 60)))
+            return try XCTUnwrap(UIImage(cgImage: badge).pngData())
+        }
+        let matched = try corner(owned: true, connected: false)
+        XCTAssertEqual(try corner(owned: true, connected: true), matched)
+        let unavailable = try corner(owned: false, connected: false)
+        let requestable = try corner(owned: false, connected: true)
+        XCTAssertNotEqual(unavailable, matched)
+        XCTAssertNotEqual(requestable, unavailable)
     }
     #endif
 

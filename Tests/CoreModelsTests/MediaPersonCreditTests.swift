@@ -6,7 +6,7 @@ final class MediaPersonCreditTests: XCTestCase {
         (1...40).map { MediaPerson(id: "actor-\($0)", name: "Actor \($0)", role: "Character \($0)", kind: "Actor") }
     }
 
-    func testSevenBilledActorsThenFourCrewThenRemainingActorsAndCrew() {
+    func testDirectorThenSevenBilledActorsThenRemainingFeaturedCrew() {
         let people = cast + [
             .init(id: "music", name: "Composer", kind: "Original Music Composer"),
             .init(id: "writer", name: "Writer", kind: "Screenplay"),
@@ -17,19 +17,20 @@ final class MediaPersonCreditTests: XCTestCase {
         ]
         let item = MediaItem(id: "movie", title: "Movie", kind: .movie, people: people)
         let credits = item.detailCredits
-        XCTAssertEqual(Array(credits.prefix(7)).map(\.person), Array(cast.prefix(7)))
-        XCTAssertEqual(Array(credits[7..<11]).map(\.person.id), ["director", "writer", "producer", "music"])
+        XCTAssertEqual(credits[0].person.id, "director")
+        XCTAssertEqual(credits[1...7].map(\.person), Array(cast.prefix(7)))
+        XCTAssertEqual(credits[8..<11].map(\.person.id), ["writer", "producer", "music"])
         XCTAssertEqual(Array(credits[11..<44]).map(\.person), Array(cast.dropFirst(7)))
         XCTAssertEqual(credits.last?.person.id, "exec")
         XCTAssertEqual(item.cast, cast, "Hero and provider actor-only semantics must not change.")
         XCTAssertEqual(Set(credits.map(\.id)).count, credits.count)
-        XCTAssertEqual(credits[7].caption(locale: .current), String(localized: MediaCrewRole.director.title))
+        XCTAssertEqual(credits[0].caption(locale: .current), String(localized: MediaCrewRole.director.title))
     }
 
     func testSparseAndCrewOnlyTitlesDoNotReserveActorSlots() {
         let director = MediaPerson(id: "director", name: "Director", kind: "Director")
         XCTAssertEqual(MediaPersonCredit.ordered(Array(cast.prefix(2)) + [director]).map(\.person),
-                       Array(cast.prefix(2)) + [director])
+                       [director] + cast.prefix(2))
         XCTAssertEqual(MediaPersonCredit.ordered([director]).map(\.person), [director])
         XCTAssertEqual(MediaPersonCredit.ordered(cast).map(\.person), cast)
         XCTAssertTrue(MediaPersonCredit.ordered([]).isEmpty)
@@ -53,7 +54,8 @@ final class MediaPersonCreditTests: XCTestCase {
         var director = cast[20]
         director.kind = "Director"
         let credits = MediaPersonCredit.ordered(cast + [director])
-        XCTAssertEqual(credits[7].person, cast[20])
+        XCTAssertEqual(credits[0].person, cast[20])
+        XCTAssertEqual(credits[1...7].map(\.person), Array(cast.prefix(7)))
         XCTAssertEqual(credits.count, cast.count)
         XCTAssertEqual(credits[8].person, cast[7])
         XCTAssertEqual(credits.last?.person, cast.last)
@@ -80,7 +82,7 @@ final class MediaPersonCreditTests: XCTestCase {
             .init(id: "guest", name: "Guest", kind: "GuestStar"),
             .init(id: "implicit", name: "Actor")
         ]
-        XCTAssertEqual(MediaPersonCredit.ordered(people).map(\.person.id), ["guest", "implicit", "one", "two"])
+        XCTAssertEqual(MediaPersonCredit.ordered(people).map(\.person.id), ["one", "guest", "implicit", "two"])
     }
 
     func testMatchingPersonIDMergesWhenOnlyOneCreditHasExternalIdentity() {
@@ -105,8 +107,8 @@ final class MediaPersonCreditTests: XCTestCase {
             .init(id: "composer", name: "Composer", kind: "Composer")
         ]
         let credits = MediaPersonCredit.ordered(people)
-        XCTAssertEqual(credits[7].person.id, "director")
-        XCTAssertEqual(credits[7].crewRoles, [.director, .writer, .producer])
+        XCTAssertEqual(credits[0].person.id, "director")
+        XCTAssertEqual(credits[0].crewRoles, [.director, .writer, .producer])
         XCTAssertEqual(credits[8].person.id, "composer")
         XCTAssertEqual(credits[9].person, cast[7])
         XCTAssertEqual(Array(credits.suffix(2)).map(\.person.id), ["other-writer", "other-producer"])
@@ -117,7 +119,8 @@ final class MediaPersonCreditTests: XCTestCase {
         let directors = (1...30).map { MediaPerson(id: "director-\($0)", name: "Director \($0)", kind: "Director") }
         let writers = (1...20).map { MediaPerson(id: "writer-\($0)", name: "Writer \($0)", kind: "Writer") }
         let credits = MediaPersonCredit.ordered(cast + directors + writers)
-        XCTAssertEqual(Array(credits[7..<10]).map(\.person.id), ["director-1", "writer-1", "actor-8"])
+        XCTAssertEqual(credits[0].person.id, "director-1")
+        XCTAssertEqual(credits[7..<10].map(\.person.id), ["actor-7", "writer-1", "actor-8"])
         XCTAssertEqual(credits.count, 90)
         XCTAssertEqual(credits.filter(\.isCast).map(\.person), cast)
     }

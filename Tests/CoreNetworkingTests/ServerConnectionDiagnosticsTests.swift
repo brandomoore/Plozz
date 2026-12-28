@@ -9,6 +9,24 @@ import FoundationNetworking
 final class ServerConnectionDiagnosticsTests: XCTestCase {
     private struct Info: Decodable, Sendable { let Id: String }
 
+    func testTrackerApprovalReportsTheStageAndNetworkCodeWithoutAccountData() async throws {
+        let diagnostics = ServerConnectionDiagnostics()
+        do {
+            try await diagnostics.capture(provider: nil, stage: .mdbListApproval, baseURL: URL(string: "https://private-host.invalid")) {
+                HTTPResponseDiagnostics.recordTransportFailure(URLError(.timedOut))
+                throw AppError.unknown("private password token")
+            }
+            XCTFail("The failed approval must reach the caller")
+        } catch {
+            XCTAssertEqual(error as? AppError, .unknown("private password token"))
+        }
+        let facts = try XCTUnwrap(entries(diagnostics).first?["facts"] as? [String: Any])
+        XCTAssertEqual(facts["stage"] as? String, "mdbListApproval")
+        XCTAssertNil(facts["provider"])
+        XCTAssertEqual((facts["transport"] as? [[String: Any]])?.first?["urlErrorCode"] as? Int, -1001)
+        try assertPrivateDataAbsent(diagnostics)
+    }
+
     func testTransportFailuresPreserveNumericCauseWithoutPrivateData() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ConnectionURLProtocol.self]

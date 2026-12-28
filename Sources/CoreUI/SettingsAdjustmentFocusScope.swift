@@ -114,6 +114,7 @@ public struct SettingsAdjustmentFocusScope<Content: View, Screen: Equatable>: UI
             .environment(\.plozzHDRDisplayActive, environment.plozzHDRDisplayActive)
             .environment(\.plozzReduceTransparency, environment.plozzReduceTransparency)
             .environment(\.plozzReducePanelGlass, environment.plozzReducePanelGlass)
+            .environment(\.plozzHardwareTier, environment.plozzHardwareTier)
         )
     }
 

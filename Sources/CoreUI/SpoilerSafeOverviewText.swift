@@ -66,7 +66,7 @@ public struct SpoilerSafeOverviewText: View {
     @ViewBuilder
     private func overviewText(_ overview: String) -> some View {
         #if os(tvOS)
-        Text(verbatim: overview.overviewPlainText)
+        Text(overview.overviewWithoutLinks)
         #else
         Text(overview.overviewMarkdownWithLegibleLinks(
             textColor: palette.primaryText,

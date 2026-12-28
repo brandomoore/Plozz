@@ -35,15 +35,22 @@ public final class PlexHomeUsersModel {
         /// Whether this selection is happening during a brand-new-install first
         /// run (drives whether we continue to profile-setup or the app).
         public let isFirstRun: Bool
-        public var id: String { accountID }
+        public let id: UUID
+        fileprivate var matchedProfiles: [String: Set<String>] = [:]
+        public fileprivate(set) var profileChoices: [String: [String: String]] = [:]
+        fileprivate var expectsUnconnectedTargets = false
+        fileprivate var profileScopedTargets: Set<String> = []
+        public var existingUserIDs: Set<String> { Set(matchedProfiles.keys) }
 
-        public init(
+        init(
             accountID: String,
             serverName: String,
             users: [PlexHomeUser],
             isFirstRun: Bool,
-            applyToAccountIDs: [String]? = nil
+            applyToAccountIDs: [String]? = nil,
+            id: UUID = UUID()
         ) {
+            self.id = id
             self.accountID = accountID
             self.serverName = serverName
             self.users = users
@@ -99,8 +106,19 @@ public final class PlexHomeUsersModel {
     public private(set) var pendingPlexUserSelection: PendingPlexUserSelection?
     @ObservationIgnored
     private var importedOnboardingProfiles: [String: String] = [:]
-    @ObservationIgnored private var onboardingProfileAccess: AutomaticSignInStore.Session.ProfileAccess?
-    @ObservationIgnored private var onboardingCredentialSource: CredentialSource?
+    private struct OnboardingRequest {
+        let id: UUID
+        let profile: AutomaticSignInStore.Session.ProfileAccess
+        let selectionGeneration: Int
+        let activation: Int
+        let isKids: Bool
+        let parentalPIN: ParentalPIN?
+        let intent: OnboardingIntent
+        let accountIDs: [String]
+        let sources: [String: CredentialSource]
+    }
+
+    @ObservationIgnored private var onboardingRequest: OnboardingRequest?
 
     /// A PIN entered to unlock a Plozz profile whose lock the user linked to
     /// their Plex PIN, waiting to be spent on that profile's next Plex
@@ -256,19 +274,12 @@ public final class PlexHomeUsersModel {
     /// Resolves the **server-scoped** access token for `serverID` from a Plex
     /// account/Home-user token, by asking plex.tv (`/api/v2/resources`) for that
     /// user's access to the server. Injectable for tests; defaults to a live
-    /// `PlexAuthClient` call. Returns `nil` when the user has no access to the
-    /// server (or the lookup fails), so callers can fall back to the raw token.
+    /// `PlexAuthClient` call. Only a verified absence returns `nil`; storage,
+    /// credential and transport failures must not look like a server with no shares.
     @ObservationIgnored
-    var plexServerTokenResolve: @Sendable (_ serverID: String, _ userToken: String, _ deviceID: String) async -> String? = { serverID, userToken, deviceID in
+    var plexServerTokenResolve: @Sendable (_ serverID: String, _ userToken: String, _ deviceID: String) async throws -> String? = { serverID, userToken, deviceID in
         let client = PlexAuthClient(deviceProfile: PlexDeviceProfile(clientIdentifier: deviceID))
-        do {
-            return try await client.serverAccessToken(forServerID: serverID, authToken: userToken)
-        } catch is CancellationError {
-            return nil
-        } catch {
-            PlozzLog.auth.error("Plex Home-user server credential lookup failed: \(error)")
-            return nil
-        }
+        return try await client.serverAccessToken(forServerID: serverID, authToken: userToken)
     }
 
     public init(
@@ -506,9 +517,11 @@ public final class PlexHomeUsersModel {
     /// The auth token to use for `accountID`, preferring an in-memory Plex
     /// Home-user override over the account's stored (admin) token.
     public func resolvedToken(for accountID: String) -> String? {
-        if accountsProviders.accounts.contains(where: { $0.id == accountID && $0.server.provider == .plex }),
-           !accountsProviders.activeAccountIDs.contains(accountID) {
-            return nil
+        guard let account = accountsProviders.accounts.first(where: { $0.id == accountID }) else { return nil }
+        if account.server.provider == .plex {
+            guard accountsProviders.activeAccountIDs.contains(accountID),
+                  !profilesModel.unconfirmedAccountSelectionProfileIDs.contains(profilesModel.activeProfileID),
+                  !requiresUnresolvedHomeBinding(for: account) else { return nil }
         }
         guard hasCurrentCredentialSource(for: accountID) else { return nil }
         if let binding = profilesModel.activeProfile.homeUserBinding(forPlexAccount: accountID) {
@@ -521,6 +534,36 @@ public final class PlexHomeUsersModel {
         return accountsProviders.accountStore.token(for: accountID)
     }
 
+    private func requiresUnresolvedHomeBinding(for account: Account) -> Bool {
+        let profile = profilesModel.activeProfile
+        guard profile.homeUserBinding(forPlexAccount: account.id) == nil else { return false }
+        return profile.pendingIdentityAccountIDs.contains(account.id)
+            || pendingPlexUserSelection?.applyToAccountIDs.contains(account.id) == true
+            || profile.plexHomeImportIdentity?.ownerUserID == account.userID
+            || profilesModel.profiles.contains { $0.homeUserBinding(forPlexAccount: account.id) != nil }
+    }
+
+    /// Renewing the household login cannot supply a missing viewer identity.
+    /// Reopen the viewer's question only for an already selected, unusable server.
+    public func recoverViewerSelectionAfterSignIn(accountID: String) {
+        guard accountsProviders.activeAccountIDs.contains(accountID),
+              let account = accountsProviders.accounts.first(where: { $0.id == accountID && $0.server.provider == .plex })
+        else { return }
+        recoverViewerSelection(for: [account], includingDeclined: true)
+    }
+
+    private func recoverViewerSelection(for selectedPlexAccounts: [Account], includingDeclined: Bool) {
+        guard pendingBindingChange == nil, pendingPlexUserSelection == nil else { return }
+        var profile = profilesModel.activeProfile
+        var changed = false
+        for account in selectedPlexAccounts
+        where (includingDeclined || !profile.declinedWatchlistAccountIDs.contains(account.id))
+            && requiresUnresolvedHomeBinding(for: account) {
+            if profile.noteAccountAwaitingIdentity(account.id) { changed = true }
+        }
+        if changed { profilesModel.update(profile) }
+    }
+
     private func hasCurrentCredentialSource(for accountID: String) -> Bool {
         guard let source = plexCredentialSources[accountID] else { return true }
         return accountsProviders.accounts.first(where: { $0.id == accountID }).map(CredentialSource.init) == source
@@ -530,9 +573,10 @@ public final class PlexHomeUsersModel {
     /// credential, not merely a profile binding that is still being activated.
     public func hasResolvedWatchMutationIdentity(forAccountID accountID: String) -> Bool {
         guard accountsProviders.activeAccountIDs.contains(accountID),
-              hasCurrentCredentialSource(for: accountID), accountsProviders.accounts.contains(where: {
+              !profilesModel.unconfirmedAccountSelectionProfileIDs.contains(profilesModel.activeProfileID),
+              hasCurrentCredentialSource(for: accountID), let account = accountsProviders.accounts.first(where: {
             $0.id == accountID && $0.server.provider == .plex
-        }) else { return false }
+        }), !requiresUnresolvedHomeBinding(for: account) else { return false }
         if let binding = profilesModel.activeProfile.homeUserBinding(forPlexAccount: accountID) {
             return plexResolvedHomeUser[accountID] == binding.homeUserID
                 && !(plexTokenOverrides[accountID]?.isEmpty ?? true)
@@ -610,143 +654,337 @@ public final class PlexHomeUsersModel {
 
     // MARK: Plex Home users ("Who's watching?")
 
-    public func importOnboardingProfiles() -> PlexHomeProfileImportResult {
-        guard let selection = pendingPlexUserSelection,
-              let owner = accountsProviders.accounts.first(where: { $0.id == selection.accountID }),
-              owner.server.provider == .plex,
-              onboardingProfileAccess == .init(profilesModel.activeProfile),
-              onboardingCredentialSource == CredentialSource(owner),
-              !selection.users.isEmpty else {
-            PlozzLog.auth.error("Plex Home import has no current sign-in")
-            return .failed
-        }
-        let targets = accountsProviders.accounts.filter {
-            selection.applyToAccountIDs.contains($0.id)
-                && $0.server.provider == .plex && $0.userID == owner.userID
-        }.map(\.id)
-        guard targets.contains(owner.id) else {
-            PlozzLog.auth.error("Plex Home import has no matching servers")
-            return .failed
-        }
-        let before = profilesModel.profiles.count
-        if selection.isFirstRun, importedOnboardingProfiles.isEmpty,
-           profilesModel.profiles.count == 1,
-           profilesModel.activeProfileID == ProfileStore.defaultProfileID,
-           let first = selection.users.first(where: \.isAdmin) ?? selection.users.first {
-            guard selectOnboardingUser(first, addAllProfiles: false) else { return .failed }
-            var profile = profilesModel.activeProfile
-            profile.name = first.name
-            profile.plexHomeImportIdentity = .init(ownerUserID: owner.userID, homeUserID: first.id)
-            profilesModel.update(profile)
-        }
-        var imported: [String: String] = [:]
-        for user in selection.users {
-            let origin = PlexHomeImportIdentity(ownerUserID: owner.userID, homeUserID: user.id)
-            let binding = PlexHomeUserBinding(
-                homeUserID: user.id, name: user.name,
-                avatarURL: user.avatarURL?.absoluteString, requiresPIN: user.requiresPIN,
-                isManaged: user.isRestricted, pinRequirementVerified: user.pinRequirementVerified
-            )
-            if let existing = profilesModel.profiles.first(where: { profile in
-                matchesOnboardingHomeUser(profile, userID: user.id, owner: owner, allowImportIdentity: true)
-            }) {
-                var linked = existing
-                if !matchesOnboardingHomeUser(existing, userID: user.id, owner: owner) {
-                    for id in targets {
-                        linked = linked.settingHomeUserBinding(binding, forPlexAccount: id)
-                    }
-                }
-                linked.plexHomeImportIdentity = origin
-                if linked != existing { profilesModel.update(linked) }
-                imported[user.id] = existing.id
-                continue
-            }
-            let added = profilesModel.add(
-                name: user.name, colorIndex: profilesModel.profiles.count,
-                linkedAccountID: owner.id, activeAccountIDs: targets,
-                plexHomeUserBindings: Dictionary(uniqueKeysWithValues: targets.map { ($0, binding) }),
-                avatarImageURL: user.avatarURL?.absoluteString, isAwaitingSetup: true,
-                plexHomeImportIdentity: origin
-            )
-            imported[user.id] = added.id
-        }
-        importedOnboardingProfiles = imported
-        return profilesModel.profiles.count > before ? .added : .existing
+    public enum OnboardingRoute {
+        case restored
+        case libraries([String])
+        case choose(PendingPlexUserSelection)
     }
 
-    public func importedOnboardingProfileID(for user: PlexHomeUser) -> String? {
-        guard let selection = pendingPlexUserSelection,
-              selection.users.contains(user),
-              let owner = accountsProviders.accounts.first(where: { $0.id == selection.accountID }),
-              onboardingCredentialSource == CredentialSource(owner),
-              let id = importedOnboardingProfiles[user.id],
-              let profile = profilesModel.profiles.first(where: { $0.id == id }),
-              matchesOnboardingHomeUser(profile, userID: user.id, owner: owner) else { return nil }
+    public enum OnboardingIntent {
+        case restoreConnections, addSource, profileSetup
+    }
+
+    /// Validate a paused identity choice against both the current viewer and the
+    /// saved login. A receipt is not a source membership or an unlocked Plex user.
+    public func stagedSetupAccounts(matching refs: [String: String], for id: String) -> [Account] {
+        guard !refs.isEmpty, id == profilesModel.activeProfileID,
+              (try? profilesModel.confirmPersistedProfile(profilesModel.activeProfile)) != nil,
+              let members = try? profilesModel.confirmedSourceMembership(for: id),
+              Set(refs.keys).isDisjoint(with: members),
+              Set(refs.keys).isDisjoint(with: RemovedAccountsStore().removedIDs) else { return [] }
+        let persisted = accountsProviders.accountStore.loadAccounts()
+        let accounts = accountsProviders.accounts.filter { account in
+            guard refs[account.id] == account.credentialRevision.rawValue.uuidString,
+                  account.server.provider == .plex, !account.userID.isEmpty, account.userID != "plex-user",
+                  persisted.contains(where: {
+                      $0.id == account.id && $0.server.provider == .plex && $0.userID == account.userID
+                          && $0.server.identityKey == account.server.identityKey && $0.credentialRevision == account.credentialRevision
+                  }) else { return false }
+            return accountsProviders.accountStore.token(for: account.id)?.isEmpty == false
+        }
+        return accounts.count == refs.count && Set(accounts.map(\.userID)).count == 1 ? accounts : []
+    }
+
+    /// Capture the initiating viewer and every credential before scheduling the roster request.
+    @discardableResult
+    public func beginOnboarding(accountIDs: [String], intent: OnboardingIntent = .restoreConnections, id: UUID = UUID()) -> UUID {
+        clearUserSelection()
+        onboardingRequest = OnboardingRequest(
+            id: id, profile: .init(profilesModel.activeProfile),
+            selectionGeneration: profilesModel.selectionGeneration, activation: profileActivationGeneration,
+            isKids: profilesModel.activeProfile.isKids, parentalPIN: profilesModel.parentalPIN,
+            intent: intent,
+            accountIDs: accountIDs, sources: onboardingSources(for: accountIDs)
+        )
         return id
     }
 
-    private func matchesOnboardingHomeUser(
-        _ profile: Profile, userID: String, owner: Account, allowImportIdentity: Bool = false
-    ) -> Bool {
-        let bindings = accountsProviders.accounts.filter {
-            $0.server.provider == .plex && $0.userID == owner.userID
-        }.compactMap { profile.homeUserBinding(forPlexAccount: $0.id) }
-        if bindings.isEmpty {
-            return allowImportIdentity
-                && profile.plexHomeImportIdentity == .init(ownerUserID: owner.userID, homeUserID: userID)
-        }
-        return bindings.allSatisfy { $0.homeUserID == userID }
+    private func onboardingSources(for ids: [String]) -> [String: CredentialSource] {
+        Dictionary(uniqueKeysWithValues: accountsProviders.accounts.compactMap { account in
+            guard ids.contains(account.id), account.server.provider == .plex else { return nil }
+            return (account.id, CredentialSource(account))
+        })
     }
 
-    /// Imports metadata only. Each profile still authenticates its own Home user
-    /// when selected; importing never grants a session or copies another user's PIN.
-    @discardableResult
-    public func selectOnboardingUser(_ user: PlexHomeUser, addAllProfiles: Bool) -> Bool {
-        guard let selection = pendingPlexUserSelection,
-              selection.users.contains(user),
-              let owner = accountsProviders.accounts.first(where: { $0.id == selection.accountID }),
-              owner.server.provider == .plex,
-              onboardingProfileAccess == .init(profilesModel.activeProfile),
-              onboardingCredentialSource == CredentialSource(owner) else {
-            PlozzLog.auth.error("Plex onboarding selection is no longer current")
-            return false
+    public func ownsOnboardingRequest(_ id: UUID) -> Bool {
+        guard let request = onboardingRequest else { return false }
+        return request.id == id && request.selectionGeneration == profilesModel.selectionGeneration
+            && request.profile == .init(profilesModel.activeProfile) && request.activation == profileActivationGeneration
+            && request.isKids == profilesModel.activeProfile.isKids && request.parentalPIN == profilesModel.parentalPIN
+            && request.sources == onboardingSources(for: request.accountIDs)
+    }
+
+    private func currentOnboardingRequest(_ id: UUID) throws -> OnboardingRequest {
+        guard ownsOnboardingRequest(id), let request = onboardingRequest else { throw CancellationError() }
+        profilesModel.retryUnconfirmedAccountSelections()
+        guard request.sources.count == request.accountIDs.count,
+              profilesModel.unconfirmedAccountSelectionProfileIDs.isEmpty else { throw AppError.invalidResponse }
+        return request
+    }
+
+    /// A failed roster lookup is never evidence that there is no Plex Home.
+    public func prepareOnboarding(
+        _ id: UUID, isFirstRun: Bool, requiresHomeSelection: Bool = false
+    ) async throws -> OnboardingRoute {
+        let request = try currentOnboardingRequest(id)
+        let scoped = try profileScopedTargets(for: request)
+        func needsDecision(_ id: String) throws -> Bool {
+            try needsConnectionDecision(for: id, request: request, profileScopedTargets: scoped)
         }
-        if addAllProfiles {
-            if importedOnboardingProfiles.isEmpty {
-                guard importOnboardingProfiles() != .failed else { return false }
+        let targets = try request.accountIDs.filter(needsDecision)
+        guard let first = targets.first else { return .restored }
+        guard let owner = accountsProviders.accounts.first(where: { $0.id == first }),
+              !owner.userID.isEmpty, owner.userID != "plex-user",
+              targets.allSatisfy({ request.sources[$0]?.userID == owner.userID }),
+              let token = accountsProviders.accountStore.plexAccountToken(for: first) else { throw AppError.unauthorized }
+        let users: [PlexHomeUser]
+        do {
+            users = try await plexHomeUsersFetch(token, accountsProviders.deviceID)
+        } catch {
+            _ = try currentOnboardingRequest(id)
+            if error as? AppError == .conflict { HandoffDiagnostics.emit("plex.onboarding conflict=homeRosterResponse") }
+            throw error
+        }
+        try Task.checkCancellation()
+        _ = try currentOnboardingRequest(id)
+        guard accountsProviders.accountStore.plexAccountToken(for: first) == token,
+              try targets.allSatisfy(needsDecision) else {
+            throw CancellationError()
+        }
+        guard users.allSatisfy({ !$0.id.isEmpty }), Set(users.map(\.id)).count == users.count else {
+            throw AppError.invalidResponse
+        }
+        if users.isEmpty {
+            // A saved Home decision must not turn into owner access when the
+            // roster changes while the chooser is closed.
+            guard Set(try profilesModel.confirmedSourceRoster()) == Set(profilesModel.profiles) else {
+                HandoffDiagnostics.emit("plex.onboarding conflict=changedLocalRoster")
+                throw AppError.conflict
             }
-            guard importedOnboardingProfileID(for: user) != nil else {
-                PlozzLog.auth.error("Imported Plex Home profile is no longer available")
+            guard !requiresHomeSelection, targets.allSatisfy({ id in
+                guard let account = accountsProviders.accounts.first(where: { $0.id == id }) else { return false }
+                return profilesModel.activeProfile.homeUserBinding(forPlexAccount: id) == nil
+                    && !requiresUnresolvedHomeBinding(for: account)
+            }) else { throw AppError.unauthorized }
+            try profilesModel.addSourceMemberships(targets, for: request.profile.id)
+            accountsProviders.refreshActiveAccountSelection()
+            return .libraries(targets)
+        }
+        let names = targets.compactMap { target in accountsProviders.accounts.first { $0.id == target }?.server.name }
+        var selection = PendingPlexUserSelection(
+            accountID: first, serverName: names.formatted(.list(type: .and)), users: users, isFirstRun: isFirstRun,
+            applyToAccountIDs: targets, id: id
+        )
+        captureMatches(in: &selection, owner: owner, initiatingProfileID: request.profile.id)
+        if selection.matchedProfiles.values.contains(where: { $0.count > 1 }) {
+            HandoffDiagnostics.emit("plex.onboarding chooser=sharedHomeIdentity")
+        }
+        selection.expectsUnconnectedTargets = true
+        selection.profileScopedTargets = scoped.intersection(targets)
+        return .choose(selection)
+    }
+
+    private func profileScopedTargets(for request: OnboardingRequest) throws -> Set<String> {
+        switch request.intent {
+        case .restoreConnections: return []
+        case .profileSetup: return Set(request.accountIDs)
+        case .addSource:
+            // New servers use the household import flow. Explicitly adding a known
+            // server that's missing here needs a decision for this viewer instead.
+            let members = try profilesModel.confirmedSourceMembership(for: request.profile.id)
+            return Set(try request.accountIDs.filter { id in
+                try !members.contains(id) && !accountsProviders.needsPlexConnectionDecision(for: id)
+            })
+        }
+    }
+
+    private func needsConnectionDecision(
+        for accountID: String, request: OnboardingRequest, profileScopedTargets: Set<String>
+    ) throws -> Bool {
+        if profileScopedTargets.contains(accountID) {
+            return try !profilesModel.confirmedSourceMembership(for: request.profile.id).contains(accountID)
+        }
+        return try accountsProviders.needsPlexConnectionDecision(for: accountID)
+    }
+
+    /// iOS can queue the page while an add-source sheet dismisses. Never rebase
+    /// that queued decision onto whichever viewer or credential is now current.
+    @discardableResult
+    public func presentPreparedUserSelection(_ selection: PendingPlexUserSelection) -> Bool {
+        guard (try? currentOnboardingRequest(selection.id)) != nil else { return false }
+        pendingPlexUserSelection = selection
+        return true
+    }
+
+    private func matchingProfiles(for user: PlexHomeUser, owner: Account) -> [Profile] {
+        let origin = PlexHomeImportIdentity(ownerUserID: owner.userID, homeUserID: user.id)
+        let siblings = accountsProviders.accounts.filter { $0.server.provider == .plex && $0.userID == owner.userID }
+        return profilesModel.profilesForSync.filter { profile in
+            let bindings = siblings.compactMap { profile.homeUserBinding(forPlexAccount: $0.id) }
+            if bindings.isEmpty { return profile.plexHomeImportIdentity == origin }
+            return bindings.allSatisfy { $0.homeUserID == user.id }
+        }
+    }
+
+    private func captureMatches(in selection: inout PendingPlexUserSelection, owner: Account, initiatingProfileID: String) {
+        for user in selection.users {
+            let matches = matchingProfiles(for: user, owner: owner)
+            guard !matches.isEmpty else { continue }
+            let ids = Set(matches.map(\.id))
+            selection.matchedProfiles[user.id] = ids
+            if matches.count > 1, !ids.contains(initiatingProfileID) {
+                selection.profileChoices[user.id] = matches.reduce(into: [:]) { $0[$1.id] = $1.name }
+            }
+        }
+    }
+
+    /// Publish metadata before membership. A partial write may leave an inactive
+    /// binding, but can never publish an unbound membership (owner access).
+    private func connect(
+        _ users: [PlexHomeUser], in selection: PendingPlexUserSelection, selectedUserID: String? = nil,
+        profileChoices: [String: String]
+    ) throws {
+        let request = try currentOnboardingRequest(selection.id)
+        guard let owner = accountsProviders.accounts.first(where: { $0.id == selection.accountID }),
+              !owner.userID.isEmpty, owner.userID != "plex-user",
+              !users.isEmpty, users.allSatisfy({ !$0.id.isEmpty && selection.users.contains($0) }),
+              Set(selection.users.map(\.id)).count == selection.users.count else { throw AppError.invalidResponse }
+        let targets = selection.applyToAccountIDs.filter { request.sources[$0]?.userID == owner.userID }
+        guard targets.contains(owner.id),
+              targets.allSatisfy({ accountsProviders.accountStore.token(for: $0)?.isEmpty == false }) else {
+            throw AppError.unauthorized
+        }
+        if selection.expectsUnconnectedTargets, importedOnboardingProfiles.isEmpty {
+            guard try targets.allSatisfy({
+                try needsConnectionDecision(for: $0, request: request, profileScopedTargets: selection.profileScopedTargets)
+            }) else {
+                throw AppError.conflict
+            }
+        }
+        guard Set(try profilesModel.confirmedSourceRoster()) == Set(profilesModel.profiles) else {
+            throw AppError.conflict
+        }
+        // Check the whole plan before making the first edit. Never arbitrarily
+        // choose between two local profiles that both claim a Home identity.
+        let initial = profilesModel.activeProfile
+        try profilesModel.confirmPersistedProfile(initial)
+        let matches = try users.map { user -> Profile? in
+            let candidates = matchingProfiles(for: user, owner: owner)
+            let imported = importedOnboardingProfiles[user.id]
+            var expected = selection.matchedProfiles[user.id] ?? []
+            if let imported { expected.insert(imported) }
+            guard Set(candidates.map(\.id)) == expected else { throw AppError.conflict }
+            guard !candidates.isEmpty else { return nil }
+            let id: String?
+            if candidates.count == 1 { id = candidates[0].id }
+            else if expected.contains(initial.id) { id = initial.id }
+            else { id = profileChoices[user.id] ?? imported }
+            guard let profile = candidates.first(where: { $0.id == id }) else { throw AppError.conflict }
+            try profilesModel.confirmPersistedProfile(profile)
+            _ = try profilesModel.confirmedSourceMembership(for: profile.id)
+            return profile
+        }
+        let priorSources = try profilesModel.confirmedSourceMembership(for: initial.id)
+        let useCurrentProfile = !selection.profileScopedTargets.isEmpty
+            && (request.intent == .addSource || priorSources.isEmpty) && initial.plexHomeImportIdentity == nil
+            && initial.plexHomeUserBindings == nil && initial.plexHomeUserID == nil
+        let canSeed = selection.isFirstRun && !profilesModel.firstRunProfileSetupComplete && !profilesModel.hasRememberedSelection
+            && profilesModel.profiles.count == 1 && initial.id == ProfileStore.defaultProfileID
+            && initial.plexHomeImportIdentity == nil && initial.plexHomeUserBindings == nil && initial.plexHomeUserID == nil
+            && initial.linkedAccountID == nil && !initial.isLocked && !initial.isKids
+            && Set(priorSources).isSubset(of: targets)
+        for (index, user) in users.enumerated() {
+            let origin = PlexHomeImportIdentity(ownerUserID: owner.userID, homeUserID: user.id)
+            let binding = user.profileBinding
+            let profile: Profile
+            let useInitiator = (canSeed && index == 0) || (useCurrentProfile && user.id == selectedUserID)
+            if let existing = matches[index] ?? (useInitiator ? initial : nil) {
+                var linked = existing
+                if matches[index] == nil && !useCurrentProfile {
+                    linked.name = user.name
+                    if linked.avatarPhotoDeclined != true {
+                        linked.setAvatarPhoto(user.avatarURL?.absoluteString,
+                                              source: .init(accountID: owner.id, homeUserID: user.id))
+                    }
+                    linked.needsSetup = true
+                }
+                for id in targets where linked.homeUserBinding(forPlexAccount: id) == nil {
+                    linked = linked.settingHomeUserBinding(binding, forPlexAccount: id)
+                }
+                if let prior = existing.plexHomeImportIdentity, prior.ownerUserID != owner.userID {
+                    linked.plexHomeImportIdentity = prior
+                } else {
+                    linked.plexHomeImportIdentity = origin
+                }
+                if linked != existing { profilesModel.update(linked) }
+                profile = linked
+            } else {
+                profile = profilesModel.add(
+                    name: user.name, colorIndex: profilesModel.profiles.count, linkedAccountID: owner.id,
+                    plexHomeUserBindings: Dictionary(uniqueKeysWithValues: targets.map { ($0, binding) }),
+                    avatarImageURL: user.avatarURL?.absoluteString,
+                    avatarPhotoSource: .init(accountID: owner.id, homeUserID: user.id),
+                    isAwaitingSetup: true, plexHomeImportIdentity: origin
+                )
+            }
+            try profilesModel.confirmPersistedProfile(profile)
+            importedOnboardingProfiles[user.id] = profile.id
+            try profilesModel.addSourceMemberships(targets, for: profile.id)
+        }
+        // The authorized profile switch reloads the hub. Publishing here would
+        // start the initiating viewer's Plex switch before anyone chose a viewer.
+    }
+
+    public func importOnboardingProfiles(profileChoices: [String: String] = [:]) -> PlexHomeProfileImportResult {
+        guard let selection = pendingPlexUserSelection,
+              (try? currentOnboardingRequest(selection.id)) != nil else { return .failed }
+        // The local profile already exists; don't assign it to the first Plex
+        // user (or create a duplicate) before the viewer chooses their identity.
+        if !selection.profileScopedTargets.isEmpty { return .chooseViewer }
+        let before = profilesModel.profiles.count
+        do {
+            let ordered = selection.users.filter(\.isAdmin) + selection.users.filter { !$0.isAdmin }
+            try connect(ordered, in: selection, profileChoices: profileChoices)
+            return profilesModel.profiles.count > before ? .added : .existing
+        } catch {
+            PlozzLog.auth.error("Could not connect Plex Home profiles")
+            return .failed
+        }
+    }
+
+    public func importedOnboardingProfileID(for user: PlexHomeUser) -> String? {
+        guard let selection = pendingPlexUserSelection, selection.users.contains(user),
+              let request = onboardingRequest, request.id == selection.id,
+              request.sources == onboardingSources(for: request.accountIDs),
+              let owner = request.sources[selection.accountID],
+              let id = importedOnboardingProfiles[user.id],
+              let profile = profilesModel.profilesForSync.first(where: { $0.id == id }),
+              !profilesModel.unconfirmedAccountSelectionProfileIDs.contains(id),
+              let members = profilesModel.storedActiveAccountIDs(for: id),
+              selection.applyToAccountIDs.filter({ request.sources[$0]?.userID == owner.userID }).allSatisfy({
+                  members.contains($0) && profile.homeUserBinding(forPlexAccount: $0)?.homeUserID == user.id
+              }) else { return nil }
+        return id
+    }
+
+    @discardableResult
+    public func selectOnboardingUser(_ user: PlexHomeUser, addAllProfiles: Bool, profileChoices: [String: String] = [:]) -> Bool {
+        guard let selection = pendingPlexUserSelection, selection.users.contains(user),
+              (try? currentOnboardingRequest(selection.id)) != nil else { return false }
+        if addAllProfiles && selection.profileScopedTargets.isEmpty {
+            if !selection.users.allSatisfy({ importedOnboardingProfileID(for: $0) != nil }),
+               importOnboardingProfiles(profileChoices: profileChoices) == .failed { return false }
+        } else {
+            do {
+                try connect(addAllProfiles ? selection.users : [user], in: selection,
+                            selectedUserID: user.id, profileChoices: profileChoices)
+            }
+            catch {
+                PlozzLog.auth.error("Could not connect the selected Plex Home profile")
                 return false
             }
-            return true
         }
-        let targets = accountsProviders.accounts.filter {
-            selection.applyToAccountIDs.contains($0.id)
-                && $0.server.provider == .plex && $0.userID == owner.userID
-        }.map(\.id)
-        guard targets.contains(owner.id) else {
-            PlozzLog.auth.error("Plex onboarding has no matching account")
-            return false
-        }
-        func binding(for user: PlexHomeUser) -> PlexHomeUserBinding {
-            .init(
-                homeUserID: user.id, name: user.name,
-                avatarURL: user.avatarURL?.absoluteString, requiresPIN: user.requiresPIN,
-                isManaged: user.isRestricted, pinRequirementVerified: user.pinRequirementVerified
-            )
-        }
-        var selectedProfile = profilesModel.activeProfile
-        for id in targets {
-            selectedProfile = selectedProfile.settingHomeUserBinding(binding(for: user), forPlexAccount: id)
-        }
-        if selection.isFirstRun {
-            selectedProfile.needsSetup = true
-            selectedProfile.avatarImageURL = user.avatarURL?.absoluteString
-        }
-        profilesModel.update(selectedProfile)
-
-        return true
+        return importedOnboardingProfileID(for: user) != nil
     }
 
     /// Lists the Plex Home users for a signed-in Plex account (for the profile
@@ -755,12 +993,16 @@ public final class PlexHomeUsersModel {
     public func plexHomeUsers(forAccountID accountID: String) async -> [PlexHomeUser] {
         guard let account = accountsProviders.accounts.first(where: { $0.id == accountID }),
               account.server.provider == .plex,
-              let adminToken = accountsProviders.accountStore.token(for: accountID) else { return [] }
+              let adminToken = accountsProviders.accountStore.plexAccountToken(for: accountID) else { return [] }
         // Log a fetch failure instead of swallowing it silently — an empty picker
         // then reads as a real error, not indistinguishable from "no Home users".
         // Contract unchanged: still returns [] on failure.
         do {
-            return try await plexHomeUsersFetch(adminToken, accountsProviders.deviceID)
+            let users = try await plexHomeUsersFetch(adminToken, accountsProviders.deviceID)
+            guard !Task.isCancelled,
+                  let current = accountsProviders.accounts.first(where: { $0.id == accountID }),
+                  current.credentialRevision == account.credentialRevision else { return [] }
+            return users
         } catch {
             PlozzLog.auth.error("Plex Home-users fetch failed acct=\(accountID): \(error)")
             return []
@@ -784,11 +1026,7 @@ public final class PlexHomeUsersModel {
             ensurePlexIdentityForActiveProfile()
             return
         }
-        let binding = PlexHomeUserBinding(
-            homeUserID: user.id, name: user.name,
-            avatarURL: user.avatarURL?.absoluteString, requiresPIN: user.requiresPIN,
-            isManaged: user.isRestricted, pinRequirementVerified: user.pinRequirementVerified
-        )
+        let binding = user.profileBinding
         if profile.homeUserBinding(forPlexAccount: accountID) == binding,
            !profile.pendingIdentityAccountIDs.contains(accountID) {
             ensurePlexIdentityForActiveProfile()
@@ -797,7 +1035,7 @@ public final class PlexHomeUsersModel {
         // Supersede old refreshes without discarding the current user's credentials.
         plexAccountIdentityGenerations[accountID, default: 0] += 1
         let id = UUID()
-        let request = Self.pinRequest(profileID: "\(profile.id)#\(id)", target: (accountID, binding))
+        let request = pinRequest(profileID: "\(profile.id)#\(id)", target: (accountID, binding))
         pendingBindingChange = PendingBindingChange(
             id: id, request: request, profile: .init(profile),
             previousBinding: profile.homeUserBinding(forPlexAccount: accountID), binding: binding,
@@ -909,8 +1147,8 @@ public final class PlexHomeUsersModel {
     /// - Unresolved bindings verify current protection before authenticating.
     /// - Verification is neutral loading; only confirmed protection shows a PIN.
     ///   Subsequent accounts are processed after the current one authenticates.
-    /// - An account with no binding drops any existing override for that
-    ///   account (back to the admin user).
+    /// - An unbound account drops stale overrides. When a Home identity is
+    ///   required, ask the viewer rather than using the household credential.
     public func ensurePlexIdentityForActiveProfile() {
         reconciledProfileID = profilesModel.activeProfileID
         clearDisabledPlexIdentities()
@@ -926,6 +1164,7 @@ public final class PlexHomeUsersModel {
         let plexAccounts = accountsProviders.accounts.filter {
             $0.server.provider == .plex && accountsProviders.activeAccountIDs.contains($0.id)
         }
+        recoverViewerSelection(for: plexAccounts, includingDeclined: false)
         let boundCount = plexAccounts.filter { profile.homeUserBinding(forPlexAccount: $0.id) != nil }.count
         PlozzLog.boot("ensurePlexIdentity profile=\(profile.id) plexAccounts=\(plexAccounts.count) withBinding=\(boundCount) gen=\(self.plexIdentityGeneration)")
 
@@ -998,7 +1237,7 @@ public final class PlexHomeUsersModel {
                         await performPlexSwitch(
                             accountID: account.id, homeUserID: binding.homeUserID,
                             pin: nil, expectedGeneration: refreshGeneration,
-                            expectedActivation: activation
+                            expectedActivation: activation, refreshServerCredential: false
                         )
                     }
                 }
@@ -1013,7 +1252,7 @@ public final class PlexHomeUsersModel {
         }
 
         if let pin = pinTarget {
-            let request = Self.pinRequest(profileID: profile.id, target: pin)
+            let request = pinRequest(profileID: profile.id, target: pin)
             if pendingPlexPINRequest != request {
                 pendingPlexPINRequest = request
                 plexPINEntryAvailability = .checking
@@ -1074,14 +1313,14 @@ public final class PlexHomeUsersModel {
                       self.profilesModel.activeProfile.homeUserBinding(forPlexAccount: account.id) == binding,
                       self.pendingBindingChange?.id == proposal?.id,
                       self.accountsProviders.activeAccountIDs.contains(account.id),
-                      self.accountsProviders.accounts.first(where: { $0.id == account.id }) == account
+                      self.accountsProviders.accounts.first(where: { $0.id == account.id })?.withoutCachedPhotos == account.withoutCachedPhotos
                 else {
                     PlozzLog.auth.info("Plex recovery context changed before completion")
                     throw AppError.conflict
                 }
                 do {
                     try self.accountsProviders.accountStore.replaceAuthenticatedSession(session, expected: account)
-                    self.accountsProviders.onLocalAccountAuthentication(account.id)
+                    self.accountsProviders.didAuthenticateLocally(accountID: account.id)
                 } catch {
                     PlozzLog.auth.error("Unable to save recovered Plex account")
                     throw error
@@ -1155,7 +1394,7 @@ public final class PlexHomeUsersModel {
             && bindingMatches(context)
             && accountsProviders.accounts.first(where: { $0.id == context.request.accountID }).map(CredentialSource.init)
                 == context.credentialSource
-            && accountsProviders.accountStore.token(for: context.request.accountID) == adminToken
+            && accountsProviders.accountStore.plexAccountToken(for: context.request.accountID) == adminToken
             && plexAccountIdentityGenerations[context.request.accountID, default: 0] == context.identityGeneration
     }
 
@@ -1170,7 +1409,7 @@ public final class PlexHomeUsersModel {
 
     private func refreshPlexPINRequirement(_ context: PINRequirementContext, suppliedPIN: String?) async {
         let request = context.request
-        guard let adminToken = accountsProviders.accountStore.token(for: request.accountID) else {
+        guard let adminToken = accountsProviders.accountStore.plexAccountToken(for: request.accountID) else {
             PlozzLog.auth.error("Plex PIN status refresh has no account credential acct=\(request.accountID)")
             if pendingPlexPINRequest == request {
                 plexPINError = AppError.unauthorized.userMessage
@@ -1334,16 +1573,19 @@ public final class PlexHomeUsersModel {
     }
 
     /// Builds the PIN prompt for a protected Home-user binding.
-    private static func pinRequest(
+    private func pinRequest(
         profileID: String,
         target: (accountID: String, binding: PlexHomeUserBinding)
     ) -> PlexPINRequest {
-        PlexPINRequest(
+        let fallback = target.binding.avatarURL.flatMap(URL.init(string:))
+        let account = accountsProviders.accounts.first { $0.id == target.accountID }
+        let photo = account.map { $0.homePhotoURL(userID: target.binding.homeUserID, fallback: fallback) } ?? fallback
+        return PlexPINRequest(
             id: "\(profileID)#\(target.accountID)",
             accountID: target.accountID,
             homeUserID: target.binding.homeUserID,
             homeUserName: target.binding.name.isEmpty ? "Plex User" : target.binding.name,
-            homeUserAvatarURL: target.binding.avatarURL
+            homeUserAvatarURL: photo?.absoluteString
         )
     }
 
@@ -1385,7 +1627,7 @@ public final class PlexHomeUsersModel {
         guard !targets.isEmpty else { return .unavailable }
 
         for target in targets {
-            guard let adminToken = accountsProviders.accountStore.token(
+            guard let adminToken = accountsProviders.accountStore.plexAccountToken(
                 for: target.accountID
             ) else { return .unavailable }
             do {
@@ -1417,6 +1659,9 @@ public final class PlexHomeUsersModel {
     /// `accountID`, or `nil` to use the account's stored token.
     public func discoverToken(for accountID: String) -> String? {
         guard accountsProviders.activeAccountIDs.contains(accountID),
+              !profilesModel.unconfirmedAccountSelectionProfileIDs.contains(profilesModel.activeProfileID),
+              let binding = profilesModel.activeProfile.homeUserBinding(forPlexAccount: accountID),
+              plexResolvedHomeUser[accountID] == binding.homeUserID,
               hasCurrentCredentialSource(for: accountID) else { return nil }
         return plexDiscoverTokens.token(for: accountID)
     }
@@ -1458,6 +1703,7 @@ public final class PlexHomeUsersModel {
             throw AppError.unauthorized
         }
         let profile = profilesModel.activeProfile
+        guard !requiresUnresolvedHomeBinding(for: account) else { throw AppError.unauthorized }
         guard let binding = profile.homeUserBinding(forPlexAccount: accountID) else { return nil }
         if let token = discoverToken(for: accountID) { return token }
         guard binding.requiresPIN == false, binding.pinRequirementVerified == true,
@@ -1558,7 +1804,7 @@ public final class PlexHomeUsersModel {
             return .failure(CancellationError())
         }
         PlozzLog.auth.debug("performPlexSwitch acct=\(accountID) home=\(homeUserID) pin?=\(pin != nil)")
-        guard let adminToken = accountsProviders.accountStore.token(for: accountID) else {
+        guard let adminToken = accountsProviders.accountStore.plexAccountToken(for: accountID) else {
             // Surface a user-visible error instead of silently returning; otherwise a
             // PIN submission with no cached admin token vanishes (no dismissal, no error)
             // and the user can't tell whether the PIN was accepted.
@@ -1575,7 +1821,7 @@ public final class PlexHomeUsersModel {
                 && (change.map(isCurrentBindingChange) ?? (pendingBindingChange?.request.accountID != accountID))
                 && accountsProviders.accounts.first(where: { $0.id == accountID }).map(CredentialSource.init)
                     == CredentialSource(account)
-                && accountsProviders.accountStore.token(for: accountID) == adminToken
+                && accountsProviders.accountStore.plexAccountToken(for: accountID) == adminToken
                 && (expectedGeneration == nil || expectedGeneration == plexAccountIdentityGenerations[accountID, default: 0])
                 && (sharedAuthorization == nil
                     || sharedHomeAuthorization(for: account, homeUserID: homeUserID) == sharedAuthorization)
@@ -1593,32 +1839,20 @@ public final class PlexHomeUsersModel {
             guard isCurrentSwitch() else { return .failure(CancellationError()) }
             guard !token.isEmpty else { throw AppError.unauthorized }
             PlozzLog.auth.debug("Plex Home-user switch authenticated")
-            // `token` is the Home user's account-level plex.tv token. Re-resolve
-            // it to THIS server's access token (the kind PMS authorizes browsing
-            // with), mirroring how the owner account was built at sign-in. Falls
-            // back to the account token if the per-server lookup fails so the
-            // switch never silently dead-ends. See `plexServerTokenResolve`.
-            var resolvedToken = token
-            var gotServerToken = false
-            if refreshServerCredential,
-               let serverToken = await plexServerTokenResolve(account.server.id, token, accountsProviders.deviceID) {
-                resolvedToken = serverToken
-                gotServerToken = true
-            }
+            // The Home roster proves who belongs to the Home, not which servers
+            // they can browse. Resolve the specific server as this viewer.
+            let serverToken = refreshServerCredential
+                ? try await plexServerTokenResolve(account.server.id, token, accountsProviders.deviceID) : nil
             try Task.checkCancellation()
             guard isCurrentSwitch() else { return .failure(CancellationError()) }
             let currentSource = hasCurrentCredentialSource(for: accountID)
             let previousToken = currentSource ? plexTokenOverrides[accountID] : nil
             let changedUser = !currentSource || plexResolvedHomeUser[accountID] != homeUserID
-            // Don't downgrade a good cached identity on a flaky refresh: if we
-            // already have an override for this account and the per-server lookup
-            // fell back to the account-level token, keep what we have instead of
-            // replacing it (which would also force a needless reload).
-            if refreshServerCredential, let previousToken, !gotServerToken,
-               plexResolvedHomeUser[accountID] == homeUserID {
-                PlozzLog.boot("refresh fell back to account token — keeping existing override acct=\(accountID)")
-                resolvedToken = previousToken
-            }
+            // A confirmed empty grant can still open this viewer's empty
+            // library. The provider verifies emptiness with their own cloud
+            // token; it must never receive the stored owner's credential.
+            guard let resolvedToken = refreshServerCredential ? (serverToken ?? token) : previousToken,
+                  !resolvedToken.isEmpty else { throw AppError.accessRestricted }
             if !refreshServerCredential,
                plexResolvedHomeUser[accountID] == homeUserID,
                let currentToken = discoverToken(for: accountID) {
@@ -1732,7 +1966,7 @@ public final class PlexHomeUsersModel {
             guard isCurrentSwitch() else {
                 return .failure(CancellationError())
             }
-            PlozzLog.auth.error("Plex Home-user switch failed: \(error)")
+            PlozzLog.auth.error("Plex Home-user switch request failed")
             HandoffDiagnostics.emit("plex-home SWITCH failed=request")
             if refreshServerCredential, pendingPlexPINRequest?.accountID == accountID {
                 plexPINError = ProfileLockCopy.plexSwitchFailed
@@ -1742,6 +1976,38 @@ public final class PlexHomeUsersModel {
     }
 
     // MARK: Account lifecycle hooks (called by AppState's Events domain)
+
+    /// Old imports have only local account keys. Capture their exact Plex identity
+    /// while the signed-in accounts still identify the owner of each key.
+    public func preserveLegacyOrigins(beforeRemoving ids: Set<String>) {
+        let accounts = accountsProviders.accounts
+        guard accounts.contains(where: { ids.contains($0.id) && $0.server.provider == .plex }) else { return }
+        do {
+            guard Set(try profilesModel.confirmedSourceRoster()) == Set(profilesModel.profiles) else {
+                throw AppError.conflict
+            }
+            for var profile in profilesModel.profilesForSync where profile.plexHomeImportIdentity == nil {
+                var keys = Set(profile.plexHomeUserBindings?.keys.map { $0 } ?? [])
+                if let legacy = profile.plexHomeUserAccountID { keys.insert(legacy) }
+                guard !keys.isDisjoint(with: ids) else { continue }
+                let origins = keys.compactMap { key -> PlexHomeImportIdentity? in
+                    guard let account = accounts.first(where: { $0.id == key && $0.server.provider == .plex }),
+                          !account.userID.isEmpty, account.userID != "plex-user",
+                          let binding = profile.homeUserBinding(forPlexAccount: key), !binding.homeUserID.isEmpty
+                    else { return nil }
+                    return .init(ownerUserID: account.userID, homeUserID: binding.homeUserID)
+                }
+                guard origins.count == keys.count, let origin = origins.first,
+                      origins.allSatisfy({ $0 == origin }) else { continue }
+                profile.plexHomeImportIdentity = origin
+                profilesModel.update(profile)
+                try profilesModel.confirmPersistedProfile(profile)
+            }
+        } catch {
+            // A profile storage failure must not prevent the viewer from signing out.
+            PlozzLog.auth.error("Could not preserve legacy Plex profile identity before sign-out")
+        }
+    }
 
     /// Forgets an account's Plex Home-user identity — drops any token override,
     /// the resolved-user marker, and every cached token for it. Called when an
@@ -1795,21 +2061,20 @@ public final class PlexHomeUsersModel {
         plexPINError = nil
     }
 
-    /// Presents (or clears) the "which Plex user are you?" onboarding selection.
-    public func presentUserSelection(_ selection: PendingPlexUserSelection?) {
-        importedOnboardingProfiles = [:]
-        onboardingProfileAccess = selection.map { _ in .init(profilesModel.activeProfile) }
-        onboardingCredentialSource = selection.flatMap { selection in
-            accountsProviders.accounts.first(where: { $0.id == selection.accountID }).map(CredentialSource.init)
+    /// Presents a previously fetched roster synchronously (e.g. a presentation fixture).
+    func presentUserSelection(_ selection: PendingPlexUserSelection?) {
+        guard var selection else { clearUserSelection(); return }
+        beginOnboarding(accountIDs: selection.applyToAccountIDs, id: selection.id)
+        if let owner = accountsProviders.accounts.first(where: { $0.id == selection.accountID }) {
+            captureMatches(in: &selection, owner: owner, initiatingProfileID: profilesModel.activeProfileID)
         }
-        pendingPlexUserSelection = selection
+        presentPreparedUserSelection(selection)
     }
 
     /// Clears the pending user selection once the onboarding step consumes it.
     public func clearUserSelection() {
         importedOnboardingProfiles = [:]
-        onboardingProfileAccess = nil
-        onboardingCredentialSource = nil
+        onboardingRequest = nil
         pendingPlexUserSelection = nil
     }
 }

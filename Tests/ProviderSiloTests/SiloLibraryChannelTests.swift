@@ -61,6 +61,47 @@ extension SiloProviderTests {
         XCTAssertFalse(requests.contains { $0.method != .get })
     }
 
+    func testChannelDetailsArePacedAcrossWorkersWithoutReorderingTheCatalog() async throws {
+        var responses = channelResponses()
+        let ids = (1...12).map { "movie-tmdb-\($0)" }
+        let rows = ids.map { #"{"content_id":"\#($0)","type":"movie","title":"Test"}"# }
+        responses["/api/v2/catalog"] = """
+        {"items":[\(rows.joined(separator: ","))],"total":12,"total_exact":true,"window_cursor":"window"}
+        """
+        let detail = try XCTUnwrap(responses["/api/v2/catalog/items/movie-tmdb-1"])
+        for id in ids {
+            responses["/api/v2/catalog/items/\(id)"] = detail.replacingOccurrences(of: "movie-tmdb-1", with: id)
+        }
+        let http = SiloHTTPStub(responses)
+        let provider = try channelProvider(http)
+        let start = ContinuousClock.now
+        let page = try await provider.libraryChannelItems(in: "1", kind: .movie, page: .init())
+        XCTAssertGreaterThanOrEqual(start.duration(to: .now), .milliseconds(84))
+        XCTAssertEqual(page.items.map(\.id), ids)
+        let requests = await http.requests
+        XCTAssertEqual(requests.filter { $0.path.hasPrefix("/api/v2/catalog/items/") }.count, ids.count)
+    }
+
+    func testChannelCatalogUsesOnlyExplicitDirectorCreditsAndKeepsFileEdition() async throws {
+        var responses = channelResponses()
+        responses["/api/v2/catalog/items/movie-tmdb-1"] = """
+        {"content_id":"movie-tmdb-1","type":"movie","title":"Fixture","content_rating":"PG",
+         "genres":["Drama"],"studios":["Studio"],"year":2024,
+         "crew":[{"name":"Writer","job":"Writer"},{"name":"Director","job":"Director","person_id":"42"},
+                 {"name":"Assistant","job":"Assistant Director"}],
+         "versions":[{"file_id":"1","edition_raw":"Extended","resolution":"1080p","codec_video":"h264",
+                      "codec_audio":"aac","container":"mkv","file_size":100,"duration":900,"bitrate":1000}]}
+        """
+        let provider = try channelProvider(SiloHTTPStub(responses))
+        let page = try await provider.libraryChannelItems(in: "1", kind: .movie, page: .init())
+        let item = try XCTUnwrap(page.items.first)
+        XCTAssertEqual(item.people.map(\.name), ["Director"])
+        XCTAssertEqual(item.people.first?.kind, "Director")
+        XCTAssertEqual(item.officialRating, "PG")
+        XCTAssertEqual(item.versions.first?.edition, "Extended")
+        XCTAssertEqual(item.runtime, 900)
+    }
+
     func testChannelPlaybackSeparatesTransportFromOrdinaryHistoryAndReleasesGrant() async throws {
         let http = SiloHTTPStub(channelResponses())
         let provider = try channelProvider(http)
@@ -222,7 +263,7 @@ extension SiloProviderTests {
             .replacingOccurrences(of: "\"total\":1", with: "\"total\":201")
         responses["/api/v2/catalog/items/episode-tmdb-1-1-2"] = responses["/api/v2/catalog/items/movie-tmdb-1"]?
             .replacingOccurrences(of: "movie-tmdb-1", with: "episode-tmdb-1-1-2")
-            .replacingOccurrences(of: "\"type\":\"movie\"", with: "\"type\":\"episode\"")
+            .replacingOccurrences(of: "\"type\":\"movie\"", with: "\"type\":\"episode\",\"air_date\":\"2020-01-01\"")
         let http = SiloHTTPStub(responses)
         let provider = try channelProvider(http)
         let page = try await provider.libraryChannelItems(
@@ -232,6 +273,7 @@ extension SiloProviderTests {
         XCTAssertEqual(page.items.first?.kind, .episode)
         XCTAssertEqual(page.items.first?.seriesID, "series-tmdb-1")
         XCTAssertEqual(page.items.first?.episodeNumber, 2)
+        XCTAssertEqual(page.items.first?.releaseDate, MediaItem.calendarDayReleaseDate(from: "2020-01-01"))
         XCTAssertEqual(page.items.first?.selectedVersionID, "42")
         XCTAssertEqual(page.items.first?.runtime, 600)
         let requests = await http.requests

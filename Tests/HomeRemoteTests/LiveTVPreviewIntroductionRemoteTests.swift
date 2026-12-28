@@ -148,6 +148,80 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         exerciseNativeSidebar(rtl: false)
     }
 
+    func testNativeSidebarClearsChannelNameAndPreviewStaysInHeaderCorner() throws {
+        try assertCornerPreview(rtl: false)
+    }
+
+    func testCornerPreviewStaysOnPhysicalRightInRTL() throws {
+        try assertCornerPreview(rtl: true)
+    }
+
+    private func assertCornerPreview(rtl: Bool) throws {
+        let app = launch(suite: "GuideMedia.\(UUID())", reset: true, rtl: rtl, nativeSidebar: true, videoFixture: true)
+        defer { app.terminate() }
+        assertFocused(app.buttons["live-tv-preview-enable"])
+        let cornerCard = app.buttons["live-tv-preview-corner"]
+        XCUIRemote.shared.press(cornerCard.frame.midX < app.buttons["live-tv-preview-enable"].frame.midX ? .left : .right)
+        assertFocused(app.buttons["live-tv-preview-corner"])
+        assertStatus("unanswered; playback=false", in: app)
+        XCUIRemote.shared.press(.select)
+        assertStatus("chosen-on; playback=true", in: app)
+        _ = focusFirstGuideContent(in: app, rtl: rtl)
+
+        let image = try XCTUnwrap(app.screenshot().image.cgImage)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        let words = try XCTUnwrap(request.results)
+        func topLine(_ text: String) throws -> CGRect {
+            try XCTUnwrap(words.filter { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(text) == true }
+                .map(\.boundingBox).max(by: { $0.maxY < $1.maxY }), "Missing visible \(text)")
+        }
+        let pill = try topLine("Live TV")
+        let title = try topLine("Fixture channel one")
+        XCTAssertGreaterThan((pill.minY - title.maxY) * app.frame.height, 16,
+                             "The channel name must clear the collapsed tab, including its padding.")
+        XCTAssertGreaterThan(title.midY, 0.6, "Measure the header, not a row label.")
+
+        let w = image.width, h = image.height
+        let context = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+            bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let rgb = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        let guide = app.descendants(matching: .any)["live-tv-guide-panel"]
+        XCTAssertTrue(guide.exists)
+        let guideTop = (guide.frame.minY - app.frame.minY) * CGFloat(h) / app.frame.height
+        var points = CGRect.null
+        // The panel's glass can reflect a stripe of picture color below the actual video.
+        for y in 0..<max(0, min(h, Int(guideTop))) {
+            for x in 0..<w {
+                let i = (y * w + x) * 4
+                if rgb[i] > 220, rgb[i + 1] < 30, rgb[i + 2] > 220 {
+                    points = points.union(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
+        }
+        XCTAssertGreaterThan(points.width, 0.08 * CGFloat(w), "A ready preview must be visible.")
+        XCTAssertGreaterThan(points.minX, 0.6 * CGFloat(w))
+        XCTAssertLessThan(points.maxY, 0.55 * CGFloat(h))
+        XCTAssertEqual(points.width / max(1, points.height), 16.0 / 9, accuracy: 0.2)
+        let right = CGFloat(w) - points.maxX
+        let screenshot = XCTAttachment(image: UIImage(cgImage: image))
+        screenshot.name = "Corner \(Int(points.width))x\(Int(points.height)); top \(Int(points.minY)), right \(Int(right)), bottom \(Int(guideTop - points.maxY))"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        XCTAssertEqual(points.minY, right, accuracy: 1)
+        XCTAssertEqual(guideTop - points.maxY, right, accuracy: 1)
+        XCTAssertEqual(right, (app.frame.maxX - guide.frame.maxX) * CGFloat(w) / app.frame.width, accuracy: 1)
+        let origin = try XCTUnwrap(points.isNull ? nil : points.origin)
+        // Eight points diagonally in, the guide curve still cuts away the video; the old logo curve did not.
+        let cornerX = Int(origin.x + 8 * CGFloat(w) / app.frame.width)
+        let cornerY = Int(origin.y + 8 * CGFloat(h) / app.frame.height)
+        let corner = (cornerY * w + cornerX) * 4
+        XCTAssertFalse(rgb[corner] > 220 && rgb[corner + 1] < 30 && rgb[corner + 2] > 220)
+    }
+
     func testRTLLeadingEdgeRevealsOnlyCategoriesInsideNativeSidebar() {
         exerciseNativeSidebar(rtl: true)
     }
@@ -170,7 +244,11 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         let playlist = app.buttons["live-tv-setup-playlist"]
         XCTAssertTrue(playlist.waitForExistence(timeout: 10))
         assertFocused(playlist)
-        XCUIRemote.shared.press(.right)
+        let appearance = XCTAttachment(screenshot: app.screenshot())
+        appearance.name = "live-tv-setup-first-choice-focused"
+        appearance.lifetime = .keepAlways
+        add(appearance)
+        XCUIRemote.shared.press(.down)
         assertFocused(app.buttons["live-tv-setup-server"])
         XCUIRemote.shared.press(.menu)
         assertFocused(navigation)
@@ -178,7 +256,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         assertFocused(app.buttons["top-navigation-search"])
     }
 
-    func testOneBackFromGuideRevealsNativeMenu() {
+    func testBackFromGuideFocusesCategoriesBeforeNativeMenu() {
         exerciseDirectNativeMenu(fromCategories: false)
     }
 
@@ -186,7 +264,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         exerciseDirectNativeMenu(fromCategories: true)
     }
 
-    func testOneBackFromGuideRevealsHorizontalNavigation() {
+    func testBackFromGuideFocusesCategoriesBeforeHorizontalNavigation() {
         exerciseDirectNativeMenu(fromCategories: false, topBar: true)
     }
 
@@ -194,7 +272,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         exerciseDirectNativeMenu(fromCategories: true, topBar: true)
     }
 
-    func testOneBackFromRTLGuideRevealsNativeMenu() {
+    func testBackFromRTLGuideFocusesCategoriesBeforeNativeMenu() {
         exerciseDirectNativeMenu(fromCategories: false, rtl: true)
     }
 
@@ -219,7 +297,22 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
             assertFocused(app.buttons["All categories"])
         }
         let menu = topBar ? app.descendants(matching: .any)["top-navigation"] : app.collectionViews["Sidebar"]
+        let controls = ["live-tv-sidebar-category-all", "live-tv-source", "live-tv-search",
+                        "live-tv-multiview-favorites", "live-tv-manage-channels"].map { app.buttons[$0] }
         for iteration in 0..<3 {
+            var returnControl = app.buttons["All categories"]
+            if !fromCategories {
+                XCUIRemote.shared.press(.menu)
+                let enteredSidebar = NSPredicate { _, _ in controls.contains(where: self.containsFocus) }
+                XCTAssertEqual(XCTWaiter.wait(for: [
+                    XCTNSPredicateExpectation(predicate: enteredSidebar, object: nil)
+                ], timeout: 5), .completed, "One Back must put focus in the guide sidebar")
+                guard let focused = controls.first(where: containsFocus) else {
+                    return XCTFail("The guide sidebar lost focus before the next press")
+                }
+                returnControl = focused
+                assertNativeNavigationCollapsed(in: app)
+            }
             XCUIRemote.shared.press(fromCategories && !topBar ? leading : .menu)
             let visible = NSPredicate { _, _ in
                 self.containsFocus(menu) && !menu.frame.isEmpty
@@ -230,8 +323,14 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
             capture("\(fromCategories && !topBar ? "one-leading" : "one-back")-native-menu-\(iteration)", in: app)
             XCTAssertEqual(result, .completed, "One press must reveal native navigation, not an embedded Live TV page\n\(app.debugDescription)")
             XCUIRemote.shared.press(topBar ? .down : (rtl ? .left : .right))
-            if fromCategories { assertFocused(app.buttons["All categories"]) }
-            else { _ = focusFirstGuideContent(in: app, rtl: rtl) }
+            assertFocused(returnControl)
+            if !fromCategories {
+                if returnControl.identifier == "live-tv-source" { XCUIRemote.shared.press(.down) }
+                if returnControl.identifier != "live-tv-sidebar-category-all" { XCUIRemote.shared.press(.down) }
+                assertFocused(app.buttons["All categories"])
+                XCUIRemote.shared.press(rtl ? .left : .right)
+                _ = focusFirstGuideContent(in: app, rtl: rtl)
+            }
             assertNativeNavigationCollapsed(in: app)
             XCTAssertEqual(app.staticTexts["preview-playback-session"].label, playbackID)
         }
@@ -292,6 +391,62 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         capture("native-search-and-destination-return", in: app)
     }
 
+    func testSavedGuideStartsFocusedWithoutARemotePress() {
+        let suite = "GuideEntry.\(UUID().uuidString)"
+        let first = launch(suite: suite, reset: true, nativeSidebar: true)
+        assertFocused(first.buttons["live-tv-preview-enable"])
+        XCUIRemote.shared.press(.menu)
+        assertStatus("chosen-off; playback=false", in: first)
+        first.terminate()
+        let app = launch(suite: suite, nativeSidebar: true)
+        defer { app.terminate() }
+        assertGuideEntry(in: app)
+    }
+
+    func testReturningAfterChangingCategoriesToGuideStartsInGuide() {
+        exerciseChangingStartView(topBar: false)
+    }
+
+    func testRetainedTopBarDestinationHonorsChangedGuidePreference() {
+        exerciseChangingStartView(topBar: true)
+    }
+
+    private func exerciseChangingStartView(topBar: Bool) {
+        let app = launch(suite: "ChangeGuideEntry.\(UUID().uuidString)", reset: true,
+                         nativeSidebar: !topBar, nativeTopBar: topBar, changesStartView: true)
+        defer { app.terminate() }
+        let panelFocused = NSPredicate { _, _ in
+            self.containsFocus(app.buttons["All categories"]) || self.containsFocus(app.buttons["live-tv-source"])
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: panelFocused, object: nil)],
+                                      timeout: 10), .completed, app.debugDescription)
+        let menu = app.collectionViews["Sidebar"]
+        XCUIRemote.shared.press(.menu)
+        let liveTV = topBar ? app.buttons["top-navigation-liveTV"]
+            : menu.cells.containing(.button, identifier: "Live TV").firstMatch
+        assertFocused(liveTV)
+        XCUIRemote.shared.press(topBar ? .left : .up)
+        assertFocused(topBar ? app.buttons["top-navigation-home"]
+                      : menu.cells.containing(.button, identifier: "Home").firstMatch)
+        XCUIRemote.shared.press(.select)
+        let setting = app.buttons["Open to Guide"]
+        assertFocused(setting)
+        XCUIRemote.shared.press(.select)
+        XCUIRemote.shared.press(.menu)
+        XCUIRemote.shared.press(topBar ? .right : .down)
+        assertFocused(liveTV)
+        XCUIRemote.shared.press(.select)
+        assertGuideEntry(in: app)
+    }
+
+    private func assertGuideEntry(in app: XCUIApplication) {
+        assertFocused(app.buttons["live-tv-channel-content-channels-1-whole"])
+        // A collapsed sidebar can still be present offscreen in the native accessibility tree.
+        let logo = app.buttons["live-tv-channel-channels-1"]
+        XCTAssertLessThan(logo.frame.minX, app.frame.width * 0.1)
+        capture("guide-focused-categories-collapsed", in: app)
+    }
+
     private func exerciseNativeSidebar(rtl: Bool, preview: Bool = false, topBar: Bool = false) {
         let app = launch(
             suite: "PreviewIntroduction.\(UUID().uuidString)", reset: true, rtl: rtl,
@@ -304,10 +459,11 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         let leading: XCUIRemote.Button = rtl ? .right : .left
         assertFocused(app.buttons["live-tv-preview-enable"])
         if !preview {
-            XCUIRemote.shared.press(
-                app.buttons["live-tv-preview-disable"].frame.midX < app.buttons["live-tv-preview-enable"].frame.midX
-                    ? .left : .right
-            )
+            let direction: XCUIRemote.Button = app.buttons["live-tv-preview-disable"].frame.midX
+                < app.buttons["live-tv-preview-enable"].frame.midX ? .left : .right
+            XCUIRemote.shared.press(direction)
+            assertFocused(app.buttons["live-tv-preview-corner"])
+            XCUIRemote.shared.press(direction)
             assertFocused(app.buttons["live-tv-preview-disable"])
         }
         XCUIRemote.shared.press(.select)
@@ -332,7 +488,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
             if iteration == 2 { XCUIRemote.shared.press(leading, forDuration: 0.6) }
             else { XCUIRemote.shared.press(leading) }
             assertFocused(app.buttons[selectedCategory])
-            assertBrowseAlignment(in: app, fullHeight: false)
+            assertBrowseAlignment(in: app)
             assertNativeNavigationCollapsed(in: app)
             XCTAssertTrue(app.buttons[selectedCategory].isEnabled)
             XCTAssertEqual(app.staticTexts["preview-native-focus-visits"].label, nativeFocusVisits,
@@ -383,7 +539,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         }
         assertFocused(app.buttons[selectedCategory])
         XCTAssertTrue(app.buttons[selectedCategory].isSelected)
-        assertBrowseAlignment(in: app, fullHeight: false)
+        assertBrowseAlignment(in: app)
         XCTAssertEqual(app.staticTexts["preview-playback-session"].label, playbackID,
                        "Opening and closing native navigation must not replace playback")
     }
@@ -418,18 +574,12 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         return content
     }
 
-    private func assertBrowseAlignment(in app: XCUIApplication, fullHeight: Bool) {
+    private func assertBrowseAlignment(in app: XCUIApplication) {
         let measurement = app.staticTexts["preview-browse-top-alignment"]
         XCTAssertTrue(measurement.waitForExistence(timeout: 5))
-        let values = measurement.label.split(separator: ",").compactMap { Double($0) }
-        XCTAssertEqual(values.count, 3)
-        guard values.count == 3 else { return }
-        XCTAssertEqual(values[0], values[1], accuracy: 1, "Search and active-channel artwork must align")
-        if fullHeight {
-            XCTAssertLessThanOrEqual(values[1], 40, "Native navigation must not reserve a top band")
-            XCTAssertGreaterThanOrEqual(values[1], 24, "Keep a small intentional screen-edge inset")
-        } else if app.buttons["top-navigation-liveTV"].exists {
-            XCTAssertGreaterThanOrEqual(values[1], app.buttons["top-navigation-liveTV"].frame.maxY + 16,
+        guard let headerY = Double(measurement.label) else { return XCTFail("Missing header position") }
+        if app.buttons["top-navigation-liveTV"].exists {
+            XCTAssertGreaterThanOrEqual(headerY, app.buttons["top-navigation-liveTV"].frame.maxY + 16,
                                         "Guide controls must clear the horizontal navigation strip.")
             let bar = app.descendants(matching: .any)["top-navigation"]
             let lastItem = app.buttons["top-navigation-search"]
@@ -443,8 +593,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
             XCTAssertEqual(app.buttons["live-tv-search"].frame.minX, 80, accuracy: 1,
                            "Centering a short bar must not move the guide's title-safe content keyline.")
         } else {
-            XCTAssertEqual(values[1] - values[2], 16, accuracy: 1,
-                           "Keep sixteen points below the actual native content inset")
+            XCTAssertGreaterThanOrEqual(headerY, 136, "The guide must clear the collapsed native tab.")
         }
     }
 
@@ -475,6 +624,11 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         let app = launch(suite: suite, reset: true)
         defer { app.terminate() }
         assertFocused(app.buttons["live-tv-preview-enable"])
+        let heading = app.staticTexts["Enable live previews?"].frame
+        let firstChoice = app.buttons["live-tv-preview-enable"].frame
+        XCTAssertGreaterThan(firstChoice.minY, heading.maxY)
+        XCTAssertLessThan(firstChoice.minY - heading.maxY, heading.height,
+                          "The choices should follow the question without a caption.")
         capture("preview-choice-affirmative", in: app)
         assertStatus("unanswered; playback=false", in: app)
         XCUIRemote.shared.press(.select)
@@ -488,9 +642,12 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
 
     func testRightReachesKeepOffAndChoiceIsProfileScoped() {
         let suite = "PreviewIntroduction.\(UUID().uuidString)"
-        let app = launch(suite: suite, reset: true)
+        let app = launch(suite: suite, reset: true, nativeSidebar: true)
         defer { app.terminate() }
         assertFocused(app.buttons["live-tv-preview-enable"])
+        XCUIRemote.shared.press(.right)
+        assertFocused(app.buttons["live-tv-preview-corner"])
+        assertStatus("unanswered; playback=false", in: app)
         XCUIRemote.shared.press(.right)
         assertFocused(app.buttons["live-tv-preview-disable"])
         capture("preview-choice-keep-off", in: app)
@@ -498,10 +655,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         assertStatus("chosen-off; playback=false", in: app)
         XCTAssertFalse(app.buttons["live-tv-preview-enable"].exists)
-        let content = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "live-tv-channel-content-channels-")
-        ).firstMatch
-        assertFocused(content)
+        let content = focusFirstGuideContent(in: app)
         assertCategoriesHidden(in: app)
         let expandedGuideX = content.frame.minX
         capture("preview-categories-collapsed", in: app)
@@ -538,7 +692,8 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
     private func launch(
         suite: String, reset: Bool = false, secondProfile: Bool = false, rtl: Bool = false,
         nativeSidebar: Bool = false, savedMultiviews: Bool = false, nativeTopBar: Bool = false,
-        refreshCatalog: Bool = false, emptySources: Bool = false
+        refreshCatalog: Bool = false, emptySources: Bool = false, changesStartView: Bool = false,
+        videoFixture: Bool = false
     ) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
@@ -547,12 +702,14 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
         ] + (reset ? ["--reset-preview-choice"] : [])
           + (secondProfile ? ["--second-preview-profile"] : [])
+          + (changesStartView ? ["--change-live-tv-start-view"] : [])
           + (rtl ? ["--preview-rtl"] : [])
           + (nativeSidebar ? ["--preview-native-sidebar"] : [])
           + (savedMultiviews ? ["--preview-saved-multiviews"] : [])
           + (nativeTopBar ? ["--preview-native-top-bar"] : [])
           + (refreshCatalog ? ["--preview-refresh-catalog"] : [])
           + (emptySources ? ["--preview-empty-sources"] : [])
+          + (videoFixture ? ["--preview-video-fixture"] : [])
         app.launch()
         return app
     }
@@ -599,11 +756,13 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         let search = app.buttons["live-tv-search"]
         let categories = app.scrollViews["live-tv-category-list"]
         XCTAssertTrue(categories.exists, file: file, line: line)
-        XCTAssertLessThan(source.frame.minY, 120, file: file, line: line)
+        let panel = app.descendants(matching: .any)["live-tv-guide-panel"]
+        XCTAssertEqual(source.frame.minY, panel.frame.minY + 24, accuracy: 1, file: file, line: line)
         XCTAssertLessThan(source.frame.maxY, search.frame.minY, file: file, line: line)
-        XCTAssertLessThan(search.frame.maxY, channel.frame.minY, file: file, line: line)
+        XCTAssertLessThan(search.frame.maxY, categories.frame.minY, file: file, line: line)
+        XCTAssertFalse(source.frame.intersects(channel.frame), file: file, line: line)
         XCTAssertGreaterThanOrEqual(categories.frame.maxY, app.frame.maxY - 40, file: file, line: line)
-        XCTAssertEqual(app.buttons["All categories"].frame.width, 384, accuracy: 1, file: file, line: line)
+        XCTAssertEqual(app.buttons["All categories"].frame.width, source.frame.width, accuracy: 1, file: file, line: line)
     }
 
     private func assertCategoriesHidden(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {

@@ -1,9 +1,11 @@
+import AppIntents
 import SwiftUI
 import AppShell
 import AppRuntime
 import CoreModels
 import CoreUI
 import FeatureSettings
+import TopShelfKit
 #if DEBUG
 import FeaturePlayback
 #endif
@@ -11,14 +13,16 @@ import FeaturePlayback
 /// Plozz — an open-source tvOS client for Jellyfin, Emby, Plex, and media shares.
 @main
 struct PlozzApp: App {
-    @State private var launchPrepared: Bool
+    @State private var launchProfiles: ProfilesModel?
+    @State private var shell = LazyViewState<AppState>()
     #if DEBUG
     @State private var showsSubtitleFileMatchPreview = SubtitleFileMatchPreview.isRequested()
     #endif
 
     init() {
+        if !TopShelfSettingsModel.shared.settings.isEnabled { TopShelfPublisher.revoke() }
         _ = AppInstallation.current
-        _launchPrepared = State(initialValue: SyncSetupLaunchPreparation.prepare())
+        _launchProfiles = State(initialValue: SyncSetupLaunchPreparation.prepareProfiles())
         ProcessSignalPolicy.ignoreBrokenPipe()
         URLCache.shared = URLCache(
             memoryCapacity: 64 * 1024 * 1024,   // 64 MB in memory
@@ -35,34 +39,50 @@ struct PlozzApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // tvOS has no per-app language control in Settings.app, so this is the
-            // only way a household can run Plozz in a language other than the
-            // device's. See CoreUI.AppLanguageScope.
-            AppLanguageScope {
+            // A profile that follows System must not inherit the primary profile's override.
+            Group {
                 if !ReleaseChannelLaunch.shared.isReady {
                     ProgressView()
-                } else if !launchPrepared {
-                    ICloudSetupUnavailableView {
-                        launchPrepared = SyncSetupLaunchPreparation.prepare()
-                    }
-                } else {
+                } else if let launchProfiles {
                     #if DEBUG
                     if showsSubtitleFileMatchPreview {
                         SubtitleFileMatchPreview {
                             showsSubtitleFileMatchPreview = false
                         }
                     } else {
-                        RootView()
+                        RootView(appState: shell.value { AppState(profilesModel: launchProfiles) })
                     }
                     #else
-                    RootView()
+                    RootView(appState: shell.value { AppState(profilesModel: launchProfiles) })
                     #endif
+                } else {
+                    ICloudSetupUnavailableView {
+                        launchProfiles = SyncSetupLaunchPreparation.prepareProfiles()
+                    }
                 }
             }
             // Back must never quit the app just because focus hasn't settled —
             // see `TVBackButtonGuard`.
             .tvBackButtonGuard()
+            .environment(SearchPlozzIntent.inbox)
+            .plozzBrandScope()
             .diagnosticRecordingStatus()
         }
+    }
+}
+
+struct SearchPlozzIntent: ShowInAppSearchResultsIntent {
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+    static let title: LocalizedStringResource = "Search Plozz"
+    static let searchScopes: [StringSearchScope] = [.general, .movies, .tv]
+    @MainActor static let inbox = TVSearchIntentInbox()
+
+    @Parameter(title: "Search")
+    var criteria: StringSearchCriteria
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        Self.inbox.submit(criteria.term)
+        return .result()
     }
 }

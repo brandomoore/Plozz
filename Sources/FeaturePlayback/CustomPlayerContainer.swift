@@ -24,6 +24,7 @@ struct PlayerActions {
     var setDolbyVisionFELConversion: (Bool) -> Void = { _ in }
     var setVideoUpscaling: (VideoUpscaling) -> Void = { _ in }
     var setAudioDelay: (TimeInterval) -> Void = { _ in }
+    var setVolumeBoost: (PlayerVolumeBoost, Bool) -> Void = { _, _ in }
     var setAudioDelayLive: (TimeInterval) -> Bool = { _ in false }
     var setSubtitleDelay: (TimeInterval) -> Void = { _ in }
     var setDialogEnhance: (Bool) -> Void = { _ in }
@@ -48,7 +49,7 @@ struct PlayerActions {
     var autoSkipSegment: () -> Void = {}
     /// Dismiss the skip button without seeking (Menu / swipe away).
     var dismissSkip: () -> Void = {}
-    /// Advance to the next episode (Up Next card Play / auto-advance). Routed
+    /// Advance to the next episode when the viewer selects Up Next. Routed
     /// through an in-place VM swap so the full-screen cover never flashes.
     var playUpNext: () -> Void = {}
     /// Dismiss the Up Next card without advancing (Menu / swipe away).
@@ -121,15 +122,25 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
         controller.attachVideoSurface()
         controller.attachSubtitleOverlay(subtitleModel)
         if showsSharedControls {
-            controller.attachControls(themePalette: themePalette)
+            controller.attachControls(
+                themePalette: themePalette,
+                hardwareTier: context.environment.plozzHardwareTier,
+                reduceTransparency: context.environment.plozzReduceTransparency
+            )
         }
         return controller
     }
 
     func updateUIViewController(_ controller: PlayerInputViewController, context: Context) {
         controller.actions = actions
+        controller.setSuspendedByModal(!context.environment.isEnabled)
         if showsSharedControls { controller.autoHideMode = autoHideMode }
         controller.fitsInsideSafeArea = fitsInsideSafeArea
+        #if os(iOS)
+        let layout = context.environment.playerTabletopLayout
+        controller.videoPresentation.updateReflection(height: layout.reflectionHeight, tabletop: layout.isActive,
+                                                     horizontalFoldY: layout.horizontalFoldY)
+        #endif
     }
 
     static func dismantleUIViewController(_ controller: PlayerInputViewController, coordinator: ()) {
@@ -141,6 +152,9 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
 /// loading so engines that require an attached/windowed render target
 /// can initialize before playback reaches `.ready`.
 struct VideoSurfaceContainer: UIViewRepresentable {
+    #if os(iOS)
+    @Environment(\.playerTabletopLayout) private var tabletop
+    #endif
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.playbackReflectionColorScheme) private var reflectionColorScheme
     let engine: any VideoEngine
@@ -155,8 +169,17 @@ struct VideoSurfaceContainer: UIViewRepresentable {
     var trailingReflectionWidth: CGFloat = 0
     var previewCornerRadius: CGFloat = 0
     var reflectionIsActive = true
+    var ambientMode = false
 
     private func updateReflection(_ view: VideoPresentationView) {
+        view.ambientMode = ambientMode
+        #if os(iOS)
+        if tabletop.isActive || tabletop.horizontalFoldY != nil {
+            view.updateReflection(height: tabletop.reflectionHeight, isActive: reflectionIsActive,
+                                  tabletop: tabletop.isActive, horizontalFoldY: tabletop.horizontalFoldY)
+            return
+        }
+        #endif
         view.updateReflection(
             height: reflectionHeight, topHeight: topReflectionHeight,
             leftWidth: layoutDirection == .rightToLeft ? trailingReflectionWidth : leadingReflectionWidth,
@@ -228,16 +251,13 @@ struct ThemePaletteBox {
     /// active segment; `onDismiss` hides it without seeking; `onPlayPause` toggles
     /// playback while the button holds focus (so Play/Pause still works there, and
     /// the countdown ring freezes in place because it tracks playback position).
-    /// `onSkip`/`onDismiss` also return focus to the scrub surface (the controller
-    /// owns that transition).
-    let makeSkipButton: (PlayerControlsModel, @escaping () -> Void, @escaping () -> Void, @escaping () -> Void) -> AnyView
+    /// Down dismisses into Info; Menu and Up dismiss to the scrub surface.
+    let makeSkipButton: (PlayerControlsModel, @escaping () -> Void, @escaping (PlaybackOverlayDestination) -> Void, @escaping () -> Void) -> AnyView
     /// Builds the focusable Up Next card shown during the closing credits when a
     /// next episode is queued. `onPlayNext` advances to it (in-place VM swap);
     /// `onDismiss` hides the card without advancing; `onPlayPause` toggles playback
-    /// while the card holds focus (the auto-advance ring freezes in place because
-    /// it tracks playback position). `onPlayNext`/`onDismiss` return focus to the
-    /// scrub surface (the controller owns that transition).
-    let makeUpNextCard: (PlayerControlsModel, @escaping () -> Void, @escaping () -> Void, @escaping () -> Void) -> AnyView
+    /// while the card holds focus. The controller handles focus transfers.
+    let makeUpNextCard: (PlayerControlsModel, @escaping () -> Void, @escaping (PlaybackOverlayDestination) -> Void, @escaping () -> Void) -> AnyView
 }
 
 /// The playback focus surface. Controls must be siblings, not descendants:
@@ -272,6 +292,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private var scrubPreviewCoordinator: ScrubPreviewCoordinator?
 
     private var autoHideTask: Task<Void, Never>?
+    private var autoHideBackGuard = ControlsAutoHidePolicy.BackGuard()
+    var initialControlsTrigger: PlaybackControlsDelay.Trigger = .initialPresentation
     var autoHideMode = PlaybackSettings.default.controlsAutoHide {
         didSet {
             if oldValue != autoHideMode, model.controlsVisible { scheduleAutoHide() }
@@ -299,10 +321,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// multi-swipe traversal into one fluid scrub that seeks (and resumes) only
     /// once, instead of fighting a seek + rebuffer + play/pause on every swipe.
     private var scrubCommitTask: Task<Void, Never>?
-    /// How long after a flick lift to wait for a follow-up swipe before
-    /// committing. Long enough to bridge the gap between rapid swipes, short
-    /// enough that a final flick still lands without a noticeable delay.
-    private let scrubFlickBridgeWindow: TimeInterval = 0.3
 
     /// Env-gated (`SCRUB_DIAG=1`) per-scrub smoothness probe — measures display
     /// hitches, pan-sample cadence, per-sample handler cost, and thumbnail cache
@@ -357,17 +375,14 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private var presentingSkipButton = false
     /// The always-attached Up Next card overlay (closing-credits next-episode
     /// affordance). Interactive/focused only while `focusContext == .upNext`;
-    /// collapses to nothing when no next episode / not in credits. Shares the
-    /// lower-right slot with the Skip button — they never present together.
+    /// collapses to nothing when no next episode is available.
     private var upNextHost: UIHostingController<AnyView>?
     private var presentingUpNext = false
-    /// In `.autoDelay`, the playback position (seconds) at which the presented Up
-    /// Next card auto-advances to the next episode. `nil` outside an active delay.
-    private var upNextAdvanceAtSeconds: TimeInterval?
     /// In `.autoDelay`, the playback position (seconds) at which the presented
     /// Skip button auto-skips. Tied to playback position (not wall-clock) so the
     /// countdown pauses with the video. `nil` outside an active delay.
     private var autoSkipAtSeconds: TimeInterval?
+    private var presentedSkipSegmentID: String?
 
     /// Surface gesture recognizers we toggle off while the control bar owns focus.
     private var surfaceRecognizers: [UIGestureRecognizer] = []
@@ -384,7 +399,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private var subtitleClock: CADisplayLink?
 
     private let playerInputView = PlayerInputView()
-    private let videoPresentation = VideoPresentationView(frame: .zero)
+    fileprivate let videoPresentation = VideoPresentationView(frame: .zero)
 
     init(
         engine: any VideoEngine, model: PlayerControlsModel, actions: PlayerActions,
@@ -425,20 +440,36 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         updateSubtitleVideoRect()
     }
 
+    #if os(tvOS)
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if controlBarHost != nil, model.controlBar.cinemaFocus != nil {
+            enterControlBar(entry: .trackControls)
+        }
+    }
+    #endif
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
 #if os(tvOS)
-        // Make sure our input surface owns the focus so the Siri Remote's presses
-        // and indirect-touch pans reach our gesture recognizers.
-        setNeedsFocusUpdate()
-        updateFocusIfNeeded()
+        if model.controlBar.cinemaFocus == nil {
+            setNeedsFocusUpdate()
+            updateFocusIfNeeded()
+        }
 #endif
         startRefreshLoop()
         startSubtitleClock()
 #if os(tvOS)
-        remoteTouchInput.start()
-        if controlBarHost != nil, model.controlsVisible {
-            scheduleAutoHide()
+        remoteTouchInput.start { [weak self] in
+            guard let self, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+                  let focused = UIFocusSystem(for: view)?.focusedItem else { return }
+            let ownsFocus = view.contains(focused)
+            HandoffDiagnostics.emit("remote PLAY_PAUSE origin=controller focused=\(ownsFocus) paused=\(model.intendsPause)")
+            guard ownsFocus else { return }
+            handleRemoteButton()
+        }
+        if controlBarHost != nil, model.controlsVisible, model.controlBar.cinemaFocus == nil {
+            scheduleAutoHide(after: initialControlsTrigger)
         }
 #endif
     }
@@ -453,6 +484,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         refreshTask?.cancel()
         refreshTask = nil
         cancelAutoHide()
+        skipHintTask?.cancel()
+        model.skipGesture.hintVisible = false
         stopRemoteScan()
         cancelScrubCommit()
         resetSwipePreviewCadence()
@@ -532,7 +565,12 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         model.videoZoom.supportsActivePicture = engine.supportsActivePictureAnalysis
         videoPresentation.frame = view.bounds
         videoPresentation.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        #if os(iOS)
+        // A returning host can be reused after another window took the renderer.
+        videoPresentation.attach(engine, deferringOffscreenAttachment: true)
+        #else
         videoPresentation.attach(engine)
+        #endif
         videoPresentation.update(zoom: model.videoZoom.settings, fitsInsideSafeArea: fitsInsideSafeArea)
         view.insertSubview(videoPresentation, at: 0)
     }
@@ -559,6 +597,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func updateSubtitleVideoRect() {
+        videoPresentation.ambientMode = model.videoZoom.profileSettings?.settings.ambientMode == true
         videoPresentation.update(
             zoom: model.videoZoom.settings, fitsInsideSafeArea: fitsInsideSafeArea,
             needsPictureSubtitles: subtitleModel.map { $0.hasContent && $0.style.positionReference == .picture } ?? false
@@ -627,7 +666,11 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// becomes interactive) when `focusContext == .controlBar`. Otherwise its
     /// interaction is off so indirect-touch scrub pans flow to the surface and it
     /// can't steal focus.
-    func attachControls(themePalette: ThemePaletteBox) {
+    func attachControls(
+        themePalette: ThemePaletteBox,
+        hardwareTier: HardwarePerformanceTier = .standard,
+        reduceTransparency: Bool = false
+    ) {
         // A disc menu can replace this host while retaining the controls model.
         // Focus and panel state belong to this new host, not the retired one.
         model.controlBarVisible = false
@@ -657,6 +700,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             setDolbyVisionFELConversion: { [weak self] in self?.actions.setDolbyVisionFELConversion($0) },
             setVideoUpscaling: { [weak self] in self?.actions.setVideoUpscaling($0) },
             setAudioDelay: { [weak self] in self?.actions.setAudioDelay($0) },
+            setVolumeBoost: { [weak self] in self?.actions.setVolumeBoost($0, $1) },
             setAudioDelayLive: { [weak self] in self?.actions.setAudioDelayLive($0) ?? false },
             setSubtitleDelay: { [weak self] in self?.actions.setSubtitleDelay($0) },
             setDialogEnhance: { [weak self] in self?.actions.setDialogEnhance($0) },
@@ -674,7 +718,18 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 self.requestControlBarFocusUpdate()
             }
         )
-        let host = UIHostingController(rootView: themePalette.makeControls(model, actions, exitToSurface))
+        // None of the three independent hosts inherit the shell's presentation preferences.
+        func overlayHost(_ content: AnyView) -> UIHostingController<AnyView> {
+            #if os(tvOS)
+            UIHostingController(rootView: AnyView(content
+                .environment(\.plozzHardwareTier, hardwareTier)
+                .environment(\.plozzReduceTransparency, reduceTransparency)
+                .environment(\.plozzReducePanelGlass, hardwareTier.isLegacy || reduceTransparency)))
+            #else
+            UIHostingController(rootView: content)
+            #endif
+        }
+        let host = overlayHost(themePalette.makeControls(model, actions, exitToSurface))
         host.view.backgroundColor = .clear
         // Off until the viewer drops focus into the bar (swipe-down / Down).
         host.view.isUserInteractionEnabled = false
@@ -695,11 +750,11 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
         // Skip Intro/Credits overlay on top of the control bar. Off until a
         // segment becomes active and the viewer is on the scrub surface.
-        let skipHost = UIHostingController(
-            rootView: themePalette.makeSkipButton(
+        let skipHost = overlayHost(
+            themePalette.makeSkipButton(
                 model,
                 { [weak self] in self?.performSkip() },
-                { [weak self] in self?.dismissSkipButton() },
+                { [weak self] destination in self?.dismissSkipButton(to: destination) },
                 { [weak self] in self?.togglePlayPauseFromOverlay() }
             )
         )
@@ -712,14 +767,18 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         skipHost.didMove(toParent: self)
         skipButtonHost = skipHost
 
-        // Up Next card on top of the control bar, sharing the lower-right slot
-        // with the Skip button. Off until the closing-credits window opens with a
-        // next episode queued and the viewer is on the scrub surface.
-        let upNextCardHost = UIHostingController(
-            rootView: themePalette.makeUpNextCard(
+        // The card and segment button can coexist. Only the focused host accepts input.
+        let upNextCardHost = overlayHost(
+            themePalette.makeUpNextCard(
                 model,
                 { [weak self] in self?.playUpNext() },
-                { [weak self] in self?.dismissUpNextCard() },
+                { [weak self] destination in
+                    if destination == .otherOverlay {
+                        if self?.presentingSkipButton == true { self?.enterSkipButton() }
+                    } else {
+                        self?.dismissUpNextCard()
+                    }
+                },
                 { [weak self] in self?.togglePlayPauseFromOverlay() }
             )
         )
@@ -783,8 +842,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
         // Chapter jumps, automatic segment skips and system commands can bypass
         // the remote's transport flash. Reveal the prompt without taking focus.
-        if model.skipUndoDeadline != lastSkipUndoDeadline {
-            lastSkipUndoDeadline = model.skipUndoDeadline
+        if model.skipGesture.undoDeadline != lastSkipUndoDeadline {
+            lastSkipUndoDeadline = model.skipGesture.undoDeadline
             if lastSkipUndoDeadline != nil, focusContext == .surface { flashControls() }
         }
 
@@ -811,7 +870,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// Only auto-presents from the scrub surface so it never yanks focus out of
     /// the control bar or a scrub; returns focus to the surface once the segment
     /// passes or is dismissed.
-    private func evaluateSkipPresentation() {
+    func evaluateSkipPresentation() {
         // Clear a stale seek-landing once the live position leaves its segment, so
         // a later NATURAL re-entry into the same segment isn't still treated as a
         // seek (which would otherwise keep suppressing it / forcing manual-only).
@@ -820,31 +879,22 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             model.skipSegments.seekLanding = nil
         }
 
-        // Up Next takes priority over Skip Credits in the shared lower-right slot:
-        // when a next episode is queued during the closing credits, the card
-        // supersedes the (pointless) Skip Credits button. Resolve it first; when
-        // it owns the slot, ensure the Skip button is torn down and stop here.
+        guard view.isUserInteractionEnabled, model.upNextCard.disposition != .advancing else {
+            if presentingSkipButton { exitSkipButton() }
+            if presentingUpNext { exitUpNext() }
+            return
+        }
         if model.upNextActive {
-            if presentingSkipButton { exitSkipButton() }
             presentUpNextIfNeeded()
-            return
+        } else if presentingUpNext {
+            exitUpNext()
         }
-        // Up Next isn't active — make sure its card is dismissed before the Skip
-        // button (or nothing) takes the slot.
-        if presentingUpNext { exitUpNext() }
 
-        // Credits owned by Up Next (next episode queued) never fall back to a Skip
-        // Credits button — once the card is dismissed (or while auto-instant
-        // advances) the slot stays empty, so the two affordances never both show.
-        if model.creditsOwnedByUpNext {
+        guard let segment = model.activeSkipSegment else {
             if presentingSkipButton { exitSkipButton() }
             return
         }
-
-        guard model.activeSkipSegment != nil else {
-            if presentingSkipButton { exitSkipButton() }
-            return
-        }
+        if presentingSkipButton, presentedSkipSegmentID != segment.id { exitSkipButton() }
 
         // A seek that landed in the segment's opening grace window offers a manual
         // button only — never auto-skip, never a countdown, never a focus-steal —
@@ -857,20 +907,20 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             skipMode: model.skipMode,
             wasSeekEntered: model.activeSkipWasSeekEntered,
             presentingButton: presentingSkipButton,
-            focusIsSurface: focusContext == .surface,
+            focusIsSurface: focusContext == .surface || focusContext == .upNext,
             isScrubbing: model.isScrubbing,
             autoDelayDeadlineReached: deadlineReached
         ) {
         case .tearDownIfPresenting:
             if presentingSkipButton { exitSkipButton() }
         case let .presentManual(stealFocus):
-            enterSkipButton(stealFocus: stealFocus)
+            enterSkipButton(stealFocus: stealFocus && !presentingUpNext)
         case .autoInstant:
             actions.autoSkipSegment()
         case .beginAutoDelay:
             autoSkipAtSeconds = model.currentSeconds + model.automaticSkipDelay
             model.autoSkipAtSeconds = autoSkipAtSeconds
-            enterSkipButton()
+            enterSkipButton(stealFocus: !presentingUpNext)
         case .fireAutoDelay:
             autoSkipFromDelay()
         case .none:
@@ -879,8 +929,9 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func enterSkipButton(stealFocus: Bool = true) {
+        presentedSkipSegmentID = model.activeSkipSegment?.id
         presentingSkipButton = true
-        model.skipSegments.isPresentingButton = true
+        model.skipSegments.presentation = stealFocus && skipButtonHost != nil ? .focused : .passive
         guard stealFocus, skipButtonHost != nil else {
             // Passive present (a grace-window seek landed here): the button is
             // visible but the scrub surface keeps focus and stays fully
@@ -889,6 +940,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             return
         }
         focusContext = .skipButton
+        if presentingUpNext { model.upNextCard.presentation = .passive }
+        upNextHost?.view.isUserInteractionEnabled = false
         // Clear the transport so the skip button floats on its own — it must stay
         // visible even when the scrub bar / controls are hidden, not ride on top
         // of them. (Auto-hide otherwise can't fire here: it only hides while the
@@ -904,8 +957,9 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// Returns focus to the scrub surface after the skip button is used,
     /// dismissed, or its segment window passes.
     private func exitSkipButton() {
+        presentedSkipSegmentID = nil
         presentingSkipButton = false
-        model.skipSegments.isPresentingButton = false
+        model.skipSegments.presentation = .hidden
         autoSkipAtSeconds = nil
         model.autoSkipAtSeconds = nil
         skipButtonHost?.view.isUserInteractionEnabled = false
@@ -942,53 +996,28 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         exitSkipButton()
     }
 
-    /// Skip button Menu / swipe-up: hide without seeking, return to surface.
-    private func dismissSkipButton() {
+    private func dismissSkipButton(to destination: PlaybackOverlayDestination) {
+        guard focusContext == .skipButton else { return }
+        if destination == .otherOverlay {
+            if presentingUpNext { enterUpNext() }
+            return
+        }
         actions.dismissSkip()
         exitSkipButton()
+        if destination == .info { handleDown() }
     }
 
     // MARK: Up Next card presentation
 
-    /// Presents, auto-advances, or holds the Up Next card during the closing
-    /// credits, mirroring the Skip affordance's per-mode behaviour but advancing
-    /// to the *next episode* (an in-place VM swap — never a seek-to-end, so the
-    /// next episode never flashes the series page):
-    ///  * `.on` / `.off` — present the focusable card (manual Play Next).
-    ///  * `.autoDelay` — present the card, then advance once playback reaches the
-    ///    deadline (the card's ring counts the wait down; swipe-up cancels).
-    ///  * `.autoInstant` — advance immediately, no card (binge).
-    /// A grace-window seek into credits presents the card passively (no auto, no
-    /// focus-steal); a deep seek suppressed `upNextActive` entirely upstream.
     private func presentUpNextIfNeeded() {
-        let deadlineReached = upNextAdvanceAtSeconds.map { model.currentSeconds >= $0 } ?? false
-        switch UpNextPresentationDecision.action(
-            skipMode: model.skipMode,
-            wasSeekEntered: model.activeSkipWasSeekEntered,
-            presentingCard: presentingUpNext,
-            focusIsSurface: focusContext == .surface,
-            isScrubbing: model.isScrubbing,
-            autoDelayDeadlineReached: deadlineReached,
-            autoPlayEnabled: model.upNextCard.autoPlayEnabled
-        ) {
-        case .none:
-            break
-        case .presentPassive:
-            enterUpNext(stealFocus: false)
-        case .presentManual:
-            enterUpNext()
-        case .beginAutoDelay:
-            upNextAdvanceAtSeconds = model.currentSeconds + model.automaticUpNextDelay
-            model.upNextCard.advanceAtSeconds = upNextAdvanceAtSeconds
-            enterUpNext()
-        case .advance:
-            advanceToUpNext()
-        }
+        guard !presentingUpNext, !model.isScrubbing,
+              focusContext == .surface || focusContext == .skipButton else { return }
+        enterUpNext(stealFocus: focusContext == .surface && !model.shouldPresentUpNextPassively)
     }
 
     private func enterUpNext(stealFocus: Bool = true) {
         presentingUpNext = true
-        model.upNextCard.isPresenting = true
+        model.upNextCard.presentation = stealFocus && upNextHost != nil ? .focused : .passive
         guard stealFocus, upNextHost != nil else {
             // Passive present (a grace-window seek landed in credits): the card is
             // visible but the scrub surface keeps focus, so the seek is never
@@ -996,6 +1025,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             return
         }
         focusContext = .upNext
+        if presentingSkipButton { model.skipSegments.presentation = .passive }
+        skipButtonHost?.view.isUserInteractionEnabled = false
         hideControls()
         setSurfaceRecognizers(enabled: false)
         upNextHost?.view.isUserInteractionEnabled = true
@@ -1004,13 +1035,24 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         updateFocusIfNeeded()
     }
 
+    /// SwiftUI disables the player behind modal choices, but UIKit owns its remote
+    /// input. A card that still holds focus (the episode ended while Up Next was up)
+    /// would pin it there, so the modal's choices could never take it; release it to
+    /// the surface first, as Select on the card already does.
+    func setSuspendedByModal(_ suspended: Bool) {
+        guard view.isUserInteractionEnabled == suspended else { return }
+        if suspended {
+            if presentingUpNext { exitUpNext() }
+            if presentingSkipButton { exitSkipButton() }
+        }
+        view.isUserInteractionEnabled = !suspended
+    }
+
     /// Returns focus to the scrub surface after the Up Next card is used,
     /// dismissed, or its credits window passes.
     private func exitUpNext() {
         presentingUpNext = false
-        model.upNextCard.isPresenting = false
-        upNextAdvanceAtSeconds = nil
-        model.upNextCard.advanceAtSeconds = nil
+        model.upNextCard.presentation = .hidden
         upNextHost?.view.isUserInteractionEnabled = false
         if focusContext == .upNext {
             focusContext = .surface
@@ -1021,11 +1063,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
-    /// Up Next card Select / auto-delay deadline: advance to the next episode.
-    /// Marks the card consumed so a per-tick auto mode (instant/delay) fires this
-    /// exactly once and never re-summons anything for the same credits window.
-    private func advanceToUpNext() {
-        model.upNextCard.dismissed = true
+    private func playUpNext() {
         actions.playUpNext()
         exitUpNext()
     }
@@ -1034,11 +1072,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private func dismissUpNextCard() {
         actions.dismissUpNext()
         exitUpNext()
-    }
-
-    /// Up Next card Select via the surface passive-present path (Up grab).
-    private func playUpNext() {
-        advanceToUpNext()
     }
 
     // MARK: Focus
@@ -1188,7 +1221,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         // coarser, so the precise slow-finger feel is preserved everywhere. A fast
         // flick accelerates up to maxAccelMultiplier via a smoothstep curve (see
         // ScrubGeometry); the ceiling is modest so flicks stay controllable.
-        let durationScale = min(max(model.duration / 7200, 0.05), 1.6)
+        let durationScale = min(max(model.timelineDuration / 7200, 0.05), 1.6)
         return ScrubGeometry.Tuning(
             baseSecondsPerPoint: 0.18 * durationScale,
             accelOnsetSpeed: 500,
@@ -1201,7 +1234,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// model's kept duration must not let new input seek it mid-rebuild (issue
     /// #61). A scrub already under way may still move, commit or cancel.
     private var canSeekFromPosition: Bool {
-        model.duration.isFinite && model.duration > 0 && (model.isScrubbing || engine.status != .loading)
+        let duration = model.timelineDuration
+        return duration.isFinite && duration > 0 && (model.isScrubbing || engine.status != .loading)
     }
 
     @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
@@ -1295,7 +1329,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 translationDeltaPoints: deltaPoints,
                 speedPointsPerSecond: smoothedSpeed,
                 tuning: scrubTuning,
-                duration: model.duration)
+                duration: model.timelineDuration)
             swipePreviewCadence.update(speed: smoothedSpeed, delta: deltaPoints)
             let cacheHit = updateSwipePreviewThumbnail()
             if ScrubDiagnostics.enabled {
@@ -1311,7 +1345,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         resetSwipePreviewCadence()
         resumeAfterScrub = !model.isPaused
         model.isScrubbing = true
-        model.scrubSeconds = model.pendingSeekTarget ?? model.currentSeconds
+        model.scrubSeconds = model.timelineSeekOrigin
         model.controlsVisible = true
         // Pause the underlying stream while previewing; we resume on commit.
         if !model.isPaused { actions.togglePlayPause() }
@@ -1328,13 +1362,19 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         // Any pending flick bridge is now resolved by this commit.
         cancelScrubCommit()
         let target = model.scrubSeconds
+        // A cross-clip seek captures intent for the incoming player. Do not
+        // transfer the temporary pause used to preview a playing clip.
+        if resumeAfterScrub, model.isPaused, model.currentClipTime(at: target) == nil {
+            actions.togglePlayPause()
+            resumeAfterScrub = false
+        }
         // Commit the optimistic target BEFORE leaving scrub mode. While
         // scrubbing, `displaySeconds` reads `scrubSeconds` (== target); once
         // `isScrubbing` clears it reads `currentSeconds`. Seeking first makes
         // `requestSeek` set `currentSeconds = target` up front, so the handoff is
         // scrubSeconds(target) → currentSeconds(target) with no one-frame dip
         // back to the stale pre-scrub position.
-        actions.seek(target)
+        model.seekOnTimeline(to: target, localSeek: actions.seek)
         // Resolve playback intent BEFORE clearing `isScrubbing`. Clearing
         // `isScrubbing` un-hides the status glyph; if the resume ran *after* that
         // there'd be a frame where the overlay is visible while the begin-scrub
@@ -1352,15 +1392,14 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         scheduleAutoHide()
     }
 
-    /// Defers a flick-ended scrub's commit by `scrubFlickBridgeWindow`. If a
+    /// Defers a flick-ended scrub's commit. If a
     /// follow-up swipe arrives first it cancels this (continuing the session);
     /// otherwise the timer fires and the scrub commits — seeking + resuming once
     /// the traversal has actually settled.
     private func scheduleScrubCommit() {
         scrubCommitTask?.cancel()
-        let window = scrubFlickBridgeWindow
         scrubCommitTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(window * 1_000_000_000))
+            try? await Task.sleep(for: ScrubGestureInterpreter.flickBridgeWindow)
             guard let self, !Task.isCancelled else { return }
             self.scrubCommitTask = nil
             self.commitScrub()
@@ -1389,11 +1428,12 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     @discardableResult
     private func updatePreviewThumbnail() -> Bool {
-        guard let scrubPreviewCoordinator else {
+        guard let scrubPreviewCoordinator, let local = model.currentClipTime(at: model.scrubSeconds) else {
+            scrubPreviewCoordinator?.clear()
             model.previewImage = nil
             return true
         }
-        return scrubPreviewCoordinator.update(for: model.scrubSeconds)
+        return scrubPreviewCoordinator.update(for: local)
     }
 
     private func resetSwipePreviewCadence() {
@@ -1490,10 +1530,10 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         guard remoteScanActive, model.isScrubbing, elapsed.isFinite, elapsed >= 0 else { return }
         model.scrubSeconds = RemoteSeekScan.position(
             from: model.scrubSeconds, level: model.skipGesture.scanLevel,
-            elapsed: elapsed, duration: model.duration
+            elapsed: elapsed, duration: model.timelineDuration
         )
         updatePreviewThumbnail()
-        if model.scrubSeconds <= 0 || model.scrubSeconds >= model.duration {
+        if model.scrubSeconds <= 0 || model.scrubSeconds >= model.timelineDuration {
             scanTask?.cancel()
             scanTask = nil
             model.skipGesture.scanLevel = 0
@@ -1512,7 +1552,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     func handleSurfaceTap() {
-        guard focusContext == .surface, !model.isScrubbing else { return }
+        guard focusContext == .surface, !model.isScrubbing, model.skipGesture.showsControlsOnTap else { return }
         if !model.controlsVisible {
             model.timelineClock.isEnabled = false
             flashControls()
@@ -1540,23 +1580,34 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
         if model.isScrubbing {
             commitScrub()
+        } else if !model.controlsVisible && !model.skipGesture.showsControlsOnTap {
+            flashControls()
         } else {
             actions.togglePlayPause()
-            flashControls()
+            revealAfterPlayPause()
         }
     }
+
+    #if os(tvOS)
+    func handleRemoteButton() {
+        guard model.intendsPause, !model.isScrubbing, !model.isPanelOpen,
+              model.remotePlayPause.admit(.remoteButton) else { return }
+        actions.togglePlayPause()
+        revealAfterPlayPause()
+    }
+    #endif
 
     @objc func handlePlayPause() {
         if remoteScanActive {
             guard model.remotePlayPause.admit(.press) else { return }
             resumeAfterScrub = true
             commitScrub()
-            flashControls()
+            revealAfterPlayPause()
             return
         }
         if model.isScrubbing { commitScrub() }
         togglePlayPauseFromPress()
-        flashControls()
+        revealAfterPlayPause()
     }
 
     /// Play/Pause while focus is in the control bar. The transport is already up;
@@ -1577,7 +1628,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// delivered it: reveal the transport and count the idle timeout from now.
     private func revealAfterPlayPause() {
         guard ControlsAutoHidePolicy.playPauseRevealsTransport(focus: focusContext.policyFocus) else { return }
-        flashControls()
+        flashControls(after: .playPause)
     }
 
     @objc func handleMenu() {
@@ -1585,7 +1636,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             cancelScrub()
         } else if model.controlsVisible {
             hideControls()
-        } else {
+        } else if !autoHideBackGuard.consumeBack(at: ContinuousClock.now) {
             actions.dismiss()
         }
     }
@@ -1615,7 +1666,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     /// An Up press from the scrub surface reveals the transport and lands focus in
-    /// the track-control row above the scrubber (Speed · Audio · Subtitles); nothing
+    /// the track-control row above the scrubber (Subtitles · Audio · More); nothing
     /// sits above that row, so a further Up is a no-op and Menu is the way back to
     /// the video. If a Skip button is
     /// currently showing passively (a grace-window seek landed in a segment), Up
@@ -1623,6 +1674,10 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// have steal focus.
     @objc private func handleUp() {
         guard focusContext == .surface, !model.isScrubbing else { return }
+        if model.skipGesture.undoPosition != nil {
+            enterControlBar(entry: .trackControls)
+            return
+        }
         if presentingSkipButton, model.activeSkipSegment != nil {
             enterSkipButton(stealFocus: true)
             return
@@ -1640,7 +1695,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         guard canSeekFromPosition else { return }
         if model.isScrubbing {
             resetSwipePreviewCadence()
-            model.scrubSeconds = min(max(0, model.scrubSeconds + seconds), model.duration)
+            model.scrubSeconds = min(max(0, model.scrubSeconds + seconds), model.timelineDuration)
             updatePreviewThumbnail()
         } else {
             // The crucial bit: stack on the LAST requested target, not on the
@@ -1649,10 +1704,17 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             // produce a single skip — exactly the "I pressed twice but
             // nothing extra happened" bug. The view model coalesces all of
             // them into one final seek.
-            let base = model.pendingSeekTarget ?? model.currentSeconds
-            let target = min(max(0, base + seconds), model.duration)
-            (actions.skip ?? actions.seek)(target)
-            flashControls()
+            let base = model.timelineSeekOrigin
+            let target = min(max(0, base + seconds), model.timelineDuration)
+            let timelineOnly = model.skipGesture.jumpWithoutShowingControls && !model.controlsVisible
+            guard target != base || !timelineOnly else { return }
+            model.seekOnTimeline(to: target, localSeek: actions.skip ?? actions.seek)
+            if timelineOnly {
+                // The jump has its own reveal; don't flash the full controls on refresh.
+                lastSkipUndoDeadline = model.skipGesture.undoDeadline
+            } else {
+                flashControls()
+            }
             flashSkipHint(forward: seconds > 0)
         }
     }
@@ -1677,19 +1739,26 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: Controls visibility
 
-    private func flashControls() {
+    private func flashControls(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
         model.controlsVisible = true
-        scheduleAutoHide()
+        scheduleAutoHide(after: trigger)
     }
 
-    private func hideControls() {
+    private func hideControls(automatically: Bool = false) {
         cancelAutoHide()
+        guard model.controlsVisible else { return }
+        if automatically {
+            autoHideBackGuard.arm(at: ContinuousClock.now)
+        }
         model.controlsVisible = false
     }
 
-    private func scheduleAutoHide() {
+    private func scheduleAutoHide(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
         cancelAutoHide()
         guard autoHideMode.allowsHiding(paused: model.intendsPause) else { return }
+        let delay = PlaybackControlsDelay.seconds(after: trigger)
+        let inputAt = Date()
+        let waitForLoad = delay > 0 && !model.intendsPause && (trigger == .initialPresentation || engine.status == .loading)
         autoHideTask = Task { [weak self] in
             // Anchor the idle countdown to the playhead ACTUALLY ADVANCING, not to
             // the reveal request, the engine's .ready status, or a single
@@ -1729,20 +1798,16 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 return false
             }
 
-            // The last input is when this countdown was (re)armed — a reveal, a
-            // skip, a focus move in the control bar, etc.
-            let inputAt = Date()
-            guard await awaitPlaybackPresenting() else { return }
+            var loadDoneAt: Date?
+            if waitForLoad {
+                guard await awaitPlaybackPresenting() else { return }
+                loadDoneAt = Date()
+            }
             while !Task.isCancelled {
-                // Hide 1s after the load finishes (the playhead is confirmed
-                // advancing again), but never sooner than 4s after the last input.
-                // So a long load clears the transport quickly once the picture is
-                // up, while a short load / hands-on interaction keeps it around the
-                // full 4s the viewer needs to act on the controls they summoned.
-                let loadDoneAt = Date()
                 let hideAt = ControlsAutoHidePolicy.hideDate(
                     loadDoneAt: loadDoneAt,
                     inputAt: inputAt,
+                    delay: delay,
                     infoCardOpen: self?.model.controlBar.infoCardOpen ?? false,
                     episodeBrowserOpen: self?.model.controlBar.episodeBrowserOpen ?? false
                 )
@@ -1752,8 +1817,9 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 // A re-resolve / transcode reload dropped frames mid-window:
                 // re-anchor to the re-presented playback rather than hiding over
                 // a spinner. Checked weakly so a torn-down container isn't held.
-                if self?.model.intendsPause == false, self?.engine.preventsDisplaySleep == false, self?.engine.status == .loading {
+                if delay > 0, self?.model.intendsPause == false, self?.engine.preventsDisplaySleep == false, self?.engine.status == .loading {
                     guard await awaitPlaybackPresenting() else { return }
+                    loadDoneAt = Date()
                     continue
                 }
                 guard let self, !Task.isCancelled else { return }
@@ -1762,7 +1828,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                     focus: self.focusContext.policyFocus,
                     isScrubbing: self.model.isScrubbing,
                     isPaused: self.model.isPaused || self.model.intendsPause,
-                    isPanelOpen: self.model.isPanelOpen,
+                    isPanelOpen: self.model.isPanelOpen || self.model.cinemaSession?.isInteracting == true,
                     mode: self.autoHideMode
                 ) {
                 case .stayVisible:
@@ -1770,10 +1836,10 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                     // each re-arms auto-hide when it ends, so ending here is safe.
                     return
                 case .hide:
-                    self.model.controlsVisible = false
+                    self.hideControls(automatically: true)
                 case .returnFocusThenHide:
                     self.returnFocusToSurface()
-                    self.model.controlsVisible = false
+                    self.hideControls(automatically: true)
                 case .keepForAffordance:
                     break
                 }
@@ -1783,6 +1849,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func cancelAutoHide() {
+        autoHideBackGuard.reset()
         autoHideTask?.cancel()
         autoHideTask = nil
     }
@@ -1877,6 +1944,9 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         ScrubDiagnostics.note("remote-control-exit")
         focusContext = .surface
         model.controlBarVisible = false
+        #if os(tvOS)
+        model.controlBar.cinemaFocus = nil
+        #endif
         model.controlBar.focusArmed = false
         model.controlBar.settled = false
         controlBarHost?.view.isUserInteractionEnabled = false
@@ -1891,12 +1961,12 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         for recognizer in surfaceRecognizers { recognizer.isEnabled = enabled }
     }
 
-    /// The Info tab is always available, so a Down entry is always meaningful; the
-    /// track row only exists when the engine/source actually offers track controls.
+    /// A trailer or intro always offers a skip action, even without track options.
     private func hasControlBarContent(for entry: ControlBarEntryModel.Entry) -> Bool {
         switch entry {
         case .info: return true
-        case .trackControls: return model.skipUndoPosition != nil || !model.trackControlCategories.isEmpty
+        case .trackControls:
+            return model.cinemaSession != nil || model.skipGesture.undoPosition != nil || !model.trackControlCategories.isEmpty
         }
     }
 

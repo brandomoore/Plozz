@@ -1,13 +1,123 @@
 import SwiftUI
 import UIKit
 import CoreModels
+import CoreNetworking
+import CoreTrackerAuth
+import MDBListService
 import CoreUI
 import FeatureAuth
 @testable import FeatureHomeCore
+@testable import SharedRendering
 @testable import FeatureLiveTV
 import FeatureLiveTVCore
-import FeatureSettings
+@testable import FeatureSettings
 @testable import AppShelliOS
+
+private struct MDBListLinkFixture: View {
+    struct Client: HTTPClient {
+        func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+            let body: String
+            switch endpoint.path {
+            case "/oauth/device-authorization/":
+                body = #"{"device_code":"fixture","user_code":"DEMO-CODE","verification_uri":"https://mdblist.com/oauth/device/","expires_in":300,"interval":5}"#
+            case "/oauth/token/":
+                return (Data(#"{"error":"authorization_pending"}"#.utf8),
+                        HTTPURLResponse(url: baseURL, statusCode: 400, httpVersion: nil, headerFields: nil)!)
+            case "/user": body = #"{"username":"fixture"}"#
+            case "/lists/user": body = "[]"
+            case "/lists/liked": body = #"{"lists":[],"pagination":{"offset":0,"has_more":false}}"#
+            case "/lists/linaspurinis/top-watched-movies-of-the-week":
+                body = #"[{"id":14,"name":"Top Watched Movies of The Week / >60","mediatype":"movie","private":false}]"#
+            case "/lists/viewer/both":
+                body = #"[{"id":2,"name":"Both","mediatype":"movie","private":false},{"id":3,"name":"Both","mediatype":"show","private":false}]"#
+            case "/lists/viewer/latest-tv-shows/json":
+                guard baseURL.host == "mdblist.com", endpoint.headers["Authorization"] == nil else { throw AppError.unauthorized }
+                body = #"[{"id":42,"title":"Show","mediatype":"show"}]"#
+            default: throw AppError.notFound
+            }
+            return (Data(body.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    @State private var service = MDBListService(
+        config: .init(deviceClientID: "fixture"), http: Client(),
+        tokenStore: InMemoryTrackerTokenStore(tokens: .init(
+            accessToken: "fixture", refreshToken: "fixture", expiresAt: .distantFuture, clientID: "fixture"
+        )), coordinator: .init()
+    )
+    @State private var selected: MDBListReference?
+
+    var body: some View {
+        NavigationStack {
+            if let selected {
+                switch selected.id {
+                case let .list(id), let .publicLink(_, id?):
+                    Text(verbatim: "\(id): \(selected.title)")
+                case .publicLink(_, nil):
+                    Text(verbatim: selected.title)
+                }
+            } else if service.connectionID != nil || service.phase == .disconnected {
+                MDBListPickerView(service: service, allowsDiscovery: true) { selected = $0 }
+            } else {
+                ProgressView()
+            }
+        }
+        .environment(\.mdbListService, service)
+        .task {
+            if ProcessInfo.processInfo.arguments.contains("--mdblist-disconnected") {
+                service = MDBListService(config: .init(deviceClientID: "fixture"), http: Client(),
+                                         tokenStore: InMemoryTrackerTokenStore(), coordinator: .init())
+            }
+            await service.refreshStatus()
+        }
+    }
+}
+
+private struct MDBListApprovalFixture: View {
+    @State private var service = MDBListService(
+        config: .init(deviceClientID: "fixture", pkceClientID: "browser"), http: MDBListLinkFixture.Client(),
+        tokenStore: InMemoryTrackerTokenStore(), coordinator: .init()
+    )
+    @State private var inBrowser = false
+
+    var body: some View {
+        NavigationStack {
+            if inBrowser {
+                Button("Return to Plozz") { inBrowser = false }
+            } else {
+                SettingsPageList { MDBListSettingsContent(service: service) }
+                    .navigationTitle("MDBList")
+                    .task { await service.refreshStatus() }
+            }
+        }
+        .environment(\.themePalette, .dark)
+        .preferredColorScheme(.dark)
+        .environment(\.mdbListService, service)
+        .environment(\.openURL, OpenURLAction { url in
+            guard url.absoluteString == "https://mdblist.com/oauth/device/?user_code=DEMO-CODE" else { return .discarded }
+            inBrowser = true
+            return .handled
+        })
+    }
+}
+
+private struct MDBListWatchlistFixture: View {
+    @State private var enabled = false
+    @State private var writes = 0
+
+    var body: some View {
+        NavigationStack {
+            SettingsPageScroll {
+                MDBListWatchlistSettings(isEnabled: Binding(
+                    get: { enabled },
+                    set: { enabled = $0; writes += 1 }
+                ))
+                Text(verbatim: "Writes: \(writes)")
+            }
+            .navigationTitle("MDBList")
+        }
+    }
+}
 
 @objc protocol PresentationOrientationWindow {
     var supportedPresentationOrientations: UIInterfaceOrientationMask { get }
@@ -32,8 +142,23 @@ private extension View {
 struct PresentationHostApp: App {
     @UIApplicationDelegateAdaptor(PresentationOrientationDelegate.self) private var orientationDelegate
     private let interactionModel: PlozziOSAppModel?
+    private let continueWatchingFixture: ContinueWatchingDetailsFixture?
+    private let homeHeroFixture: HomeHeroInteractionFixture?
 
     init() {
+        signalProbeReadiness()
+        // Rebuilding either fixture in WindowGroup restarts account and watchlist
+        // bootstrap on every invalidation.
+        continueWatchingFixture = ProcessInfo.processInfo.arguments.contains("--continue-watching-details-fixture")
+            ? ContinueWatchingDetailsFixture() : nil
+        homeHeroFixture = ProcessInfo.processInfo.arguments.contains("--home-hero-fixture")
+            ? HomeHeroInteractionFixture() : nil
+        if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
+            || ProcessInfo.processInfo.arguments.contains("--live-presentation-row")
+            || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture") {
+            let delay = ProcessInfo.processInfo.environment["PLOZZ_TEST_CONTROLS_DELAY"].flatMap(Double.init)
+            UserDefaults.standard.set(delay, forKey: PlaybackControlsDelay.storageKey)
+        }
         guard ProcessInfo.processInfo.arguments.contains("--appearance-interaction-fixture")
             || ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture")
@@ -48,18 +173,31 @@ struct PresentationHostApp: App {
             Self.seedSyncBreakdown()
         }
         let model: PlozziOSAppModel
-        if ProcessInfo.processInfo.arguments.contains("--libraries-in-more")
+        let musicNavigation = ProcessInfo.processInfo.arguments.contains("--music-navigation-fixture")
+        let trailerLibraries = ProcessInfo.processInfo.arguments.contains("--trailer-libraries-fixture")
+        // With no media account the shell prefers Live TV, not the Home menu used as the rail baseline.
+        if musicNavigation || trailerLibraries || ProcessInfo.processInfo.arguments.contains("--libraries-in-more")
+            || ProcessInfo.processInfo.arguments.contains("--content-in-more")
+            || ProcessInfo.processInfo.arguments.contains("--profile-rail-fixture")
             || ProcessInfo.processInfo.arguments.contains("--navigation-scroll-fixture")
             || ProcessInfo.processInfo.arguments.contains("--streaming-settings-source") {
             let accounts = AccountStore(secureStore: InMemorySecureStore())
+            let posterRail = ProcessInfo.processInfo.arguments.contains("--search-poster-rail")
+            if posterRail { SearchFixtureHTTP.seedPoster() }
             let provider = CollectionSettingsProvider(
                 includesAllLibrariesFixture: ProcessInfo.processInfo.arguments.contains("--all-libraries-fixture"),
-                includesNavigationScrollFixture: ProcessInfo.processInfo.arguments.contains("--navigation-scroll-fixture")
+                includesNavigationScrollFixture: ProcessInfo.processInfo.arguments.contains("--navigation-scroll-fixture"),
+                includesMusic: musicNavigation,
+                searchPoster: posterRail ? SearchFixtureHTTP.posterURL : nil
             )
             let account = Account(id: "navigation-library", from: provider.session)
             let defaults = UserDefaults(suiteName: "MoreNavigationFixture.\(UUID().uuidString)")!
             model = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults))
-            let profile = model.profiles.add(name: "Navigation", isAwaitingSetup: false)
+            let restricted = ProcessInfo.processInfo.arguments.contains("--restricted-library-fixture")
+            let profile = model.profiles.add(name: "Navigation", isAwaitingSetup: false, isKidsProfile: restricted)
+            if restricted {
+                model.profiles.setParentalPIN(ParentalPIN.make(pin: "1234", iterations: 1))
+            }
             model.profiles.select(profile.id)
             model.refreshActiveProfileSettings()
             model.accountsProviders.registry.register(.plex) { _ in provider }
@@ -69,20 +207,52 @@ struct PresentationHostApp: App {
                 fatalError("Could not prepare the library navigation fixture: \(error)")
             }
             model.profiles.setActiveAccountIDs([account.id], for: model.profiles.activeProfileID)
+            model.profiles.markFirstRunProfileSetupComplete()
             model.accountsProviders.tokenResolver = { _ in "fixture" }
             model.accountsProviders.reloadAccounts()
+            if trailerLibraries {
+                let libraries: [MediaLibrary] = [
+                    .init(id: "movies", title: "Movies", kind: .movie),
+                    .init(id: "shows", title: "Shows", kind: .series),
+                    .init(id: "festivals", title: "Festival Picks", kind: .movie)
+                ]
+                model.settings.discoveredLibraries.finishRefresh(with: libraries.map {
+                    AggregatedLibrary(
+                        accountID: account.id, accountName: account.userName, serverName: account.server.name,
+                        providerKind: account.server.provider, library: $0
+                    )
+                })
+            }
+        } else if ProcessInfo.processInfo.arguments.contains("--long-profile-roster") {
+            let defaults = UserDefaults(suiteName: "ProfileRosterFixture.\(UUID())")!
+            model = PlozziOSAppModel(accountStore: AccountStore(secureStore: InMemorySecureStore()),
+                                    profileStore: ProfileStore(defaults: defaults))
+            for index in 1...24 {
+                _ = model.profiles.add(name: "Viewer \(index)", isAwaitingSetup: false)
+            }
+            model.profiles.markFirstRunProfileSetupComplete()
+        } else if ProcessInfo.processInfo.arguments.contains("--kids-settings") {
+            let defaults = UserDefaults(suiteName: "KidsSettingsFixture.\(UUID())")!
+            model = PlozziOSAppModel(accountStore: AccountStore(secureStore: InMemorySecureStore()),
+                                    profileStore: ProfileStore(defaults: defaults))
+            let child = model.profiles.add(name: "Kids", isAwaitingSetup: false, isKidsProfile: true)
+            model.profiles.select(child.id)
+            model.profiles.markFirstRunProfileSetupComplete()
+            model.refreshActiveProfileSettings()
         } else {
             model = PlozziOSAppModel()
         }
         if ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture") {
-            var profile = model.profiles.activeProfile
-            profile.isKids = ProcessInfo.processInfo.arguments.contains("--kids-settings")
-            model.profiles.update(profile)
             model.profiles.setParentalPIN(
                 ProcessInfo.processInfo.arguments.contains("--parental-pin")
                     ? ParentalPIN.make(pin: "1234", iterations: 1) : nil
             )
             DeveloperModeModel.shared.disable()
+            if ProcessInfo.processInfo.arguments.contains("--all-metadata-providers-enabled") {
+                let deps = model.makeMetadataSettingsDependencies()
+                deps.providers.settings.orderMode = .custom
+                deps.providers.settings.setLists(enabled: deps.baselineOrder, disabled: [])
+            }
         }
         model.settings.density.density = .standard
         model.settings.cardStyle.captions = .default
@@ -120,9 +290,11 @@ struct PresentationHostApp: App {
             let enabled: [String]
             if ProcessInfo.processInfo.arguments.contains("--navigation-scroll-fixture") {
                 available.append("navigation-library:movies")
+                let fourth = ProcessInfo.processInfo.arguments.contains("--profile-rail-fixture")
+                    ? NavigationLibraryLayout.watchlistKey : NavigationLibraryLayout.settingsKey
                 enabled = [
                     NavigationLibraryLayout.homeKey, "navigation-library:movies",
-                    NavigationLibraryLayout.downloadsKey, NavigationLibraryLayout.settingsKey,
+                    NavigationLibraryLayout.downloadsKey, fourth,
                     NavigationLibraryLayout.searchKey
                 ]
             } else if ProcessInfo.processInfo.arguments.contains("--libraries-in-more") {
@@ -138,12 +310,19 @@ struct PresentationHostApp: App {
                 ] + (ProcessInfo.processInfo.arguments.contains("--all-libraries-fixture")
                      ? [NavigationLibraryLayout.allLibrariesKey] : [libraryKey])
             } else if ProcessInfo.processInfo.arguments.contains("--content-in-more") {
-                enabled = [
+                let order = [
                     NavigationLibraryLayout.homeKey, NavigationLibraryLayout.liveTVKey,
                     NavigationLibraryLayout.settingsKey, NavigationLibraryLayout.watchlistKey,
                     NavigationLibraryLayout.searchKey, NavigationLibraryLayout.downloadsKey,
                     NavigationLibraryLayout.upcomingKey
                 ]
+                enabled = ProcessInfo.processInfo.arguments.contains("--live-tv-in-more")
+                    ? order.filter { $0 != NavigationLibraryLayout.liveTVKey } + [NavigationLibraryLayout.liveTVKey]
+                    : order
+            } else if musicNavigation && ProcessInfo.processInfo.arguments.contains("--profile-rail-fixture") {
+                available.append(NavigationLibraryLayout.musicKey)
+                enabled = [NavigationLibraryLayout.homeKey, NavigationLibraryLayout.musicKey,
+                           NavigationLibraryLayout.upcomingKey, NavigationLibraryLayout.searchKey]
             } else if ProcessInfo.processInfo.arguments.contains("--profile-rail-fixture") {
                 enabled = [
                     NavigationLibraryLayout.homeKey, NavigationLibraryLayout.watchlistKey,
@@ -184,8 +363,9 @@ struct PresentationHostApp: App {
             if ProcessInfo.processInfo.arguments.contains("--default-navigation") {
                 model.settings.navigation.resetLibraryLayout()
             } else if ProcessInfo.processInfo.arguments.contains("--five-navigation-pages") {
-                let five = NavigationDestinationDefaults.iOSDefaultVisibleKeys
-                    + [NavigationLibraryLayout.allLibrariesKey, "navigation-library:movies"]
+                let five = [NavigationLibraryLayout.homeKey, NavigationLibraryLayout.downloadsKey,
+                            NavigationLibraryLayout.searchKey, NavigationLibraryLayout.allLibrariesKey,
+                            "navigation-library:movies"]
                 model.settings.navigation.applyLibrarySections(
                     .init(enabled: five, disabled: available.filter { !five.contains($0) }),
                     available: available,
@@ -257,7 +437,15 @@ struct PresentationHostApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if ProcessInfo.processInfo.arguments.contains("--tracker-history-import-fixture") {
+            if let name = ProcessInfo.processInfo.environment["PLOZZ_FEATURE_SHOT"] {
+                FeatureShot(name: name) { signalProbeReadiness(mounted: name) }
+            } else if ProcessInfo.processInfo.arguments.contains("--mdblist-link-fixture") {
+                MDBListLinkFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--mdblist-approval-fixture") {
+                MDBListApprovalFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--mdblist-watchlist-fixture") {
+                MDBListWatchlistFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--tracker-history-import-fixture") {
                 TrackerHistoryImportFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--upcoming-capture-fixture") {
                 UpcomingCaptureFixture()
@@ -307,9 +495,8 @@ struct PresentationHostApp: App {
                     .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("--large-text") ? .accessibility5 : .large)
             } else if ProcessInfo.processInfo.arguments.contains("--detail-information-fixture") {
                 DetailInformationFixture()
-            } else if ProcessInfo.processInfo.arguments.contains("--continue-watching-details-fixture") {
-                ContinueWatchingDetailsFixture()
-                    .fixtureNavigationBarAxis()
+            } else if let continueWatchingFixture {
+                continueWatchingFixture.fixtureNavigationBarAxis()
             } else if ProcessInfo.processInfo.arguments.contains("--search-keyboard-fixture") {
                 SearchKeyboardInteractionFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--diagnostics-sharing-fixture") {
@@ -330,13 +517,14 @@ struct PresentationHostApp: App {
                 ThemeMusicMuteFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--dense-home-scroll") {
                 DenseHomeScrollFixture()
-            } else if ProcessInfo.processInfo.arguments.contains("--home-hero-fixture") {
-                HomeHeroInteractionFixture()
-                    .fixtureNavigationBarAxis()
+            } else if let homeHeroFixture {
+                homeHeroFixture.fixtureNavigationBarAxis()
             } else if ProcessInfo.processInfo.arguments.contains("--player-layout-fixture") {
                 PlayerLayoutFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--device-setup-fixture") {
                 DeviceSetupInteractionFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--trailer-folder-fixture") {
+                TrailerFolderFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--disc-review-fixture") {
                 DiscReviewFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--disc-touch-fixture") {
@@ -492,9 +680,11 @@ private struct CollectionSettingsInteractionFixture: View {
     }
 }
 
-private struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, StreamingQualityProviding {
+struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, StreamingQualityProviding, MusicProvider {
     var includesAllLibrariesFixture = false
     var includesNavigationScrollFixture = false
+    var includesMusic = false
+    var searchPoster: URL?
     let kind: ProviderKind = .plex
     let capabilities: ProviderCapability = [.libraryCollections]
     let session = UserSession(
@@ -509,6 +699,11 @@ private struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, S
         [.init(id: "movies", title: "Movies", kind: .movie)]
             + (includesAllLibrariesFixture ? [.init(id: "shows", title: "Shows", kind: .series)] : [])
     }
+    func musicLibraries() async throws -> [MediaLibrary] {
+        includesMusic ? [.init(id: "music", title: "Music", kind: .folder)] : []
+    }
+    func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage { MusicPage() }
+    func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest { throw AppError.notFound }
     func collections(in libraryID: String, page: PageRequest) async throws -> MediaPage {
         .init(items: [
             .init(id: "weekend", title: "Weekend picks", kind: .collection),
@@ -516,8 +711,9 @@ private struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, S
         ], startIndex: 0, totalCount: 2)
     }
     func collectionMembers(of collectionID: String, page: PageRequest) async throws -> MediaPage {
-        .init(items: [.init(id: "orbit", title: "Orbit", kind: .movie)], startIndex: 0, totalCount: 1)
+        .init(items: [collectionMovie], startIndex: 0, totalCount: 1)
     }
+    private let collectionMovie = MediaItem(id: "orbit", title: "Orbit", kind: .movie)
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
@@ -540,10 +736,13 @@ private struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, S
     func item(id: String) async throws -> MediaItem { throw AppError.notFound }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func search(query: String, limit: Int) async throws -> [MediaItem] {
-        guard includesNavigationScrollFixture else { return [] }
+        guard includesNavigationScrollFixture else {
+            return limit > 0 && collectionMovie.title.localizedCaseInsensitiveContains(query) ? [collectionMovie] : []
+        }
         return navigationScrollItems.prefix(limit).map {
             var item = $0
             item.title = "Search \(item.title)"
+            item.posterURL = searchPoster
             return item
         }
     }
@@ -749,6 +948,10 @@ private struct SettingsInteractionFixture: View {
                 .environment(heroTrailers)
                 .task {
                     let arguments = ProcessInfo.processInfo.arguments
+                    if arguments.contains("--music-navigation-fixture") {
+                        appModel.music?.configure(appModel: appModel)
+                        await appModel.music?.probe(appModel: appModel)
+                    }
                     if arguments.contains("--libraries-in-more") || arguments.contains("--navigation-scroll-fixture") {
                         await appModel.refreshNavigationLibraries()
                         precondition(!appModel.visibleNavigationLibraries.isEmpty, "The library fixture must discover Movies")
@@ -835,6 +1038,20 @@ private struct SettingsInteractionFixture: View {
                 }
             } else if ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture") {
                 PlozziOSSettingsView(appModel: appModel, onClose: {}, systemColorScheme: .dark)
+                    .homeEditorSnapshot(homeViewModelBox.value(forKey: appModel.navigationLibrariesScopeKey, onDiscard: { $0.invalidate() }) {
+                        PlozziOSTabShell.makeHomeViewModel(appModel: appModel)
+                    })
+                    .environment(\.mdbListService, appModel.activeMDBListService)
+                    .task {
+                        if ProcessInfo.processInfo.environment["MDBLIST_DEVICE_CLIENT_ID"] != nil {
+                            await appModel.ensureTrackersScopedToActiveProfile()
+                        }
+                        guard ProcessInfo.processInfo.arguments.contains("--music-navigation-fixture") else { return }
+                        await appModel.music?.availability.probe(
+                            accounts: appModel.accountsProviders.homeAccounts,
+                            visibility: appModel.settings.homeVisibility.visibility
+                        )
+                    }
                     .transformEnvironment(\.horizontalSizeClass) { sizeClass in
                         if ProcessInfo.processInfo.arguments.contains("--compact-settings") {
                             sizeClass = .compact
@@ -854,6 +1071,14 @@ private struct SettingsInteractionFixture: View {
                                 .accessibilityIdentifier("fixture-opened-settings-url")
                         }
                     }
+            } else if ProcessInfo.processInfo.arguments.contains("--probe-cards-fixture") {
+                NavigationStack {
+                    CardAppearanceControls(
+                        cards: appModel.settings.cardStyle, watchIndicator: appModel.settings.watchIndicator,
+                        density: appModel.settings.density, visibility: appModel.settings.homeVisibility
+                    )
+                    .environment(appModel.settings.hero)
+                }
             } else {
                 NavigationStack {
                     PlozziOSAppearanceSettingsView(

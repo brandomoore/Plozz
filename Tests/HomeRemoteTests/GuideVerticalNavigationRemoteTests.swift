@@ -36,6 +36,17 @@ final class GuideVerticalNavigationRemoteTests: XCTestCase {
         assertSelected("Current 1", in: app)
     }
 
+    func testReturningToLiveProgramAfterOldWindowElapsedCanMoveStraightToStation() {
+        let app = launchGuide(extraArguments: ["--return-to-aged-guide"])
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["live-tv-program-channels-0-current-0"].hasFocus)
+        XCUIRemote.shared.press(.left)
+        let station = app.buttons["live-tv-channel-channels-0"]
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in station.exists && station.hasFocus }, object: nil
+        )], timeout: 5), .completed, app.debugDescription)
+    }
+
     func testHorizontalBrowsingExtendsPastTheFirstSixHours() {
         // Reaches 28 hours in: past the first six hours and past a day.
         let app = launchGuide()
@@ -57,10 +68,10 @@ final class GuideVerticalNavigationRemoteTests: XCTestCase {
         assertSelected("Later 0.21", in: app)
     }
 
-    private func launchGuide() -> XCUIApplication {
+    private func launchGuide(extraArguments: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
-        app.launchArguments = ["--guide-navigation-fixture"]
+        app.launchArguments = ["--guide-navigation-fixture"] + extraArguments
         app.launch()
         assertSelected("Current 0", in: app)
         return app

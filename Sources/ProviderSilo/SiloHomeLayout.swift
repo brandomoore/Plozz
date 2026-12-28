@@ -1,7 +1,62 @@
 import Foundation
 import CoreModels
 
+extension SiloProvider: CompleteWatchHistoryProviding {
+    public func completeWatchHistory() async throws -> [MediaItem] {
+        let response: SiloHomeResponse = try await client.request("/home/sections")
+        try Self.validateHomeSections(response.sections)
+        let rows = response.sections.filter { $0.definition.kind.isWatchHistory }
+        guard rows.contains(where: { $0.definition.kind == .continueWatching }) else { throw AppError.invalidResponse }
+        var scope = HomeItemScope(allowedLibraryIDs: nil)
+        var items: [MediaItem] = []
+        for row in rows {
+            guard let cards = row.items, row.total_count == cards.count, row.has_more != true else {
+                throw AppError.invalidResponse
+            }
+            let mapped = try await homeItems(row, limit: .max, scope: &scope)
+            guard Set(mapped.map(\.id)) == Set(cards.map { $0.play_content_id ?? $0.content_id }) else {
+                throw AppError.invalidResponse
+            }
+            items += mapped
+        }
+        return items
+    }
+}
+
 extension SiloProvider {
+    public func homeContinueWatching(
+        limit: Int, inLibraries libraryIDs: [String]?, separateNextUp: Bool
+    ) async throws -> [MediaItem] {
+        try await homeHistoryItems(
+            kinds: separateNextUp ? [.continueWatching] : [.continueWatching, .nextUp],
+            limit: limit, libraryIDs: libraryIDs
+        )
+    }
+
+    public func homeNextUp(libraryID: String, limit: Int) async throws -> [MediaItem] {
+        try await homeHistoryItems(kinds: [.nextUp], limit: limit, libraryIDs: [libraryID])
+    }
+
+    private func homeHistoryItems(
+        kinds: Set<ServerHomeSection.Kind>, limit: Int, libraryIDs: [String]?
+    ) async throws -> [MediaItem] {
+        guard limit > 0, libraryIDs?.isEmpty != true else { return [] }
+        // /progress retains dismissed cards so playback can still resume them.
+        // Only Home sections are authoritative for membership.
+        let response: SiloHomeResponse = try await client.request("/home/sections")
+        try Self.validateHomeSections(response.sections)
+        var scope = HomeItemScope(allowedLibraryIDs: libraryIDs)
+        var seen = Set<String>()
+        var items: [MediaItem] = []
+        for row in response.sections where row.definition.kind.isWatchHistory {
+            let cards = try await homeItems(row, limit: .max, scope: &scope, historyKinds: kinds)
+            items += cards.filter {
+                [.movie, .episode, .video].contains($0.kind) && seen.insert($0.id).inserted
+            }
+        }
+        return Array(items.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }.prefix(limit))
+    }
+
     public func libraryRecentlyAddedPage(
         in libraryID: String, kind: MediaItemKind, startIndex: Int, limit: Int
     ) async throws -> HomeRowPage {
@@ -92,10 +147,7 @@ extension SiloProvider {
                 } catch {
                     let failure = Self.homeError(error)
                     results[section.id] = .failure(failure)
-                    switch failure {
-                    case .rateLimited, .unauthorized, .cancelled: throw failure
-                    default: break
-                    }
+                    if failure.interruptsAccountReads { throw failure }
                 }
             }
         } catch {
@@ -121,7 +173,8 @@ extension SiloProvider {
     }
 
     private func homeItems(
-        _ row: SiloHomeSection, limit: Int, scope: inout HomeItemScope
+        _ row: SiloHomeSection, limit: Int, scope: inout HomeItemScope,
+        historyKinds: Set<ServerHomeSection.Kind>? = nil
     ) async throws -> [MediaItem] {
         guard let cards = row.items else { throw AppError.invalidResponse }
         if scope.allowedLibraryIDs?.isEmpty == true { return [] }
@@ -131,8 +184,10 @@ extension SiloProvider {
         for card in cards {
             try Task.checkCancellation()
             guard ["movie", "series", "season", "episode", "video"].contains(card.type ?? "") else { continue }
+            let kind = card.historyKind(in: row.definition.kind)
+            if let historyKinds, !historyKinds.contains(kind) { continue }
             var candidate = map(card)
-            if row.definition.kind == .continueWatching || row.definition.kind == .nextUp,
+            if kind.isWatchHistory,
                let target = card.play_content_id, target != card.content_id {
                 guard requested.insert(target).inserted, !scope.missingItems.contains(target) else { continue }
                 let existing: MediaItem
@@ -163,6 +218,10 @@ extension SiloProvider {
                     continue
                 }
                 candidate.libraryID = membership
+            }
+            if kind.isWatchHistory {
+                candidate.isServerWatchHistoryMember = true
+                guard ContinueWatchingPolicy.admits(candidate) else { continue }
             }
             guard seen.insert(candidate.id).inserted else { continue }
             items.append(candidate)
@@ -196,6 +255,15 @@ extension SiloProvider {
     }
 }
 
+extension SiloItem {
+    func historyKind(in section: ServerHomeSection.Kind) -> ServerHomeSection.Kind {
+        // Silo also delivers untouched successors in its combined continue_watching section.
+        if section == .continueWatching, progress_updated_at == nil,
+           series_id != nil || type == "series" { return .nextUp }
+        return section
+    }
+}
+
 private struct SiloHomeResponse: Decodable, Sendable {
     let sections: [SiloHomeSection]
 }
@@ -205,6 +273,8 @@ private struct SiloHomeSection: Decodable, Sendable {
     let section_type: String
     let title: String?
     let items: [SiloItem]?
+    let total_count: Int?
+    let has_more: Bool?
 
     var definition: ServerHomeSection {
         let kind: ServerHomeSection.Kind

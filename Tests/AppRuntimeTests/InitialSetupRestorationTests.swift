@@ -1,6 +1,6 @@
 import XCTest
 import CoreModels
-@testable import AppRuntime
+@testable import CloudSyncRuntime
 
 @MainActor
 final class InitialSetupRestorationTests: XCTestCase {

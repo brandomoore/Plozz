@@ -25,9 +25,9 @@ final class SettingsDetailNavigationHostedTests: XCTestCase {
                 SettingsSectionGroup {
                     SettingsSectionButton(title: Text("Playback"), icon: "play", route: .playback)
                     SettingsSectionButton(
-                        title: Text("Screens & Navigation"), icon: "rectangle.3.group", route: .screensNavigation
+                        title: Text("Customize Home"), icon: "house", route: .customizeHome
                     )
-                    .background { PageMotionProbe(id: "screens-category", probes: probes) }
+                    .background { PageMotionProbe(id: "home-category", probes: probes) }
                 }
             }
         } detail: { _ in
@@ -63,8 +63,8 @@ final class SettingsDetailNavigationHostedTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(20))
             }
             XCTAssertTrue(navigation.path.isEmpty)
-            XCTAssertEqual(navigation.section, .screensNavigation)
-            let category = try XCTUnwrap(probes.frame("screens-category", in: window))
+            XCTAssertEqual(navigation.section, .customizeHome)
+            let category = try XCTUnwrap(probes.frame("home-category", in: window))
             let item = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem)
             let focused = try XCTUnwrap(NavigationRowFocusRequester.frame(
                 of: item, relativeTo: window
@@ -313,6 +313,22 @@ final class SettingsDetailNavigationHostedTests: XCTestCase {
                 XCTAssertEqual(probes.creations["detail"], 1)
                 XCTAssertEqual(navigation.pages.returnGeneration, 2)
             }
+        }
+    }
+
+    func testSearchSettingsShowDiscoverEvenWhenTheLegacyTabWasHidden() async throws {
+        let suite = "SearchSettingsHosted.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let layout = NavigationLibraryLayoutStore(defaults: defaults)
+        layout.save(.init(hiddenKeys: [NavigationLibraryLayout.discoverKey]))
+        let model = NavigationStyleSettingsModel(store: NavigationStyleSettingsStore(defaults: defaults), layoutStore: layout)
+        try await withProfileDestination(.searchScreen, direction: .leftToRight) {
+            SearchScreenSettingsView().environment(model)
+        } inspect: { window in
+            let labels = try self.captureLabels(window, name: "search-settings")
+            _ = try self.label("Show Discover in Search", in: labels)
+            XCTAssertTrue(model.showsDiscoverInSearch)
         }
     }
 

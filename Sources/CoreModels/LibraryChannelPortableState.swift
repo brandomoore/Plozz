@@ -5,6 +5,9 @@ import Foundation
 public struct LibraryChannelPortableState: Codable, Equatable, Sendable {
     public static let maximumDefinitions = 100
     public static let maximumItems = 200_000
+    /// Sync may hold overlapping published revisions from two devices. This
+    /// allowance is not a larger provider query or channel-generation budget.
+    public static let maximumSyncedItems = maximumItems * 2
     public let version: Int
     public let definitions: [LibraryChannelDefinition]
     public let snapshots: [LibraryChannelSnapshot]
@@ -32,8 +35,8 @@ public struct LibraryChannelPortableState: Codable, Equatable, Sendable {
         for snapshot in snapshots {
             try snapshot.validate()
             itemCount += snapshot.items.count
-            guard itemCount <= Self.maximumItems else {
-                LiveTVSyncLimitDiagnostic.record(.libraryItems, observed: itemCount, maximum: Self.maximumItems)
+            guard itemCount <= Self.maximumSyncedItems else {
+                LiveTVSyncLimitDiagnostic.record(.libraryItems, observed: itemCount, maximum: Self.maximumSyncedItems)
                 throw LibraryChannelError.catalogTooLarge
             }
         }

@@ -7,6 +7,107 @@ import XCTest
 
 @MainActor
 final class LiveTVSourceManagementTests: XCTestCase {
+    func testRemovingSelectedAlternateAddressesWritesOnceAndPreservesCurrentUnselectedAddresses() throws {
+        let urls = try (1...4).map { try XCTUnwrap(URL(string: "https://tv\($0).example.com")) }
+        var stored = Array(urls.prefix(3))
+        var writes = 0
+        let model = LiveTVAlternateAddressesModel(
+            load: { _ in stored },
+            save: { account, updated in
+                XCTAssertEqual(account, "source")
+                writes += 1
+                stored = updated
+            }
+        )
+        let selected: Set = [urls[0], urls[2]]
+        stored.insert(urls[3], at: 0)
+        XCTAssertTrue(model.remove(selected, accountID: "source"))
+        XCTAssertEqual(stored, [urls[3], urls[1]])
+        XCTAssertEqual(writes, 1)
+
+        XCTAssertTrue(model.remove(selected, accountID: "source"))
+        XCTAssertEqual(writes, 1, "An already-removed selection must not invalidate the provider again")
+    }
+
+    func testFailedBulkAddressRemovalIsNotReportedAsSuccess() throws {
+        let urls = try ["one", "two"].map { try XCTUnwrap(URL(string: "https://\($0).example.com")) }
+        let model = LiveTVAlternateAddressesModel(
+            load: { _ in urls },
+            save: { _, _ in throw CocoaError(.fileWriteUnknown) }
+        )
+        XCTAssertFalse(model.remove(Set(urls), accountID: "source"))
+        XCTAssertEqual(model.issue, .couldNotSave)
+        XCTAssertEqual(model.alternateAddresses(accountID: "source"), urls)
+    }
+
+    func testWarmupRequiresBothAnActiveAccountAndAnEnabledGuideEnrollment() {
+        let choices = ["watching", "watching", "disabled", "never-enrolled"].map {
+            LiveTVServerChoice(id: $0, name: "Server", userName: "", kind: .iptv)
+        }
+        let saved = LiveTVSourcesConfiguration(servers: [
+            .init(id: "first", name: "One", accountID: "watching"),
+            .init(id: "second", name: "Two", accountID: "disabled", isEnabled: false),
+            .init(id: "third", name: "Three", accountID: "other-profile")
+        ])
+        XCTAssertEqual(LiveTVSourcesConfiguration.empty.warmupAccountIDs(for: choices), [])
+        XCTAssertEqual(saved.warmupAccountIDs(for: choices), ["watching"])
+    }
+
+    func testSourceListUsesOnlyEligibleAccountsAndKeepsGuideNamesWithoutAnOverride() {
+        let playlist = source("playlist")
+        let saved = LiveTVSourcesConfiguration(playlists: [playlist], servers: [
+            .init(id: "renamed", name: "Original", accountID: "one"),
+            .init(id: "legacy", name: "Guide name", accountID: "two", isEnabled: false),
+            .init(id: "gone", name: "Private", accountID: "other")
+        ])
+        let choices = ["one", "two"].map { LiveTVServerChoice(id: $0, name: "Server", userName: "", kind: .plex) }
+        let display = saved.presented(for: choices, names: ["one": "My source", "other": "Also private"])
+        XCTAssertEqual(display.playlists, [playlist])
+        XCTAssertEqual(display.servers.map(\.name), ["My source", "Guide name"])
+        XCTAssertEqual(display.servers.filter(\.isEnabled).map(\.id), ["renamed"])
+        XCTAssertEqual(saved.servers.map(\.name), ["Original", "Guide name", "Private"])
+    }
+
+    func testGuideToggleRejectsAReassignedEnrollment() throws {
+        let source = LiveTVServerSource(id: "source", name: "Guide", accountID: "first")
+        let store = SourceManagementTestStore(.init(servers: [source]))
+        let model = LiveTVSourceManagementModel(store: store)
+        model.reload()
+        var reassigned = source
+        reassigned.accountID = "second"
+        try store.save(.init(servers: [reassigned]))
+        XCTAssertThrowsError(try model.setServerEnabled(source, enabled: false))
+        XCTAssertEqual(store.snapshot.servers, [reassigned])
+    }
+
+    func testExplicitRecoveryRechecksTheSavedEnrollmentAndPreservesUnrelatedSources() throws {
+        let enrolled = LiveTVServerSource(id: "enrolled", name: "Local name", accountID: "account")
+        let store = SourceManagementTestStore(.init(servers: [enrolled]))
+        let model = LiveTVSourceManagementModel(store: store)
+        model.reload()
+        let latest = LiveTVSourcesConfiguration(playlists: [source("added")], servers: [enrolled])
+        try store.save(latest)
+        var restored: [String] = []
+        let recovery = LiveTVPlaylistAccountRecovery(eligible: { _ in ["account"] }, restore: { id, saved, profile in
+            XCTAssertEqual(saved, latest)
+            XCTAssertEqual(profile, "owner")
+            restored.append(id)
+        })
+        model.restorePlaylistAccount(enrolled, for: "owner", using: recovery)
+        XCTAssertEqual(restored, ["account"])
+        XCTAssertEqual(model.configuration, latest)
+        XCTAssertEqual(store.writeCount, 1)
+
+        try store.save(.init(playlists: latest.playlists))
+        model.restorePlaylistAccount(enrolled, for: "owner", using: recovery)
+        XCTAssertEqual(model.mutationIssue, .changedSource)
+        XCTAssertEqual(restored, ["account"])
+        store.setReadFailure(true)
+        model.restorePlaylistAccount(enrolled, for: "owner", using: recovery)
+        XCTAssertEqual(model.loadIssue, .load)
+        XCTAssertEqual(restored, ["account"])
+    }
+
     func testBrowseMenuSimplifiesOnlyOneEnabledPlaylistOrServer() {
         let playlist = source("playlist")
         let server = LiveTVServerSource(id: "server", name: "Server", accountID: "account")

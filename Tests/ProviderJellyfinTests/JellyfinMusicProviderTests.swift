@@ -42,6 +42,94 @@ final class JellyfinMusicProviderTests: XCTestCase {
         XCTAssertEqual(libraries[0].title, "Tunes")
     }
 
+    func testMusicSearchScopesEveryKindButSearchesUserAudioPlaylistsOnce() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let stub = StubHTTPClient()
+            for root in ["one", "two"] {
+                let parent = URLQueryItem(name: "ParentId", value: root)
+                stub.stub(pathSuffix: "/Artists", requiring: [parent, .init(name: "UserId", value: "u1")], json: """
+                {"Items":[{"Id":"artist-\(root)","Type":"MusicArtist","Name":"A & B","ChildCount":3}]}
+                """)
+                stub.stub(pathSuffix: "/Users/u1/Items", requiring: [parent, .init(name: "IncludeItemTypes", value: "MusicAlbum")], json: """
+                {"Items":[{"Id":"album-\(root)","Type":"MusicAlbum","AlbumArtist":"A & B"},
+                          {"Id":"extra-\(root)","Type":"MusicAlbum"}]}
+                """)
+                stub.stub(pathSuffix: "/Users/u1/Items", requiring: [parent, .init(name: "IncludeItemTypes", value: "Audio")], json: """
+                {"Items":[{"Id":"clip","Type":"MusicVideo"},
+                          {"Id":"track-\(root)","Type":"Audio","AlbumId":"album-\(root)","Artists":["A & B"]}]}
+                """)
+            }
+            stub.stub(pathSuffix: "/Users/u1/Items", requiring: [
+                .init(name: "IncludeItemTypes", value: "Playlist"), .init(name: "MediaTypes", value: "Audio")
+            ], json: """
+            {"Items":[{"Id":"video","Type":"Playlist","MediaType":"Video"},
+                      {"Id":"unknown","Type":"Playlist"},
+                      {"Id":"list","Type":"Playlist","MediaType":"Audio","ChildCount":8}]}
+            """)
+            let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
+            let page = try await provider.searchMusic(query: " A & B ", limit: 2, libraryIDs: ["one", "", "one", "two"])
+            XCTAssertEqual(page.artists.map(\.id), ["artist-one", "artist-two"])
+            XCTAssertEqual(page.albums.map(\.id), ["album-one", "album-two"])
+            XCTAssertEqual(page.tracks.map(\.albumID), ["album-one", "album-two"])
+            XCTAssertEqual(page.playlists.map(\.id), ["list"])
+            XCTAssertEqual(page.totalCount, 7)
+            XCTAssertEqual(stub.sentPaths.count, 7)
+            for query in stub.sentQueryItems {
+                XCTAssertEqual(query.filter { $0.name == "SearchTerm" }.map(\.value), ["A & B"])
+                XCTAssertTrue(query.contains(.init(name: "EnableTotalRecordCount", value: "false")))
+                XCTAssertTrue(query.contains(.init(name: "Limit", value: "2")))
+                if query.contains(.init(name: "IncludeItemTypes", value: "Playlist")) {
+                    XCTAssertFalse(query.contains { $0.name == "ParentId" })
+                }
+            }
+        }
+    }
+
+    func testPagedArtistLookupStillRequestsTotalsForFurtherPages() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/Artists", requiring: [.init(name: "EnableTotalRecordCount", value: "true")],
+                  json: #"{"Items":[{"Id":"a","Name":"Blue","Type":"MusicArtist"}],"TotalRecordCount":2}"#)
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+        let page = try await provider.searchMusic("Blue", in: "library", kind: .artist, page: .init(limit: 1))
+        XCTAssertTrue(page.hasMore)
+    }
+
+    func testMusicSearchDoesNotWidenEmptyScopeOrSwallowFailedLane() async throws {
+        let stub = StubHTTPClient()
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+        let disabled = try await provider.searchMusic(query: "music", limit: 3, libraryIDs: [])
+        XCTAssertEqual(disabled, MusicPage())
+        XCTAssertTrue(stub.sentPaths.isEmpty)
+
+        stub.stub(pathSuffix: "/Artists", json: #"{"Items":[]}"#)
+        stub.stub(pathSuffix: "/Users/u1/Items", requiring: [.init(name: "IncludeItemTypes", value: "Audio")],
+                  json: "", status: 403)
+        stub.stub(pathSuffix: "/Users/u1/Items", json: #"{"Items":[]}"#)
+        do {
+            _ = try await provider.searchMusic(query: "music", limit: 3, libraryIDs: nil)
+            XCTFail("A failed track search is not a successful empty result")
+        } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+        XCTAssertFalse(stub.sentQueryItems.flatMap { $0 }.contains { $0.name == "ParentId" })
+    }
+
+    func testMusicSearchPrioritizesDenialOverConcurrentArtistFailure() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            for denied in ["Audio", "Playlist"] {
+                let stub = StubHTTPClient()
+                stub.stub(pathSuffix: "/Artists", json: "", status: 500)
+                stub.stub(pathSuffix: "/Users/u1/Items", requiring: [.init(name: "IncludeItemTypes", value: denied)],
+                          json: "", status: 403)
+                stub.stub(pathSuffix: "/Users/u1/Items", json: #"{"Items":[]}"#)
+                let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
+                do {
+                    _ = try await provider.searchMusic(query: "Blue", limit: 10, libraryIDs: ["first", "second"])
+                    XCTFail("A concurrent denial must revoke this account's other results")
+                } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+                XCTAssertFalse(stub.sentQueryItems.flatMap { $0 }.contains(.init(name: "ParentId", value: "second")))
+            }
+        }
+    }
+
     func testAlbumBrowseMapsFields() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/Users/u1/Items", json: """
@@ -188,6 +276,9 @@ final class JellyfinMusicProviderTests: XCTestCase {
             ("mp3", "mp3", true), ("aac", "aac", true),
             ("m4a", "alac", true), ("m4b", "aac", true),
             ("flac", "flac", true), ("wav", "pcm_s24le", true),
+            ("m4a", "eac3", true), ("mp4", "ec-3", true),
+            ("mp4", "flac", true), ("ec3", "ec3", true), ("eac3", "eac3", true),
+            ("m4a", "truehd", false), ("mka", "eac3", false), ("wav", "eac3", false),
             ("wav", "dts", false), ("m4a", "dts", false),
             ("ogg", "vorbis", false), ("m4a", "unknown", false),
             ("mov,mp4,m4a,3gp,3g2,mj2", "aac", true)
@@ -224,12 +315,12 @@ final class JellyfinMusicProviderTests: XCTestCase {
 
     func testFLACMusicPreservesNativeQualityForJellyfinAndEmby() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
-            for (sampleRate, bitDepth) in [(44_100, 16), (96_000, 24)] {
+            for (sampleRate, bitDepth, channels) in [(44_100, 16, 2), (96_000, 24, 2), (96_000, 24, 6)] {
                 let stub = StubHTTPClient()
                 stub.stub(pathSuffix: "/Users/u1/Items/flac", json: """
                 {"Id":"flac","Type":"Audio","MediaSources":[{"Id":"source","Container":"flac",
                  "MediaStreams":[{"Index":0,"Type":"Audio","Codec":"flac","BitRate":1200000,
-                   "SampleRate":\(sampleRate),"BitDepth":\(bitDepth),"Channels":2}]}]}
+                   "SampleRate":\(sampleRate),"BitDepth":\(bitDepth),"Channels":\(channels)}]}]}
                 """)
                 let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
                 let request = try await provider.audioPlaybackInfo(for: "flac", queueContext: nil)
@@ -245,10 +336,41 @@ final class JellyfinMusicProviderTests: XCTestCase {
                 XCTAssertEqual(request.quality?.codec, "flac")
                 XCTAssertEqual(request.quality?.sampleRate, sampleRate)
                 XCTAssertEqual(request.quality?.bitDepth, bitDepth)
-                XCTAssertEqual(request.quality?.channels, 2)
+                XCTAssertEqual(request.quality?.channels, channels)
                 XCTAssertFalse(locator.resource.queryItems.contains {
                     $0.name.localizedCaseInsensitiveContains("token")
                 })
+            }
+        }
+    }
+
+    func testMusicUsesItemLevelFactsAndKeepsBitrateLimitForMultichannelOriginals() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            for (container, codec) in [("flac", "flac"), ("m4a", "eac3")] {
+                let stub = StubHTTPClient()
+                stub.stub(pathSuffix: "/Users/u1/Items/music", json: """
+                {"Id":"music","Type":"Audio","Container":"\(container)","MediaStreams":[
+                  {"Index":0,"Type":"Audio","Codec":"\(codec)","Channels":6,"SampleRate":48000}]}
+                """)
+                let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
+                let original = try await provider.audioPlaybackInfo(for: "music", queueContext: nil)
+                XCTAssertTrue(original.quality?.isDirectPlay == true)
+                XCTAssertEqual(original.quality?.codec, codec)
+                XCTAssertEqual(original.quality?.channels, 6)
+                guard case .authenticatedHTTP(let locator) = original.playbackSource else {
+                    return XCTFail("Expected authenticated audio")
+                }
+                let query = locator.resource.queryItems
+                XCTAssertFalse(query.contains { $0.name == "MaxAudioChannels" })
+                let limit = try XCTUnwrap(query.first { $0.name == "MaxStreamingBitrate" }?.value.flatMap(Int.init))
+                stub.stub(pathSuffix: "/Users/u1/Items/limited", json: """
+                {"Id":"limited","Type":"Audio","MediaSources":[{"Id":"source","Container":"\(container)",
+                  "Bitrate":\(limit + 1),"MediaStreams":[{"Index":0,"Type":"Audio","Codec":"\(codec)","Channels":6}]}]}
+                """)
+                let limited = try await provider.audioPlaybackInfo(for: "limited", queueContext: nil)
+                XCTAssertTrue(limited.isTranscoding)
+                XCTAssertEqual(limited.quality?.transcodeCodec, "aac")
+                XCTAssertNil(limited.quality?.channels)
             }
         }
     }

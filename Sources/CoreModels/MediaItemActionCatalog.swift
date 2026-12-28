@@ -14,10 +14,12 @@ public struct MediaItemActionContext: Sendable, Equatable {
     /// fully watched in addition to the preceding `orderedSiblings`. Lets the
     /// action span seasons: marking up to S2E3 also clears all of season 1.
     public var precedingContainerIDs: [String]
+    public var isWatchHistoryRow: Bool
 
-    public init(orderedSiblings: [MediaItem] = [], precedingContainerIDs: [String] = []) {
+    public init(orderedSiblings: [MediaItem] = [], precedingContainerIDs: [String] = [], isWatchHistoryRow: Bool = false) {
         self.orderedSiblings = orderedSiblings
         self.precedingContainerIDs = precedingContainerIDs
+        self.isWatchHistoryRow = isWatchHistoryRow
     }
 
     /// No surrounding-list context — the default for standalone cards.
@@ -28,6 +30,18 @@ public struct MediaItemActionContext: Sendable, Equatable {
 /// which siblings a bulk action touches. Kept free of SwiftUI and providers so
 /// it is fully unit-testable on Linux/CI.
 public enum MediaItemActionCatalog {
+    package static func supportsTrackerOnlyAction(_ action: MediaItemAction, item: MediaItem) -> Bool {
+        switch action {
+        case .markUnwatched, .markWatchedUpToHere, .removeFromContinueWatching:
+            // These are source-only operations, not tracker history deletions.
+            return false
+        case .markWatched:
+            return (item.kind == .movie || item.kind == .episode) && !item.isExtra && !item.isTrailer && !item.isYouTubeTrailer
+        default:
+            return true
+        }
+    }
+
     /// Season containers do not reliably report aggregate watch state. Offer
     /// both explicit operations, but only when the provider supports watch edits.
     public static func seasonWatchActions(
@@ -72,7 +86,7 @@ public enum MediaItemActionCatalog {
         // Watched-state actions: only when the provider can mutate them and the
         // item is a kind that carries a watched state.
         if supportsWatchState, isWatchStateEligible(item) {
-            if hasResumePoint(item) {
+            if [.movie, .episode, .video].contains(item.kind), (item.resumePosition ?? 0) > 0 {
                 actions.append(contentsOf: [.markWatched, .markUnwatched])
             } else {
                 actions.append(item.isPlayed ? .markUnwatched : .markWatched)
@@ -139,11 +153,10 @@ public enum MediaItemActionCatalog {
         // front of them, and it is not one to hit by accident while reaching for
         // "Mark as Watched".
         //
-        // Offered wherever a title has somewhere to resume from, rather than only
-        // on the Continue Watching row. The row is the reason to want it, but what
-        // is being undone is the resume point itself, and meeting the same title in
-        // a library or on its own page is no reason to withhold it.
-        if supportsWatchState, isWatchStateEligible(item), hasResumePoint(item) {
+        // A Next Up suggestion belongs to the row without ever having been played.
+        // Elsewhere, keep the action for titles with an actual resume point.
+        if supportsWatchState, [.movie, .episode, .video].contains(item.kind),
+           context.isWatchHistoryRow || (item.resumePosition ?? 0) > 0 {
             actions.append(.removeFromContinueWatching)
         }
 
@@ -204,24 +217,10 @@ public enum MediaItemActionCatalog {
 
     /// Whether `item` is a kind that can carry a watched state at all. Folders,
     /// collections and unknowns can't.
-    /// Whether the title has a saved position to clear.
-    ///
-    /// Containers are excluded: a season's "progress" is a count of watched
-    /// episodes rather than a position, so there is nothing here to remove — the
-    /// episode itself is where the action belongs.
-    private static func hasResumePoint(_ item: MediaItem) -> Bool {
-        switch item.kind {
-        case .movie, .episode, .video:
-            return (item.resumePosition ?? 0) > 0
-        case .season, .series, .folder, .collection, .playlist, .unknown:
-            return false
-        }
-    }
-
     private static func isWatchStateEligible(_ item: MediaItem) -> Bool {
         switch item.kind {
         case .movie, .episode, .video, .season, .series: return true
-        case .folder, .collection, .playlist, .unknown: return false
+        case .mixedLibrary, .folder, .collection, .playlist, .unknown: return false
         }
     }
 
@@ -232,7 +231,7 @@ public enum MediaItemActionCatalog {
     private static func isWatchlistEligible(_ item: MediaItem) -> Bool {
         switch item.kind {
         case .movie, .series: return true
-        case .video, .episode, .season, .folder, .collection, .playlist, .unknown:
+        case .video, .episode, .season, .mixedLibrary, .folder, .collection, .playlist, .unknown:
             return false
         }
     }

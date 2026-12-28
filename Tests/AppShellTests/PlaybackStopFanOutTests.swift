@@ -195,7 +195,7 @@ final class PlaybackStopFanOutTests: XCTestCase {
                 return []
             }
         )
-        bridge.beginLiveSession("shared-plex", item.id)
+        bridge.beginLiveSession("shared-plex", item)
         try await waitUntil {
             await originalReconciler.isLiveSession(accountID: "shared-plex", itemID: item.id)
         }
@@ -205,7 +205,7 @@ final class PlaybackStopFanOutTests: XCTestCase {
         app.identityIndex.identitySnapshotStore.update(snapshot(peer: "viewer-b-only"))
         let otherReconciler = app.watchReconciler
         let otherBridge = app.makePlaybackWatchBridge()
-        otherBridge.beginLiveSession("shared-plex", item.id)
+        otherBridge.beginLiveSession("shared-plex", item)
         try await waitUntil {
             await otherReconciler.isLiveSession(accountID: "shared-plex", itemID: item.id)
         }
@@ -323,11 +323,11 @@ final class PlaybackStopFanOutTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
-        var first = profiles.add(name: "Viewer A")
+        var first = profiles.add(name: "Viewer A", activeAccountIDs: ["shared-plex"])
         first.plexHomeUserAccountID = "shared-plex"
         first.plexHomeUserID = "home-a"
         profiles.update(first)
-        var second = profiles.add(name: "Viewer B")
+        var second = profiles.add(name: "Viewer B", activeAccountIDs: ["shared-plex"])
         second.plexHomeUserAccountID = "shared-plex"
         second.plexHomeUserID = "home-b"
         profiles.update(second)

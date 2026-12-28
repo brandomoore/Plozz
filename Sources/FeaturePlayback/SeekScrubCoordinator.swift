@@ -139,9 +139,9 @@ final class SeekScrubCoordinator {
         let distance = abs(target - start)
         if undo != .none, !distance.isFinite || distance == 0 { return false }
         if undo == .skip || (undo == .largeJump && distance >= PlaybackSeekUndo.largeJumpThreshold) {
-            controls.skipUndoPosition = start
-            let deadline = ContinuousClock.now.advanced(by: PlayerControlsModel.skipUndoDuration)
-            controls.skipUndoDeadline = deadline
+            controls.skipGesture.undoPosition = start
+            let deadline = ContinuousClock.now.advanced(by: SkipGestureModel.undoDuration)
+            controls.skipGesture.undoDeadline = deadline
             undoExpiry?.cancel()
             undoExpiry = Task { [weak self] in
                 try? await Task.sleep(until: deadline, clock: .continuous)
@@ -443,8 +443,8 @@ final class SeekScrubCoordinator {
     func dismissSkipUndo() {
         undoExpiry?.cancel()
         undoExpiry = nil
-        controls.skipUndoPosition = nil
-        controls.skipUndoDeadline = nil
+        controls.skipGesture.undoPosition = nil
+        controls.skipGesture.undoDeadline = nil
     }
 
     private func takeLatestSeekTarget() -> TimeInterval? {

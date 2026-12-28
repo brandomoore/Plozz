@@ -66,6 +66,14 @@ public final class HomeLibraryVisibilityModel {
     public private(set) var serverMatchFailures: [String: AppError] = [:]
     public private(set) var rowDefaultsRevision = UUID()
 
+    public var rowPreset: HomeRowCustomization.Defaults {
+        switch visibility.rowCustomization?.defaults {
+        case .matchServer: .matchServer
+        case .combined: .combined
+        default: .custom
+        }
+    }
+
     private let store: HomeLibraryVisibilityStoring
     @ObservationIgnored private var cachedServerDefaults: CachedHomeRowDefaults?
     @ObservationIgnored private var lastServerCheck: Date?
@@ -80,17 +88,51 @@ public final class HomeLibraryVisibilityModel {
         self.cachedServerDefaults = store.loadServerDefaults()
     }
 
-    /// Called only by a real Home refresh or the open arranger, never a timer.
-    public func prepareServerDefaults(
-        accounts: [ResolvedAccount], now: Date = Date(), homeLoad: HomeLoadLibraryInventory? = nil
-    ) async {
-        guard visibility.rowCustomization?.defaults == .matchServer else { return }
-        let sources = accounts.sorted { $0.account.id < $1.account.id }
-        let scope = ["server-home-v2"] + sources.flatMap {
+    package func prepareRowDay(now: Date = .now) {
+        var updated = visibility
+        updated.prepareRowDay(HomeRowDay(now))
+        if updated != visibility { visibility = updated }
+    }
+
+    private static func serverScope(_ sources: [ResolvedAccount]) -> [String] {
+        ["server-home-v2"] + sources.flatMap {
             [$0.account.id, $0.account.server.provider.rawValue,
              $0.account.server.identityKey, $0.provider.session.userID,
              $0.plexHomeUserID.map { "home:\($0)" } ?? "owner"]
         }
+    }
+
+    /// Restore only the layout for this viewer. This is not a freshness check.
+    package func restoreServerDefaults(accounts: [ResolvedAccount]) {
+        guard rowPreset == .matchServer else { return }
+        let scope = Self.serverScope(accounts.sorted { $0.account.id < $1.account.id })
+        let resolved = cachedServerDefaults?.scope == scope ? cachedServerDefaults?.defaults : nil
+        if visibility.rowCustomization?.resolvedDefaults != resolved {
+            visibility.rowCustomization?.resolvedDefaults = resolved
+        }
+    }
+
+    /// Called only by a real Home refresh or the open arranger, never a timer.
+    ///
+    /// When `refreshCachedInBackground` is `true` and a persisted server layout
+    /// already matches the active scope, the cached layout is applied immediately
+    /// and the network refresh runs in the background so `HomeAggregator` starts
+    /// without serially waiting on a cold `loadServerLayouts` round-trip. That
+    /// refresh does not stage `homeLoad`'s inventory: Home has already moved on.
+    public func prepareServerDefaults(
+        accounts: [ResolvedAccount],
+        now: Date = Date(),
+        homeLoad: HomeLoadLibraryInventory? = nil,
+        isCurrent: @escaping @MainActor () -> Bool = { true },
+        refreshCachedInBackground: Bool = false,
+        onBackgroundUpdate: (@MainActor () -> Void)? = nil
+    ) async {
+        guard !Task.isCancelled, isCurrent() else { return }
+        // Settings discovery must not roll over a Home already being browsed.
+        if homeLoad != nil { prepareRowDay(now: now) }
+        guard rowPreset == .matchServer else { return }
+        let sources = accounts.sorted { $0.account.id < $1.account.id }
+        let scope = Self.serverScope(sources)
         // Effective revisions fence live work, but are not persisted: Plex Home
         // overrides get new revisions after a relaunch for the same viewer.
         let requestScope = scope + sources.map { $0.credentialRevision.rawValue.uuidString }
@@ -118,8 +160,10 @@ public final class HomeLibraryVisibilityModel {
             )
             return
         }
-        visibility.rowCustomization?.resolvedDefaults =
-            cachedServerDefaults?.scope == scope ? cachedServerDefaults?.defaults : nil
+        let cachedMatch = cachedServerDefaults?.scope == scope ? cachedServerDefaults?.defaults : nil
+        visibility.rowCustomization?.resolvedDefaults = cachedMatch
+        let refreshesInBackground = refreshCachedInBackground && cachedMatch != nil
+        let homeLoad = refreshesInBackground ? nil : homeLoad
         let request: Task<[String: Result<ServerHomeLayout?, AppError>], Never>
         let inventoryOwner: HomeLoadLibraryInventory?
         if serverRequestScope == requestScope, let pending = serverRequest {
@@ -136,9 +180,46 @@ public final class HomeLibraryVisibilityModel {
             serverRequest = request
         }
         let requestID = serverRequestID
-        let results = await request.value
-        guard !Task.isCancelled, serverRequestID == requestID,
-              visibility.rowCustomization?.defaults == .matchServer else { return }
+        let finish = { @MainActor [weak self] (results: [String: Result<ServerHomeLayout?, AppError>]) -> Bool in
+            guard isCurrent() else { return false }
+            return self?.finishServerDefaultsRequest(
+                results: results,
+                representatives: representatives,
+                scope: scope,
+                requestScope: requestScope,
+                requestID: requestID,
+                now: now,
+                previousResolved: cachedMatch,
+                inventoryOwner: inventoryOwner
+            ) ?? false
+        }
+        guard refreshesInBackground else {
+            let results = await request.value
+            guard !Task.isCancelled else { return }
+            _ = finish(results)
+            return
+        }
+        Task(priority: .utility) { @MainActor in
+            let results = await request.value
+            guard !Task.isCancelled, finish(results) else { return }
+            onBackgroundUpdate?()
+        }
+    }
+
+    /// Applies a finished server layout request; returns whether the resolved
+    /// defaults changed from `previousResolved`.
+    private func finishServerDefaultsRequest(
+        results: [String: Result<ServerHomeLayout?, AppError>],
+        representatives: [ResolvedAccount],
+        scope: [String],
+        requestScope: [String],
+        requestID: UUID,
+        now: Date,
+        previousResolved: HomeResolvedRowDefaults?,
+        inventoryOwner: HomeLoadLibraryInventory?
+    ) -> Bool {
+        guard serverRequestID == requestID,
+              visibility.rowCustomization?.defaults == .matchServer else { return false }
         serverRequest = nil
         let previous = cachedServerDefaults?.scope == scope ? cachedServerDefaults?.defaults : nil
         var resolved = HomeResolvedRowDefaults(mode: representatives.count > 1 ? .combined : .server)
@@ -158,7 +239,7 @@ public final class HomeLibraryVisibilityModel {
             case .success(nil):
                 resolved.fallbackAccountIDs.insert(source.account.id)
             case let .failure(error):
-                guard error != .cancelled else { return }
+                guard error != .cancelled else { return false }
                 failures[source.account.id] = error
                 let retained = previous?.serverRows.filter { $0.accountID == source.account.id } ?? []
                 resolved.serverRows += retained
@@ -171,7 +252,7 @@ public final class HomeLibraryVisibilityModel {
         }
         if representatives.count == 1, !failures.isEmpty {
             serverMatchFailures = failures
-            return
+            return false
         }
         if resolved.mode == .combined {
             let shared = HomeRowChoice.shared.map(\.id)
@@ -189,6 +270,7 @@ public final class HomeLibraryVisibilityModel {
         inventoryOwner?.accept()
         serverMatchFailures = failures
         if !failures.isEmpty { lastServerCheck = nil }
+        return resolved != previousResolved
     }
 
     private nonisolated static func loadServerLayouts(
@@ -255,6 +337,47 @@ public final class HomeLibraryVisibilityModel {
         guard updated != visibility else { return }
         visibility = updated
         store.save(visibility)
+    }
+
+    public func setShufflesRowsDaily(_ enabled: Bool) {
+        guard visibility.shufflesRowsDaily != enabled else { return }
+        visibility.shufflesRowsDaily = enabled
+        store.save(visibility)
+    }
+
+    public func setRowPinned(_ id: HomeRowID, pinned: Bool) {
+        guard visibility.isRowPinned(id) != pinned else { return }
+        visibility.setRowPinned(id, pinned: pinned)
+        store.save(visibility)
+    }
+
+    public func setHomeRowAppearance(_ appearance: HomeRowAppearance, for id: HomeRowID) {
+        var updated = visibility
+        updated.setHomeRowAppearance(appearance, for: id)
+        guard updated != visibility else { return }
+        visibility = updated
+        store.save(visibility)
+    }
+
+    public func setUpcomingCategories(_ categories: Set<UpcomingHomeCategory>, for id: HomeRowID) {
+        var updated = visibility
+        updated.setUpcomingCategories(categories, for: id)
+        guard updated != visibility else { return }
+        visibility = updated
+        store.save(visibility)
+    }
+
+    @discardableResult
+    public func addUpcomingRow(name: String, categories: Set<UpcomingHomeCategory>,
+                               appearance: HomeRowAppearance = .init(), catalog: HomeSectionCatalog) throws -> HomeRowID {
+        let id = HomeRowID.upcomingCopy(UUID())
+        var updated = visibility
+        updated.setUpcomingCategories(categories, for: id)
+        updated.setHomeRowName(name, for: id)
+        updated.setHomeRowAppearance(appearance, for: id)
+        visibility = try catalog.settingVisible(true, id: id, in: updated)
+        store.save(visibility)
+        return id
     }
 
     public func setEmptyHomeRowDismissed(_ dismissed: Bool, id: HomeRowID) {
@@ -453,6 +576,13 @@ public final class HomeLibraryVisibilityModel {
     }
 
     // MARK: - Per-library mutation
+
+    @discardableResult
+    public func setIncluded(_ included: Bool, library: AggregatedLibrary, choices: [AggregatedLibrary]) -> Bool {
+        guard choices.contains(library), isVisibleOnHome(library) != included else { return false }
+        setEnabled(included, for: library.key)
+        return true
+    }
 
     /// Turns a library on/off and persists immediately.
     public func setEnabled(_ enabled: Bool, for key: String) {

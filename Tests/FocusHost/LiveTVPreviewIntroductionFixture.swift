@@ -33,7 +33,9 @@ struct LiveTVPreviewIntroductionFixture: View {
             defaults: defaults, namespace: profile == ProfileStore.defaultProfileID ? nil : profile
         )
         var browsing = store.load()
-        browsing.startsWithCategories = false
+        let changesStartView = arguments.contains("--change-live-tv-start-view")
+        browsing.startsWithCategories = changesStartView
+        if changesStartView { browsing.chooseAutoPreview(false) }
         store.save(browsing)
         if arguments.contains("--preview-refresh-catalog") {
             var selected = store.load()
@@ -133,6 +135,12 @@ struct LiveTVPreviewIntroductionFixture: View {
     private func nativeContent(for destination: NavigationRailDestination) -> some View {
         if destination == .liveTV {
             LiveTVNavigationContainer { liveTV }
+        } else if ProcessInfo.processInfo.arguments.contains("--change-live-tv-start-view") {
+            Button("Open to Guide") {
+                var saved = store.load()
+                saved.startsWithCategories = false
+                store.save(saved)
+            }
         } else {
             Button("Fixture destination") {}
         }
@@ -169,15 +177,17 @@ struct LiveTVPreviewIntroductionFixture: View {
             preferencesNamespace: namespace,
             sourceApprovalContext: { approval }
         ) { playback in
-            Color.black.onAppear { previewStarted = true }
+            let videoFixture = ProcessInfo.processInfo.arguments.contains("--preview-video-fixture")
+            (videoFixture ? Color(red: 1, green: 0, blue: 1) : .black)
+                .preference(key: LiveTVPreviewVideoKey.self, value: videoFixture ? playback.reportingID : nil)
+                .onAppear { previewStarted = true }
                 .onChange(of: playback.reportingID, initial: true) { _, id in playbackID = id }
         }
-        .overlayPreferenceValue(PrototypeBrowseBoundsKey.self) { anchors in
+        .overlayPreferenceValue(PrototypeHeroBoundsKey.self) { anchors in
             GeometryReader { geometry in
-                if let artwork = anchors["artwork"] {
+                if let header = anchors["content"] {
                     let origin = geometry.frame(in: .global).minY
-                    let searchY = anchors["sidebar-search"].map { geometry[$0].minY + origin } ?? -1
-                    Text(verbatim: "\(searchY),\(geometry[artwork].minY + origin),\(origin)")
+                    Text(verbatim: "\(geometry[header].minY + origin)")
                         .font(.caption2)
                         .accessibilityIdentifier("preview-browse-top-alignment")
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)

@@ -1,4 +1,5 @@
 @testable import AppRuntime
+@testable import TrackerRuntime
 import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
@@ -311,7 +312,7 @@ final class UniversalWatchlistMembershipTests: XCTestCase {
         let host = try await UniversalWatchlistHostDouble()
         let added = await host.performUniversalWatchlist(adding: true, item: promotedSeries)
         XCTAssertTrue(added)
-        host.accountsProviders.accountStore.setActiveAccountIDs([])
+        host.profiles.setActiveAccountIDs([], for: host.profiles.activeProfileID)
         host.accountsProviders.reloadAccounts()
         XCTAssertTrue(host.accountsProviders.resolvedActiveAccounts.isEmpty)
 
@@ -360,6 +361,14 @@ final class UniversalWatchlistMembershipTests: XCTestCase {
     }
 
     func testConfirmedExternalRemovalBecomesGlobalRemoval() async throws {
+        try await checkExternalRemoval(preserveInitialAdd: false)
+    }
+
+    func testProtectedAddAndEmptyRefreshRetainLocalAndPeerMembership() async throws {
+        try await checkExternalRemoval(preserveInitialAdd: true)
+    }
+
+    private func checkExternalRemoval(preserveInitialAdd: Bool) async throws {
         let host = try await UniversalWatchlistHostDouble()
         let profileID = host.profiles.activeProfileID
         let imdb = WatchlistExternalID(namespace: .imdb, value: "tt32")!
@@ -391,6 +400,7 @@ final class UniversalWatchlistMembershipTests: XCTestCase {
         )!
         let source = RuntimeWatchlistDestination(
             rawID: "source",
+            preserveAdd: preserveInitialAdd,
             entries: []
         )
         let peer = RuntimeWatchlistDestination(
@@ -413,7 +423,12 @@ final class UniversalWatchlistMembershipTests: XCTestCase {
         let destinations: [any WatchlistDestination] = [source, peer]
         let reconciler = WatchlistReconciler(
             registry: WatchlistDestinationRegistry(destinations),
-            mutationStore: mutationStore
+            mutationStore: mutationStore,
+            onWriteSucceeded: { _, id in
+                if preserveInitialAdd, id == source.id {
+                    XCTFail("Preserving an entry must not publish a planning write")
+                }
+            }
         )
         for destination in destinations {
             let key = WatchlistMutationKey(
@@ -427,12 +442,36 @@ final class UniversalWatchlistMembershipTests: XCTestCase {
                 target: target,
                 destinationID: destination.id
             )
-            try await mutationStore.markSucceeded(key)
+            if !preserveInitialAdd || destination.id != source.id {
+                try await mutationStore.markSucceeded(key)
+            }
         }
         host.universalWatchlistMutationStore = mutationStore
         host.universalWatchlistReconciler = reconciler
         host.universalWatchlistDestinationIDs = Set(destinations.map(\.id))
         host.universalWatchlistProfileID = "\(profileID)#test"
+
+        if preserveInitialAdd {
+            let drained = await reconciler.drain(profileID: profileID)
+            XCTAssertEqual(drained, 1)
+            await host.refreshNativeWatchlistView()
+            XCTAssertEqual(host.universalWatchlist.activeSnapshot.intentsByAliasID[aliasID]?.desiredState, .present)
+            XCTAssertTrue(host.universalWatchlistUnion.activeAliasIDs.contains(aliasID))
+            let peerWrites = await peer.appliedStates()
+            XCTAssertTrue(peerWrites.isEmpty)
+            try await reconciler.identityEvidenceChanged(profileID: profileID, desiredState: .present, target: target)
+            let replayed = await reconciler.drain(profileID: profileID)
+            XCTAssertEqual(replayed, 0)
+
+            // A later actual planning observation can again establish real membership.
+            await source.setEntries([WatchlistDestinationEntry(
+                kind: .movie, externalIDs: [imdb],
+                binding: WatchlistDestinationBinding(destinationID: source.id, opaqueValue: imdb.value)!,
+                presentation: evidence.presentation
+            )!])
+            await host.refreshNativeWatchlistView()
+            await source.setEntries([])
+        }
 
         await host.refreshNativeWatchlistView()
 
@@ -919,6 +958,28 @@ final class UniversalWatchlistConnectionTests: XCTestCase {
         }
     }
 
+    func testRevisitPicksUpAnExternallyAddedMovieWithoutLocalIntent() async throws {
+        let (host, destination, _) = try await makeReadyHost()
+        await host.refreshWatchlistOnRevisit()
+        let title = "Added outside Plozz"
+        let imdb = WatchlistExternalID(namespace: .imdb, value: "tt1234567")!
+        await destination.setEntries([WatchlistDestinationEntry(
+            kind: .movie, externalIDs: [imdb],
+            binding: WatchlistDestinationBinding(destinationID: destination.id, opaqueValue: imdb.value)!,
+            presentation: MediaAliasPresentation(title: title)
+        )!])
+        host.activeProfileAwaitsUnlock = true
+        await host.refreshWatchlistOnRevisit()
+        let readsWhileLocked = await destination.fetchCount()
+        XCTAssertEqual(readsWhileLocked, 1)
+        XCTAssertTrue(host.resolvedUniversalWatchlistItems(candidates: []).isEmpty)
+
+        host.activeProfileAwaitsUnlock = false
+        await host.refreshWatchlistOnRevisit()
+        XCTAssertEqual(host.resolvedUniversalWatchlistItems(candidates: []).map(\.title), [title])
+        XCTAssertTrue(host.universalWatchlist.activeSnapshot.intentsByAliasID.isEmpty)
+    }
+
     func testReadyConnectionChangeResumesMutationsAndRefreshesNativeCache() async throws {
         let (host, destination, store) = try await makeReadyHost()
 
@@ -1022,7 +1083,8 @@ final class UniversalWatchlistConnectionTests: XCTestCase {
 @MainActor
 final class UniversalWatchlistHostDouble: UniversalWatchlistHost {
     let runtimeFeatureFlags = RuntimeFeatureFlags(enabled: [.universalWatchlist])
-    let profiles = ProfilesModel()
+    private let profileSuite = "UniversalWatchlistHostDouble.\(UUID().uuidString)"
+    let profiles: ProfilesModel
     let universalWatchlist = WatchlistModel()
     let mediaAliasLedger: MediaAliasLedgerModel
     let identityIndex = IdentityIndexModel(
@@ -1042,6 +1104,7 @@ final class UniversalWatchlistHostDouble: UniversalWatchlistHost {
     var universalWatchlistNativeViewLoaded = false
     var universalWatchlistDestinationIDs: Set<WatchlistDestinationID> = []
     var universalWatchlistRefreshGeneration: UInt64 = 0
+    var nativeWatchlistRefreshInFlight: WatchlistReconciler?
     var universalWatchlistProfileID: String?
     var plexWatchlistIdentityGeneration = 0
     var universalWatchlistRetryScheduler: WatchlistRetryScheduler?
@@ -1057,6 +1120,8 @@ final class UniversalWatchlistHostDouble: UniversalWatchlistHost {
     static let baseURL = URL(string: "http://plex.local:32400")!
 
     init(providerKind: ProviderKind = .plex) async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: profileSuite))
+        profiles = ProfilesModel(store: ProfileStore(defaults: defaults), defaultActiveAccountIDs: [Self.accountID])
         mediaAliasLedger = await MediaAliasLedgerModel()
         // A real signed-in account, because the write derives its provider
         // binding from one: `universalWatchlistEvidence` looks the account's
@@ -1109,9 +1174,13 @@ final class UniversalWatchlistHostDouble: UniversalWatchlistHost {
 
     func scheduleCloudPublish() { cloudPublishCount += 1 }
     func ensureTrackersScopedToActiveProfile() async {}
+
+    deinit {
+        UserDefaults(suiteName: profileSuite)?.removePersistentDomain(forName: profileSuite)
+    }
 }
 
-private actor RuntimeWatchlistDestination: WatchlistDestination {
+private actor RuntimeWatchlistDestination: WatchlistReconciliationScopedApplying {
     nonisolated let id: WatchlistDestinationID
     nonisolated let reconciliationScope: String
     nonisolated let capabilities = WatchlistDestinationCapabilities(
@@ -1124,15 +1193,18 @@ private actor RuntimeWatchlistDestination: WatchlistDestination {
     private var entries: [WatchlistDestinationEntry]
     private var applied: [WatchlistDesiredState] = []
     private var reads = 0
+    private let preserveAdd: Bool
 
     init(
         rawID: String,
         reconciliationScope: String? = nil,
+        preserveAdd: Bool = false,
         entries: [WatchlistDestinationEntry]
     ) {
         id = WatchlistDestinationID(rawValue: rawID)!
         self.reconciliationScope = reconciliationScope ?? rawID
         self.entries = entries
+        self.preserveAdd = preserveAdd
     }
 
     func fetchEntries() async throws -> [WatchlistDestinationEntry] {
@@ -1165,6 +1237,23 @@ private actor RuntimeWatchlistDestination: WatchlistDestination {
 
     func appliedStates() -> [WatchlistDesiredState] {
         applied
+    }
+
+    func apply(
+        _ desiredState: WatchlistDesiredState, to binding: WatchlistDestinationBinding,
+        expectedReconciliationScope: String
+    ) async throws {
+        _ = try await applyReportingMembership(desiredState, to: binding, expectedReconciliationScope: expectedReconciliationScope)
+    }
+
+    func applyReportingMembership(
+        _ desiredState: WatchlistDesiredState, to binding: WatchlistDestinationBinding,
+        expectedReconciliationScope: String
+    ) async throws -> WatchlistApplyOutcome {
+        guard reconciliationScope == expectedReconciliationScope else { throw WatchlistDestinationError.authenticationRequired }
+        if preserveAdd, desiredState == .present { return .preservedNonMember }
+        try await apply(desiredState, to: binding)
+        return .confirmed
     }
 }
 

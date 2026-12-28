@@ -29,13 +29,72 @@ final class RelatedTitlesLoaderTests: XCTestCase {
         sources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
         fetch: (@Sendable (MediaSourceRef) async -> MediaItem?)? = nil,
         batches: [String: @Sendable ([String]) async -> [MediaItem]] = [:],
+        scope: @escaping @MainActor () -> LibraryMatchScope? = { .unrestricted },
         search: @escaping @Sendable (String, Int) async -> [MediaItem] = { _, _ in [] }
     ) -> RelatedTitlesLoader {
         RelatedTitlesLoader(
             resolver: .init(providers: [Titles(titles: titles)]),
             store: RelatedTitlesStore(directory: nil), search: search,
-            indexedLibrarySources: sources, loadIndexedItem: fetch, loadIndexedBatches: batches
+            indexedLibrarySources: sources, loadIndexedItem: fetch, loadIndexedBatches: batches,
+            libraryScope: scope
         )
+    }
+
+    func testDisabledXtreamCopiesCannotClaimOrDisplaceExternalRecommendations() async {
+        let movie = title(0)
+        let show = RelatedTitle(title: "Related show", kind: .series, providerIDs: ["Tmdb": "81"], source: .tmdb)
+        let disabled = LibraryMatchScope(accountIDs: ["iptv", "jf"], disabledKeys: ["iptv:movies", "iptv:series"])
+        var scope = disabled
+        let loader = loader(titles: [movie, show], sources: { candidate in
+            if candidate.kind == .series {
+                return [.init(accountID: "iptv", itemID: "show", libraryID: "series", kind: .series),
+                        .init(accountID: "other-profile", itemID: "show", libraryID: "series", kind: .series)]
+            }
+            return [.init(accountID: "iptv", itemID: "vod", libraryID: "movies", kind: .movie),
+                    .init(accountID: "iptv", itemID: "legacy", kind: .movie),
+                    .init(accountID: "jf", itemID: "native", libraryID: "movies", kind: .movie)]
+        }, scope: { scope }, search: { _, _ in XCTFail("External mode must not search"); return [] })
+        await loader.load(for: seed, displayMode: .includeExternal)
+        XCTAssertEqual(loader.entries.map(\.isInLibrary), [true, false])
+        XCTAssertEqual(loader.entries.first?.item.sources.map(\.id), ["jf:native"])
+        XCTAssertEqual(loader.entries.last?.item.title, show.title)
+        scope = .init(accountIDs: ["iptv"], disabledKeys: ["iptv:movies"])
+        XCTAssertTrue(loader.entries.isEmpty, "A retained page cannot show previous-scope ownership.")
+        await loader.load(for: seed, displayMode: .includeExternal)
+        XCTAssertEqual(loader.entries.map(\.isInLibrary), [false, true])
+        XCTAssertEqual(loader.entries.last?.item.id, "show")
+    }
+
+    func testDisabledNativeRecordAndFallbackHitsCannotDisplaceEligibleCopy() async {
+        let hidden = native(0).taggingSource("iptv").taggingLibrary("movies")
+        let enabled = native(0).taggingSource("jf").taggingLibrary("movies")
+        let loader = loader(titles: [title(0)], sources: { _ in
+            // Stale index: this copy has since moved to a disabled library.
+            [.init(accountID: "iptv", itemID: hidden.id, libraryID: "other", kind: .movie)]
+        }, fetch: { _ in hidden }, batches: ["iptv": { _ in [hidden] }],
+        scope: { .init(accountIDs: ["iptv", "jf"], disabledKeys: ["iptv:movies"]) },
+        search: { _, _ in [hidden, enabled] })
+        await loader.load(for: seed)
+        XCTAssertEqual(loader.entries.map(\.libraryItem), [enabled])
+    }
+
+    func testLibraryScopeChangeWhileSearchIsPendingDiscardsTheOldRow() async {
+        let started = expectation(description: "Initial lookup started")
+        let gate = Gate()
+        var scope: LibraryMatchScope? = .init(accountIDs: ["account"], disabledKeys: [])
+        let copy = native(0)
+        let loader = loader(titles: [title(0)], scope: { scope }, search: { _, _ in
+            started.fulfill()
+            await gate.wait()
+            return [copy]
+        })
+        let task = Task { await loader.load(for: seed) }
+        await fulfillment(of: [started], timeout: 2)
+        scope = nil
+        await gate.open()
+        await task.value
+        XCTAssertTrue(loader.entries.isEmpty)
+        XCTAssertFalse(loader.hasResolved)
     }
 
     func testIndexedRowsPreserveNativeMetadataAndStopAtTwelve() async {
@@ -108,27 +167,24 @@ final class RelatedTitlesLoaderTests: XCTestCase {
     }
 
     func testSlowColdIndexSearchDoesNotHoldBackAFullRow() async throws {
-        let started = expectation(description: "Slow first search started")
+        let laterMatches = expectation(description: "Twelve later matches found")
+        laterMatches.expectedFulfillmentCount = 12
         let release = Gate()
         let copies = (0..<24).map(native)
         let loader = loader(titles: (0..<24).map(title), search: { query, _ in
             guard let n = Int(query.split(separator: " ").last ?? "") else { return [] }
             if n == 0 {
-                started.fulfill()
                 await release.wait()
+            } else if (1...12).contains(n) {
+                laterMatches.fulfill()
             }
             return [copies[n]]
         })
         let task = Task { await loader.load(for: seed) }
-        await fulfillment(of: [started], timeout: 1)
-        let deadline = ContinuousClock.now + .seconds(1)
-        while loader.entries.count < 12, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let earlyIDs = loader.entries.map(\.item.id)
+        await fulfillment(of: [laterMatches], timeout: 2)
+        try await assertVisibleWhileLoading(Array(copies[1...12]), in: loader)
         await release.open()
         await task.value
-        XCTAssertEqual(earlyIDs, copies[1...12].map(\.id))
         XCTAssertEqual(loader.entries.map(\.item.id), copies.prefix(12).map(\.id))
     }
 
@@ -352,7 +408,7 @@ final class RelatedTitlesLoaderTests: XCTestCase {
     }
 
     func testSlowServerCannotHideReadyCardsFromAnotherAccount() async throws {
-        let started = expectation(description: "Slow batch started")
+        let fastFinished = expectation(description: "Fast batch returned")
         let gate = Gate()
         let copies = (0..<12).map { index -> MediaItem in
             var item = native(index)
@@ -366,23 +422,25 @@ final class RelatedTitlesLoaderTests: XCTestCase {
                 return [.init(accountID: copy.sourceAccountID!, itemID: copy.id, kind: .movie)]
             },
             batches: [
-                "slow": { _ in started.fulfill(); await gate.wait(); return Array(copies.prefix(6)) },
-                "fast": { _ in Array(copies.suffix(6)) }
+                "slow": { _ in await gate.wait(); return Array(copies.prefix(6)) },
+                "fast": { _ in fastFinished.fulfill(); return Array(copies.suffix(6)) }
             ]
         )
         let task = Task { await loader.load(for: seed) }
-        await fulfillment(of: [started], timeout: 2)
-        let deadline = ContinuousClock.now + .seconds(2)
-        while loader.entries.isEmpty, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let early = loader.entries.map(\.item)
-        let stillLoading = loader.isLoading
+        await fulfillment(of: [fastFinished], timeout: 2)
+        try await assertVisibleWhileLoading(Array(copies.suffix(6)), in: loader)
         await gate.open()
         await task.value
-        XCTAssertEqual(early, Array(copies.suffix(6)))
-        XCTAssertTrue(stillLoading)
         XCTAssertEqual(loader.entries.map(\.item), copies)
+    }
+
+    private func assertVisibleWhileLoading(_ items: [MediaItem], in loader: RelatedTitlesLoader) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while loader.entries.map(\.item) != items, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(loader.entries.map(\.item), items)
+        XCTAssertTrue(loader.isLoading)
     }
 
     func testBatchCancellationDoesNotBeginIndividualOrSearchFallback() async {

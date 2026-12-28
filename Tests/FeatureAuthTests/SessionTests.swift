@@ -495,6 +495,24 @@ final class AccountStoreTests: XCTestCase {
         )
     }
 
+    func testSessionRosterRechecksMutationsAndNeverCachesAnIncompleteRead() throws {
+        let secure = CountingSecureStore()
+        let first = AccountStore(secureStore: secure)
+        let second = AccountStore(secureStore: secure)
+        try first.add(account("a1"), token: "OLD")
+        let original = try XCTUnwrap(first.loadAccounts().first)
+        secure.setMetadataReadFailure(true)
+        XCTAssertEqual(first.sessionAccounts(), [original])
+        XCTAssertTrue(first.loadAccounts().isEmpty)
+        XCTAssertTrue(first.sessionAccounts().isEmpty)
+        secure.setMetadataReadFailure(false)
+        XCTAssertEqual(first.sessionAccounts(), [original])
+        try second.replaceAuthenticatedSession(account("a1").session(token: "NEW"), expected: original)
+        XCTAssertNotEqual(try XCTUnwrap(first.sessionAccounts().first).credentialRevision, original.credentialRevision)
+        try second.remove(id: original.id)
+        XCTAssertTrue(first.sessionAccounts().isEmpty)
+    }
+
     func testAnotherStoreMutationInvalidatesCachedToken() throws {
         let secure = CountingSecureStore()
         let first = AccountStore(secureStore: secure)
@@ -679,6 +697,35 @@ final class AccountStoreTests: XCTestCase {
             XCTAssertEqual(store.token(for: original.id), "NEW")
             XCTAssertNil(store.token(for: Account.stableID(for: session)))
         }
+    }
+
+    func testPlexRelinkPersistsBothGrantsAndRotatesWhenOnlyTheCloudLoginChanges() throws {
+        let secrets = InMemorySecureStore()
+        let store = AccountStore(secureStore: secrets)
+        let server = MediaServer(id: "shared", name: "Shared", baseURL: URL(string: "https://plex.invalid")!, provider: .plex)
+        let account = Account(id: "legacy", server: server, userID: "friend", userName: "Friend", deviceID: "device")
+        try store.add(account, token: "server-only")
+        XCTAssertEqual(store.plexAccountToken(for: account.id), "server-only")
+
+        var session = account.session(token: "server-only")
+        session.plexAccountToken = "cloud-first"
+        try store.replaceAuthenticatedSession(session, expected: account)
+        let restored = AccountStore(secureStore: secrets)
+        let saved = try XCTUnwrap(restored.loadAccounts().first)
+        XCTAssertEqual(saved.id, account.id)
+        XCTAssertNotEqual(saved.credentialRevision, account.credentialRevision)
+        XCTAssertEqual(restored.token(for: account.id), "server-only")
+        XCTAssertEqual(restored.plexAccountToken(for: account.id), "cloud-first")
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(session), as: UTF8.self).contains("cloud-first"))
+        XCTAssertEqual(try store.registerAuthenticatedSession(session).account.credentialRevision, saved.credentialRevision)
+
+        session.plexAccountToken = "cloud-next"
+        let renewed = try store.registerAuthenticatedSession(session).account
+        XCTAssertNotEqual(renewed.credentialRevision, saved.credentialRevision)
+        XCTAssertEqual(restored.plexAccountToken(for: account.id), "cloud-next")
+        XCTAssertEqual(restored.token(for: account.id), "server-only")
+        try store.remove(id: account.id)
+        XCTAssertNil(restored.plexAccountToken(for: account.id))
     }
 
     func testRepeatedAuthenticationKeepsRevisionAndAllowsOtherUsersOnTheSameServer() throws {

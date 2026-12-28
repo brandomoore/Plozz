@@ -58,29 +58,50 @@ public struct RegistryOfflinePlaybackResolver:
     }
 
     public func localPlaybackAsset(for item: MediaItem, versionID: String?) async -> OfflinePlaybackAsset? {
-        guard let url = await localPlaybackURL(for: item, versionID: versionID) else { return nil }
+        guard let (url, saved) = await localFile(for: item, versionID: versionID) else { return nil }
         return OfflinePlaybackAsset(
-            fileURL: url, subtitleTracks: subtitleTracks(at: url), metadata: metadata(at: url)
+            fileURL: url, subtitleTracks: subtitleTracks(at: url), metadata: metadata(at: url), duration: saved.snapshot.runtime
         )
     }
 
     public func localPlaybackURL(for item: MediaItem, versionID: String?) async -> URL? {
+        await localFile(for: item, versionID: versionID)?.0
+    }
+
+    private func localFile(for item: MediaItem, versionID: String?) async -> (URL, DownloadedMediaRecord)? {
+        func accepts(_ saved: DownloadedMediaRecord) -> Bool {
+            let offline = OfflineMode.shared.isEnabled
+            if offline, let versionID, !versionID.isEmpty, saved.versionID != versionID { return false }
+            guard item.explicitVersionSelection else { return true }
+            let account = saved.snapshot.sourceAccountID ?? saved.managedHTTPSource?.accountID ?? saved.directShareSource?.accountID
+            let itemID = saved.snapshot.sourceItemID ?? saved.managedHTTPSource?.itemID
+            guard let account, account == item.sourceAccountID, itemID == item.id else { return false }
+            guard let selected = versionID ?? item.selectedVersionID else {
+                return saved.versionID == nil && (offline || saved.quality == .original)
+            }
+            if offline { return saved.versionID == selected }
+            return saved.quality == .original && (saved.managedHTTPSource?.mediaSourceID ?? saved.versionID) == selected
+        }
         for record in await registry.playbackRecords(for: item, preferring: versionID) {
-            if OfflineMode.shared.isEnabled, let versionID, !versionID.isEmpty,
-               record.versionID != versionID { continue }
             guard await authorizesRecord(record), !Task.isCancelled else { continue }
-            if let url = localPlaybackURL(for: record) {
-                return url
+            if let file = localFile(for: record, accepting: accepts) {
+                return file
             }
         }
         return nil
     }
 
     public func localPlaybackURL(for record: DownloadedMediaRecord) -> URL? {
+        localFile(for: record, accepting: { _ in true })?.0
+    }
+
+    private func localFile(
+        for record: DownloadedMediaRecord, accepting: (DownloadedMediaRecord) -> Bool
+    ) -> (URL, DownloadedMediaRecord)? {
         if record.status == .completed,
            let url = try? storage.pinnedFileURL(for: record),
            fileManager.fileExists(atPath: url.path) {
-            return url
+            return accepting(record) ? (url, record) : nil
         }
         guard let recordURL = try? storage.replacementBackupRecordURL(
             forKey: record.identityKey
@@ -94,6 +115,7 @@ public struct RegistryOfflinePlaybackResolver:
               backupRecord.snapshot.sourceUserID == record.snapshot.sourceUserID,
               backupRecord.snapshot.sourceAccountID == record.snapshot.sourceAccountID,
               backupRecord.status == .completed,
+              accepting(backupRecord),
               let backupFolder = try? storage.replacementBackupFolderURL(
                   forKey: record.identityKey
               ) else {
@@ -103,7 +125,7 @@ public struct RegistryOfflinePlaybackResolver:
             backupRecord.localFileName
         )
         return fileManager.fileExists(atPath: backupURL.path)
-            ? backupURL
+            ? (backupURL, backupRecord)
             : nil
     }
 }

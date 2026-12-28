@@ -1,4 +1,5 @@
 #if DEBUG && canImport(UIKit)
+import CoreModels
 import XCTest
 @testable import FeaturePlayback
 
@@ -12,6 +13,8 @@ final class LiveChannelOutputGroupTests: XCTestCase {
         XCTAssertTrue(preview.outputPolicy.isAudible)
         XCTAssertTrue(preview.outputPolicy.suppressesDisplayMatching)
         group.unregister(id)
+        XCTAssertTrue(preview.outputPolicy.suppressesDisplayMatching, "Never submit fullscreen criteria while retiring a preview.")
+        XCTAssertFalse(preview.outputPolicy.sharesAudioSession)
     }
 
     func testWatchingEnablesMatchingAndReturningToGuideDisablesIt() {
@@ -80,6 +83,32 @@ final class LiveChannelOutputGroupTests: XCTestCase {
         XCTAssertTrue(second.outputPolicy.sharesAudioSession)
         group.unregister(secondID)
         group.unregister(firstID)
+    }
+
+    func testRetainedGuidePaneUsesCurrentModeOnEachTune() async throws {
+        let group = LiveChannelOutputGroup()
+        let engine = LiveEngineSpy()
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/channel.ts"))
+        let model = LiveChannelPlayerModel(
+            engine: engine, streamURL: url, outputGroup: group, allowsDisplayMatching: false
+        )
+        defer { model.stop() }
+        var tunes: [LiveChannelOutputPolicy] = []
+        engine.onLoad = { [weak engine] in
+            if let engine { tunes.append(engine.outputPolicy) }
+        }
+        await model.start()
+        model.setFastJoinAllowed(false)
+        let other = LiveEngineSpy(), otherID = UUID()
+        group.register(other, id: otherID, audible: true, allowsDisplayMatching: false, allowsFastJoin: false)
+        await model.changeSource(channelID: "second", streamURL: url)
+        group.unregister(otherID)
+        model.setAudible(true)
+        model.setFastJoinAllowed(true)
+        await model.changeSource(channelID: "third", streamURL: url)
+        XCTAssertEqual(tunes.map(\.allowsFastJoin), [true, false, true])
+        XCTAssertEqual(tunes.map(\.isAudible), [true, false, true])
+        XCTAssertTrue(tunes.allSatisfy { $0.suppressesDisplayMatching && $0.sharesAudioSession })
     }
 
     func testAudioHandoffNeverMakesBothEnginesAudible() {
@@ -161,6 +190,49 @@ final class LiveChannelOutputGroupTests: XCTestCase {
         XCTAssertEqual(first.liveLoads, 1)
         XCTAssertTrue(first.outputPolicy.isAudible)
         firstModel.stop()
+    }
+
+    func testReadinessCallbackPresentsFirstFrameImmediatelyWithoutMonitorPoll() async {
+        let engine = LiveEngineSpy()
+        engine.liveSnapshot = .init(phase: .loading, firstFrameReady: false)
+        let model = LiveChannelPlayerModel(
+            engine: engine, streamURL: URL(string: "https://example.invalid/live.ts")!
+        )
+        await model.start()
+        XCTAssertFalse(model.hasPresentedFrame)
+        engine.liveSnapshot = .init(phase: .playing, firstFrameReady: true)
+        engine.onLiveOutputReadinessChanged?()
+        XCTAssertTrue(model.hasPresentedFrame)
+        XCTAssertEqual(model.phase, .playing)
+        model.stop()
+    }
+
+    func testDisplayTransitionUnveiledFastPathAndVeiledGuard() async {
+        let transition = LiveChannelDisplayTransition()
+        var unveiledSettings = PlaybackSettings.default
+        unveiledSettings.fadeOnDynamicRangeChange = false
+        unveiledSettings.fadeOnFrameRateChange = false
+        let inlineToken = transition.beginPlayback(
+            isFullscreen: false, changesSource: false, range: nil, settings: unveiledSettings
+        )
+        XCTAssertFalse(transition.preparePlaybackImmediatelyIfUnveiled(UUID()))
+        XCTAssertTrue(transition.preparePlaybackImmediatelyIfUnveiled(inlineToken))
+
+        var veiledSettings = PlaybackSettings.default
+        veiledSettings.fadeOnDynamicRangeChange = true
+        veiledSettings.fadeOnFrameRateChange = true
+        let veiledToken = transition.beginPlayback(
+            isFullscreen: true, changesSource: true, range: .hdr10, settings: veiledSettings
+        )
+        if transition.veil.isVeiled {
+            XCTAssertFalse(
+                transition.preparePlaybackImmediatelyIfUnveiled(veiledToken),
+                "Active transition veil must wait for opacity instead of taking the unveiled fast path."
+            )
+        } else {
+            XCTAssertTrue(transition.preparePlaybackImmediatelyIfUnveiled(veiledToken))
+        }
+        transition.reset()
     }
 }
 #endif

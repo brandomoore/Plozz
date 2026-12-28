@@ -31,14 +31,16 @@ final class DownloadMutationPermit: @unchecked Sendable {
 /// flushed to the store synchronously.
 public actor DownloadedMediaRegistry {
     private let store: any DownloadedMediaStoring
+    private let permitsSourceHistory: @Sendable () -> Bool
     private var state: DownloadedMediaRegistryState
     private var lastProgressPersistence:
         [String: (date: Date, bytes: Int64)] = [:]
 
     private var continuations: [UUID: AsyncStream<DownloadProgressEvent>.Continuation] = [:]
 
-    public init(store: any DownloadedMediaStoring) {
+    public init(store: any DownloadedMediaStoring, permitsSourceHistory: @escaping @Sendable () -> Bool = { true }) {
         self.store = store
+        self.permitsSourceHistory = permitsSourceHistory
         self.state = store.load()
     }
 
@@ -86,6 +88,7 @@ public actor DownloadedMediaRegistry {
         var snapshot = snapshot
         snapshot.artworkFileName = record.snapshot.artworkFileName
         snapshot.posterArtworkFileName = record.snapshot.posterArtworkFileName
+        snapshot.logoArtworkFileName = record.snapshot.logoArtworkFileName
         snapshot.resumePosition = record.snapshot.resumePosition ?? snapshot.resumePosition
         snapshot.isPlayed = record.snapshot.isPlayed ?? snapshot.isPlayed
         record.snapshot = snapshot
@@ -105,6 +108,8 @@ public actor DownloadedMediaRegistry {
             } else if let resumePosition, resumePosition.isFinite {
                 record.snapshot.resumePosition = max(0, resumePosition)
             }
+            // Recheck the originating profile after the actor hop, once per pinned version.
+            guard permitsSourceHistory() else { return }
             try persist(record)
         }
     }
@@ -339,6 +344,7 @@ public actor DownloadedMediaRegistry {
         switch role {
         case .landscape: record.snapshot.artworkFileName = fileName
         case .poster: record.snapshot.posterArtworkFileName = fileName
+        case .logo: record.snapshot.logoArtworkFileName = fileName
         }
         record.updatedAt = Date()
         try persist(record)
@@ -598,6 +604,9 @@ public actor DownloadedMediaRegistry {
         }
         if merged.snapshot.posterArtworkFileName == nil {
             merged.snapshot.posterArtworkFileName = existing.snapshot.posterArtworkFileName
+        }
+        if merged.snapshot.logoArtworkFileName == nil {
+            merged.snapshot.logoArtworkFileName = existing.snapshot.logoArtworkFileName
         }
         return merged
     }

@@ -91,8 +91,6 @@ public final class PlexAuthViewModel {
                         switch servers.count {
                         case 0:
                             self.phase = .error("No Plex servers are available on this account.")
-                        case 1:
-                            try await self.finish(with: servers[0], token: token)
                         default:
                             self.phase = .selectingServer(servers)
                         }
@@ -110,6 +108,7 @@ public final class PlexAuthViewModel {
             } catch let error as AppError {
                 guard !Task.isCancelled else { return }
                 if error == .cancelled { return }
+                if error == .conflict { HandoffDiagnostics.emit("plex.onboarding conflict=linkFlow") }
                 self.phase = .error(error.userMessage)
             } catch {
                 guard !Task.isCancelled else { return }
@@ -194,6 +193,7 @@ public final class PlexAuthViewModel {
             } catch is CancellationError {
                 // Dismissing.
             } catch let error as AppError {
+                if error == .conflict { HandoffDiagnostics.emit("plex.onboarding conflict=serverSelection") }
                 self.phase = .error(error.userMessage)
             } catch {
                 self.phase = .error(AppError.unknown("").userMessage)

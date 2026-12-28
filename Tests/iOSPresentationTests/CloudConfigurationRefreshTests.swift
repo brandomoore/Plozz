@@ -80,11 +80,14 @@ final class CloudConfigurationRefreshTests: XCTestCase {
         }
         var configured = false
         let initial = PlozziOSSettingsModel(namespace: namespace, isSeerrConfigured: { configured })
+        XCTAssertTrue(initial.navigation.showsDiscoverInSearch)
+        initial.navigation.showsDiscoverInSearch = false
         XCTAssertFalse(initial.hero.effectiveSettings.isEnabled(.featured))
         configured = true
         XCTAssertTrue(initial.hero.effectiveSettings.isEnabled(.featured))
         initial.hero.settings.maxItems = 10
         let rebuilt = PlozziOSSettingsModel(namespace: namespace, isSeerrConfigured: { configured })
+        XCTAssertFalse(rebuilt.navigation.showsDiscoverInSearch)
         XCTAssertTrue(rebuilt.hero.effectiveSettings.isEnabled(.featured))
         rebuilt.hero.settings.setEnabled(.featured, enabled: false)
         let explicit = PlozziOSSettingsModel(namespace: namespace, isSeerrConfigured: { configured })

@@ -10,6 +10,92 @@ import CoreNetworking
 /// aggregate blank out good content already on screen.
 @MainActor
 final class HomeViewModelSnapshotHydrationTests: XCTestCase {
+    func testDurableHomeRebuildAfterSaveAndColdScopeSwitch() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = directory.appendingPathComponent("saved")
+        let cold = directory.appendingPathComponent("cold")
+        let items = makeItems(1_000)
+        let settings = HeroSettings(isEnabled: true, sources: [.featured], maxItems: 8,
+                                   trailersEnabled: false, hideWatched: false, randomLibraryKeys: [],
+                                   autoAdvance: true, autoAdvanceSeconds: 10)
+        let key = HeroConfigurationKey(settings: settings)
+        let writer = HomeContentStore(namespace: "fixture", directory: original)
+        writer.save(.init(latest: Array(items.prefix(30)), watchlist: items))
+        writer.saveHero(Array(items.prefix(8)), for: key)
+        try FileManager.default.copyItem(at: original, to: cold)
+
+        for root in [original, cold] {
+            let gate = HomeRefreshGate()
+            let entered = expectation(description: "visibility preparation")
+            let account = resolved(FakeMediaProvider(allItems: []), accountID: "a")
+            let start = ContinuousClock.now
+            let home = HomeViewModel(
+                accounts: [account], layoutStore: InMemoryHomeLayoutStore(),
+                contentStore: HomeContentStore(namespace: "fixture", directory: root),
+                prepareVisibility: { entered.fulfill(); await gate.wait() }
+            )
+            let firstHero = home.cachedHeroItems(for: settings)
+            let construction = start.duration(to: .now)
+            if root == original {
+                XCTAssertEqual(home.state.value?.watchlist.count, items.count)
+                XCTAssertEqual(firstHero?.count, 8)
+            } else {
+                XCTAssertNil(home.state.value, "Construction must not open a cold profile's files.")
+                XCTAssertNil(firstHero)
+                XCTAssertFalse(home.hasPersistedSnapshot, "Diagnostics must not trigger the cold read.")
+            }
+            let refresh = Task { await home.loadIfNeeded(for: .default) }
+            await fulfillment(of: [entered], timeout: 10)
+            XCTAssertEqual(home.state.value?.latest.count, 30)
+            XCTAssertEqual(home.state.value?.watchlist.count, items.count)
+            XCTAssertEqual(home.cachedHeroItems(for: settings)?.count, 8)
+            print("S23 scope=\(root.lastPathComponent) rows=1030 hero=8 mainConstruction=\(construction) throughRestore=\(start.duration(to: .now))")
+            home.invalidate()
+            gate.open()
+            await refresh.value
+        }
+    }
+
+    func testColdRestoreDropsRevokedAndInvalidatedScopesBeforeNetwork() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = directory.appendingPathComponent("saved")
+        HomeContentStore(directory: original).save(.init(latest: makeItems(3)))
+
+        for invalidate in [false, true] {
+            let cold = directory.appendingPathComponent("cold-\(invalidate)")
+            try FileManager.default.copyItem(at: original, to: cold)
+            let provider = FakeMediaProvider(allItems: [])
+            var allowed = true
+            let home = HomeViewModel(
+                accounts: [resolved(provider, accountID: "a")], layoutStore: InMemoryHomeLayoutStore(),
+                contentStore: HomeContentStore(directory: cold), isSnapshotAccessAllowed: { allowed }
+            )
+            let occupied = expectation(description: "worker occupied")
+            let release = DispatchSemaphore(value: 0)
+            let blocker = Task {
+                await HomeContentPrewarmer.shared.prepare {
+                    occupied.fulfill()
+                    _ = release.wait(timeout: .now() + 10)
+                    return NoOpHomeContentStore()
+                }
+            }
+            await fulfillment(of: [occupied], timeout: 10)
+            let load = Task { await home.loadIfNeeded(for: .default) }
+            let deadline = ContinuousClock.now + .seconds(2)
+            while !home.isRefreshing, .now < deadline { await Task.yield() }
+            XCTAssertTrue(home.isRefreshing)
+            XCTAssertNil(home.state.value)
+            if invalidate { home.invalidate() } else { allowed = false }
+            release.signal()
+            await blocker.value
+            await load.value
+            XCTAssertNil(home.state.value)
+            XCTAssertEqual(provider.librariesCallCount, 0)
+        }
+    }
+
     func testSilentContinueWatchingPublishesOnceBeforeUnrelatedRowsFinish() async throws {
         for kind in [ProviderKind.plex, .jellyfin, .emby] {
             for merged in [true, false] {
@@ -68,6 +154,36 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         XCTAssertFalse(home.isRefreshingContinueWatching)
     }
 
+    func testOutageKeepsOnlyFailedAccountsLastFeedUntilRecoveryOrAccessDenial() async {
+        let a = FakeMediaProvider(allItems: [], kind: .emby)
+        let b = FakeMediaProvider(allItems: [], kind: .jellyfin)
+        let first = MediaItem(id: "first", title: "First", kind: .movie)
+        let second = MediaItem(id: "second", title: "Second", kind: .movie)
+        a.continueWatchingItems = [first]
+        b.continueWatchingItems = [second]
+        let home = HomeViewModel(accounts: [resolved(a, accountID: "a"), resolved(b, accountID: "b")],
+                                 profileNamespace: UUID().uuidString, layoutStore: InMemoryHomeLayoutStore())
+        defer { home.invalidate() }
+        await home.load()
+        XCTAssertEqual(Set(home.state.value?.continueWatching.map(\.id) ?? []), [first.id, second.id])
+        a.continueWatchingError = .serverUnreachable
+        b.continueWatchingItems = []
+        await home.load(showLoadingState: false)
+        XCTAssertEqual(home.state.value?.continueWatching.map(\.id), [first.id])
+        XCTAssertEqual(home.rowFailures[.continueWatching], .serverUnreachable)
+        a.continueWatchingError = .unauthorized
+        await home.load(showLoadingState: false)
+        XCTAssertTrue(home.state.value?.continueWatching.isEmpty ?? true)
+        a.continueWatchingError = .serverUnreachable
+        await home.load(showLoadingState: false)
+        XCTAssertTrue(home.state.value?.continueWatching.isEmpty ?? true)
+        a.continueWatchingError = nil
+        a.continueWatchingItems = []
+        await home.load(showLoadingState: false)
+        XCTAssertTrue(home.state.value?.continueWatching.isEmpty ?? true)
+        XCTAssertNil(home.rowFailures[.continueWatching])
+    }
+
     func testForegroundAfterResumePublicationQueuesOneFreshPass() async throws {
         let provider = FakeMediaProvider(allItems: [])
         provider.continueWatchingItems = [MediaItem(id: "old", title: "Old", kind: .movie)]
@@ -115,6 +231,63 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         }
     }
 
+    func testFirstServerLayoutWaitSurvivesCancellationButEndsOnProviderFallback() async {
+        let gate = HomeRefreshGate()
+        let entered = expectation(description: "waiting for server layout")
+        var firstLookup = true
+        let home = HomeViewModel(
+            accounts: [resolved(FakeMediaProvider(allItems: []), accountID: "a")],
+            layoutStore: InMemoryHomeLayoutStore(),
+            contentStore: InMemoryHomeContentStore(.init(latest: makeItems(2))),
+            currentVisibility: { .default },
+            prepareHomeVisibility: { _ in
+                guard firstLookup else { return }
+                firstLookup = false
+                entered.fulfill()
+                await gate.wait()
+            }
+        )
+        defer { home.invalidate() }
+        XCTAssertTrue(home.isShowingCachedSnapshot)
+        XCTAssertTrue(home.isAwaitingServerLayout)
+        let load = Task { await home.load() }
+        await fulfillment(of: [entered], timeout: 3)
+        home.cancelPendingLoad()
+        gate.open()
+        await load.value
+        XCTAssertTrue(home.isAwaitingServerLayout)
+        await home.load()
+        XCTAssertFalse(home.isAwaitingServerLayout, "A missing layout must not leave Home on a placeholder.")
+    }
+
+    func testCachedDiscoveryRowsNeverReturnToPlaceholdersAtFirstFanout() async throws {
+        let gate = HomeRefreshGate()
+        defer { gate.open() }
+        let provider = FakeMediaProvider(allItems: [])
+        provider.latestGate = { await gate.wait() }
+        provider.librariesGate = { await gate.wait() }
+        provider.continueWatchingGate = { await gate.wait() }
+        let cached = HomeViewModel.Content(
+            continueWatching: makeItems(1), latest: makeItems(2), watchlist: makeItems(3)
+        )
+        let home = makeViewModel(provider: provider, contentStore: InMemoryHomeContentStore(cached))
+        defer { home.invalidate() }
+        let pending: Set<HomeRowKind> = [.continueWatching, .libraries]
+        XCTAssertEqual(home.loadingRows, pending)
+        let load = Task { await home.loadIfNeeded(for: .default) }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while provider.librariesCallCount == 0, ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        XCTAssertTrue(home.isRefreshing)
+        XCTAssertEqual(home.state.value?.latest, cached.latest)
+        XCTAssertFalse(home.loadingRows.contains(.recentlyAdded))
+        XCTAssertFalse(home.loadingRows.contains(.watchlist))
+        XCTAssertTrue(home.loadingRows.contains(.continueWatching))
+        gate.open()
+        await load.value
+    }
+
     func testLatestPublishesBeforeSlowContinueWatchingCompletes() async {
         let resumeGate = HomeRefreshGate()
         defer { resumeGate.open() }
@@ -142,6 +315,29 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         await load.value
         XCTAssertEqual(home.state.value?.continueWatching.first?.id, "resume")
         XCTAssertEqual(provider.librariesCallCount, 1, "Publishing a row must not restart the launch load.")
+    }
+
+    func testDiscoveryProgressDoesNotUncoverCachedResumeBeforeLiveHistoryArrives() async {
+        let gate = HomeRefreshGate()
+        defer { gate.open() }
+        let provider = FakeMediaProvider(allItems: [])
+        provider.continueWatchingGate = { await gate.wait() }
+        provider.continueWatchingItems = [MediaItem(id: "live", title: "Live", kind: .movie)]
+        provider.latestItems = [MediaItem(id: "latest", title: "Latest", kind: .movie)]
+        let home = makeViewModel(
+            provider: provider, contentStore: InMemoryHomeContentStore(snapshot(cwIDs: ["cached"]))
+        )
+        let load = Task { await home.loadIfNeeded(for: .default) }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while home.state.value?.latest.first?.id != "latest", ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        XCTAssertEqual(home.state.value?.latest.first?.id, "latest")
+        XCTAssertTrue(home.loadingRows.contains(.continueWatching))
+        gate.open()
+        await load.value
+        XCTAssertFalse(home.loadingRows.contains(.continueWatching))
+        XCTAssertEqual(home.state.value?.continueWatching.map(\.id), ["live"])
     }
 
     func testUnwatchedResetDuringLoadSurvivesLateContinueWatchingPublication() async {
@@ -174,6 +370,47 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
                       "The late native resume feed must not restore the reset item's progress.")
         XCTAssertNil(home.state.value?.latest.first?.resumePosition)
         XCTAssertEqual(home.state.value?.latest.first?.playedPercentage, 0)
+    }
+
+    func testNavigationLibrariesOnlyReserveAuthorizedRowsUntilInventoryArrives() async throws {
+        func library(_ id: String, account: String = "a", kind: ProviderKind = .jellyfin) -> AggregatedLibrary {
+            AggregatedLibrary(
+                accountID: account, accountName: account, serverName: "Server", providerKind: kind,
+                library: MediaLibrary(id: id, title: id, kind: .movie)
+            )
+        }
+        let movies = library("movies")
+        let known = [library("hidden"), library("old", account: "b"), library("wrong", kind: .plex), movies]
+        let ids = known.map { HomeRowID.library($0.key, kind: .recentlyAdded) }
+        let custom = HomeLibraryVisibility(
+            disabledKeys: ["a:hidden"], rowCustomization: .init(defaults: .custom, order: ids, shown: Set(ids))
+        )
+        var unmerged = HomeLibraryVisibility(mergeLibrariesOnHome: false)
+        unmerged.setLibraryRowEnabled(true, libraryKey: movies.key, kind: .recentlyAdded)
+        for visibility in [custom, unmerged] {
+            let provider = FakeMediaProvider(allItems: [])
+            var authorized = true
+            let home = HomeViewModel(
+                accounts: [resolved(provider, accountID: "a")], layoutStore: InMemoryHomeLayoutStore(),
+                contentStore: InMemoryHomeContentStore(.init(latest: makeItems(1))),
+                currentVisibility: { visibility }, isSnapshotAccessAllowed: { authorized }
+            )
+            defer { home.invalidate() }
+            let cached = try XCTUnwrap(home.state.value)
+            func rows() -> [HomePresentationRow] {
+                home.presentationRows(rows: [], content: cached, visibility: visibility, loadingLibraries: known)
+            }
+            XCTAssertEqual(rows().map(\.id), [.library(movies.key, kind: .recentlyAdded)])
+            guard case let .library(row) = rows().first?.source else { return XCTFail("Missing library slot") }
+            XCTAssertTrue(row.isLoading && row.section.items.isEmpty)
+            XCTAssertTrue(cached.libraries.isEmpty && cached.librarySections.isEmpty)
+            XCTAssertEqual(provider.librariesCallCount, 0)
+            authorized = false
+            XCTAssertTrue(rows().isEmpty)
+            authorized = true
+            await home.load()
+            XCTAssertTrue(rows().isEmpty, "A completed empty inventory supersedes navigation hints.")
+        }
     }
 
     func testUnmergedRowsPublishBeforeSlowResumeAndRemainingLibraryRequests() async {
@@ -863,18 +1100,31 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
     func testViewTaskCancellationKeepsCompletedModelOwnedRefresh() async {
         let store = InMemoryHomeContentStore(snapshot(cwIDs: ["cachedA"]))
         let provider = FakeMediaProvider(allItems: [])
-        provider.librariesGate = {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        let vm = makeViewModel(provider: provider, contentStore: store)
+        provider.continueWatchingItems = [MediaItem(id: "fresh", title: "Fresh", kind: .movie)]
+        let gate = HomeRefreshGate()
+        defer { gate.open() }
+        provider.librariesGate = { await gate.wait() }
+        let exported = expectation(description: "Top Shelf receives the accepted live Home row")
+        let vm = HomeViewModel(
+            accounts: [resolved(provider, accountID: "a")],
+            layoutStore: InMemoryHomeLayoutStore(), contentStore: store,
+            contentPublisher: { history, _ in
+                XCTAssertEqual(history.map(\.id), ["fresh"])
+                XCTAssertEqual(history.map(\.sourceAccountID), ["a"])
+                exported.fulfill()
+            }
+        )
+        defer { vm.invalidate() }
 
         let first = Task { await vm.loadIfNeeded(for: .default) }
         while provider.librariesCallCount == 0 {
             await Task.yield()
         }
         first.cancel()
+        gate.open()
         await first.value
 
+        XCTAssertEqual(vm.state.value?.continueWatching.map(\.id), ["fresh"])
         XCTAssertFalse(
             vm.isShowingCachedSnapshot,
             "View-task cancellation must not discard a completed model-owned refresh"
@@ -885,6 +1135,7 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
             1,
             "Reappearance must not repeat the already-completed fan-out"
         )
+        await fulfillment(of: [exported], timeout: 2)
     }
 
     func testCoveredHomeDefersLoadsUntilItsOwnerAllowsThem() async {
@@ -1182,8 +1433,8 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
                 case let .library(row):
                     XCTAssertTrue(row.section.items.isEmpty)
                     XCTAssertNotNil(row.issue)
-                case .liveTV:
-                    XCTFail("Unexpected Live TV row")
+                case .liveTV, .releases:
+                    XCTFail("Unexpected row source")
                 }
                 allowed = false
                 home.cancelPendingLoad()
@@ -1481,6 +1732,30 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         XCTAssertEqual(loadedContent(vm)?.continueWatching, [])
         XCTAssertFalse(vm.hasLiveContinueWatching)
         XCTAssertEqual(vm.rowFailures[.continueWatching], .serverUnreachable)
+    }
+
+    func testColdFirstAppearanceRetainsDiscoveryButNotResumeDuringOutage() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = directory.appendingPathComponent("saved")
+        let cold = directory.appendingPathComponent("cold")
+        var cached = snapshot(cwIDs: ["last-session-resume"])
+        cached.latest = [MediaItem(id: "discovery", title: "Discovery", kind: .movie)]
+        HomeContentStore(directory: original).save(cached)
+        try FileManager.default.copyItem(at: original, to: cold)
+        let provider = FakeMediaProvider(allItems: [])
+        provider.continueWatchingError = .serverUnreachable
+        provider.latestError = .serverUnreachable
+        let home = makeViewModel(provider: provider, contentStore: HomeContentStore(directory: cold))
+        defer { home.invalidate() }
+        XCTAssertNil(home.state.value)
+
+        await home.loadIfNeeded(for: .default)
+
+        XCTAssertEqual(home.state.value?.latest.map(\.id), ["discovery"])
+        XCTAssertEqual(home.state.value?.continueWatching, [])
+        XCTAssertFalse(home.hasLiveContinueWatching)
+        XCTAssertEqual(home.rowFailures[.continueWatching], .serverUnreachable)
     }
 }
 

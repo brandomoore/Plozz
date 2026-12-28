@@ -4,6 +4,22 @@ import XCTest
 @testable import ProviderSilo
 
 extension SiloProviderTests {
+    func testLastEpisodeDateAddedUsesSeriesSortButNotForEpisodeInventory() async throws {
+        let raw = try credential().encoded()
+        let http = SiloHTTPStub(["/api/v2/catalog": #"{"items":[],"total":0,"total_exact":true,"window_cursor":""}"#])
+        let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
+        XCTAssertTrue(provider.supportedSortFields(in: "library", kind: .series).contains(.lastEpisodeDateAdded))
+        XCTAssertFalse(provider.supportedSortFields(in: "library", kind: .episode).contains(.lastEpisodeDateAdded))
+        var page = PageRequest(sort: .init(field: .lastEpisodeDateAdded, direction: .descending))
+        _ = try await provider.items(in: "library", kind: .series, page: page)
+        page.sort.direction = .ascending
+        _ = try await provider.items(in: "library", kind: .series, page: page)
+        _ = try await provider.libraryQueryEpisodeInventory(in: "library", page: page)
+        let requests = await http.requests
+        XCTAssertEqual(requests.map { $0.queryItems.first { $0.name == "sort" }?.value },
+                       ["-latest_episode_added", "latest_episode_added", "title"])
+    }
+
     func testLibraryRottenTomatoesSortRequiresLiveRatingCapability() async throws {
         let raw = try credential().encoded()
         let http = SiloHTTPStub([

@@ -182,7 +182,7 @@ private struct PublicMetaDBSubmitRatingView: View {
                     Picker("Score out of 100", selection: $score) {
                         ForEach(0...100, id: \.self) { value in Text(value, format: .number).tag(value) }
                     }
-                    .pickerStyle(.menu)
+                    .settingsMenuPicker()
                     .accessibilityLabel("Score out of 100")
                     .accessibilityValue(Text(score, format: .number))
                     .accessibilityIdentifier("publicmetadb.rating.score")

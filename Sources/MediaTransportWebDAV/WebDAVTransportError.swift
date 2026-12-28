@@ -31,6 +31,19 @@ func mapWebDAVError(_ error: Error) -> MediaTransportError {
     }
 
     HandoffDiagnostics.emit("webdav TRANSPORT_FAILURE error=\(transportError.description)")
+    NetworkFileRequestCapture.current?.update { request in
+        switch transportError {
+        case .tooManyRedirects: request.rejection = .tooManyRedirects
+        case .responseTooLarge: request.rejection = .responseTooLarge
+        case .tooManyEntries: request.rejection = .tooManyEntries
+        case .protocolError(let status, _):
+            request.rejection = .protocolError
+            if (100...599).contains(status) { request.status = status }
+        default:
+            // Only exact, known category names cross the adapter boundary.
+            request.rejection = .init(rawValue: transportError.description)
+        }
+    }
     switch transportError {
     case .cancelled:
         return .cancelled

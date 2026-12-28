@@ -517,6 +517,36 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         )
     }
 
+    func testAccountListsShareGuideRankingAndOrderWithoutChangingCombinedFilters() async throws {
+        func station(_ id: String, _ number: Int, _ name: String, source: String = "home") -> LiveTVPrototypeChannel {
+            .init(id: id, number: number, name: name, category: "Music", symbol: "tv", accent: 0,
+                  source: .iptv, tagline: "", configuredSourceID: source)
+        }
+        let hidden = station("hidden", 22, "Café North")
+        let model = LiveTVPrototypeModel(channels: [
+            station("other", 2, "Café", source: "away"), station("a", 2, "Café South"),
+            station("b", 20, "Concerts"), hidden
+        ])
+        for id in ["b", "a", "other"] {
+            model.toggleFavorite(id)
+            model.tune(id)
+            XCTAssertTrue(model.recordWatched(id))
+        }
+        XCTAssertTrue(model.hideChannel(hidden))
+        model.configuredSourceID = "away"
+        model.query = "cafe"
+        let all = try await model.channelIDs(sourceID: "home", list: .all, query: "2")
+        let favorites = try await model.channelIDs(sourceID: "home", list: .favorites, query: "music")
+        let recent = try await model.channelIDs(sourceID: "home", list: .recent, query: "")
+        let recoverable = try await model.channelIDs(sourceID: "home", list: .hidden, query: "cafe")
+        XCTAssertEqual(all, ["a", "b"])
+        XCTAssertEqual(favorites, ["b", "a"])
+        XCTAssertEqual(recent, ["a", "b"])
+        XCTAssertEqual(recoverable, ["hidden"])
+        XCTAssertEqual(model.visibleChannels.map(\.id), ["other"])
+        XCTAssertEqual(model.query, "cafe")
+    }
+
     func testSearchIsDiacriticInsensitiveAndRanksExactNumberFirst() {
         let model = LiveTVPrototypeModel()
 
@@ -1084,6 +1114,167 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         XCTAssertEqual(model.favoriteIDs, [channels[0].id])
     }
 
+    func testLineupRevisionsAndIncludesLibraryChannelsTrackInitialAndUpdatedStates() throws {
+        let iptv = LiveTVPrototypeChannel(
+            id: "iptv-1", number: 1, name: "IPTV One", category: "News",
+            symbol: "tv", accent: 0, source: .iptv, tagline: ""
+        )
+        let library = LiveTVPrototypeChannel(
+            id: "plozz-1", number: 2, name: "Library One", category: "Movies",
+            symbol: "film", accent: 1, source: .plozz, tagline: ""
+        )
+
+        let libraryFirst = LiveTVPrototypeModel(channels: [library])
+        XCTAssertTrue(libraryFirst.includesLibraryChannels)
+        XCTAssertGreaterThan(libraryFirst.channelsRevision, 0)
+        XCTAssertGreaterThan(libraryFirst.guideChannelsRevision, 0)
+
+        let model = LiveTVPrototypeModel(channels: [iptv])
+        XCTAssertFalse(model.includesLibraryChannels)
+        let initialChannelsRevision = model.channelsRevision
+        let initialGuideRevision = model.guideChannelsRevision
+        XCTAssertGreaterThan(initialChannelsRevision, 0)
+        XCTAssertGreaterThan(initialGuideRevision, 0)
+
+        try model.replaceChannels([iptv, library])
+        XCTAssertTrue(model.includesLibraryChannels)
+        XCTAssertGreaterThan(model.channelsRevision, initialChannelsRevision)
+        XCTAssertGreaterThan(model.guideChannelsRevision, initialGuideRevision)
+
+        let channelsRevisionBeforeFilter = model.channelsRevision
+        let guideRevisionBeforeFilter = model.guideChannelsRevision
+        model.query = "Library"
+        XCTAssertEqual(model.channelsRevision, channelsRevisionBeforeFilter)
+        XCTAssertGreaterThan(model.guideChannelsRevision, guideRevisionBeforeFilter)
+        XCTAssertTrue(model.includesLibraryChannels)
+
+        model.query = ""
+        let channelsRevisionBeforeRemoval = model.channelsRevision
+        try model.replaceChannels([iptv])
+        XCTAssertFalse(model.includesLibraryChannels)
+        XCTAssertGreaterThan(model.channelsRevision, channelsRevisionBeforeRemoval)
+    }
+
+    func testRefreshRecentGuideRowsPrefixReplacementAndFallbacks() throws {
+        let channels = (1...5).map { index in
+            LiveTVPrototypeChannel(
+                id: "ch-\(index)", number: index, name: "Channel \(index)",
+                category: index == 5 ? "Movies" : "News",
+                symbol: "tv", accent: index % 6, source: .iptv, tagline: ""
+            )
+        }
+        let model = LiveTVPrototypeModel(channels: channels)
+        XCTAssertTrue(model.showsRecentChannels)
+
+        func watch(_ id: String) -> Bool {
+            model.tune(id)
+            return model.recordWatched(id)
+        }
+
+        // 0 -> 1 -> 2 -> 3 growth fallback
+        var revision = model.guideChannelsRevision
+        XCTAssertTrue(watch("ch-1"))
+        XCTAssertGreaterThan(model.guideChannelsRevision, revision)
+        XCTAssertEqual(model.guideChannels.prefix(1).map(\.channel.id), ["ch-1"])
+        XCTAssertEqual(model.guideEntry(for: .init(channelID: "ch-1", section: .recent))?.startsSection, true)
+        XCTAssertEqual(model.guideRowIndex(near: .init(channelID: "ch-1", section: .recent)), 0)
+
+        XCTAssertTrue(watch("ch-2"))
+        XCTAssertEqual(model.guideChannels.prefix(2).map(\.channel.id), ["ch-2", "ch-1"])
+        XCTAssertEqual(model.guideEntry(for: .init(channelID: "ch-2", section: .recent))?.startsSection, true)
+        XCTAssertEqual(model.guideEntry(for: .init(channelID: "ch-1", section: .recent))?.startsSection, false)
+
+        XCTAssertTrue(watch("ch-3"))
+        XCTAssertEqual(model.guideChannels.prefix(3).map(\.channel.id), ["ch-3", "ch-2", "ch-1"])
+        XCTAssertEqual(model.guideChannels.filter { $0.section == .recent }.count, 3)
+
+        // 3-recent reorder fast path (replacePrefix)
+        revision = model.guideChannelsRevision
+        XCTAssertTrue(watch("ch-1"))
+        XCTAssertGreaterThan(model.guideChannelsRevision, revision)
+        XCTAssertEqual(model.guideChannels.prefix(3).map(\.channel.id), ["ch-1", "ch-3", "ch-2"])
+        XCTAssertEqual(model.guideChannels.prefix(3).map(\.startsSection), [true, false, false])
+        for (index, row) in model.guideChannels.enumerated() {
+            XCTAssertEqual(model.guideEntry(for: row.id), row)
+            XCTAssertEqual(model.guideRowIndex(near: row.id), index)
+        }
+
+        // Re-watching the current top recent channel leaves guide rows unchanged.
+        revision = model.guideChannelsRevision
+        XCTAssertTrue(watch("ch-1"))
+        XCTAssertEqual(model.guideChannelsRevision, revision)
+
+        // Watching a 4th channel replaces the 3-recent prefix and evicts ch-2 from .recent.
+        XCTAssertTrue(watch("ch-4"))
+        XCTAssertEqual(model.guideChannels.prefix(3).map(\.channel.id), ["ch-4", "ch-1", "ch-3"])
+        XCTAssertNil(model.guideEntry(for: .init(channelID: "ch-2", section: .recent)))
+        let ch2FallbackIndex = try XCTUnwrap(model.guideRowIndex(near: .init(channelID: "ch-2", section: .recent)))
+        XCTAssertEqual(model.guideChannels[ch2FallbackIndex].section, .channels)
+        XCTAssertEqual(model.guideChannels[ch2FallbackIndex].channel.id, "ch-2")
+        XCTAssertEqual(model.guideRowIndex(near: .init(channelID: "ch-4", section: .recent)), 0)
+        XCTAssertEqual(model.guideRowIndex(near: .init(channelID: "ch-1", section: .recent)), 1)
+        XCTAssertEqual(model.guideRowIndex(near: .init(channelID: "ch-3", section: .recent)), 2)
+
+        // showsRecentChannels == false skips recent guide rows entirely.
+        model.showsRecentChannels = false
+        revision = model.guideChannelsRevision
+        XCTAssertTrue(watch("ch-5"))
+        XCTAssertEqual(model.recentChannelIDs.prefix(3), ["ch-5", "ch-4", "ch-1"])
+        XCTAssertTrue(model.guideChannels.allSatisfy { $0.section != .recent })
+        XCTAssertEqual(model.guideChannelsRevision, revision)
+
+        // Hidden or filtered recent channels are excluded and fallback keeps indices consistent.
+        model.showsRecentChannels = true
+        XCTAssertTrue(model.hideChannel(channels[4]))
+        XCTAssertEqual(model.guideChannels.filter { $0.section == .recent }.map(\.channel.id), ["ch-4", "ch-1"])
+        XCTAssertTrue(watch("ch-2"))
+        XCTAssertEqual(model.guideChannels.filter { $0.section == .recent }.map(\.channel.id), ["ch-2", "ch-4"])
+        for (index, row) in model.guideChannels.enumerated() {
+            XCTAssertEqual(model.guideEntry(for: row.id), row)
+            XCTAssertEqual(model.guideRowIndex(near: row.id), index)
+        }
+    }
+
+    func testHomeFavoriteChannelIDsFastPaths() {
+        let limit = HomeLiveTVSnapshot.maximumCandidateCount
+        let channels = (1...(limit + 6)).map { index in
+            LiveTVPrototypeChannel(
+                id: "ch-\(index)", number: index, name: "Channel \(index)",
+                category: index > limit ? "Sports" : "News",
+                symbol: "tv", accent: index % 6, source: .iptv, tagline: "",
+                configuredSourceID: "source"
+            )
+        }
+        let model = LiveTVPrototypeModel(channels: channels)
+
+        // Empty categoryFavoriteIDs fast path: returns unhidden explicit favorites only.
+        model.toggleFavorite("ch-1")
+        model.toggleFavorite("ch-2")
+        XCTAssertTrue(model.hideChannel(channels[1]))
+        XCTAssertEqual(model.homeFavoriteChannelIDs, ["ch-1"])
+
+        // Mixed explicit + category favorites: deduplicates explicit favorites and skips hidden channels.
+        XCTAssertTrue(model.showChannel("ch-2"))
+        model.toggleFavorite("ch-\(limit + 1)")
+        XCTAssertTrue(model.hideChannel(channels[limit + 1]))
+        XCTAssertTrue(model.setCategoryRule(.init(sourceID: "source", name: "Sports", isFavorite: true)))
+        let mixed = model.homeFavoriteChannelIDs
+        XCTAssertEqual(Array(mixed.prefix(3)), ["ch-1", "ch-2", "ch-\(limit + 1)"])
+        XCTAssertFalse(mixed.contains("ch-\(limit + 2)"))
+        XCTAssertEqual(Set(mixed).count, mixed.count)
+        XCTAssertTrue(mixed.contains("ch-\(limit + 3)"))
+
+        // explicit.count >= limit fast path: caps at limit and ignores category favorites.
+        for index in 3...(limit + 2) {
+            if !model.favoriteIDs.contains("ch-\(index)") {
+                model.toggleFavorite("ch-\(index)")
+            }
+        }
+        let capped = model.homeFavoriteChannelIDs
+        XCTAssertEqual(capped.count, limit)
+        XCTAssertFalse(capped.contains("ch-\(limit + 3)"))
+    }
+
     private var hiddenChannelFixtures: [LiveTVPrototypeChannel] {
         [
             LiveTVPrototypeChannel(
@@ -1095,6 +1286,36 @@ final class LiveTVPrototypeModelTests: XCTestCase {
                 symbol: "sportscourt", accent: 1, source: .iptv, tagline: ""
             ),
         ]
+    }
+
+    func testNextProgramFindsFollowingProgramAfterCurrentOrGap() throws {
+        let base = Date(timeIntervalSince1970: 1_700_002_800)
+        let channel = LiveTVPrototypeChannel(
+            id: "ch1", number: 1, name: "News One", category: "News",
+            symbol: "tv", accent: 0, source: .iptv, tagline: ""
+        )
+        let current = LiveTVPrototypeProgram(
+            id: "p1", channelID: "ch1", title: "Current Show", subtitle: "",
+            start: base, end: base.addingTimeInterval(1800)
+        )
+        let next = LiveTVPrototypeProgram(
+            id: "p2", channelID: "ch1", title: "Next Show", subtitle: "",
+            start: base.addingTimeInterval(1800), end: base.addingTimeInterval(3600)
+        )
+        let later = LiveTVPrototypeProgram(
+            id: "p3", channelID: "ch1", title: "Later Show", subtitle: "",
+            start: base.addingTimeInterval(3600), end: base.addingTimeInterval(5400)
+        )
+        let model = LiveTVPrototypeModel(now: base.addingTimeInterval(600), scenario: .noGuide, channels: [])
+        try model.replaceCatalog(channels: [channel], programs: [later, next, current])
+
+        XCTAssertEqual(model.currentProgram(for: "ch1")?.id, "p1")
+        XCTAssertEqual(model.nextProgram(for: "ch1")?.id, "p2")
+
+        // When in a gap before the first upcoming show, nextProgram returns the earliest upcoming program.
+        model.synchronizeClock(to: base.addingTimeInterval(-300))
+        XCTAssertNil(model.currentProgram(for: "ch1"))
+        XCTAssertEqual(model.nextProgram(for: "ch1")?.id, "p1")
     }
 }
 

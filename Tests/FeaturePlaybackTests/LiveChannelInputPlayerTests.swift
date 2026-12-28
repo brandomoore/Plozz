@@ -5,6 +5,101 @@ import XCTest
 
 @MainActor
 final class LiveChannelInputPlayerTests: XCTestCase {
+    func testArchiveUsesElapsedTimeAndSeeksToZeroWithoutLiveHoldback() async throws {
+        let engine = LiveEngineSpy()
+        engine.duration = 12
+        engine.liveSnapshot.canSeekArchive = true
+        engine.liveSnapshot.position = 3
+        engine.liveSnapshot.seekableRange = nil
+        let model = LiveChannelPlayerModel(engine: engine, input: .archive(
+            url: URL(string: "https://example.invalid/program")!, httpHeaders: [:]
+        ))
+        defer { model.stop() }
+        await model.start()
+        XCTAssertTrue(model.canPause)
+        XCTAssertFalse(model.canGoLive)
+        XCTAssertFalse(model.canSeekWindow)
+        XCTAssertEqual(model.transportSeekRange, 0...12)
+        XCTAssertEqual(model.archiveDisplayTime, 3)
+        model.togglePlayPause()
+        model.seek(by: -10)
+        XCTAssertEqual(model.archiveDisplayTime, 0)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while engine.lastSeekTarget == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(engine.lastSeekTarget, 0)
+        XCTAssertEqual(model.phase, .paused)
+        XCTAssertEqual(engine.playCount, 0)
+        model.togglePlayPause()
+        XCTAssertEqual(engine.playCount, 1)
+        await model.goLive()
+        XCTAssertEqual(engine.goLiveCount, 0)
+    }
+
+    func testKnownDurationArchiveOnlySeeksWhileTheDecoderAllowsIt() async {
+        let engine = LiveEngineSpy()
+        engine.duration = 120
+        engine.liveSnapshot.position = 3
+        let model = LiveChannelPlayerModel(engine: engine, input: .archive(
+            url: URL(string: "https://example.invalid/program")!, httpHeaders: [:]
+        ))
+        defer { model.stop() }
+        await model.start()
+
+        XCTAssertTrue(model.canPause)
+        XCTAssertNil(model.transportSeekRange)
+        model.seek(to: 30, coalescing: false)
+        XCTAssertEqual(model.archiveDisplayTime, 3)
+
+        engine.liveSnapshot.canSeekArchive = true
+        model.refreshFromEngine()
+        XCTAssertEqual(model.transportSeekRange, 0...120)
+        model.seek(to: 30, coalescing: false)
+        XCTAssertEqual(model.archiveDisplayTime, 30)
+        engine.liveSnapshot.canSeekArchive = false
+        await Task.yield()
+        model.refreshFromEngine()
+        XCTAssertNil(model.transportSeekRange)
+        XCTAssertEqual(model.archiveDisplayTime, 3)
+        XCTAssertNil(engine.lastSeekTarget)
+    }
+
+    func testArchiveEndCompletesWithoutReportingInterruptionOrRetuning() async {
+        let engine = LiveEngineSpy()
+        let model = LiveChannelPlayerModel(engine: engine, input: .archive(
+            url: URL(string: "https://example.invalid/program")!, httpHeaders: [:]
+        ))
+        defer { model.stop() }
+        var failures: [LiveChannelFailureReport] = []
+        model.setSessionReporting(.init(id: UUID(), update: { _ in }, failed: { failures.append($0) }))
+        await model.start()
+        let staleReset = engine.onLiveSourceReset
+        let staleEnd = engine.onEnded
+        staleReset?()
+        XCTAssertNil(model.requestRetune())
+        engine.liveSnapshot.phase = .ended
+        model.refreshFromEngine()
+        staleEnd?()
+        XCTAssertEqual(model.phase, .completed)
+        XCTAssertFalse(model.phase.isInterrupted)
+        XCTAssertNil(model.failureReport)
+        XCTAssertTrue(failures.isEmpty)
+        XCTAssertFalse(model.canRetry)
+        XCTAssertEqual(engine.stopCount, 1)
+        XCTAssertEqual(engine.loadedInputs.count, 1)
+
+        engine.liveSnapshot.phase = .playing
+        await model.changeSource(channelID: "live", input: .stream(
+            url: URL(string: "https://example.invalid/channel")!, httpHeaders: [:]
+        ))
+        staleEnd?()
+        XCTAssertEqual(model.phase, .playing)
+        engine.onEnded?()
+        XCTAssertEqual(model.phase, .ended)
+        XCTAssertTrue(model.phase.isInterrupted)
+    }
+
     func testScheduledPauseResumeAndGoLiveDoNotRequireNativeDVRRange() async {
         let engine = LiveEngineSpy()
         engine.liveSnapshot.seekableRange = nil

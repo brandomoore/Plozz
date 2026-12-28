@@ -5,6 +5,31 @@ import XCTest
 @testable import ProviderJellyfin
 
 final class JellyfinHomeConcurrencyTests: XCTestCase {
+    func testDiscoverPagesShareOneTitleLookupLimitAndKeepCatalogOrder() async throws {
+        let http = CatalogSearchHTTP()
+        addTeardownBlock { await http.releaseAll() }
+        let provider = JellyfinProvider(session: session(.jellyfin), http: http)
+        func page(_ offset: Int) -> [MediaItem] {
+            (offset..<(offset + 7)).map {
+                MediaItem(id: "external-\($0)", title: "\($0)", kind: .movie, providerIDs: ["Tmdb": "\($0)"])
+            }
+        }
+        let first = page(1), second = page(8)
+        let load = Task {
+            async let a = provider.libraryCandidates(for: first, kind: .movie, excludingLibraries: [])
+            async let b = provider.libraryCandidates(for: second, kind: .movie, excludingLibraries: [])
+            return try await (a, b)
+        }
+        defer { load.cancel() }
+        try await waitUntil { await http.started >= 4 }
+        await http.releaseAll()
+        let (a, b) = try await load.value
+        let peak = await http.peak
+        XCTAssertEqual(peak, 4)
+        XCTAssertEqual(a.map(\.title), first.map(\.title))
+        XCTAssertEqual(b.map(\.title), second.map(\.title))
+    }
+
     func testCollectionProbesUseABoundedRefillingWindowAndPreserveAvailability() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let http = CollectionProbeHTTPClient()
@@ -31,6 +56,32 @@ final class JellyfinHomeConcurrencyTests: XCTestCase {
             XCTAssertEqual(peak, 4)
             XCTAssertEqual(libraries.map(\.id), (0..<5).map { "collection-\($0)" })
             XCTAssertEqual(libraries.map(\.hasCollections), [true, false, nil, true, true])
+        }
+    }
+
+    private actor CatalogSearchHTTP: HTTPClient {
+        var started = 0
+        var peak = 0
+        private var active = 0
+        private var waits: [CheckedContinuation<Void, Never>] = []
+        private var released = false
+
+        func releaseAll() {
+            released = true
+            for wait in waits { wait.resume() }
+            waits.removeAll()
+        }
+
+        func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+            let title = try XCTUnwrap(endpoint.queryItems.first { $0.name == "searchTerm" }?.value)
+            started += 1
+            active += 1
+            peak = max(peak, active)
+            defer { active -= 1 }
+            if !released { await withCheckedContinuation { waits.append($0) } }
+            try Task.checkCancellation()
+            let data = Data(#"{"Items":[{"Id":"library-\#(title)","Type":"Movie","Name":"\#(title)","ProviderIds":{"Tmdb":"\#(title)"}}]}"#.utf8)
+            return (data, try XCTUnwrap(HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)))
         }
     }
 

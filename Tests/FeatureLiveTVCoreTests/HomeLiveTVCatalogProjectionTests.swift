@@ -4,6 +4,52 @@ import XCTest
 
 @MainActor
 final class HomeLiveTVCatalogProjectionTests: XCTestCase {
+    func testReplacementMustPublishTheSuppliedAuthorizedSnapshot() async throws {
+        let source = LiveTVServerSource(id: "antenna", name: "Antenna", accountID: "house")
+        let context = LiveTVAuthorizedServerProvider(accountID: source.accountID, authorizationID: "active",
+                                                     kind: .iptv, provider: HomeServerProvider())
+        let imports = LiveTVPrototypeImportModel(configuration: .init(servers: [source]),
+                                                 serverProviderResolver: { _ in context })
+        let model = LiveTVPrototypeModel(channels: [])
+        func replace(_ channels: [ServerLiveTVChannel], as identity: String = "active") async -> Bool {
+            await imports.restoreCachedServerCatalogs(into: model,
+                replacing: (source, identity, .init(channels: channels, supportsGuide: false)))
+        }
+        let station = ServerLiveTVChannel(id: "12", name: "Nature", number: "7.2")
+        let initial = await replace([station])
+        XCTAssertTrue(initial)
+        let matches = try await model.channelIDs(sourceID: source.id, list: .all, query: "7.2")
+        XCTAssertEqual(matches, model.channels.map(\.id))
+        XCTAssertEqual(model.channels.first?.displayNumber, "7.2")
+        let stale = await replace([], as: "retired")
+        XCTAssertFalse(stale)
+        XCTAssertEqual(model.channels.map(\.name), ["Nature"])
+        let malformed = await replace([station, station])
+        XCTAssertFalse(malformed)
+        XCTAssertEqual(model.channels.map(\.name), ["Nature"])
+        let cleared = await replace([])
+        XCTAssertTrue(cleared)
+        XCTAssertTrue(model.channels.isEmpty)
+        XCTAssertTrue(imports.serverChannelReferences.isEmpty)
+    }
+
+    func testServerPreviewIncludesDistantSavedChannelsWithoutKeepingTheWholeLineup() throws {
+        let source = LiveTVServerSource(id: "antenna", name: "Antenna", accountID: "house")
+        let other = LiveTVServerSource(id: "other", name: "Other", accountID: "guest")
+        let channels = (0..<5_000).map { ServerLiveTVChannel(id: String($0), name: "Station \($0)") }
+        let favorite = LiveTVServerCatalog.channelID(source: source, nativeID: "4500")
+        let recent = LiveTVServerCatalog.channelID(source: source, nativeID: "4000")
+        let hidden = LiveTVServerCatalog.channelID(source: source, nativeID: "1")
+        let preferences = LiveTVPreferences(favoriteIDs: [favorite], recentChannelIDs: [recent],
+            hiddenChannels: [.init(id: hidden, name: "Station 1")], favoriteOrder: [favorite])
+        let selected = try HomeLiveTVCatalogProjection.serverPreview(channels, source: source, preferences: preferences)
+        XCTAssertEqual(selected.count, HomeLiveTVSnapshot.maximumCandidateCount + 2)
+        XCTAssertEqual(selected.suffix(2).map(\.id), ["4000", "4500"])
+        XCTAssertFalse(selected.contains { $0.id == "1" })
+        let second = try HomeLiveTVCatalogProjection.serverPreview(channels, source: other, preferences: preferences)
+        XCTAssertEqual(second, Array(channels.prefix(HomeLiveTVSnapshot.maximumCandidateCount)))
+    }
+
     func testPublishedIPTVCardsNeedNoPlaylistGuideOrNetworkRead() async throws {
         let fixture = try Fixture()
         defer { fixture.clean() }
@@ -35,9 +81,25 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
             )
         }
         let result = snapshot()
+        let serverOnly = HomeLiveTVCatalogProjection.snapshot(
+            model: model, imports: imports, profileID: fixture.profile.id, authorization: auth,
+            serverAuthorizationID: nil, serverProvider: { _ in nil }
+        )
+        XCTAssertTrue(serverOnly.channels.isEmpty)
+        XCTAssertTrue(serverOnly.recentChannels.isEmpty)
         XCTAssertEqual(result.recentChannels.map(\.name), ["Channel 4500"])
         XCTAssertEqual(result.channels.first?.name, "Channel 4000")
         XCTAssertEqual(result.channels.count, 8)
+        func spoken(_ name: String, source: String? = nil) -> [String] {
+            HomeLiveTVCatalogProjection.spokenChannels(
+                name: name, source: source, model: model, imports: imports, profileID: fixture.profile.id,
+                authorization: auth, serverAuthorizationID: "current", serverProvider: { _ in nil }
+            ).map(\.route.channelID)
+        }
+        XCTAssertEqual(spoken("channel 3123"), ["channel-3123"])
+        XCTAssertEqual(spoken("3123", source: "Playlist"), ["channel-3123"])
+        XCTAssertTrue(spoken("3123", source: "Other").isEmpty)
+        XCTAssertTrue(spoken("Channel").isEmpty)
         for _ in 0..<100 { XCTAssertEqual(snapshot(), result) }
         XCTAssertEqual(resolverCalls, 0)
         let reads = await loader.reads
@@ -54,6 +116,7 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
             authorization: auth, serverAuthorizationID: "current", serverProvider: { _ in nil }
         ))
         model.setScanHiddenChannelIDs([route.channelID])
+        XCTAssertTrue(spoken("Channel 4000").isEmpty)
         XCTAssertFalse(HomeLiveTVCatalogProjection.accepts(
             route, model: model, imports: imports, profileID: fixture.profile.id,
             authorization: auth, serverAuthorizationID: "current", serverProvider: { _ in nil }
@@ -83,6 +146,27 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
             serverAuthorizationID: "servers", serverProvider: { _ in context }
         )
         let card = try XCTUnwrap(snapshot.channels.first)
+        let renamed = HomeLiveTVCatalogProjection.snapshot(
+            model: model, imports: imports, profileID: fixture.profile.id, authorization: auth,
+            serverAuthorizationID: "servers", serverDisplayName: { _ in "Personal TV" }, serverProvider: { _ in context }
+        )
+        XCTAssertEqual(renamed.channels.first?.sourceName, "Personal TV")
+        XCTAssertEqual(renamed.channels.first?.route, card.route)
+        XCTAssertEqual(card.sourceName, source.name)
+        let independent = HomeLiveTVCatalogProjection.snapshot(
+            model: model, imports: imports, profileID: fixture.profile.id, authorization: auth,
+            serverAuthorizationID: nil, serverProvider: { _ in context }
+        )
+        let route = try XCTUnwrap(independent.channels.first?.route)
+        XCTAssertEqual(route.serverAuthorizationID, context.authorizationID)
+        XCTAssertTrue(HomeLiveTVCatalogProjection.accepts(
+            route, model: model, imports: imports, profileID: fixture.profile.id,
+            authorization: auth, serverAuthorizationID: context.authorizationID, serverProvider: { _ in context }
+        ))
+        XCTAssertFalse(HomeLiveTVCatalogProjection.accepts(
+            route, model: model, imports: imports, profileID: fixture.profile.id,
+            authorization: auth, serverAuthorizationID: "rotated", serverProvider: { _ in context }
+        ))
         XCTAssertEqual(card.name, "Channel")
         XCTAssertEqual(card.route.accountID, source.accountID)
         XCTAssertTrue(HomeLiveTVCatalogProjection.accepts(

@@ -281,7 +281,11 @@ startup and explicit preparation to the first viewport rather than issuing a
 request for every channel; browsing loads further channels as needed. XMLTV
 still indexes the complete catalog, and once that index is saved and fresh it
 answers browsing requests before the native API is asked; a channel is still
-requested when its saved listings do not span the whole window. A transient native failure ends
+requested when its saved listings do not span the whole window. If that requires
+a native request, the guide can show validated XMLTV listings on blank channels
+first. The window remains loading, not confirmed empty. The preview uses the same
+source, profile, and request checks as the final result; access denial removes
+the source's listings. A transient native failure ends
 that batch's native requests and keeps the listings already retrieved. Populated feeds with no matches or no rows
 in the requested window retain normal source freshness. A truly empty XMLTV
 source and a successful empty viewport instead use a 60-second on-demand

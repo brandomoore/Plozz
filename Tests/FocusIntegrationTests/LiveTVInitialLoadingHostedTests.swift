@@ -11,8 +11,95 @@ import XCTest
 
 @MainActor
 final class LiveTVInitialLoadingHostedTests: XCTestCase {
+    func testGuideMediaUsesOnlyProgrammeArtAndNeverMovesTheText() async throws {
+        let size = CGSize(width: 320, height: 180)
+        func png(_ color: UIColor) throws -> Data {
+            try XCTUnwrap(UIGraphicsImageRenderer(size: size).image { context in
+                color.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+            }.pngData())
+        }
+        let server = try LibraryArtworkServer(images: ["programme": png(.blue), "logo": png(.red)])
+        defer { server.stop() }
+        let port = try await server.start()
+        let art = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/programme/\(UUID())"))
+        let logo = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/logo/\(UUID())"))
+        for url in [art, logo] {
+            let decoded = await ArtworkImageCache.shared.image(for: url, variant: .heroPreview)
+            XCTAssertNotNil(decoded)
+        }
+        let channel = LiveTVPrototypeChannel(id: "city", number: 1, name: "City News", category: "Local",
+                                             symbol: "tv", accent: 0, source: .iptv, tagline: "", logoURL: logo)
+        let layout = PrototypePreviewLayout(size: CGSize(width: 1920, height: 1080))
+        let now = Date()
+        var firstTextBounds: [CGRect]?
+        for (url, showArtwork) in [(art as URL?, true), (nil, true), (logo, true), (art, false)] {
+            let program = LiveTVPrototypeProgram(id: "news", channelID: channel.id, title: "Evening News", subtitle: "",
+                start: now, end: now.addingTimeInterval(1800), details: .init(artworkURL: url))
+            let hero = PrototypePreviewHero(channel: channel, program: program, layout: layout, watch: {},
+                                            showsProgrammeArtwork: showArtwork)
+                .environment(\.themePalette, .dark).background(.black)
+            let image = try XCTUnwrap(ImageRenderer(content: hero).cgImage)
+            let point = CGPoint(x: layout.guideMediaFrame.midX - layout.contentFrame.minX,
+                                y: layout.guideMediaFrame.height / 2)
+            let pixel = try XCTUnwrap(image.cropping(to: CGRect(origin: point, size: CGSize(width: 1, height: 1))))
+            let context = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            let rgb = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            XCTAssertLessThan(rgb[0], 10, "A logo must never fill the guide media slot.")
+            if url == art && showArtwork { XCTAssertGreaterThan(rgb[2], 220) }
+            else { XCTAssertLessThan(rgb[2], 10) }
+            let request = VNRecognizeTextRequest()
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            let bounds = try XCTUnwrap(request.results).filter { $0.boundingBox.midX < 0.6 }.map(\.boundingBox)
+            XCTAssertFalse(bounds.isEmpty)
+            if let firstTextBounds { XCTAssertEqual(bounds, firstTextBounds) } else { firstTextBounds = bounds }
+            XCTAssertEqual(CGFloat(image.height), layout.heroHeight, accuracy: 1)
+        }
+    }
+
+    func testGuideHeroEndsAtItsLastVisibleLineWithOrWithoutListings() throws {
+        let channel = LiveTVPrototypeChannel(id: "city", number: 1, name: "City News", category: "Local",
+                                             symbol: "tv", accent: 0, source: .iptv, tagline: "")
+        let now = Date()
+        let layout = PrototypePreviewLayout(size: CGSize(width: 1920, height: 1080))
+        func program(_ summary: String?) -> LiveTVPrototypeProgram {
+            .init(id: "news", channelID: channel.id, title: "Evening News", subtitle: "",
+                  start: now, end: now.addingTimeInterval(1800), details: .init(description: summary))
+        }
+        let longSummary = "The evening edition visits local neighborhoods for a closer look at the stories making news across the city today."
+        for listing in [nil, program(nil), program("News from across the city."), program(longSummary)] {
+            let hero = PrototypePreviewHero(channel: channel, program: listing, layout: layout, watch: {})
+                .environment(\.themePalette, .dark)
+                .environment(\.colorScheme, .dark)
+                .background(.black)
+            let image = try XCTUnwrap(ImageRenderer(content: hero).cgImage)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.minimumTextHeight = 0.01
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            let lines = try XCTUnwrap(request.results)
+            let text = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            XCTAssertTrue(text.contains(listing?.title ?? channel.name), text)
+            if let summary = listing?.details?.description {
+                XCTAssertTrue(text.contains(String(summary.prefix(20))), text)
+            }
+            if listing != nil { XCTAssertTrue(text.contains(":"), "Programme timing must remain visible: \(text)") }
+            // Vision's origin is bottom-left; measure the actual ink, not the proposed text frame.
+            let gap = try XCTUnwrap(lines.map(\.boundingBox.minY).min()) * CGFloat(image.height)
+            XCTAssertLessThan(gap, 16, text)
+            XCTAssertEqual(CGFloat(image.height), layout.heroHeight, accuracy: 1,
+                           "Changing metadata must not move the guide underneath.")
+        }
+    }
+
     func testSavedLibraryChannelsNeverShowSetupWhileTheirCatalogIsPending() async throws {
         try await exerciseLoading(pinned: false)
+    }
+
+    func testLegacyPreloadPublishesCatalogBeforeMountingGuideAndRetainsItAfterVisit() async throws {
+        try await exerciseLoading(pinned: false, preload: true)
     }
 
     func testPinnedRailKeepsLiveTVInPlaceAcrossLoadingStages() async throws {
@@ -65,7 +152,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         XCTAssertEqual(state.mounts, expected)
     }
 
-    private func exerciseLoading(pinned: Bool, changesSafeArea: Bool = false) async throws {
+    private func exerciseLoading(pinned: Bool, changesSafeArea: Bool = false, preload: Bool = false) async throws {
         let profileID = ProfileStore.defaultProfileID
         let definitions = InitialLibraryDefinitions()
         let cache = LibraryChannelSnapshotStore(databaseURL: nil)
@@ -101,19 +188,26 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             profile: Profile(id: profileID, name: "Fixture"), parentalPIN: nil, activeAccountIDs: ["account"]
         )
         let geometry = LiveTVLoadingGeometry()
-        let page = LiveTVPrototypeView(
-            viewSettingsStore: viewSettings,
-            sourceStore: sources,
-            onExpandedChange: geometry.setNavigationSuppressed,
-            profileID: profileID, preferencesNamespace: name,
-            libraryService: cold,
-            libraryHistory: LibraryChannelHistorySettings(defaults: defaults),
-            sourceApprovalContext: { approval }
-        ) { _ in Color.black }
-        let host = UIHostingController(rootView: LiveTVPinnedLoadingFixture(pinned: pinned, geometry: geometry, content: page)
-            .environment(\.observesPrototypeLayout, true)
-            .environment(\.themePalette, .dark)
-            .environment(\.colorScheme, .dark))
+        let home = HomeLiveTVModel(profileID: profileID)
+        func page(active: Bool) -> some View {
+            let guide = LiveTVPrototypeView(
+                isActive: active, preloadsCatalog: preload,
+                viewSettingsStore: viewSettings,
+                sourceStore: sources,
+                onExpandedChange: geometry.setNavigationSuppressed,
+                profileID: profileID, preferencesNamespace: name,
+                libraryService: cold,
+                libraryHistory: LibraryChannelHistorySettings(defaults: defaults),
+                sourceApprovalContext: { approval },
+                homeModel: preload ? home : nil, homeAuthorizationID: "fixture"
+            ) { _ in Color.black }
+            return LiveTVPinnedLoadingFixture(pinned: pinned, geometry: geometry, content: guide)
+                .environment(\.plozzHardwareTier, preload ? .legacy : .standard)
+                .environment(\.observesPrototypeLayout, true)
+                .environment(\.themePalette, .dark)
+                .environment(\.colorScheme, .dark)
+        }
+        let host = UIHostingController(rootView: page(active: !preload))
         window.rootViewController = host
         window.makeKeyAndVisible()
         let sampling = Task { @MainActor in
@@ -129,6 +223,40 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
             defaults.removePersistentDomain(forName: name)
+        }
+        if preload {
+            // A completed empty external lineup replaces stale Home cards even
+            // while the guide is hidden. The saved library supplies the guide.
+            let route = HomeLiveTVRoute(profileID: profileID, channelID: "old", sourceID: "old",
+                                        sourceAuthorizationID: "old", serverAuthorizationID: "fixture")
+            home.publish(.init(channels: [.init(route: route, name: "Old", sourceName: "Old", number: 1)]))
+            try await cold.load()
+            geometry.cacheReady = true
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !home.snapshot.isEmpty, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(home.snapshot.isEmpty)
+            window.layoutIfNeeded()
+            geometry.recordPresentation(in: window)
+            XCTAssertNil(geometry.guide)
+            XCTAssertNil(geometry.presentedFrames["content"])
+            host.rootView = page(active: true)
+            let visibleDeadline = ContinuousClock.now + .seconds(5)
+            while geometry.guide?.visibleCells.first == nil, ContinuousClock.now < visibleDeadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let guide = try XCTUnwrap(geometry.guide)
+            XCTAssertTrue(try text(in: window).contains("Saved movie channel"))
+            host.rootView = page(active: false)
+            window.layoutIfNeeded()
+            await Task.yield()
+            XCTAssertTrue(guide.window === window)
+            host.rootView = page(active: true)
+            window.layoutIfNeeded()
+            geometry.recordPresentation(in: window)
+            XCTAssertTrue(geometry.guide === guide)
+            return
         }
         if pinned {
             try await Task.sleep(for: .milliseconds(100))
@@ -149,7 +277,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         window.layoutIfNeeded()
         let pending = try text(in: window)
-        XCTAssertFalse(pending.contains("Add your channels"), pending)
+        XCTAssertFalse(pending.contains("playlist or Xtream"), pending)
         XCTAssertFalse(pending.contains("No channels available"), pending)
         XCTAssertFalse(pending.contains("Loading your channels"), pending)
         XCTAssertFalse(pending.contains("Find your next channel"), pending)
@@ -169,7 +297,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertTrue(loaded.contains("Saved movie channel"), loaded)
-        XCTAssertFalse(loaded.contains("Add your channels"), loaded)
+        XCTAssertFalse(loaded.contains("playlist or Xtream"), loaded)
         let content = XCTAttachment(image: DetailTransitionSnapshot.image(of: window))
         content.name = "Live TV loaded layout"
         content.lifetime = .keepAlways
@@ -238,11 +366,11 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             await Task.yield()
             window.layoutIfNeeded()
             empty = try text(in: window)
-            if empty.contains("Add your channels") { break }
+            if empty.contains("playlist or Xtream") { break }
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTAssertTrue(empty.contains("Add your channels"), "A confirmed empty catalog must still offer setup: \(empty)")
-        XCTAssertTrue(empty.contains("Experimental"), "The setup introduction must disclose Live TV's status: \(empty)")
+        XCTAssertTrue(empty.contains("playlist or Xtream"), "A confirmed empty catalog must still offer setup: \(empty)")
+        XCTAssertFalse(empty.contains("Experimental"), empty)
     }
 
     private func text(in window: UIWindow) throws -> String {
@@ -251,7 +379,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["en-US"]
         try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
     }
 
     private func foregroundScene() async throws -> UIWindowScene {

@@ -56,6 +56,7 @@ actor PlexExtraWatchState {
     ) async throws -> Bool {
         guard seconds.isFinite, seconds >= 0 else { throw AppError.invalidResponse }
         guard try await admits(itemID, load: load) else { return true }
+        try await WatchMutationDeliveryAuthorization.check()
         await store.setResume(seconds, itemID: itemID, capturedAt: capturedAt, duration: duration)
         return await store.record(for: itemID).map { $0.updatedAt <= capturedAt } ?? true
     }
@@ -66,6 +67,7 @@ actor PlexExtraWatchState {
         load: @Sendable () async throws -> MediaItem
     ) async throws -> Bool {
         guard try await admits(itemID, load: load) else { return true }
+        try await WatchMutationDeliveryAuthorization.check()
         await store.setPlayed(played, itemID: itemID, capturedAt: capturedAt)
         return await store.record(for: itemID).map { $0.updatedAt <= capturedAt } ?? true
     }

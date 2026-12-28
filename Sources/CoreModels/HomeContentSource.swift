@@ -10,6 +10,16 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         case recommendation(sectionID: String, kind: MediaItemKind)
         case server(ServerHomeSection)
         case home(HomeGlobalRow)
+        case mdbList(Int)
+        case publicMDBList(MDBListPublicPath, listID: Int?)
+
+        fileprivate var mdbListID: MDBListReference.ID? {
+            switch self {
+            case let .mdbList(id): .list(id)
+            case let .publicMDBList(path, id): .publicLink(path, listID: id)
+            default: nil
+            }
+        }
     }
 
     public struct ID: Hashable, Sendable {
@@ -24,12 +34,25 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
     public let serverUserID: String?
     public let libraryID: String?
     public let title: String // l10n:content — source title supplied by the server
+    private var allTitles: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case feed, accountID, serverUserID, libraryID, title
+        case allTitles = "includesUnavailableTitles"
+    }
+
+    package var isMDBList: Bool { feed.mdbListID != nil }
+
+    public var includesUnavailableTitles: Bool {
+        get { isMDBList && (allTitles ?? true) }
+        set { allTitles = isMDBList ? newValue : nil }
+    }
 
     /// Full inventories can amortize round trips; Home feeds retain their endpoint limits.
     var inventoryPageLimit: Int {
         switch feed {
         case .library, .collection, .playlist: return 200
-        case .recommendation, .server, .home: return PageRequest.defaultLimit
+        case .recommendation, .server, .home, .mdbList, .publicMDBList: return PageRequest.defaultLimit
         }
     }
 
@@ -41,7 +64,7 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         self.accountID = accountID
         self.serverUserID = serverUserID
         self.libraryID = libraryID
-        self.title = title
+        self.title = feed.mdbListID.map { MDBListReference(id: $0, title: title).title } ?? title
     }
 
     public init(collection: HeroCollectionSelection) {
@@ -55,6 +78,32 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         self.init(feed: .home(home), title: home.rawValue)
     }
 
+    public init?(choice: HomeRowChoice, accounts: [ResolvedAccount]) {
+        let owner = choice.serverRow?.accountID ?? choice.library?.accountID
+        guard let account = accounts.first(where: { $0.account.id == owner }) else { return nil }
+        let feed: Feed
+        if let server = choice.serverRow {
+            guard ![.libraries, .liveTV].contains(server.section.kind) else { return nil }
+            feed = .server(server.section)
+        } else if let library = choice.library, case let .library(_, section) = choice.id {
+            feed = .recommendation(sectionID: section, kind: library.library.kind)
+        } else { return nil }
+        self.init(feed: feed, accountID: account.account.id,
+                  serverUserID: account.plexHomeUserID ?? account.provider.session.userID,
+                  libraryID: choice.serverRow?.section.libraryID ?? choice.library?.library.id, title: choice.title)
+    }
+
+    public init(mdbList: MDBListReference) {
+        switch mdbList.id {
+        case let .list(id): self.init(feed: .mdbList(id), title: mdbList.title)
+        case let .publicLink(path, id): self.init(feed: .publicMDBList(path, listID: id), title: mdbList.title)
+        }
+    }
+
+    public var mdbList: MDBListReference? {
+        feed.mdbListID.map { MDBListReference(id: $0, title: title) }
+    }
+
     public var id: ID {
         let key: String
         switch feed {
@@ -64,6 +113,8 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         case let .recommendation(sectionID, _): key = "recommendation:\(sectionID)"
         case let .server(section): key = "server:\(section.id)"
         case let .home(kind): key = "home:\(kind.rawValue)"
+        case let .mdbList(id): key = "mdblist:\(id)"
+        case let .publicMDBList(path, _): key = "mdblist:public:\(path.rawValue)"
         }
         return ID(accountID: accountID, serverUserID: serverUserID, libraryID: libraryID, key: key)
     }
@@ -96,14 +147,52 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         return nil
     }
 
+    package var recentLibrary: (id: String, kind: MediaItemKind)? {
+        guard case let .recommendation(id, kind) = feed, id == LibraryHomeRowKind.recentlyAdded.rawValue,
+              kind == .movie || kind == .series, let libraryID else { return nil }
+        return (libraryID, kind)
+    }
+
+    package func expandsForSavedQuery(in accounts: [ResolvedAccount]) -> Bool {
+        home == .recentlyAdded || accounts.contains { matches($0) && recentInventoryLoader(for: $0.provider) != nil }
+    }
+
+    package func recentInventoryLoader(for provider: any MediaProvider) -> (@Sendable () async throws -> HomeRowInventory)? {
+        if let library = recentLibrary, let native = provider as? any HomeLibraryRecentInventoryProviding {
+            return { try await native.libraryRecentInventory(in: library.id, kind: library.kind) }
+        }
+        if case .server = feed, let libraryID,
+           let load = (provider as? any HomeGroupedRecentShelfProviding)?.completeRecentShelf(in: libraryID, feed: feed) {
+            return { try await HomeRowInventory(load()) }
+        }
+        return nil
+    }
+
     public var isAccountWideHistory: Bool {
         if home == .continueWatching { return true }
         if case let .server(section) = feed { return section.isAccountWideHistory }
         return false
     }
 
+    package var isHistoryFeed: Bool {
+        switch feed {
+        case .home(.continueWatching): true
+        case .server(let section): section.kind.isWatchHistory
+        case .recommendation(let id, _): id == LibraryHomeRowKind.nextUp.rawValue || id == "continueWatching"
+        default: false
+        }
+    }
+
     public var isValid: Bool {
         if case .home = feed { return accountID == nil && serverUserID == nil && libraryID == nil }
+        if let mdbList {
+            guard accountID == nil, serverUserID == nil, libraryID == nil,
+                  !title.isEmpty, mdbList.title == title else { return false }
+            switch mdbList.id {
+            case let .list(id): return id > 0
+            case let .publicLink(_, id): return id.map { $0 > 0 } ?? true
+            }
+        }
         guard accountID?.isEmpty == false, serverUserID?.isEmpty == false,
               libraryID?.isEmpty != true, !title.isEmpty else { return false }
         switch feed {
@@ -111,7 +200,7 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         case .library: return libraryID != nil
         case let .recommendation(id, _): return libraryID != nil && !id.isEmpty
         case let .server(section): return !section.id.isEmpty && section.libraryID == libraryID
-        case .home: return false
+        case .home, .mdbList, .publicMDBList: return false
         }
     }
 
@@ -122,7 +211,7 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
 
     public func isAvailable(accounts: [ResolvedAccount], visibility: HomeLibraryVisibility) -> Bool {
         isValid && libraryKey.map(visibility.isEnabled) != false
-            && (home != nil ? !accounts.isEmpty : accounts.contains(where: matches))
+            && (home != nil || isMDBList ? !accounts.isEmpty : accounts.contains(where: matches))
     }
 
     public static func normalized(_ sources: [Self]) -> [Self] {

@@ -10,7 +10,7 @@ let package = Package(
                  revision: "5eacfcdc5b76f9c330336810c9adc6d30b673531", traits: []),
         // Preserve the host's root override of the engine's optional SMB package.
         .package(url: "https://github.com/thatcube/SMBClient.git",
-                 revision: "c778237de5e2525a46005241dc5e7926703bddcf"),
+                 revision: "1a3cea5931e78fa8fb45d8dd3b617d537ae1e237"),
     ],
     targets: [
         .target(name: "DiscMenuPlayer", dependencies: [

@@ -1,3 +1,10 @@
+import Foundation
+
+/// Independent premiere evidence from this viewer's actual S1E1, not the series metadata.
+public protocol SeriesPremiereProviding: Sendable {
+    func firstEpisodeAirDate(inSeries seriesID: String) async throws -> Date?
+}
+
 /// Optional fast path for providers that can resolve one show's current episode
 /// without loading the user's entire Continue Watching feed.
 public protocol SeriesResumeProviding: Sendable {

@@ -8,6 +8,23 @@ import XCTest
 
 @MainActor
 final class SettingsCommunityLinksHostedTests: XCTestCase {
+    func testHelpReportQRDecodesEpisodeEvidenceWithoutSubmitting() async throws {
+        let store = EpisodeRailDiagnosticStore()
+        let item = MediaItem(id: "private", title: "private", kind: .episode, seasonNumber: 1, episodeNumber: 6)
+        let selection = EpisodeRailDiagnostic(list: .init(origin: .seasonRequest, returnedEpisodes: 10),
+                                              libraryCards: 10, upcomingCards: 0, selected: item)
+        store.record(selection)
+        let repo = AppLinks.repository.absoluteString
+        let report = DiagnosticsReport(appVersion: "1", appBuild: "2", providers: "none", repoURL: repo,
+                                       marketingVersion: AppVersionIdentity.current.marketingVersion, episodeRail: selection)
+        _ = try await renderCodes(
+            HelpDiagnosticsDetailView(appVersion: "1", appBuild: "2", repoURL: repo, accounts: [],
+                                      diagnostics: .init(), crashReporting: .init(), crashReportingConfigured: false)
+                .environment(\.episodeRailDiagnostics, store),
+            scheme: .dark, name: "episode-support-report", expectedURLs: [report.newIssueURLString]
+        )
+    }
+
     func testPrivacyPolicyCodeOpensThePublicPolicyInBothThemes() async throws {
         for scheme in [ColorScheme.light, .dark] {
             _ = try await renderCodes(
@@ -145,12 +162,41 @@ final class SettingsCommunityLinksHostedTests: XCTestCase {
                     version: "1.0", build: "1", repoURL: AppLinks.repository.absoluteString,
                     showsReleaseNotes: true, onActivate: {}, compact: true
                 )
+                .environment(\.plozzBrand, scheme == .light ? .classic : .mascot)
                 .frame(width: SettingsFormMetrics.pageWidth - 2 * SettingsFormMetrics.pageInset),
                 scheme: scheme, name: "settings-native-community-cards-\(scheme)",
                 minimumCodeWidth: 90
             )
             XCTAssertEqual(codes[0].bounds.midY, codes[1].bounds.midY, accuracy: 1)
             XCTAssertGreaterThan(codes[1].bounds.midX - codes[0].bounds.midX, 144, "Discord comes first.")
+        }
+    }
+
+    func testCompactAboutFocusPreservesClassicAndMatchesPlozzyToTheRowSurface() throws {
+        func artwork(_ brand: PlozzBrand, _ scheme: ColorScheme, focused: Bool) throws -> Data {
+            let renderer = ImageRenderer(content: CompactAboutMascot()
+                .environment(\.plozzBrand, brand)
+                .environment(\.colorScheme, scheme)
+                .environment(\.themePalette, scheme == .light ? .light : .dark)
+                .environment(\.settingsRowIsFocused, focused)
+                .foregroundStyle(scheme == .light ? Color.white : .black))
+            let pixels = try rgba(XCTUnwrap(renderer.cgImage))
+            XCTAssertTrue(stride(from: 0, to: pixels.count, by: 4).contains {
+                pixels[$0 + 3] > 200 && pixels[$0 + 2] > pixels[$0]
+            }, "The face must retain colored ink, not a monochrome silhouette.")
+            return Data(pixels)
+        }
+
+        for brand in [PlozzBrand.classic, .mascot] {
+            let onWhite = try artwork(brand, .light, focused: false)
+            let onBlack = try artwork(brand, .dark, focused: false)
+            XCTAssertEqual(try artwork(brand, .dark, focused: true), onWhite)
+            XCTAssertEqual(try artwork(brand, .light, focused: true), onBlack)
+            if brand == .classic {
+                XCTAssertEqual(onWhite, onBlack)
+            } else {
+                XCTAssertNotEqual(onWhite, onBlack)
+            }
         }
     }
 

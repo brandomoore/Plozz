@@ -274,7 +274,8 @@ extension SiloProvider: ProviderHTTPResourceResolving {
             installation_id: installationID, file_id: selected.file_id, profile_id: credential.profileID,
             capabilities: capabilitiesSnapshot, forceTranscode: forceTranscode,
             fixedSourceSupported: fixedSourceSupported, streaming: streamingSelection,
-            libraryChannel: libraryChannel != nil, externalPlayer: externalPlayer)
+            libraryChannel: libraryChannel != nil,
+            clientOwnsProgress: externalPlayer || streaming?.isCinemaPreview == true || trackerWatchHistory?.enabled == true)
         HandoffDiagnostics.emit(
             "silo playback request quality=\(body.quality_preference) "
                 + "encoding=\(streamingSelection?.requiresEncoding ?? forceTranscode) "
@@ -404,6 +405,10 @@ extension SiloProvider: ProviderHTTPResourceResolving {
                                             downloadedTracks: downloadedTracks), id: sessionID)
             item.selectedVersionID = selected.file_id
             item.mediaInfo = metadata(selected)
+            if let trackerWatchHistory, trackerWatchHistory.enabled {
+                item.runtime = selected.duration
+                item = trackerWatchHistory.project(item)
+            }
             if let libraryChannel {
                 item.runtime = selected.duration
                 item.resumePosition = nil
@@ -417,7 +422,8 @@ extension SiloProvider: ProviderHTTPResourceResolving {
                 serverName: session.server.name, sourceFileName: selected.file_name)
             // Session-bound stream grants are not offline-download permission.
             request.originalFileSource = nil
-            request.streamingOptions = streaming
+            request.audioSourceID = selected.file_id
+            request.streamingOptions = streamingSelection?.options
             request.streamingSessionID = streaming == nil && !externalPlayer ? nil : sessionID
             request.negotiatedStreamingVideoCodec = negotiatedCodec
             request.suppressOrdinaryWatchReporting = libraryChannel != nil
@@ -559,8 +565,7 @@ struct SiloPlaybackStart: Encodable {
 
     init(installation_id: String, file_id: String, profile_id: String, capabilities: MediaCapabilities,
          forceTranscode: Bool, fixedSourceSupported: Bool = true,
-         streaming: SiloStreamingSelection? = nil, libraryChannel: Bool = false,
-         externalPlayer: Bool = false) {
+         streaming: SiloStreamingSelection? = nil, libraryChannel: Bool = false, clientOwnsProgress: Bool = false) {
         self.installation_id = installation_id
         self.file_id = file_id
         self.profile_id = profile_id
@@ -569,7 +574,7 @@ struct SiloPlaybackStart: Encodable {
             + (fixedSourceSupported ? ["fixed_media_file_v1"] : [])
         quality_preference = streaming?.qualityPreference ?? (forceTranscode ? "1080p" : "original")
         start_position = streaming?.options.startPosition ?? 0
-        progress_persistence = libraryChannel || externalPlayer ? "client" : nil
+        progress_persistence = libraryChannel || clientOwnsProgress ? "client" : nil
         bandwidth_cap_kbps = streaming?.videoBudgetKbps
         audio_track_index = streaming.flatMap { $0.options.selectedAudio(in: $0.source.playbackAudioTracks)?.id }
         subtitle_track_index = streaming.flatMap {
@@ -584,16 +589,15 @@ struct SiloPlaybackStart: Encodable {
         client_capabilities = Codecs(codecs_video: video, codecs_video_hardware: hardwareVideo, codecs_audio: audio,
                                      containers: containers, hdr: capabilities.supportsHDR10 || capabilities.supportsHLG,
                                      hdr_details: hdr)
-        #if os(tvOS)
-        let platform = "tvos"
-        let form = "tv"
-        #else
-        let platform = "ios"
-        let form = "mobile"
-        #endif
+        let device = ClientDevice.current
+        let form = switch device {
+        case .mac: "desktop"
+        case .appleTV: "tv"
+        case .iPhone, .iPad, .unknown: "mobile"
+        }
         client_playback_context = Context(
-            form_factor: form, app_version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
-            device: .init(platform: platform), output: .init(hdr_details: hdr),
+            form_factor: form, app_version: AppVersionIdentity.current.marketingVersion,
+            device: .init(platform: device.platform.lowercased()), output: .init(hdr_details: hdr),
             deliveries: [
                 "original_http": Delivery(
                     enabled: streaming.map { !$0.requiresEncoding } ?? !forceTranscode,

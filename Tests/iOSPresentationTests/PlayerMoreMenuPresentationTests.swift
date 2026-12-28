@@ -9,6 +9,148 @@ import XCTest
 
 @MainActor
 final class PlayerMoreMenuPresentationTests: XCTestCase {
+    func testSpatialBoostConflictPresentsBothChoicesWithoutApplyingGain() async throws {
+        try await checkSpatialBoostAlert(style: .light)
+        try await checkSpatialBoostAlert(style: .dark)
+    }
+
+    private func checkSpatialBoostAlert(style: UIUserInterfaceStyle) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = style
+        let request = SpatialBoostPrompt(trackID: 2, level: .half)
+        func content(_ prompt: SpatialBoostPrompt?) -> some View {
+            Color.black.modifier(SpatialBoostAlert(prompt: prompt) { _, _ in
+                XCTFail("Presentation and track changes must not grant consent.")
+            })
+            .environment(\.locale, .init(identifier: "en"))
+        }
+        let host = UIHostingController(rootView: content(nil))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        host.rootView = content(request)
+        try await waitUntil { host.presentedViewController is UIAlertController }
+        let alert = try XCTUnwrap(host.presentedViewController as? UIAlertController)
+        XCTAssertEqual(alert.title, "Volume Boost and spatial audio")
+        XCTAssertEqual(Set(alert.actions.compactMap(\.title)), ["Use Volume Boost", "Use spatial audio"])
+        XCTAssertEqual(alert.preferredAction?.title, "Use Volume Boost")
+        XCTAssertEqual(alert.message, "To boost spatial audio tracks, Plozz converts them to surround sound. Do you want to keep spatial audio for these tracks instead?")
+        try await waitUntil { alert.viewIfLoaded?.window != nil && alert.transitionCoordinator == nil }
+        let tint = alert.view.tintColor.resolvedColor(with: alert.traitCollection)
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        XCTAssertTrue(tint.getHue(nil, saturation: &saturation, brightness: &brightness, alpha: nil))
+        XCTAssertLessThan(saturation, 0.02, "The native alert must not fall back to system blue.")
+        XCTAssertEqual(brightness, style == .dark ? 1 : 0, accuracy: 0.1)
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+        }
+        let screenshot = XCTAttachment(image: image)
+        screenshot.name = "Volume Boost on iPhone - \(style == .light ? "Light" : "Dark")"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        host.rootView = content(nil)
+        try await waitUntil { host.presentedViewController == nil }
+    }
+
+    func testSpatialTrackUsesTheSameCompactVolumeBoostMenu() throws {
+        let model = controls()
+        model.engineCapabilities = [.volumeBoost, .surroundVolumeBoost]
+        var selection: PlayerVolumeBoost?
+        var current = true
+        var actions = PlayerMoreMenuActions()
+        actions.isCurrent = { current }
+        actions.setVolumeBoost = { boost, replacesSpatialAudio in
+            XCTAssertTrue(replacesSpatialAudio)
+            selection = boost
+        }
+        let audio = PlayerMoreMenu.make(model: model, availability: .init(video: false),
+                                       locale: .init(identifier: "en"), section: .audio, actions: actions)
+        let menu = try submenu("Volume Boost", in: audio)
+        XCTAssertFalse(menu.options.contains(.singleSelection))
+        let native = try XCTUnwrap(menu.children.first as? UIAction)
+        XCTAssertEqual(native.title, "Off")
+        XCTAssertEqual(native.state, .on)
+        perform(try XCTUnwrap(menu.children.dropFirst().first as? UIAction))
+        XCTAssertEqual(selection, .quarter)
+        perform(native)
+        XCTAssertEqual(selection, .off)
+        model.engineCapabilities.remove(.volumeBoost)
+        perform(try XCTUnwrap(menu.children.last as? UIAction))
+        XCTAssertEqual(selection, .off)
+        model.engineCapabilities.insert(.volumeBoost)
+        current = false
+        perform(try XCTUnwrap(menu.children.last as? UIAction))
+        XCTAssertEqual(selection, .off)
+    }
+
+    func testOpenAudioMenuReflectsRendererHandoffWithoutAnotherTap() async throws {
+        let state = FixtureState(controls: controls())
+        state.layout = .separate
+        state.controls.engineCapabilities.insert(.volumeBoost)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: Fixture(state: state))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            state.presentation.reset()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        try await waitUntil { self.buttons(in: host.view).contains { $0.accessibilityIdentifier == "player-audio" } }
+        let audio = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-audio" })
+        audio.performPrimaryAction()
+        try await waitUntil { audio.presentedMenu != nil }
+        func checked() -> [String] {
+            guard let boost = audio.presentedMenu?.children.compactMap({ $0 as? UIMenu })
+                .first(where: { $0.title == "Volume Boost" }) else { return [] }
+            return boost.children.compactMap { $0 as? UIAction }.filter { $0.state == .on }.map(\.title)
+        }
+        XCTAssertEqual(checked(), ["Off"])
+        state.controls.volumeBoost = .extra300
+        try await waitUntil { checked() == ["300%"] }
+        state.controls.volumeBoost = .off
+        try await waitUntil { checked() == ["Off"] }
+        // A late track selection can change the action's guard without changing the level.
+        func halfBoost() -> UIAction? {
+            audio.presentedMenu?.children.compactMap { $0 as? UIMenu }
+                .first { $0.title == "Volume Boost" }?.children.compactMap { $0 as? UIAction }
+                .first { $0.title == "50%" }
+        }
+        let previousTrackAction = try XCTUnwrap(halfBoost())
+        state.controls.audioOptions = state.controls.audioOptions.map { option in
+            var updated = option
+            updated.isSelected = option.id == 42
+            return updated
+        }
+        try await waitUntil { halfBoost() !== previousTrackAction }
+        perform(previousTrackAction)
+        XCTAssertTrue(state.boostSelections.isEmpty)
+        let currentAction = try XCTUnwrap(halfBoost())
+        perform(currentAction)
+        XCTAssertEqual(state.boostSelections, [.half])
+        state.controls.engineCapabilities.insert(.surroundVolumeBoost)
+        try await waitUntil { halfBoost() !== currentAction }
+        perform(currentAction)
+        XCTAssertEqual(state.boostSelections, [.half])
+        perform(try XCTUnwrap(halfBoost()))
+        XCTAssertEqual(state.boostSelections, [.half, .half])
+        XCTAssertTrue(state.replacingSpatial)
+        XCTAssertTrue(state.presentation.isPresented)
+        audio.presentationInteraction?.dismissMenu()
+        try await waitUntil { !state.presentation.isPresented }
+    }
+
     func testFELOverrideAppearsOnlyWhenAvailableAndHonorsStaleMenuGuard() throws {
         let model = controls()
         let availability = PlayerMoreMenuAvailability(video: false)
@@ -39,12 +181,124 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertEqual((disabled.children.first as? UIAction)?.state, .off)
     }
 
+    func testAmbientModeTogglePersistsForOnlyTheCurrentProfileAndRejectsStaleActions() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PlaybackSettingsStore(defaults: defaults)
+        let profile = PlaybackSettingsModel(store: store)
+        let model = controls()
+        model.videoZoom.bindAutoCropFraming(to: profile, platform: .phone)
+        var current = true
+        var actions = PlayerMoreMenuActions()
+        actions.isCurrent = { current }
+        func toggle() throws -> UIAction {
+            let menu = PlayerMoreMenu.make(model: model, availability: .init(), section: .ambientMode, actions: actions)
+            return try XCTUnwrap(menu.children.first as? UIAction)
+        }
+        XCTAssertFalse(PlayerMoreMenu.sections(model, availability: .init(video: false)).contains(.ambientMode))
+        XCTAssertEqual(try toggle().state, .off)
+        perform(try toggle())
+        XCTAssertEqual(try toggle().state, .on)
+        XCTAssertTrue(store.load().ambientMode)
+        XCTAssertFalse(PlaybackSettingsStore(defaults: defaults, namespace: "guest").load().ambientMode)
+        current = false
+        perform(try toggle())
+        XCTAssertTrue(store.load().ambientMode)
+    }
+
     func testLayoutFollowsTheActualPlayerViewport() {
         XCTAssertEqual(PlayerMenuLayout(size: .zero), .consolidated)
         XCTAssertEqual(PlayerMenuLayout(size: CGSize(width: 390, height: 844)), .consolidated)
         XCTAssertEqual(PlayerMenuLayout(size: CGSize(width: 844, height: 390)), .separate)
         XCTAssertEqual(PlayerMenuLayout(size: CGSize(width: 1024, height: 768)), .separate)
         XCTAssertEqual(PlayerMenuLayout(size: CGSize(width: 507, height: 768)), .consolidated)
+    }
+
+    func testCircadianMenuEditsAppearanceWithoutReplacingTheScheduleOrCrossingProfiles() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = NightShiftSettingsStore(defaults: defaults, namespace: "viewer")
+        let profile = NightShiftSettingsModel(store: store)
+        var expected = profile.settings
+        expected.scheduleMode = .manual
+        expected.manualOnMinutes = 21 * 60
+        expected.fadeMinutes = 35
+        profile.settings = expected
+        let model = controls()
+        var current = true
+        var actions = PlayerMoreMenuActions()
+        actions.isCurrent = { current }
+        func menu() throws -> UIMenu {
+            try submenu("Circadian Mode", in: PlayerMoreMenu.make(model: model, availability: .init(), actions: actions))
+        }
+        XCTAssertFalse(PlayerMoreMenu.sections(model, availability: .init()).contains(.circadian))
+        model.circadian = profile
+        XCTAssertFalse(PlayerMoreMenu.sections(model, availability: .init(video: false)).contains(.circadian))
+        let off = try menu()
+        XCTAssertNil(off.subtitle)
+        XCTAssertEqual(visible(off).map(\.title), ["On", "Off"])
+        let selection = try XCTUnwrap(off.children.first as? UIMenu)
+        XCTAssertTrue(selection.options.contains(.singleSelection))
+        let offActions = selection.children.compactMap { $0 as? UIAction }
+        XCTAssertEqual(offActions.filter { $0.state == .on }.map(\.title), ["Off"])
+        let turnOn = try XCTUnwrap(offActions.first { $0.title == "On" })
+        perform(turnOn)
+        expected.isEnabled = true
+        let enabled = try menu()
+        XCTAssertEqual(enabled.children.count, 2)
+        XCTAssertEqual(visible(enabled).map(\.title), ["On", "Off", "Schedule", "Warmth", "Dimness"])
+        let schedule = try submenu("Schedule", in: enabled)
+        XCTAssertTrue(try XCTUnwrap(schedule.subtitle).contains(profile.clockLabel(minutes: expected.manualOnMinutes)))
+        let start = try submenu("Turns on", in: schedule)
+        let later = try XCTUnwrap(visible(start).compactMap { $0 as? UIAction }.last)
+        XCTAssertTrue(later.attributes.contains(.keepsMenuPresented))
+        perform(later)
+        expected.manualOnMinutes += 1
+        let automatic = try XCTUnwrap(visible(schedule).first { $0.title == "Auto" } as? UIAction)
+        perform(automatic)
+        expected.scheduleMode = .solar
+        perform(later) // A stale manual control cannot change the saved clock in Auto.
+        let location = try submenu("Location", in: submenu("Schedule", in: menu()))
+        let london = try XCTUnwrap(location.children.first { $0.title == "London" } as? UIAction)
+        perform(london)
+        expected.regionID = "Europe/London"
+        XCTAssertEqual(store.load(), expected)
+        profile.settings.warmth = .light // Changed from Appearance while the player is present.
+        let on = try menu()
+        let onActions = visible(on).compactMap { $0 as? UIAction }
+        XCTAssertEqual(onActions.filter { $0.state == .on }.map(\.title), ["On"])
+        let turnOff = try XCTUnwrap(onActions.first { $0.title == "Off" })
+        let warmth = try submenu("Warmth", in: on).children.compactMap { $0 as? UIAction }
+        XCTAssertEqual(warmth.filter { $0.state == .on }.map(\.title), ["Kinda Warm"])
+        let warm = try XCTUnwrap(warmth.first { $0.title == "Warm" })
+        perform(warm)
+        let dark = try XCTUnwrap(submenu("Dimness", in: on).children.first { $0.title == "Dark" } as? UIAction)
+        perform(dark)
+        expected.warmth = .warm
+        expected.dimness = .strong
+        XCTAssertEqual(store.load(), expected)
+        perform(turnOff)
+        expected.isEnabled = false
+        let manual = try XCTUnwrap(visible(schedule).first { $0.title == "Manual" } as? UIAction)
+        perform(manual) // A saved schedule action cannot edit hidden settings.
+        perform(warm)
+        XCTAssertEqual(try visible(menu()).map(\.title), ["On", "Off"])
+        XCTAssertEqual(store.load(), expected)
+        current = false
+        perform(turnOn)
+        XCTAssertEqual(store.load(), expected)
+
+        current = true
+        let otherStore = NightShiftSettingsStore(defaults: defaults, namespace: "guest")
+        model.circadian = NightShiftSettingsModel(store: otherStore)
+        let guest = otherStore.load()
+        perform(london)
+        perform(turnOn)
+        perform(dark)
+        XCTAssertEqual(store.load(), expected)
+        XCTAssertEqual(otherStore.load(), guest)
     }
 
     func testCommandRowsHaveNeitherIconsNorSelectionAndCustomSpeedIsOutsidePresets() throws {
@@ -94,6 +348,66 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertTrue(presentation.isPresented, "Late teardown from an old menu cannot close a new owner.")
     }
 
+    func testCinemaActionsUseOnlyTheConsolidatedMenuAndDeferRequestToItsAnchor() async throws {
+        let state = FixtureState(controls: PlayerControlsModel())
+        let cinema = CinemaActions()
+        state.cinema = cinema
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: Fixture(state: state))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            state.presentation.reset()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+
+        try await waitUntil { self.button(in: host.view) != nil }
+        let more = try XCTUnwrap(button(in: host.view))
+        more.performPrimaryAction()
+        try await waitUntil { more.presentedMenu != nil && state.presentation.isPresented }
+        let rows = visible(try XCTUnwrap(more.presentedMenu)).compactMap { $0 as? UIAction }
+        XCTAssertEqual(rows.map(\.title), ["Add to Watchlist", "Request as Alex"])
+        XCTAssertTrue(rows.allSatisfy { $0.image != nil })
+        XCTAssertNil(state.anchor.view)
+        let watchlist = try XCTUnwrap(rows.first)
+        let request = try XCTUnwrap(rows.last)
+        perform(request)
+        XCTAssertTrue(state.anchor.view === more)
+        XCTAssertNil(state.presentation.destination)
+        XCTAssertEqual(cinema.requests, 0)
+        try XCTUnwrap(more.contextMenuInteraction).dismissMenu()
+        try await waitUntil { cinema.requests == 1 && more.presentedMenu == nil }
+        XCTAssertTrue(state.anchor.view?.window === window)
+
+        state.layout = .separate
+        try await waitUntil { self.buttons(in: host.view).isEmpty }
+        perform(watchlist)
+        perform(request)
+        XCTAssertNil(state.presentation.destination)
+        XCTAssertTrue(cinema.performed.isEmpty)
+        var actions = PlayerMoreMenuActions()
+        actions.cinema = cinema
+        let settings = PlayerMoreMenu.make(
+            model: controls(), availability: .init(maximumSpeed: 2), settingsOnly: true, actions: actions
+        )
+        XCTAssertTrue(Set(visible(settings).map(\.title)).isDisjoint(with: rows.map(\.title)))
+        cinema.canRequest = false
+        cinema.watchlistAction = .removeFromWatchlist
+        state.layout = .consolidated
+        try await waitUntil { self.button(in: host.view) != nil }
+        let updated = try XCTUnwrap(button(in: host.view)?.menuProvider?())
+        XCTAssertEqual(visible(updated).map(\.title), ["Remove from Watchlist"])
+        perform(try XCTUnwrap(visible(updated).first as? UIAction))
+        XCTAssertEqual(cinema.performed, [.removeFromWatchlist])
+        cinema.watchlistAction = nil
+        try await waitUntil { self.buttons(in: host.view).isEmpty }
+    }
+
     func testAdaptiveControlsReplacePortraitEllipsisWithDirectLandscapeMenusAndBalanceRemoval() async throws {
         let state = FixtureState(controls: controls())
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -116,19 +430,15 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         try await waitUntil { more.presentedMenu != nil }
         state.layout = .separate
         try await waitUntil {
-            self.buttons(in: host.view).count == 4 && !state.presentation.isBusy
+            self.buttons(in: host.view).count == 3 && !state.presentation.isBusy
                 && more.presentedMenu == nil
         }
         XCTAssertEqual(
             buttons(in: host.view).sorted {
                 $0.convert($0.bounds, to: window).midX < $1.convert($1.bounds, to: window).midX
             }.compactMap(\.accessibilityIdentifier),
-            ["player-audio", "player-subtitles", "player-playback-speed", "player-settings"]
+            ["player-subtitles", "player-audio", "player-settings"]
         )
-        let rate = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-playback-speed" })
-        XCTAssertEqual(rate.currentTitle, "1×")
-        state.controls.playbackSpeed = 1.25
-        try await waitUntil { rate.currentTitle == "1.25×" && rate.accessibilityValue == "1.25×" }
         let settings = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-settings" })
         XCTAssertEqual(settings.accessibilityLabel, "Playback settings")
         XCTAssertEqual(PlayerOptionsMenuButton.Kind.subtitles.symbol, LiveChannelTrackMenuKind.subtitles.icon)
@@ -145,8 +455,17 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(menu.children.first as? UIMenu).title.isEmpty)
         XCTAssertEqual(visible(menu).map(\.title), ["English (Opus 5.1)", "French (AAC Stereo)"])
         let stale = try XCTUnwrap(visible(menu).first as? UIAction)
+        // The first audio tap can overlap capability discovery for the separate More button.
+        state.qualityAvailable = true
+        state.controls.upscaling.isAvailable = true
+        state.controls.currentSeconds += 1
+        state.controls.subtitleOptions = []
+        state.controls.subtitleDownload.canSearch = false
+        try await waitUntil { self.buttons(in: host.view).count == 2 }
+        XCTAssertTrue(audio.presentedMenu === menu)
+        XCTAssertTrue(state.presentation.isPresented)
         state.controls.audioOptions = []
-        try await waitUntil { self.buttons(in: host.view).count == 3 && !state.presentation.isBusy }
+        try await waitUntil { self.buttons(in: host.view).count == 1 && !state.presentation.isBusy }
         perform(stale)
         XCTAssertTrue(state.audioSelections.isEmpty)
         state.layout = .consolidated
@@ -154,6 +473,37 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
             self.buttons(in: host.view).count == 1
                 && self.buttons(in: host.view).first?.accessibilityIdentifier == "player-playback-options"
         }
+    }
+
+    func testTabletopMenuOpensFromTheVisibleTileAndRestoresAfterDismissal() async throws {
+        let state = FixtureState(controls: controls())
+        state.layout = .separate
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: Fixture(state: state).environment(\.playerTabletopControls, true))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            state.presentation.reset()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        try await waitUntil { self.buttons(in: host.view).count == 3 }
+        let tiles = buttons(in: host.view)
+        for tile in tiles {
+            XCTAssertNotNil(tile.configuration?.image)
+            XCTAssertTrue(tile.showsMenuAsPrimaryAction)
+            XCTAssertTrue(tile.presentationInteraction === tile.contextMenuInteraction)
+        }
+        let more = try XCTUnwrap(tiles.first { $0.accessibilityIdentifier == "player-settings" })
+        more.performPrimaryAction()
+        try await waitUntil { more.presentedMenu != nil && state.presentation.isPresented }
+        more.contextMenuInteraction?.dismissMenu()
+        try await waitUntil { more.presentedMenu == nil && !state.presentation.isBusy }
+        XCTAssertTrue(more.isEnabled && !more.isHidden && more.alpha > 0)
     }
 
     func testNativeButtonTeardownReleasesOnlyItsOwnOverlappingPresentation() async throws {
@@ -173,7 +523,7 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
-        try await waitUntil { self.buttons(in: host.view).count == 4 }
+        try await waitUntil { self.buttons(in: host.view).count == 3 }
         let audio = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-audio" })
         let subtitles = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-subtitles" })
         let audioInteraction = try XCTUnwrap(audio.contextMenuInteraction)
@@ -296,8 +646,9 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         )).contains { $0.title == "Playback Speed" })
     }
 
-    func testOverflowStartsWithCurrentQualityAndDoesNotRepeatDirectControls() throws {
+    func testOverflowShowsSpeedAndQualityWithoutRepeatingDirectTrackControls() throws {
         let model = controls()
+        model.playbackSpeed = 1.25
         let availability = PlayerMoreMenuAvailability(maximumSpeed: 2, quality: .hd1080, versions: true)
         var requested: PlayerMenuDestination?
         var selected: [StreamingQuality] = []
@@ -307,7 +658,10 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         let overflow = PlayerMoreMenu.make(
             model: model, availability: availability, locale: .init(identifier: "en"), settingsOnly: true, actions: actions
         )
-        XCTAssertEqual(visible(overflow).map(\.title), ["Quality", "Zoom", "Version"])
+        XCTAssertEqual(visible(overflow).map(\.title), ["Playback Speed", "Quality", "Zoom", "Version"])
+        let speed = try submenu("Playback Speed", in: overflow)
+        XCTAssertEqual(speed.subtitle, "1.25×")
+        XCTAssertEqual(visible(speed).compactMap { $0 as? UIAction }.filter { $0.state == .on }.map(\.title), ["1.25×"])
         let zoom = try submenu("Zoom", in: overflow)
         XCTAssertTrue(zoom.options.contains(.singleSelection))
         let quality = try submenu("Quality", in: overflow)
@@ -385,7 +739,7 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
             try await waitUntil { button.presentedMenu != nil }
             let menu = try XCTUnwrap(button.presentedMenu)
             if layout == .separate {
-                XCTAssertEqual(visible(menu).map(\.title), ["Quality", "Zoom"])
+                XCTAssertEqual(visible(menu).map(\.title), ["Playback Speed", "Quality", "Zoom"])
             }
             let quality = try submenu("Quality", in: menu)
             perform(try XCTUnwrap(visible(quality).first { $0.title == "Advanced…" } as? UIAction))
@@ -418,7 +772,7 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
-        try await waitUntil { self.buttons(in: host.view).count == 4 }
+        try await waitUntil { self.buttons(in: host.view).count == 3 }
         func invalidateQuality(_ preset: String, by invalidate: () -> Void) async throws {
             let button = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-settings" })
             button.performPrimaryAction()
@@ -592,11 +946,27 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
     }
 
     @MainActor @Observable
+    final class CinemaActions: CinemaPreviewActions {
+        var watchlistAction: MediaItemAction? = .addToWatchlist
+        var canRequest = true
+        var requestTitle: LocalizedStringResource { "Request as Alex" }
+        var requests = 0
+        var performed: [MediaItemAction] = []
+        func controls(showButtons: Bool) -> AnyView { AnyView(EmptyView()) }
+        func performWatchlist(_ action: MediaItemAction) { performed.append(action) }
+        func beginRequest() { requests += 1 }
+    }
+
+    @MainActor @Observable
     final class FixtureState {
+        var cinema: CinemaActions?
+        let anchor = MediaRequestAnchor()
         let controls: PlayerControlsModel
         let presentation = PlayerMenuPresentation()
         var sheet: PlayerMenuDestination?
         var audioSelections: [Int] = []
+        var boostSelections: [PlayerVolumeBoost] = []
+        var replacingSpatial = false
         var qualitySelections: [StreamingQuality] = []
         var support: StreamingQualitySupport = .standard
         var layout = PlayerMenuLayout.consolidated
@@ -609,7 +979,12 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
 
         var body: some View {
             var actions = PlayerMoreMenuActions()
+            actions.cinema = state.cinema
             actions.selectAudio = { state.audioSelections.append($0) }
+            actions.setVolumeBoost = { level, spatial in
+                state.boostSelections.append(level)
+                state.replacingSpatial = spatial
+            }
             actions.setQuality = { state.qualitySelections.append($0) }
             return PlayerMoreMenuButton(
                 model: state.controls, availability: .init(
@@ -619,8 +994,12 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
                 presentation: state.presentation, layout: state.layout, actions: actions
             )
             .environment(\.locale, .init(identifier: "en"))
+            .environment(\.mediaRequestAnchor, state.anchor)
             .task(id: state.presentation.destination) {
-                if let destination = state.presentation.takeDestination() { state.sheet = destination }
+                if let destination = state.presentation.takeDestination() {
+                    if destination == .cinemaRequest { state.cinema?.beginRequest() }
+                    else { state.sheet = destination }
+                }
             }
             .plozzSheet(item: $state.sheet) { destination in
                 Text(verbatim: destination.rawValue).accessibilityIdentifier("more-menu-sheet-fixture")

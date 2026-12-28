@@ -28,11 +28,14 @@ actor LibraryChannelPlaybackLease {
     }
 
     func report(position: Double, isPaused: Bool) async throws {
-        guard releaseTask == nil, progressTask == nil else { return }
+        guard releaseTask == nil, progressTask == nil, provider.trackerWatchHistory?.enabled != true else { return }
         let progress = PlaybackProgress(
             itemID: request.item.id, playSessionID: request.playSessionID,
             positionSeconds: position, isPaused: isPaused)
-        let task = Task { [provider] in try await provider.reportLibraryChannelPlayback(progress) }
+        let task = Task { [provider] in
+            guard provider.trackerWatchHistory?.enabled != true else { return }
+            try await provider.reportLibraryChannelPlayback(progress)
+        }
         progressTask = task
         defer { progressTask = nil }
         try await task.value

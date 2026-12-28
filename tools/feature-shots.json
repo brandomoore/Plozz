@@ -1,0 +1,25 @@
+{
+  "home-editor-exit": {
+    "title": "Leaving Edit Home",
+    "duo": ["view.home-editor", "tap home-profile-menu", "tap home-profile-edit", "tap home-edit-done", "wait home-profile-menu"]
+  },
+  "downloads": {
+    "title": "Downloads",
+    "mobile": ["view.downloads", "wait Pause All"]
+  },
+  "playback": {
+    "title": "Playback settings",
+    "tv": ["playback", "focus Autoplay next episode"],
+    "mobile": ["playback", "wait Autoplay next episode"]
+  },
+  "appearance": {
+    "title": "Appearance",
+    "tv": ["appearance", "focus Black"],
+    "mobile": ["appearance", "wait appearance-cards"]
+  },
+  "cards": {
+    "title": "Cards",
+    "tv": ["cards", "focus card-labels-recommended"],
+    "mobile": ["cards", "wait card-label-customization"]
+  }
+}

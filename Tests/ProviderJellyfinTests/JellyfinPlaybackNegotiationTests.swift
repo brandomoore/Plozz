@@ -5,6 +5,83 @@ import XCTest
 @testable import ProviderJellyfin
 
 final class JellyfinPlaybackNegotiationTests: XCTestCase {
+    func testTransportAudioUsesTheSourceDefaultOnlyWithoutATrackDefault() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            for declared in [false, true] {
+                let response = """
+                {"PlaySessionId":"direct","MediaSources":[{"Id":"version","Container":"ts",
+                 "SupportsDirectPlay":true,"DefaultAudioStreamIndex":4,"MediaStreams":[
+                 {"Type":"Video","Index":0,"Codec":"hevc"},
+                 {"Type":"Audio","Index":4,"Codec":"dts","Channels":8},
+                 {"Type":"Audio","Index":6,"Codec":"ac3","Channels":6,"IsDefault":\(declared)}]}]}
+                """
+                let http = fixtureHTTP(decisions: [response])
+                let request = try await provider(kind, http: http, hybrid: true).playbackInfo(
+                    for: "movie", mediaSourceID: "version", forceTranscode: false, streaming: .init(quality: .original))
+                XCTAssertEqual(request.audioTracks.filter(\.isDefault).map(\.id), [declared ? 6 : 4])
+                XCTAssertTrue(request.decoderIndexedAudioTracks.isEmpty)
+            }
+        }
+    }
+
+    func testCopyOfferDiagnosesMissingAudioSeparatelyFromIncompatibleVideoAndDisabledCopy() throws {
+        let response = try JSONDecoder().decode(PlaybackInfoResponse.self, from: Data(decision(session: "fixture").utf8))
+        let original = try XCTUnwrap(response.MediaSources.first)
+        let audio = MediaTrack(id: 1, kind: .audio, displayTitle: "AAC", codec: "aac")
+        for (query, expected): (String, CopyOfferRejection) in [
+            ("VideoCodec=hevc", .noAudioOffer),
+            ("VideoCodec=h264&AudioCodec=aac", .incompatibleVideo),
+            ("VideoCodec=hevc&AudioCodec=aac&AllowVideoStreamCopy=false", .videoCopyDisabled)
+        ] {
+            let offer = try mediaSource(url: "/master.m3u8?\(query)")
+            XCTAssertThrowsError(try offer.copyOnlyHLSURL(original: original, audio: audio)) {
+                XCTAssertEqual($0 as? CopyOfferRejection, expected)
+            }
+        }
+    }
+
+    func testHomeViewRequestsCopyOnlyRepairWithoutForcingAnEncode() async throws {
+        for (container, tag, external, offeredCopy, expectsRemux) in [
+            ("mkv", "hvc1", true, true, true), ("mov", "hev1", true, true, true),
+            ("mp4", "hvc1", true, true, false), ("mp4", "hev1", false, true, false),
+            ("mkv", "hvc1", true, false, false)
+        ] {
+            let original = """
+            {"PlaySessionId":"direct","MediaSources":[{"Id":"version","Container":"\(container)",
+             "SupportsDirectPlay":true,"MediaStreams":[{"Type":"Video","Index":0,"Codec":"hevc","CodecTag":"\(tag)"},
+             {"Type":"Audio","Index":1,"Codec":"aac","IsDefault":true}]}]}
+            """
+            let rendition = """
+            {"PlaySessionId":"rendition","MediaSources":[{"Id":"version","Container":"mp4",
+             "SupportsDirectStream":false,"TranscodingUrl":"/Videos/movie/master.m3u8?VideoCodec=\(offeredCopy ? "hevc,h264" : "h264")&AudioCodec=aac&MediaSourceId=version&SubtitleMethod=Encode&SubtitleStreamIndex=3&alwaysBurnInSubtitleWhenTranscoding=true"}]}
+            """
+            let http = fixtureHTTP(decisions: [original, rendition])
+            var options = StreamingPlaybackOptions(quality: .original)
+            options.usesSystemVideoPresentation = external
+            let result = try await provider(.jellyfin, http: http, hybrid: true).playbackInfo(
+                for: "movie", mediaSourceID: "version", forceTranscode: false, streaming: options)
+            XCTAssertEqual(result.deliveryMode, expectsRemux ? .remux : .directPlay)
+            let requestedRepair = http.sentPaths.filter { $0.hasSuffix("/PlaybackInfo") }.count == 2
+            XCTAssertEqual(requestedRepair, external && (container == "mkv" || tag == "hev1"))
+            if requestedRepair {
+                let data = try XCTUnwrap(http.sentBodies["/Items/movie/PlaybackInfo"])
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                XCTAssertEqual(body["EnableTranscoding"] as? Bool, true)
+                XCTAssertEqual(body["EnableDirectStream"] as? Bool, true)
+                XCTAssertEqual(releasedSessions(http), [expectsRemux ? "direct" : "rendition"])
+                if expectsRemux {
+                    guard case .authenticatedHTTP(let locator) = result.playbackSource else { return XCTFail("Missing HLS resource") }
+                    for key in ["VideoCodec", "AudioCodec"] {
+                        XCTAssertEqual(locator.resource.queryItems.filter { $0.name == key }.map(\.value), ["copy"])
+                    }
+                    XCTAssertEqual(locator.resource.queryItems.filter { $0.name == "SubtitleMethod" }.map(\.value), ["External"])
+                    XCTAssertEqual(locator.resource.queryItems.filter { $0.name == "SubtitleStreamIndex" }.map(\.value), ["-1"])
+                    XCTAssertFalse(locator.resource.queryItems.contains { $0.name == "alwaysBurnInSubtitleWhenTranscoding" })
+                }
+            }
+        }
+    }
+
     func testPlaybackRuntimeUsesSelectedSourceInsteadOfTitleOrOtherVersions() async throws {
         for kind in [ProviderKind.emby, .jellyfin] {
             for forceTranscode in [false, true] {
@@ -361,6 +438,48 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
         }
     }
 
+    func testDefaultPlaybackSkipsUnavailablePlaceholderButExplicitSelectionNeverSwitchesFiles() async throws {
+        let response = """
+        {"PlaySessionId":"play","MediaSources":[
+          {"Id":"movie","IsRemote":true,"Name":"No streams · Unavailable","Container":"mkv",
+           "SupportsDirectPlay":true,"SupportsTranscoding":false},
+          {"Id":"real","Container":"mp4","Bitrate":5000000,"SupportsDirectPlay":true,
+           "SupportsTranscoding":false,"MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}
+        ]}
+        """
+        for kind in [ProviderKind.jellyfin, .emby] {
+            for options in [nil, StreamingPlaybackOptions(quality: .hd1080), .init(quality: .hd1080High)] {
+                for selection: String? in [nil, "movie"] {
+                    let http = fixtureHTTP(decisions: [response])
+                    let provider = provider(kind, http: http)
+                    do {
+                        let request: PlaybackRequest
+                        if let options {
+                            request = try await provider.playbackInfo(
+                                for: "movie", mediaSourceID: selection, forceTranscode: false, streaming: options
+                            )
+                        } else {
+                            request = try await provider.playbackInfo(
+                                for: "movie", mediaSourceID: selection, forceTranscode: false
+                            )
+                        }
+                        XCTAssertNil(selection, "Never substitute another file for an explicitly selected version")
+                        guard case let .authenticatedHTTP(locator) = request.playbackSource else {
+                            return XCTFail("Expected direct playback of the real file")
+                        }
+                        XCTAssertEqual(locator.mediaSourceID, "real")
+                        XCTAssertFalse(request.isTranscoding)
+                    } catch {
+                        XCTAssertNotNil(selection, "Default Play should find the file the version picker offers")
+                        XCTAssertEqual(error as? StreamingQualityError, .sourceUnavailable)
+                        XCTAssertEqual(releasedSessions(http), ["play"])
+                    }
+                    XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/PlaybackInfo") }.count, 1)
+                }
+            }
+        }
+    }
+
     func testOnlyForcedConversionDisablesBothCopyPermissionsInBodyAndQuery() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             for streaming in [nil, StreamingPlaybackOptions(quality: .hd720)] {
@@ -412,14 +531,61 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
         }
     }
 
-    func testAutomaticDoesNotInventAnEncoderWhenNoSupportedCodecWasOffered() throws {
+    func testAutomaticDoesNotInventAnEncoderWhenNoSupportedCodecWasOffered() async throws {
         for offered in ["av1,vp9", "copy", ""] {
             let source = try mediaSource(url: "/master.m3u8?VideoCodec=\(offered)")
-            XCTAssertThrowsError(try source.boundedTranscodingURL(
-                .init(quality: .hd720), supportsHEVC: true
-            )) {
-                XCTAssertEqual($0 as? StreamingQualityError, .noCompatibleStream)
+            let captured = await HTTPResponseDiagnostics.capture {
+                try source.boundedTranscodingURL(.init(quality: .hd720), supportsHEVC: true)
             }
+            XCTAssertThrowsError(try captured.result.get()) { XCTAssertEqual($0 as? StreamingQualityError, .noCompatibleStream) }
+            XCTAssertEqual(captured.validation, [.init(route: .playbackNegotiation, reason: .noOfferedVideoCodec)])
+        }
+    }
+
+    func testNegotiationReportDistinguishesRefusalMissingSelectionAndConversionLimit() async throws {
+        let directOnly = """
+        {"PlaySessionId":"refused","MediaSources":[{"Id":"version","Container":"mp4","Bitrate":30000000,
+        "SupportsDirectPlay":true,"SupportsTranscoding":false}]}
+        """
+        for (response, reason, expected) in [
+            (#"{"PlaySessionId":"refused","ErrorCode":"NoCompatibleStream"}"#, "serverRejected", StreamingQualityError.noCompatibleStream),
+            (#"{"PlaySessionId":"refused","MediaSources":[{"Id":"other","SupportsDirectPlay":true}]}"#,
+             "requestedSourceMissing", .sourceUnavailable),
+            (directOnly, "conversionNotSupported", .conversionUnavailable(originalSourceID: "version")),
+            (directOnly.replacingOccurrences(of: "\"SupportsDirectPlay\":true", with: "\"SupportsDirectPlay\":false"),
+             "conversionNotSupported", .conversionUnavailable(originalSourceID: nil))
+        ] {
+            let http = fixtureHTTP(decisions: [response])
+            do {
+                _ = try await request(provider(.jellyfin, http: http), streaming: true)
+                XCTFail("A refused or missing selection should not become a playable request.")
+            } catch {
+                XCTAssertEqual(error as? StreamingQualityError, expected)
+            }
+            XCTAssertEqual(releasedSessions(http), ["refused"])
+            let data = try JSONEncoder().encode(PlaybackPreparationDiagnostics.export(scope: DiagnosticExportScope()))
+            let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let facts = try XCTUnwrap((report["entries"] as? [[String: Any]])?.last?["facts"] as? [String: Any])
+            XCTAssertEqual(facts["operation"] as? String, "negotiation")
+            let validation = try XCTUnwrap((facts["validation"] as? [[String: Any]])?.first)
+            XCTAssertEqual(validation["route"] as? String, "playbackNegotiation")
+            XCTAssertEqual(validation["reason"] as? String, reason)
+        }
+    }
+
+    func testOriginalRetryHonorsTheNewServerDecisionForThePinnedVersion() async throws {
+        let denied = #"{"PlaySessionId":"denied","MediaSources":[{"Id":"version","SupportsDirectPlay":false}]}"#
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let http = fixtureHTTP(decisions: [denied])
+            do {
+                _ = try await provider(kind, http: http).playbackInfo(
+                    for: "movie", mediaSourceID: "version", forceTranscode: false, streaming: .init(quality: .original)
+                )
+                XCTFail("Direct play was explicitly denied and the server supplied no rendition.")
+            } catch {
+                XCTAssertEqual(error as? StreamingQualityError, .noCompatibleStream)
+            }
+            XCTAssertEqual(releasedSessions(http), ["denied"])
         }
     }
 

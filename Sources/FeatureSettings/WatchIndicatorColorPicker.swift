@@ -33,7 +33,9 @@ struct WatchIndicatorColorPicker: View {
                             .accessibilityIdentifier("watch-indicator-color-\(color.rawValue)")
                         }
                     }
+                    #if !os(iOS)
                     .padding(.vertical, 8)
+                    #endif
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)

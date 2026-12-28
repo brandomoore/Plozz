@@ -53,6 +53,19 @@ final class SeasonEpisodeListTests: XCTestCase {
         XCTAssertEqual(result.coverage?.unaired, 1)
     }
 
+    func testCaughtUpRequiresEveryReleasedEpisodeFromThisLibrary() {
+        let season = MediaSeasonRequestState(number: 8, title: "Season 8", status: .unknown, episodesToCover: 3)
+        var combined = owned(1)
+        combined.episodeNumberEnd = 2
+        XCTAssertTrue(season.ownsReleasedEpisodes(in: [combined, owned(3)], for: series))
+        var other = owned(2)
+        other.sourceAccountID = "server-b"
+        XCTAssertFalse(season.ownsReleasedEpisodes(in: [owned(1), other, owned(3), owned(3)], for: series))
+        let roster = [metadata(1), metadata(2, date: now.addingTimeInterval(3 * 86400))]
+        XCTAssertEqual(list([owned(1)], roster).coverage?.hasGapsOtherThanUnaired, false)
+        XCTAssertEqual(list([], roster).coverage?.hasGapsOtherThanUnaired, true)
+    }
+
     func testCoverageIncludesEpisodesSplitAcrossLibraryVersions() {
         let firstVersion = (1...5).map { owned($0, id: "version-a-\($0)") }
         let secondVersion = (6...10).map { owned($0, id: "version-b-\($0)") }
@@ -153,6 +166,22 @@ final class SeasonEpisodeListTests: XCTestCase {
         XCTAssertNil(result.coverage)
         XCTAssertEqual(result.rows.count, 1)
         XCTAssertEqual(result.rows[0].libraryEpisodes[0].id, "episode-1")
+    }
+
+    func testTVDBRosterDoesNotMatchOrRejectEpisodesByTheirTMDbIDs() {
+        let roster = SeasonEpisodeRoster(seriesTMDbID: 100, seasonNumber: 8, episodeIDNamespace: .tvdb,
+                                        episodes: [metadata(1), metadata(2)])
+        var first = owned(1, tmdbID: 1002)
+        first.providerIDs["Tvdb"] = "1001"
+        let second = owned(2, tmdbID: 1001) // Only coordinates are comparable for this episode.
+        let matched = SeasonEpisodeList(series: series, seasonNumber: 8, libraryEpisodes: [first, second], roster: roster)
+        XCTAssertEqual(matched.coverage?.inLibrary, 2)
+        XCTAssertEqual(matched.rows.map { $0.libraryEpisodes.first?.id }, [first.id, second.id])
+
+        first.providerIDs["Tvdb"] = "999"
+        let conflicting = SeasonEpisodeList(series: series, seasonNumber: 8, libraryEpisodes: [first], roster: roster)
+        XCTAssertTrue(conflicting.hasNumberingConflict)
+        XCTAssertNil(conflicting.coverage)
     }
 
     func testUnknownAndAlternateNumberingRetainLibraryWithoutFalseMissingRows() {

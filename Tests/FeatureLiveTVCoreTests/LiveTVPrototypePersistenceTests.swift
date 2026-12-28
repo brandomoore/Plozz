@@ -71,6 +71,17 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
         XCTAssertEqual(model.guideRowIDs, model.guideChannels.map(\.id))
     }
 
+    func testEqualSizeLineupReplacementNotifiesRevisionOnlyObservers() async throws {
+        let model = LiveTVPrototypeModel(channels: channels)
+        let channelsChanged = expectation(description: "channel revision")
+        let guideChanged = expectation(description: "guide revision")
+        withObservationTracking { _ = model.channelsRevision } onChange: { channelsChanged.fulfill() }
+        withObservationTracking { _ = model.guideChannelsRevision } onChange: { guideChanged.fulfill() }
+        try model.replaceCatalog(channels: Array(channels.reversed()), programs: [])
+        await fulfillment(of: [channelsChanged, guideChanged], timeout: 1)
+        XCTAssertEqual(model.guideChannels.count, channels.count)
+    }
+
     func testCatalogPickerAppliesSourceApprovalManualHidingAndScanHidingWithoutBrowseFilters() throws {
         let suite = "LiveTVCatalogPickerTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

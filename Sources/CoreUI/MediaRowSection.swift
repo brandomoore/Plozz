@@ -32,10 +32,19 @@ public extension EnvironmentValues {
 struct MediaRowRefreshIndicator: View {
     static let size: CGFloat = 44
     static let headingSpacing: CGFloat = 8
+    private let compact: Bool
     @Environment(\.mediaRowRefreshStatus) private var status
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var showsDetails = false
+    private struct PresentedFailure: Identifiable {
+        let id = UUID()
+        let report: PlaybackDiagnosticReport
+    }
+    @State private var presentedFailure: PresentedFailure?
+
+    init(compact: Bool = false) {
+        self.compact = compact
+    }
 
     var body: some View {
         if let status {
@@ -51,10 +60,10 @@ struct MediaRowRefreshIndicator: View {
                     }
                         .scaleEffect(0.85, anchor: .leading)
                         .accessibilityLabel("Refreshing")
-                } else if status.failure != nil {
-                    Button("Details", systemImage: "exclamationmark.circle") { showsDetails = true }
-                        .labelStyle(.iconOnly)
-                        .plozzPageActionButton(role: .secondary)
+                } else if let failure = status.failure {
+                    failureButton {
+                        presentedFailure = PresentedFailure(report: status.report ?? .homeSection(.failed(failure), provider: nil))
+                    }
                         .help("Unable to refresh")
                         .accessibilityLabel("Refresh details")
                         .accessibilityHint("Unable to refresh")
@@ -64,22 +73,34 @@ struct MediaRowRefreshIndicator: View {
             .frame(width: Self.size, height: Self.size, alignment: status.isRefreshing ? .leading : .center)
             .tint(palette.primaryText)
             .accessibilityIdentifier("media-row-refresh-status")
-            .plozzSheet(isPresented: $showsDetails) {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let failure = status.failure { Text(failure.userMessage) }
-                    ContentFailureActions(report: status.report) {
-                        showsDetails = false
-                        status.onRetry()
-                    }
-                }
-                .padding()
-                .tint(palette.primaryText)
+            .plozzSheet(item: $presentedFailure) { failure in
+                PlaybackDiagnosticDetailsSheet(report: failure.report, onRetry: status.onRetry)
             }
+        }
+    }
+
+    @ViewBuilder private func failureButton(action: @escaping () -> Void) -> some View {
+        if compact {
+            Button(action: action) {
+                Image(systemName: "exclamationmark.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(palette.primaryText)
+                    .frame(width: Self.size, height: Self.size, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            Button("Details", systemImage: "exclamationmark.circle", action: action)
+                .labelStyle(.iconOnly)
+                .plozzPageActionButton(role: .secondary)
         }
     }
 }
 
 public struct MediaRowScroll<Content: View>: View {
+    #if os(iOS)
+    @Environment(\.plozzCardStyle) private var cardStyle
+    #endif
     private let metrics: PlozzMetrics
     private let leadingInset: CGFloat
     private let trailingInset: CGFloat
@@ -96,16 +117,30 @@ public struct MediaRowScroll<Content: View>: View {
     }
 
     public var body: some View {
+        #if os(iOS)
+        let spacing = PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: cardStyle)
+        #else
+        let spacing = metrics.cardSpacing
+        #endif
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: metrics.cardSpacing) {
+            LazyHStack(spacing: spacing) {
                 content
             }
+            #if os(iOS)
+            .scrollTargetLayout()
+            #else
             .padding(.leading, leadingInset)
             .padding(.trailing, trailingInset)
+            #endif
             // Callers cancel this clearance with the shared rail offsets in layout,
             // while focused artwork and shadows retain room to draw.
             .padding(.vertical, metrics.railShadowClearance)
         }
+        #if os(iOS)
+        .contentMargins(.leading, leadingInset, for: .scrollContent)
+        .contentMargins(.trailing, trailingInset, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
+        #endif
         .scrollClipDisabled()
     }
 }

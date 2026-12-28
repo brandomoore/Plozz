@@ -11,6 +11,16 @@ public enum MusicLandingSection: String, Codable, Hashable, CaseIterable, Sendab
     case albums
     case artists
     case playlists
+
+    public var title: LocalizedStringResource {
+        switch self {
+        case .recentlyPlayed: "Recently Played"
+        case .browse: "Browse"
+        case .albums: "Albums"
+        case .artists: "Artists"
+        case .playlists: "Playlists"
+        }
+    }
 }
 
 /// The Music landing page composition: an ordered list of sections, each with a

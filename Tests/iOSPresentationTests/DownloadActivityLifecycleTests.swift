@@ -1,5 +1,6 @@
 #if os(iOS)
 import CoreModels
+@testable import DownloadRuntime
 import Foundation
 import MediaDownloads
 import MediaTransportCore
@@ -831,41 +832,6 @@ final class DownloadNotificationDeliveryTests: XCTestCase {
         try await registry.beginDownload(record)
         try await registry.markCompleted(identityKey: record.identityKey, totalBytes: 100)
         return registry
-    }
-}
-
-@MainActor
-final class DownloadNotificationClientStub: PlozziOSDownloadNotificationClient {
-    struct Failure: Error {}
-    var authorization: UNAuthorizationStatus
-    var existing: Set<String> = []
-    var requests: [UNNotificationRequest] = []
-    var attemptedIdentifiers: [String] = []
-    var permissionRequests = 0
-    var failsNextAdd = false
-    var beforeAdd: (() async -> Void)?
-    var beforeAuthorization: (() async -> Void)?
-
-    init(authorization: UNAuthorizationStatus = .authorized) { self.authorization = authorization }
-    func authorizationStatus() async -> UNAuthorizationStatus {
-        await beforeAuthorization?()
-        return authorization
-    }
-    func requestAuthorization() async throws -> Bool {
-        permissionRequests += 1
-        authorization = .authorized
-        return true
-    }
-    func existingIdentifiers() async -> Set<String> { existing }
-    func add(_ request: UNNotificationRequest) async throws {
-        attemptedIdentifiers.append(request.identifier)
-        await beforeAdd?()
-        if failsNextAdd {
-            failsNextAdd = false
-            throw Failure()
-        }
-        requests.append(request)
-        existing.insert(request.identifier)
     }
 }
 

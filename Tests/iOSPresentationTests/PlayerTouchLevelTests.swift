@@ -175,6 +175,29 @@ final class PlayerTouchLevelTests: XCTestCase {
         }
     }
 
+    func testExternalDimmingPreservesGestureBrightnessAndRespectsOutsideChanges() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let view = UIView()
+        window.addSubview(view)
+        var brightness: CGFloat = 0.6
+        let control = PlayerTouchLevelControl(
+            readBrightness: { _ in brightness }, writeBrightness: { _, value in brightness = value }
+        )
+        try control.set(.brightness, value: 0.4, in: view)
+        control.dim(scene.screen)
+        control.dim(scene.screen)
+        XCTAssertEqual(brightness, 0)
+        XCTAssertEqual(try control.begin(.brightness, in: view), 0.4)
+        control.dim(scene.screen)
+        control.deactivate()
+        XCTAssertEqual(brightness, 0.6)
+        control.dim(scene.screen)
+        brightness = 0.8
+        control.deactivate()
+        XCTAssertEqual(brightness, 0.8)
+    }
+
     func testBrightnessRestoresOnTeardownButDoesNotOverwriteAnExternalChange() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -258,10 +281,21 @@ final class PlayerTouchLevelTests: XCTestCase {
         XCTAssertEqual(brightness, 0.6, "Leaving local foreground playback restores the session's original level.")
     }
 
-    private func surface(isActive: Bool) -> PlayerTouchGestureSurface {
+    func testVideoPointerStyleReturnsToSystemWhenControlsReappear() {
+        let coordinator = PlayerTouchGestureSurface.Coordinator(surface(isActive: true), sharedLevelControl: nil)
+        let interaction = UIPointerInteraction(delegate: coordinator)
+        let region = UIPointerRegion(rect: CGRect(x: 0, y: 0, width: 320, height: 180), identifier: nil)
+        XCTAssertNil(coordinator.pointerInteraction(interaction, styleFor: region))
+        coordinator.update(surface(isActive: true, hidesPointer: true))
+        XCTAssertNotNil(coordinator.pointerInteraction(interaction, styleFor: region))
+        coordinator.update(surface(isActive: true))
+        XCTAssertNil(coordinator.pointerInteraction(interaction, styleFor: region))
+    }
+
+    private func surface(isActive: Bool, hidesPointer: Bool = false) -> PlayerTouchGestureSurface {
         PlayerTouchGestureSurface(
             state: PlayerTouchGestureState(), shortcutsEnabled: true,
-            levelsEnabled: true, isActive: isActive,
+            levelsEnabled: true, isActive: isActive, hidesPointer: hidesPointer,
             canSeek: true, canBoost: true, canZoom: true,
             onTap: { XCTFail("A lifecycle change must not tap the player.") },
             onSkip: { _ in XCTFail("A lifecycle change must not seek.") },

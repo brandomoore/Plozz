@@ -1,6 +1,7 @@
 #if os(iOS)
 import CoreModels
 import CoreUI
+import DownloadRuntime
 import FeatureHomeCore
 import MediaDownloads
 import ProviderShare
@@ -38,7 +39,7 @@ struct PlozziOSSingleItemDownloadSheet: View {
 struct PlozziOSDownloadSelectionSheet: View {
     @Environment(PlozziOSAppModel.self) private var appModel
     @State private var quality: DownloadQuality = .original
-    @State private var preparedProfileID: String?
+    @State private var preparedAuthorizationID: String?
     @State private var availableSpace: String?
     @State private var resolvedItems: [MediaItem] = []
 
@@ -55,8 +56,7 @@ struct PlozziOSDownloadSelectionSheet: View {
             isBulk: isBulk,
             prepare: prepare,
             onDownload: { selection in
-                guard appModel.isActiveProfileAuthorized,
-                      preparedProfileID == appModel.profiles.activeProfileID else { throw CancellationError() }
+                guard let preparedAuthorizationID, isCurrent(preparedAuthorizationID) else { throw CancellationError() }
                 try await onDownload(selection.selectedOptions, quality)
             },
             onFinish: onFinish
@@ -79,34 +79,34 @@ struct PlozziOSDownloadSelectionSheet: View {
                 onDownload: download
             )
         }
-        .onChange(of: appModel.profiles.activeProfileID) { _, _ in onFinish() }
+        .onChange(of: appModel.accountsProviders.liveTVAuthorizationID) { _, _ in onFinish() }
         .onChange(of: appModel.isActiveProfileAuthorized) { _, authorized in
             if !authorized { onFinish() }
         }
     }
 
     private func prepare() async throws -> EpisodeDownloadSelection {
-        let currentProfile = appModel.profiles.activeProfileID
+        let authorizationID = appModel.accountsProviders.liveTVAuthorizationID
         guard appModel.isActiveProfileAuthorized else { throw CancellationError() }
         if let bytes = try? DownloadStorageCapacity.device.availableBytes(at: .documentsDirectory) {
             availableSpace = MediaFileSizeFormatter.string(fromByteCount: bytes)
         }
-        let choices = try await loadItems()
+        let choices = try await loadItems(authorizationID: authorizationID)
         try Task.checkCancellation()
-        guard appModel.profiles.activeProfileID == currentProfile else { throw CancellationError() }
+        guard isCurrent(authorizationID) else { throw CancellationError() }
         var checked = Set<String>()
         for item in choices where checked.insert(item.sourceAccountID ?? "").inserted {
             guard let provider = appModel.provider(for: item) else { continue }
             await appModel.downloads.refreshReducedQualitySupport(for: item, provider: provider)
             try Task.checkCancellation()
-            guard appModel.profiles.activeProfileID == currentProfile else { throw CancellationError() }
+            guard isCurrent(authorizationID) else { throw CancellationError() }
         }
         if choices.allSatisfy({ appModel.downloads.supportsReducedQuality(for: $0) }) {
             quality = appModel.downloads.downloadQuality
         }
         try Task.checkCancellation()
-        guard appModel.profiles.activeProfileID == currentProfile else { throw CancellationError() }
-        preparedProfileID = currentProfile
+        guard isCurrent(authorizationID) else { throw CancellationError() }
+        preparedAuthorizationID = authorizationID
         resolvedItems = choices
         return EpisodeDownloadSelection(
             items: choices, preferences: appModel.versionPreferences,
@@ -118,14 +118,31 @@ struct PlozziOSDownloadSelectionSheet: View {
         PlozziOSDownloadSourceDetails(item: option.item, accounts: appModel.accounts)
     }
 
-    private func loadItems() async throws -> [MediaItem] {
-        guard resolvesSingleItem, let seed = items.first else { return items }
+    private func isCurrent(_ authorizationID: String) -> Bool {
+        appModel.isActiveProfileAuthorized && appModel.accountsProviders.liveTVAuthorizationID == authorizationID
+    }
+
+    private func loadItems(authorizationID: String) async throws -> [MediaItem] {
+        guard let seed = items.first else { return [] }
         guard let provider = appModel.provider(for: seed) else {
             throw PlozziOSDownloadError.unavailable("The selected server is no longer available.")
         }
-        let detail = try await provider.item(id: seed.id)
+        if !resolvesSingleItem {
+            guard let batch = provider as? any DownloadVersionBatchProviding else { return items }
+            return try await EpisodeDownloadSelection.resolvingBulkVersions(for: items) { ids in
+                guard isCurrent(authorizationID) else { throw CancellationError() }
+                return try await batch.downloadVersionItems(ids: ids)
+            }
+        }
+        let detail: MediaItem
+        if let batch = provider as? any DownloadVersionBatchProviding {
+            detail = try await batch.downloadVersionItem(id: seed.id)
+        } else {
+            detail = try await provider.item(id: seed.id)
+        }
         try Task.checkCancellation()
-        guard detail.id == seed.id,
+        guard isCurrent(authorizationID) else { throw CancellationError() }
+        guard detail.id == seed.id, detail.kind == seed.kind,
               detail.sourceAccountID == nil || detail.sourceAccountID == seed.sourceAccountID else {
             throw AppError.notFound
         }
@@ -143,8 +160,16 @@ struct PlozziOSDownloadSelectionSheet: View {
             copy.sourceAccountID = seed.sourceAccountID
             return copy
         }
-        return EpisodeDownloadSelection.groupedItems(knownItems + candidates)
+        let group = EpisodeDownloadSelection.groupedItems(knownItems + candidates)
             .first { $0.contains(where: { $0.stablePresentationID == item.stablePresentationID }) } ?? [item]
+        guard let batch = provider as? any DownloadVersionBatchProviding else { return group }
+        let siblings = group.filter { $0.stablePresentationID != item.stablePresentationID }
+        let resolved = try await EpisodeDownloadSelection.resolvingBulkVersions(for: siblings) { ids in
+            guard isCurrent(authorizationID) else { throw CancellationError() }
+            return try await batch.downloadVersionItems(ids: ids)
+        }
+        let byID = Dictionary(uniqueKeysWithValues: resolved.map { ($0.stablePresentationID, $0) })
+        return group.map { byID[$0.stablePresentationID] ?? $0 }
     }
 }
 
@@ -317,21 +342,18 @@ struct PlozziOSDownloadSelectionContent: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            SettingsGroupedSheetList {
                 Section {
                     if supportsReducedQuality {
                         Picker("Quality", selection: $quality) {
-                            Text("Original").tag(DownloadQuality.original)
-                            Text("1080p • 20 Mbps").tag(DownloadQuality.hd1080)
-                            Text("720p • 4 Mbps").tag(DownloadQuality.hd720)
-                            Text("480p • 1.5 Mbps").tag(DownloadQuality.sd480)
+                            ForEach(DownloadQuality.presets, id: \.self) { Text($0.menuTitle).tag($0) }
                             if let customQuality, let customQualityTitle {
                                 Text(customQualityTitle).tag(customQuality)
                             }
                         }
                     } else {
                         LabeledContent("Quality") {
-                            Text("Original")
+                            Text(DownloadQuality.original.menuTitle)
                         }
                     }
                     LabeledContent("Selected", value: selection.selectedOptions.count.formatted())
@@ -477,7 +499,7 @@ struct PlozziOSDownloadSelectionContent: View {
     }
 
     private func versions(for episode: EpisodeDownloadSelection.Episode) -> some View {
-        List {
+        SettingsGroupedSheetList {
             Section {
                 versionRows(for: episode)
             } footer: {

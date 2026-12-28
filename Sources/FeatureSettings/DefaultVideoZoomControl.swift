@@ -53,7 +53,7 @@ public struct DefaultVideoZoomControl: View {
         .settingsSearchAnchor("default-video-zoom")
         #else
         modePicker
-            .pickerStyle(.menu)
+            .settingsMenuPicker(inset: false)
             .accessibilityIdentifier("default-video-zoom")
             .settingsSearchAnchor("default-video-zoom")
         #endif

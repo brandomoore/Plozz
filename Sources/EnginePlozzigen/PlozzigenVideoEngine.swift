@@ -2,8 +2,10 @@
 import Foundation
 import AVFoundation
 import Combine
+import os
 import CoreModels
 import CoreNetworking
+import EngineTransport
 import FeaturePlayback
 import MetadataKit
 #if canImport(UIKit)
@@ -84,6 +86,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private var sourceFormatCancellable: AnyCancellable?
     private var probePublicationGate = PlozzigenProbePublicationGate()
     private var liveAttemptGate = PlozzigenLiveAttemptGate()
+    private let activeLiveAttempt = OSAllocatedUnfairLock<UInt64?>(initialState: nil)
     private var liveSourceResetCancellable: AnyCancellable?
 
     public var currentTime: TimeInterval { engine.currentTime }
@@ -128,12 +131,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
     public var streamingOutputVideoCodec: DirectPlayVideoCodec? {
         guard engine.isSessionReady else { return nil }
-        switch engine.sourceVideoCodecName?.lowercased() {
-        case "h264", "avc", "avc1": return .h264
-        case "hevc", "h265", "hvc1", "hev1": return .hevc
-        case "av1", "av01": return .av1
-        default: return nil
-        }
+        return DecoderTracks.videoCodec(engine.sourceVideoCodecName)
     }
     public var streamingOutputDynamicRange: SourceDynamicRange? {
         guard streamingOutputVideoCodec != nil else { return nil }
@@ -154,6 +152,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     public var supportsActivePictureAnalysis: Bool { true }
     public var activePictureSourceID: UUID? { outputLoadGeneration }
     #if DEBUG
+    var playbackEngineForTesting: AetherEngine { engine }
     private var lastPictureTimeForTesting: Double?
     private(set) var pictureSampleCountForTesting = 0
     var picturePeakWorkersForTesting: Int { engine.activePicturePeakWorkersForTesting }
@@ -203,6 +202,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 return (start: range.start.seconds, duration: range.duration.seconds)
             }
             range = LiveSeekableWindow(ranges: ranges).map { $0.lowerBound...$0.upperBound }
+        } else if guideRewindRole == .preview, engine.videoRoute == .software {
+            // The clock publishes on its next tick. A preview's feeder cushion isn't seekable history.
+            range = nil
         } else {
             range = engine.clock.seekableLiveRange
         }
@@ -212,6 +214,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             position: engine.clock.currentTime,
             bufferedPosition: engine.clock.bufferedPosition,
             seekableRange: range,
+            canSeekArchive: !engine.isLive && engine.canSeek,
             behindLiveSeconds: liveAttemptGate.activeGeneration != nil || engine.isLive
                 ? engine.clock.behindLiveSeconds
                 : nil,
@@ -242,7 +245,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             sessionCache: cache,
             statistics: engine.isSessionReady
                 ? Self.playbackStatistics(t, route: engine.videoRoute, decoder: engine.activeVideoDecoder) : nil,
-            audioDelivery: engine.isSessionReady ? Self.playbackAudioDelivery(engine.audioDelivery) : nil
+            audioDelivery: engine.isSessionReady ? Self.playbackAudioDelivery(engine.audioDelivery) : nil,
+            hdmiPassthroughActive: engine.isSessionReady ? engine.isHDMIPassthroughActive : nil
         )
     }
 
@@ -291,10 +295,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     nonisolated static func sessionCacheTelemetry(_ status: SessionCacheStatus) -> EngineSessionCache? {
         guard status.capability == .active, status.cleanupReason == nil else { return nil }
+        // Automatic leaves the budget unset and scales the segment count, not the time target.
+        let targetSeconds = status.requestedBudgetBytes == nil ? 40 : Double(status.forwardWindowSegments) * 4
         return EngineSessionCache(
             residentBytes: Int64(status.currentResidentBytes),
             effectiveBudgetBytes: Int64(status.effectiveBudgetBytes),
-            targetSeconds: Double(status.forwardWindowSegments) * 4
+            targetSeconds: targetSeconds
         )
     }
 
@@ -398,6 +404,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             canReanchor: engine.canSeek,
             canReload: engine.sessionReloadRefusal == nil
         ) { result.insert(.audioDelay) }
+        result.formUnion(boostRoute.capabilities)
         return result
     }
 
@@ -422,7 +429,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             && request.playbackSource?.requiresNetworkFileResolver != true
     }
 
-    public func setVideoUpscaling(_ selection: VideoUpscaling) async throws {
+    public func setVideoUpscaling(_ selection: PlaybackVideoUpscaling) async throws {
         guard canChangeVideoUpscaling else {
             throw AppError.unknown("This playback route cannot change upscaling.")
         }
@@ -432,6 +439,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             if outputLoadGeneration == generation {
                 outputLoadInProgress = false
                 reconcileLiveDisplayPolicy()
+                restoreVolumeBoostIfReady()
             }
         }
         do {
@@ -455,6 +463,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     deinit {
         progressTimer?.cancel()
+        rewindCapacityTask?.cancel()
         liveSourceResetCancellable?.cancel()
         outputPolicyReload?.cancel()
     }
@@ -492,8 +501,11 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private let authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)?
     private let readAheadPreference: @MainActor () -> PlaybackReadAhead
     private let liveBufferPreference: @MainActor () -> LivePlaybackBuffer
+    private let usesSystemLiveVideoPresentation: Bool
     private let losslessAudioPreference: @MainActor () -> Bool
     private let videoUpscalingPreference: @MainActor () -> VideoUpscaling
+    private let boostState: PlaybackVolumeBoost
+    private let radioGain = NativePlaybackGainSession()
     private var liveOutputPolicy = LiveChannelOutputPolicy()
     private var outputPolicyReload: Task<Void, Never>?
     private var outputLoadGeneration = UUID()
@@ -542,10 +554,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     public init(
         networkFileResolver: (any MediaTransportNetworkFileResolving)? = nil,
         authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)? = nil,
+        usesSystemLiveVideoPresentation: Bool = false,
         readAheadPreference: @escaping @MainActor () -> PlaybackReadAhead = { .default },
         liveBufferPreference: @escaping @MainActor () -> LivePlaybackBuffer = { .default },
         losslessAudioPreference: @escaping @MainActor () -> Bool = { LosslessAudioSettingsStore().load() },
-        videoUpscalingPreference: @escaping @MainActor () -> VideoUpscaling = { .off }
+        videoUpscalingPreference: @escaping @MainActor () -> VideoUpscaling = { .off },
+        playbackPreferences: PlaybackPreferencesStore? = nil
     ) throws {
         self.engine = try AEEngine()
         // Plozz owns its audio session, and on an E-AC-3/Atmos bitstream-passthrough route the HDMI sink
@@ -557,8 +571,13 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         self.authenticatedHTTPResolver = authenticatedHTTPResolver
         self.readAheadPreference = readAheadPreference
         self.liveBufferPreference = liveBufferPreference
+        self.usesSystemLiveVideoPresentation = usesSystemLiveVideoPresentation
         self.losslessAudioPreference = losslessAudioPreference
         self.videoUpscalingPreference = videoUpscalingPreference
+        self.boostState = PlaybackVolumeBoost(preferences: playbackPreferences)
+        #if os(iOS)
+        if usesSystemLiveVideoPresentation { engine.setAirPlayReceiverShowsVideo(true) }
+        #endif
         #if canImport(UIKit)
         let surface = AetherPlayerView()
         engine.bind(view: surface)
@@ -579,6 +598,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         let handoff = HandoffDiagnostics.isEnabled
         guard trace || handoff else { return }
         EngineLog.handler = { line in
+            if handoff, let event = Self.passthroughDiagnosticEvent(line) {
+                HandoffDiagnostics.emit("aether HDMI event=\(event)")
+            }
             let redacted = HandoffDiagnostics.redactedDetail(line)
             if trace { PlaybackTrace.note("AE " + redacted) }
             // Forward AetherEngine's load() phase timings AND display-criteria
@@ -595,6 +617,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 || (line.contains("[HLSLocalServer]") && line.contains("GET "))
             if handoff,
                line.contains("[TTFF]")
+                || line.contains("[VideoGain]")
                 || line.contains("[disc]")
                 || line.contains("[DisplayCriteria]")
                 || isStallDiag
@@ -604,6 +627,20 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 )
             }
         }
+    }
+
+    // The raw session log can contain device names. Keep only the routing decision.
+    nonisolated static func passthroughDiagnosticEvent(_ line: String) -> String? {
+        if line.hasPrefix("[Passthrough]") {
+            if line.contains("Continuous Audio Connection is on") { return "continuous-audio-detected" }
+            if line.contains("output NOT ready") { return "transport-refused" }
+            if line.contains("output ready") { return "transport-ready" }
+            if line.contains("frame not packed") { return "packet-dropped" }
+        } else if line.hasPrefix("[AetherEngine] bitstream passthrough:") {
+            if line.contains("picture needs the native route") { return "native-video-required" }
+            if line.contains("takes the software host") { return "bitstream-selected" }
+        }
+        return nil
     }
 
     // MARK: - Scrub stills
@@ -632,9 +669,47 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     // MARK: - VideoEngine Lifecycle
 
     public private(set) var streamingFailure: StreamingPlaybackFailure?
+    private var networkFileOpening: (size: Int64, capture: NetworkFileRequestCapture)?
+    private var networkFileFailure: NetworkFilePlaybackEvidence?
+    public var networkFilePlaybackEvidence: NetworkFilePlaybackEvidence? {
+        networkFileFailure ?? networkFileSnapshot()
+    }
+
+    private func networkFileSnapshot(info: PlaybackErrorInfo? = nil, error: Error? = nil) -> NetworkFilePlaybackEvidence? {
+        guard let opening = networkFileOpening else { return nil }
+        var evidence: NetworkFilePlaybackEvidence
+        if let reader = activeTransportReader {
+            evidence = reader.playbackEvidence
+            if evidence.stage == .engine { evidence.request = opening.capture.snapshot }
+            PlozzigenPlaybackFailure.addDecoderEvidence(to: &evidence, info: info, error: error)
+        } else {
+            evidence = error.map { TransportIOReader.networkFileError($0, stage: .resolve) } ?? .init(stage: .resolve)
+            evidence.fileSize = opening.size
+            evidence.transport = opening.capture.transport
+            evidence.request = opening.capture.snapshot
+        }
+        if evidence.request != nil { evidence.transport = .webDAV }
+        return evidence
+    }
+
+    public func loadArchive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval?) async throws {
+        // Decoder metadata only: a guide replay is not a library item.
+        var request = PlaybackRequest(
+            item: .init(id: "guide-archive", title: "", kind: .video, runtime: requestedDuration),
+            streamURL: url, sourceProvider: .iptv
+        )
+        request.suppressOrdinaryWatchReporting = true
+        await load(request: request, startPosition: 0, archiveHeaders: httpHeaders)
+    }
 
     public func load(request: PlaybackRequest, startPosition: TimeInterval) async {
+        await load(request: request, startPosition: startPosition, archiveHeaders: nil)
+    }
+
+    private func load(request: PlaybackRequest, startPosition: TimeInterval, archiveHeaders: [String: String]?) async {
         guard let outputGeneration = await beginOutputLoad() else { return }
+        networkFileOpening = nil
+        networkFileFailure = nil
         #if PLOZZ_FRAME_ASS
         resetFrameArtwork()
         if !request.isManifestStream, !request.isTranscoding, request.burnedInSubtitleTrackID == nil,
@@ -661,7 +736,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         #endif
         streamingFailure = nil
         hasReachedSessionReadiness = false
-        if let streaming = request.streamingOptions, request.isTranscoding, !request.audioTracks.isEmpty {
+        if let streaming = request.serverRenditionAudioOptions {
             serverRenditionAudio = (
                 request.audioTracks,
                 streaming.selectedAudio(in: request.audioTracks)?.id
@@ -695,6 +770,15 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         furthestObservedPosition = startPosition
 
         var options = onDemandLoadOptions(for: request, outputPolicy: outputPolicy)
+        #if os(tvOS)
+        if HandoffDiagnostics.isEnabled {
+            HandoffDiagnostics.emit("playback HDMI mode=\(request.hdmiAudioPassthrough.rawValue) requested=\(!options.audioBitstreamPassthroughCodecs.isEmpty)")
+        }
+        #endif
+        if let archiveHeaders {
+            options.httpHeaders = archiveHeaders
+            options.maxConcurrentSourceRequests = 1
+        }
         // Build the native WebVTT renditions so subtitles can travel into a
         // Picture in Picture window, where our own overlay cannot follow: it is a
         // view in this app's hierarchy and the window only carries what is in the
@@ -726,21 +810,27 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             guard probePublicationGate.accepts(probeGeneration), !Task.isCancelled else { return }
             stage = "resolve"
             if case .some(.networkFile(let locator)) = request.playbackSource {
+                let capture = NetworkFileRequestCapture()
+                networkFileOpening = (locator.representation.size, capture)
                 guard let networkFileResolver else {
                     throw MediaTransportError.unsupportedCapability(
                         "network-file playback resolver"
                     )
                 }
-                let resolvedSource = try await networkFileResolver.resolve(locator)
+                let resolvedSource = try await NetworkFileRequestCapture.$current.withValue(capture) {
+                    try await networkFileResolver.resolve(locator)
+                }
+                guard probePublicationGate.accepts(probeGeneration), !Task.isCancelled,
+                      outputLoadGeneration == outputGeneration else {
+                    await resolvedSource.waitForFinalShutdown()
+                    return
+                }
                 activeResolvedSource = resolvedSource
                 stage = "engine.load"
-                let formatHint = Self.networkFileFormatHint(for: locator)
-                let reader = TransportIOReader(
-                    resolvedSource: resolvedSource,
-                    discImageProbeEnabled: formatHint == nil
+                let (reader, source) = TransportIOReader.playbackSource(
+                    for: locator, resolvedSource: resolvedSource
                 )
                 activeTransportReader = reader
-                let source = MediaSource.custom(reader, formatHint: formatHint)
                 try await engine.load(
                     source: source,
                     startPosition: startPosition > 0 ? startPosition : nil,
@@ -757,22 +847,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     return
                 }
                 activeResolvedSource = admission
-                let baseReader = TransportDiscDirectoryReader(locator: locator, resolver: networkFileResolver)
-                let reader: TransportDiscDirectoryReader
-                if let playlist = request.discPlaylistOverride {
-                    let playlistPath = String(format: "BDMV/PLAYLIST/%05d.mpls", playlist)
-                    guard request.discPlayback == .playVideo, (0...99999).contains(playlist),
-                          baseReader.discFiles.contains(where: {
-                              $0.path.caseInsensitiveCompare(playlistPath) == .orderedSame
-                          }) else {
-                        baseReader.closeAllReaders()
-                        throw MediaTransportError.unsupportedCapability("Invalid disc playlist selection")
-                    }
-                    reader = baseReader.selectingPlaylist(playlist)
-                    baseReader.close()
-                } else {
-                    reader = baseReader
-                }
+                let reader = try TransportDiscDirectoryReader.playbackReader(
+                    for: locator, resolver: networkFileResolver, request: request
+                )
                 activeDiscReader = reader
                 stage = "engine.load"
                 if request.discPlayback == .openMenu {
@@ -785,6 +862,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                             guard let self, self.outputLoadGeneration == outputGeneration, !Task.isCancelled else {
                                 throw CancellationError()
                             }
+                            self.resetVolumeBoost()
                             var selectionOptions = discOptions
                             if let clip {
                                 let opened = await Task.detached { selected.openDiscFile(clip.path) }.value
@@ -882,7 +960,11 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                             "authenticated HTTP resolver"
                         )
                     }
-                    resolvedURL = try await authenticatedHTTPResolver.resolve(locator)
+                    let url = try await authenticatedHTTPResolver.resolve(locator)
+                    if locator.purpose == .mediaStream, !request.item.isTrailer {
+                        PlaybackFileWarmer.shared.playbackWillOpen(url)
+                    }
+                    resolvedURL = url
                 } else {
                     resolvedURL = request.streamURL
                         ?? source?.publicURL
@@ -896,9 +978,23 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     for: request,
                     sourceURL: url
                 )
+                if let archiveHeaders, let duration = request.item.runtime, duration.isFinite, duration > 0 {
+                    let inspection = PlozzigenLiveSourceProbe()
+                    defer { inspection.cancel() }
+                    do {
+                        if try await inspection.requiresSequentialArchive(url: url, headers: archiveHeaders) {
+                            options.sequentialOrigin = true
+                            options.declaredDurationSeconds = duration
+                        }
+                    } catch let error as URLError where error.code != .cancelled {
+                        PlozzLog.playback.info("Archive range inspection unavailable; using the decoder's normal open.")
+                    }
+                    guard outputLoadGeneration == outputGeneration, !Task.isCancelled else { return }
+                }
+                options.applyRemoteMatroskaStartup(for: request, url: url)
                 let boundedProbe = PlozzigenRemoteProbePolicy.apply(to: &options, request: request, url: url)
                 if boundedProbe {
-                    HandoffDiagnostics.emit("aether PROBE_POLICY kind=bounded-remote-av1")
+                    HandoffDiagnostics.emit("aether PROBE_POLICY kind=bounded-remote-file")
                 }
                 stage = "engine.load"
                 let probe = try await engine.load(
@@ -909,8 +1005,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 )
                 if boundedProbe, !PlozzigenRemoteProbePolicy.isComplete(probe, for: request) {
                     guard probePublicationGate.accepts(probeGeneration), !Task.isCancelled else { return }
-                    HandoffDiagnostics.emit("aether PROBE_RETRY reason=incomplete-remote-matroska")
-                    PlozzLog.playback.info("Bounded remote MKV probe missed required media facts; retrying the full probe.")
+                    HandoffDiagnostics.emit("aether PROBE_RETRY reason=incomplete-remote-file")
+                    PlozzLog.playback.info("Bounded remote probe missed required media facts; retrying the full probe.")
                     options.probesize = nil
                     options.maxAnalyzeDuration = nil
                     stage = "engine.fullProbeRetry"
@@ -954,7 +1050,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         } catch is CancellationError {
             return
         } catch {
-            guard probePublicationGate.accepts(probeGeneration) else { return }
+            guard probePublicationGate.accepts(probeGeneration), outputGeneration == outputLoadGeneration,
+                  !Task.isCancelled else { return }
+            networkFileFailure = networkFileSnapshot(info: stage == "resolve" ? nil : engine.errorInfo, error: error)
             // Preserve typed error detail rather than collapsing it to a generic
             // localized error code, and journal WHICH stage threw so a fast
             // re-fail on retry is attributable (SMB/registry resolve vs the
@@ -986,6 +1084,79 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     public func loadLive(url: URL, httpHeaders: [String: String]) async {
+        await loadLive(url: url, httpHeaders: httpHeaders, localRewind: false)
+    }
+
+    public func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws {
+        try await loadChannel(input, localRewind: localRewind, preparesRewind: false)
+    }
+
+    public func promoteLocalRewind() -> Bool {
+        guard guideRewindRole == .preview, let generation = liveAttemptGate.activeGeneration, status == .ready, !outputLoadInProgress,
+              outputPolicyReload == nil else { return false }
+        if engine.videoRoute == .software, softwareRewindNeedsPromotion {
+            guard engine.promoteSoftwareLiveDVR() else { return false }
+            softwareRewindNeedsPromotion = false
+        }
+        if engine.videoRoute != .remoteBypass {
+            guard setRewindLimits(Self.noRewind, capacity: nil) else { return false }
+            renewRewindCapacity(generation)
+        }
+        guideRewindRole = .watching
+        return true
+    }
+
+    public func demoteLocalRewind() -> Bool {
+        guard guideRewindRole == .watching,
+              engine.videoRoute == .remoteBypass || setRewindLimits(Self.noRewind, capacity: nil) else { return false }
+        rewindCapacityTask?.cancel()
+        rewindCapacityTask = nil
+        guideRewindRole = .preview
+        return true
+    }
+
+    private static let noRewind = LiveDVRLimits(windowSeconds: nil, maximumBytes: 0, minimumFreeBytes: 0)
+
+    @discardableResult
+    private func setRewindLimits(_ limits: LiveDVRLimits, capacity: Int64?) -> Bool {
+        switch engine.videoRoute {
+        case .software: engine.setSoftwareLiveDVRLimits(limits, availableCapacityBytes: capacity)
+        case .loopback: engine.setNativeLiveDVRLimits(limits, availableCapacityBytes: capacity)
+        default: false
+        }
+    }
+
+    private func renewRewindCapacity(_ generation: UInt64) {
+        rewindCapacityTask?.cancel()
+        rewindCapacityTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let sampledAt = ProcessInfo.processInfo.systemUptime
+                let capacity = await Self.rewindVolumeCapacity()
+                guard !Task.isCancelled, self?.liveAttemptGate.accepts(generation) == true else { return }
+                let limits = LiveDVRLimits(windowSeconds: LiveChannelRewindPolicy.maximumLocalSeconds,
+                                           maximumBytes: 2 << 30, minimumFreeBytes: 0, capacityValidUntil: sampledAt + 60)
+                self?.setRewindLimits(limits, capacity: capacity)
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
+        }
+    }
+
+    @concurrent private static func rewindVolumeCapacity() async -> Int64? {
+        do {
+            let values = try FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+            return values.volumeAvailableCapacity.map(Int64.init)
+        } catch {
+            PlozzLog.playback.error("Live rewind storage capacity is unavailable")
+            return nil
+        }
+    }
+
+    public func loadChannel(_ input: LiveChannelInput, localRewind: Bool, preparesRewind: Bool) async throws {
+        guard case .stream(let url, let headers) = input else { return try await loadChannel(input) }
+        await loadLive(url: url, httpHeaders: headers, localRewind: localRewind, preparesRewind: preparesRewind)
+    }
+
+    private func loadLive(url: URL, httpHeaders: [String: String], localRewind: Bool, preparesRewind: Bool = false) async {
         guard let outputGeneration = await beginOutputLoad() else { return }
         #if PLOZZ_FRAME_ASS
         resetFrameArtwork()
@@ -995,12 +1166,11 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         serverRenditionAudio = nil
         chapters = []
         streamingFailure = nil
-        liveScrubThumbnails = LiveHLSScrubThumbnails(playlistURL: url, headers: httpHeaders) { [weak self] in
-            (self?.engine.currentAVPlayer?.currentItem?.accessLog()?.events.last?.uri).flatMap(URL.init(string:))
-        }
-        let outputPolicy = liveOutputPolicy
+        var outputPolicy = liveOutputPolicy
         defer { finishOutputLoad(outputGeneration, policy: outputPolicy) }
         let liveGeneration = beginLiveAttempt()
+        liveScrubThumbnails = nil
+        liveScrubThumbnailSource = (url, httpHeaders)
         liveDeliveryFailure = PlaybackDeliveryFailure.state(for: url)
         let probeGeneration = probePublicationGate.beginLoad()
         sourceFormatCancellable?.cancel()
@@ -1015,9 +1185,22 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
         var stage: PlaybackFailureDiagnostic.Stage = .load
         do {
-            var sourceFormat: PlozzigenLiveSourceProbe.Format?
-            if PlozzigenLiveSourceProbe.isRequired(for: url) {
-                engine.stop(resetDisplayCriteria: false)
+            var inspection: PlozzigenLiveSourceProbe.Inspection?
+            let declaredHLS = url.pathExtension.lowercased() == "m3u8"
+                && LiveTVPlaylistSource.isSupportedURL(url)
+            #if os(tvOS)
+            let inspectRewind = localRewind || preparesRewind
+            #else
+            let inspectRewind = localRewind
+            #endif
+            let needsProbe = PlozzigenLiveSourceProbe.isRequired(for: url) || (inspectRewind && declaredHLS)
+            if needsProbe, engine.state != .idle { engine.stop(resetDisplayCriteria: false) }
+            let cachedRoute = needsProbe && httpHeaders.isEmpty
+                ? await PlozzigenLiveSourceProbe.relayPlaylistRoute(url, forLocalRewind: inspectRewind) : nil
+            guard liveAttemptGate.accepts(liveGeneration), !Task.isCancelled else { return }
+            if cachedRoute == .native || cachedRoute == .local {
+                inspection = .init(format: .hls, localHLS: cachedRoute == .local)
+            } else if needsProbe {
                 stage = .response
                 let probe = PlozzigenLiveSourceProbe()
                 liveSourceProbe = probe
@@ -1025,12 +1208,31 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     probe.cancel()
                     if liveAttemptGate.accepts(liveGeneration) { liveSourceProbe = nil }
                 }
-                sourceFormat = try await probe.format(url: url, headers: httpHeaders)
+                do {
+                    inspection = try await probe.inspect(url: url, headers: httpHeaders, forLocalRewind: inspectRewind,
+                                                         cachedRoute: cachedRoute)
+                    if declaredHLS, inspection?.format == .other { inspection = .init(format: .hls) }
+                } catch where declaredHLS && !Task.isCancelled && liveDeliveryFailure?.error == nil {
+                    // Optional window inspection is not playback admission. AVPlayer may have
+                    // native delivery/session capabilities that the manifest probe does not.
+                    inspection = .init(format: .hls)
+                }
                 guard liveAttemptGate.accepts(liveGeneration), !Task.isCancelled else { return }
                 stage = .load
             }
-            var options = liveLoadOptions(httpHeaders: httpHeaders, url: url, sourceFormat: sourceFormat)
-            Self.applyLiveOutputPolicy(outputPolicy, to: &options)
+            outputPolicy = liveOutputPolicy
+            let options = liveLoadOptions(httpHeaders: httpHeaders, url: url, sourceFormat: inspection?.format,
+                                          localRewind: localRewind, preparesRewind: preparesRewind, ingestHLS: inspection?.localHLS == true,
+                                          outputPolicy: outputPolicy)
+            softwareRewindNeedsPromotion = options.softwareDVRRetention?.promotionWindowSeconds != nil
+            #if os(tvOS)
+            guideRewindRole = localRewind ? .watching : preparesRewind ? .preview : nil
+            #else
+            guideRewindRole = softwareRewindNeedsPromotion ? .preview : nil
+            #endif
+            // A native HLS video-carriage retry can land on an audio decoder. Its lack
+            // of video is not proof of radio, even when the engine skips a known-bad bypass.
+            liveDemuxPermitsRadio = !options.nativeRemoteHLS && inspection?.advertisesVideo != true
             try await engine.load(url: url, options: options)
             guard liveAttemptGate.accepts(liveGeneration),
                   probePublicationGate.accepts(probeGeneration), !Task.isCancelled else { return }
@@ -1050,7 +1252,10 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             // declaration. Activate only after that boundary: the bare
             // AetherPlayerView has no AVPlayerViewController to do it for us,
             // while Aether remains the sole owner of category configuration.
-            try Self.activateLiveAudioSession()
+            try await Self.activateLiveAudioSession(
+                for: liveGeneration, current: activeLiveAttempt
+            )
+            guard liveAttemptGate.accepts(liveGeneration), !Task.isCancelled else { return }
             if intendsPause {
                 engine.pause()
                 isPaused = true
@@ -1079,13 +1284,25 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         }
     }
 
-    /// Scrub previews for the native HLS route, built for the source `loadLive`
-    /// was given (the playlist AVPlayer plays, with its headers).
+    /// Scrub previews for the native HLS route, built lazily on first scrub so channel tunes
+    /// do not allocate and tear down an unused ephemeral URLSession.
+    private var liveScrubThumbnailSource: (url: URL, headers: [String: String])?
     private var liveScrubThumbnails: LiveHLSScrubThumbnails?
 
     public func liveScrubThumbnail(secondsIntoWindow seconds: TimeInterval, maxWidth: Int) async -> CGImage? {
-        guard engine.videoRoute == .remoteBypass, let liveScrubThumbnails else { return nil }
-        return await liveScrubThumbnails.thumbnail(secondsIntoWindow: seconds, maxWidth: maxWidth)
+        if engine.videoRoute != .remoteBypass {
+            guard let range = engine.clock.seekableLiveRange else { return nil }
+            return await engine.liveScrubThumbnail(atSessionSeconds: range.lowerBound + seconds, maxWidth: maxWidth)
+        }
+        guard let source = liveScrubThumbnailSource else { return nil }
+        let thumbnails = liveScrubThumbnails ?? {
+            let created = LiveHLSScrubThumbnails(playlistURL: source.url, headers: source.headers) { [weak self] in
+                (self?.engine.currentAVPlayer?.currentItem?.accessLog()?.events.last?.uri).flatMap(URL.init(string:))
+            }
+            liveScrubThumbnails = created
+            return created
+        }()
+        return await thumbnails.thumbnail(secondsIntoWindow: seconds, maxWidth: maxWidth)
     }
 
     public func seekToLiveEdge() async {
@@ -1094,7 +1311,16 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     public var supportsConcurrentPlayback: Bool { true }
     public var isAudioOnlyPlaybackReady: Bool {
-        status == .ready && engine.isSessionReady && engine.playbackBackend == .audio
+        guard status == .ready, engine.isSessionReady else { return false }
+        if engine.playbackBackend == .audio {
+            return liveAttemptGate.activeGeneration == nil || liveDemuxPermitsRadio
+        }
+        guard liveAttemptGate.activeGeneration != nil, engine.videoRoute == .remoteBypass,
+              bypassAudio.permitsRadio, let item = bypassAudio.item, item === engine.currentAVPlayer?.currentItem,
+              item.status == .readyToPlay, item.presentationSize == .zero else { return false }
+        let tracks = item.tracks
+        return tracks.contains { $0.isEnabled && $0.assetTrack?.mediaType == .audio }
+            && tracks.allSatisfy { $0.assetTrack != nil && $0.assetTrack?.mediaType != .video }
     }
 
     public func configureLiveOutput(_ policy: LiveChannelOutputPolicy) {
@@ -1105,9 +1331,11 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         engine.volume = policy.isAudible ? 1 : 0
         engine.deactivatesAudioSessionOnStop = !policy.sharesAudioSession
         reconcileLiveDisplayPolicy()
+        restoreVolumeBoostIfReady()
     }
 
     private func beginOutputLoad() async -> UUID? {
+        resetVolumeBoost()
         allowsVideoUpscalingOverride = false
         outputLoadGeneration = UUID()
         let generation = outputLoadGeneration
@@ -1130,6 +1358,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         outputLoadInProgress = false
         loadedDisplaySuppression = policy.suppressesDisplayMatching
         reconcileLiveDisplayPolicy()
+        restoreVolumeBoostIfReady()
     }
 
     private func reconcileLiveDisplayPolicy() {
@@ -1194,25 +1423,32 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         } else {
             isLocalFile = (request.streamURL ?? source?.publicURL)?.isFileURL == true
         }
-        let options = Self.onDemandLoadOptions(
+        var options = Self.onDemandLoadOptions(
             losslessAudioEnabled: losslessAudioPreference(),
             dolbyVisionFELConversion: request.dolbyVisionFELConversion
                 && Self.supportsFELConversion(for: request),
             videoUpscaling: request.discPlayback == .openMenu || request.externalAudioURL != nil
-                ? .off : ContentClassifier.videoUpscaling(
-                    request.videoUpscaling ?? videoUpscalingPreference(), for: request.item
+                ? .off : request.videoUpscaling ?? ContentClassifier.videoUpscaling(
+                    videoUpscalingPreference(), for: request.item
                 ),
             outputPolicy: outputPolicy,
             readAhead: isLocalFile || request.suppressOrdinaryWatchReporting
                 ? .default : readAheadPreference()
         )
+        #if os(tvOS)
+        if outputPolicy.isAudible, !outputPolicy.sharesAudioSession,
+           !request.suppressOrdinaryWatchReporting, !request.item.isTrailer, !request.item.isYouTubeTrailer,
+           request.externalAudioURL == nil, request.sourceProvider != .iptv, !request.usesUnidentifiedDiscTimeline {
+            options.configureHDMI(request.hdmiAudioPassthrough)
+        }
+        #endif
         return options
     }
 
     nonisolated static func onDemandLoadOptions(
         losslessAudioEnabled: Bool = LosslessAudioSettingsStore.defaultEnabled,
         dolbyVisionFELConversion: Bool = false,
-        videoUpscaling: VideoUpscaling = .default,
+        videoUpscaling: PlaybackVideoUpscaling = .init(.default),
         outputPolicy: LiveChannelOutputPolicy = .init(),
         readAhead: PlaybackReadAhead = .default
     ) -> LoadOptions {
@@ -1220,79 +1456,98 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             matchContentEnabled: true,
             audioBridgeMode: losslessAudioEnabled ? .lossless : .surroundCompat
         )
+        // Only the verified remote-file route opts into progressive segments.
+        options.progressiveSegmentDelivery = false
+        // Plozz displays server thumbnails or extracts a frame on demand; it never uses the idle preview cache.
+        options.generatesBackgroundScrubPreviews = false
         options.objectAudioRendering = .off
+        options.readsContainerAttachmentsAtOpen = true
         options.preferDualLayerDolbyVision = false
         let convertsFEL = dolbyVisionFELConversion && AppReleaseChannel.current.isBeta
             && AEEngine.OptionalComponent.dolbyVisionFelCurves.isBuiltIn
         options.foldsDolbyVisionFEL = convertsFEL
         options.dolbyVisionHandling = convertsFEL ? .profile7KnownLayers : .profile7MELOnly
         applyVideoUpscaling(videoUpscaling, to: &options)
-        // Aether uses approximately four-second segments and clamps the maximum
-        // to 2,700, retaining its free-space budget and producer backpressure.
-        switch readAhead {
-        case .automatic: options.forwardBufferSegments = nil
-        case .oneMinute: options.forwardBufferSegments = 15
-        case .fiveMinutes: options.forwardBufferSegments = 75
-        case .tenMinutes: options.forwardBufferSegments = 150
-        case .maximumAvailable: options.forwardBufferSegments = 2_700
-        }
-        // Explicit durations may exceed the automatic 2 GiB cap. The engine still
-        // clamps this request to its available-space limit and shared retention ledger.
-        options.sessionCacheByteBudget = readAhead == .automatic ? nil : Int.max
+        options.applyReadAhead(readAhead)
         applyLiveOutputPolicy(outputPolicy, to: &options)
         return options
     }
 
     func liveLoadOptions(
         httpHeaders: [String: String], url: URL? = nil,
-        sourceFormat: PlozzigenLiveSourceProbe.Format? = nil
+        sourceFormat: PlozzigenLiveSourceProbe.Format? = nil,
+        localRewind: Bool = false, preparesRewind: Bool = false, ingestHLS: Bool = false, outputPolicy: LiveChannelOutputPolicy = .init()
     ) -> LoadOptions {
         let buffer = liveBufferPreference()
         liveStartupBuffer = buffer
         return Self.liveLoadOptions(
             httpHeaders: httpHeaders, url: url, sourceFormat: sourceFormat,
+            localRewind: localRewind, preparesRewind: preparesRewind, ingestHLS: ingestHLS,
+            usesSystemLiveVideoPresentation: usesSystemLiveVideoPresentation,
             buffer: buffer, losslessAudioEnabled: losslessAudioPreference(),
-            videoUpscaling: videoUpscalingPreference()
+            videoUpscaling: videoUpscalingPreference(), outputPolicy: outputPolicy
         )
     }
 
     nonisolated static func liveLoadOptions(
         httpHeaders: [String: String], url: URL? = nil,
         sourceFormat: PlozzigenLiveSourceProbe.Format? = nil,
+        localRewind: Bool = false, preparesRewind: Bool = false, ingestHLS: Bool = false,
+        usesSystemLiveVideoPresentation: Bool = false,
         buffer: LivePlaybackBuffer = .default,
         losslessAudioEnabled: Bool = LosslessAudioSettingsStore.defaultEnabled,
-        videoUpscaling: VideoUpscaling = .default
+        videoUpscaling: VideoUpscaling = .default, outputPolicy: LiveChannelOutputPolicy = .init()
     ) -> LoadOptions {
-        let suffix = url?.pathExtension.lowercased() ?? ""
-        let format = sourceFormat ?? (["ts", "m2ts", "mts"].contains(suffix)
-            ? .transportStream : suffix == "m3u8" ? .hls : .other)
-        // Aether 6.66 gives nativeRemoteHLS its AVPlayer-backed live window
-        // without a host-selected DVR duration. Keep nil so an ingest reroute
-        // does not silently opt the app into an arbitrary disk timeshift policy.
-        var options = LoadOptions(
-            httpHeaders: httpHeaders,
-            audioBridgeMode: losslessAudioEnabled ? .lossless : .surroundCompat,
-            isLive: true,
-            dvrWindowSeconds: nil,
-            // Raw live sources have no existing HLS window to fill the initial
-            // holdback; long GOPs can otherwise outlast AVPlayer's playlist timeout.
-            liveJoinProfile: format == .transportStream ? .fastZap : .standard,
-            liveEdgeCushionSeconds: buffer.seconds,
-            nativeRemoteHLS: format == .hls,
-            nativeRemoteHLSIngestFallback: true
+        let format = sourceFormat ?? .inferred(from: url)
+        let usesRewindIngest = ingestHLS && (localRewind || preparesRewind)
+        // A bypass does not spool. Keep the duration in its options so an engine-initiated
+        // reroute onto ingest still honors the watched pane's policy.
+        // A wireless receiver fetches a bypass URL itself. Ingest phone-owned IPTV
+        // relays locally so only the engine's receiver-facing media playlist travels.
+        let receiverNeedsRelay = usesSystemLiveVideoPresentation && url.flatMap { PlaybackDeliveryFailure.state(for: $0) } != nil
+        var options = format.liveOptions(
+            headers: httpHeaders, buffer: buffer, losslessAudio: losslessAudioEnabled,
+            localRewind: localRewind, ingestHLS: usesRewindIngest,
+            receiverNeedsRelay: receiverNeedsRelay, allowsFastJoin: outputPolicy.allowsFastJoin
         )
-        options.foldsDolbyVisionFEL = false
-        options.dolbyVisionHandling = .profile7MELOnly
-        applyVideoUpscaling(videoUpscaling, to: &options)
+        #if os(tvOS)
+        if options.liveFastJoin && format == .transportStream {
+            options.prefersDirectLiveH264 = true
+        }
+        // Even an HLS or unknown container can ultimately land on the software decoder.
+        let needsGuideCushion = localRewind || preparesRewind
+        #else
+        // Mobile keeps native video available for AirPlay and its existing retention policy.
+        let needsGuideCushion = !localRewind && preparesRewind && options.liveFastJoin && format == .transportStream
+        #endif
+        if localRewind || needsGuideCushion {
+            // A fixed-delay feeder needs its lead plus Aether's 15-second GOP margin even with history off.
+            let cushion = needsGuideCushion ? (buffer.seconds.map { $0 + 15 } ?? 6) : 0
+            // Bound fixed-delay playback by time and the engine's volume budget, not an assumed bitrate.
+            let bytes = needsGuideCushion ? (buffer.seconds == nil ? 24 << 20 : 2 << 30) : 0
+            let armOnSelect = !localRewind && options.liveFastJoin
+            if !localRewind, !armOnSelect { options.dvrWindowSeconds = cushion }
+            options.softwareDVRRetention = .init(startupMaximumBytes: localRewind ? 2 << 30 : bytes,
+                playbackCushionBytes: bytes, playbackCushionSeconds: cushion,
+                promotionWindowSeconds: armOnSelect ? LiveChannelRewindPolicy.maximumLocalSeconds : nil)
+        }
+        applyLiveOutputPolicy(outputPolicy, to: &options)
+        // Upscaling draws on the phone's software surface, not the receiver's AVPlayer.
+        applyVideoUpscaling(PlaybackVideoUpscaling(usesSystemLiveVideoPresentation ? .off : videoUpscaling), to: &options)
         return options
     }
 
-    private nonisolated static func applyVideoUpscaling(_ selection: VideoUpscaling, to options: inout LoadOptions) {
-        options.upscalesLowResolutionVideo = selection != .off
-        options.upscaleScaler = selection == .animation ? .lineArt : .automatic
+    private nonisolated static func applyVideoUpscaling(_ selection: PlaybackVideoUpscaling, to options: inout LoadOptions) {
+        options.applyUpscaling(selection)
     }
 
     nonisolated static func applyLiveOutputPolicy(_ policy: LiveChannelOutputPolicy, to options: inout LoadOptions) {
+        #if os(tvOS)
+        if policy.sharesAudioSession || !policy.isAudible {
+            options.configureHDMI(.off)
+        }
+        #endif
+        options.preparesNativeHLSVolumeGain = !policy.sharesAudioSession
         #if os(tvOS)
         options.displayCriteriaOwner = policy.suppressesDisplayMatching ? .host : .engine
         #endif
@@ -1306,26 +1561,46 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         guard outputPolicy.isAudible, !outputPolicy.sharesAudioSession else { return }
         try Task.checkCancellation()
         #if os(iOS) || os(tvOS)
-        // Browsing previews mix with other audio. Aether preserves host category
-        // settings, so each movie load must clear that process-wide preview policy.
+        // Browsing previews mix with other audio, which resets routeSharingPolicy
+        // to .default while leaving category at .playback. Restore .longFormAudio
+        // on tvOS so HomePod / AirPlay 2 buffered A/V sync stays coordinated.
         try await Task.detached(priority: .userInitiated) {
             let session = AVAudioSession.sharedInstance()
             #if os(tvOS)
-            let defaultPolicy: AVAudioSession.RouteSharingPolicy = .longFormAudio
+            let policy: AVAudioSession.RouteSharingPolicy = .longFormAudio
             #else
-            let defaultPolicy: AVAudioSession.RouteSharingPolicy = .default
+            let policy = session.category == .playback ? session.routeSharingPolicy : .default
             #endif
-            let policy = session.category == .playback ? session.routeSharingPolicy : defaultPolicy
             try session.setCategory(.playback, mode: .moviePlayback, policy: policy, options: [])
         }.value
         #endif
         try Task.checkCancellation()
     }
 
-    private nonisolated static func activateLiveAudioSession() throws {
+    nonisolated static func activateLiveAudioSession(
+        for generation: UInt64, current: OSAllocatedUnfairLock<UInt64?>,
+        activate: @escaping @Sendable () throws -> Void = {
+            #if os(iOS) || os(tvOS)
+            try AVAudioSession.sharedInstance().setActive(true)
+            #endif
+        }
+    ) async throws {
+        try Task.checkCancellation()
         #if os(iOS) || os(tvOS)
-        try AVAudioSession.sharedInstance().setActive(true)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask(priority: .userInitiated) {
+                // Stop and channel replacement use this same lock. Neither can
+                // invalidate the attempt between admission and setActive(true).
+                try current.withLock { active in
+                    try Task.checkCancellation()
+                    guard active == generation else { throw CancellationError() }
+                    try activate()
+                }
+            }
+            try await group.waitForAll()
+        }
         #endif
+        try Task.checkCancellation()
     }
 
     nonisolated static func livePhase(
@@ -1360,6 +1635,11 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private var liveDeliveryFailure: PlaybackDeliveryFailure?
     private var liveFailureCaptureTask: Task<Void, Never>?
     private var liveSourceProbe: PlozzigenLiveSourceProbe?
+    private enum GuideRewindRole { case preview, watching }
+    private var guideRewindRole: GuideRewindRole?
+    private var softwareRewindNeedsPromotion = false
+    private var rewindCapacityTask: Task<Void, Never>?
+    private var liveDemuxPermitsRadio = false
 
     public var livePlaybackFailureDiagnostic: PlaybackFailureDiagnostic? {
         liveFailureDiagnostic?.diagnostic ?? liveDeliveryFailure?.diagnostic
@@ -1373,12 +1653,19 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func beginLiveAttempt() -> UInt64 {
+        guideRewindRole = nil
+        rewindCapacityTask?.cancel()
+        rewindCapacityTask = nil
+        liveDemuxPermitsRadio = false
         liveStartupBuffer = .default
+        liveScrubThumbnails = nil
+        liveScrubThumbnailSource = nil
         liveSourceProbe?.cancel()
         liveSourceProbe = nil
         liveFailureCaptureTask?.cancel()
         liveFailureCaptureTask = nil
         let generation = liveAttemptGate.begin()
+        activeLiveAttempt.withLock { $0 = generation }
         liveFailureDiagnostic = PlaybackFailureDiagnostics.shared.begin(
             layer: .liveEngine, content: .live, captureForPresentation: true
         )
@@ -1396,12 +1683,18 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func endLiveAttempt() {
+        guideRewindRole = nil
+        rewindCapacityTask?.cancel()
+        rewindCapacityTask = nil
         liveStartupBuffer = .default
+        liveScrubThumbnails = nil
+        liveScrubThumbnailSource = nil
         liveSourceProbe?.cancel()
         liveSourceProbe = nil
         liveFailureCaptureTask?.cancel()
         liveFailureCaptureTask = nil
         liveAttemptGate.invalidate()
+        activeLiveAttempt.withLock { $0 = nil }
         liveFailureDiagnostic = nil
         liveDeliveryFailure = nil
         liveSourceResetCancellable?.cancel()
@@ -1451,20 +1744,6 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         }
     }
 
-    /// Optional container short-name hint for the demuxer probe, derived from the
-    /// typed locator. nil lets AetherEngine probe from content.
-    private static func networkFileFormatHint(for locator: NetworkFileLocator) -> String? {
-        switch locator.formatHint.container
-            ?? (locator.relativePath as NSString).pathExtension.lowercased() {
-        case "mkv":                 return "matroska"
-        case "webm":                return "webm"
-        case "mp4", "m4v", "mov":   return "mp4"
-        case "ts", "m2ts", "mts":   return "mpegts"
-        case "avi":                 return "avi"
-        default:                    return nil
-        }
-    }
-
     static func declaredDuration(
         for request: PlaybackRequest,
         sourceURL: URL
@@ -1511,6 +1790,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             if outputLoadGeneration == generation {
                 outputLoadInProgress = false
                 reconcileLiveDisplayPolicy()
+                restoreVolumeBoostIfReady()
             }
         }
         try await reloadSession(outputPolicy: policy)
@@ -1520,7 +1800,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func reloadSession(
-        outputPolicy: LiveChannelOutputPolicy, videoUpscaling: VideoUpscaling? = nil
+        outputPolicy: LiveChannelOutputPolicy, videoUpscaling: PlaybackVideoUpscaling? = nil
     ) async throws {
         try Task.checkCancellation()
         let probeGeneration = probePublicationGate.currentGeneration
@@ -1553,6 +1833,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             guard probePublicationGate.accepts(probeGeneration) else { return }
             if case .error(let message) = engine.state {
                 throw AppError.unknown(message)
+            }
+            if rewindCapacityTask != nil, let generation = liveAttemptGate.activeGeneration {
+                renewRewindCapacity(generation)
             }
             publishProbedSourceFacts(
                 format: engine.sourceVideoFormat,
@@ -1602,13 +1885,16 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     /// Same-dynamic-range hand-off: when asked to preserve the display mode, stop
     /// AetherEngine WITHOUT nil-ing `preferredDisplayCriteria`, so the panel stays
-    /// in its current HDR/DV mode. The incoming episode's engine re-applies the
-    /// identical criteria, so tvOS performs no re-sync (no DV→SDR→DV flap).
+    /// in its current mode. The incoming episode's engine re-applies the same
+    /// criteria, so tvOS performs no re-sync (no DV→SDR→DV or 24→60→24 Hz flap).
     public func stop(preserveDisplayMode: Bool) {
         stopEngine(resetDisplayCriteria: !preserveDisplayMode)
     }
 
     private func stopEngine(resetDisplayCriteria: Bool) {
+        networkFileOpening = nil
+        networkFileFailure = nil
+        resetVolumeBoost()
         #if PLOZZ_FRAME_ASS
         resetFrameArtwork()
         nextFrameSelection = nil
@@ -1622,6 +1908,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         chapters = []
         serverRenditionAudio = nil
         liveScrubThumbnails = nil
+        liveScrubThumbnailSource = nil
         bypassAudioTask?.cancel()
         bypassAudioTask = nil
         bypassAudio = BypassAudio()
@@ -1678,6 +1965,64 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     public var maximumPlaybackSpeed: Double { Double(engine.maxSupportedRate) }
 
+    public var volumeBoost: PlayerVolumeBoost { boostState.applied }
+    public var spatialBoostPrompt: SpatialBoostPrompt? { boostState.prompt }
+    private func resetVolumeBoost() {
+        radioGain.stop()
+        engine.setVideoVolumeGain(1)
+        boostState.reset()
+    }
+
+    private var boostRoute: PlaybackVolumeBoost.Route {
+        guard !liveOutputPolicy.sharesAudioSession else { return .unavailable }
+        if engine.nativeAudioOnlyPlayer != nil { return radioGain.route }
+        if engine.supportsVideoVolumeGain { return .ordinary }
+        if engine.supportsSurroundVideoVolumeGain, let id = engine.selectedSpatialGainTrackID { return .spatial(id) }
+        return .unavailable
+    }
+
+    public func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool = false) {
+        guard !outputLoadInProgress, discMenu?.isOpening != true else { return }
+        boostState.select(boost, replacingSpatial: replacingSpatialAudio, route: boostRoute, apply: applyVolumeBoost)
+        restoreVolumeBoostIfReady()
+        HandoffDiagnostics.emit(
+            "audio BOOST requested=\(boost.rawValue) spatial=\(replacingSpatialAudio)"
+                + " prompt=\(boostState.prompt != nil) applied=\(boostState.applied.rawValue)"
+        )
+    }
+
+    public func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
+        guard !outputLoadInProgress, discMenu?.isOpening != true else { return }
+        boostState.resolve(prompt, keepOn: keepOn, route: boostRoute)
+        restoreVolumeBoostIfReady()
+        HandoffDiagnostics.emit("audio BOOST keepOn=\(keepOn) applied=\(boostState.applied.rawValue)")
+    }
+
+    private func restoreVolumeBoostIfReady() {
+        guard !outputLoadInProgress else { return }
+        if !liveOutputPolicy.sharesAudioSession, let player = engine.nativeAudioOnlyPlayer, let item = player.currentItem {
+            radioGain.bind(player: player, item: item, isHLS: NativeItemVolumeGain.isHLS(item),
+                           reader: PlozzigenNativeGain.read) { [weak self] in self?.restoreVolumeBoostIfReady() }
+        } else {
+            radioGain.stop()
+        }
+        let previous = boostState.applied
+        if boostState.refresh(route: boostRoute, apply: applyVolumeBoost, amplitude: {
+            radioGain.appliedAmplitude ?? engine.appliedSoftwareVideoGain ?? engine.appliedStreamingVideoGain
+        }) {
+            if previous != boostState.applied {
+                HandoffDiagnostics.emit("audio BOOST applied=\(boostState.applied.rawValue) previous=\(previous.rawValue)")
+            }
+            onTracksChanged?()
+        }
+    }
+
+    private func applyVolumeBoost(_ boost: PlayerVolumeBoost, spatial: Bool = false) -> Bool {
+        if engine.nativeAudioOnlyPlayer != nil { return radioGain.set(boost, spatial: spatial) }
+        return spatial && engine.supportsSurroundVideoVolumeGain
+            ? engine.setSurroundVideoVolumeGain(boost.amplitude) : engine.setVideoVolumeGain(boost.amplitude)
+    }
+
     public func setAudioDelay(_ seconds: TimeInterval) {
         guard capabilities.contains(.audioDelay) else { return }
         engine.setAudioDelay(seconds)
@@ -1733,6 +2078,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         var source: Source?
         var tracks: [MediaTrack] = []
         var selectedID: Int?
+        var permitsRadio = false
     }
     private var bypassAudio = BypassAudio()
     // Source IDs belong to provider renegotiation, never to the rendition's demuxer.
@@ -1749,12 +2095,20 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             return
         }
         bypassAudioTask?.cancel()
+        let generation = liveAttemptGate.activeGeneration
         bypassAudioTask = Task { @MainActor [weak self] in
             let group = try? await item.asset.loadMediaSelectionGroup(for: .audible)
             guard let self, !Task.isCancelled, self.engine.currentAVPlayer?.currentItem === item else { return }
             var next = BypassAudio(item: item)
             let options = group?.options.filter(\.isPlayable) ?? []
             let muxed = item.tracks.filter { $0.assetTrack?.mediaType == .audio }
+            // A direct media playlist has no variants. If a master exists, an audio track
+            // alone must never clear the startup watchdog for an advertised video rendition.
+            if self.liveAttemptGate.activeGeneration != nil, muxed.contains(where: \.isEnabled),
+               !item.tracks.contains(where: { $0.assetTrack?.mediaType == .video }),
+               let asset = item.asset as? AVURLAsset, let variants = try? await asset.load(.variants) {
+                next.permitsRadio = variants.allSatisfy { $0.videoAttributes == nil && $0.audioAttributes != nil }
+            }
             if let group, !options.isEmpty, options.count > 1 || muxed.count <= 1 {
                 next.source = .selectionGroup(group, options)
                 let singleAudio = options.count == 1 && muxed.count == 1
@@ -1789,12 +2143,16 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 next.selectedID = muxed.firstIndex(where: \.isEnabled).map { Self.bypassAudioIDBase + $0 }
             }
             guard !Task.isCancelled, self.engine.currentAVPlayer?.currentItem === item,
+                  self.liveAttemptGate.activeGeneration == generation,
                   self.engine.videoRoute == .remoteBypass, self.serverRenditionAudio == nil else { return }
             HandoffDiagnostics.emit(
                 "audio BYPASS options=\(options.count) muxed=\(muxed.count) offered=\(next.tracks.count)"
             )
             let changed = next.tracks != self.bypassAudio.tracks || next.selectedID != self.bypassAudio.selectedID
+            let readinessChanged = next.permitsRadio != self.bypassAudio.permitsRadio
             self.bypassAudio = next
+            if generation != nil { self.liveDemuxPermitsRadio = next.permitsRadio }
+            if readinessChanged { self.onLiveOutputReadinessChanged?() }
             if changed {
                 self.audioTracks = next.tracks
                 self.onTracksChanged?()
@@ -1923,10 +2281,32 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     private var backgroundAudioEnabled = false
 
+    #if os(iOS)
+    private var externalDisplayActive = false
+    private var livePresentationContinues = false
+
+    public func setLivePresentationContinuation(_ enabled: Bool) {
+        livePresentationContinues = enabled
+        if let player = engine.currentAVPlayer { applyDisplayPolicy(to: player) }
+    }
+
+    public func setExternalDisplayActive(_ active: Bool) {
+        externalDisplayActive = active
+        engine.softwarePiPSource?.layer.preventsDisplaySleepDuringVideoPlayback = !active
+        if let player = engine.currentAVPlayer { applyDisplayPolicy(to: player) }
+    }
+
+    private func applyDisplayPolicy(to player: AVPlayer) {
+        player.preventsDisplaySleepDuringVideoPlayback = !externalDisplayActive
+        player.audiovisualBackgroundPlaybackPolicy =
+            backgroundAudioEnabled || externalDisplayActive || livePresentationContinues ? .continuesIfPossible : .automatic
+    }
+    #endif
+
     public func setBackgroundAudioEnabled(_ enabled: Bool) {
         #if os(iOS)
         backgroundAudioEnabled = enabled
-        engine.currentAVPlayer?.audiovisualBackgroundPlaybackPolicy = enabled ? .continuesIfPossible : .automatic
+        if let player = engine.currentAVPlayer { applyDisplayPolicy(to: player) }
         // Leave Aether's PiP/background master enabled. The host pauses ordinary
         // video by default; the engine keeps native or software audio alive only
         // when the host intentionally leaves it playing.
@@ -2204,46 +2584,6 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
     #endif
 
-    // MARK: - Cue bridging
-
-    /// One Aether text run as plain values. The bridge closures build these
-    /// inline because the engine class shares its module's name, which makes
-    /// Aether's own cue types unnameable in this file.
-    struct AetherRunFacts {
-        var text: String
-        var rgb: (UInt8, UInt8, UInt8)?
-        var isItalic = false
-        var isBold = false
-    }
-
-    /// Maps an Aether text cue into Plozz's model, keeping the colour runs and
-    /// the `\an`/`\pos` placement the renderer can honour (both gated by the
-    /// viewer's style). Whole-cue emphasis is kept when every visible run has it.
-    nonisolated static func bridgedText(
-        _ runs: [AetherRunFacts], alignment: Int?, position: CGPoint?
-    ) -> CoreModels.SubtitleText {
-        let visible = runs.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let layout: SubtitleCueLayout?
-        if alignment != nil || position != nil {
-            layout = SubtitleCueLayout(
-                alignment: alignment.flatMap(SubtitleAlignment.init(rawValue:)) ?? .bottomCenter,
-                anchor: position
-            )
-        } else {
-            layout = nil
-        }
-        return CoreModels.SubtitleText(
-            runs: runs.map { run in
-                CoreModels.SubtitleTextRun(run.text, color: run.rgb.map { rgb in
-                    SubtitleColor(red: Double(rgb.0) / 255, green: Double(rgb.1) / 255, blue: Double(rgb.2) / 255)
-                })
-            },
-            isItalic: !visible.isEmpty && visible.allSatisfy(\.isItalic),
-            isBold: !visible.isEmpty && visible.allSatisfy(\.isBold),
-            layout: layout
-        )
-    }
-
     // MARK: - Engine Observation (Combine)
 
     private func synchronizeNativeSubtitleOutput() {
@@ -2287,7 +2627,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         let phase = Self.livePhase(engine.playbackPhase).diagnosticCode
         let identity = "\(outputLoadGeneration):\(phase):\(engine.videoRoute.rawValue):"
             + "\(engine.activeAudioTrackIndex ?? -1):\(engine.audioDelivery.rawValue):"
-            + "\(engine.activeSubtitleTrackIndex ?? -1)"
+            + "\(engine.activeSubtitleTrackIndex ?? -1):\(engine.isHDMIPassthroughActive)"
         guard pipelineDiagnosticCadence.shouldEmit(identity: identity, paused: phase == "paused", now: now) else { return }
         let active = engine.activeAudioTrackIndex.flatMap { id in
             audioTracks.first { $0.id == id }
@@ -2301,13 +2641,14 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             engineBuffer: liveTelemetry?.bufferedSecondsAhead,
             audio: active,
             audioDelivery: engine.audioDelivery.rawValue,
+            passthrough: engine.isHDMIPassthroughActive,
             subtitleID: engine.activeSubtitleTrackIndex
         ))
     }
 
     nonisolated static func pipelineDiagnosticLine(
         telemetry: LiveTelemetry, instance: String, phase: String, route: String, position: Double,
-        engineBuffer: Double?, audio: MediaTrack?, audioDelivery: String, subtitleID: Int?
+        engineBuffer: Double?, audio: MediaTrack?, audioDelivery: String, passthrough: Bool, subtitleID: Int?
     ) -> String {
         func number(_ value: Double?) -> String {
             guard let value, value.isFinite else { return "unknown" }
@@ -2325,10 +2666,19 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             + " audioCodec=\(HandoffDiagnostics.redactedDetail(audio?.codec ?? "unknown"))"
             + " audioChannels=\(audio?.channels.map(String.init) ?? "unknown")"
             + " audioDelivery=\(audioDelivery)"
+            + " passthrough=\(passthrough)"
             + " engineSubtitleID=\(subtitleID.map(String.init) ?? "none")"
     }
 
     private func observeEngine() {
+        engine.onStreamingVideoGainChanged = { [weak self] in self?.restoreVolumeBoostIfReady() }
+        engine.onVideoVolumeGainUnavailable = { [weak self] in self?.restoreVolumeBoostIfReady() }
+        engine.$audioDelivery.combineLatest(engine.$isSessionReady, engine.$state)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.restoreVolumeBoostIfReady()
+            }
+            .store(in: &cancellables)
         engine.$hasFirstFrameReadyForDisplay
             .combineLatest(engine.$isSessionReady, engine.$playbackBackend)
             .receive(on: DispatchQueue.main)
@@ -2363,8 +2713,20 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             .store(in: &cancellables)
         engine.$currentAVPlayerItem.combineLatest(engine.$videoRoute, engine.$activeSubtitleTrackIndex)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.synchronizeNativeSubtitleOutput() }
+            .sink { [weak self] _ in
+                self?.synchronizeNativeSubtitleOutput()
+                self?.restoreVolumeBoostIfReady()
+            }
             .store(in: &cancellables)
+        #if os(iOS)
+        engine.$softwarePiPSource
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] source in
+                guard let self, let source else { return }
+                source.layer.preventsDisplaySleepDuringVideoPlayback = !self.externalDisplayActive
+            }
+            .store(in: &cancellables)
+        #endif
         // AirPlay: opt the engine's AVPlayer into external playback as it is
         // (re)created. The engine republishes `currentAVPlayer` on every audio
         // track reload, so a one-shot assignment at load would go stale and the
@@ -2378,11 +2740,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             .sink { [weak self] player in
                 guard let player else { return }
                 #if os(iOS)
-                player.audiovisualBackgroundPlaybackPolicy =
-                    self?.backgroundAudioEnabled == true ? .continuesIfPossible : .automatic
+                self?.applyDisplayPolicy(to: player)
                 #endif
                 player.allowsExternalPlayback = true
+                #if !os(iOS)
                 player.usesExternalPlaybackWhileExternalScreenIsActive = true
+                #endif
                 self?.applyAVPlayerSubtitleStyle(to: player)
                 // A new player means a new layer. Announce it on the next turn so
                 // the engine has finished attaching the layer to the bound view
@@ -2401,6 +2764,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             .sink { [weak self] _ in
                 guard let self, self.engine.isSessionReady else { return }
                 self.hasReachedSessionReadiness = true
+                if self.guideRewindRole == .preview {
+                    self.setRewindLimits(Self.noRewind, capacity: nil)
+                }
                 self.syncTracks()
                 self.applyNativeSubtitleSelection()
                 self.applyAVPlayerSubtitleStyle(to: self.engine.currentAVPlayer)
@@ -2491,6 +2857,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                             + HandoffDiagnostics.redactedDetail(msg)
                     )
                     let info = self.engine.errorInfo.flatMap { $0.message == msg ? $0 : nil }
+                    if self.networkFileFailure == nil { self.networkFileFailure = self.networkFileSnapshot(info: info) }
                     self.streamingFailure = PlozzigenPlaybackFailure.classify(info)
                     let err: AppError = .unknown(msg)
                     self.status = .failed(err)
@@ -2554,6 +2921,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 #if canImport(DiscNavigation) && canImport(UIKit)
                 self.discSession?.tracksReady()
                 #endif
+                self.restoreVolumeBoostIfReady()
                 self.onTracksChanged?()
             }
             .store(in: &cancellables)
@@ -2580,44 +2948,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     return
                 }
                 if self.assDocument != nil { self.clearASS() }
-                // Map AetherEngine cues → Plozz's cue model inline so the
-                // element type is inferred (the module and the engine class share
-                // the name `AetherEngine`, so naming `AetherEngine.SubtitleCue`
-                // explicitly is ambiguous here).
-                let mapped: [CoreModels.SubtitleCue] = cues.map { cue in
-                    let body: CoreModels.SubtitleCue.Body
-                    switch cue.body {
-                    case .text(let string):
-                        body = .text(Self.bridgedText(
-                            [AetherRunFacts(text: string)],
-                            alignment: cue.placement?.alignment, position: cue.placement?.position
-                        ))
-                    case .richText(let runs):
-                        body = .text(Self.bridgedText(
-                            runs.map {
-                                AetherRunFacts(
-                                    text: $0.text, rgb: $0.color.map { ($0.r, $0.g, $0.b) },
-                                    isItalic: $0.isItalic, isBold: $0.isBold
-                                )
-                            },
-                            alignment: cue.placement?.alignment, position: cue.placement?.position
-                        ))
-                    case .image(let image):
-                        body = .image(CoreModels.SubtitleImage(
-                            cgImage: image.cgImage,
-                            normalizedRect: image.position,
-                            canvasSize: image.canvasSize
-                        ))
-                    }
-
-                    return CoreModels.SubtitleCue(
-                        id: cue.id,
-                        start: cue.startTime,
-                        end: cue.endTime,
-                        body: body
-                    )
-                }
-                self.onSubtitleCues?(mapped)
+                self.onSubtitleCues?(cues.map(CoreModels.SubtitleCue.init(decoding:)))
             }
             .store(in: &cancellables)
 
@@ -2625,45 +2956,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         // second subtitle stream concurrently and publishes it here, so Plozz's
         // overlay can draw a dual line straight from the container — the path that
         // enables dual subtitles for embedded tracks (Plex direct-play) that have
-        // no fetchable sidecar URL. Mapped inline for the same type-inference
-        // reason as the primary above.
+        // no fetchable sidecar URL.
         engine.$secondarySubtitleCues
             .receive(on: DispatchQueue.main)
             .sink { [weak self] cues in
                 guard let self else { return }
-                let mapped: [CoreModels.SubtitleCue] = cues.map { cue in
-                    let body: CoreModels.SubtitleCue.Body
-                    switch cue.body {
-                    case .text(let string):
-                        body = .text(Self.bridgedText(
-                            [AetherRunFacts(text: string)],
-                            alignment: cue.placement?.alignment, position: cue.placement?.position
-                        ))
-                    case .richText(let runs):
-                        body = .text(Self.bridgedText(
-                            runs.map {
-                                AetherRunFacts(
-                                    text: $0.text, rgb: $0.color.map { ($0.r, $0.g, $0.b) },
-                                    isItalic: $0.isItalic, isBold: $0.isBold
-                                )
-                            },
-                            alignment: cue.placement?.alignment, position: cue.placement?.position
-                        ))
-                    case .image(let image):
-                        body = .image(CoreModels.SubtitleImage(
-                            cgImage: image.cgImage,
-                            normalizedRect: image.position,
-                            canvasSize: image.canvasSize
-                        ))
-                    }
-                    return CoreModels.SubtitleCue(
-                        id: cue.id,
-                        start: cue.startTime,
-                        end: cue.endTime,
-                        body: body
-                    )
-                }
-                self.onSecondarySubtitleCues?(mapped)
+                self.onSecondarySubtitleCues?(cues.map(CoreModels.SubtitleCue.init(decoding:)))
             }
             .store(in: &cancellables)
     }
@@ -2697,55 +2995,11 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     nonisolated static func selectableAudioTracks(from tracks: [TrackInfo], route: VideoRoute) -> [MediaTrack] {
-        // Aether 7.22 publishes bypass tracks for diagnostics, not selection.
-        guard route != .remoteBypass else { return [] }
-        return tracks.map { track in
-            MediaTrack(
-                id: track.id,
-                kind: .audio,
-                displayTitle: track.name,
-                sourceTitle: containerTrackTitle(track),
-                language: track.language,
-                codec: track.codec,
-                profile: track.profile,
-                isDefault: track.isDefault,
-                isForced: track.isForced,
-                channels: track.channels > 0 ? track.channels : nil,
-                isAtmos: track.isAtmos,
-                isDTSX: track.isDTSX,
-                isHearingImpaired: track.isHearingImpaired,
-                isCommentary: track.isCommentary,
-                isVisualImpaired: track.isVisualImpaired
-            )
-        }
+        DecoderTracks.audio(tracks, route: route)
     }
 
     nonisolated static func selectableSubtitleTracks(from tracks: [TrackInfo], route: VideoRoute) -> [MediaTrack] {
-        tracks.map { track in
-            MediaTrack(
-                id: track.id,
-                kind: .subtitle,
-                displayTitle: track.name,
-                sourceTitle: route == .remoteBypass ? nil : containerTrackTitle(track),
-                language: track.language,
-                codec: track.codec,
-                isDefault: track.isDefault,
-                isForced: track.isForced,
-                isHearingImpaired: track.isHearingImpaired,
-                isCommentary: track.isCommentary
-                // Keep isImageBasedSubtitle false: the engine can render bitmap
-                // tracks. isBitmapSubtitle still derives their format from codec.
-            )
-        }
-    }
-
-    nonisolated private static func containerTrackTitle(_ track: TrackInfo) -> String? {
-        let title = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Aether's demuxer uses these exact fallbacks when the container has no title.
-        guard !title.isEmpty,
-              title != "Track \(track.id) (\(track.codec))",
-              title != track.language.map({ "\($0.uppercased()) (\(track.codec))" }) else { return nil }
-        return title
+        DecoderTracks.subtitles(tracks, route: route)
     }
 
     static func discAudioTrackID(pid: Int, tracks: [TrackInfo], activeTrackID: Int?) -> Int? {
@@ -2796,6 +3050,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         #if canImport(DiscNavigation) && canImport(UIKit)
         discSession?.tracksReady()
         #endif
+        restoreVolumeBoostIfReady()
         onTracksChanged?()
     }
 }
@@ -2806,13 +3061,15 @@ public enum PlozzigenVideoEngineFactory {
     @MainActor
     public static func makeEngine(
         networkFileResolver: any MediaTransportNetworkFileResolving,
-        authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
+        authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving,
+        playbackPreferences: PlaybackPreferencesStore
     ) -> (any VideoEngine)? {
         try? PlozzigenVideoEngine(
             networkFileResolver: networkFileResolver,
             authenticatedHTTPResolver: authenticatedHTTPResolver,
             readAheadPreference: { PlaybackReadAheadStore().load() },
-            liveBufferPreference: { LivePlaybackBufferStore().load() }
+            liveBufferPreference: { LivePlaybackBufferStore().load() },
+            playbackPreferences: playbackPreferences
         )
     }
 }
@@ -2829,35 +3086,7 @@ extension PlozzigenVideoEngine {
     /// which is exactly what ShazamKit's streaming matcher accepts.
     @MainActor
     public func installSongTap() -> AsyncStream<SongTapChunk>? {
-        // A server-transcoded HLS stream plays on the remote-HLS route, where the
-        // tap fetches the server's segments a second time. On Plex transcodes it
-        // could not decode them ("no tfhd") and a long seek then stalled playback
-        // with HTTP 404, so song identification stays off on that route.
-        guard engine.videoRoute != .remoteBypass else { return nil }
-        let tap = engine.installAudioTap(channels: .downmix)
-        guard engine.audioTapHasDeliverySource else {
-            engine.removeAudioTap()
-            return nil
-        }
-        let iterator = SongTapIterator(tap)
-        return AsyncStream(unfolding: { await iterator.next() })
-    }
-
-    /// One consumer pulls directly from Aether's bounded stream. No forwarding task,
-    /// second PCM queue, or main-actor hop is needed for each audio buffer.
-    private final class SongTapIterator: @unchecked Sendable {
-        private var iterator: AsyncStream<AudioTapBuffer>.Iterator
-
-        init(_ stream: AsyncStream<AudioTapBuffer>) {
-            iterator = stream.makeAsyncIterator()
-        }
-
-        func next() async -> SongTapChunk? {
-            guard let chunk = await iterator.next() else { return nil }
-            return SongTapChunk(
-                buffer: chunk.buffer, sourceTime: chunk.sourceTime, discontinuity: chunk.discontinuity
-            )
-        }
+        DecodedSongTap.install(on: engine)
     }
 
     @MainActor

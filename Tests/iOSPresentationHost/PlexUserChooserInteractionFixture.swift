@@ -12,6 +12,7 @@ struct PlexUserChooserInteractionFixture: View {
     @State private var presentations = 0
     @State private var account: Account
     private static let usesProfilePicker = ProcessInfo.processInfo.arguments.contains("--pending-profile-chooser")
+    private static let hasSavedViewer = ProcessInfo.processInfo.arguments.contains("--saved-chooser")
 
     init() {
         SyncSetupFeatureFlag().isEnabled = false
@@ -49,29 +50,52 @@ struct PlexUserChooserInteractionFixture: View {
             try await transport.switchUser(userID, pin: pin)
         }
         model.plexHomeUsers.plexServerTokenResolve = { _, _, _ in "FIXTURE-SERVER" }
+        if Self.hasSavedViewer {
+            var profile = model.profiles.activeProfile.settingHomeUserBinding(
+                .init(homeUserID: "protected", name: "Aang", requiresPIN: true, pinRequirementVerified: true),
+                forPlexAccount: account.id
+            )
+            profile.noteAccountAwaitingIdentity(account.id)
+            model.profiles.update(profile)
+        }
         _appModel = State(initialValue: model)
     }
 
     var body: some View {
         if Self.usesProfilePicker {
             PlozziOSRootView(appModel: appModel)
+                .overlay(alignment: .bottom) { authorizedViewer }
         } else {
             manualChooser
         }
     }
 
+    @ViewBuilder private var authorizedViewer: some View {
+        if appModel.pendingIdentityAccount == nil,
+           appModel.accountsProviders.homeAccounts.contains(where: { $0.account.id == account.id }),
+           appModel.plexHomeUsers.resolvedToken(for: account.id) == "FIXTURE-SERVER",
+           let binding = appModel.profiles.activeProfile.homeUserBinding(forPlexAccount: account.id) {
+            Text(verbatim: binding.homeUserID).accessibilityIdentifier("fixture-home-viewer")
+                .allowsHitTesting(false)
+        }
+    }
+
     private var manualChooser: some View {
         Text("Home").id(appModel.plexHomeUsers.plexIdentityGeneration)
+            .overlay { authorizedViewer }
             .plozzSheet(isPresented: $isPresented) {
                 PlozziOSServerIdentityPromptView(
                     appModel: appModel, account: account,
-                    onFinish: { isPresented = false }, onDecline: { isPresented = false }
+                    onDecline: { isPresented = false }
                 )
                 .safeAreaInset(edge: .bottom) {
                     Text(verbatim: "\(presentations)")
                         .accessibilityIdentifier("fixture-chooser-presentations")
                 }
                 .onAppear { presentations += 1 }
+            }
+            .onChange(of: appModel.pendingIdentityAccount?.id) { _, accountID in
+                if Self.hasSavedViewer, accountID == nil { isPresented = false }
             }
             .plozzFullScreenCover(item: Binding(
                 get: { appModel.plexPINRequestForAppPresentation },
@@ -97,7 +121,7 @@ private actor PlexChooserFixtureTransport {
 
     func users() -> [PlexHomeUser] {
         [
-            .init(id: "owner", name: "Owner", requiresPIN: false, isAdmin: true),
+            .init(id: "owner", name: "Owner", requiresPIN: true, isAdmin: true),
             .init(id: "korra", name: "Korra", requiresPIN: false),
             .init(id: "protected", name: "Aang", requiresPIN: true)
         ]
@@ -109,7 +133,7 @@ private actor PlexChooserFixtureTransport {
             try await Task.sleep(for: slow ? .seconds(4) : .milliseconds(350))
             if failsOnce, switches == 1 { throw URLError(.notConnectedToInternet) }
         }
-        if userID == "protected", pin != "2468" { throw URLError(.userAuthenticationRequired) }
+        if ["owner", "protected"].contains(userID), pin != "2468" { throw URLError(.userAuthenticationRequired) }
         return "FIXTURE-CLOUD"
     }
 }

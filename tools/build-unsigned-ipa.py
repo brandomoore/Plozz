@@ -23,6 +23,10 @@ PLATFORMS = {
     "ios": ("PlozziOS", "iOS", "iPhoneOS", "IOS"),
     "tvos": ("Plozz", "tvOS", "AppleTVOS", "TVOS"),
 }
+EXTENSIONS = {
+    "ios": ("Widgets", "com.apple.widgetkit-extension"),
+    "tvos": ("TopShelf", "com.apple.tv-top-shelf"),
+}
 EMPTY_INFO_KEYS = (
     "OMDBAPIKey", "TMDBBearerToken", "TMDBProxyBaseURL", "TVDBAPIKey",
     "TraktClientID", "WetrakrClientID", "MALClientID", "SimklClientID",
@@ -124,9 +128,12 @@ def prepare_public_config(source):
 
 
 def verify_info(info, platform, *, extension=False, app_version=None):
-    suffix = ".TopShelf" if extension else ""
+    name, point = EXTENSIONS[platform]
+    suffix = "." + name if extension else ""
     if info.get("CFBundleIdentifier") != "com.thatcube.Plozz.selfbuild" + suffix:
         raise ValueError("Unexpected self-build bundle identity")
+    if extension and info.get("NSExtension", {}).get("NSExtensionPointIdentifier") != point:
+        raise ValueError("Unexpected self-build extension point")
     if info.get("CFBundleSupportedPlatforms") != [PLATFORMS[platform][2]]:
         raise ValueError("IPA must contain the selected device platform")
     for key in EMPTY_INFO_KEYS:
@@ -178,7 +185,7 @@ def verify_and_unsign(app, platform, run):
     version = verify_info(info, platform)
     playback_keys = verify_playback_info(info, platform)
     extensions = list((app / "PlugIns").glob("*.appex"))
-    if len(extensions) != (1 if platform == "tvos" else 0):
+    if len(extensions) != 1:
         raise ValueError("Unexpected app extension set")
     for extension in extensions:
         verify_info(plistlib.loads((extension / "Info.plist").read_bytes()), platform,

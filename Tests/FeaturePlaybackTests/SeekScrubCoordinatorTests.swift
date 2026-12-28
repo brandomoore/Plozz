@@ -69,11 +69,11 @@ final class SeekScrubCoordinatorTests: XCTestCase {
         sut.requestSeek(to: 50.25, undo: .skip)
         sut.requestSeek(to: 30.25, undo: .skip)
 
-        let departure = try XCTUnwrap(controls.skipUndoPosition)
+        let departure = try XCTUnwrap(controls.skipGesture.undoPosition)
         XCTAssertEqual(departure, 50.25)
         sut.requestSeek(to: departure)
 
-        XCTAssertNil(controls.skipUndoPosition, "Undo consumes the saved position")
+        XCTAssertNil(controls.skipGesture.undoPosition, "Undo consumes the saved position")
         await waitUntil { !controls.isSeeking }
         XCTAssertEqual(engine.currentTime, 50.25)
     }
@@ -84,13 +84,13 @@ final class SeekScrubCoordinatorTests: XCTestCase {
         controls.currentSeconds = 95
         sut.requestSeek(to: 105, undo: .skip)
         XCTAssertFalse(sut.requestSeek(to: 109, undo: .skip))
-        XCTAssertEqual(controls.skipUndoPosition, 95)
+        XCTAssertEqual(controls.skipGesture.undoPosition, 95)
 
         sut.requestSeek(to: 30)
-        XCTAssertNil(controls.skipUndoPosition)
+        XCTAssertNil(controls.skipGesture.undoPosition)
         sut.requestSeek(to: 40, undo: .skip)
         sut.cancelAll()
-        XCTAssertNil(controls.skipUndoPosition)
+        XCTAssertNil(controls.skipGesture.undoPosition)
     }
 
     func testOnlyLargeTimelineJumpsLeaveAnUndoPositionInEitherDirection() {
@@ -98,11 +98,11 @@ final class SeekScrubCoordinatorTests: XCTestCase {
         engine.duration = 300
         controls.currentSeconds = 100
         sut.requestSeek(to: 130, undo: .largeJump)
-        XCTAssertEqual(controls.skipUndoPosition, 100)
+        XCTAssertEqual(controls.skipGesture.undoPosition, 100)
         sut.requestSeek(to: 95, undo: .largeJump)
-        XCTAssertEqual(controls.skipUndoPosition, 130)
+        XCTAssertEqual(controls.skipGesture.undoPosition, 130)
         sut.requestSeek(to: 85, undo: .largeJump)
-        XCTAssertNil(controls.skipUndoPosition)
+        XCTAssertNil(controls.skipGesture.undoPosition)
         XCTAssertEqual(controls.pendingSeekTarget, 85)
     }
 
@@ -403,6 +403,61 @@ final class PlayerScrubInputTests: XCTestCase {
         XCTAssertTrue(model.controlsVisible)
         XCTAssertFalse(model.timelineClock.isEnabled)
         XCTAssertFalse(model.isPaused)
+    }
+
+    func testIntervalJumpRevealsControlsWhenTimelineOnlyJumpsAreTurnedOff() {
+        let (controller, model, recorder) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.skipGesture.jumpWithoutShowingControls = false
+        controller.handleRight()
+        XCTAssertEqual(recorder.targets, [110])
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertTrue(model.skipGesture.hintVisible)
+        XCTAssertTrue(model.skipGesture.hintForward)
+        XCTAssertFalse(model.showsJumpTimeline)
+    }
+
+    func testDefaultJumpsUseRegularHintWithoutRevealingControls() {
+        let (controller, model, recorder) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.currentSeconds = 15
+        controller.handleLeft()
+        controller.handleLeft()
+        controller.handleLeft()
+        XCTAssertEqual(recorder.targets, [5, 0])
+        XCTAssertTrue(model.showsJumpTimeline)
+        XCTAssertTrue(model.skipGesture.hintVisible)
+        XCTAssertFalse(model.skipGesture.hintForward)
+        XCTAssertEqual(model.displaySeconds, 0)
+        controller.handleRight()
+        XCTAssertTrue(model.skipGesture.hintForward)
+        XCTAssertFalse(model.controlsVisible)
+        controller.handleSurfaceTap()
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertFalse(model.showsJumpTimeline)
+        controller.handleRight()
+        XCTAssertEqual(recorder.targets.last, 20)
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertTrue(model.skipGesture.hintVisible)
+        XCTAssertFalse(model.showsJumpTimeline)
+    }
+
+    func testDisablingRemoteTapsLeavesHiddenAndVisibleControlsAlone() {
+        let (controller, model, _) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.isPaused = false
+        model.skipGesture.showsControlsOnTap = false
+        controller.handleSurfaceTap()
+        XCTAssertFalse(model.controlsVisible)
+        controller.handleSelect()
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertFalse(model.isPaused)
+        controller.handleSurfaceTap()
+        controller.handleSurfaceTap()
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertFalse(model.timelineClock.isEnabled)
+        controller.handleSelect()
+        XCTAssertTrue(model.isPaused)
     }
 
     func testClockModeDoesNotDelayFirstScrubSampleOrAllowTapDuringTraversal() {

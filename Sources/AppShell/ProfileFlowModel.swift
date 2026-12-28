@@ -66,6 +66,10 @@ public final class ProfileFlowModel {
     /// switches into it, which dismisses the picker — so a cover presented BY the
     /// picker is torn down before it can appear. App-level flow, app-level state.
     public private(set) var pendingSetupProfile: Profile?
+    private(set) var setupStep: ProfileSetupCheckpoint = .details
+    private(set) var setupVisit = UUID()
+    @ObservationIgnored private var setupSelectionGeneration = 0
+    private(set) var usesSetupLibraryManagement = false
     /// A profile that has finished setup and is being offered a lock.
     public private(set) var pendingLockOfferProfile: Profile?
 
@@ -76,6 +80,7 @@ public final class ProfileFlowModel {
     @ObservationIgnored private let audioController: AudioPlaybackController
     @ObservationIgnored private let appearanceSetupStore:
         any ProfileAppearanceSetupStoring
+    @ObservationIgnored private let setupCheckpoints: ProfileSetupCheckpointStore
     /// Re-points the tracker services (Trakt/Simkl/Seerr/AniList/MAL/Last.fm) +
     /// identity index at the active profile. Injected because the tracker services
     /// still live on `AppState`.
@@ -96,6 +101,7 @@ public final class ProfileFlowModel {
         audioController: AudioPlaybackController,
         appearanceSetupStore: any ProfileAppearanceSetupStoring =
             ProfileAppearanceSetupStore(),
+        setupCheckpoints: ProfileSetupCheckpointStore = .init(),
         updateTrackersForActiveProfile: @escaping @MainActor () async -> Void,
         discardWatchReconciler: @escaping @MainActor (String) -> Void,
         removeMediaAliases: @escaping @MainActor (String) -> Void = { _ in },
@@ -107,6 +113,7 @@ public final class ProfileFlowModel {
         self.profileSettings = profileSettings
         self.audioController = audioController
         self.appearanceSetupStore = appearanceSetupStore
+        self.setupCheckpoints = setupCheckpoints
         self.updateTrackersForActiveProfile = updateTrackersForActiveProfile
         self.discardWatchReconciler = discardWatchReconciler
         self.removeMediaAliases = removeMediaAliases
@@ -158,7 +165,8 @@ public final class ProfileFlowModel {
 
     public var hasResumableSetup: Bool {
         let active = profilesModel.activeProfile
-        return active.needsSetup || appearanceSetupStore.isPending(profileID: active.id)
+        return active.needsSetup || setupCheckpoints.firstUnfinished(for: active.id) != nil
+            || appearanceSetupStore.isPending(profileID: active.id)
     }
 
     // MARK: Profiles
@@ -452,10 +460,16 @@ public final class ProfileFlowModel {
         // picker on a switch that never happened would strand the child in the
         // grown-up profile the gate exists to withhold.
         guard profilesModel.activeProfileID == id else { return }
-        if onboarding != nil {
-            if pendingSetupProfile != nil {
-                pendingSetupProfile = profilesModel.activeProfile.needsSetup ? profilesModel.activeProfile : nil
+        if pendingSetupProfile?.id == id, before != id {
+            setupSelectionGeneration = profilesModel.selectionGeneration
+        }
+        if let prior = pendingSetupProfile, prior.id != id {
+            pendingSetupProfile = nil
+            if onboarding != nil, profilesModel.activeProfile.needsSetup {
+                presentSetup(for: profilesModel.activeProfile, at: .libraries, managesLibraries: true)
             }
+        }
+        if onboarding != nil {
             if profilesModel.activeProfile.needsSetup { appearanceSetupStore.markPending(profileID: id) }
             profileAwaitingAppearancePick = nil
             profileAwaitingLockOffer = nil
@@ -579,9 +593,7 @@ public final class ProfileFlowModel {
                 profile.plexHomeUserRequiresPIN = draft.plexHomeUserRequiresPIN
                 profile.plexHomeUserAvatarURL = draft.plexHomeUserAvatarURL
                 profile.plexHomeUserBindings = draft.plexHomeUserBindings
-                profile.avatarImageURL = draft.avatarImageURL
-                profile.avatarEmoji = draft.avatarEmoji
-                profile.avatarEmojiColorIndex = draft.avatarEmojiColorIndex
+                draft.applyAvatar(to: &profile)
                 profilesModel.update(profile)
             }
             if !draft.activeAccountIDs.isEmpty {
@@ -608,8 +620,10 @@ public final class ProfileFlowModel {
                 plexHomeUserAvatarURL: draft.plexHomeUserAvatarURL,
                 plexHomeUserBindings: draft.plexHomeUserBindings,
                 avatarImageURL: draft.avatarImageURL,
+                avatarPhotoSource: draft.avatarPhotoSource,
                 avatarEmoji: draft.avatarEmoji,
-                avatarEmojiColorIndex: draft.avatarEmojiColorIndex
+                avatarEmojiColorIndex: draft.avatarEmojiColorIndex,
+                avatarPhotoDeclined: draft.declinesServerPhoto
             )
             // Switch to the freshly created profile so the per-profile appearance
             // pickers edit *its* namespace, then present them. Mirrors
@@ -648,9 +662,7 @@ public final class ProfileFlowModel {
         if !trimmed.isEmpty { profile.name = draft.name }
         profile.avatarSymbol = draft.avatarSymbol
         profile.colorIndex = draft.colorIndex
-        profile.avatarImageURL = draft.avatarImageURL
-        profile.avatarEmoji = draft.avatarEmoji
-        profile.avatarEmojiColorIndex = draft.avatarEmojiColorIndex
+        draft.applyAvatar(to: &profile)
         profilesModel.update(profile)
     }
 
@@ -670,14 +682,17 @@ public final class ProfileFlowModel {
         // platform — see `addAwaitingSetup`.
         let configured = profilesModel.addAwaitingSetup(
             draft,
-            isKids: isKids,
-            activeAccountIDs: draft.activeAccountIDs
+            isKids: isKids
         )
+        guard (try? profilesModel.confirmPersistedProfile(configured)) != nil else {
+            PlozzLog.auth.error("Could not save the new profile for setup")
+            return configured
+        }
         appearanceSetupStore.markPending(profileID: configured.id)
         // Claim the root setup page BEFORE switching dismisses the picker. Root
         // can then render setup directly underneath the editor sheet, so the
         // sheet's fade-out never exposes Home.
-        pendingSetupProfile = configured
+        presentSetup(for: configured, at: .source)
         performSwitch(to: configured.id, reason: "createForSetup")
         // Records the namespace the setup steps are about to write into, so a
         // profile whose settings land on somebody else can be told apart from
@@ -699,16 +714,71 @@ public final class ProfileFlowModel {
     /// answer that's both safe and correct: importing anyway is the leak the gate
     /// exists to prevent, and clearing it without asking is the same thing.
     public func resumeSetupIfNeeded(manualICloudSetup: Bool = false) {
-        guard pendingSetupProfile == nil, plexHomeUsers.pendingPlexUserSelection == nil else { return }
+        guard !isChoosingProfile, !isForegroundLocked, !activeProfileAwaitsUnlock,
+              pendingLockedProfile == nil, pendingParentalSwitch == nil,
+              pendingSetupProfile == nil, plexHomeUsers.pendingPlexUserSelection == nil else { return }
         let active = profilesModel.activeProfile
-        if active.needsSetup {
+        let saved = setupCheckpoints.firstUnfinished(for: active.id)
+        if canEditSetupSource, !setupCheckpoints.stagedPlexAccounts(for: active.id).isEmpty {
+            presentSetup(for: active, at: .source)
+        } else if active.needsSetup {
+            // Progress is local; it cannot clear a restored viewer's outstanding
+            // membership decision, or turn an unknown membership into an empty one.
             appearanceSetupStore.markPending(profileID: active.id)
-            pendingSetupProfile = active
+            let needsSource = canEditSetupSource && profilesModel.storedActiveAccountIDs(for: active.id) == []
+            presentSetup(for: active, at: needsSource ? .source : .libraries,
+                         managesLibraries: !needsSource && (saved == nil || !canEditSetupSource))
+        } else if let saved {
+            presentSetup(for: active, at: saved)
         } else if manualICloudSetup {
-            pendingSetupProfile = active
+            presentSetup(for: active, at: .libraries, managesLibraries: true)
         } else if appearanceSetupStore.isPending(profileID: active.id) {
-            isPickingAppearanceForNewProfile = true
+            presentSetup(for: active, at: .theme, managesLibraries: true)
         }
+    }
+
+    private func presentSetup(for profile: Profile, at step: ProfileSetupCheckpoint, managesLibraries: Bool = false) {
+        pendingSetupProfile = profile
+        setupSelectionGeneration = profilesModel.selectionGeneration
+        usesSetupLibraryManagement = managesLibraries
+        showSetupStep(step, for: profile.id)
+    }
+
+    func ownsSetup(for id: String, visit: UUID) -> Bool {
+        pendingSetupProfile?.id == id && profilesModel.activeProfileID == id && visit == setupVisit
+            && setupSelectionGeneration == profilesModel.selectionGeneration
+            && !isChoosingProfile && !isForegroundLocked && !activeProfileAwaitsUnlock
+            && pendingLockedProfile == nil && pendingParentalSwitch == nil
+            && plexHomeUsers.pendingPlexPINRequest == nil
+    }
+
+    var canEditSetupSource: Bool {
+        profilesModel.sourceMembershipsPrepared && !managementRequiresParentalPIN
+            && !profilesModel.unconfirmedAccountSelectionProfileIDs.contains(profilesModel.activeProfileID)
+            && profilesModel.storedActiveAccountIDs(for: profilesModel.activeProfileID) != nil
+    }
+
+    func showSetupStep(_ step: ProfileSetupCheckpoint, for id: String) {
+        guard pendingSetupProfile?.id == id else { return }
+        setupStep = step
+        setupVisit = UUID()
+        setupCheckpoints.recordReached(step, for: id)
+    }
+
+    func pauseSetupAtProfilePicker(for id: String, visit: UUID) {
+        guard ownsSetup(for: id, visit: visit) else { return }
+        pendingSetupProfile = nil
+        requestProfileSelection()
+        isProfileSelectionCancelable = false
+    }
+
+    func clearSetupAfterReset(for ids: [String]) {
+        for id in ids {
+            setupCheckpoints.clear(for: id)
+            appearanceSetupStore.markCompleted(profileID: id)
+        }
+        pendingSetupProfile = nil
+        setupVisit = UUID()
     }
 
     /// Marks setup finished and releases the deferred watchlist import.
@@ -734,16 +804,19 @@ public final class ProfileFlowModel {
             PlozzLog.app.error("Ignoring library completion for a superseded profile setup")
             return
         }
-        guard profilesModel.finishSetup(for: id) else { return }
-        activateUniversalWatchlist()
+        if profilesModel.finishSetup(for: id) { activateUniversalWatchlist() }
+        showSetupStep(.seerr, for: id)
     }
 
     /// Dismisses the one persistent added-profile setup cover.
-    public func finishSetupFlow() {
+    func finishSetupFlow(for id: String, visit: UUID) {
+        guard ownsSetup(for: id, visit: visit), setupStep == .lockOffer else { return }
         HandoffDiagnostics.emit(
             "profile FINISH_SETUP active=" + profilesModel.activeProfileID
                 + " pending=" + (pendingSetupProfile?.id ?? "nil")
         )
+        setupCheckpoints.clear(for: id)
+        appearanceSetupStore.markCompleted(profileID: id)
         pendingSetupProfile = nil
     }
 
@@ -789,6 +862,8 @@ public final class ProfileFlowModel {
         discardWatchReconciler(id)
         removeMediaAliases(id)
         appearanceSetupStore.markCompleted(profileID: id)
+        setupCheckpoints.clear(for: id)
+        if pendingSetupProfile?.id == id { pendingSetupProfile = nil }
         profilesModel.remove(id)
         if wasActive {
             if enforceLockOnActiveProfile(leaving: outgoingProfile) { return }
@@ -824,6 +899,9 @@ public final class ProfileFlowModel {
     @discardableResult
     public func enforceLockOnActiveProfile(leaving outgoing: Profile? = nil) -> Bool {
         let active = profilesModel.activeProfile
+        if let pendingSetupProfile, pendingSetupProfile.id != active.id {
+            self.pendingSetupProfile = nil
+        }
         if let outgoing,
            profilesModel.requiresParentalPIN(switchingFrom: outgoing, to: active) {
             clearSettingsEntry()
@@ -857,16 +935,11 @@ public final class ProfileFlowModel {
     /// ("Use this server" toggle on Settings → Servers & Libraries → server).
     public func setAccount(_ accountID: String, includedInActiveProfile included: Bool) {
         let profileID = profilesModel.activeProfileID
-        // An explicit edit starts from the locally available selection shown by
-        // the UI, not absent accounts retained for sync or later reconnection.
-        let current = accountsProviders.activeAccountIDs
-        var next = current
-        if included { next.insert(accountID) } else { next.remove(accountID) }
-        guard next != current
-            || profilesModel.storedActiveAccountIDs(for: profileID) == nil
-            || profilesModel.unconfirmedAccountSelectionProfileIDs.contains(profileID)
-        else { return }
-        profilesModel.setActiveAccountIDs(Array(next), for: profileID)
+        do {
+            try profilesModel.updateSourceMemberships(
+                adding: included ? [accountID] : [], removing: included ? [] : [accountID], for: profileID
+            )
+        } catch { return }
         // Noted BEFORE the reload, which schedules a watchlist import: the whole
         // point is that the import waits for the answer, and a note taken after
         // it has already been scheduled is too late.
@@ -887,16 +960,7 @@ public final class ProfileFlowModel {
     /// relaunch, because the enabled-but-unidentified server does. See
     /// `Profile.accountsAwaitingIdentity`.
     public var pendingIdentityAccountID: String? {
-        profilesModel.actionableIdentityAccountIDs(
-            forProfile: profilesModel.activeProfileID,
-            importAccountIDs: ProfileServerIdentityPolicy
-                .importPlexAccountIDs(
-                    in: NativeWatchlistAccounts.resolve(
-                        profiles: profilesModel,
-                        accountsProviders: accountsProviders
-                    )
-                )
-        ).first
+        accountsProviders.pendingIdentityAccount?.id
     }
 
     private func noteServerAwaitingIdentity(_ accountID: String, profileID: String) {

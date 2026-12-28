@@ -9,6 +9,14 @@ public struct EpisodeColumnPresentation: Equatable, Sendable, CustomDebugStringC
         case visible
         case blurred
         case placeholder
+
+        init(item: MediaItem, spoilerSettings: SpoilerSettings) {
+            guard !item.isUpcomingUnaired, spoilerSettings.shouldHideThumbnail(for: item) else {
+                self = .visible
+                return
+            }
+            self = spoilerSettings.mode == .blur ? .blurred : .placeholder
+        }
     }
 
     public enum OverviewTreatment: Equatable, Sendable {
@@ -46,7 +54,6 @@ public struct EpisodeColumnPresentation: Equatable, Sendable, CustomDebugStringC
     public init(item: MediaItem, spoilerSettings: SpoilerSettings) {
         isUpcoming = item.isUpcomingUnaired
         let hidesText = spoilerSettings.shouldHideText(for: item)
-        let hidesArtwork = spoilerSettings.shouldHideThumbnail(for: item)
         let trimmedOverview = Self.compactOverview(item.overview)
 
         if hidesText {
@@ -86,11 +93,7 @@ public struct EpisodeColumnPresentation: Equatable, Sendable, CustomDebugStringC
         progress = item.resumeProgressFraction
         isWatched = item.isPlayed && progress == nil
 
-        if hidesArtwork {
-            artworkTreatment = spoilerSettings.mode == .blur ? .blurred : .placeholder
-        } else {
-            artworkTreatment = .visible
-        }
+        artworkTreatment = .init(item: item, spoilerSettings: spoilerSettings)
 
         if let trimmedOverview {
             if hidesText {

@@ -7,6 +7,46 @@ import MediaPlayer
 
 @MainActor
 final class MusicNowPlayingOwnershipTests: XCTestCase {
+    func testVoiceQueueResolvesOnlyVisiblePlaylistsAndRechecksTheViewer() async throws {
+        final class Source: SiriMediaSource {
+            var siriMediaContext: SiriMediaContext?
+        }
+        let music = AudioPlaybackController(nowPlayingPublisher: MusicPublisherSpy())
+        defer { music.stop() }
+        let provider = MusicTestProvider {
+            [MediaLibrary(id: "records", title: "Records", kind: .folder, isMusic: true)]
+        }
+        let account = provider.resolved()
+        let source = Source()
+        let session = SiriMediaSession()
+        session.source = source
+        func context(_ generation: Int, hidden: Set<String> = []) -> SiriMediaContext {
+            .init(profile: Profile(id: "profile", name: "Viewer"), generation: generation,
+                  authorization: "current", accounts: [account], hidden: hidden, controller: music,
+                  resolver: RecordingAuthenticatedResolver(url: URL(string: "https://fixture.invalid")!),
+                  live: HomeLiveTVModel(profileID: "profile"), settings: .default)
+        }
+        source.siriMediaContext = context(1, hidden: ["account:records"])
+        let hidden = try await session.spokenMusic().musicSelections(matching: "Dawn", kind: .playlist)
+        XCTAssertTrue(hidden.isEmpty)
+        source.siriMediaContext = context(1)
+        let stale = try session.spokenMusic()
+        source.siriMediaContext = context(2)
+        do {
+            try await stale.playSpokenMusic("Dawn", kind: .playlist)
+            XCTFail("A stale request must not replace playback")
+        } catch AppError.cancelled {}
+        music.play(tracks: [.init(id: "current", title: "Current", sourceAccountID: "account")],
+                   startIndex: 0, resolveStreamURL: { _ in nil })
+        try await session.spokenMusic().playSpokenMusic("Dawn", kind: .playlist, action: .next)
+        XCTAssertEqual(music.queue.map(\.playlistEntryID), [nil, "list:0", "list:1"])
+        XCTAssertEqual(music.currentTrack?.id, "current")
+        XCTAssertThrowsError(try music.enqueue([.init(id: "foreign", title: "Foreign", sourceAccountID: "other")], next: false))
+        source.siriMediaContext = nil
+        XCTAssertThrowsError(try session.controlPlayback(.clearUpNext))
+        XCTAssertEqual(music.queue.count, 3)
+    }
+
     func testOutgoingEndCannotReplaceASelectionWaitingForItsStream() async throws {
         let publisher = MusicPublisherSpy()
         let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
@@ -90,6 +130,7 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 441000))
         buffer.frameLength = 441000
+        try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: Int(buffer.frameLength))
         let audio = try AVAudioFile(forWriting: file, settings: format.settings)
         try audio.write(from: buffer)
         controller.scrobbleObserver = { track, event, _, _ in
@@ -121,6 +162,48 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         XCTAssertEqual(scrobbles, ["old:start", "old:stop", "new:start"])
     }
 
+    func testPauseCancelsInFlightResumeWithoutResurrectingPlayback() async throws {
+        let publisher = MusicPublisherSpy()
+        let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
+        let started = expectation(description: "Track started")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
+        defer {
+            controller.stop()
+            try? FileManager.default.removeItem(at: file)
+        }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 441_000))
+        buffer.frameLength = 441_000
+        try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: Int(buffer.frameLength))
+        let audio = try AVAudioFile(forWriting: file, settings: format.settings)
+        try audio.write(from: buffer)
+
+        controller.play(
+            tracks: [MusicTrack(id: "track", title: "Track", duration: 10)],
+            startIndex: 0,
+            resolveStreamURL: { _ in .init(url: file) },
+            reportPlayback: { _, event, _, _ in
+                if event == .start { started.fulfill() }
+            }
+        )
+        await fulfillment(of: [started], timeout: 3)
+        let player = try XCTUnwrap(publisher.player)
+
+        controller.pause()
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertEqual(player.rate, 0)
+
+        controller.resume()
+        let pendingResume = controller.resumeTask
+        XCTAssertTrue(controller.isPlaying)
+        controller.pause()
+        XCTAssertFalse(controller.isPlaying)
+
+        await pendingResume?.value
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertEqual(player.rate, 0)
+    }
+
     func testDeferredReportsKeepOutgoingSinksAndLifecycleOrder() async throws {
         let controller = AudioPlaybackController(nowPlayingPublisher: MusicPublisherSpy())
         let gate = MusicResolveGate()
@@ -138,6 +221,7 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100))
         buffer.frameLength = 44100
+        try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: Int(buffer.frameLength))
         let audio = try AVAudioFile(forWriting: file, settings: format.settings)
         try audio.write(from: buffer)
         controller.scrobbleObserver = { _, event, _, _ in
@@ -230,6 +314,144 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         XCTAssertFalse(publisher.isActive)
     }
 
+    func testCachedLandingCannotCrossProfileServerViewerOrLibraryBoundaries() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = MusicLandingCache(directory: directory)
+        // Keep the warm snapshot observable after the request, unlike a confirmed empty response.
+        let owner = MusicTestProvider(landingFailure: .serverUnreachable).resolved()
+        let homeViewer = ResolvedAccount(account: owner.account, provider: owner.provider, plexHomeUserID: "child")
+        let serverViewer = ResolvedAccount(account: owner.account,
+                                           provider: MusicTestProvider(userID: "second", landingFailure: .serverUnreachable))
+        let renewed = ResolvedAccount(account: owner.account, provider: owner.provider, credentialRevision: .init())
+        func context(_ account: ResolvedAccount, _ profile: String, _ libraries: [String]) -> MusicContext {
+            MusicContext(accounts: [account], visibleLibraryIDs: ["account": libraries], profileID: profile)
+        }
+        let original = context(owner, "first", ["a", "b"])
+        await cache.store(.init(playlists: [.init(id: "mine", title: "Private playlist")]), for: original.landingCacheKey)
+        for other in [context(owner, "second", ["a", "b"]), context(homeViewer, "first", ["a", "b"]),
+                      context(serverViewer, "first", ["a", "b"]), context(renewed, "first", ["a", "b"]),
+                      context(owner, "first", ["a"])] {
+            let model = MusicLandingViewModel(context: other, cache: cache)
+            await model.load(retryDelays: [])
+            XCTAssertEqual(model.state, .failed(.serverUnreachable))
+        }
+        let same = MusicLandingViewModel(context: context(owner, "first", ["b", "a"]), cache: cache)
+        await same.load(retryDelays: [])
+        XCTAssertEqual(same.state.value?.playlists.map(\.id), ["mine"])
+    }
+
+    #if os(tvOS) || os(iOS)
+    func testSearchAlbumRestoresOnlyItsOwnLibraryArtworkForDisplay() throws {
+        let owner = MusicTestProvider().resolved()
+        let other = MusicTestProvider(userID: "other")
+        let accounts = [ResolvedAccount(account: Account(id: "other", from: other.session), provider: other), owner]
+        let resource = try XCTUnwrap(URL(string: "https://music.example/cover"))
+        func cover(_ url: URL, account: String) -> URL? {
+            let hit = MusicSearchHit.album(.init(id: "album", title: "Dawn", artworkURL: url, sourceAccountID: account))
+            let card = MusicSearchResultView(hit: hit, accounts: accounts) {}
+            guard case .album(let album) = card.hit else { XCTFail("Expected album"); return nil }
+            return album.artworkURL
+        }
+        XCTAssertEqual(cover(resource, account: "account"), resource.appendingPathComponent("user"))
+        XCTAssertNil(cover(resource, account: "removed"))
+        let publicCover = try XCTUnwrap(URL(string: "https://art.example/cover"))
+        XCTAssertEqual(cover(publicCover, account: "account"), publicCover)
+    }
+    #endif
+
+    func testSearchOpensDetailsOrQueuesOnlyAnAuthorizedSong() {
+        let context = MusicContext(accounts: [MusicTestProvider().resolved()])
+        let controller = AudioPlaybackController(nowPlayingPublisher: MusicPublisherSpy())
+        defer { controller.stop() }
+        let resolver = RecordingAuthenticatedResolver(url: URL(fileURLWithPath: "/unused"))
+        var pushed: [MusicRoute] = []
+        var presentations = 0
+        func select(_ hit: MusicSearchHit, authorized: Bool = true) {
+            MusicSearchSelection.open(hit, context: context, controller: controller, authenticatedHTTPResolver: resolver,
+                                      isAuthorized: { authorized }, showNowPlaying: { presentations += 1 },
+                                      push: { pushed.append($0.route) })
+        }
+        let album = MusicAlbum(id: "record", title: "Record", sourceAccountID: "account")
+        let song = MusicTrack(id: "song", title: "Song", sourceAccountID: "account")
+        select(.album(album))
+        select(.track(song), authorized: false)
+        select(.track(song.taggingSource("other")))
+        XCTAssertEqual(pushed, [.album(album)])
+        XCTAssertEqual(presentations, 0)
+        XCTAssertTrue(controller.queue.isEmpty)
+        select(.track(song))
+        XCTAssertEqual(controller.queue, [song])
+        XCTAssertEqual(presentations, 1)
+        XCTAssertEqual(pushed, [.album(album)])
+        // Reselecting the same song after dismissal is a new presentation,
+        // not another page in Search or a second occurrence in the queue.
+        select(.track(song))
+        XCTAssertEqual(presentations, 2)
+        XCTAssertEqual(controller.queue, [song])
+        XCTAssertEqual(pushed, [.album(album)])
+    }
+
+    func testArtistPagesRetryTheSameCursorAndKeepServerOrder() async {
+        var offsets: [Int] = []
+        let provider = MusicTestProvider(page: { request in
+            offsets.append(request.startIndex)
+            if offsets.count == 2 { throw AppError.serverUnreachable }
+            let names = ["The Aces", "Blossoms", "Clouds", "Delta", "Echo"]
+            let artists = names.dropFirst(request.startIndex).prefix(request.limit).map { MusicArtist(id: $0, name: $0) }
+            return MusicPage(artists: artists, startIndex: request.startIndex, totalCount: names.count)
+        })
+        let model = MusicGridViewModel(context: MusicContext(accounts: [provider.resolved()]), kind: .artist, pageLimit: 2)
+        await model.loadFirstPageIfNeeded()
+        await model.loadMore()
+        XCTAssertEqual(model.artists.map(\.name), ["The Aces", "Blossoms"])
+        XCTAssertEqual(model.pageError, .serverUnreachable)
+        XCTAssertTrue(model.hasMore)
+        XCTAssertFalse(model.canLoadMore)
+        await model.retry()
+        await model.loadMore()
+        await model.loadMore()
+        XCTAssertEqual(offsets, [0, 2, 2, 4])
+        XCTAssertEqual(model.artists.map(\.name), ["The Aces", "Blossoms", "Clouds", "Delta", "Echo"])
+        XCTAssertNil(model.pageError)
+        XCTAssertFalse(model.hasMore)
+    }
+
+    func testArtistRequestsCannotOverlapOrCommitAfterCancellation() async {
+        let gate = MusicResolveGate()
+        let entered = expectation(description: "First page pending")
+        var offsets: [Int] = []
+        let provider = MusicTestProvider(page: { request in
+            offsets.append(request.startIndex)
+            if offsets.count == 1 {
+                entered.fulfill()
+                await gate.wait()
+            }
+            return MusicPage(artists: [.init(id: "1", name: "Artist")], totalCount: 1)
+        })
+        let model = MusicGridViewModel(context: MusicContext(accounts: [provider.resolved()]), kind: .artist)
+        let pending = Task { await model.loadFirstPageIfNeeded() }
+        await fulfillment(of: [entered], timeout: 2)
+        await model.loadMore()
+        pending.cancel()
+        await gate.release()
+        await pending.value
+        XCTAssertTrue(model.isEmpty)
+        await model.loadFirstPageIfNeeded()
+        XCTAssertEqual(offsets, [0, 0])
+        XCTAssertEqual(model.artists.map(\.sourceAccountID), ["account"])
+    }
+
+    func testAvailabilityDropsOldProviderDuringViewerSwitch() {
+        let owner = MusicTestProvider().resolved()
+        let child = ResolvedAccount(account: owner.account, provider: owner.provider, plexHomeUserID: "child")
+        let model = MusicAvailabilityModel(store: EphemeralMusicAvailabilityStore(seed: ["account": ["music"]]))
+        model.seedFromCache(accounts: [owner], visibility: .default)
+        XCTAssertTrue(model.currentDetectedAccounts(in: [child]).isEmpty)
+        model.seedFromCache(accounts: [child], visibility: .default)
+        XCTAssertEqual(model.currentDetectedAccounts(in: [child]).first?.plexHomeUserID, "child")
+    }
+
     @MainActor
     final class MusicAvailabilityTests: XCTestCase {
         func testFailedProbePreservesOnlyActiveEnabledCachedLibraries() async {
@@ -314,22 +536,36 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
 
     private final class MusicTestProvider: MediaProvider, MusicProvider, Sendable {
         let kind = ProviderKind.jellyfin
-        let session = UserSession(
-            server: MediaServer(id: "server", name: "Server", baseURL: URL(string: "https://music.example")!, provider: .jellyfin),
-            userID: "user", userName: "User", deviceID: "device", accessToken: ""
-        )
+        let session: UserSession
         let libraryProbe: @Sendable () async throws -> [MediaLibrary]
-        init(libraryProbe: @escaping @Sendable () async throws -> [MediaLibrary] = { [] }) {
+        let page: @MainActor @Sendable (PageRequest) async throws -> MusicPage
+        let landingFailure: AppError?
+        init(userID: String = "user", landingFailure: AppError? = nil,
+             page: @escaping @MainActor @Sendable (PageRequest) async throws -> MusicPage = { _ in MusicPage() },
+             libraryProbe: @escaping @Sendable () async throws -> [MediaLibrary] = { [] }) {
+            session = UserSession(
+                server: MediaServer(id: "server", name: "Server", baseURL: URL(string: "https://music.example")!, provider: .jellyfin),
+                userID: userID, userName: "User", deviceID: "device", accessToken: ""
+            )
             self.libraryProbe = libraryProbe
+            self.page = page
+            self.landingFailure = landingFailure
         }
         func resolved() -> ResolvedAccount {
             ResolvedAccount(account: Account(id: "account", from: session), provider: self)
         }
         func musicLibraries() async throws -> [MediaLibrary] { try await libraryProbe() }
+        func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+            guard libraryID == "records", kind == .playlist else { throw AppError.notFound }
+            return MusicPage(playlists: [.init(id: "list", title: "Dawn")], totalCount: 1)
+        }
         func tracks(in containerID: String) async throws -> [CoreModels.MusicTrack] {
             [MusicTrack(id: "song", title: "Song"), MusicTrack(id: "song", title: "Song")]
         }
-        func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage { MusicPage() }
+        func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+            if let landingFailure { throw landingFailure }
+            return try await self.page(page)
+        }
         func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest { throw AppError.notFound }
         func libraries() async throws -> [MediaLibrary] { [] }
         func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
@@ -343,6 +579,10 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
         func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
         func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
+        func ownsPersistedImageURL(_ url: URL) -> Bool { url.host == "music.example" && url.path == "/cover" }
+        func reauthenticatedImageURL(_ url: URL, maxWidth: Int?) -> URL? {
+            ownsPersistedImageURL(url) ? url.appendingPathComponent(session.userID) : nil
+        }
     }
 }
 

@@ -7,6 +7,36 @@ import XCTest
 
 @MainActor
 final class MusicTransportTransitionTests: XCTestCase {
+    func testPreviousRestartsInPlaceAndRepeatOneDoesNotTrapManualNext() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        try await fixture.start()
+        let controller = fixture.controller
+        let player = try XCTUnwrap(fixture.publisher.player)
+        let first = try XCTUnwrap(player.currentItem)
+        controller.pause()
+        await controller.seek(to: 8)
+        XCTAssertTrue(fixture.publisher.transport.hasPrevious)
+        controller.previous()
+        try await waitUntil { controller.currentTime < 1 && !fixture.publisher.transport.hasPrevious }
+        XCTAssertTrue(player.currentItem === first)
+        XCTAssertFalse(controller.isPlaying)
+        controller.cycleRepeatMode()
+        XCTAssertTrue(fixture.publisher.transport.hasPrevious)
+        controller.cycleRepeatMode()
+        XCTAssertEqual(controller.repeatMode, .one)
+        XCTAssertFalse(fixture.publisher.transport.hasPrevious)
+        controller.next()
+        try await waitUntil { controller.index == 1 && !controller.isBuffering && controller.isPlaying }
+        let second = try XCTUnwrap(player.currentItem)
+        await player.seek(to: CMTime(seconds: 29, preferredTimescale: 600))
+        try await waitUntil { player.currentItem !== second && controller.currentTime < 2 && !controller.isBuffering }
+        XCTAssertEqual(controller.index, 1)
+        XCTAssertTrue(controller.isPlaying)
+        controller.clearUpNext()
+        XCTAssertFalse(fixture.publisher.transport.hasNext)
+    }
+
     func testSelectionRetiresOldAudioAndProgressBeforeResolution() async throws {
         let fixture = try Fixture()
         defer { fixture.close() }
@@ -130,11 +160,12 @@ final class MusicTransportTransitionTests: XCTestCase {
     @MainActor private final class Publisher: NowPlayingPublishing {
         weak var player: AVPlayer?
         var isActive = false
+        var transport = NowPlayingTransport()
         func bind(player: AVPlayer?) { self.player = player; player?.isMuted = true }
         func activate(onCommand: @escaping @MainActor (NowPlayingCommand) -> Void,
                       onResigned: @escaping @MainActor () -> Void) { isActive = true }
         func publish(_ info: [String: Any], state: MPNowPlayingPlaybackState,
-                     transport: NowPlayingTransport) {}
+                     transport: NowPlayingTransport) { self.transport = transport }
         func invalidate() { isActive = false }
     }
 }

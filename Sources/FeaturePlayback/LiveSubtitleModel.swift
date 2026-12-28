@@ -240,7 +240,7 @@ struct LiveSubtitleOverlay: View {
 
     var body: some View {
         let style = SystemCaptionStyle.shared.resolved(model.style)
-        SubtitleOverlayView(
+        var overlay = SubtitleOverlayView(
             primary: model.primaryInVideoFrame ? [] : model.primary,
             secondary: model.secondary,
             secondaryActive: model.hasSecondaryTrack,
@@ -249,16 +249,21 @@ struct LiveSubtitleOverlay: View {
             videoRect: model.videoRect,
             activePictureRect: model.activePictureRect,
             sourceVideoAspectRatio: model.sourceVideoAspectRatio,
-            controlsFrames: controls.subtitleLayout.frames
+            controlsFrames: controls.externalDisplayActive ? [] : controls.subtitleLayout.frames
         )
-        .background {
+        #if os(tvOS)
+        overlay.retainsDialogueView = model.rendersPrimary && !model.primaryInVideoFrame
+            && !(scheduledArtwork != nil && model.permitsScheduledASSArtwork)
+        #endif
+        return overlay.background {
             if let scheduledArtwork {
                 GeometryReader { geo in
                     ScheduledASSArtworkSurface(view: scheduledArtwork, layout: .init(
                         style: style, videoRect: model.videoRect, activePictureRect: model.activePictureRect,
                         sourceAspectRatio: model.sourceVideoAspectRatio.map { CGFloat($0) },
                         controls: SubtitleOverlayGeometry.localControls(
-                            controls.subtitleLayout.frames, style: style, origin: geo.frame(in: .global).origin
+                            controls.externalDisplayActive ? [] : controls.subtitleLayout.frames,
+                            style: style, origin: geo.frame(in: .global).origin
                         )
                     ))
                 }

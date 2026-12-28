@@ -1,56 +1,70 @@
 #if os(iOS)
+import CoreModels
 import CoreUI
 import FeatureHomeCore
 import SwiftUI
 import UIKit
 
-extension HomePresentationRow {
-    var showsHomeMedia: Bool {
-        switch source {
-        case let .home(row):
-            !row.items.isEmpty || (!row.libraries.isEmpty && row.loadingPlaceholderCount == 0)
-        case let .library(row):
-            row.failure == nil && row.issue == nil && !row.section.items.isEmpty
-                && (!row.isLoading || row.collectionCardStyle == .featured)
-        case let .liveTV(channels):
-            !channels.isEmpty
-        }
+/// Home and the editor have different row heights. Track the leading row, not
+/// the scroll offset, and don't invalidate Home as rows pass the viewport edge.
+@MainActor
+final class PlozziOSHomeEditViewport {
+    var leadingRow: HomeRowID?
+    var isAtTop = true
+    var pendingRow: HomeRowID?
+    var anchor: HomeRowID? { isAtTop ? nil : leadingRow }
+
+    func restore(_ id: HomeRowID?) {
+        leadingRow = nil
+        isAtTop = true
+        pendingRow = id
     }
 }
 
-enum PlozziOSHomeContentEntrance {
-    case initial, waiting, revealed
-
-    var opacity: Double { self == .waiting ? 0 : 1 }
-}
-
-struct PlozziOSObserveHomeContent: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.plozzHomeEntranceReady) private var profileEntrance
-    @Binding var entrance: PlozziOSHomeContentEntrance
-    let visibleContent: Bool?
+struct PlozziOSHomeRowAnchor: ViewModifier {
+    let id: HomeRowID
+    let viewport: PlozziOSHomeEditViewport
 
     func body(content: Content) -> some View {
-        content.onChange(of: visibleContent, initial: true) { _, hasMedia in
-            guard let hasMedia, entrance != .revealed else { return }
-            if hasMedia {
-                // The profile overlay owns the reveal; don't uncover a second fade.
-                let fades = entrance == .waiting && !reduceMotion && profileEntrance == nil
-                withAnimation(fades ? .easeOut(duration: 0.35) : nil) { entrance = .revealed }
-            } else {
-                entrance = .waiting
+        content.id(id)
+            .onGeometryChange(for: Bool.self) { proxy in
+                let frame = proxy.frame(in: .scrollView(axis: .vertical))
+                let edge = PlozziOSPageHeaderLayout.actionDiameter * 2
+                return frame.minY <= edge + PlozziOSMediaRailLayout.sectionSpacing && frame.maxY > edge
+            } action: { leading in
+                if leading { viewport.leadingRow = id }
+                else if viewport.leadingRow == id { viewport.leadingRow = nil }
             }
+    }
+}
+
+struct PlozziOSHomeRestorePosition: ViewModifier {
+    let viewport: PlozziOSHomeEditViewport
+    let rows: [HomeRowID]
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { scroll in
+            content
+                .onChange(of: rows, initial: true) { _, ids in
+                    guard let id = viewport.pendingRow, ids.contains(id) else { return }
+                    viewport.pendingRow = nil
+                    scroll.scrollTo(id, anchor: .top)
+                }
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The shell measures this above the navigation bar, in the same layout pass as Home.
+    @Entry var plozziOSHomeWindowTop: CGFloat?
 }
 
 struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.plozzMetrics) private var metrics
-    @State private var viewportWidth: CGFloat = 0
-    @State private var windowTop: CGFloat?
+    @Environment(\.plozziOSHomeWindowTop) private var windowTop
     let heroActive: Bool
     let showsPageActions: Bool
-    let mediaOpacity: Double
     let hero: Hero
     let rows: Rows
     let pageActions: PageActions
@@ -58,45 +72,39 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
     init(
         heroActive: Bool,
         showsPageActions: Bool = false,
-        mediaOpacity: Double = 1,
         @ViewBuilder hero: () -> Hero,
         @ViewBuilder rows: () -> Rows,
         @ViewBuilder pageActions: () -> PageActions = { EmptyView() }
     ) {
         self.heroActive = heroActive
         self.showsPageActions = showsPageActions
-        self.mediaOpacity = mediaOpacity
         self.hero = hero()
         self.rows = rows()
         self.pageActions = pageActions()
     }
 
     var body: some View {
-        if showsPageActions {
-            // Underlap the complete container inset in the hero's first layout.
-            // Only the scrolling controls need the unobstructed window inset.
-            GeometryReader { proxy in
-                styledScroll(safeAreaTop: proxy.safeAreaInsets.top)
-            }
-            .background {
-                PlozziOSWindowSafeAreaTopReader { windowTop = $0 }
-                    .frame(width: 0, height: 0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            .background {
+        // Matched rows need their final footprints on the first layout, before
+        // SwiftUI starts moving them out of their editor cards.
+        GeometryReader { proxy in
+            styledScroll(safeAreaTop: showsPageActions ? proxy.safeAreaInsets.top : 0)
+                .homeRailViewport(width: proxy.size.width, toolbarInset: usesVerticalToolbar ? proxy.safeAreaInsets.trailing : 0)
+        }
+        .background {
+            if showsPageActions {
                 HomeNavigationBarReturnFade().frame(width: 0, height: 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-        } else {
-            styledScroll(safeAreaTop: 0)
         }
     }
 
     @ViewBuilder
     private func styledScroll(safeAreaTop: CGFloat) -> some View {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *), heroActive && usesVerticalToolbar {
+            scrollContent(safeAreaTop: safeAreaTop)
+                .scrollEdgeEffectHidden(true, for: .top)
+        } else if #available(iOS 26.0, *) {
             scrollContent(safeAreaTop: safeAreaTop)
                 .scrollEdgeEffectStyle(heroActive && !showsPageActions ? .soft : .automatic, for: .top)
         } else {
@@ -109,7 +117,7 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
             // Eager vertical sizing avoids estimated heights changing during scrolling.
             VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.sectionGap(metrics: metrics)) {
                 if heroActive {
-                    hero.opacity(mediaOpacity).overlay(alignment: .top) {
+                    hero.overlay(alignment: .top) {
                         if showsPageActions {
                             pageActions.padding(.top, windowTop ?? safeAreaTop)
                         }
@@ -119,13 +127,11 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
                 } else if showsPageActions {
                     pageActions.padding(.top, (windowTop ?? safeAreaTop) - safeAreaTop)
                 }
-                rows.opacity(mediaOpacity)
+                rows
             }
             .padding(.bottom)
-            .environment(\.plozziOSHomeViewportWidth, viewportWidth)
             .plozzDesktopMediaRailLayout()
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
         // Keep a native scroll boundary even when the artwork extends behind the bar.
         .ignoresSafeArea(.container, edges: heroActive && !showsPageActions ? .top : [])
         .modifier(PlozziOSReducedTransparencyScrollFade(enabled: heroActive))
@@ -135,6 +141,14 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
                     .frame(width: 0, height: 0)
             }
         }
+    }
+}
+
+extension View {
+    func homeRailViewport(width: CGFloat, toolbarInset: CGFloat, editing: Bool = false) -> some View {
+        // Home draws under the toolbar; editor cards stop at the safe area.
+        environment(\.homeRailToolbarInset, toolbarInset)
+            .environment(\.plozziOSHomeViewportWidth, editing ? width : width + toolbarInset)
     }
 }
 
@@ -170,6 +184,7 @@ struct PlozziOSHomePageActions: View {
     let showsAudio: Bool
     let isMuted: Bool
     let onToggleMute: () -> Void
+    var onEditHome: (() -> Void)?
     let onShowSettings: () -> Void
 
     var body: some View {
@@ -179,13 +194,18 @@ struct PlozziOSHomePageActions: View {
                 PlozziOSHeroAudioMuteToolbarButton(isMuted: isMuted, onToggle: onToggleMute)
                     .plozziOSPageAction()
             }
-            PlozziOSSettingsAvatarButton(action: onShowSettings)
+            PlozziOSSettingsAvatarButton(onEditHome: onEditHome, action: onShowSettings)
+                .contentShape(
+                    .interaction,
+                    Rectangle().inset(by: onEditHome == nil ? 0 : -PlozziOSPageHeaderLayout.actionSpacing / 2)
+                )
         }
         .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
     }
 }
 
 struct PlozziOSReducedTransparencyScrollFade: ViewModifier {
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.accessibilityReduceTransparency) private var systemReduceTransparency
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
     @Environment(\.plozziOSIsRunningOnMac) private var isRunningOnMac
@@ -202,7 +222,7 @@ struct PlozziOSReducedTransparencyScrollFade: ViewModifier {
                 scrolledFraction = fraction
             }
             .overlay(alignment: .top) {
-                if #available(iOS 26.0, *), enabled, !isRunningOnMac,
+                if #available(iOS 26.0, *), enabled, !isRunningOnMac, !usesVerticalToolbar,
                    systemReduceTransparency || reduceTransparency {
                     // Protect status text without restoring the opaque native edge
                     // over the hero. The artwork remains untouched at scroll origin.

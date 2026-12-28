@@ -89,6 +89,12 @@ final class UpcomingNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.left)
         XCUIRemote.shared.press(.down)
         XCUIRemote.shared.press(.select)
+        assertFocused(today(in: app), in: app)
+        XCUIRemote.shared.press(.left)
+        assertFocused(app.buttons["Upcoming"], in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocused(today(in: app), in: app)
+        XCUIRemote.shared.press(.down)
         assertFocused(first, in: app)
         attach(app, name: "Upcoming first release focused")
     }

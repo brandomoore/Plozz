@@ -13,6 +13,7 @@ public struct SeriesDownloadSeason: Identifiable, Equatable, Sendable {
     public fileprivate(set) var librarySeasons: [MediaItem] = []
     public fileprivate(set) var looseEpisodes: [MediaItem] = []
     public fileprivate(set) var requestState: MediaSeasonRequestState?
+    public fileprivate(set) var catalogSeriesPosterURL: URL?
 
     public var hasLibraryContent: Bool {
         !librarySeasons.isEmpty || !looseEpisodes.isEmpty
@@ -38,15 +39,16 @@ public struct SeriesDownloadSeason: Identifiable, Equatable, Sendable {
             return hasLibraryContent ? "In Library" : "Available on Server"
         }
         if requestState.coverageStatus == .partiallyAvailable {
+            if requestState.isAwaitingApproval {
+                return hasLibraryContent
+                    ? "Partially in Library · Requested · Awaiting Approval"
+                    : "Partially Available on Server · Requested · Awaiting Approval"
+            }
             switch requestState.effectiveRequestStatus {
-            case .pending:
+            case .pending, .processing:
                 return hasLibraryContent
                     ? "Partially in Library · Requested"
                     : "Partially Available on Server · Requested"
-            case .processing:
-                return hasLibraryContent
-                    ? "Partially in Library · Processing"
-                    : "Partially Available on Server · Processing"
             case .failed:
                 return hasLibraryContent
                     ? "Partially in Library · Request Failed"
@@ -115,6 +117,7 @@ public struct SeriesDownloadSeasons: Equatable, Sendable {
             let id = "season:\(state.number)"
             var row = byID[id] ?? SeriesDownloadSeason(id: id, number: state.number)
             row.requestState = state
+            row.catalogSeriesPosterURL = normalized?.seriesPosterURL
             byID[id] = row
         }
 

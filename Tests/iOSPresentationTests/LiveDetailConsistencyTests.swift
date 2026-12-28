@@ -58,6 +58,33 @@ final class LiveDetailConsistencyTests: XCTestCase {
     func testLiveJellyfinDetailRoutes() async throws { try await exercise(.jellyfin) }
     func testLivePlexDetailRoutes() async throws { try await exercise(.plex) }
     func testLiveEmbyDetailRoutes() async throws { try await exercise(.emby) }
+
+    func testLiveEmbyRecentlyAddedMovieDetails() async throws {
+        let http = LiveHomeReadOnlyHTTP()
+        let account = try await LiveHomeReadOnlyAccount.connect(.emby, http: http)
+        let libraries = try await account.provider.libraries()
+        let library = try XCTUnwrap(libraries.first { $0.kind == .movie })
+        let latest = try await account.provider.latest(limit: 12, inLibraries: [library.id])
+        let movies = latest.filter { $0.kind == .movie }.prefix(3)
+        XCTAssertEqual(movies.count, 3)
+        let environment = environment(accounts: [account], feed: [])
+        for movie in movies {
+            let card = movie.taggingSource(account.account.id)
+            let target = PlaybackSourceSelection.bestDetailItem(card, accounts: [account], identitySources: { _ in [] })
+            let model = try environment.makeViewModel(for: target, libraryOrigin: nil)
+            defer { model.suspendEnrichment() }
+            await model.load()
+            let first = try XCTUnwrap(model.state.value)
+            XCTAssertTrue(first.item.id == movie.id && first.item.sourceAccountID == account.account.id)
+            await model.reload()
+            let refreshed = try XCTUnwrap(model.state.value)
+            XCTAssertTrue(refreshed.item.id == movie.id && refreshed.item.sourceAccountID == account.account.id)
+            XCTAssertTrue(sameEditorial(first.item, refreshed.item))
+        }
+        let counts = await http.counts()
+        XCTAssertEqual(counts.blocked, 0)
+    }
+
     func testLiveJellyfinCatalogSample() async throws { try await exerciseCatalog(.jellyfin) }
     func testLivePlexCatalogSample() async throws { try await exerciseCatalog(.plex) }
     func testLiveEmbyCatalogSample() async throws { try await exerciseCatalog(.emby) }

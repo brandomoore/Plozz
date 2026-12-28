@@ -261,6 +261,19 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
         XCTAssertEqual(stops.count, 1)
     }
 
+    func testManualFileChoiceDoesNotAdoptAnAutomaticDownloadForTheSameVersionID() async {
+        let next = MediaItem(id: "next-1", title: "Next", kind: .episode, selectedVersionID: "uhd")
+        let (sut, host, _, _) = makeSUT(next: next)
+        host.resolveResult = prefetched(itemID: next.id, engineKind: .native)
+        sut.startNextEpisodePrefetch(trigger: "test")
+        await waitUntil { sut.prefetchedNext != nil }
+        var manual = next
+        manual.explicitVersionSelection = true
+        let prepared = await sut.prepareHandoff(to: manual)
+        XCTAssertNil(prepared, "A new player must resolve the explicit file, not adopt the automatic request.")
+        await sut.releaseOrphanedPrefetchIfNeeded()
+    }
+
     func testCancelledJoinReleasesTheInFlightNextSessionOnce() async throws {
         let gate = HandoffProbeGate()
         let (sut, host, _, provider) = makeSUT(providerKind: .jellyfin, probe: { _ in await gate.wait() })
@@ -362,6 +375,72 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
         let next = prefetched(itemID: "n", engineKind: .plozzigen,
                               metadata: MediaSourceMetadata(video: .init(videoRangeType: "DOVI")))
         XCTAssertFalse(sut.shouldPreserveDisplayMode(forNext: next), "a genuine mode change keeps the full reset")
+    }
+
+    func testPreserveDisplayModeBothPlozzigenSameSDR() {
+        let (sut, host, _, _) = makeSUT()
+        host.authoritativeRange = .sdr
+        host.currentEngineKind = .plozzigen
+        let next = prefetched(itemID: "n", engineKind: .plozzigen,
+                              metadata: MediaSourceMetadata(video: .init(videoRange: "SDR")))
+        XCTAssertTrue(
+            sut.shouldPreserveDisplayMode(forNext: next),
+            "Match Frame Rate pins SDR episodes too; a reset drops the panel to the UI rate and back"
+        )
+        XCTAssertFalse(sut.expectsUnchangedDisplayMode(forNext: next), "neither frame rate is known")
+    }
+
+    func testPreserveDisplayModeFalseFromSDRToHDR() {
+        let (sut, host, _, _) = makeSUT()
+        host.authoritativeRange = .sdr
+        host.currentEngineKind = .plozzigen
+        let next = prefetched(itemID: "n", engineKind: .plozzigen,
+                              metadata: MediaSourceMetadata(video: .init(videoRangeType: "DOVI")))
+        XCTAssertFalse(sut.shouldPreserveDisplayMode(forNext: next))
+        XCTAssertFalse(sut.expectsUnchangedDisplayMode(forNext: next))
+    }
+
+    func testPreserveDisplayModeFalseForSDRWithUnknownNextRange() {
+        let (sut, host, _, _) = makeSUT()
+        host.authoritativeRange = .sdr
+        host.currentEngineKind = .plozzigen
+        let next = prefetched(itemID: "n", engineKind: .plozzigen)
+        XCTAssertFalse(sut.shouldPreserveDisplayMode(forNext: next))
+    }
+
+    func testKnownFrameRateChangeKeepsTheModeButExpectsADisplaySwitch() {
+        for range in [SourceDynamicRange.sdr, .dolbyVision] {
+            let (sut, host, _, _) = makeSUT()
+            host.authoritativeRange = range
+            host.currentEngineKind = .plozzigen
+            host.sourceFrameRate = 23.976
+            let metadata = range == .sdr
+                ? MediaSourceMetadata(video: .init(frameRate: 25, videoRange: "SDR"))
+                : MediaSourceMetadata(video: .init(frameRate: 25, videoRangeType: "DOVI"))
+            let next = prefetched(itemID: "n", engineKind: .plozzigen, metadata: metadata)
+            XCTAssertTrue(sut.shouldPreserveDisplayMode(forNext: next), "one rate switch beats a reset and a re-apply")
+            XCTAssertFalse(
+                sut.expectsUnchangedDisplayMode(forNext: next),
+                "the incoming player must keep its veil up for the rate switch"
+            )
+        }
+    }
+
+    func testOnlyKnownMatchingFrameRatesPermitEarlyReveal() {
+        let cases: [(current: Double?, next: Double?, unchanged: Bool)] = [
+            (23.976, 23.976025, true), (23.976, 24, false), (nil, 25, false),
+            (23.976, nil, false), (0, 25, false)
+        ]
+        for rates in cases {
+            let (sut, host, _, _) = makeSUT()
+            host.authoritativeRange = .sdr
+            host.currentEngineKind = .plozzigen
+            host.sourceFrameRate = rates.current
+            let next = prefetched(itemID: "n", engineKind: .plozzigen,
+                                  metadata: MediaSourceMetadata(video: .init(frameRate: rates.next, videoRange: "SDR")))
+            XCTAssertTrue(sut.shouldPreserveDisplayMode(forNext: next))
+            XCTAssertEqual(sut.expectsUnchangedDisplayMode(forNext: next), rates.unchanged, "\(rates)")
+        }
     }
 
     // MARK: - first-frame gate
@@ -476,7 +555,7 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
         let coord = NextEpisodeCoordinator(
             host: host, controls: controls, playbackSettings: settings, spoilerSettings: .default,
             engineFactory: .native)
-        coord.updateUpNextCard()
+        coord.updateUpNextCard(for: host.nextEpisodeCandidate)
         XCTAssertNotNil(controls.upNextCard.info, "an enabled card with a next episode publishes an UpNextInfo")
     }
 
@@ -492,24 +571,37 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
         let coord = NextEpisodeCoordinator(
             host: host, controls: controls, playbackSettings: settings, spoilerSettings: .default,
             engineFactory: .native)
-        controls.upNextCard.info = UpNextInfo(episode: host.nextEpisodeCandidate!, showName: Text(verbatim: "x"),
+        controls.upNextCard.info = UpNextInfo(item: host.nextEpisodeCandidate!, showName: Text(verbatim: "x"),
                                      metaLine: nil, thumbnailURLs: [], blurThumbnail: false)
-        coord.updateUpNextCard()
+        coord.updateUpNextCard(for: host.nextEpisodeCandidate)
         XCTAssertNil(controls.upNextCard.info, "a disabled card is cleared")
     }
 
     // MARK: - pure meta formatting
 
     func testUpNextMetaSeasonEpisodeAndRuntime() {
+        let usEnglish = Locale(identifier: "en_US")
         let item = MediaItem(id: "e", title: "E", kind: .episode,
                              seasonNumber: 2, episodeNumber: 3, runtime: 48 * 60)
-        XCTAssertEqual(NextEpisodeCoordinator.upNextMeta(for: item), "S2 · E3 · 48m")
+        XCTAssertEqual(NextEpisodeCoordinator.upNextMeta(for: item, locale: usEnglish), "S2 · E3 · 48m")
+        XCTAssertEqual(
+            NextEpisodeCoordinator.upNextMeta(for: item),
+            NextEpisodeCoordinator.upNextMeta(for: item, locale: .current)
+        )
     }
 
     func testUpNextRuntimeLabelHoursAndMinutes() {
-        XCTAssertEqual(NextEpisodeCoordinator.upNextRuntimeLabel(48 * 60), "48m")
-        XCTAssertEqual(NextEpisodeCoordinator.upNextRuntimeLabel(62 * 60), "1h 2m")
-        XCTAssertEqual(NextEpisodeCoordinator.upNextRuntimeLabel(60 * 60), "1h")
+        let usEnglish = Locale(identifier: "en_US")
+        let canadianEnglish = Locale(identifier: "en_CA")
+        XCTAssertEqual(NextEpisodeCoordinator.upNextRuntimeLabel(48 * 60, locale: usEnglish), "48m")
+        XCTAssertEqual(NextEpisodeCoordinator.upNextRuntimeLabel(62 * 60, locale: usEnglish), "1h 2m")
+        XCTAssertEqual(NextEpisodeCoordinator.upNextRuntimeLabel(60 * 60, locale: usEnglish), "1h")
+        XCTAssertEqual(NextEpisodeCoordinator.upNextRuntimeLabel(48 * 60, locale: canadianEnglish), "48min")
+        XCTAssertEqual(NextEpisodeCoordinator.upNextRuntimeLabel(62 * 60, locale: canadianEnglish), "1h 2min")
+        XCTAssertEqual(
+            NextEpisodeCoordinator.upNextRuntimeLabel(48 * 60),
+            NextEpisodeCoordinator.upNextRuntimeLabel(48 * 60, locale: .current)
+        )
     }
 }
 
@@ -522,6 +614,7 @@ private final class SpyNextEpisodeHost: NextEpisodeCoordinatorHost {
     let provider: UpNextRecordingProvider
     var authoritativeRange: SourceDynamicRange?
     var currentEngineKind: PlaybackEngineKind = .native
+    var sourceFrameRate: Double?
     var bringUpStartedAt: Date?
 
     var resolveResult: PlayerViewModel.PrefetchedPlayback?
@@ -539,6 +632,7 @@ private final class SpyNextEpisodeHost: NextEpisodeCoordinatorHost {
     var upNextProvider: any MediaProvider { provider }
     var upNextAuthoritativeRange: SourceDynamicRange? { authoritativeRange }
     var upNextCurrentEngineKind: PlaybackEngineKind { currentEngineKind }
+    var upNextSourceFrameRate: Double? { sourceFrameRate }
     var upNextBringUpStartedAt: Date? { bringUpStartedAt }
 
     func upNextResolveAndRoute(

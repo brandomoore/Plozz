@@ -41,7 +41,7 @@ public enum MediaShareTransportKind: String, Codable, CaseIterable, Hashable, Se
 
     /// Short, user-facing label for the transport — shown as a badge on the
     /// shared drive icon in the Servers list. Dedicated media servers
-    /// (Jellyfin/Plex) use their branded logo instead of a badge.
+    /// use their branded logo instead of a badge.
     public var badgeLabel: String {
         switch self {
         case .smb: return "SMB"
@@ -473,10 +473,12 @@ public protocol AuthenticatedHTTPResourceResolving: Sendable {
 public protocol AuthenticatedHTTPOriginProviding: Sendable {
     var authenticatedHTTPOrigin: URL { get }
     func resolveAuthenticatedHTTPOrigin() async throws -> URL
+    func resolveAuthenticatedHTTPToken(stored: String) async throws -> String
 }
 
 public extension AuthenticatedHTTPOriginProviding {
     func resolveAuthenticatedHTTPOrigin() async throws -> URL { authenticatedHTTPOrigin }
+    func resolveAuthenticatedHTTPToken(stored: String) async throws -> String { stored }
 }
 
 /// Scheme, host, and effective port accepted for one DLNA resource.
@@ -652,10 +654,13 @@ public enum PlaybackSource: Hashable, Sendable {
     case networkDisc(NetworkDiscLocator)
     case dlnaResource(DLNAResourceLocator)
 
-    public var requiresNetworkFileResolver: Bool {
+    public var requiresNetworkFileResolver: Bool { networkFileAnchor != nil }
+
+    package var networkFileAnchor: NetworkFileLocator? {
         switch self {
-        case .networkFile, .networkDisc: true
-        default: false
+        case .networkFile(let file): file
+        case .networkDisc(let disc): disc.anchor
+        default: nil
         }
     }
 

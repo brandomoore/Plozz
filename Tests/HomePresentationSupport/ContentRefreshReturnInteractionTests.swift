@@ -6,6 +6,29 @@ final class ContentRefreshReturnInteractionTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testWatchlistCustomRowOpensWhileRecentlyAddedIsPending() {
+        #if os(tvOS)
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        #else
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        #endif
+        app.launchArguments = ["--content-refresh-return-fixture", "--hold-recently-added"]
+        app.launch()
+        defer { app.terminate() }
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Refresh verification")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 12), app.debugDescription)
+        #if os(tvOS)
+        for _ in 0..<3 where !card.hasFocus { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(card.hasFocus, app.debugDescription)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.staticTexts["Selected Refresh verification"].waitForExistence(timeout: 5))
+        #else
+        XCTAssertTrue(card.isHittable, app.debugDescription)
+        card.tap()
+        XCTAssertTrue(playButton(in: app).waitForExistence(timeout: 8), app.debugDescription)
+        #endif
+    }
+
     func testMovieProgressUpdatesAfterRealBackgroundReturn() throws {
         try exercise(series: false)
     }
@@ -21,6 +44,38 @@ final class ContentRefreshReturnInteractionTests: XCTestCase {
     func testSeriesPlayTargetAdvancesAfterNavigationReturn() throws {
         try exercise(series: true, navigation: true)
     }
+
+    #if os(tvOS)
+    func testExplicitFourthEpisodeEntryPlaysFourthEpisodeDespiteFirstEpisodeResumePointer() {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--content-refresh-return-fixture", "--refresh-series", "--refresh-enter-fourth-episode"]
+        app.launch()
+        defer { app.terminate() }
+        let play = playButton(in: app)
+        waitUntil { play.exists && play.label.contains("E4") }
+        select(play)
+        let receipt = app.staticTexts["refresh-play-receipt"]
+        waitUntil { receipt.exists && receipt.label == "episode-4@0" }
+    }
+
+    func testReturningToStaleSeasonResumesPartialEpisodeThenPlaysItsSuccessor() {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--content-refresh-return-fixture", "--refresh-series", "--stale-episode-reads"]
+        app.launch()
+        defer { app.terminate() }
+        let play = playButton(in: app)
+        for (index, expected) in ["episode-1@0", "episode-1@600", "episode-2@0"].enumerated() {
+            waitUntil { play.exists && play.label.contains(index == 2 ? "E2" : "E1") }
+            select(play)
+            let receipt = app.staticTexts["refresh-play-receipt"]
+            waitUntil { receipt.exists && receipt.label == expected }
+            if index < 2 {
+                awaitReturnDelay()
+                select(app.buttons["refresh-return"])
+            }
+        }
+    }
+    #endif
 
     private func exercise(series: Bool, navigation: Bool = false) throws {
         #if os(tvOS)

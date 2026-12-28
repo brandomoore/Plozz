@@ -133,7 +133,9 @@ private struct ServerSavedAddresses: View {
 
     var body: some View {
         SettingsSectionGroup("Saved addresses") {
-            ServerAddressRow(url: model.account.server.baseURL, isOriginal: true)
+            if let original = model.account.server.originalConnectionURL {
+                ServerAddressRow(url: original, isOriginal: true)
+            }
             ForEach(model.alternatives, id: \.self) { url in
                 VStack(alignment: .leading, spacing: 12) {
                     ServerAddressRow(url: url, isOriginal: false)

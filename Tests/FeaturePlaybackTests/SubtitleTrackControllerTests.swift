@@ -1,5 +1,5 @@
 #if canImport(AVFoundation)
-import CoreModels
+@testable import CoreModels
 import XCTest
 
 @testable import FeaturePlayback
@@ -106,7 +106,7 @@ final class SubtitleTrackControllerTests: XCTestCase {
         sut.selectAudioOption(id: 2)
         XCTAssertTrue(host.recordedAudioLanguage.isEmpty)
         XCTAssertEqual(sut.selectedAudioTrackID, 1, "Disc controls reflect confirmed playback, not an optimistic pick")
-        sut.queueImportedAudio(language: "ja")
+        sut.queueImportedAudio(.init(language: "ja"))
         XCTAssertEqual(engine.audioSelections.count, 1, "Series memory must not override disc navigation")
     }
     #endif
@@ -122,7 +122,7 @@ final class SubtitleTrackControllerTests: XCTestCase {
             sut.loadTrackOptions()
             switch action {
             case 0: sut.selectAudioOption(id: 4)
-            case 1: sut.queueImportedAudio(language: "jpn")
+            case 1: sut.queueImportedAudio(.init(language: "jpn"))
             default:
                 _ = sut.restoreStreamSnapshot(.init(audio: target, primary: nil, secondary: nil))
             }
@@ -334,6 +334,57 @@ final class SubtitleTrackControllerTests: XCTestCase {
         }
     }
 
+    func testForcedFrenchLeavesEngineAndOverlayOffWithOnlyEnglishForced() {
+        for kind in [PlaybackEngineKind.native, .plozzigen] {
+            let (sut, host, engine) = makeSUT(engineKind: kind)
+            var forced = embeddedText(4, language: "eng")
+            forced.isForced = true
+            engine.subtitleTracks = [forced, embeddedText(8, language: "fre")]
+            host.rule = .init(mode: .forcedOnly, preferredLanguages: ["fr"])
+            let request = PlaybackRequest(
+                item: .init(id: "movie", title: "The Martian", kind: .movie),
+                streamURL: URL(fileURLWithPath: "/movie.mkv"), subtitleTracks: engine.subtitleTracks
+            )
+            host.request = request
+            sut.applyInitialSubtitleForNewLoad(for: request)
+            XCTAssertNil(sut.selectedSubtitleTrackID)
+            XCTAssertTrue(engine.lastSubtitleSelectionCleared)
+            XCTAssertFalse(host.liveSubtitles.rendersPrimary)
+        }
+    }
+
+    func testManualForcedPickSurvivesResumeAndRenumberedEpisodeTracks() throws {
+        let (sut, host, engine) = makeSUT(engineKind: .plozzigen)
+        func load(_ id: String, forcedID: Int?) {
+            var tracks = [embeddedText(1, language: "deu")]
+            if let forcedID {
+                var forced = embeddedText(forcedID, language: "deu")
+                forced.isForced = true
+                tracks.append(forced)
+            }
+            engine.subtitleTracks = tracks
+            let request = PlaybackRequest(item: .init(id: id, title: id, kind: .episode),
+                                          streamURL: URL(fileURLWithPath: "/episode.mkv"), subtitleTracks: tracks)
+            host.request = request
+            sut.applyInitialSubtitleForNewLoad(for: request)
+        }
+        host.rule = .init(mode: .all, preferredLanguages: ["de"])
+        load("first", forcedID: 4)
+        XCTAssertEqual(sut.selectedSubtitleTrackID, 1)
+        sut.selectSubtitleOption(id: 4)
+        host.remembered = try XCTUnwrap(host.recordedSubtitle.last ?? nil)
+        load("first", forcedID: 4)
+        XCTAssertEqual(sut.selectedSubtitleTrackID, 4)
+        load("next", forcedID: 7)
+        XCTAssertEqual(sut.selectedSubtitleTrackID, 7)
+        load("last", forcedID: nil)
+        XCTAssertNil(sut.selectedSubtitleTrackID)
+        host.remembered = .language("de")
+        host.rule = .init(mode: .forcedOnly, preferredLanguages: ["de"])
+        load("next", forcedID: 7)
+        XCTAssertEqual(sut.selectedSubtitleTrackID, 7, "Old language-only memory must not select full subtitles.")
+    }
+
     func testSDHDefaultsApplyAcrossEnginesAndPreserveManualChoice() throws {
         for kind in [PlaybackEngineKind.native, .plozzigen] {
             let (sut, host, engine) = makeSUT(engineKind: kind)
@@ -509,11 +560,44 @@ final class SubtitleTrackControllerTests: XCTestCase {
 
     // MARK: - Cross-server audio import
 
+    func testLateNamedDubImportDoesNotSwitchAwayFromPlaybackUntilTheDubIsIdentifiable() throws {
+        let (sut, _, engine) = makeSUT(engineKind: .plozzigen)
+        let current = audio(1, language: "en")
+        let redub = MediaTrack(id: 2, kind: .audio, displayTitle: "Redub", language: "en", isDefault: true, channels: 2)
+        let original = MediaTrack(id: 7, kind: .audio, displayTitle: "Original dub", language: "en", channels: 2)
+        engine.audioTracks = [redub, current]
+        engine.currentAudioTrackID = current.id
+        sut.queueImportedAudio(try XCTUnwrap(.init(track: original)))
+        XCTAssertTrue(engine.audioSelections.isEmpty)
+        engine.audioTracks.append(original)
+        sut.applyImportedAudioIfPossible()
+        XCTAssertEqual(engine.audioSelections.compactMap { $0?.id }, [original.id])
+    }
+
+    func testImportedMixReconsidersProvisionalEnglishUnlessViewerMakesANewPick() throws {
+        for manual in [false, true] {
+            for namedDub in [false, true] {
+                let (sut, _, engine) = makeSUT(engineKind: .plozzigen)
+                let regular = audio(1, language: "en", isDefault: true)
+                let target = MediaTrack(id: 7, kind: .audio, displayTitle: namedDub ? "Original dub" : "Director Commentary",
+                                        language: "en", isCommentary: !namedDub)
+                engine.audioTracks = [regular]
+                engine.currentAudioTrackID = regular.id
+                sut.queueImportedAudio(try XCTUnwrap(.init(track: target)))
+                if manual { sut.selectAudioOption(id: regular.id) }
+                engine.audioTracks.append(target)
+                sut.applyImportedAudioIfPossible()
+                sut.applyImportedAudioIfPossible()
+                XCTAssertEqual(engine.audioSelections.compactMap { $0?.id }, [manual ? regular.id : target.id])
+            }
+        }
+    }
+
     func testQueuedAudioImportAppliesWhenMatchingTrackExists() {
         let (sut, host, engine) = makeSUT(engineKind: .plozzigen)
         engine.audioTracks = [audio(1, language: "en"), audio(2, language: "de")]
         engine.currentAudioTrackID = 1
-        sut.queueImportedAudio(language: "de")
+        sut.queueImportedAudio(.init(language: "de"))
         XCTAssertEqual(sut.selectedAudioTrackID, 2)
         XCTAssertEqual(engine.lastSelectedAudioID, 2)
         _ = host  // silence unused in some configs
@@ -523,7 +607,7 @@ final class SubtitleTrackControllerTests: XCTestCase {
         let (sut, _, engine) = makeSUT(engineKind: .plozzigen)
         engine.audioTracks = [audio(1, language: "en")]  // no German track yet
         engine.currentAudioTrackID = 1
-        sut.queueImportedAudio(language: "de")
+        sut.queueImportedAudio(.init(language: "de"))
         XCTAssertNil(sut.selectedAudioTrackID, "no match → nothing applied")
         XCTAssertTrue(engine.audioSelections.isEmpty)
         // The German track demuxes in later; the retry now applies it.
@@ -637,6 +721,44 @@ final class SubtitleTrackControllerTests: XCTestCase {
         _ = load(session: 3, names: ["Full"])
         sut.selectSubtitleOption(id: try id("Full"), userInitiated: false)
         XCTAssertTrue(sut.restoreStreamSnapshot(saved))
+        XCTAssertNil(sut.selectedSubtitleTrackID)
+        XCTAssertNil(sut.selectedSecondarySubtitleTrackID)
+    }
+
+    func testNamedSubtitlesWaitForDecoderInventoryAndExplicitOffClearsBothLanes() {
+        let (sut, host, engine) = makeSUT(engineKind: .native, capabilities: [.dualSubtitleDecode])
+        let delivered = ["Full", "Signs", "Songs"].enumerated().map { index, name in
+            var track = textSidecar(index + 20)
+            track.isExternal = true
+            track.sourceTitle = name
+            track.providerSubtitleID = name
+            return track
+        }
+        let saved = PlaybackTrackSnapshot(audio: nil, selectableSubtitles: delivered, primaryID: 21, secondaryID: 22)
+        let original = delivered.enumerated().map { index, source in
+            var track = source
+            track.isExternal = false
+            track.id = 4 + index
+            track.deliverySource = nil
+            return track
+        }
+        host.request = PlaybackRequest(item: .init(id: "m", title: "Film", kind: .movie),
+                                       streamURL: URL(fileURLWithPath: "/movie"), subtitleTracks: original)
+        engine.isSessionReloading = true
+        engine.subtitleTracks = [original[0]]
+        XCTAssertFalse(sut.restoreStreamSnapshot(saved))
+        XCTAssertNil(engine.lastSelectedSubtitleID)
+        XCTAssertNil(sut.selectedSecondarySubtitleTrackID)
+        engine.isSessionReloading = false
+        XCTAssertFalse(sut.restoreStreamSnapshot(saved))
+        XCTAssertNil(sut.selectedSubtitleTrackID)
+        XCTAssertNil(sut.selectedSecondarySubtitleTrackID)
+        engine.subtitleTracks = original
+        XCTAssertTrue(sut.restoreStreamSnapshot(saved))
+        XCTAssertEqual(engine.lastSelectedSubtitleID, 5)
+        XCTAssertEqual(sut.selectedSecondarySubtitleTrackID, 6)
+        let off = PlaybackTrackSnapshot()
+        XCTAssertTrue(sut.restoreStreamSnapshot(off))
         XCTAssertNil(sut.selectedSubtitleTrackID)
         XCTAssertNil(sut.selectedSecondarySubtitleTrackID)
     }
@@ -910,8 +1032,8 @@ private final class SpyTrackHost: SubtitleTrackControllerHost, SubtitleOverlayLo
     }
     func trackRememberedSubtitle(for item: MediaItem) -> RememberedSubtitleSelection? { remembered }
     func trackEffectiveSubtitleRule(for item: MediaItem) -> SubtitlePolicy.Rule { rule }
-    func trackRecordAudioSelection(language: String?, request: PlaybackRequest?) {
-        recordedAudioLanguage.append(language)
+    func trackRecordAudioSelection(_ track: MediaTrack, request: PlaybackRequest?) {
+        recordedAudioLanguage.append(track.language)
         recordedAudioItems.append(request?.item)
     }
     func trackSelectAudioTrack(_ track: MediaTrack) -> Bool {

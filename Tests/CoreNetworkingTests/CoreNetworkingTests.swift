@@ -130,12 +130,16 @@ final class PlozzLogRedactionTests: XCTestCase {
         let redacted = PlozzLog.redact(headers: [
             "authorization": "Bearer xyz",
             "X-Emby-Authorization": "MediaBrowser Token=\"s\"",
+            "X-Emby-Token": "server-key",
+            "X-Connect-UserToken": "cloud-token",
             "x-mediabrowser-token": "tok",
             "X-Plex-Token": "plextok",
             "Accept-Language": "en"
         ])
         XCTAssertEqual(redacted["authorization"], "<redacted>")
         XCTAssertEqual(redacted["X-Emby-Authorization"], "<redacted>")
+        XCTAssertEqual(redacted["X-Emby-Token"], "<redacted>")
+        XCTAssertEqual(redacted["X-Connect-UserToken"], "<redacted>")
         XCTAssertEqual(redacted["x-mediabrowser-token"], "<redacted>")
         XCTAssertEqual(redacted["X-Plex-Token"], "<redacted>")
         XCTAssertEqual(redacted["Accept-Language"], "en")
@@ -146,6 +150,12 @@ final class PlozzLogRedactionTests: XCTestCase {
         let result = PlozzLog.redact(url: url)
         XCTAssertFalse(result.contains("abc"))
         XCTAssertTrue(result.contains("Limit=5"))
+    }
+
+    func testPlexPINQueryValuesAreRedactedIncludingMixedCaseAndDuplicates() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/switch?pin=1357&PIN=2468&keep=ok"))
+        let logged = try XCTUnwrap(URLComponents(string: PlozzLog.redact(url: url))?.queryItems)
+        XCTAssertEqual(logged.map(\.value), ["<redacted>", "<redacted>", "ok"])
     }
 
     func testAllSensitiveQueryParametersRedacted() {

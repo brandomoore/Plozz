@@ -19,6 +19,8 @@ struct LiveTVPlayerGuideOverlay: View {
     let loadLibraryGuide: ((Set<String>, DateInterval) -> Void)?
     let embedding: LiveChannelGuideEmbedding
     let tune: (String) -> Void
+    let isPlayingArchive: Bool
+    let replay: ((LiveTVPrototypeProgram) -> Void)?
 
     @State private var selectedID: String?
     @State private var rowID: LiveTVGuideRowID?
@@ -38,7 +40,8 @@ struct LiveTVPlayerGuideOverlay: View {
         model: LiveTVPrototypeModel, imports: LiveTVPrototypeImportModel, playingChannelID: String,
         libraryCatalog: PrototypeLibraryCatalogRevision?,
         loadLibraryGuide: ((Set<String>, DateInterval) -> Void)?,
-        embedding: LiveChannelGuideEmbedding, tune: @escaping (String) -> Void
+        embedding: LiveChannelGuideEmbedding, tune: @escaping (String) -> Void,
+        isPlayingArchive: Bool = false, replay: ((LiveTVPrototypeProgram) -> Void)? = nil
     ) {
         self.model = model
         self.imports = imports
@@ -47,6 +50,8 @@ struct LiveTVPlayerGuideOverlay: View {
         self.loadLibraryGuide = loadLibraryGuide
         self.embedding = embedding
         self.tune = tune
+        self.isPlayingArchive = isPlayingArchive
+        self.replay = replay
         _restoring = State(initialValue: embedding.focusesPlayingChannel)
     }
 
@@ -62,6 +67,12 @@ struct LiveTVPlayerGuideOverlay: View {
             focusRestored: { _ in restoring = false },
             tune: { choose($0.channelID) },
             details: { choose($0.channelID) },
+            replay: replay.map { action in
+                { program in
+                    embedding.didTune()
+                    action(program)
+                }
+            },
             openControls: {}, openSources: {}, openGuideTime: {},
             openToolbar: { embedding.back() },
             isLoading: false, loadFailed: false, reload: {},
@@ -81,6 +92,6 @@ struct LiveTVPlayerGuideOverlay: View {
 
     private func choose(_ channelID: String) {
         embedding.didTune()
-        if channelID != playingChannelID { tune(channelID) }
+        if isPlayingArchive || channelID != playingChannelID { tune(channelID) }
     }
 }

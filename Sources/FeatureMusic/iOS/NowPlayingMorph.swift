@@ -279,6 +279,7 @@ struct NowPlayingMorphContainer: View {
                               queue: columns ? 0 : panelP,
                               contentLeft: contentLeft,
                               hasBottomBar: hasBottomBar,
+                              wide: wide,
                               presentation: presentation,
                               measuredArtRect: artSlotRect,
                               // A short window keeps the cover exactly where it is
@@ -381,6 +382,13 @@ struct NowPlayingMorphContainer: View {
                                                y: m.miniCenterY / max(geo.size.height, 1)))
                 .onChange(of: ui.isFullPresented, initial: true) { _, want in
                     animate(to: want)
+                }
+                .onChange(of: playback.controller.presentationRequest?.id, initial: true) { _, id in
+                    guard let id, let command = playback.controller.consumePresentation(id) else { return }
+                    ui.isFullPresented = command != .minimize
+                    if command == .queue { setPanel(.queue) }
+                    if command == .lyrics { setPanel(.lyrics) }
+                    if command == .nowPlaying { setPanel(nil) }
                 }
                 // Sticky rating bubble (ratings/Plex path): hosted here at the
                 // morph root — a screen-spanning ancestor — so it can catch
@@ -725,10 +733,7 @@ struct NowPlayingMorphContainer: View {
     /// at each call site: one piece of state (`openPanel`), drawn two ways.
     private func besideBody(_ m: Morph) -> some View {
         VStack(spacing: 0) {
-            // Hoisted out of the header so it is centred on the window rather
-            // than on the left column. The geometry is unchanged: the header's
-            // own grabber block was exactly this tall, so the artwork below it
-            // still lands on `expArtTopGap`.
+            // Centre the grabber on the window, not the player column.
             grabber(m)
             if m.isShort {
                 shortPlayer(m)
@@ -755,23 +760,29 @@ struct NowPlayingMorphContainer: View {
         .onPreferenceChange(ChromeRegionHeightKey.self) { chromeRegionH = $0 }
     }
 
-    /// The record and its controls.
-    ///
-    /// Stacked — cover over titles over transport — wherever there is height for
-    /// it. In a short window (a phone on its side) the cover moves BESIDE the
-    /// controls instead, because stacked simply does not fit: see `Morph.isShort`.
-    /// Both forms hand the travelling cover its position by measurement, so
-    /// neither has to be predicted.
-    @ViewBuilder
+    /// The regular-width player, with or without a panel beside it.
     private func playerColumn(_ m: Morph) -> some View {
-        let centersGroup = m.height > m.width
-        VStack(spacing: 0) {
-            if centersGroup { Spacer(minLength: 0) }
-            header(m, showsGrabber: false)
-            bottomChrome(m, showsButtons: false, compactSpacing: centersGroup)
-            if centersGroup { Spacer(minLength: 0) }
+        let portrait = m.height > m.width
+        let lift: CGFloat = portrait ? 0 : 8
+        return PlayerColumnLayout {
+            artSlot(m, flexible: true)
+                .contentShape(Rectangle())
+                .gesture(dragGesture)
+            VStack(spacing: 0) {
+                titleRow(m)
+                    .padding(.top, 22)
+                    .contentShape(Rectangle())
+                    .gesture(dragGesture)
+                scrubber.padding(.top, portrait ? 22 : 16)
+                transport(m)
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                    .padding(.top, portrait ? 54 : 20)
+            }
         }
-        .frame(maxHeight: .infinity)
+        .padding(.horizontal, Self.heroSideInset)
+        // Redistribute the inset so lifting the group never changes the cover size.
+        .padding(.top, PlayerControlMetrics.playHit / 2 - lift)
+        .padding(.bottom, lift)
     }
 
     /// The player laid sideways: the record on the left at the full height of the
@@ -936,8 +947,7 @@ struct NowPlayingMorphContainer: View {
     /// format badge, and the bottom button row + route label. Factored out so the
     /// whole block can fade away as one unit during a drag-reorder.
     @ViewBuilder
-    private func bottomChrome(_ m: Morph, showsButtons: Bool = true,
-                              sideInset: CGFloat = 32, compactSpacing: Bool = false) -> some View {
+    private func bottomChrome(_ m: Morph, showsButtons: Bool = true, sideInset: CGFloat = 32) -> some View {
         VStack(spacing: 0) {
             scrubber
                 .padding(.horizontal, sideInset)
@@ -952,10 +962,7 @@ struct NowPlayingMorphContainer: View {
             // split what is spare evenly, and the unequal minimums leave the
             // transport just above the middle of the band it occupies, so the
             // player reads as two balanced halves.
-            // Tall regular-width columns instead keep this gap bounded and
-            // put their spare height outside the artwork-and-controls group.
             Spacer(minLength: 54)
-                .frame(height: compactSpacing ? 54 : nil)
             transport(m)
                 // The same rail the scrub bar above keeps. Without it the row
                 // spread to the full column while the scrubber stayed inset, so
@@ -963,7 +970,6 @@ struct NowPlayingMorphContainer: View {
                 // 32pt out past everything else on the screen.
                 .padding(.horizontal, sideInset)
             Spacer(minLength: 20)
-                .frame(height: compactSpacing ? 20 : nil)
             // At a wide width this row is not part of the chrome: it spans both
             // columns beneath them (`wideButtonRow`), so the AirPlay control sits
             // under the record and the panel toggles sit over the column they act
@@ -981,14 +987,14 @@ struct NowPlayingMorphContainer: View {
                 .padding(.bottom, Morph.bottomOverhang + m.safeBottom + 12)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: compactSpacing ? nil : .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// Grabber + reserved artwork slot + titles. Owns the dismiss drag so the
     /// scrubber and up-next scroll keep their own gestures.
-    private func header(_ m: Morph, showsGrabber: Bool = true) -> some View {
+    private func header(_ m: Morph) -> some View {
         VStack(spacing: 0) {
-            if showsGrabber { grabber(m) }
+            grabber(m)
 
             artSlot(m)
                 .padding(.top, 26)
@@ -1011,8 +1017,8 @@ struct NowPlayingMorphContainer: View {
     /// predicted centre would have to be right in all of them forever. Android
     /// measures for exactly this reason.
     ///
-    /// Only the CENTRE is measured. The size stays computed — feeding a measured
-    /// side back into the frame that produced it is a loop.
+    /// Flexible slots report their size too. Their layout never reads that
+    /// measurement back, so resizing doesn't produce a feedback loop.
     ///
     /// Safe to measure because the drawer body is laid out at a fixed full-screen
     /// size (see `surface`) and merely clipped as the surface shrinks, so this
@@ -1024,11 +1030,6 @@ struct NowPlayingMorphContainer: View {
                                    value: g.frame(in: .named(Self.artSlotSpace)))
         }
         if flexible {
-            // Sideways the cover takes the height the row gives it and stays
-            // square, rather than being sized from a subtraction. The arithmetic
-            // version had to know every inset the layout was working with — safe
-            // areas included — and got it wrong by 90pt on a real phone. Here the
-            // layout decides and then says what it decided.
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
                 .background(reporter)
@@ -1138,9 +1139,9 @@ struct NowPlayingMorphContainer: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
         if let track = playback.currentTrack,
-           TrackNavigationButtons.canNavigate(track, surface: .player) {
+           TrackNavigationButtons.canNavigate(track) {
             Menu {
-                TrackNavigationButtons(track: track, surface: .player, showsSubtitles: true)
+                TrackNavigationButtons(track: track)
             } label: {
                 lines.contentShape(Rectangle())
             }
@@ -1509,7 +1510,7 @@ struct NowPlayingMorphContainer: View {
             dismissingViaPull = false
             receiving = false
             settled = false
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) {
+            withAnimation(MusicPlayerMorph.expand) {
                 p = 1; dragY = 0
             } completion: {
                 // Only now (fully at rest) enable the shadow + backdrop drift.
@@ -1538,7 +1539,7 @@ struct NowPlayingMorphContainer: View {
             // than reviving the root-level traveling star (which sits outside the
             // surface clip and would fling UP off-screen). Everything queue-related is
             // reset in the completion once fully collapsed and invisible.
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+            withAnimation(MusicPlayerMorph.collapse) {
                 p = 0; dragY = 0
             } completion: {
                 receiving = false
@@ -1611,7 +1612,7 @@ struct NowPlayingMorphContainer: View {
             // left visibly moving was the rebuilt panel replaying its own entrance.
             Task { @MainActor in
                 guard generation == panelSwapGeneration else { return }
-                withAnimation(Self.panelSwapFade) {
+                withAnimation(MusicPlayerMorph.panelSwap) {
                     panelSwapP = 1
                 } completion: {
                     guard generation == panelSwapGeneration else { return }
@@ -1697,15 +1698,6 @@ struct NowPlayingMorphContainer: View {
     }
 
     // MARK: Lyrics immersive takeover
-
-    /// The dissolve when swapping the queue body for the lyrics body (or back)
-    /// while the panel stays open.
-    ///
-    /// Deliberately quick. The card and artwork above don't move at all, and the
-    /// two bodies are completely different text — linger over that and you read it
-    /// as both sets of words on screen at once rather than as one changing into the
-    /// other.
-    private static let panelSwapFade = Animation.easeInOut(duration: 0.18)
 
     /// How long the lyrics sit alongside the full transport before the chrome
     /// fades and they take over the screen. Long enough to scrub or skip without
@@ -1827,12 +1819,11 @@ struct NowPlayingMorphContainer: View {
 
     private var scrubber: some View {
         let snapshot = playback.snapshot
-        let formatLabel = playback.currentTrack?.format.nowPlayingLabel
         return SeekBar(
             elapsed: snapshot.elapsed,
             duration: snapshot.duration,
             trackID: snapshot.currentTrackID,
-            formatLabel: formatLabel
+            quality: playback.currentTrack?.quality
         ) { target in
             playback.seek(to: target)
         }
@@ -1885,7 +1876,7 @@ struct NowPlayingMorphContainer: View {
                     playback.toggleShuffle()
                 }
                 .frame(width: Self.transportColumns[0])
-                Spacer(minLength: 12)
+                Spacer(minLength: 0)
             }
             TransportSkipButton(travel: .backward,
                                 direction: snapshot.transportDirection,
@@ -1893,11 +1884,11 @@ struct NowPlayingMorphContainer: View {
                                 isEnabled: snapshot.hasPrevious,
                                 label: "Previous") { playback.previous() }
                 .frame(width: Self.transportColumns[1])
-            if modes { Spacer(minLength: 12) }
+            if modes { Spacer(minLength: 0) }
             PlayPauseButton(playing: playing,
                             buffering: snapshot.status == .buffering) { playback.togglePlayPause() }
                 .frame(width: Self.transportColumns[2])
-            if modes { Spacer(minLength: 12) }
+            if modes { Spacer(minLength: 0) }
             TransportSkipButton(travel: .forward,
                                 direction: snapshot.transportDirection,
                                 generation: snapshot.transportGeneration,
@@ -1908,13 +1899,12 @@ struct NowPlayingMorphContainer: View {
             // there is no repeat-one icon in this set, and the state is carried
             // by the accent and read out by the label.
             if modes {
-                Spacer(minLength: 12)
+                Spacer(minLength: 0)
                 PlayerIconButton(glyph: .repeatTracks,
                                  glyphSize: 22,
                                  tint: mode != .off ? .primary : .secondary,
                                  haptics: false,
-                                 label: mode == .one ? "Repeat one"
-                                      : (mode == .all ? "Repeat all" : "Repeat off")) {
+                                 label: mode.title) {
                     playback.cycleRepeatMode()
                 }
                 .frame(width: Self.transportColumns[4])
@@ -2024,14 +2014,15 @@ struct NowPlayingMorphContainer: View {
     /// (so a tap still opens the system picker). Tinted to signal when audio is
     /// routed off the phone speaker.
     private var routeControl: some View {
-        ZStack {
-            AirPlayRoutePicker(tint: .clear)   // invisible glyph, still tappable
-            Image(systemName: routeMonitor.output.icon)
-                .font(.system(size: PlayerControlMetrics.routeGlyph))
-                .foregroundStyle(routeMonitor.output.showsLabel ? Color.primary : Color.secondary)
-                .allowsHitTesting(false)
-        }
-        .frame(width: PlayerControlMetrics.minHit, height: PlayerControlMetrics.minHit)
+        AirPlayRoutePicker(tint: .clear)
+            .frame(width: PlayerControlMetrics.minHit, height: PlayerControlMetrics.minHit)
+            .overlay {
+                Image(systemName: routeMonitor.output.icon)
+                    .font(.system(size: PlayerControlMetrics.routeGlyph))
+                    .foregroundStyle(routeMonitor.output.showsLabel ? Color.primary : Color.secondary)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 
     /// The route line under the controls. For external speakers/rooms (AirPlay,
@@ -2058,7 +2049,7 @@ struct NowPlayingMorphContainer: View {
 // MARK: - Island content (self-contained: swipe + title/artist slide)
 
 /// Shared spring for the island text slide.
-private let islandTextSpring = Animation.spring(response: 0.34, dampingFraction: 1.0)
+private let islandTextSpring = MusicPlayerMorph.songChange
 /// The outgoing (leaving) title/artist clears out faster than the incoming
 /// settles, so the old text doesn't linger under the new one.
 private let islandExitAnimation = Animation.easeOut(duration: 0.20)
@@ -2274,9 +2265,25 @@ private struct MarqueeLine: View {
     }
 }
 
-/// Publishes the measured height of the transport-chrome region up the view tree,
-/// so the queue panel knows how far it may grow into the reclaimed space during a
-/// drag-reorder.
+/// Give the controls their intrinsic height first. The remaining square sets
+/// both keylines; only the traveling cover scales down on pause.
+private struct PlayerColumnLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        let controls = subviews[1]
+        let height = controls.sizeThatFits(.init(width: bounds.width, height: nil)).height
+        let side = min(bounds.width, max(0, bounds.height - height))
+        let top = bounds.midY - (height + side) / 2
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: top), anchor: .top,
+                          proposal: .init(width: side, height: side))
+        controls.place(at: CGPoint(x: bounds.midX, y: top + side), anchor: .top,
+                       proposal: .init(width: side, height: height))
+    }
+}
+
 /// Where the expanded artwork's reserved slot actually landed, in the drawer
 /// body's coordinate space. See `artSlot`.
 struct ArtSlotKey: PreferenceKey {
@@ -2587,8 +2594,7 @@ private struct IslandContent: View {
                 // carried by the accent and read out by the label.
                 islandExtra(AppIcon.repeatTracks,
                             active: mode != .off,
-                            label: mode == .one ? "Repeat one"
-                                 : (mode == .all ? "Repeat all" : "Repeat off")) {
+                            label: mode.title) {
                     playback.cycleRepeatMode()
                 }
             }
@@ -2629,9 +2635,7 @@ private struct IslandContent: View {
     /// lines unchanged). No target (nothing to skip to) ⇒ no lock, so the
     /// rubber-band feedback is preserved.
     private func updateLineLocks(goNext: Bool) {
-        let target: Track? = goNext
-            ? playback.peekNextTrack
-            : (playback.snapshot.elapsed > 3 ? playback.currentTrack : playback.peekPreviousTrack)
+        let target = playback.preview(goNext ? .next : .previous)
         guard let target else { lockTitle = false; lockArtist = false; return }
         let cur = playback.currentTrack
         lockTitle = (target.title) == (cur?.title ?? "")
@@ -2667,15 +2671,12 @@ private struct IslandContent: View {
                     lockTitle = false; lockArtist = false
                     return
                 }
-                let canGo = w < 0
-                    ? playback.snapshot.hasNext
-                    : (playback.snapshot.hasPrevious || playback.snapshot.elapsed > 3)
+                let canGo = w < 0 ? playback.snapshot.hasNext : playback.snapshot.hasPrevious
                 dragX = canGo ? w : w * 0.3
                 updateLineLocks(goNext: w < 0)
                 var qual = 0
                 if w <= -Self.commitDist, playback.snapshot.hasNext { qual = 1 }
-                else if w >= Self.commitDist,
-                        playback.snapshot.hasPrevious || playback.snapshot.elapsed > 3 { qual = -1 }
+                else if w >= Self.commitDist, playback.snapshot.hasPrevious { qual = -1 }
                 if qual != 0, qual != armedDir { commitTick &+= 1 }
                 armedDir = qual
             }
@@ -2689,7 +2690,7 @@ private struct IslandContent: View {
                 if abs(w) > abs(h) {
                     let goNext = (w < -Self.commitDist || pw < -140) && playback.snapshot.hasNext
                     let goPrev = (w > Self.commitDist || pw > 140)
-                        && (playback.snapshot.hasPrevious || playback.snapshot.elapsed > 3)
+                        && playback.snapshot.hasPrevious
                     if goNext || goPrev {
                         commitTick &+= 1
                         changeTrack(goNext: goNext, from: dragX)
@@ -3059,6 +3060,7 @@ private struct Morph {
     /// Whether a bottom bar sits under the island. False beside a rail, where the
     /// island takes the bar's place against the bottom edge.
     let hasBottomBar: Bool
+    let wide: Bool
     /// Which way the expanded player is laid out — decides where the cover flies to.
     let presentation: PlayerPresentation
     /// Where the layout actually put the artwork's slot, once it has been laid out
@@ -3075,7 +3077,8 @@ private struct Morph {
     /// below exactly what it was.
     let panelShift: CGFloat
 
-    var p: CGFloat { min(max(pRaw, 0), 1) }
+    private var motion: MusicPlayerMorph { MusicPlayerMorph(pRaw) }
+    var p: CGFloat { motion.progress }
     var q: CGFloat { min(max(queue, 0), 1) }
 
     // MARK: tunables
@@ -3090,10 +3093,6 @@ private struct Morph {
     static let expandedRadius: CGFloat = 24
     static let expandedArtRadius: CGFloat = 18
     static let bottomOverhang: CGFloat = 120    // surface runs off-screen at p=1
-    static let receiveDepth: CGFloat = 4        // how far the island grows UP on the catch
-    static let receiveZone: CGFloat = 0.18      // last fraction of collapse the bounce lives in
-    static let miniFadeFull: CGFloat = 0.10     // p at/below which mini controls are fully shown
-    static let miniFadeEnd: CGFloat = 0.34      // p at/above which mini controls are hidden
     static let expArtTopGap: CGFloat = 39       // grabber + gap above big artwork
 
     // Island touch-target slop: the tappable area extends beyond the 56pt visual
@@ -3150,10 +3149,8 @@ private struct Morph {
     ///
     /// A title, a scrub bar and three buttons stretched across a whole iPad is
     /// not a player, it is a toolbar: past this the column stops growing and
-    /// simply centres itself. Android's `SINGLE_COLUMN_MAX`, to the point. On a
-    /// phone the window is narrower than the cap, so nothing appears to be
-    /// capped at all.
-    static let singleColumnMax: CGFloat = 560
+    /// simply centres itself. Includes the insets on both sides of the cover.
+    static let singleColumnMax: CGFloat = 616
     /// A short window ignores the cap: the reference layout runs the controls to
     /// the window's edge beside a big cover, and capping the pair at 560 would
     /// waste most of the width a phone on its side has.
@@ -3183,20 +3180,13 @@ private struct Morph {
     /// under it.
     var shortArtReserve: CGFloat { 13 + 20 + safeBottom + 20 }
 
-    /// Height is in this at all because a wide window is usually a short one: a
-    /// landscape iPad's cover, sized purely by width, runs off the bottom of the
-    /// screen and takes the transport with it. On a phone in portrait the width is
-    /// always the smaller of the two, so this changes nothing there.
+    /// Compact stacked players size their own slot. Other layouts measure it,
+    /// using the estimate below only until the first layout pass.
     var expArtSide: CGFloat {
-        // Sideways the slot is flexible, so its measured size is the answer —
-        // no loop, because nothing sizes that slot from this. Stacked, the slot
-        // IS this value, so the measurement would feed itself and is ignored.
-        if isShort, let side = measuredArtRect?.width, side > 0 { return side }
+        if wide || isShort, let side = measuredArtRect?.width, side > 0 { return side }
         let byHeight = isShort
             ? height - safeTop - safeBottom - shortArtReserve
             : (height - safeTop - safeBottom) * 0.52
-        // Side by side, the cover may take about half its column; stacked, it is
-        // the column less the same 32pt inset the controls under it use.
         // Sideways the cover is sized by the HEIGHT it has and takes the width
         // that follows — about a third of the window, which is what the reference
         // layout does; the width bound is only a rail for a very wide short
@@ -3231,12 +3221,10 @@ private struct Morph {
     var surfaceHExpanded: CGFloat { height + Self.bottomOverhang }
     /// Upward receive-bounce: a half-sine that is 0 at rest (p=0) and 0 at the
     /// zone edge, peaking in between — so as the drawer lands the island grows
-    /// taller UPWARD by up to `receiveDepth`pt, then settles with no rebound and
+    /// taller UPWARD, then settles with no rebound and
     /// without ever moving the bottom edge. Active only during the collapse.
     var receiveGrow: CGFloat {
-        guard receiving, p < Self.receiveZone else { return 0 }
-        let u = Double(p / Self.receiveZone)   // 1 at zone edge → 0 at rest
-        return Self.receiveDepth * CGFloat(sin(.pi * u))
+        receiving ? motion.receiveGrow : 0
     }
 
     // p-only ("natural") surface frame, before the scroll-minimize drop.
@@ -3295,15 +3283,15 @@ private struct Morph {
     // must NEVER appear until you let go.
     /// Mini controls are hidden while expanding/expanded (the drawer opens OVER
     /// them — they never flash on open). While docked/collapsing they fade in as
-    /// the island forms: fully shown by `miniFadeFull`, gone by `miniFadeEnd`.
+    /// the island forms.
     var miniOpacity: CGFloat {
         guard !isExpanded else { return 0 }
-        return clamp((Self.miniFadeEnd - p) / (Self.miniFadeEnd - Self.miniFadeFull))
+        return motion.miniOpacity
     }
     /// Body fades out fast (gone by p≈0.55) so the collapse reads as a morph.
-    var bodyOpacity: CGFloat { clamp((p - 0.55) / 0.45) }
+    var bodyOpacity: CGFloat { motion.bodyOpacity }
     /// Frost → glass: opaque while expanded/dragging, clear by p≈0.30.
-    var solidBgOpacity: CGFloat { clamp((p - 0.30) / 0.70) }
+    var solidBgOpacity: CGFloat { motion.solidBackground }
     /// Grabber rides with the drawer body and fades out with it on collapse.
     var grabberOpacity: CGFloat { bodyOpacity }
 }

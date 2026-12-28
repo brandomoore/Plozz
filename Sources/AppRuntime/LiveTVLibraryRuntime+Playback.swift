@@ -25,7 +25,7 @@ extension LiveTVLibraryRuntime {
                       context.eligibilityID == expectedAuthorization else { return nil }
                 return expectedAuthorization
             }
-            let session = LibraryChannelPlaybackSession(
+            return LibraryChannelPlaybackSession(
                 channelID: id,
                 engine: decoder,
                 schedule: { currentAuthorization() == nil ? nil : context.eligibleSchedule() },
@@ -53,14 +53,9 @@ extension LiveTVLibraryRuntime {
                         throw LibraryChannelError.authorizationChanged
                     }
                     try onCompleted(Self.completedItem(item, scheduled: scheduled), token)
-                }
+                },
+                trackPreferences: trackPreferences
             )
-            session.setTrackPreferences(
-                audioLanguages: trackPreferences.audioLanguage.map { [$0] } ?? [],
-                subtitleLanguages: trackPreferences.subtitleMode == .off
-                    ? [] : trackPreferences.subtitleLanguage.map { [$0] } ?? []
-            )
-            return session
         }
     }
 

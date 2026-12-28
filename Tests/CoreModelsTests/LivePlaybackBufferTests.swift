@@ -2,6 +2,24 @@ import XCTest
 @testable import CoreModels
 
 final class LivePlaybackBufferTests: XCTestCase {
+    func testLocalRewindDefaultsOnForLegacyProfilesAndPersistsIndependentlyOfTheDeviceCushion() throws {
+        try withDefaults { defaults in
+            let primary = PlaybackSettingsStore(defaults: defaults)
+            let second = PlaybackSettingsStore(defaults: defaults, namespace: "second")
+            let legacy = Data(#"{"autoPlayNextEpisode":false}"#.utf8)
+            defaults.set(legacy, forKey: "com.plozz.playbackSettings")
+            var settings = primary.load()
+            XCTAssertTrue(settings.localLiveRewind)
+            XCTAssertFalse(settings.autoPlayNextEpisode)
+            settings.localLiveRewind = false
+            primary.save(settings)
+            LivePlaybackBufferStore(defaults: defaults).save(.thirtySeconds)
+            XCTAssertFalse(primary.load().localLiveRewind)
+            XCTAssertTrue(second.load().localLiveRewind)
+            XCTAssertEqual(LivePlaybackBufferStore(defaults: defaults).load(), .thirtySeconds)
+        }
+    }
+
     func testPresetsPreserveAutomaticAndBoundExplicitCushions() {
         XCTAssertEqual(LivePlaybackBuffer.allCases, [
             .automatic, .tenSeconds, .twentySeconds, .thirtySeconds, .fortyFiveSeconds

@@ -109,12 +109,32 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     #endif
 
     public func loadChannel(_ input: LiveChannelInput) async throws {
-        let result = await loadChannelResult(input, initialErrorsAreThrown: true)
+        try await loadChannel(input, localRewind: false)
+    }
+
+    public func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws {
+        try await loadChannel(input, localRewind: localRewind, preparesRewind: false)
+    }
+
+    public func promoteLocalRewind() -> Bool {
+        guard case .stream = currentInput, hasPresentedVideoFrame else { return false }
+        return underlyingEngine.promoteLocalRewind()
+    }
+
+    public func demoteLocalRewind() -> Bool {
+        guard case .stream = currentInput else { return false }
+        return underlyingEngine.demoteLocalRewind()
+    }
+
+    public func loadChannel(_ input: LiveChannelInput, localRewind: Bool, preparesRewind: Bool) async throws {
+        let result = await loadChannelResult(input, initialErrorsAreThrown: true, localRewind: localRewind,
+                                             preparesRewind: preparesRewind)
         try result.get()
     }
 
     private func loadChannelResult(
-        _ input: LiveChannelInput, initialErrorsAreThrown: Bool = false
+        _ input: LiveChannelInput, initialErrorsAreThrown: Bool = false, localRewind: Bool = false,
+        preparesRewind: Bool = false
     ) async -> Result<Void, Error> {
         if currentInput == input, operation == nil, let session = librarySession {
             isLoading = true
@@ -129,9 +149,13 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
         }
         return await replaceSource(input: input, initialErrorsAreThrown: initialErrorsAreThrown) { [self] stamp in
             switch input {
-            case .stream(let url, let headers):
+            case .stream:
                 installCallbacks(stamp: stamp, scheduled: false)
-                await underlyingEngine.loadLive(url: url, httpHeaders: headers)
+                applyOutputPolicy()
+                try await underlyingEngine.loadChannel(input, localRewind: localRewind, preparesRewind: preparesRewind)
+            case .archive(let url, let headers, let duration):
+                installCallbacks(stamp: stamp, scheduled: false)
+                try await underlyingEngine.loadArchive(url: url, httpHeaders: headers, requestedDuration: duration)
             case .libraryChannel(let id, let authorizationID):
                 guard !authorizationID.isEmpty else { throw LibraryChannelError.authorizationChanged }
                 guard let librarySessionFactory else { throw LiveChannelInputError.unsupportedSource }
@@ -172,6 +196,10 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
         _ = await loadChannelResult(.stream(url: url, httpHeaders: httpHeaders))
     }
 
+    public func loadArchive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval?) async throws {
+        try await loadChannel(.archive(url: url, httpHeaders: httpHeaders, requestedDuration: requestedDuration))
+    }
+
     public func load(request: PlaybackRequest, startPosition: TimeInterval) async {
         _ = await replaceSource(input: nil) { [self] stamp in
             installCallbacks(stamp: stamp, scheduled: false)
@@ -191,7 +219,7 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
         isLoading = true
         self.initialErrorsAreThrown = initialErrorsAreThrown
         let next = Task { @MainActor [weak self] in
-            await barrier.value
+            if let barrier { await barrier.value }
             guard let self else { throw CancellationError() }
             try self.check(stamp)
             try await load(stamp)
@@ -250,7 +278,7 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     /// Every source waits for the preceding load AND teardown, including loads
     /// whose provider ignores cancellation. No old task can stop a newer pane.
     @discardableResult
-    private func invalidateSource(preserveDisplayMode: Bool) -> Task<Void, Never> {
+    private func invalidateSource(preserveDisplayMode: Bool) -> Task<Void, Never>? {
         generation = UUID()
         let previous = operation
         let previousCleanup = cleanup
@@ -275,6 +303,10 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
             session.stop()
         } else if hadSource {
             underlyingEngine.stop(preserveDisplayMode: preserveDisplayMode || outputPolicy.sharesAudioSession)
+        }
+        guard previousCleanup != nil || previous != nil || session != nil || hadSource else {
+            cleanup = nil
+            return nil
         }
         let engine = underlyingEngine
         let preserve = preserveDisplayMode || outputPolicy.sharesAudioSession
@@ -569,6 +601,14 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     }
     /// Playback Info reads the stream's variant, tracks and HLS logs off this.
     public var nowPlayingPlayer: AVPlayer? { underlyingEngine.nowPlayingPlayer }
+    #if os(iOS)
+    public func setLivePresentationContinuation(_ enabled: Bool) {
+        underlyingEngine.setLivePresentationContinuation(enabled)
+    }
+    public func setExternalDisplayActive(_ active: Bool) {
+        underlyingEngine.setExternalDisplayActive(active)
+    }
+    #endif
     public var videoAspectRatio: Double? { underlyingEngine.videoAspectRatio }
     public var audioTracks: [MediaTrack] { underlyingEngine.audioTracks }
     public var subtitleTracks: [MediaTrack] { underlyingEngine.subtitleTracks }
@@ -579,6 +619,14 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     public func setPlaybackSpeed(_ rate: Double) { underlyingEngine.setPlaybackSpeed(rate) }
     public func setAudioDelay(_ seconds: TimeInterval) { underlyingEngine.setAudioDelay(seconds) }
     public var audioDelaySeconds: TimeInterval { underlyingEngine.audioDelaySeconds }
+    public var volumeBoost: PlayerVolumeBoost { underlyingEngine.volumeBoost }
+    public var spatialBoostPrompt: SpatialBoostPrompt? { underlyingEngine.spatialBoostPrompt }
+    public func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
+        underlyingEngine.resolveSpatialBoost(prompt, keepOn: keepOn)
+    }
+    public func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool) {
+        underlyingEngine.setVolumeBoost(boost, replacingSpatialAudio: replacingSpatialAudio)
+    }
     public func setAudioDelayLive(_ seconds: TimeInterval) -> Bool { underlyingEngine.setAudioDelayLive(seconds) }
     public func setSubtitleDelay(_ seconds: TimeInterval) { underlyingEngine.setSubtitleDelay(seconds) }
     public func updateSubtitleStyle(_ style: SubtitleStyle) { underlyingEngine.updateSubtitleStyle(style) }

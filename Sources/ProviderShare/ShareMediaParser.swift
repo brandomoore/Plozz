@@ -22,7 +22,8 @@ enum ShareMediaParser {
     /// v16: include ISO disc images, including in unchanged existing directories.
     /// v17: discover external title-link files without treating them as video.
     /// v18: treat recognized Blu-ray folders as one title instead of stream clips.
-    static let classifierVersion = 18
+    /// v19: distinguish dated series, recognize additional episode names and exclude movie IDs from years.
+    static let classifierVersion = 19
 
     /// Bumped when the SIDECAR/explicit-id inventory the scanner records changes
     /// shape (new sidecar kinds recognized, new explicit-id namespaces extracted),
@@ -31,7 +32,8 @@ enum ShareMediaParser {
     /// `classifierVersion` (which governs movie/episode classification) and never
     /// forcing external re-enrichment (see `ShareScanner.scanIfStale`).
     /// v3: discover separately persisted local video extras and their owner hints.
-    static let localInventoryVersion = 3
+    /// v4: recognize regional language suffixes on local artwork.
+    static let localInventoryVersion = 4
 
     /// File extensions we treat as playable video.
     static let videoExtensions: Set<String> = [
@@ -148,6 +150,8 @@ enum ShareMediaParser {
         /// Release year of the SERIES, recovered from the filename/folder (e.g.
         /// `Show (2024)`), used to disambiguate same-name shows at enrichment.
         var year: Int?
+        /// A year attached to the series name, not a trailing episode/release hint.
+        var identityYear: Int?
         /// An EXPLICIT external id embedded in the folder/filename by the user's
         /// media manager (Plex/Jellyfin/Sonarr style `[tvdb-81797]`, `{tmdb-123}`),
         /// normalized as `source-number`. The strongest possible signal: it keeps a
@@ -168,6 +172,7 @@ enum ShareMediaParser {
     private static let episodePatterns: [NSRegularExpression] = {
         let raw = [
             #"[sS](\d{1,2})[\s._-]*[eE](\d{1,3})"#,
+            #"(?i)(?<![\p{L}\d])se(\d{1,2})[\s._-]*ep(\d{1,3})(?!\d)"#,
             #"(?<![0-9])(\d{1,2})x(\d{1,3})(?![0-9])"#,
             #"[sS]eason[\s._-]*(\d{1,2})[\s._-]*[eE]pisode[\s._-]*(\d{1,3})"#,
         ]
@@ -231,7 +236,8 @@ enum ShareMediaParser {
 
         // (1) Explicit episode marker — strongest, works in any folder.
         if let ep = parseEpisode(stem: stem, parentFolder: showHint) {
-            return .episode(resolveSeries(ep, showFolder: showFolder, providerTag: providerTag,
+            let folder = showFolder ?? datedEpisodeFolder(ancestors.last, episodeSeries: ep.series)
+            return .episode(resolveSeries(ep, showFolder: folder, providerTag: providerTag,
                                           allowNestedSubShow: nestedSubShow))
         }
 
@@ -305,6 +311,11 @@ enum ShareMediaParser {
     /// `embeddedProviderTag` uses to pick ONE strongest tag for series grouping).
     static let embeddedProviderSources = ["tvdb", "tmdb", "imdb", "anidb", "tvmaze", "anilist"]
     static let conflictingExplicitIDMarker = ShareExplicitIDPolicy.conflictMarker
+    private static let providerIDPattern = try! NSRegularExpression(
+        pattern: #"[\[{(]\s*("# + embeddedProviderSources.joined(separator: "|")
+            + #")(?:id)?[-_=:]?\s*(tt\d+|\d+)\s*[\]})]"#,
+        options: [.caseInsensitive]
+    )
 
     /// Every EXPLICIT external id embedded in a share-relative path by a media
     /// manager (Plex/Jellyfin/Sonarr conventions): `[tvdb-81797]`, `{tmdb-1399}`,
@@ -316,23 +327,10 @@ enum ShareMediaParser {
     static func embeddedProviderIDs(relPath: String) -> [String: String] {
         var found: [String: String] = [:]
         let ns = relPath as NSString
-        for src in embeddedProviderSources {
-            let pattern = "[\\[{(]\\s*\(src)(?:id)?[-_=:]?\\s*(tt)?(\\d+)\\s*[\\]})]"
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
-            var values = Set<String>()
-            for match in regex.matches(in: relPath, range: NSRange(location: 0, length: ns.length))
-                where match.numberOfRanges >= 3 {
-                let tt = match.range(at: 1).location != NSNotFound
-                    ? ns.substring(with: match.range(at: 1))
-                    : ""
-                let num = ns.substring(with: match.range(at: 2))
-                values.insert("\(tt)\(num)".lowercased())
-            }
-            if values.count == 1, let value = values.first {
-                found[src] = value
-            } else if values.count > 1 {
-                found[src] = conflictingExplicitIDMarker
-            }
+        for match in providerIDPattern.matches(in: relPath, range: NSRange(location: 0, length: ns.length)) {
+            let source = ns.substring(with: match.range(at: 1)).lowercased()
+            let id = ns.substring(with: match.range(at: 2)).lowercased()
+            found[source] = found[source].map { $0 == id ? id : conflictingExplicitIDMarker } ?? id
         }
         return found
     }
@@ -400,7 +398,10 @@ enum ShareMediaParser {
         } else if ep.series.isEmpty {
             ep.series = "Unknown"
         }
-        ep.year = ep.year ?? folder?.year
+        if ep.series == folderTitle, let folderYear = folder?.year {
+            ep.identityYear = folderYear
+            ep.year = folderYear
+        }
         ep.providerTag = providerTag
         return ep
     }
@@ -489,6 +490,17 @@ enum ShareMediaParser {
         return nil
     }
 
+    /// A share can start directly at `Show (Year)/S01E01`, with no TV or season
+    /// directory. A conflicting filename still takes precedence over that folder.
+    static func datedEpisodeFolder(_ folder: String?, episodeSeries: String) -> String? {
+        guard let folder else { return nil }
+        let name = normalizeSeriesTitleAndYear(folder)
+        guard name.year != nil, !name.title.isEmpty,
+              episodeSeries.isEmpty || seriesMatchKey(name.title) == seriesMatchKey(episodeSeries)
+        else { return nil }
+        return folder
+    }
+
     enum Kind: Equatable {
         case movie(Movie)
         case episode(Episode)
@@ -564,14 +576,10 @@ enum ShareMediaParser {
     /// NOT a movie identity — it contains unrelated titles and must not collapse
     /// them into versions of a movie called "2024".
     private static func movieFolderIdentity(_ folder: String) -> Movie? {
-        let ns = folder as NSString
-        let full = NSRange(location: 0, length: ns.length)
-        guard let match = yearPattern.matches(in: folder, range: full).last,
-              let year = Int(ns.substring(with: match.range)) else { return nil }
-        let title = clean(ns.substring(to: match.range.location))
-        guard !title.isEmpty,
-              title.unicodeScalars.contains(where: CharacterSet.letters.contains) else { return nil }
-        return Movie(title: title, year: year)
+        let movie = movieName(folder)
+        guard movie.year != nil, movie.title.unicodeScalars.contains(where: CharacterSet.letters.contains)
+        else { return nil }
+        return movie
     }
 
     // MARK: - Episode
@@ -599,17 +607,21 @@ enum ShareMediaParser {
 
             // Release year: prefer a year BEFORE the marker; else a year immediately
             // AFTER it ("Show S01E01 2025 2160p NF …" — a very common pattern), which
-            // would otherwise be lost and leave the series undated. Used for
-            // same-name disambiguation at enrichment.
+            // would otherwise be lost. Only the title-attached year identifies
+            // the series; a trailing year can instead date this episode.
             let year = normalized.year ?? leadingYear(in: after)
 
             return Episode(series: series, season: season, episode: episode,
-                           title: title, year: year)
+                           title: title, year: year, identityYear: normalized.year)
         }
         return nil
     }
 
     // MARK: - Bare episode numbers (only trusted in a TV/anime folder context)
+
+    private static let numberedEpisodePrefix = try! NSRegularExpression(
+        pattern: #"^(?:(\d{1,2})[.-]|(?:episode|ep)\s+)?(\d{1,3})(?:\s+(.+)|$)"#, options: [.caseInsensitive]
+    )
 
     /// Parse an episode whose filename carries only a **bare number** — the common
     /// anime / loosely-named-TV case the strict `SxxEyy` patterns reject
@@ -622,11 +634,26 @@ enum ShareMediaParser {
     /// defaults to 1 (absolute-numbered anime with no season folder is treated as
     /// season 1 — matching the catalog's `COALESCE(season,1)`).
     static func parseBareEpisode(stem: String, seasonFolder: String?, showFolder: String?) -> Episode? {
+        let folderSeason = seasonNumber(fromFolder: seasonFolder)
+        let ns = stem as NSString
+        if let m = numberedEpisodePrefix.firstMatch(in: stem, range: NSRange(location: 0, length: ns.length)),
+           let episode = Int(ns.substring(with: m.range(at: 2))), episode > 0 {
+            let prefixSeason = m.range(at: 1).location == NSNotFound ? nil : Int(ns.substring(with: m.range(at: 1)))
+            if let season = prefixSeason ?? folderSeason,
+               prefixSeason == nil || folderSeason == nil || prefixSeason == folderSeason {
+                // "30 Rock - 02" starts with the series name, not episode 30.
+                let show = seriesMatchKey(normalizeSeriesTitle(showFolder ?? ""))
+                if show.isEmpty || !seriesMatchKey(stem).hasPrefix(show + " ") {
+                    let tail = m.range(at: 3).location == NSNotFound ? "" : ns.substring(with: m.range(at: 3))
+                    return Episode(series: "", season: season, episode: episode, title: episodeTitle(from: tail))
+                }
+            }
+        }
         guard let (episode, before) = bareEpisodeNumber(fromStem: stem) else { return nil }
-        let season = seasonFolder.flatMap(seasonNumber(fromFolder:)) ?? 1
+        let season = folderSeason ?? 1
         let normalized = normalizeSeriesTitleAndYear(before)
         return Episode(series: normalized.title, season: season, episode: episode,
-                       title: nil, year: normalized.year)
+                       title: nil, year: normalized.year, identityYear: normalized.year)
     }
 
     /// Extracts a bare episode number and the series text that precedes it. Tries,
@@ -753,23 +780,22 @@ enum ShareMediaParser {
     // MARK: - Movie
 
     static func parseMovie(stem: String, parentFolder: String?) -> Movie {
-        let ns = stem as NSString
-        let full = NSRange(location: 0, length: ns.length)
-        // Use the LAST year match (titles like "2001 A Space Odyssey 1968" → 1968
-        // is the release year, which appears after the title).
-        var year: Int?
-        var titleCut = ns.length
-        let matches = yearPattern.matches(in: stem, range: full)
-        if let last = matches.last {
-            year = Int(ns.substring(with: last.range))
-            titleCut = last.range.location
+        var movie = movieName(stem)
+        if movie.title.isEmpty { movie.title = clean(parentFolder ?? "") }
+        if movie.title.isEmpty { movie.title = stem }
+        return movie
+    }
+
+    private static func movieName(_ name: String) -> Movie {
+        let text = providerIDPattern.stringByReplacingMatches(
+            in: name, range: NSRange(name.startIndex..., in: name), withTemplate: " "
+        )
+        let ns = text as NSString
+        if let last = yearPattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).last {
+            let title = clean(ns.substring(to: last.range.location))
+            if !title.isEmpty { return Movie(title: title, year: Int(ns.substring(with: last.range))) }
         }
-        var title = clean(ns.substring(to: titleCut))
-        if title.isEmpty {
-            title = clean(parentFolder ?? "") 
-        }
-        if title.isEmpty { title = stem }
-        return Movie(title: title, year: year)
+        return Movie(title: clean(text), year: nil)
     }
 
     /// The `(title, year)` a movie file should GROUP by, plus a stacked-part token.
@@ -877,7 +903,7 @@ enum ShareMediaParser {
         return lower.range(of: #"^s\d{1,2}$"#, options: .regularExpression) != nil
     }
 
-    private static func isYearToken(_ lower: String) -> Bool {
+    static func isYearToken(_ lower: String) -> Bool {
         lower.range(of: #"^(19|20)\d{2}$"#, options: .regularExpression) != nil
     }
 
@@ -886,7 +912,9 @@ enum ShareMediaParser {
     /// year ("Show (1990) [tmdb-2019]" → 1990, not 2019). Resolution-like numbers
     /// are excluded via the shared `yearPattern`.
     static func extractYear(_ raw: String) -> Int? {
-        let deTagged = raw
+        let deTagged = providerIDPattern.stringByReplacingMatches(
+            in: raw, range: NSRange(raw.startIndex..., in: raw), withTemplate: " "
+        )
             .replacingOccurrences(of: #"\[[^\]]*\]"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"\{[^}]*\}"#, with: " ", options: .regularExpression)
         let ns = deTagged as NSString
@@ -918,7 +946,12 @@ enum ShareMediaParser {
             }
             kept.append(word)
         }
-        return (kept.joined(separator: " ").trimmingCharacters(in: .whitespaces), year)
+        let title = kept.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        // A year in the title ("1923") or an air date is not a premiere year.
+        let isTitleToken = year.map { kept.contains(String($0)) } ?? false
+        let hasAirDate = year != nil && raw.range(of: #"\b(?:19|20)\d{2}[-.]\d{2}[-.]\d{2}\b"#,
+                                                  options: .regularExpression) != nil
+        return (title, isTitleToken || hasAirDate ? nil : year)
     }
 
     /// Convenience: just the normalized title.

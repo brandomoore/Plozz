@@ -2,6 +2,7 @@
 import CoreModels
 import CoreUI
 import FeatureProfiles
+import FeatureSettings
 import FeatureSyncSetup
 import SwiftUI
 import UIKit
@@ -62,14 +63,13 @@ struct PlozziOSSyncSetupReceiveView: View {
                     Button("OK", role: .cancel) {}
                 } message: { Text(verbatim: applyError ?? "") }
         }
-        .task {
-            await model.startReceiving(
-                requestedAccountID: requestedServer?.id,
-                requestedServerName: requestedServer?.serverName,
-                sourceInvite: sourceInvite
-            )
-        }
+        .task { await receive() }
         .onDisappear { model.stopReceiving() }
+    }
+
+    private func receive() async {
+        await model.startReceiving(requestedAccountID: requestedServer?.id,
+                                   requestedServerName: requestedServer?.serverName, sourceInvite: sourceInvite)
     }
 
     @ViewBuilder
@@ -99,6 +99,12 @@ struct PlozziOSSyncSetupReceiveView: View {
             }
         case .applied:
             EmptyView()
+        case .localNetworkDenied:
+            centered {
+                PlozziOSLocalNetworkRecovery { Task { await receive() } }
+                Button("Try Again") { Task { await receive() } }
+                    .syncPrimaryButtonStyle()
+            }
         case .failed(let message):
             centered {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -108,13 +114,7 @@ struct PlozziOSSyncSetupReceiveView: View {
                     .multilineTextAlignment(.center)
                 if sourceInvite == nil {
                     Button("Try Again") {
-                        Task {
-                            await model.startReceiving(
-                                requestedAccountID: requestedServer?.id,
-                                requestedServerName: requestedServer?.serverName,
-                                sourceInvite: sourceInvite
-                            )
-                        }
+                        Task { await receive() }
                     }
                     .syncPrimaryButtonStyle()
                 }

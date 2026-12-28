@@ -174,8 +174,10 @@ private struct LiveTransportFocusHost: UIViewControllerRepresentable {
         }
 
         override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-            if rejectsGeometry, context.previouslyFocusedItem === initialItem,
-               context.focusHeading == .left || context.focusHeading == .down {
+            if rejectsGeometry, let initialFrame,
+               let frame = NativeFocusRegion.frame(of: context.previouslyFocusedItem, in: view),
+               (context.focusHeading == .down && (initialFrame.minY...initialFrame.maxY).contains(frame.midY))
+                || (context.focusHeading == .left && context.previouslyFocusedItem === initialItem) {
                 rejected += 1
                 return false
             }
@@ -275,7 +277,7 @@ private final class ChannelActionsEngine: LiveChannelEngine {
     private var hasTransportTracks: Bool {
         ToolbarFootageView.requested || ProcessInfo.processInfo.arguments.contains("--more-first-transport")
     }
-    var capabilities: PlayerEngineCapabilities { hasTransportTracks ? [.videoZoom] : [] }
+    var capabilities: PlayerEngineCapabilities { hasTransportTracks ? [.videoZoom, .playbackSpeed] : [] }
     var audioTracks: [MediaTrack] { hasTransportTracks ? [
         .init(id: 1, kind: .audio, displayTitle: "English", language: "en"),
         .init(id: 2, kind: .audio, displayTitle: "Commentary", language: "en")

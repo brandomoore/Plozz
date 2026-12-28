@@ -5,8 +5,7 @@ import CoreModels
 /// Applies the user's chosen UI language to everything inside it, and publishes
 /// the settings model so a Settings screen can bind the SAME instance.
 ///
-/// Wrap each app's root view in this once. Both shells use it so tvOS and iOS
-/// cannot drift on how the override is applied.
+/// The active profile supplies the model, so a switch updates the existing tree.
 ///
 /// ## Why environment values and not something more forceful
 ///
@@ -29,16 +28,14 @@ public struct AppLanguageScope<Content: View>: View {
     /// above us has overridden it.
     @Environment(\.locale) private var inheritedLocale
     @Environment(\.layoutDirection) private var inheritedLayoutDirection
-    @State private var model: AppLanguageSettingsModel
+    private let model: AppLanguageSettingsModel
     private let content: Content
 
     public init(
-        model: AppLanguageSettingsModel? = nil,
+        model: AppLanguageSettingsModel,
         @ViewBuilder content: () -> Content
     ) {
-        // The model reads UserDefaults on init and is @MainActor, so it can't be
-        // a default argument (those are evaluated in a nonisolated context).
-        _model = State(initialValue: model ?? AppLanguageSettingsModel())
+        self.model = model
         self.content = content()
     }
 

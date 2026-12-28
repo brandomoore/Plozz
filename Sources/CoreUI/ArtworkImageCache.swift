@@ -994,13 +994,13 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         let limiter = background ? Self.networkBackgroundLimiter : Self.networkForegroundLimiter
         do {
             let data = try await limiter.runUnlessCancelled {
-                try await service.loader.loadArtwork(reference, maximumBytes: 32 * 1024 * 1024)
+                try await service.loader.loadArtwork(reference, maximumBytes: ArtworkNetworkFileService.maximumBytes)
             }
             guard !data.isEmpty else {
                 await service.failureReporter?.reportArtworkFailure(.empty, for: reference)
                 return nil
             }
-            if let failure = Self.stillImageFailure(data) {
+            if let failure = ArtworkNetworkFileService.stillImageFailure(data) {
                 await service.failureReporter?.reportArtworkFailure(failure, for: reference)
                 return nil
             }
@@ -1155,27 +1155,7 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
     }
 
     private static func validateStillImage(_ data: Data) -> Bool {
-        stillImageFailure(data) == nil
-    }
-
-    private static func stillImageFailure(_ data: Data) -> ArtworkNetworkFileFailure? {
-        guard !data.isEmpty else { return .empty }
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              CGImageSourceGetCount(source) == 1,
-              let type = CGImageSourceGetType(source) as String?
-        else { return .malformed }
-        guard ["public.jpeg", "public.png", "org.webmproject.webp"].contains(type) else {
-            return .unsupported
-        }
-        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = properties[kCGImagePropertyPixelWidth] as? Int,
-              let height = properties[kCGImagePropertyPixelHeight] as? Int,
-              width > 0, height > 0
-        else { return .malformed }
-        guard width <= 16_384, height <= 16_384, width <= 64_000_000 / height else {
-            return .unsafeDimensions
-        }
-        return nil
+        ArtworkNetworkFileService.stillImageFailure(data) == nil
     }
 
     private static func downsampledImage(from data: Data, maxPixelSize: Int) -> UIImage? {

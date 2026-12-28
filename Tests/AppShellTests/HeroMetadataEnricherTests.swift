@@ -562,6 +562,90 @@ final class HeroMetadataEnricherTests: XCTestCase {
         }
     }
 
+    func testWatchlistHeroUsesTheSameVerifiedArtworkAsSearch() async throws {
+        let external = try XCTUnwrap(URL(string: "https://discover.provider.plex.tv/library/metadata/global/art"))
+        let local = try XCTUnwrap(URL(string: "https://library.example/selected"))
+        let logo = try XCTUnwrap(URL(string: "https://library.example/logo"))
+        let square = try XCTUnwrap(URL(string: "https://library.example/square"))
+        for kind in [MediaItemKind.movie, .series] {
+            let root = MediaItem(
+                id: "42", title: "Film", kind: kind, backdropURL: local, logoURL: logo,
+                artworkSelections: [.init(placement: .squareHero, references: [.remote(square)])]
+            )
+            let account = resolved("local", details: [root.id: root], searchResults: [root])
+            let search = try await account.provider.search(query: root.title, limit: 1)
+            let library = try XCTUnwrap(search.first)
+            let seed = MediaItem(
+                id: root.id, title: root.title, kind: kind, watchlistAliasID: MediaAliasID(),
+                backdropURL: external, heroBackdropURL: external, logoURL: external,
+                artworkSelections: [.init(placement: .squareHero, references: [.remote(external)])],
+                sourceAccountID: "local"
+            )
+            let enricher = HeroMetadataEnricher(accounts: [account], targetSelector: { $0 })
+            let enriched = await enricher.enrich([seed], preservingPinnedSeries: { [seed] })
+            let item = try XCTUnwrap(enriched.first)
+            XCTAssertEqual(item.stablePresentationID, seed.stablePresentationID)
+            XCTAssertEqual(item.artworkSourceAccountID(for: logo), "local")
+            for style in [HeroArtworkStyle.landscape, .compactPortrait] {
+                let actual = HeroPresentation(item: item, artworkStyle: style, surface: .home)
+                let expected = HeroPresentation(item: library, artworkStyle: style, surface: .home)
+                XCTAssertEqual(actual.artworkReferences(preference: .library).first, expected.artworkReferences(preference: .library).first)
+                XCTAssertEqual(actual.logoReferences, expected.logoReferences)
+            }
+        }
+    }
+
+    func testCompleteWatchlistHeroHydratesOnlyVerifiedArtworkAndRetiresCatalogSquare() async throws {
+        let catalog = try XCTUnwrap(URL(string: "https://catalog.example/square"))
+        let library = try XCTUnwrap(URL(string: "https://library.example/wide"))
+        let alternate = try XCTUnwrap(URL(string: "https://library.example/alternate"))
+        let source = MediaSourceRef(accountID: "local", itemID: "42", kind: .movie, providerKind: .plex)
+        let seed = MediaItem(
+            id: "global", title: "Movie", kind: .movie, watchlistAliasID: MediaAliasID(),
+            overview: "Summary", productionYear: 2024, officialRating: "PG", taglines: ["Tagline"],
+            backdropURL: catalog, logoURL: catalog, providerIDs: ["Tmdb": "42"],
+            artworkSelections: [.init(placement: .squareHero, references: [.remote(catalog)])],
+            sourceAccountID: "local", sources: [source]
+        )
+        let root = MediaItem(id: source.itemID, title: seed.title, kind: .movie, backdropURL: library)
+        func hydrate(_ record: MediaItem?) async throws -> MediaItem {
+            let account = resolved("local", details: record.map { ["42": $0] } ?? [:], provider: .plex)
+            let result = await makeHeroMetadataEnricher(accounts: [account], identitySources: { _ in [source] })([seed])
+            return try XCTUnwrap(result.first)
+        }
+        let fresh = try await hydrate(root)
+        XCTAssertEqual(fresh.id, seed.id)
+        XCTAssertEqual(fresh.sources, seed.sources)
+        XCTAssertEqual(fresh.logoURL, catalog)
+        XCTAssertEqual(fresh.heroBackdropURL, library)
+        let shown = try XCTUnwrap(HeroLiveMerge.merge(
+            showing: [seed], fresh: [fresh], limit: 1, preservesLineup: true
+        ).items.first)
+        XCTAssertEqual(HeroPresentation(item: shown, artworkStyle: .compactPortrait, surface: .home)
+            .artworkReferences(preference: .library).first, .remote(library))
+        var typed = root
+        typed.backdropURL = nil
+        typed.artworkSelections = [.init(placement: .homeHero, references: [.remote(alternate)])]
+        let typedResult = try await hydrate(typed)
+        XCTAssertEqual(typedResult.artworkReferences(for: .homeHero, preferringLibrarySelection: true).first,
+                       .remote(alternate))
+        var mismatch = root
+        mismatch.id = "43"
+        var unowned = root
+        unowned.locallyValidatedPlayableSource = false
+        for record in [mismatch, root.taggingSource("other"), unowned, nil] {
+            let result = try await hydrate(record)
+            XCTAssertEqual(result.backdropURL, catalog)
+            XCTAssertEqual(result.artworkSelections, seed.artworkSelections)
+        }
+        var multiple = seed
+        multiple.sources.append(.init(accountID: "other", itemID: "42", kind: .movie, providerKind: .plex))
+        let wrongAccount = resolved("local", details: ["42": root.taggingSource("other")], provider: .plex)
+        let enricher = HeroMetadataEnricher(accounts: [wrongAccount], targetSelector: { $0.selectingSource(source) })
+        let result = await enricher.enrich([multiple])
+        XCTAssertEqual(result.first?.backdropURL, catalog)
+    }
+
     func testHydratedSquareArtworkKeepsItsSourceAccount() async throws {
         let square = try XCTUnwrap(URL(string: "https://selected.test/square.jpg"))
         let seed = MediaItem(id: "movie", title: "Movie", kind: .movie, sourceAccountID: "original")

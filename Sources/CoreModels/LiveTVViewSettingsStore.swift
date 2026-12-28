@@ -14,18 +14,23 @@ public enum LiveTVGuideUpdateInterval: Int, CaseIterable, Sendable {
     public var seconds: TimeInterval? { self == .off ? nil : TimeInterval(rawValue) * 3_600 }
 }
 
+public enum LiveTVPreviewStyle: String, CaseIterable, Sendable {
+    case behindGuide, topRight, off
+}
+
 /// Profile-scoped preferences that control how Live TV channels are presented.
 public struct LiveTVViewSettings: Equatable, Sendable {
     public var startsWithCategories: Bool
     public var sortByName: Bool
     public var cleanChannelNames: Bool
-    public var autoPreview: Bool
+    public private(set) var previewStyle: LiveTVPreviewStyle
+    public var autoPreview: Bool { previewStyle != .off }
     public var hasChosenAutoPreview: Bool
     public var keepWatchingWhileBrowsing: Bool
     public var favoritesOnly: Bool
     public var guideOnly: Bool
     public var wifiOnly: Bool
-    /// Keep the channel playing behind the guide after leaving fullscreen.
+    /// Keep the channel playing in the guide after leaving fullscreen.
     public var previewAfterWatching: Bool
     /// Show the Recently watched row at the top of the guide.
     public var showsRecentChannels: Bool
@@ -43,12 +48,13 @@ public struct LiveTVViewSettings: Equatable, Sendable {
         hasChosenAutoPreview: Bool = false,
         startsWithCategories: Bool = true,
         cleanChannelNames: Bool = true,
-        guideUpdateInterval: LiveTVGuideUpdateInterval = .twelveHours
+        guideUpdateInterval: LiveTVGuideUpdateInterval = .twelveHours,
+        previewStyle: LiveTVPreviewStyle? = nil
     ) {
         self.startsWithCategories = startsWithCategories
         self.sortByName = sortByName
         self.cleanChannelNames = cleanChannelNames
-        self.autoPreview = autoPreview
+        self.previewStyle = previewStyle ?? (autoPreview ? .behindGuide : .off)
         self.hasChosenAutoPreview = hasChosenAutoPreview
         self.keepWatchingWhileBrowsing = keepWatchingWhileBrowsing
         self.favoritesOnly = favoritesOnly
@@ -62,7 +68,11 @@ public struct LiveTVViewSettings: Equatable, Sendable {
     public var allowsAutomaticPreview: Bool { hasChosenAutoPreview && autoPreview }
 
     public mutating func chooseAutoPreview(_ enabled: Bool) {
-        autoPreview = enabled
+        choosePreviewStyle(enabled ? .behindGuide : .off)
+    }
+
+    public mutating func choosePreviewStyle(_ style: LiveTVPreviewStyle) {
+        previewStyle = style
         hasChosenAutoPreview = true
     }
 }
@@ -81,7 +91,9 @@ public final class LiveTVViewSettingsStore: LiveTVViewSettingsStoring, @unchecke
     static let sortByNameKey = "com.plozz.liveTV.view.sortByName"
     static let cleanChannelNamesKey = "com.plozz.liveTV.view.cleanChannelNames"
     static let autoPreviewKey = "com.plozz.liveTV.view.autoPreview"
-    static let hasChosenAutoPreviewKey = "com.plozz.liveTV.view.hasChosenAutoPreview"
+    static let previewStyleKey = "com.plozz.liveTV.view.previewStyle"
+    // Earlier builds could save a style inferred from the old Yes/No answer.
+    static let hasChosenPreviewStyleKey = "com.plozz.liveTV.view.hasChosenPreviewStyle"
     static let keepWatchingWhileBrowsingKey = "com.plozz.liveTV.view.keepWatchingWhileBrowsing"
     static let favoritesOnlyKey = "com.plozz.liveTV.view.favoritesOnly"
     static let guideOnlyKey = "com.plozz.liveTV.view.guideOnly"
@@ -95,7 +107,8 @@ public final class LiveTVViewSettingsStore: LiveTVViewSettingsStoring, @unchecke
     private let sortByNameKey: String
     private let cleanChannelNamesKey: String
     private let autoPreviewKey: String
-    private let hasChosenAutoPreviewKey: String
+    private let previewStyleKey: String
+    private let hasChosenPreviewStyleKey: String
     private let keepWatchingWhileBrowsingKey: String
     private let favoritesOnlyKey: String
     private let guideOnlyKey: String
@@ -112,7 +125,8 @@ public final class LiveTVViewSettingsStore: LiveTVViewSettingsStoring, @unchecke
         self.sortByNameKey = SettingsKey.scoped(Self.sortByNameKey, namespace: namespace)
         self.cleanChannelNamesKey = SettingsKey.scoped(Self.cleanChannelNamesKey, namespace: namespace)
         self.autoPreviewKey = SettingsKey.scoped(Self.autoPreviewKey, namespace: namespace)
-        self.hasChosenAutoPreviewKey = SettingsKey.scoped(Self.hasChosenAutoPreviewKey, namespace: namespace)
+        self.previewStyleKey = SettingsKey.scoped(Self.previewStyleKey, namespace: namespace)
+        self.hasChosenPreviewStyleKey = SettingsKey.scoped(Self.hasChosenPreviewStyleKey, namespace: namespace)
         self.keepWatchingWhileBrowsingKey = SettingsKey.scoped(
             Self.keepWatchingWhileBrowsingKey, namespace: namespace
         )
@@ -138,11 +152,12 @@ public final class LiveTVViewSettingsStore: LiveTVViewSettingsStoring, @unchecke
             wifiOnly: value(forKey: wifiOnlyKey, default: fallback.wifiOnly),
             previewAfterWatching: value(forKey: previewAfterWatchingKey, default: fallback.previewAfterWatching),
             showsRecentChannels: value(forKey: showsRecentChannelsKey, default: fallback.showsRecentChannels),
-            hasChosenAutoPreview: value(forKey: hasChosenAutoPreviewKey, default: fallback.hasChosenAutoPreview),
+            hasChosenAutoPreview: value(forKey: hasChosenPreviewStyleKey, default: false),
             startsWithCategories: value(forKey: startsWithCategoriesKey, default: fallback.startsWithCategories),
             cleanChannelNames: value(forKey: cleanChannelNamesKey, default: fallback.cleanChannelNames),
             guideUpdateInterval: (defaults.object(forKey: guideUpdateIntervalKey) as? Int)
-                .flatMap(LiveTVGuideUpdateInterval.init) ?? fallback.guideUpdateInterval
+                .flatMap(LiveTVGuideUpdateInterval.init) ?? fallback.guideUpdateInterval,
+            previewStyle: defaults.string(forKey: previewStyleKey).flatMap(LiveTVPreviewStyle.init(rawValue:))
         )
     }
 
@@ -150,7 +165,10 @@ public final class LiveTVViewSettingsStore: LiveTVViewSettingsStoring, @unchecke
         defaults.set(settings.sortByName, forKey: sortByNameKey)
         defaults.set(settings.cleanChannelNames, forKey: cleanChannelNamesKey)
         defaults.set(settings.autoPreview, forKey: autoPreviewKey)
-        defaults.set(settings.hasChosenAutoPreview, forKey: hasChosenAutoPreviewKey)
+        if settings.hasChosenAutoPreview {
+            defaults.set(settings.previewStyle.rawValue, forKey: previewStyleKey)
+            defaults.set(true, forKey: hasChosenPreviewStyleKey)
+        }
         defaults.set(settings.keepWatchingWhileBrowsing, forKey: keepWatchingWhileBrowsingKey)
         defaults.set(settings.favoritesOnly, forKey: favoritesOnlyKey)
         defaults.set(settings.guideOnly, forKey: guideOnlyKey)

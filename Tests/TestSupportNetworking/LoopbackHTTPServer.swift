@@ -16,6 +16,8 @@ actor LoopbackHTTPServer {
         var body = Data()
         var delay: Duration = .zero
         var disconnect = false
+        /// Keep an unbounded-length live response connected after sending the fixture.
+        var liveDuration: Duration?
 
         static func json(_ value: String, status: Int = 200) -> Self {
             .init(status: status, headers: ["Content-Type": "application/json"], body: Data(value.utf8))
@@ -29,6 +31,7 @@ actor LoopbackHTTPServer {
     private var connections: [UUID: (NWConnection, Task<Void, Never>)] = [:]
     private var stopped = false
     private(set) var requests: [Request] = []
+    var isIdle: Bool { connections.isEmpty }
 
     init(respond: @escaping @Sendable (Request) async -> Response) throws {
         self.respond = respond
@@ -122,7 +125,7 @@ actor LoopbackHTTPServer {
                 try Task.checkCancellation()
                 guard !response.disconnect else { return }
                 var headers = response.headers
-                headers["Content-Length"] = String(response.body.count)
+                if response.liveDuration == nil { headers["Content-Length"] = String(response.body.count) }
                 headers["Connection"] = "close"
                 let head = "HTTP/1.1 \(response.status) Fixture\r\n"
                     + headers.map { "\($0): \($1)\r\n" }.joined() + "\r\n"
@@ -133,6 +136,7 @@ actor LoopbackHTTPServer {
                         else { continuation.resume() }
                     })
                 }
+                if let duration = response.liveDuration { try await Task.sleep(for: duration) }
             } catch {
                 if !Task.isCancelled { print("Loopback fixture connection ended: \(type(of: error))") }
             }

@@ -60,10 +60,24 @@ struct JellyfinLiveTVMediaSource: Decodable, Sendable {
     let TranscodingSubProtocol: String?
     let SupportsDirectPlay: Bool?
     let SupportsDirectStream: Bool?
+    let SupportsTranscoding: Bool?
+    let `Protocol`: String?
+    let IsRemote: Bool?
+    let IsInfiniteStream: Bool?
     let RequiresOpening: Bool?
+    let RequiresClosing: Bool?
+    let RequiredHttpHeaders: [String: String]?
     let OpenToken: String?
     let LiveStreamId: String?
     let MediaStreams: [Stream]?
+
+    var isStatelessHTTPChannel: Bool {
+        IsRemote == true && IsInfiniteStream == true && `Protocol`?.lowercased() == "http"
+            && SupportsDirectStream == true && SupportsTranscoding == false
+            && RequiresOpening == false && RequiresClosing == false
+            && (LiveStreamId ?? "").isEmpty && (OpenToken ?? "").isEmpty
+            && (TranscodingUrl ?? "").isEmpty && (RequiredHttpHeaders?.isEmpty ?? true)
+    }
 }
 
 enum JellyfinLiveTVOpenItemID: Encodable, Sendable {

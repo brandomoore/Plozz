@@ -1,4 +1,5 @@
 import Foundation
+import CoreModels
 
 /// Configuration for external ratings enrichment.
 ///
@@ -6,6 +7,13 @@ import Foundation
 /// When no key resolves, OMDb enrichment is disabled and only the backend's
 /// native ratings are shown.
 public struct RatingsServiceConfig: Sendable {
+    public var availableRatingSources: Set<RatingSource> {
+        var sources: Set<RatingSource> = [.anilist]
+        if tmdbBearerToken != nil { sources.insert(.tmdb) }
+        if omdbAPIKey != nil { sources.insert(.imdb) }
+        return sources
+    }
+
     /// OMDb API key, or `nil` when enrichment should be disabled.
     public var omdbAPIKey: String?
     /// TMDb v4 read token, or `nil` when the TMDb tier is unavailable. Shares the

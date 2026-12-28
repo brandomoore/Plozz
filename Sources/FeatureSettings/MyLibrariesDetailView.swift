@@ -26,7 +26,9 @@ public struct MyLibrariesDetailView: View {
     public init(scope: ProfileLibrariesScope) { self.scope = scope }
 
     public var body: some View {
-        MyLibrariesContentView(scope: scope, allGroups: serverGroups(from: scope.accounts))
+        MyLibrariesContentView(scope: scope, allGroups: libraryPickerGroups(
+            from: scope.accounts.filter { scope.isAccountIncludedInActiveProfile($0.id) }
+        ))
     }
 }
 
@@ -97,8 +99,20 @@ private struct MyLibrariesContentView: View {
                         emptyInventoryState
                             .settingsWorkspaceEntry()
                     } else {
-                        ForEach(allGroups, id: \.serverKey) {
-                            serverCard($0, scrollProxy: scrollProxy)
+                        ForEach(allGroups, id: \.serverKey) { group in
+                            if group.transportKind == .smb {
+                                SMBProfileLibrarySection(
+                                    group: group, libraries: Dictionary(grouping: scope.discoveredLibraries.value ?? [], by: \.accountID),
+                                    visibility: scope.homeVisibility, included: scope.isAccountIncludedInActiveProfile,
+                                    setIncluded: { id, included in
+                                        scope.onSetAccountIncluded(id, included)
+                                        revision += 1
+                                    }, failures: scope.libraryFailures,
+                                    retry: scope.reloadLibraries, first: group.serverKey == allGroups.first?.serverKey
+                                )
+                            } else {
+                                serverCard(group, scrollProxy: scrollProxy)
+                            }
                         }
                     }
                     addServerSection
@@ -110,7 +124,7 @@ private struct MyLibrariesContentView: View {
             }
             .scrollClipDisabled()
         }
-        .task { await scope.reloadLibraries() }
+        .task(id: scope.discoveryRevision) { await scope.reloadLibraries() }
     }
 
     // MARK: - Empty state
@@ -118,10 +132,8 @@ private struct MyLibrariesContentView: View {
     @ViewBuilder private var emptyInventoryState: some View {
         #if os(tvOS)
         if inWorkspace {
-            FocusableSettingsPanel(
-                footer: "Add a source under Everyone › Sources."
-            ) {
-                Text("No servers yet.").font(.headline)
+            FocusableSettingsPanel {
+                Text("No sources yet").font(.headline)
             }
         } else {
             emptyInventoryPanel
@@ -132,8 +144,8 @@ private struct MyLibrariesContentView: View {
     }
 
     private var emptyInventoryPanel: some View {
-        SettingsPanel(footer: "Add a source under Everyone › Sources.") {
-            Text("No servers yet.").font(.headline)
+        SettingsPanel {
+            Text("No sources yet").font(.headline)
         }
     }
 
@@ -179,7 +191,7 @@ private struct MyLibrariesContentView: View {
                 if isWatching(group) {
                     // A media share has no watcher identity, so it skips "Watching
                     // as" (and the divider that would head it) and shows libraries.
-                    if group.providerKind != .mediaShare {
+                    if group.providerKind != .mediaShare && group.providerKind != .iptv {
                         PlozzDivider()
                         watchingAs(group)
                             .settingsSearchAnchor(
@@ -302,7 +314,7 @@ private struct MyLibrariesContentView: View {
         return SettingsRouteLink(value: SettingsRoute.plexUser(accountID: account.id)) {
             identityRow(
                 title: identityName(for: binding),
-                avatar: { plexAvatar(for: binding, size: 34) },
+                avatar: { plexAvatar(for: binding, account: account, size: 34) },
                 accessory: .chevron
             )
         }
@@ -326,7 +338,7 @@ private struct MyLibrariesContentView: View {
                 avatar: {
                     AccountAvatar(
                         name: selected?.userName ?? "",
-                        imageURL: selected.flatMap { resolvedAvatarURL(for: $0) },
+                        imageURL: selected?.displayPhotoURL,
                         size: 34
                     )
                 },
@@ -484,6 +496,7 @@ private struct MyLibrariesContentView: View {
                 .font(.footnote)
                 .plozzForeground(.secondary)
                 Spacer()
+                ProfileUnlockButton(failure)
                 if failure.requiresSignIn, let account,
                    account.server.provider.supportsAccountReauthentication, let providerSetupRouter {
                     Button("Sign In Again") { providerSetupRouter.reauthenticationAccount = account }
@@ -521,16 +534,13 @@ private struct MyLibrariesContentView: View {
         )
     }
 
-    private func plexAvatar(for binding: PlexHomeUserBinding?, size: CGFloat) -> some View {
-        let url = binding?.avatarURL.flatMap(URL.init(string:))
+    private func plexAvatar(for binding: PlexHomeUserBinding?, account: Account, size: CGFloat) -> some View {
+        let url = binding.flatMap { account.homePhotoURL(userID: $0.homeUserID, fallback: $0.avatarURL.flatMap(URL.init(string:))) }
         return ZStack {
             Circle().fill(ProviderIcon.tint(.plex).opacity(0.18))
             if let url {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case let .success(image): image.resizable().scaledToFill()
-                    default: ProviderIcon(provider: .plex, size: size * 0.55)
-                    }
+                FallbackAsyncImage(urls: [url], variant: .musicThumbnail) {
+                    ProviderIcon(provider: .plex, size: size * 0.55)
                 }
             } else {
                 ProviderIcon(provider: .plex, size: size * 0.55)

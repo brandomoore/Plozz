@@ -19,6 +19,7 @@ final class ExternalMediaLinkTests: XCTestCase {
             ("https://www.amazon.com/gp/video/detail/B012345678", .primeVideo),
             ("https://www.youtube.com/watch?v=abcdefghijk", .youTube),
             ("https://youtu.be/abcdefghijk", .youTube),
+            ("https://www.netflix.com/title/80057281?trackId=1", .netflix),
             ("https://moviesanywhere.com/movie/example", .moviesAnywhere),
             ("https://athome.fandango.com/content/browse/details/Example/123", .fandango)
         ]
@@ -39,6 +40,8 @@ final class ExternalMediaLinkTests: XCTestCase {
             "https://tv.apple.com@evil.example/us/movie/example/id",
             "https://user:password@tv.apple.com/us/movie/example/id",
             "https://tv.apple.com:444/us/movie/example/id",
+            "https://netflix.com/watch/80057281", "https://netflix.com/title/not-a-number",
+            "https://netflix.com/title/80057281/more", "https://netflix.com.evil.example/title/80057281",
             "https://www.youtube.com/watch", "https://youtu.be/invalid",
             "https://tv.apple.com/us/movie/\u{0000}id",
             "https://tv.apple.com/us/movie/example/id\nhttps://www.youtube.com/watch?v=x"
