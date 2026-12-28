@@ -197,16 +197,13 @@ struct MacPlexUnlock: View {
             if running {
                 // Keep the portrait at its PIN position while Plex checks the selected viewer.
                 ProgressView()
-                    .frame(height: chooserIdentity == nil ? nil : MacPINField.slotHeight + 16 + MacPageLayout.headerHeight)
+                    .frame(height: chooserIdentity == nil ? nil : MacPINField.slotHeight)
             } else if let challenge {
                 if request.choices.isEmpty {
-                    MacPINField("Plex PIN", pin: $pin)
+                    MacPINField("Plex PIN", pin: $pin) { running = true }
                         .labelsHidden()
                         .accessibilityHint(Text(verbatim: challenge.server.name))
-                        .onSubmit {
-                            if !running, !session.offlineMode, request.rejectedAccount == nil,
-                               ProfileLock.isValidPIN(pin) { running = true }
-                        }
+                        .disabled(session.offlineMode || request.rejectedAccount != nil)
                 } else {
                     Text(verbatim: challenge.server.name).foregroundStyle(.secondary)
                     MacPlexUserChoices(account: challenge, users: request.choices) { user in
@@ -229,11 +226,10 @@ struct MacPlexUnlock: View {
                         HStack { recoveryActions(account, store: store) }.fixedSize()
                         VStack { recoveryActions(account, store: store) }
                     }
-                } else {
-                    Button(challenge == nil ? "Retry" : "Unlock") { running = true }
+                } else if challenge == nil {
+                    Button("Retry") { running = true }
                         .keyboardShortcut(.defaultAction)
                         .macPageControl()
-                        .disabled(challenge != nil && !ProfileLock.isValidPIN(pin))
                 }
             }
         }

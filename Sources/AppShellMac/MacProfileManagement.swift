@@ -239,18 +239,18 @@ private struct MacProfileUnlock: View {
 
     var body: some View {
         Section {
-            MacPINField("Profile PIN", pin: $pin)
-                .disabled(submitting)
-            Button { submitting = true } label: { Text(ProfileLockCopy.unlockToEdit) }
-                .disabled(submitting || !ProfileLock.isValidPIN(pin))
-                .task(id: submitting) {
-                    guard submitting else { return }
-                    defer { submitting = false; pin = "" }
-                    do {
-                        edit = try await edit.unlocked(in: session, pin: pin)
-                        failed = false
-                    } catch { if !Task.isCancelled { failed = true } }
-                }
+            MacPINField("Profile PIN", pin: $pin) {
+                failed = false
+                submitting = true
+            }
+            .disabled(submitting)
+            .task(id: submitting) {
+                guard submitting else { return }
+                defer { submitting = false; pin = "" }
+                do {
+                    edit = try await edit.unlocked(in: session, pin: pin)
+                } catch { if !Task.isCancelled { failed = true } }
+            }
             if failed { Text("Couldn’t unlock this profile.") }
         }
     }

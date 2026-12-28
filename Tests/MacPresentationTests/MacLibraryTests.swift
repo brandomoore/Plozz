@@ -844,7 +844,7 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertNil(session.viewer)
         let pinSheet = try XCTUnwrap(window.attachedSheet)
         let pinHost = try XCTUnwrap(pinSheet.contentView)
-        _ = try await renderedPoint("Unlock", in: pinHost, capture: "Plex-Relink-PIN")
+        _ = try await renderedPoint("Morgan", in: pinHost, capture: "Plex-Relink-PIN")
         try click(pinSheet, at: .init(x: 34, y: pinHost.bounds.height - 34))
         try await waitForSheet(window, open: false)
         _ = try await renderedPoint("Profiles", in: XCTUnwrap(window.contentView))
@@ -859,9 +859,13 @@ final class MacLibraryTests: XCTestCase {
         let (window, host) = profileChooserWindow(session)
         defer { window.close() }
         try click(window, at: await renderedPoint("Morgan", in: host))
-        let unlock = try await renderedPoint("Unlock", in: host)
+        let deadline = ContinuousClock.now + .seconds(4)
+        while !(window.firstResponder is NSTextView), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
         let name = try await renderedPoint("Morgan", in: host, capture: "Plex-Chooser-PIN")
-        XCTAssertGreaterThan(name.y - unlock.y, 90)
+        XCTAssertGreaterThan(name.y, editor.convert(editor.bounds, to: nil).midY)
         XCTAssertNil(window.attachedSheet)
         XCTAssertTrue(window.firstResponder is NSTextView)
         XCTAssertEqual(session.plexHome.pending?.pinUser?.id, "member")

@@ -133,11 +133,15 @@ struct MacHeroAmbient: ViewModifier {
             .onDisappear { ambient.release(surface) }
             .themeMusicPlayback(playbackID: themeSource == nil ? nil : key, source: themeSource, isActive: themeSource != nil)
             .environment(\.themeMusicAuthenticatedHTTPResolver, owner?.resolver)
-            .overlay(alignment: .topTrailing) {
+            .toolbar {
                 if request != nil, ambient.trailer.showsVideo(on: role, itemID: key) {
-                    mute(ambient.trailer.isMuted, theme: false, action: ambient.trailer.toggleMuted)
+                    ToolbarItem(placement: .primaryAction) {
+                        mute(ambient.trailer.isMuted, theme: false, action: ambient.trailer.toggleMuted)
+                    }
                 } else if themeSource != nil, ambient.theme.currentPlaybackID == key, ambient.theme.isPlaying {
-                    mute(ambient.theme.isMuted, theme: true, action: ambient.theme.toggleMuted)
+                    ToolbarItem(placement: .primaryAction) {
+                        mute(ambient.theme.isMuted, theme: true, action: ambient.theme.toggleMuted)
+                    }
                 }
             }
     }
@@ -146,9 +150,8 @@ struct MacHeroAmbient: ViewModifier {
         let label: LocalizedStringKey = theme ? (muted ? "Unmute theme music" : "Mute theme music")
             : (muted ? "Unmute trailer" : "Mute trailer")
         return Button(action: action) { Label(label, systemImage: muted ? "speaker.slash.fill" : "speaker.wave.2.fill") }
-            .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle)
+            .labelStyle(.iconOnly)
             .help(Text(label)).accessibilityIdentifier(theme ? "theme-music-mute" : "trailer-mute")
-            .padding(.trailing, 28).padding(.top, 56)
     }
 }
 

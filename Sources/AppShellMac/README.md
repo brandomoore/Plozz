@@ -100,14 +100,16 @@ Plex Home shows the server name when choosing a user. The unlock prompt
 keeps the portrait and name above the PIN slots.
 PIN prompts focus the first field automatically. When changing a PIN, type
 the current PIN first, then press Tab for the new PIN. Profile, parental
-and Plex Home PINs use four masked slots in one secure field. The insertion
+and Plex Home PINs use four masked slots in one secure field. Unlock prompts
+check the PIN automatically on the fourth digit. The insertion
 point blinks inside the active slot. Silo doesn't
 report a PIN length, so its field expands as you type and
-switches to standard secure entry beyond eight characters.
+switches to standard secure entry beyond eight characters. Choose **Unlock**
+to submit a Silo PIN.
 Nested sign-in screens use the top-left Back button. From a PIN prompt it
 returns to the server profile picker; from the picker it returns to server
-selection. Close cancels a standalone unlock. Escape follows the same path. Return
-submits the PIN. Creating or changing a PIN keeps an explicit Cancel button.
+selection. Close cancels a standalone unlock. Escape follows the same path.
+Creating or changing a PIN keeps explicit Save and Cancel buttons.
 
 On Continue Watching cards, **Details** opens the episode's series, just like
 **Go to Show**. **Play** and **Start Over** still target the episode.
@@ -454,7 +456,8 @@ restore playback only if it was playing.
 
 Home and Details can autoplay a server trailer behind the visible hero, muted by default.
 Reduce Motion suppresses automatic video. Details can play theme music instead.
-The speaker button affects the current preview, not the saved defaults. Starting
+The speaker button at the right of the toolbar affects the current preview,
+not the saved defaults. Starting
 regular playback, switching viewers or leaving the page stops ambient playback.
 
 **Help & Diagnostics** and **About** stay at the bottom of the Settings

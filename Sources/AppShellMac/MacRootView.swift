@@ -3305,16 +3305,19 @@ struct MacPINField: View {
     @Binding var pin: String
     let variableLength: Bool
     let initialFocus: Bool
+    let onComplete: (() -> Void)?
     @FocusState private var focused: Bool
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.labelsVisibility) private var labelsVisibility
     @Environment(\.themePalette) private var palette
 
-    init(_ label: LocalizedStringResource, pin: Binding<String>, variableLength: Bool = false, initialFocus: Bool = true) {
+    init(_ label: LocalizedStringResource, pin: Binding<String>, variableLength: Bool = false,
+         initialFocus: Bool = true, onComplete: (() -> Void)? = nil) {
         self.label = label
         _pin = pin
         self.variableLength = variableLength
         self.initialFocus = initialFocus
+        self.onComplete = onComplete
     }
 
     var body: some View {
@@ -3339,6 +3342,8 @@ struct MacPINField: View {
                     guard !variableLength else { return }
                     if value.count > ProfileLock.pinLength || !value.allSatisfy({ $0.isASCII && $0.isNumber }) {
                         pin = previous
+                    } else if isEnabled, ProfileLock.isValidPIN(value) {
+                        onComplete?()
                     }
                 }
                 .padding(.horizontal, 10)
@@ -3425,24 +3430,27 @@ struct MacProfilePIN: View {
             else if editing { Text(ProfileLockCopy.editPIN).font(.title2) }
             else { Text(ProfileLockCopy.createTitle).font(.title2) }
             if editing { MacPINField("Current PIN", pin: $currentPIN) }
-            if !removing {
+            if request != nil {
+                MacPINField("4-digit PIN", pin: $pin) {
+                    failed = false
+                    submitting = true
+                }
+                .disabled(submitting)
+            } else if !removing {
                 MacPINField(editing ? "New 4-digit PIN" : "4-digit PIN", pin: $pin, initialFocus: !editing)
-                    .onSubmit {
-                        if request != nil, !submitting, ProfileLock.isValidPIN(pin) { submitting = true }
-                    }
-                if request == nil { MacPINField("Confirm PIN", pin: $confirmation, initialFocus: false) }
+                MacPINField("Confirm PIN", pin: $confirmation, initialFocus: false)
             }
             if failed { Text(request == nil ? "Couldn’t update the PIN." : "Couldn’t unlock this profile.") }
-            HStack {
-                if request == nil {
+            if request == nil {
+                HStack {
                     Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(submitting)
+                    Button(removing ? "Remove" : "Save", role: removing ? .destructive : nil) { submitting = true }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(submitting || (editing && !ProfileLock.isValidPIN(currentPIN)) ||
+                                  (!removing && (!ProfileLock.isValidPIN(pin) || pin != confirmation)))
                 }
-                Button(removing ? "Remove" : request == nil ? "Save" : "Unlock", role: removing ? .destructive : nil) { submitting = true }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(submitting || (editing && !ProfileLock.isValidPIN(currentPIN)) ||
-                              (!removing && (!ProfileLock.isValidPIN(pin) || (request == nil && pin != confirmation))))
+                .macPageControl()
             }
-            .macPageControl()
         }
         .textFieldStyle(.roundedBorder).controlSize(.regular)
         .padding(24).frame(width: 360)
