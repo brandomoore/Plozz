@@ -556,6 +556,8 @@ negotiation.
 Mobile download selection requests file details only for the chosen titles.
 Local trailers and special features use projected counts to skip empty legacy
 routes; an omitted count is not evidence that the list is empty.
+For items with a `Remux` object, trailer discovery and extras always consult
+`LocalTrailers`: generated trailers can exist despite a zero catalog count.
 
 Play and explicitly opening Version use `playbackItem(id:)`, which requests this
 inventory for movies and episodes and requires it to succeed. Each version retains

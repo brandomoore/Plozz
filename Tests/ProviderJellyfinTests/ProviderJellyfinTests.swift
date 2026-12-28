@@ -2340,6 +2340,17 @@ final class JellyfinRemoteTrailersTests: XCTestCase {
         XCTAssertEqual(trailers.first?.youTubeTrailerVideoID, "dQw4w9WgXcQ")
     }
 
+    func testRemuxExtrasUseLocalTrailerRowsEvenWithZeroCount() async throws {
+        let stub = StubHTTPClient()
+        stub.stubPresentation("i1", json: #"{"Id":"i1","Remux":{},"LocalTrailerCount":0,"SpecialFeatureCount":0}"#)
+        stub.stub(pathSuffix: "/Items/i1/LocalTrailers", json: #"[{"Id":"clip","Type":"Trailer","MediaType":"Video"}]"#)
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+
+        let extras = try await provider.extras(for: "i1")
+        XCTAssertEqual(extras.map(\.item.id), ["clip"])
+        XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items", "/Users/u1/Items/i1/LocalTrailers"])
+    }
+
     func testTrailersEmptyWhenNoneAvailable() async throws {
         let stub = StubHTTPClient()
         stub.stubPresentation("i1", json: """

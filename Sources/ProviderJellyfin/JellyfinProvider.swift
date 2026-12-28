@@ -1074,7 +1074,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         let metadata = kind == .jellyfin ? try await client.extraMetadata(userID: session.userID, id: itemID) : nil
         try Task.checkCancellation()
         HandoffDiagnostics.emit("trailer CATALOG item=\(HandoffDiagnostics.correlationID(itemID)) localCount=\(metadata?.LocalTrailerCount ?? -1)")
-        async let localTask = metadata?.LocalTrailerCount == 0 ? [] : client.localTrailers(userID: session.userID, id: itemID)
+        async let localTask = metadata?.canSkipLocalTrailers == true ? [] : client.localTrailers(userID: session.userID, id: itemID)
         async let remoteTask = kind == .jellyfin ? metadata?.RemoteTrailers ?? [] : client.embyRemoteTrailers(userID: session.userID, id: itemID)
 
         // Local trailer files play through the normal provider path; server
@@ -1115,7 +1115,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         let metadata = kind == .jellyfin ? try await client.extraMetadata(userID: session.userID, id: itemID) : nil
         try Task.checkCancellation()
         async let trailersResult = capture {
-            if metadata?.LocalTrailerCount == 0 { return [] }
+            if metadata?.canSkipLocalTrailers == true { return [] }
             return try await client.localTrailers(userID: session.userID, id: itemID)
         }
         async let featuresResult = capture {

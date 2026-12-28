@@ -6,7 +6,7 @@ import SharedRendering
 
 @MainActor
 final class FastHeroTrailerResolverTests: XCTestCase {
-    func testJellyfinSTRMTrailerUsesNegotiatedMP4AndMeasuredDuration() async throws {
+    func testRemuxSTRMTrailerUsesNegotiatedMP4DespiteZeroCatalogCount() async throws {
         let provider = JellyfinProvider(session: UserSession(
             server: MediaServer(id: "server", name: "Server", baseURL: try XCTUnwrap(URL(string: "http://media.test")), provider: .jellyfin),
             userID: "viewer", userName: "Viewer", deviceID: "device", accessToken: "fixture"
@@ -92,7 +92,7 @@ private struct TrailerHTTP: HTTPClient {
         let json: String
         switch endpoint.path {
         case "/Users/viewer/Items":
-            json = #"{"Items":[{"Id":"movie","Type":"Movie","Remux":{},"LocalTrailerCount":1}]}"#
+            json = #"{"Items":[{"Id":"movie","Type":"Movie","Remux":{},"LocalTrailerCount":0}]}"#
         case "/Users/viewer/Items/movie/LocalTrailers": json = "[\(clip)]"
         case "/Users/viewer/Items/clip": json = clip
         case "/Items/clip/PlaybackInfo":
