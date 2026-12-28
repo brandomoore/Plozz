@@ -446,6 +446,80 @@ final class MacPosterFadeTests: XCTestCase {
         }
     }
 
+    func testLateSeriesRowsFadeIndependentlyOfWindowSize() async throws {
+        for size in [CGSize(width: 900, height: 800), CGSize(width: 1650, height: 1200)] {
+            for reduced in [false, true] {
+                try await checkSeriesRows(size: size, reduced: reduced)
+            }
+        }
+    }
+
+    private func checkSeriesRows(size: CGSize, reduced: Bool) async throws {
+        let seasons = AsyncStream.makeStream(of: Void.self)
+        let episodes = AsyncStream.makeStream(of: Void.self)
+        defer { seasons.continuation.finish(); episodes.continuation.finish() }
+        let art = try XCTUnwrap(ImageRenderer(content: LinearGradient(colors: [.teal, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay { Image(systemName: "water.waves").font(.largeTitle).foregroundStyle(.white) }
+            .frame(width: 480, height: 270)).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/Images/") { return .init(headers: ["Content-Type": "image/tiff"], body: art) }
+            if request.target.contains("Ids=bay") {
+                return .json(#"{"Items":[{"Id":"bay","Name":"Coastlines","Type":"Series","LocalTrailerCount":0,"SpecialFeatureCount":0}]}"#)
+            }
+            if request.target.contains("ParentId=bay") {
+                for await _ in seasons.stream { break }
+                return .json(#"{"Items":[{"Id":"one","Name":"Season 1","Type":"Season","IndexNumber":1},{"Id":"two","Name":"Season 2","Type":"Season","IndexNumber":2}]}"#)
+            }
+            if request.target.contains("/Shows/bay/Episodes") {
+                for await _ in episodes.stream { break }
+                return .json(#"{"Items":[{"Id":"pilot","SeriesId":"bay","Type":"Episode","Name":"First Light","Overview":"A new day on the shore.","ParentIndexNumber":1,"IndexNumber":1,"ImageTags":{"Primary":"one"}},{"Id":"second","SeriesId":"bay","Type":"Episode","Name":"Open Water","Overview":"Out past the headland.","ParentIndexNumber":1,"IndexNumber":2,"ImageTags":{"Primary":"two"}}]}"#)
+            }
+            return .json("[]")
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try makeSession(try await server.start())
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        library.viewer.appearance.theme = .dark
+        let series = MediaItem(id: "bay", title: "Coastlines", kind: .series).taggingSource(library.account.id)
+        let window = offscreenWindow(size: size)
+        defer { window.close() }
+        let host = NSHostingView(rootView: MacDetail(library: library, item: series)
+            .background(.black).environment(session).macAppearance(library.viewer.appearance)
+            .environment(\._accessibilityReduceMotion, reduced))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        let top = MacHero.detailHeight(width: size.width, viewport: size.height) + MacPageLayout.sectionSpacing
+        for (target, gate, area) in [
+            ("ParentId=bay", seasons, CGRect(x: MacPageLayout.inset + 110, y: top, width: 100, height: 40)),
+            ("/Shows/bay/Episodes", episodes, CGRect(x: MacPageLayout.inset, y: top + 56, width: 50, height: 48))
+        ] {
+            let deadline = ContinuousClock.now + .seconds(4)
+            while await !server.requests.contains(where: { $0.target.contains(target) }) {
+                guard ContinuousClock.now < deadline else { return XCTFail("No request for \(target)") }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            gate.continuation.finish()
+            var samples = [CGFloat]()
+            repeat {
+                try await Task.sleep(for: .milliseconds(10))
+                host.layoutSubtreeIfNeeded()
+                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: area))
+                host.cacheDisplay(in: area, to: bitmap)
+                var peak: CGFloat = 0
+                for y in stride(from: 0, to: bitmap.pixelsHigh, by: 3) {
+                    for x in stride(from: 0, to: bitmap.pixelsWide, by: 3) {
+                        peak = max(peak, bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 0)
+                    }
+                }
+                samples.append(peak)
+            } while (samples.last ?? 0) < 0.55 && ContinuousClock.now < deadline
+            XCTAssertGreaterThan(try XCTUnwrap(samples.last), 0.55, "\(target) \(size)")
+            XCTAssertEqual(samples.contains { (0.25...0.5).contains($0) }, !reduced, "\(target) \(size) \(samples.prefix(24))")
+        }
+    }
+
     func testDetailRevealsLateArtworkAndItsReflectionWithoutBlankingHomeOrReplayingWarmArt() async throws {
         for seeded in [false, true] {
             for reduced in [false, true] {

@@ -396,6 +396,7 @@ private struct MacSeasonRequestButton: View {
                 .accessibilityLabel("Season Requests")
                 .accessibilityValue(progress.map { Text("Server download: \($0, format: .percent.precision(.fractionLength(0)))") } ?? title)
                 .help(title)
+                .padding(.trailing, 12)
         } else {
             button
         }
@@ -605,7 +606,8 @@ private struct MacRequestEpisodeRow: View {
                 } else {
                     let still = row.metadata?.stillURL.map { [ArtworkReference.remote($0)] } ?? []
                     MacPosterArtwork(candidates: spoilers.isEnabled && spoilers.mode == .placeholder ? [] : still,
-                                     maxPixels: 220, blurred: spoilers.isEnabled, cornerRadius: 6, glyphSize: 16)
+                                     maxPixels: 220, blurred: spoilers.isEnabled, cornerRadius: 6, glyphSize: 16,
+                                     missingFromLibrary: true)
                 }
             }
             .frame(width: 88, height: 50)

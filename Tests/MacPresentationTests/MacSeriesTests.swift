@@ -442,8 +442,15 @@ final class MacSeriesTests: XCTestCase {
         actor History {
             private(set) var watched = Set<String>()
             func mark(_ id: String) { watched.insert(id) }
+            private(set) var refreshing = false
+            func beginRefresh() {
+                watched.remove("coast")
+                refreshing = true
+            }
         }
         let history = History()
+        let refresh = AsyncStream.makeStream(of: Void.self)
+        defer { refresh.continuation.finish() }
         let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
         func cover(_ colors: [Color], symbol: String) throws -> Data {
             let image = LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
@@ -492,6 +499,9 @@ final class MacSeriesTests: XCTestCase {
             case "/Shows/show/Episodes" where request.target.contains("SeasonId=two"):
                 return .json(#"{"Items":[\#(alpine)]}"#)
             case "/Shows/show/Episodes" where request.target.contains("SeasonId=one"):
+                if await history.refreshing {
+                    for await _ in refresh.stream { break }
+                }
                 return .json("""
                 {"Items":[{"Id":"future","Type":"Episode","SeriesId":"show","SeasonId":"one",
                 "ParentIndexNumber":1,"IndexNumber":2,"Name":"Unexpected discovery","RunTimeTicks":16200000000,
@@ -512,7 +522,7 @@ final class MacSeriesTests: XCTestCase {
                 return .json(#"{"MediaSources":[{"Id":"alpine-hd","Container":"mp4","SupportsDirectPlay":true}]}"#)
             case "/Items/coast/PlaybackInfo":
                 return .json("""
-                {"MediaSources":[{"Id":"coast-hd","Container":"mp4","SupportsDirectPlay":true,
+                {"MediaSources":[{"Id":"coast-hd","Container":"mp4","Bitrate":500000,"SupportsDirectPlay":true,
                  "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]}]}
                 """)
             case "/Videos/coast/stream.mp4":
@@ -563,6 +573,7 @@ final class MacSeriesTests: XCTestCase {
         window.orderBack(nil)
         defer { window.close() }
 
+        let sampleInset = 60
         var placeholderPoint: CGPoint?
         func rendered(_ name: String, expectsPlaceholder: Bool = false, matching: (NSColor) -> Bool) async throws -> CGPoint {
             let deadline = ContinuousClock.now + .seconds(6)
@@ -574,7 +585,7 @@ final class MacSeriesTests: XCTestCase {
                 let scale = bitmap.pixelsWide / Int(host.bounds.width)
                 var episodeY: Int?
                 let layout = MacRailLayout(width: host.bounds.width - MacRailLayout.inset, preferredWidth: 260, scale: 1)
-                let x = Int(MacRailLayout.inset + 32)
+                let x = Int(MacRailLayout.inset) + sampleInset
                 for y in 400..<Int(host.bounds.height) {
                     guard let color = bitmap.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB) else { continue }
                     if episodeY == nil, matching(color) { episodeY = y }
@@ -635,14 +646,17 @@ final class MacSeriesTests: XCTestCase {
             XCTAssertNotNil(menu.item(withTitle: "Start Over"))
             XCTAssertNotNil(menu.item(withTitle: "Episode Details"))
             XCTAssertNotNil(menu.item(withTitle: "Season Details"))
-        }) { try openMenu(at: target) }
+        }) { try click(window, at: CGPoint(x: MacRailLayout.inset + 22, y: target.y)) }
         let refreshDeadline = ContinuousClock.now + .seconds(4)
         while await !listener.requests.contains(where: { $0.method == "POST" && $0.target.hasPrefix("/Items/coast/Refresh?") }) {
             guard ContinuousClock.now < refreshDeadline else { return XCTFail("Missing episode refresh") }
             try await Task.sleep(for: .milliseconds(20))
         }
         let revision = root.revision
-        try await choose("Mark Watched Up to Here") { try openMenu(at: XCTUnwrap(placeholderPoint)) }
+        try await choose("Mark Watched Up to Here") {
+            let second = try XCTUnwrap(placeholderPoint)
+            try click(window, at: CGPoint(x: second.x - CGFloat(sampleInset) + 22, y: second.y))
+        }
         let writeDeadline = ContinuousClock.now + .seconds(4)
         while root.revision == revision {
             guard ContinuousClock.now < writeDeadline else { return XCTFail("Missing episode batch refresh") }
@@ -681,7 +695,10 @@ final class MacSeriesTests: XCTestCase {
         }
         XCTAssertEqual(source.itemID, "coast")
         XCTAssertEqual(source.accountID, owner.account.id)
-        window.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer))
+        let playerWindow = offscreenWindow(size: window.frame.size)
+        defer { playerWindow.close() }
+        playerWindow.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer))
+        playerWindow.orderBack(nil)
         let frameDeadline = ContinuousClock.now + .seconds(8)
         while !player.engine.hasFirstFrameReadyForDisplay || player.state != .playing || player.engine.currentTime <= start {
             guard ContinuousClock.now < frameDeadline else { return XCTFail("Episode did not advance from \(start)s") }
@@ -689,6 +706,29 @@ final class MacSeriesTests: XCTestCase {
         }
         XCTAssertLessThan(player.engine.currentTime, start + 1)
         XCTAssertEqual(player.engine.volume, 0)
+        let before = await listener.requests.filter { $0.target.hasPrefix("/Shows/show/Episodes") }.count
+        await history.beginRefresh()
+        session.closePlayer()
+        let returnDeadline = ContinuousClock.now + .seconds(5)
+        while await listener.requests.filter({ $0.target.hasPrefix("/Shows/show/Episodes") }).count == before {
+            guard ContinuousClock.now < returnDeadline else { return XCTFail("No post-playback refresh") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let retained = try await rendered("Series-Returning", matching: orange)
+        XCTAssertEqual(retained, target)
+        refresh.continuation.finish()
+        if !rejectResumeEpisode {
+            _ = try await renderedPoint("Episode 1", in: host)
+            let updated = try await rendered("Series-Resumed", matching: orange)
+            XCTAssertEqual(updated, target)
+            let bitmap = try renderedShelf(host)
+            let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+            let second = try XCTUnwrap(placeholderPoint)
+            let layout = MacRailLayout(width: host.bounds.width - MacRailLayout.inset, preferredWidth: 260, scale: 1)
+            let y = host.bounds.height - second.y - 20 + layout.cardWidth * 9 / 16 - 20
+            let still = try XCTUnwrap(bitmap.colorAt(x: Int(second.x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(still.blueComponent, still.redComponent + 0.15, "Mixed spoiler states must keep equal still heights")
+        }
     }
 
 }

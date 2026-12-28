@@ -908,7 +908,11 @@ final class MacDiscoveryTests: XCTestCase {
         XCTAssertLessThanOrEqual(requestButton.y, third.y)
         XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/tv/42") }.count, 1)
         XCTAssertNil(http.lastSent(pathSuffix: "/tv/42/season/1"))
-        try await captureRequestSheet(sheet, name: "Mac-Series-Requests", minimumArtworkHeight: 165)
+        try await captureRequestSheet(sheet, name: "Mac-Series-Requests", minimumArtworkHeight: 110)
+        let poster = try await compositedFixture(sheet)
+        let missing = try XCTUnwrap(poster.colorAt(x: Int(42 * sheet.backingScaleFactor),
+            y: Int((sheet.frame.height - third.y) * sheet.backingScaleFactor))?.usingColorSpace(.sRGB))
+        XCTAssertEqual(missing.redComponent, missing.blueComponent, accuracy: 0.05)
 
         try click(sheet, at: await renderedPoint("Season 1", in: content))
         _ = try await renderedPoint("2 of 3 episodes in library", in: content)
@@ -935,6 +939,8 @@ final class MacDiscoveryTests: XCTestCase {
         try await waitForSheet(window, open: false)
         try await wait("Complete series kept an empty request sheet trigger") { controlFrame("detail-season-requests", in: host) == nil }
         XCTAssertEqual(try XCTUnwrap(controlFrame("detail-season-download", in: host)).midX, download.midX, accuracy: 1)
+        let watchlist = try XCTUnwrap(controlFrame("detail-watchlist", in: host))
+        XCTAssertEqual(watchlist.minX - download.maxX, download.minX - play.maxX, accuracy: 2)
         try captureControl(await compositedFixture(window), name: "Mac-Series-Download-Only")
     }
 

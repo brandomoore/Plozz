@@ -820,7 +820,8 @@ struct MacDownloadSheetArtwork: View {
         let artwork = MacEpisodeArtwork(item, candidates: candidates, spoilers: session.spoilers, portrait: !landscape)
         MacPreferredArtwork(item: item, area: .downloads, placements: [placement], local: artwork.candidates) { candidates in
             MacPosterArtwork(candidates: candidates, maxPixels: 320, blurred: artwork.blurred,
-                             symbol: .init(for: item), cornerRadius: 6, glyphSize: 18)
+                             symbol: .init(for: item), cornerRadius: 6, glyphSize: 18,
+                             missingFromLibrary: season?.showsMissingArtwork == true)
         }
         .frame(width: landscape ? 88 : 44, height: landscape ? 50 : 66)
         .clipShape(.rect(cornerRadius: 6))

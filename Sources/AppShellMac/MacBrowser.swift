@@ -3871,6 +3871,14 @@ struct MacDetailActions: View {
     }
 
     var body: some View {
+        // The request presenter stays mounted even when it has no button.
+        HStack(spacing: 0) {
+            downloadAndRequest
+            otherActions
+        }
+    }
+
+    @ViewBuilder private var otherActions: some View {
         let support = (library.provider as? any StreamingQualityProviding)?.streamingQualitySupport
         let checksVersions = library.provider.playbackInventoryRequiresEnrichment && item.kind != .video
         let players = video && [.jellyfin, .emby, .plex].contains(library.provider.kind)
@@ -3879,10 +3887,9 @@ struct MacDetailActions: View {
         let hasOptions = video && (!players.isEmpty || support != nil || singleVersion || (item.resumePosition ?? 0) > 0)
         let canCheck = video && checksVersions && !checkedVersions && versions.count <= 1
         let extras = actions()
-        // Keep sheet presenters and asynchronous membership lookups mounted across resizes.
-        downloadAndRequest
         if item.watchlistSubject.id != item.id, library.supportsFavorites {
             MacHeroWatchlist(owner: library, item: item).id(item.stablePresentationID)
+                .padding(.trailing, 12)
         }
         ViewThatFits(in: .horizontal) {
             ForEach((0...extras.count).reversed(), id: \.self) { count in
@@ -3939,6 +3946,7 @@ struct MacDetailActions: View {
                 if let downloads = library.downloads, downloads.canSave {
                     MacDownloadAction(downloads: downloads, item: item, version: nil, seriesModel: episodes)
                         .id(item.stablePresentationID)
+                        .padding(.trailing, 12)
                 }
                 if !item.isPersonalVideo, let children = episodes.requestChildren(for: root.revision),
                    let discovery = library.viewer.discovery, let scope = discovery.audience,
@@ -3955,6 +3963,7 @@ struct MacDetailActions: View {
                   item.kind == .season || downloads.eligible(item, version: downloadVersion) {
             MacDownloadAction(downloads: downloads, item: item, version: downloadVersion)
                 .id(downloadVersion?.id ?? item.stablePresentationID)
+                .padding(.trailing, 12)
         }
     }
 
@@ -3995,6 +4004,7 @@ struct MacDetailActions: View {
             let saved = library.universal?.universalWatchlistMembership(item) ?? item.isFavorite
             let action: MediaItemAction = saved ? .removeFromWatchlist : .addToWatchlist
             icon(action.title, symbol: saved ? "bookmark.fill" : "bookmark") { update(item, true) }
+                .accessibilityIdentifier("detail-watchlist")
         case .navigate(let action, let destination):
             NavigationLink(value: MacTitleRoute(item: destination)) {
                 Label { Text(action.title) } icon: { Image(systemName: action.systemImage) }
@@ -4125,7 +4135,8 @@ struct MacDetailToolbarSpacer: ToolbarContent {
 
 struct MacDetail: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var reveal: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.18) }
+    static let revealAnimation = Animation.easeInOut(duration: 0.18)
+    private var reveal: Animation? { reduceMotion ? nil : Self.revealAnimation }
     static let pageInset = MacRailLayout.inset
     let library: MacLibrary
     private var provider: any MediaProvider { library.provider }

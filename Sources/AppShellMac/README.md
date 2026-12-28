@@ -215,8 +215,9 @@ without changing the app-wide server. Each account appears once.
 Press Escape to go back in the current stack. An open prompt or editor
 handles Escape first. Opening a page and going back blend the whole page,
 including the hero and its reflection, without zooming or sliding. Genres,
-actions and Cast & Crew fade in together when the server replies, without
-holding up the page. Click the Home artwork or the Details button to open
+actions and Cast & Crew fade in together when the server replies. Seasons,
+episodes and related titles use the same fade as each row arrives.
+Click the Home artwork or the Details button to open
 the title. The artwork and its reflection scroll with the text and controls.
 When the pages share a hero, they line up for the dissolve, then move together
 to the top of Details or back to your place on Home. If the positions already
@@ -774,6 +775,8 @@ buttons.
 A series opens on the season from Continue Watching
 when available. Click an episode to play or resume it. Use its ellipsis menu
 for **Start Over**, episode and season details, and download actions.
+Episode captions sit below the widescreen still. Returning from playback
+keeps the selected season and row position while watch progress refreshes.
 Right-click a season tab to download that season without switching tabs.
 For eligible movies and episodes, right-click a card to start, pause,
 resume or remove the selected download.
