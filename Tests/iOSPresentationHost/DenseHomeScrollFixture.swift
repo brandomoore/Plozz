@@ -9,6 +9,7 @@ import UIKit
 /// Keep the shipping Home scroll view, geometry, rails, cards and image pipeline.
 /// Only the 20 server accounts and their compressed poster responses are synthetic.
 struct DenseHomeScrollFixture: View {
+    var populatedRowsFirst = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var app: PlozziOSAppModel?
     @State private var home: HomeViewModel?
@@ -30,7 +31,9 @@ struct DenseHomeScrollFixture: View {
                 .environment(\.themePalette, .dark)
                 .environment(\._accessibilityReduceMotion, reduceMotion || ProcessInfo.processInfo.arguments.contains("--reduce-editor-motion"))
                 .environment(\.plozzMetrics, .touch(density: .standard))
-                .overlay(alignment: .bottomTrailing) { ScrollControls(home: home, gate: gate, minute: minute) }
+                .overlay(alignment: .bottomTrailing) {
+                    if !populatedRowsFirst { ScrollControls(home: home, gate: gate, minute: minute) }
+                }
                 .overlay(alignment: .bottomLeading) {
                     if let editorRefresh, home.isRefreshingContinueWatching {
                         Button("Finish refresh") { editorRefresh.open() }
@@ -84,6 +87,11 @@ struct DenseHomeScrollFixture: View {
             app.accountsProviders.tokenResolver = { _ in "fixture" }
             app.accountsProviders.reloadAccounts()
             await app.settings.homeVisibility.prepareServerDefaults(accounts: app.accountsProviders.homeAccounts)
+            if populatedRowsFirst {
+                for row in HomeGlobalRow.selectable {
+                    app.settings.homeVisibility.setGlobalRowEnabled(false, for: row)
+                }
+            }
             if let gate {
                 let first = app.settings.homeVisibility.visibility.rowCustomization?.availableServerRows.prefix(4) ?? []
                 gate.allow(Set(first.map { "\($0.accountID)-\($0.section.id)" }))

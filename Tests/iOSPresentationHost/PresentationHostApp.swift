@@ -142,9 +142,17 @@ private extension View {
 struct PresentationHostApp: App {
     @UIApplicationDelegateAdaptor(PresentationOrientationDelegate.self) private var orientationDelegate
     private let interactionModel: PlozziOSAppModel?
+    private let continueWatchingFixture: ContinueWatchingDetailsFixture?
+    private let homeHeroFixture: HomeHeroInteractionFixture?
 
     init() {
         signalProbeReadiness()
+        // Rebuilding either fixture in WindowGroup restarts account and watchlist
+        // bootstrap on every invalidation.
+        continueWatchingFixture = ProcessInfo.processInfo.arguments.contains("--continue-watching-details-fixture")
+            ? ContinueWatchingDetailsFixture() : nil
+        homeHeroFixture = ProcessInfo.processInfo.arguments.contains("--home-hero-fixture")
+            ? HomeHeroInteractionFixture() : nil
         if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
             || ProcessInfo.processInfo.arguments.contains("--live-presentation-row")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture") {
@@ -487,9 +495,8 @@ struct PresentationHostApp: App {
                     .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("--large-text") ? .accessibility5 : .large)
             } else if ProcessInfo.processInfo.arguments.contains("--detail-information-fixture") {
                 DetailInformationFixture()
-            } else if ProcessInfo.processInfo.arguments.contains("--continue-watching-details-fixture") {
-                ContinueWatchingDetailsFixture()
-                    .fixtureNavigationBarAxis()
+            } else if let continueWatchingFixture {
+                continueWatchingFixture.fixtureNavigationBarAxis()
             } else if ProcessInfo.processInfo.arguments.contains("--search-keyboard-fixture") {
                 SearchKeyboardInteractionFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--diagnostics-sharing-fixture") {
@@ -510,9 +517,8 @@ struct PresentationHostApp: App {
                 ThemeMusicMuteFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--dense-home-scroll") {
                 DenseHomeScrollFixture()
-            } else if ProcessInfo.processInfo.arguments.contains("--home-hero-fixture") {
-                HomeHeroInteractionFixture()
-                    .fixtureNavigationBarAxis()
+            } else if let homeHeroFixture {
+                homeHeroFixture.fixtureNavigationBarAxis()
             } else if ProcessInfo.processInfo.arguments.contains("--player-layout-fixture") {
                 PlayerLayoutFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--device-setup-fixture") {
@@ -1032,7 +1038,7 @@ private struct SettingsInteractionFixture: View {
                 }
             } else if ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture") {
                 PlozziOSSettingsView(appModel: appModel, onClose: {}, systemColorScheme: .dark)
-                    .homeEditorSnapshot(homeViewModelBox.value(forKey: appModel.homeModelKey, onDiscard: { $0.invalidate() }) {
+                    .homeEditorSnapshot(homeViewModelBox.value(forKey: appModel.navigationLibrariesScopeKey, onDiscard: { $0.invalidate() }) {
                         PlozziOSTabShell.makeHomeViewModel(appModel: appModel)
                     })
                     .environment(\.mdbListService, appModel.activeMDBListService)

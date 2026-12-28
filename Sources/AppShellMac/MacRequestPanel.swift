@@ -19,6 +19,7 @@ final class MacRequestState {
     private(set) var refreshing = false
     private(set) var submitting = false
     private(set) var refreshFailed = false
+    private(set) var hasProvisionalMovieRequest = false
     private(set) var message: LocalizedStringResource?
     private(set) var failure: LocalizedStringResource?
     private var refreshID = UUID()
@@ -41,6 +42,7 @@ final class MacRequestState {
             requestScope = scope
             itemKey = key
             status.reset()
+            hasProvisionalMovieRequest = false
             clearEpisodes()
             dismissFeedback()
         }
@@ -50,8 +52,14 @@ final class MacRequestState {
         defer { if refreshID == token { refreshing = false } }
         let result = await discovery.seer.requestAvailability(for: item)
         guard discovery.allowsRequest(for: item, scope: scope), token == refreshID else { return }
+        // An immediate read can lag behind the successful submission. A later
+        // manual refresh is authoritative, including a removed request.
+        if submitting && hasProvisionalMovieRequest && result?.status.isRequestable != false { return }
         refreshFailed = result == nil
-        if let result { status.apply(result) }
+        if let result {
+            status.apply(result)
+            hasProvisionalMovieRequest = false
+        }
     }
 
     func clearEpisodes() {
@@ -138,7 +146,13 @@ final class MacRequestState {
         switch outcome {
         case .success(let value):
             if let seasons { status.accept(seasons) }
-            else { status.apply(.init(status: value)) }
+            else {
+                hasProvisionalMovieRequest = value == .pending
+                status.apply(.init(status: value))
+                if hasProvisionalMovieRequest {
+                    await refresh(item, discovery: discovery, scope: scope)
+                }
+            }
         case .failure(.alreadyRequested):
             failure = SeerRequestFailure.alreadyRequested.userMessage
             await refresh(item, discovery: discovery, scope: scope)
@@ -217,6 +231,7 @@ struct MacRequestAction: View {
     private func refresh() { attempt = UUID() }
 
     private func movieStatus(_ status: MediaRequestAvailability) -> LocalizedStringResource {
+        if state.hasProvisionalMovieRequest { return HeroCTA.requested.requestStatusTitle }
         var updated = item
         updated.availability = status.status
         updated.downloadProgress = status.downloadProgress
@@ -343,6 +358,7 @@ private struct MacSeasonRequestButton: View {
                 if canRequest {
                     button(title: Text("Request Seasons"), symbol: "plus.circle", progress: coverage.downloadProgress)
                 } else if !presentation.hasFailures, !presentation.allActiveRequestsAwaitRelease,
+                          !presentation.allActiveRequestsAwaitApproval,
                           presentation.hasActiveRequests || coverage.hasDownloadActivity ||
                             coverage.status == .pending || coverage.status == .processing {
                     button(title: Text("Requested"), symbol: "clock", progress: coverage.downloadProgress)
@@ -393,7 +409,9 @@ private struct MacSeriesRequestStatus: View {
             Text("Available on Server")
         } else if availability.status == .partiallyAvailable {
             Text("Partially Available on Server")
-        } else if availability.status == .pending || availability.status == .processing {
+        } else if availability.status == .pending {
+            Text(HeroCTA.awaitingApproval.requestStatusTitle)
+        } else if availability.status == .processing {
             Text("Requested")
         } else {
             Text("Season information is unavailable.")

@@ -36,11 +36,10 @@ public extension MediaVersion {
         case .hlg: usableHDR = capabilities.supportsHLG
         case .sdr, nil: usableHDR = false
         }
-        // Keep the existing weights; this phase corrects their inputs, not the
-        // unresolved tradeoff between resolution, compression and source quality.
+        let rankingBitrate = hasProvisionalBitrate == true ? nil : bitrate
         let score = (video?.height ?? height ?? 0)
             + (usableHDR && capabilities.isHDRPlaybackEligible != false ? 4_000 : 0)
-            + (bitrate ?? video?.bitrate ?? 0) / 1_000_000
+            + (rankingBitrate ?? video?.bitrate ?? 0) / 1_000_000
             + (isDefault ? 1 : 0)
         return .init(hasSupportedInput: supported, qualityScore: score, effectiveHDRHint: range)
     }

@@ -8,6 +8,13 @@ public struct MDBListClient: Sendable {
     @TaskLocal static var validateScope: (@Sendable () async throws -> Void)?
 
     let listCache = MDBListListCache()
+    let mediaCache = MDBListRatingCache<MDBListMediaInfo>(lifetime: 12 * 3600, capacity: 64)
+    let stateCache = MDBListRatingCache<MDBListTitleState>(lifetime: 300, capacity: 128)
+    private let quota: MDBListQuota
+    private let quotaID: String
+    let now: @Sendable () -> Date
+    var viewer: WatchMutationServerScope?
+    var isSupporter: Bool?
     private let http: any HTTPClient
     private let resolveToken: @Sendable () async throws -> String
     private let validateGrant: @Sendable () throws -> Void
@@ -16,10 +23,13 @@ public struct MDBListClient: Sendable {
     init(
         auth: MDBListAuthService, store: any TrackerTokenStoring,
         coordinator: TrackerTokenCoordinator, identity: String,
-        generation: TrackerProfileGeneration, version: UInt64,
+        generation: TrackerProfileGeneration, version: UInt64, quota: MDBListQuota, quotaID: String,
         didReject: @escaping @Sendable (String) async -> Void
     ) {
         http = auth.http
+        self.quota = quota
+        self.quotaID = quotaID
+        now = auth.now
         self.didReject = didReject
         validateGrant = {
             guard generation.current == version, store.load()?.stableAccountIdentity == identity
@@ -42,10 +52,14 @@ public struct MDBListClient: Sendable {
 
     /// For a single status lookup with an already resolved token, or a fixture.
     init(
-        http: any HTTPClient, accessToken: String,
+        http: any HTTPClient, accessToken: String, quota: MDBListQuota = MDBListQuota(), quotaID: String = UUID().uuidString,
+        now: @escaping @Sendable () -> Date = { Date() },
         validateGrant: @escaping @Sendable () throws -> Void = {}
     ) {
         self.http = http
+        self.quota = quota
+        self.quotaID = quotaID
+        self.now = now
         resolveToken = { accessToken }
         self.validateGrant = validateGrant
         didReject = { _ in }
@@ -118,6 +132,7 @@ public struct MDBListClient: Sendable {
               !endpoint.queryItems.contains(where: { $0.name.lowercased() == "apikey" })
         else { throw AppError.invalidResponse }
         try await validateConnection()
+        try await quota.check(quotaID, now: now())
         let token = try await resolveToken()
         var request = endpoint
         request.headers["Authorization"] = "Bearer \(token)"
@@ -126,6 +141,7 @@ public struct MDBListClient: Sendable {
         request.allowsAutomaticAddressRetry = false
         request.redactsURLForLogging = true
         request.maximumResponseBytes = 16 * 1024 * 1024
+        try await quota.check(quotaID, now: now())
         try await WatchMutationDeliveryAuthorization.check()
         try await validateConnection()
         let data: Data
@@ -133,13 +149,55 @@ public struct MDBListClient: Sendable {
         do {
             (data, response) = try await http.sendRaw(request, baseURL: MDBListConfig.apiBaseURL)
         } catch {
+            if case AppError.rateLimited(let delay) = error { await quota.pause(quotaID, delay: delay, now: now()) }
             try await validateConnection()
             throw error
         }
+        await quota.record(response, grant: quotaID, now: now())
         try await validateConnection()
         if response.statusCode == 401 { await didReject(token) }
         if response.statusCode == 403 { throw AppError.accessRestricted }
         try response.validateSuccessStatus()
         return (data, response)
+    }
+}
+
+/// Grants can share an account's cooldown, but never its cached data.
+actor MDBListQuota {
+    private var accounts: [String: Int] = [:]
+    private var resumeAt: [String: Date] = [:]
+
+    private func key(_ grant: String) -> String {
+        accounts[grant].map { "account:\($0)" } ?? grant
+    }
+
+    func identify(_ grant: String, account: Int) {
+        guard account > 0, accounts[grant] != account else { return }
+        accounts[grant] = account
+        if let until = resumeAt.removeValue(forKey: grant) {
+            resumeAt[key(grant)] = max(until, resumeAt[key(grant)] ?? .distantPast)
+        }
+    }
+
+    func check(_ grant: String, now: Date) throws {
+        if let until = resumeAt[key(grant)], until > now {
+            throw AppError.rateLimited(retryAfter: until.timeIntervalSince(now))
+        }
+    }
+
+    func pause(_ grant: String, delay: TimeInterval?, now: Date) {
+        let seconds = delay.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 60
+        resumeAt = resumeAt.filter { $0.value > now }
+        resumeAt[key(grant)] = max(resumeAt[key(grant)] ?? .distantPast, now.addingTimeInterval(seconds))
+    }
+
+    func record(_ response: HTTPURLResponse, grant: String, now: Date) {
+        if response.value(forHTTPHeaderField: "X-RateLimit-Remaining").flatMap(Int.init) == 0 {
+            let reset = response.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(Double.init)
+            pause(grant, delay: reset.map { $0 - now.timeIntervalSince1970 }, now: now)
+        }
+        if response.statusCode == 429 {
+            pause(grant, delay: HTTPDate.retryAfter(response.value(forHTTPHeaderField: "Retry-After"), now: now), now: now)
+        }
     }
 }

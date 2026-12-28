@@ -93,8 +93,15 @@ The profile chooser restores local thumbnails and refreshes server photos
 at launch and on foreground return without switching viewers. A
 Plex Home member uses their own portrait, not the server owner's. Profile
 photos carry through to the PIN prompt; a missing picture never blocks selection.
-Mac profile, parental and Plex Home PINs use four masked slots in one secure
-field. The insertion point blinks inside the active slot. Silo doesn't
+In the profile chooser, the selected picture and name move above the PIN field.
+Back or Escape returns them to their place in the grid. Reduce Motion skips
+the animation. Switching profiles from a menu still uses a separate sheet.
+Plex Home shows the server name when choosing a user. The unlock prompt
+keeps the portrait and name above the PIN slots.
+PIN prompts focus the first field automatically. When changing a PIN, type
+the current PIN first, then press Tab for the new PIN. Profile, parental
+and Plex Home PINs use four masked slots in one secure field. The insertion
+point blinks inside the active slot. Silo doesn't
 report a PIN length, so its field expands as you type and
 switches to standard secure entry beyond eight characters.
 Nested sign-in screens use the top-left Back button. From a PIN prompt it
@@ -144,16 +151,22 @@ actions** for Start Over, Version and Quality. On Home, the circular info
 button opens Details. Pulling past the top of Home or Details extends the
 artwork behind the toolbar without scaling the controls.
 
-Title pages open with a short zoom and fade, skipped with Reduce Motion.
 The backdrop stays aligned to the top and grows with the window, leaving
 the next section visible. Home and Details use the same controls, with
 Play and Resume sized to their labels. The year, runtime, ratings and
 available format badges share a line below the synopsis and wrap in narrow windows.
 Hover over a format for its full name.
 
-**Settings > Movie & show details** adjusts logo and text size,
-age guidance and rating sources for movies, shows and anime. The featured area has its own
-controls under **Settings > Edit Home**. Server-ordered scores keep their order.
+**Settings > Movie & show details** adjusts logo and text size, ratings and age guidance.
+The featured area has its own controls under **Settings > Edit Home**. Both keep their
+**Show ratings** switch; their **Rating sources** row opens **Settings > Ratings & spoilers**,
+which holds the source list and **Maximum ratings shown** setting Home and details
+share. The default is five; choose 1–10 or **Unlimited**. **Available** includes sampled scores
+and online lookups. **Unavailable** previews only selected missing sources. Expand it
+to reveal scores beside the enabled icons on the same line; each score slides out
+from behind its icon and tucks away before the icons return. The preview wraps
+below the title only when needed. Reduce Motion skips the disclosure animation.
+Source priority determines which scores fit. Server-ordered scores keep their display order.
 Card labels in Related and Known for can be set separately.
 **Settings > Ratings & spoilers > Show content ratings** controls classifications
 such as PG-13 on Home, featured cards and Details for the current profile.
@@ -182,8 +195,10 @@ Browse pages use `MacPageHeader` inside their scroll view. `MacPageLayout`
 aligns titles, grids, lists and rail artwork to the same 48-point inset,
 leaving room for the previous-page arrow. Use `macPageControl()` for main
 actions and navigation, including setup, sign-in and profile prompts. They
-share the hero's 36-point control size; inline controls and Settings rows
-can stay compact. The header keeps actions together and moves them below
+share the hero's 36-point control size. Use `MacSettingsIconButton` for
+compact icon actions in Settings rows and editors. It sizes the label inside
+the native button so changing symbols doesn't resize the button.
+The header keeps actions together and moves them below
 the title when space is tight. Use `macRailHeading()` for
 sections within a page. Full-bleed heroes keep their artwork edge to edge.
 Hero facts and badges use the available width independently of the synopsis.
@@ -192,7 +207,17 @@ studio and source information for anime. Narrow windows keep the actions and
 let badges wrap rather than shrinking them.
 
 Press Escape to go back in the current stack. An open prompt or editor
-handles Escape first. Media details animate both on entry and on return.
+handles Escape first. Opening a page and going back blend the whole page,
+including the hero and its reflection. Glide moves in opposite directions
+on entry and return. Click the Home artwork or the Details button to open
+the title. The artwork and its reflection scroll with the text and controls.
+When the pages share a hero, they line up for the dissolve, then move together
+to the top of Details or back to your place on Home. If the positions already
+match, only the page content changes. This includes seasons and episodes
+showing their series artwork. If Details selects another backdrop, it fades
+in with its reflection.
+In **Plozz Mac Preview**, choose **Settings > App
+Navigation > Page Motion** to compare Dissolve, Lift and Glide per profile.
 Sidebar and Settings selections crossfade the content pane. Each sidebar
 destination keeps its own navigation history. You can leave an album or a
 See All grid and return to it without pressing Back first. Reduce Motion
@@ -200,8 +225,9 @@ switches pages immediately and holds the artwork in place during a pull
 instead of zooming it.
 
 On Jellyfin and Emby, **Check Versions** requests the file inventory when
-the detail page has no alternate versions. Browsing alone does not start
-playback preparation. For Jellyfin, Emby, Plex and Silo, Play and episode
+the detail page has no alternate versions. Jellyfin can start that lookup for
+the current movie or known episode while its detail page is open. Scrolling
+Home does not start it. For Jellyfin, Emby, Plex and Silo, Play and episode
 advance use the same `PlaybackSelectionKit` inventory and version chooser as
 mobile and TV. Set **Version selection** in Settings > Playback or choose on
 first play. Explicit file picks override automatic selection. Remembered choices
@@ -280,8 +306,8 @@ Burned-in and system-rendered captions cannot be restyled by the overlay.
 | Downloads | Save movies, episodes, seasons and shows from eligible accounts. Choose individual files and supported quality, pause, resume, retry, or remove selections. Offline Mode browses local titles without a server fallback. |
 | Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape closes the open drawer, then leaves fullscreen before closing playback. Picture in Picture uses AVKit on supported native and software video routes. Settings includes playback and subtitle preferences. |
 
-Settings > Live TV controls Live TV sources per profile. Enable **Live TV**
-in Customize Home to show channels from those sources. Use the guide's star
+Settings > Live TV controls Live TV sources per profile. Choose **Edit Home >
+Add row > Live TV** to show channels from those sources. Use the guide's star
 to change favorites, or the channel menu to hide a channel. Choose **Hidden**
 to restore it. Favorites, hidden channels and the three most recent channels
 belong to the profile. Browsing never tunes a channel. A video joins Recent
@@ -338,21 +364,14 @@ Watchlist sync. Enabling Watchlist sync requires confirmation. With tracking
 enabled and server history available, compare history or preview an export
 before confirming changes. Switching profiles retires the open account and its lists.
 
-Choose **MDBList** from a title’s context menu or **More actions** to rate an
-identified movie, show or episode. Movies and shows also support direct MDBList
-Watchlist changes without enabling sync. **Show ratings** uses this profile’s
-selected sources and spoiler settings.
+Use the star on a movie, show or episode detail page to set or remove your
+MDBList rating. This also works for identified Discover titles outside your
+library. The same menu lets you change the MDBList Watchlist for movies and
+shows without enabling sync. Scores follow the profile’s selected sources
+and spoiler settings.
 
-Mac tracker rows and account headers use the services' own icons without
-system tinting: [Trakt](https://avatars.githubusercontent.com/u/5060045?v=4),
-[Simkl](https://simkl.com/apple-touch-icon.png),
-[WeTrakr](https://wetrakr.com/icons/icon-192.png),
-[AniList](https://anilist.co/img/icons/android-chrome-192x192.png),
-[MyAnimeList](https://myanimelist.net/img/common/pwa/mal-icon-192x192.png),
-[Last.fm](https://www.last.fm/static/images/lastfm_avatar_applemusic.b06eb8ad89be.png)
-and [PublicMetaDB](https://publicmetadb.com/favicon.svg) (rasterized at 240 px).
-Simkl's transparent letter sits over white in both appearances. These marks
-belong to their respective owners and identify compatible services.
+Mac tracker rows and account headers use the same [tracker icons](../FeatureSettings/README.md#tracker-icons)
+as Apple TV, iPhone and iPad.
 
 **Use only trackers for watch history** replaces server watch history, not
 the library or the Watchlist. Only matched playable titles can resume.
@@ -401,11 +420,18 @@ hosted tests never construct a CloudKit container.
 **Appearance** stores artwork overrides, card presentation and Circadian Mode
 per profile. **Metadata Providers** controls household provider order, the
 optional Keychain-backed TMDB key and cache budgets. Library artwork remains
-the fallback when an online lookup fails. **App Navigation** changes sidebar
-visibility and order without granting library access. Drag a shortcut by
-its handle to reorder it, or choose **Move Up** or **Move Down** from its
-context menu. Library rows show the server and user only when more than
-one account contributes libraries.
+the fallback when an online lookup fails. **App Navigation** lets each viewer,
+including Kids and Plex Home viewers, customize their own sidebar without
+changing library access or other profiles. Library rows show the server and
+user only when more than one account contributes libraries.
+
+Drag the handle beside a shortcut, Home row, custom row source, rating source,
+metadata provider or enabled trailer library to reorder it. Rows move aside
+as you drag. Press Escape to cancel. With the handle focused, use Option-Up
+or Option-Down. **Move Up** and **Move Down** are also available in the row's
+context menu and as VoiceOver actions. These commands stay within the current
+section. Use the switch or drag a metadata provider across **Disabled** to
+turn it off or back on.
 
 Libraries open in Browse unless a saved tab order selects another mode.
 Recommended uses the same library-scoped history, recommendations and recent
@@ -440,8 +466,17 @@ not an age filter.
 Leaving a protected Kids profile requires the household PIN before the
 destination profile's own lock. Plex Home activation checks the current roster,
 any required Plex PIN and the viewer's grant to each mapped server before
-switching. Cancelling discards the pending approvals. Unresolved identity
-setup remains blocked. Downloads remain unavailable to Kids and restricted Plex
+switching. If Plex confirms a server has no shares for that viewer, Home skips
+its server feeds without blocking other sources or widgets. The viewer keeps
+their cloud watchlist, but that server cannot supply cached Home rows or
+downloads. A failed lookup is not an empty share.
+
+If the saved Plex sign-in is missing or rejected when loading the roster,
+**Sign In Again** reconnects only the original login and server. Linking
+restarts profile verification, including any required PIN. Use **Retry** for a
+temporary connection failure or **Go Online** to leave Offline Mode.
+Cancelling discards the pending approvals. Unresolved identity setup remains
+blocked. Downloads remain unavailable to Kids and restricted Plex
 Home viewers. Other Plex Home viewers need a fresh verified server grant on
 activation, including after relaunch. A saved file cannot bypass a PIN or
 authorize opening an arbitrary local file.
@@ -528,34 +563,47 @@ In the Debug calendar prototype, **View > Upcoming** is available from Home
 even without that row. Switch between Timeline, Week and Month. Select a date
 in Month to see its releases, or use the arrow keys with the calendar focused.
 
-On Home, use the **View** menu or right-click the background to open
-**Customize Home**, browse **Upcoming** when enabled, or **Refresh** (Command-R).
-**Customize Home** is also in Settings > Edit Home. Under
-**Preset**, choose **Match server** to follow supported server rows or
+On Home, use the **View** menu or right-click the background to choose
+**Edit Home**, browse **Upcoming** when enabled, or **Refresh** (Command-R).
+The profile menu and **Settings > Edit Home > Customize Home** also open the
+editor in the main window.
+
+Edit directly on Home. Click the hero or a row to change its settings instead
+of opening a title. Drag a row by its handle, focus the handle and press
+Option-Up or Option-Down, or use the **Move Up** and **Move Down** actions
+in the row menu or VoiceOver. Escape cancels a drag. Choose **Done** or
+press Return or Escape to leave edit mode.
+
+Under **Home options**, choose **Match server** to follow supported server rows or
 **Combined rows** for shared rows across libraries. Confirm to replace the
 current arrangement. New profiles start with Match server. Multiple servers
 combine common rows and keep their own recommendations. Servers without
 a Home layout use provider defaults. Manually moving or hiding rows switches
 the profile to **Custom**; names and card styles survive preset changes.
 
-Customize Home can reorder or hide shared, server and per-library rows, including
-Recently Added, Next Up and provider recommendations. Edit a row to rename it
-or preview Posters, Landscape (with optional logo) or Featured using loaded
-items. Save applies the draft to this profile; clear the name and choose
-Default to restore the original presentation. Libraries uses landscape-width
-tiles by default, with the same 5:3 artwork shape as iPad. Drag the handle or use the arrows
-to move a row. **Undo hide** (Command-Z) restores the last hidden row to its
-previous position. **Shuffle rows** changes the displayed order each day without
-changing the saved arrangement. Pin a row to keep its slot. Continue Watching has its own
+Click the minus in the top-left corner to hide the hero or a row. You can
+also choose **Hide** from a row's **…** menu. **Undo hide** (Command-Z)
+restores the last item to its previous position. Use **Add row** to bring
+back any hidden row or the hero.
+
+Click a row to rename it or preview Posters, Landscape (with optional logo)
+or Featured using loaded items. Save applies the draft to this profile.
+Clear the name and choose Default to restore the original presentation.
+Libraries uses landscape-width tiles by default, with the same 5:3 artwork
+shape as iPad.
+
+**Shuffle rows** in Home options changes the displayed order
+each day. Editing always shows the saved order. Choose **Pin** in a row's menu
+to keep its slot when shuffling. Continue Watching has its own
 artwork controls. Optional recommendations
 are discovered when the editor opens. A missing section keeps its saved
 position. Retry an unavailable source, or dismiss an empty message without
-hiding future titles. Restore the message in Customize Home.
+hiding future titles. Restore the message in Edit Home.
 Turning off **Include Next Up** in
 Home settings makes separate Next Up rows available for supported series
 libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
 
-Choose **Customize Home > Add row** from Home or Settings > Edit Home. Select
+Choose **Edit Home > Add row > Custom row**. Select
 **Choose Sources** to combine supported video libraries, collections,
 playlists, server recommendations, Continue Watching, Watchlist, Upcoming,
 Recently Added and MDBList lists. Paste a public MDBList link without connecting
@@ -565,8 +613,7 @@ Home refreshes list rows every 12 hours while visible. Where discovery is allowe
 grants playback. Combine multiple sources or rotate them daily.
 Reorder sources to change how their titles interleave. You can also sort the
 whole row or filter by media and watch status. Done in the picker returns to
-the draft; Save adds it to this profile. Use the pencil to edit, arrows to
-move, and the switch to hide or restore it without losing its configuration.
+the draft; Save adds it to this profile. Hiding a row keeps its configuration.
 Server sources stay tied to their original account and viewer.
 In a default-order row, **Load more** continues the available sources while
 **Retry** resumes the failed ones without replacing cards already shown.
@@ -583,8 +630,9 @@ Display Size. Choose a colored check for watched titles, a corner flag for
 unwatched titles, or neither. Series and seasons can show an attached or
 floating unwatched count instead. Hiding watch marks leaves counts and progress
 independent. Display Size changes card widths, spacing and grid columns for
-this profile on this Mac. Grids fit whole cards. Horizontal rows show a
-quarter of the next card when more titles are available.
+this profile on this Mac. Grids fit whole cards. When more titles are
+available, Home rows show a quarter of a poster's width at the trailing edge,
+even for wider cards. Other rows show a quarter of their own next card.
 Settings > Libraries edits Browse and supported Playlist labels.
 In **Settings > Sources**, choose **Add Source** to connect a server or
 **Manage Profiles** to change which accounts a profile can use. Expand a
@@ -617,15 +665,22 @@ Close, minimize and fullscreen stay in the top-left corner and show their
 colors on hover. Use **Toggle Sidebar** beside them or Control-Command-S
 to hide or pin the sidebar.
 When hidden, move the pointer to the left edge of the window to reveal
-the sidebar over the current page at its last pinned width. Move away to
+the sidebar over the current page at its last pinned width. The rounded
+panel sits 3 points from the window edges. Move away to
 dismiss it without resizing the page, or pin it in place. The panel stays
 visible as the page moves aside, unless Reduce Motion skips the transition.
 The native Search field stays centered as the sidebar opens and closes.
+Back follows the pinned sidebar and sits beside Toggle Sidebar when collapsed.
+The floating sidebar hides Back until the panel has slid away.
 While browsing details, only the open page scrolls. Back restores the
-underlying page without remounting it.
+underlying page at its previous scroll position.
 The window buttons show their colors on hover. Use Filter to the right
 of Search to narrow Discover.
 Drag shortcuts in the sidebar to change their order for the current profile.
+Here and in **Settings > App Navigation**, rows move aside as you drag.
+Supported trackpads give a tick when the insertion position changes.
+Release to save or press Escape to cancel. Music libraries appear as separate
+rows without a section heading and move together. Live TV sources also move together.
 In fullscreen, move the pointer to the top edge to reveal the toolbar.
 Below the sidebar divider, the gear opens Settings (Command-comma) and
 the profile picture opens profile and server actions.
@@ -638,9 +693,17 @@ On macOS 26 and later, Home and detail artwork extends behind the
 translucent sidebar as each image loads. Reducing transparency turns off
 the reflection.
 Other pages keep interactive rows clear of the window controls.
+The titlebar accessory handles Search first and forwards empty space to the
+sidebar controls. If AppKit visits the accessory again during that lookup,
+it passes the hit through instead of restarting the lookup.
 Home shares the iPad-on-Mac top alignment, responsive height and mirrored
 slide motion, leaving the first row visible. Reduce Motion switches titles
 without sliding. The artwork and shading dissolve together into the page.
+Home and Details use the same landscape artwork picker as iPad and Apple TV.
+With multiple online backdrops, Details prefers the second. A matching
+Home image stays visible until the detail selection resolves. A different
+image blends in without dimming the reflection. Late artwork fades in once;
+cached artwork appears immediately. Reduce Motion skips these fades.
 Use the arrow keys, click either edge arrow or click a dot to jump directly;
 smaller edge dots reveal more titles. Each manual slide and its title reveal
 finish before the next move starts. Automatic paging waits for the last
@@ -725,7 +788,7 @@ It isn't available with tracker-only history. **Refresh Metadata** queues a
 server refresh from the context menu of a supported library title or episode.
 
 The Watchlist remembers its sort order and media filter
-for each profile. Renaming the Watchlist row in Customize Home also changes
+for each profile. Renaming the Watchlist row in Edit Home also changes
 the sidebar label and page heading. Clear the row name to restore Watchlist.
 Settings shares one background across its sidebar and controls. The
 active profile appears below search. Use its menu to switch profiles.
@@ -757,6 +820,16 @@ On macOS 26 and later the video controls use native Liquid Glass. Earlier system
 use material, with an opaque alternative for Reduce Transparency. Transport,
 subtitles, audio and playback options share a centered bar up to 624 points wide.
 The 120-point volume slider stays at the top, collapsing to a speaker button when space is tight.
+Dragging anywhere in the volume control, including the speaker and padding,
+adjusts the volume without moving the window.
+The entire sound capsule, including Picture in Picture, is excluded from title-bar dragging.
+Drag the video or its black bars to move the window. Click to play or pause,
+or double-click to toggle full screen. Controls and open drawers keep their own gestures.
+Windowed playback fits the selected file as soon as you press Play when its
+dimensions are known, or opens at the size reported during preparation.
+Later corrections and the return to browsing animate unless Reduce Motion is on.
+Turn off **View > Lock Window to Video Aspect Ratio** to resize freely.
+The choice is saved per profile. Closing playback restores the browsing window.
 The top-left **×** closes playback, not the window. Windowed video keeps the
 standard window controls beside it. Full screen uses the system's top-edge reveal.
 Click the title for Info and the available Chapters, Cast, Episodes, Playlist
@@ -814,6 +887,8 @@ and its clock subscription. The video timeline and volume use the small
 native slider style. The dock's seek target is 32 points tall; the expanded and video
 timelines keep a 28-point target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
+Album and playlist headers use the same button styles as the Home hero.
+Play keeps its label when space is tight; Shuffle switches to an icon.
 Each music library opens on **Home**. Recently Played combines songs, albums
 and playlists in listening order, newest first, when the server supplies
 history. Click a song to play it or an album or playlist to browse its tracks.
@@ -906,8 +981,7 @@ headings. **Edit** on that page selects files across seasons of that show.
 Click a movie or episode to open its details. **Play** uses the selected
 saved copy when complete, including in Offline Mode. The **…** menu and
 right-click offer playback and transfer actions without opening the title.
-Back returns to the previous page. Opening a page and going back use the
-same short zoom and fade as title pages, skipped with Reduce Motion.
+Opening a page and going back use the same transition as title pages.
 
 The gear opens **Download Settings**, even when the library is empty.
 The transfer summary uses the iPad group surface over the page background.
@@ -961,10 +1035,10 @@ account, credentials, server user and library.
 
 ## Testing
 
-`MacCustomRowEditorTests` sends mouse clicks to the mounted row arrows, shuffle
-switch, pin controls and source preview. It checks the rendered title after a
-preview and after saving and reopening. The drag model test covers ordering and
-editor identity, not a system drag-and-drop session.
+`MacCustomRowEditorTests` drags mounted Home rows and their sources, cancels a
+drag with Escape and checks saved order after a profile switch. It also checks
+the shuffle switch, pin controls and source preview. `MacSettingsPolishTests`
+exercises the native reorder handle and its VoiceOver actions.
 
 `MacTrackerTests` drives the MDBList review sheets with an in-memory tracker
 and a loopback Jellyfin server. It checks confirmation and readback in both

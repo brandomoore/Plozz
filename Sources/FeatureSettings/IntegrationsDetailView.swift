@@ -27,7 +27,6 @@ struct IntegrationsDetailView: View {
     let mal: MALService
     let lastfm: LastFmService
     @Bindable var playback: PlaybackSettingsModel
-    let serverCount: Int
     @State private var confirmingTraktReconnect = false
     @State private var confirmingWetrakrReconnect = false
     @Environment(\.mdbListService) private var mdbList
@@ -242,7 +241,6 @@ struct IntegrationsDetailView: View {
                 if !playback.settings.trackerOnlyWatchHistory {
                     SettingsDescribedControl {
                         Toggle("Sync across servers", isOn: $playback.settings.syncWatchAcrossServers)
-                            .disabled(!canSyncAcrossServers)
                             .settingsSearchAnchor("cross-server-watch-sync")
                     } description: {
                         Text("Sync watched status and playback progress across all your servers. Mark a movie watched in Plozz, and it’s marked watched on every server that has it.")
@@ -291,7 +289,11 @@ struct IntegrationsDetailView: View {
         }
         let pages = SettingsSearchPage.trackerPages(weTrakr: wetrakr.isConfigured, music: true,
                                                     publicMetaDB: publicMetaDB != nil, mdbList: mdbList != nil)
-        return pages.compactMap { page in trackers.first { $0.id == page.trackerAccount?.rowID } } + watchStatus
+        return pages.compactMap { page -> SettingsSplitRow? in
+            guard var row = trackers.first(where: { $0.id == page.trackerAccount?.rowID }) else { return nil }
+            row.leadingIcon = AnyView(TrackerMark(page: page, size: 44))
+            return row
+        } + watchStatus
     }
 
     /// The status + action controls shown in a tracker's detail pane for every
@@ -356,10 +358,6 @@ struct IntegrationsDetailView: View {
             }
         }
     }
-
-    // MARK: - Row phase mapping
-
-    private var canSyncAcrossServers: Bool { serverCount >= 2 }
 }
 
 // MARK: - AniList Relay Code Entry (expanded panel)

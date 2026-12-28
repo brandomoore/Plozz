@@ -4,6 +4,8 @@ import SwiftUI
 
 extension ContainerValues {
     @Entry var settingsContentOwnsInsets = false
+    // The group inserts the padded row, not the content inside it.
+    @Entry package var settingsRowTransition: AnyTransition = .opacity
 }
 
 #if os(iOS)
@@ -571,6 +573,7 @@ public struct SettingsSectionGroup<Content: View, Footer: View>: View {
                         #endif
                         paddedRow
                             .contentShape(Rectangle())
+                            .transition(subview.containerValues.settingsRowTransition)
                             #if os(iOS)
                             .modifier(SettingsSearchRowHighlight(cornerRadii: radii))
                             .overlayPreferenceValue(SettingsRowTitleAnchorKey.self) { titles in

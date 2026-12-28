@@ -227,6 +227,7 @@ private struct SettingsFormLinkLabel: View {
 
     var body: some View {
         HStack(spacing: 16) {
+            row.leadingIcon
             row.title
                 .font(SettingsRowMetrics.titleFont)
             Spacer(minLength: 16)

@@ -161,7 +161,7 @@ public final class PlayerViewModel {
     /// Visibility and scene activity are separate gates owned by the view.
     var wantsForegroundDisplayAwake: Bool {
         #if os(iOS)
-        if controls.externalDisplayActive { return false }
+        if controls.presentation.externalDisplayAllowsSleep { return false }
         #endif
         guard intendsPlayback, !didStop, !didReachNaturalEnd else { return false }
         switch phase {
@@ -2911,6 +2911,7 @@ public final class PlayerViewModel {
             HandoffDiagnostics.emit(
                 "session SUSPEND_CONTINUING vm=\(instanceID) pausedIntent=\(!intendsPlayback)"
                     + " backgroundAudio=\(playbackSettings.backgroundAudio)"
+                    + " wired=\(controls.externalDisplayActive)"
                     + " external=\(pictureInPictureEngine?.continuesPlaybackInBackground == true)"
             )
             return

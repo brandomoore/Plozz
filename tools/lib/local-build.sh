@@ -117,11 +117,13 @@ configure_plozz_shared_build_caches() {
 # Disabled by default in CI; tune via PLOZZ_MAX_CONCURRENT_BUILDS / PLOZZ_XCODE_JOBS.
 configure_plozz_build_concurrency() {
   local jobs="${PLOZZ_XCODE_JOBS:-}"
+  PLOZZ_XCODE_JOBS_AUTO=0
   if [[ -z "$jobs" ]]; then
     if [[ "${CI:-}" == "true" || "${GITHUB_ACTIONS:-}" == "true" ]]; then
       jobs=0
     else
-      jobs=5
+      jobs=10
+      PLOZZ_XCODE_JOBS_AUTO=1
     fi
   fi
   if [[ "$jobs" == "0" ]]; then
@@ -176,10 +178,11 @@ import time
 
 slots_dir = sys.argv[1]
 max_slots = int(sys.argv[2])
-if sys.argv[3] != "--" or len(sys.argv) < 5:
+auto_jobs = sys.argv[3]
+if sys.argv[4] != "--" or len(sys.argv) < 6:
     print("plozz_run_in_host_build_slot: missing command", file=sys.stderr)
     sys.exit(2)
-cmd = sys.argv[4:]
+cmd = list(sys.argv[5:])
 
 fd_env_names = (
     "APPLE_BUILD_LEASE_LOCK_FD",
@@ -211,6 +214,7 @@ for p in slot_paths:
 deadline = time.monotonic() + 3600
 announced = False
 lock_fh = None
+acquired_path = None
 while lock_fh is None:
     for p in slot_paths:
         if os.path.islink(p):
@@ -220,6 +224,7 @@ while lock_fh is None:
         try:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             lock_fh = fh
+            acquired_path = p
             break
         except BlockingIOError:
             fh.close()
@@ -231,6 +236,29 @@ while lock_fh is None:
             print("Timed out waiting for a host Xcode build slot.", file=sys.stderr)
             sys.exit(75)
         time.sleep(0.25)
+
+if auto_jobs == "1" and max_slots >= 2:
+    sibling_busy = False
+    for p in slot_paths:
+        if p == acquired_path or os.path.islink(p):
+            continue
+        try:
+            probe_fh = open(p, "a")
+        except OSError:
+            continue
+        try:
+            fcntl.flock(probe_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sibling_busy = True
+        finally:
+            probe_fh.close()
+        if sibling_busy:
+            break
+    if sibling_busy:
+        for idx in range(len(cmd) - 1):
+            if cmd[idx] == "-jobs" and cmd[idx + 1] == "10":
+                cmd[idx + 1] = "6"
+                break
 
 proc = None
 
@@ -250,5 +278,5 @@ try:
 finally:
     lock_fh.close()
 '
-  /usr/bin/python3 -c "$slot_script" "$slots_dir" "$max_slots" -- "$@"
+  /usr/bin/python3 -c "$slot_script" "$slots_dir" "$max_slots" "${PLOZZ_XCODE_JOBS_AUTO:-0}" -- "$@"
 }

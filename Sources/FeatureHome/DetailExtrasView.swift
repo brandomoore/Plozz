@@ -15,6 +15,7 @@ import UIKit
 struct DetailExtrasView: View {
     let item: MediaItem
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
+    @Environment(\.detailInformationRatings) private var detailInformationRatings
     var selectedSource: MediaSourceRef? = nil
     var selectedVersion: MediaVersion? = nil
     /// Leading inset so the cast row and chip strips align with the hero text
@@ -88,7 +89,7 @@ struct DetailExtrasView: View {
             || showsRelated
             || !item.cast.isEmpty
             || item.overview != nil
-            || !item.ratings.isEmpty
+            || !(detailInformationRatings ?? item.ratings).isEmpty
             || item.familyGuidance?.hasContent == true
             || item.productionYear != nil
             || item.releaseDate != nil

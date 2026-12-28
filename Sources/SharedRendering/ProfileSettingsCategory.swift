@@ -18,10 +18,10 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
     case editHome
     case navigation
     case detail
-    case ratingsAndSpoilers
     #else
     case screensNavigation
     #endif
+    case ratingsAndSpoilers
     case language
     case libraries
     case trackers
@@ -64,14 +64,14 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         case .downloads: .watching
         #endif
         #if os(iOS) || os(macOS)
-        case .editHome, .navigation, .detail, .ratingsAndSpoilers: .personalization
+        case .editHome, .navigation, .detail: .personalization
         #else
         case .screensNavigation: .personalization
         #if os(tvOS)
         case .customizeHome: .personalization
         #endif
         #endif
-        case .appearance, .language: .personalization
+        case .appearance, .language, .ratingsAndSpoilers: .personalization
         case .libraries, .trackers, .seerr: .connections
         }
     }
@@ -96,10 +96,10 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         case .editHome: "Edit Home"
         case .navigation: "App navigation"
         case .detail: "Movie & show details"
-        case .ratingsAndSpoilers: "Ratings & spoilers"
         #else
         case .screensNavigation: "Screens & Navigation"
         #endif
+        case .ratingsAndSpoilers: "Ratings & spoilers"
         case .trackers: "Trackers"
         case .seerr: nil
         case .language: "Language"
@@ -124,10 +124,10 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         case .editHome: "house"
         case .navigation: "rectangle.3.group"
         case .detail: "info.circle"
-        case .ratingsAndSpoilers: "eye.slash"
         #else
         case .screensNavigation: "rectangle.3.group"
         #endif
+        case .ratingsAndSpoilers: "eye.slash"
         case .trackers: "link"
         case .seerr: "sparkles.tv"
         case .language: "globe"

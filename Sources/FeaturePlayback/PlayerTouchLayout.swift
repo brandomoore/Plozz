@@ -214,6 +214,7 @@ private struct PlayerCameraSafeRow: ViewModifier {
 #endif
 
 public struct PlayerGlassControlGroup<Content: View>: View {
+    @Environment(\.playerTabletopControls) private var tabletop
     private let content: Content
     @Environment(\.playerUsesNativeGlass) private var nativeGlass
 
@@ -223,7 +224,9 @@ public struct PlayerGlassControlGroup<Content: View>: View {
 
     public var body: some View {
         Group {
-            if nativeGlass, #available(iOS 26.0, tvOS 26.0, *) {
+            if tabletop {
+                HStack(spacing: 8) { content }
+            } else if nativeGlass, #available(iOS 26.0, tvOS 26.0, *) {
                 #if os(iOS)
                 controls.glassEffect(.clear, in: Capsule())
                 #else
@@ -249,6 +252,8 @@ private struct PlayerControlsGroupedKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    @Entry public var playerTabletopControls = false
+    @Entry var playerTabletopScrubbing = false
     var playerControlsGrouped: Bool {
         get { self[PlayerControlsGroupedKey.self] }
         set { self[PlayerControlsGroupedKey.self] = newValue }
@@ -265,9 +270,25 @@ extension View {
 
 private struct PlayerTouchTabModifier: ViewModifier {
     let selected: Bool
+    @Environment(\.playerTabletopScrubbing) private var scrubbing
     @Environment(\.playerUsesNativeGlass) private var nativeGlass
+    @Environment(\.playerTabletopControls) private var tabletop
 
     func body(content: Content) -> some View {
+        #if os(iOS)
+        if tabletop {
+            content.buttonStyle(PlayerTabletopButtonStyle())
+                .font(.headline)
+                .frame(height: scrubbing ? 44 : 54)
+        } else {
+            standardTab(content)
+        }
+        #else
+        standardTab(content)
+        #endif
+    }
+
+    @ViewBuilder private func standardTab(_ content: Content) -> some View {
         if nativeGlass, #available(iOS 26.0, tvOS 26.0, *) {
             content
                 .buttonStyle(PlayerNativeTouchTabStyle())

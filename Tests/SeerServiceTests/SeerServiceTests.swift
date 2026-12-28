@@ -246,7 +246,7 @@ final class SeerMapperTests: XCTestCase {
             XCTAssertFalse(requested.isAwaitingRelease(now: premiere.addingTimeInterval(-604_800)))
             XCTAssertEqual(String(localized: SeasonRequestPresentation(
                 availability: mapped, now: premiere.addingTimeInterval(-604_800)
-            ).title), "S1 Processing")
+            ).title), "S1 Requested")
         }
     }
 

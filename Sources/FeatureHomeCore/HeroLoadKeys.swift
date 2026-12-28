@@ -70,6 +70,7 @@ public struct HeroResolutionCacheEntry: Sendable {
 /// their own lane, like `HeroStatusRefreshKey` documents below.
 public struct HeroCurationLoadKey: Equatable, Sendable {
     public let isAwaitingSources: Bool
+    public let openingSource: HeroSourceKind?
     private let continueWatchingIDs: [Member]
     private let watchlistIDs: [Member]
     private let recentlyAddedIDs: [Member]
@@ -95,6 +96,19 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
         }
     }
 
+    public func canRetainOpening(from previous: Self) -> Bool {
+        guard scopeID == previous.scopeID, configuration == previous.configuration,
+              visibility.disabledKeys == previous.visibility.disabledKeys,
+              let openingSource, openingSource == previous.openingSource else { return false }
+        switch openingSource {
+        case .continueWatching: return continueWatchingIDs == previous.continueWatchingIDs
+        case .recentlyAdded: return recentlyAddedIDs == previous.recentlyAddedIDs
+        case .watchlist:
+            return watchlistIDs == previous.watchlistIDs && watchlistMembershipRevision == previous.watchlistMembershipRevision
+        case .featured, .randomFromLibrary, .collection: return false
+        }
+    }
+
     public init(
         content: HomeViewModel.Content,
         settings: HeroSettings,
@@ -106,6 +120,7 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
         seerRevision: UUID,
         isPreparingHome: Bool = false,
         loadingRows: Set<HomeRowKind> = [],
+        pendingHeroFeeds: Set<HomeRowKind> = [],
         language: String = "en"
     ) {
         continueWatchingIDs = settings.isEnabled(.continueWatching) ? content.continueWatching.map(Member.init) : []
@@ -118,6 +133,9 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
         self.freshnessRevision = freshnessRevision
         isAwaitingSources = isPreparingHome || HomeHeroLaunchPolicy.isAwaitingSources(
             settings: settings, loadingRows: loadingRows
+        )
+        openingSource = isPreparingHome ? nil : HomeHeroLaunchPolicy.openingSource(
+            for: settings, content: content, pending: pendingHeroFeeds.union(loadingRows)
         )
         let enrichesCollectionHistory = settings.isEnabled(.collection) && settings.hideWatched
         self.identityIndexRevision = settings.requiresDiscoveryVerification

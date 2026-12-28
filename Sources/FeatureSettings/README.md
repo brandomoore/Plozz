@@ -120,6 +120,8 @@ The replacement and disconnect launchers are ordinary native buttons; only
 their confirmed actions have the destructive role.
 The server watch-status setting uses marking a movie watched as its example:
 the update applies to matching copies on all the viewer's servers.
+On Apple TV, **Sync across servers** stays focusable whenever visible, so
+viewers can set the preference before adding a second server.
 **Use only trackers for watch history** is an experimental per-profile opt-in under Trackers.
 It leaves the cross-server sync preference intact but hides it while on. Servers
 and media shares still supply playable titles, not watched status or resume
@@ -486,6 +488,24 @@ matching the neighboring controls' sizing and focus treatment. Its live episode
 preview shows descriptions under every card by default, or only the focused
 example when enabled, without changing the preview's layout.
 
+## Tracker icons
+
+`TrackerSettingsUI.TrackerMark` uses the same rounded, untinted artwork in
+tracker lists on Apple TV, iPhone, iPad and Mac, and in Mac account headers.
+Bundle each icon as `Tracker-<SettingsSearchPage.rawValue>.png` regardless of
+which trackers are enabled by default. The backgrounds leave space around the
+marks, and Simkl's cutout stays white in both appearances.
+
+Sources: [Trakt](https://avatars.githubusercontent.com/u/5060045?v=4),
+[Simkl](https://simkl.com/apple-touch-icon.png),
+[WeTrakr](https://wetrakr.com/icons/icon-192.png),
+[AniList](https://anilist.co/img/icons/android-chrome-192x192.png),
+[MyAnimeList](https://myanimelist.net/img/common/pwa/mal-icon-192x192.png),
+[Last.fm](https://www.last.fm/static/images/lastfm_avatar_applemusic.b06eb8ad89be.png),
+[MDBList](https://mdblist.com/static/android-chrome-512x512.png)
+and [PublicMetaDB](https://publicmetadb.com/favicon.svg) (rasterized at 240 px).
+These marks belong to their respective owners and identify compatible services.
+
 ## Settings search
 
 Settings search is local: queries are neither saved nor sent to a service or log.
@@ -658,10 +678,10 @@ The return defaults, PIN boundaries, and playback
 exemptions are documented in `FeatureProfiles/README.md`. Mobile is unchanged.
 
 **Appearance** owns global visual styling: theme, cards, artwork, display size,
-and Circadian Mode. **Ratings & spoilers** on mobile and **Screens & Navigation →
-All screens** on TV contain shared
-visibility preferences, including Spoiler Protection and the
-profile-wide **Show content ratings** switch, on by default.
+and Circadian Mode. **Ratings & spoilers** contains shared visibility preferences on every platform:
+where review scores appear (**Show on Home** and **Show on details**), the shared
+**Rating sources** list, Spoiler Protection and the profile-wide **Show content
+ratings** switch, on by default.
 Spoiler controls appear inline below content ratings on both platforms, without
 another subpage.
 Its label includes small, noninteractive PG-13 and R examples using the actual
@@ -851,13 +871,39 @@ on compact screens and the leading edge on regular-width screens.
 No artwork lookup is needed for these fictional previews.
 
 **Rating sources** selects individual header scores for Movies, TV Shows and Anime.
-Home (including Showcase) and detail headers keep separate profile preferences.
-Existing source switches and priority carry forward, but the numeric limit does not.
-On mobile, **Order** retains native reordering for detail scores. Explicit server
-order still wins. Full title information, spoiler protection and age guidance are independent.
+Home (including Showcase) and detail headers share one profile selection, order and limit,
+stored with the detail settings; `HeroSettingsModel.ratingSources` edits it and
+`effectiveSettings` applies it. Each surface keeps its own **Show ratings** and age
+guidance switches.
+**Maximum ratings shown** defaults to five. Choose 1–10 or **Unlimited**.
+Movies and TV Shows prioritize Rotten Tomatoes critics and audience, IMDb,
+Letterboxd, Metacritic and TMDB, in that order. TMDB fits when any of the
+first five is missing. Anime starts with AniList, MyAnimeList, IMDb and TMDB.
+If a title has none of its category's preferred scores, an uncustomized
+selection shows other applicable scores, starting with Community and Critics.
+Explicit selections never backfill. Earlier defaults adopt the new priority;
+saved overrides, custom orders and empty selections carry forward.
+Connected MDBList scores appear with other detail scores, not in poster menus.
+Choose **Order** on mobile, **Rating order** on TV or the arrows on Mac. Named
+services have separate switches and positions. Priority determines which scores
+fit after merging sources. Servers that specify an order keep it for those scores.
+The full Ratings section has no limit.
+Spoiler protection and age guidance are independent.
 
 Opening the picker samples recent titles from active sources, not the full catalog.
-Each section starts with a preview of its own enabled sources for the chosen category.
+**Available** includes scores found in the sample or available through online lookups.
+**Unavailable** starts collapsed. On Apple TV, its header always shows the
+enabled sources with their scores, so expanding only reveals the switches.
+On iPhone and iPad, the collapsed header shows only enabled missing sources,
+fitting beside the title before wrapping below it.
+Expanding moves the enabled icons into the preview below the title, and each
+score slides out from behind its icon as the icon settles. On collapse, the
+scores tuck away before the icons travel back. Expanding still exposes all
+the switches, including those turned off.
+The server or tracker requirement and switches follow the preview.
+Reduce Motion switches states immediately. Settings search opens
+the row for a missing source. Each section previews its own enabled sources
+up to the shared limit for the chosen category.
 Only partial coverage without an online fallback shows a count, based on distinct
 servers with sampled titles in that category rather than logins or titles.
 Unseen sources stay selectable because missing metadata doesn't prove lack of support.
@@ -1587,7 +1633,7 @@ watch history and planning-list behavior are documented in
   count, and automatic changes together, shared by TV and mobile. **Ratings** and
   **Trailers** each show their current On/Off state and open their detailed
   controls; neither is hidden behind a generic Appearance label.
-  The shared **Rating sources** picker previews selected badges without a count limit.
+  The shared **Rating sources** picker previews selected badges up to the header limit.
   **Hero content sources** is the source-selection page; its link summarizes the
   currently permitted selections using the current app locale for both source
   labels and list formatting. Library, collection, Watchlist variety, and
@@ -1679,8 +1725,8 @@ watch history and planning-list behavior are documented in
   A setting's label and current value form one control, not a detached value pill.
   Appearance contains Theme (including gradient backgrounds and Liquid Glass),
   Cards (with Display Size last), Artwork and Circadian Mode.
-  Screens & Navigation contains App navigation, All screens, Libraries,
-  Movie & show details and Music player. Moving these controls does not change their profile-scoped stores.
+  Screens & Navigation contains App navigation, Libraries,
+  Movie & show details and Music player. Ratings & spoilers is its own category. Moving these controls does not change their profile-scoped stores.
   Playback groups
   audio, autoplay/Up Next, marker skipping, seeking and display fades.
   **Skip intros, credits & more** has one inline toggle and a conditional **Customize**

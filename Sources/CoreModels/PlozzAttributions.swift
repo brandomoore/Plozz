@@ -97,7 +97,7 @@ public enum PlozzAttributions {
                 "Playback is powered by AetherEngine by Vincent Herbst, under "
                 + "LGPL-3.0 with an Apple Store exception. "
                 + "Upstream: https://github.com/superuser404notfound/AetherEngine. "
-                + "Source: https://github.com/brandomoore/AetherEngine/tree/9573780a1f778f9bf2de12c8b85cd6301db38235",
+                + "Source: https://github.com/brandomoore/AetherEngine/tree/b5f08f0bfad1d527f64bbdc09f1041b806e70aca",
             licenses: [.init("LGPL-3.0", family: .lgpl)]
         ),
         PlozzAttribution(

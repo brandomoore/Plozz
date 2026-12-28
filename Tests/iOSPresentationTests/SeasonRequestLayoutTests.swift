@@ -11,6 +11,33 @@ import XCTest
 
 @MainActor
 final class SeasonRequestLayoutTests: XCTestCase {
+    func testPendingMovieHeroFitsApprovalOnOneLineOrShowsRequested() throws {
+        let movie = MediaItem(id: "pending", title: "Movie", kind: .movie, availability: .pending,
+                              locallyValidatedPlayableSource: false)
+        func pill(_ cta: HeroCTA) -> some View {
+            PlozziOSHeroRequestButton(item: movie, request: .init(
+                cta: cta, isRequesting: false, actingName: nil, onRequest: { _ in XCTFail() }
+            ))
+            .environment(\.locale, Locale(identifier: "en"))
+            .environment(\.themePalette, ThemePalette.dark)
+            .environment(\.colorScheme, .dark)
+        }
+        let pending = pill(movie.heroCTA(seerConnected: true))
+        for width in [CGFloat(276), 480] {
+            let image = try capture(pending, width: width, name: "pending-movie-\(Int(width))pt")
+            let recognition = VNRecognizeTextRequest()
+            recognition.recognitionLanguages = ["en-US"]
+            try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([recognition])
+            let text = (recognition.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            XCTAssertTrue(text.contains("Requested"), text)
+            XCTAssertEqual(text.contains("Awaiting Approval"), width == 480, text)
+            let actual = size(pending, width: width)
+            let compact = size(pill(.requested), width: width)
+            XCTAssertEqual(actual.height, compact.height, accuracy: 1)
+            if width == 276 { XCTAssertEqual(actual.width, compact.width, accuracy: 1) }
+        }
+    }
+
     func testMovieHeroShowsTheCompleteUnreleasedRequestStatus() throws {
         let movie = MediaItem(
             id: "future-movie", title: "Future Movie", kind: .movie,

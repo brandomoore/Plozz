@@ -6,15 +6,19 @@ import MetadataKit
 public struct WatchlistRemovalOverlay: View {
     public init() {}
 
+    static var status: LocalizedStringResource {
+        LocalizedStringResource(
+            "watchlist.status.removing", defaultValue: "Removing…",
+            comment: "Status shown over dimmed artwork while a title is being removed from the Watchlist."
+        )
+    }
+
     public var body: some View {
         ZStack {
             Color.black.opacity(0.76)
             VStack(spacing: 10) {
                 ProgressView().controlSize(.large).tint(.white)
-                Text(LocalizedStringResource(
-                    "watchlist.status.removing", defaultValue: "Removing…",
-                    comment: "Status shown over dimmed artwork while a title is being removed from the Watchlist."
-                ))
+                Text(Self.status)
                 .font(.headline.weight(.semibold))
                 .foregroundStyle(.white)
             }

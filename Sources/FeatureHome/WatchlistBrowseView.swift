@@ -20,6 +20,7 @@ public struct WatchlistBrowseView: View {
     @Environment(\.plozzNavigationContentInset) private var navigationContentInset
     #if os(tvOS)
     @Environment(LibraryPresentationSettingsModel.self) private var presentation: LibraryPresentationSettingsModel?
+    @Environment(\.plozzCardFocusStyle) private var focusStyle
     @Namespace private var entryFocusScope
     @State private var hasResolvedEntryFocus = false
     #endif
@@ -38,7 +39,6 @@ public struct WatchlistBrowseView: View {
 
     public var body: some View {
         browser
-        .scrollsTopNavigation()
         #if os(tvOS)
         .focusScope(entryFocusScope)
         .background {
@@ -113,9 +113,9 @@ public struct WatchlistBrowseView: View {
 
     @ViewBuilder private var browser: some View {
         #if os(tvOS)
+        let items = viewModel.state.value?.watchlist ?? []
+        let filtered = MediaRowView.uniqued(viewModel.watchlistBrowse.preferences.items(from: items))
         if presentation?.settings.usesTVList == true {
-            let items = viewModel.state.value?.watchlist ?? []
-            let filtered = MediaRowView.uniqued(viewModel.watchlistBrowse.preferences.items(from: items))
             WatchlistMediaList(
                 items: filtered, spoilers: spoilerSettings, leading: contentLeadingPadding,
                 hasResolvedEntryFocus: $hasResolvedEntryFocus, isPendingRemoval: isPendingRemoval,
@@ -135,6 +135,23 @@ public struct WatchlistBrowseView: View {
                         emptyState(isFiltered: !items.isEmpty)
                     }
                 }
+            }
+            .scrollsTopNavigation()
+        } else if focusStyle.usesSystemEffect, !filtered.isEmpty {
+            let _ = watchlistIntentRevision
+            TVMediaGrid(
+                items: filtered, placeholders: viewModel.watchlistLoadingPlaceholderCount,
+                columns: metrics.posterColumns.count, leading: contentLeadingPadding, trailing: HomeLayout.horizontalPadding,
+                spoilers: spoilerSettings, firstItemOnly: !hasResolvedEntryFocus,
+                onSelect: onSelect, isPendingRemoval: isPendingRemoval, identifier: "watchlist-grid"
+            ) {
+                controls
+                    .padding(.leading, contentLeadingPadding)
+                    .padding(.trailing, HomeLayout.horizontalPadding)
+                    .padding(.top, PlozzTheme.Spacing.large)
+            }
+            .background {
+                NativeFocusRegionObserver(isEnabled: !hasResolvedEntryFocus) { hasResolvedEntryFocus = true }
             }
         } else {
             grid
@@ -171,6 +188,7 @@ public struct WatchlistBrowseView: View {
             .padding(.top, PlozzTheme.Spacing.large)
         }
         .scrollClipDisabled()
+        .scrollsTopNavigation()
     }
 
     private func emptyState(isFiltered: Bool) -> some View {

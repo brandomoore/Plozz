@@ -96,8 +96,45 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
             guard let item = page.items.first(where: { $0.id == id }) else { throw AppError.notFound }
             return item
         }
-        let dto: SiloItem = try await client.request("/catalog/items/\(try SiloAPI.pathComponent(id))")
-        return map(dto)
+        let dto = try await detail(id)
+        let item = map(dto)
+        guard item.kind == .series, item.id == id, trackerWatchHistory?.enabled != true,
+              SeriesSpecialsIndex.shouldLoad,
+              let all = dto.user_data?.episodeCounts,
+              all.remaining > 0, all.total > 1 else { return item }
+        do {
+            let page = try await seasons(id)
+            try Task.checkCancellation()
+            guard try page.nextCursor() == nil else { return item }
+            var seen = Set<Int>()
+            var special: SeriesEpisodeCounts?
+            var total = 0
+            var remaining = 0
+            for season in page.items {
+                guard let number = season.season_number, number >= 0, seen.insert(number).inserted,
+                      season.series_id == nil || season.series_id == id,
+                      let counts = season.user_data?.episodeCounts,
+                      counts.total <= all.total - total else { return item }
+                total += counts.total
+                remaining += counts.remaining
+                if number == 0 { special = counts }
+            }
+            guard total == all.total, remaining == all.remaining,
+                  let special, let regular = all.excluding(special) else { return item }
+            return regular.applying(to: item)
+        } catch let error as AppError where !error.deniesLibraryAccess && !error.interruptsAccountReads {
+            try Task.checkCancellation()
+            PlozzLog.networking.error("Silo season counts unavailable; retaining series totals.")
+            return item
+        }
+    }
+
+    private func detail(_ id: String) async throws -> SiloItem {
+        try await client.request("/catalog/items/\(try SiloAPI.pathComponent(id))")
+    }
+
+    private func seasons(_ id: String) async throws -> SiloCollection<SiloItem> {
+        try await client.request("/catalog/series/\(try SiloAPI.pathComponent(id))/seasons")
     }
 
     public func trailers(for itemID: String) async throws -> [MediaItem] {
@@ -129,10 +166,9 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
                 guard !page.items.isEmpty else { throw AppError.invalidResponse }
             }
         }
-        let parent = try await item(id: itemID)
+        let parent = try await map(detail(itemID))
         if parent.kind == .series {
-            let page: SiloCollection<SiloItem> = try await client.request(
-                "/catalog/series/\(try SiloAPI.pathComponent(itemID))/seasons")
+            let page = try await seasons(itemID)
             return page.items.map {
                 var child = map($0, kind: .season)
                 child.seriesID = itemID
@@ -656,6 +692,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
     private func displayRatings(_ ratings: [SiloRating]) -> [ExternalRating] {
         var seen = Set<String>()
         return ratings.enumerated().compactMap { order, rating in
+            guard rating.source != RatingServiceSource.retiredAverageID else { return nil }
             guard rating.score.isFinite, (0...100).contains(rating.score),
                   !rating.source.isEmpty, !rating.name.isEmpty, !rating.display.isEmpty,
                   seen.insert(rating.source).inserted else {

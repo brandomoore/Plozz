@@ -11,6 +11,8 @@ private struct HomeLiveTVSelectionKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
+    @Entry var isPreparingHomeLiveTV = false
+
     var homeLiveTVSnapshot: HomeLiveTVSnapshot {
         get { self[HomeLiveTVSnapshotKey.self] }
         set { self[HomeLiveTVSnapshotKey.self] = newValue }

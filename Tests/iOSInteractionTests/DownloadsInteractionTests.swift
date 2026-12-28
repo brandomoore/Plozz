@@ -266,9 +266,9 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertFalse(app.collectionViews.buttons["Request Season 2"].exists)
         request.tap()
         XCTAssertTrue(request.waitForNonExistence(timeout: 5))
-        let processing = app.collectionViews.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "Processing")).firstMatch
-        XCTAssertTrue(processing.waitForExistence(timeout: 10), app.debugDescription)
+        let requested = app.collectionViews.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Requested")).firstMatch
+        XCTAssertTrue(requested.waitForExistence(timeout: 10), app.debugDescription)
     }
 
     func testApprovedFutureSeasonShowsReleaseWaitAndPremiereInRequests() {
@@ -289,18 +289,20 @@ final class DownloadsInteractionTests: XCTestCase {
         )).firstMatch.exists)
     }
 
-    func testFutureSeasonPendingApprovalStaysRequestedWithoutPremiereStatus() {
+    func testFutureSeasonPendingApprovalShowsApprovalInsteadOfPremiere() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--requested-future-season", "--pending-approval"]
         app.launch()
         let requests = app.navigationBars.buttons["detail-season-requests"]
         XCTAssertTrue(requests.waitForExistence(timeout: 10))
-        XCTAssertEqual(requests.value as? String, "Requested")
+        XCTAssertEqual(requests.value as? String, "S3 Requested · Awaiting Approval")
         requests.tap()
         XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
         let rows = app.collectionViews.descendants(matching: .any)
         XCTAssertTrue(rows.matching(NSPredicate(format: "label CONTAINS %@", "Season 3"))
             .firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(rows.matching(NSPredicate(format: "label CONTAINS %@", "Requested · Awaiting Approval"))
+            .firstMatch.exists)
         XCTAssertFalse(rows.matching(NSPredicate(format: "label CONTAINS %@", "Premieres")).firstMatch.exists)
     }
 
@@ -429,7 +431,7 @@ final class DownloadsInteractionTests: XCTestCase {
         app.buttons["Main"].tap()
         XCTAssertTrue(app.staticTexts["Default quality"].waitForExistence(timeout: 5))
         app.buttons["1080p"].tap()
-        XCTAssertTrue(app.buttons["Requested"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["Requested · Awaiting Approval"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
     func testMovieHeroRequestsDirectlyAndKeepsDownloadsSeparate() {
@@ -451,11 +453,11 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "Request Movie").count, 1)
         let requestFrame = request.frame
         request.tap()
-        let requested = app.buttons["Requested"]
+        let requested = app.buttons["Requested · Awaiting Approval"]
         XCTAssertTrue(requested.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Close"].exists)
         XCTAssertFalse(request.exists)
-        XCTAssertFalse(toolbar.buttons["Requested"].exists)
+        XCTAssertFalse(toolbar.buttons["Requested · Awaiting Approval"].exists)
         XCTAssertEqual(requestFrame.midY, requested.frame.midY, accuracy: 3)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "movie-requested-on-detail"
@@ -479,7 +481,7 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertTrue(request.isHittable)
         request.tap()
         alert.buttons["Request as Administrator"].tap()
-        XCTAssertTrue(app.buttons["Requested"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Requested · Awaiting Approval"].waitForExistence(timeout: 10))
     }
 
     func testPlayableMovieKeepsDownloadWithoutARequestCheckmark() {

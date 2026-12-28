@@ -188,21 +188,23 @@ private struct HomeLiveTVScope: ViewModifier {
             approval: approval
         )
     }
-    private var snapshot: HomeLiveTVSnapshot {
-        let current = identity
-        return current.approval != nil && presentedIdentity == current ? visible : .empty
+    private func snapshot(for current: Identity) -> HomeLiveTVSnapshot {
+        current.approval != nil && presentedIdentity == current ? visible : .empty
     }
 
     func body(content: Content) -> some View {
+        let current = identity
         content
-            .environment(\.homeLiveTVSnapshot, snapshot)
+            .environment(\.homeLiveTVSnapshot, snapshot(for: current))
+            .environment(\.isPreparingHomeLiveTV, current.approval != nil && current.serverAuthorizationID != nil
+                         && presentedIdentity != current && !model.snapshot.channels.isEmpty)
             .environment(\.openHomeLiveTV, { route in
                 // Recheck local authority at the press, not only at last paint.
                 refresh()
-                guard isAuthorized(), model.request(route, in: snapshot) else { return }
+                guard isAuthorized(), model.request(route, in: snapshot(for: identity)) else { return }
                 if !navigate() { model.cancelRequest() }
             })
-            .onChange(of: identity, initial: true) { old, new in
+            .onChange(of: current, initial: true) { old, new in
                 if old != new {
                     HomeLiveTVRuntime.model(profileID: old.profileID).cancelRequest()
                     model.cancelRequest()

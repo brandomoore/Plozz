@@ -93,7 +93,7 @@ final class MacHomeShelves {
             serverRows = []
         }
         previousRequest = request
-        let accounts = root.customRowAccounts
+        let accounts = root.serverFeedAccounts
         let owners = Set(accounts.map(\.account.id))
         serverRows.removeAll { !owners.contains($0.definition.accountID) }
         let current = { @MainActor [weak self, weak root] in

@@ -135,6 +135,11 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
         controller.setSuspendedByModal(!context.environment.isEnabled)
         if showsSharedControls { controller.autoHideMode = autoHideMode }
         controller.fitsInsideSafeArea = fitsInsideSafeArea
+        #if os(iOS)
+        let layout = context.environment.playerTabletopLayout
+        controller.videoPresentation.updateReflection(height: layout.reflectionHeight, tabletop: layout.isActive,
+                                                     horizontalFoldY: layout.horizontalFoldY)
+        #endif
     }
 
     static func dismantleUIViewController(_ controller: PlayerInputViewController, coordinator: ()) {
@@ -146,6 +151,9 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
 /// loading so engines that require an attached/windowed render target
 /// can initialize before playback reaches `.ready`.
 struct VideoSurfaceContainer: UIViewRepresentable {
+    #if os(iOS)
+    @Environment(\.playerTabletopLayout) private var tabletop
+    #endif
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.playbackReflectionColorScheme) private var reflectionColorScheme
     let engine: any VideoEngine
@@ -164,6 +172,13 @@ struct VideoSurfaceContainer: UIViewRepresentable {
 
     private func updateReflection(_ view: VideoPresentationView) {
         view.ambientMode = ambientMode
+        #if os(iOS)
+        if tabletop.isActive || tabletop.horizontalFoldY != nil {
+            view.updateReflection(height: tabletop.reflectionHeight, isActive: reflectionIsActive,
+                                  tabletop: tabletop.isActive, horizontalFoldY: tabletop.horizontalFoldY)
+            return
+        }
+        #endif
         view.updateReflection(
             height: reflectionHeight, topHeight: topReflectionHeight,
             leftWidth: layoutDirection == .rightToLeft ? trailingReflectionWidth : leadingReflectionWidth,
@@ -383,7 +398,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private var subtitleClock: CADisplayLink?
 
     private let playerInputView = PlayerInputView()
-    private let videoPresentation = VideoPresentationView(frame: .zero)
+    fileprivate let videoPresentation = VideoPresentationView(frame: .zero)
 
     init(
         engine: any VideoEngine, model: PlayerControlsModel, actions: PlayerActions,

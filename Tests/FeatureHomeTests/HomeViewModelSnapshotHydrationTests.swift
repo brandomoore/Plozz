@@ -231,6 +231,63 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         }
     }
 
+    func testFirstServerLayoutWaitSurvivesCancellationButEndsOnProviderFallback() async {
+        let gate = HomeRefreshGate()
+        let entered = expectation(description: "waiting for server layout")
+        var firstLookup = true
+        let home = HomeViewModel(
+            accounts: [resolved(FakeMediaProvider(allItems: []), accountID: "a")],
+            layoutStore: InMemoryHomeLayoutStore(),
+            contentStore: InMemoryHomeContentStore(.init(latest: makeItems(2))),
+            currentVisibility: { .default },
+            prepareHomeVisibility: { _ in
+                guard firstLookup else { return }
+                firstLookup = false
+                entered.fulfill()
+                await gate.wait()
+            }
+        )
+        defer { home.invalidate() }
+        XCTAssertTrue(home.isShowingCachedSnapshot)
+        XCTAssertTrue(home.isAwaitingServerLayout)
+        let load = Task { await home.load() }
+        await fulfillment(of: [entered], timeout: 3)
+        home.cancelPendingLoad()
+        gate.open()
+        await load.value
+        XCTAssertTrue(home.isAwaitingServerLayout)
+        await home.load()
+        XCTAssertFalse(home.isAwaitingServerLayout, "A missing layout must not leave Home on a placeholder.")
+    }
+
+    func testCachedDiscoveryRowsNeverReturnToPlaceholdersAtFirstFanout() async throws {
+        let gate = HomeRefreshGate()
+        defer { gate.open() }
+        let provider = FakeMediaProvider(allItems: [])
+        provider.latestGate = { await gate.wait() }
+        provider.librariesGate = { await gate.wait() }
+        provider.continueWatchingGate = { await gate.wait() }
+        let cached = HomeViewModel.Content(
+            continueWatching: makeItems(1), latest: makeItems(2), watchlist: makeItems(3)
+        )
+        let home = makeViewModel(provider: provider, contentStore: InMemoryHomeContentStore(cached))
+        defer { home.invalidate() }
+        let pending: Set<HomeRowKind> = [.continueWatching, .libraries]
+        XCTAssertEqual(home.loadingRows, pending)
+        let load = Task { await home.loadIfNeeded(for: .default) }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while provider.librariesCallCount == 0, ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        XCTAssertTrue(home.isRefreshing)
+        XCTAssertEqual(home.state.value?.latest, cached.latest)
+        XCTAssertFalse(home.loadingRows.contains(.recentlyAdded))
+        XCTAssertFalse(home.loadingRows.contains(.watchlist))
+        XCTAssertTrue(home.loadingRows.contains(.continueWatching))
+        gate.open()
+        await load.value
+    }
+
     func testLatestPublishesBeforeSlowContinueWatchingCompletes() async {
         let resumeGate = HomeRefreshGate()
         defer { resumeGate.open() }
@@ -313,6 +370,47 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
                       "The late native resume feed must not restore the reset item's progress.")
         XCTAssertNil(home.state.value?.latest.first?.resumePosition)
         XCTAssertEqual(home.state.value?.latest.first?.playedPercentage, 0)
+    }
+
+    func testNavigationLibrariesOnlyReserveAuthorizedRowsUntilInventoryArrives() async throws {
+        func library(_ id: String, account: String = "a", kind: ProviderKind = .jellyfin) -> AggregatedLibrary {
+            AggregatedLibrary(
+                accountID: account, accountName: account, serverName: "Server", providerKind: kind,
+                library: MediaLibrary(id: id, title: id, kind: .movie)
+            )
+        }
+        let movies = library("movies")
+        let known = [library("hidden"), library("old", account: "b"), library("wrong", kind: .plex), movies]
+        let ids = known.map { HomeRowID.library($0.key, kind: .recentlyAdded) }
+        let custom = HomeLibraryVisibility(
+            disabledKeys: ["a:hidden"], rowCustomization: .init(defaults: .custom, order: ids, shown: Set(ids))
+        )
+        var unmerged = HomeLibraryVisibility(mergeLibrariesOnHome: false)
+        unmerged.setLibraryRowEnabled(true, libraryKey: movies.key, kind: .recentlyAdded)
+        for visibility in [custom, unmerged] {
+            let provider = FakeMediaProvider(allItems: [])
+            var authorized = true
+            let home = HomeViewModel(
+                accounts: [resolved(provider, accountID: "a")], layoutStore: InMemoryHomeLayoutStore(),
+                contentStore: InMemoryHomeContentStore(.init(latest: makeItems(1))),
+                currentVisibility: { visibility }, isSnapshotAccessAllowed: { authorized }
+            )
+            defer { home.invalidate() }
+            let cached = try XCTUnwrap(home.state.value)
+            func rows() -> [HomePresentationRow] {
+                home.presentationRows(rows: [], content: cached, visibility: visibility, loadingLibraries: known)
+            }
+            XCTAssertEqual(rows().map(\.id), [.library(movies.key, kind: .recentlyAdded)])
+            guard case let .library(row) = rows().first?.source else { return XCTFail("Missing library slot") }
+            XCTAssertTrue(row.isLoading && row.section.items.isEmpty)
+            XCTAssertTrue(cached.libraries.isEmpty && cached.librarySections.isEmpty)
+            XCTAssertEqual(provider.librariesCallCount, 0)
+            authorized = false
+            XCTAssertTrue(rows().isEmpty)
+            authorized = true
+            await home.load()
+            XCTAssertTrue(rows().isEmpty, "A completed empty inventory supersedes navigation hints.")
+        }
     }
 
     func testUnmergedRowsPublishBeforeSlowResumeAndRemainingLibraryRequests() async {

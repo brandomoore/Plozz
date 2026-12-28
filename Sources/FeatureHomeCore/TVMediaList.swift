@@ -149,7 +149,7 @@ private struct TVMediaPreview: View {
 
     var body: some View {
         let presentation = HeroPresentation(item: item, artworkStyle: .landscape, surface: .home)
-        let settings = hero?.settings ?? .default
+        let settings = hero?.effectiveSettings ?? .default
         let metadataScale = PlozzTypography.heroMetadataScale(local: settings.textSize.scale, app: appTextScale)
         let metadata = PlozzTypography.heroMetadata.scaled(by: metadataScale)
         let synopsis = PlozzTypography.heroDescription.scaled(

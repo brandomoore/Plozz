@@ -45,6 +45,7 @@ struct SettingsSplitRow: Identifiable {
     var presentation: Presentation = .inline
     var route: SettingsRoute?
     var summary: Text?
+    var leadingIcon: AnyView?
     var childRows: (() -> [SettingsSplitRow])?
     var hasGroupedContent = false
     var hasIllustratedContent = false
@@ -562,6 +563,7 @@ private struct SettingsMasterRowLabel: View {
                     .fill(Color.clear)
                     .frame(width: 26)
             }
+            row.leadingIcon
             row.title
                 .font(SettingsRowMetrics.titleFont)
                 .lineLimit(2)

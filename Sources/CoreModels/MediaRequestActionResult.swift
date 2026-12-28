@@ -35,6 +35,7 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
     /// Season premiere calendar day, stored at midnight UTC like MediaItem.releaseDate.
     public var premiereDate: Date?
     public var hasDownloadActivity: Bool
+    fileprivate var isProvisional = false
 
     public init(
         number: Int,
@@ -112,6 +113,10 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
         statusTitle()
     }
 
+    public var isAwaitingApproval: Bool {
+        effectiveRequestStatus == .pending && !isProvisional
+    }
+
     public func isAwaitingRelease(now: Date = Date(), calendar: Calendar = .current) -> Bool {
         effectiveRequestStatus == .processing
             && coverageStatus != .partiallyAvailable
@@ -135,25 +140,15 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
                 : "Request Declined"
         }
         if coverage == .partiallyAvailable {
-            switch effectiveRequestStatus {
-            case .pending: return "Partially Available · Requested"
-            case .processing: return "Partially Available · Processing"
-            case .failed, .declined, .completed, nil: return "Partially Available"
-            }
+            if isAwaitingApproval { return "Partially Available · Requested · Awaiting Approval" }
+            return isInFlight ? "Partially Available · Requested" : "Partially Available"
         }
         if requestStatus == .completed { return "Request Completed" }
-        if effectiveRequestStatus == .pending { return "Requested" }
+        if isAwaitingApproval { return HeroCTA.awaitingApproval.requestStatusTitle }
         if isAwaitingRelease(now: now, calendar: calendar) {
-            return "Requested · Unreleased"
+            return HeroCTA.awaitingRelease.requestStatusTitle
         }
-        if effectiveRequestStatus == .processing { return "Processing" }
-        return switch coverage {
-        case .pending: "Requested"
-        case .processing: "Processing"
-        case .available: "Available"
-        case .partiallyAvailable: "Partially Available"
-        case .unknown, .deleted: "Request"
-        }
+        return isInFlight ? HeroCTA.requested.requestStatusTitle : "Request"
     }
 
     public var statusSystemImage: String {
@@ -163,19 +158,12 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
         }
         if isAwaitingRelease() { return "calendar" }
         switch effectiveRequestStatus {
-        case .pending: return "clock"
-        case .processing: return "arrow.triangle.2.circlepath"
+        case .pending, .processing: return HeroCTA.requested.requestStatusSystemImage
         case .completed: return "checkmark.circle"
         case .failed, .declined: return "exclamationmark.triangle.fill"
         case nil: break
         }
-        return switch coverageStatus {
-        case .pending: "clock"
-        case .processing: "arrow.triangle.2.circlepath"
-        case .available: "checkmark.circle.fill"
-        case .partiallyAvailable: "circle.lefthalf.filled"
-        case .unknown, .deleted: "plus.circle"
-        }
+        return coverageStatus == .partiallyAvailable ? "circle.lefthalf.filled" : "plus.circle"
     }
 
     /// Only missing or in-flight seasons belong in request UI. Available and
@@ -261,6 +249,7 @@ public struct MediaRequestAvailability: Sendable, Equatable {
             updated.status = .pending
             updated.requestFailed = false
             updated.requestStatus = .pending
+            updated.isProvisional = true
             return updated
         }
         return copy
@@ -352,7 +341,7 @@ public struct MediaRequestAvailability: Sendable, Equatable {
         number: Int,
         preferred: MediaSeasonRequestState?
     ) -> MediaSeasonRequestState {
-        MediaSeasonRequestState(
+        var pending = MediaSeasonRequestState(
             number: number,
             title: preferred?.title ?? "Season \(number)",
             status: .pending,
@@ -363,6 +352,8 @@ public struct MediaRequestAvailability: Sendable, Equatable {
             premiereDate: preferred?.premiereDate,
             hasDownloadActivity: preferred?.hasDownloadActivity ?? false
         )
+        pending.isProvisional = true
+        return pending
     }
 
     private static func preferred(
@@ -382,7 +373,7 @@ public struct MediaRequestAvailability: Sendable, Equatable {
             title = lhs.title
         }
         let effectiveWorkflow = coverage == .available ? nil : workflow
-        return MediaSeasonRequestState(
+        var merged = MediaSeasonRequestState(
             number: lhs.number,
             title: title,
             status: coverage,
@@ -394,6 +385,8 @@ public struct MediaRequestAvailability: Sendable, Equatable {
             premiereDate: [lhs.premiereDate, rhs.premiereDate].compactMap { $0 }.min(),
             hasDownloadActivity: lhs.hasDownloadActivity || rhs.hasDownloadActivity
         )
+        merged.isProvisional = effectiveWorkflow == .pending && !lhs.isAwaitingApproval && !rhs.isAwaitingApproval
+        return merged
     }
 
     private static func precedence(of season: MediaSeasonRequestState) -> Int {

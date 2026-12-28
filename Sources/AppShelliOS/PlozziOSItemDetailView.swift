@@ -4,6 +4,7 @@ import CoreModels
 import CoreNetworking
 import CoreUI
 import FeatureHomeCore
+import FeatureSettings
 import FeaturePlayback
 import MediaDownloads
 import MetadataKit
@@ -641,6 +642,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
         let seriesTarget = seriesPlayTarget
         let versionTarget = viewModel.episodeWithEnrichedBadges(seriesTarget ?? detail.item)
         let heroTarget = HeroContentPolicy.detailSubject(focused: versionTarget, root: detail.item)
+        let trailer = viewModel.trailers.first
         let playableHeroTarget = seriesTarget.map(playbackItem(for:))
             ?? detailPlayableItem(for: detail.item)
         let showsPlayPlaceholder = !isDiscoveryItem
@@ -733,9 +735,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
                         }
                         play(selected, fromBeginning: fromBeginning)
                     },
-                    trailerItem: viewModel.trailers.first,
-                    onPlayTrailer: appModel.settings.heroBackground.settings.trailerSources == .off
-                        ? nil : { play($0) },
+                    trailerItem: trailer,
+                    onPlayTrailer: trailer != nil || viewModel.isTrailerLookupPending ? { play($0) } : nil,
                     heroRequest: request,
                     // "Go to Episode" opens the episode's own page, so offer
                     // a way over to its show.
@@ -827,6 +828,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
             .plozzDesktopMediaRailLayout()
         }
 
+        .mdbListDetailRatings(for: detail.item, spoilers: appModel.settings.spoilers.settings,
+                              settings: appModel.settings.detailPage.settings)
         .scrollClipDisabled()
         .scrollDisabled(isInteractivePopActive)
         .background {
@@ -959,7 +962,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
         let availability = requestStatusOverride ?? item.availability
         return PlozziOSHeroRequest(
             cta: MediaItem.heroCTA(
-                availability: availability,
+                availability: item.availability,
+                requestOverride: requestStatusOverride,
                 downloadProgress: item.downloadProgress,
                 hasValidatedPlayableSource:
                     item.hasPlayableLibraryTarget(
@@ -1002,7 +1006,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
             }
             let status: (symbol: String, value: Text) = if canRequest {
                 ("plus.circle", Text("Request Seasons"))
-            } else if presentation.hasFailures || presentation.allActiveRequestsAwaitRelease {
+            } else if presentation.hasFailures || presentation.allActiveRequestsAwaitRelease
+                        || presentation.allActiveRequestsAwaitApproval {
                 (presentation.systemImage, Text(presentation.title))
             } else if availability.hasDownloadActivity || presentation.hasActiveRequests {
                 ("clock", Text("Requested"))
@@ -1924,7 +1929,7 @@ private struct PlozziOSRequestAction: View {
 
     private var requestCTA: HeroCTA {
         MediaItem.heroCTA(
-            availability: availability, downloadProgress: item.downloadProgress,
+            availability: item.availability, requestOverride: availability, downloadProgress: item.downloadProgress,
             hasValidatedPlayableSource: item.hasPlayableLibraryTarget(), seerConnected: true,
             releaseDate: item.releaseDate,
             hasDownloadActivity: item.hasRequestDownloadActivity == true
@@ -1951,16 +1956,8 @@ private struct PlozziOSRequestAction: View {
                         .font(.footnote)
                         .plozzForeground(.secondary)
                 }
-            case .pending:
-                Label("Requested — awaiting approval", systemImage: "clock")
-                    .foregroundStyle(.orange)
-            case .processing:
-                Label(
-                    requestCTA == .awaitingRelease
-                        ? HeroCTA.awaitingRelease.requestStatusTitle : "Library Request Processing",
-                    systemImage: requestCTA == .awaitingRelease
-                        ? "calendar" : "arrow.down.circle"
-                )
+            case .pending, .processing:
+                Label(requestCTA.requestStatusTitle, systemImage: requestCTA.requestStatusSystemImage)
                     .foregroundStyle(.secondary)
             case .partiallyAvailable:
                 Label("Partially available", systemImage: "circle.lefthalf.filled")

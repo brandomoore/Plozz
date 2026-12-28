@@ -25,6 +25,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
     private let entryFocusRegion = NavigationEntryFocusRegionView()
     private let source = DetailTransitionSourceReference()
     private var overlay: (UIView & UIContentView)?
+    private var removalOverlay: UIView?
     private var overlayFocused = false
     private var isConfiguredForDisplay = false
     private var compositedArtwork: NativePosterImageView?
@@ -93,7 +94,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
 
     public func configure(
         item: MediaItem?, spoilerSettings: SpoilerSettings, environment: EnvironmentValues,
-        style: PosterCardView.Style = .poster
+        style: PosterCardView.Style = .poster, isPendingRemoval: Bool = false
     ) {
         let styleChanged = self.style != style
         self.style = style
@@ -130,6 +131,12 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
             hint.locale = environment.locale
             accessibilityValue = String(localized: value) // l10n:content — UIKit boundary; resolved with the current environment locale on every update
             accessibilityHint = String(localized: hint) // l10n:content — UIKit boundary; resolved with the current environment locale on every update
+        }
+        setPendingRemoval(isPendingRemoval)
+        if isPendingRemoval {
+            var status = WatchlistRemovalOverlay.status
+            status.locale = environment.locale
+            accessibilityValue = String(localized: status) // l10n:content — UIKit accessibility boundary
         }
         accessibilityElementsHidden = false
         let hidesThumbnail = item.map { $0.kind == .episode && spoilerSettings.shouldHideThumbnail(for: $0) } ?? false
@@ -321,6 +328,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
             width: width, height: caption.intrinsicContentSize.height
         )
         marker.frame = artworkFrame
+        removalOverlay?.frame = artworkFrame
         entryFocusRegion.frame = bounds
         let plateTop = max(0, Self.focusClearance - metrics.cardInset)
         plate.frame = CGRect(x: 0, y: plateTop, width: bounds.width, height: bounds.height - plateTop)
@@ -353,6 +361,25 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         source.prepare(for: item)
     }
 
+    private func setPendingRemoval(_ pending: Bool) {
+        if pending {
+            if removalOverlay == nil {
+                let locale = environment.locale
+                let view = UIHostingConfiguration {
+                    WatchlistRemovalOverlay().environment(\.locale, locale)
+                }.margins(.all, 0).makeContentView()
+                view.isUserInteractionEnabled = false
+                view.clipsToBounds = true
+                addSubview(view)
+                removalOverlay = view
+            }
+            removalOverlay?.layer.cornerRadius = source.cornerRadius
+        } else {
+            removalOverlay?.removeFromSuperview()
+            removalOverlay = nil
+        }
+    }
+
     func requestFocus() -> Bool {
         if let onRequestFocus { return onRequestFocus() }
         guard canBecomeFocused, window != nil, let system = UIFocusSystem.focusSystem(for: self) else { return false }
@@ -363,6 +390,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
 
     public override func prepareForReuse() {
         super.prepareForReuse()
+        setPendingRemoval(false)
         stopArtworkFade()
         imageTask?.cancel()
         imageTask = nil

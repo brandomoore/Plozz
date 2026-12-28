@@ -82,7 +82,7 @@ final class PlayerAmbientLighting {
 
 extension CALayer {
     @MainActor
-    func setVideoGlowOpacity(_ target: Float, animated: Bool) {
+    func setVideoGlowOpacity(_ target: Float, animated: Bool, fadeIn: TimeInterval = VideoGlowTiming.fadeIn) {
         guard opacity != target else {
             if !animated { removeAnimation(forKey: "visibility") }
             return
@@ -96,7 +96,7 @@ extension CALayer {
         let transition = CABasicAnimation(keyPath: "opacity")
         transition.fromValue = current
         transition.toValue = target
-        transition.duration = target > 0 ? VideoGlowTiming.fadeIn : 0.6
+        transition.duration = target > 0 ? fadeIn : 0.6
         transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         add(transition, forKey: "visibility")
     }

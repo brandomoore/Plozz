@@ -24,6 +24,21 @@ extension EnvironmentValues {
 }
 
 extension PlozziOSAppModel {
+    var homeHeroSetup: HomeHeroSetup? {
+        let generation = profiles.selectionGeneration
+        guard pendingFirstRunStep == .seerr || pendingFirstRunStep == .theme
+                || (profileOnboardingID == profiles.activeProfileID
+                    && [.seerr, .theme, .navigation, .lockOffer].contains(profileOnboardingStep)),
+              permitsSourceSetup(generation: generation), !isOfflineMode,
+              !requiresLaunchProfileSelection || didCompleteLaunchProfileSelection,
+              pendingIdentityAccount == nil, pendingLibrarySelection == nil,
+              plexHomeUsers.pendingPlexUserSelection == nil else { return nil }
+        return HomeHeroSetup(
+            scope: navigationLibrariesScopeKey, selection: generation, accounts: accountsProviders,
+            visibility: settings.homeVisibility, settings: settings.hero.effectiveSettings
+        )
+    }
+
     var activeMDBListService: MDBListService? {
         mdbListService.availableForPresentation(
             isAuthorized: allowsHomeContentAccess && !isOfflineMode && trackersAreScopedToActiveProfile,
@@ -31,19 +46,25 @@ extension PlozziOSAppModel {
         )
     }
 
-    var homeModelKey: String {
+    var isPreparingHomeCatalog: Bool {
+        allowsHomeContentAccess && !isOfflineMode && !profiles.activeProfile.isKids
+            && mdbListService.supportsDeviceAuthorization && !trackersAreScopedToActiveProfile
+    }
+
+    var homeCatalogKey: String {
         let scope = navigationLibrariesScopeKey
+        if isPreparingHomeCatalog { return "\(scope)#mdblist:preparing" }
         return activeMDBListService?.homeModelKey(scope: scope) ?? scope
     }
 
     func makeMDBListHome() -> MDBListHomeContext? {
         guard let service = activeMDBListService else { return nil }
-        let modelKey = homeModelKey
+        let modelKey = homeCatalogKey
         return MDBListHomeRuntime.make(
             reader: service.homeReader, identitySources: identityIndex.identitySourcesProvider,
-            isCurrent: { [weak self] in self?.homeModelKey == modelKey },
+            isCurrent: { [weak self] in self?.homeCatalogKey == modelKey },
             allowsDiscovery: { [weak self] in
-                guard let self, homeModelKey == modelKey else { return false }
+                guard let self, homeCatalogKey == modelKey else { return false }
                 return profiles.activeProfile.allowsMDBListDiscovery(on: accountsProviders.homeAccounts.map(\.account))
             }
         )
@@ -88,6 +109,7 @@ extension PlozziOSAppModel: SiriVideoCatalogSource {
 
 public struct PlozziOSRootView: View {
     @Environment(\.colorScheme) private var systemColorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// The reader's text size. Feeds `PlozzMetrics` so the shared type/geometry
     /// table rebuilds when it changes (see where the metrics are injected below).
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -306,7 +328,8 @@ public struct PlozziOSRootView: View {
     }
 
     private var appDownloadContent: some View {
-        Group {
+        let setup = appModel.homeHeroSetup
+        return Group {
             if !appModel.canEnterApp {
                 PlozziOSOnboardingView(appModel: appModel)
             } else if showsLaunchProfilePicker || (showingProfileSwitcher && !appModel.allowsHomeContentAccess
@@ -343,6 +366,15 @@ public struct PlozziOSRootView: View {
                 .allowsHitTesting(!showingProfileSwitcher)
                 .accessibilityHidden(showingProfileSwitcher)
             }
+        }
+        .task(id: setup, priority: .utility) {
+            guard let setup else { return }
+            await setup.prepare(
+                accounts: appModel.accountsProviders, layout: appModel.settings.homeVisibility,
+                artwork: appModel.settings.cardStyle.artwork,
+                style: horizontalSizeClass == .compact ? .compactPortrait : .landscape,
+                isCurrent: { appModel.homeHeroSetup == setup }
+            )
         }
         .onChange(of: appModel.isOfflineMode) { _, _ in
             heroTrailerController.stop()
@@ -571,6 +603,11 @@ public struct PlozziOSRootView: View {
         }
         homeEntrance = .init(origin: origin, profileID: appModel.profiles.activeProfileID,
                              generation: appModel.profiles.selectionGeneration)
+        let model = homeViewModelBox.value(forKey: appModel.navigationLibrariesScopeKey, onDiscard: { $0.invalidate() }) {
+            PlozziOSTabShell.makeHomeViewModel(appModel: appModel)
+        }
+        let visibility = appModel.settings.homeVisibility.visibility
+        Task { await model.loadIfNeeded(for: visibility) }
     }
 
     // This is only a presentation delay, never another admission decision.
@@ -622,7 +659,6 @@ public struct PlozziOSRootView: View {
 
     private var appContent: some View {
         setupPresentationContent
-        .mdbListTitleActions(service: appModel.activeMDBListService)
         .environment(\.mdbListService, appModel.activeMDBListService)
         .plozzOpaqueNavigationChrome()
         .environment(contentRefreshCoordinator)
@@ -1435,7 +1471,7 @@ struct PlozziOSTabShell: View {
     let homeViewModelBox: LazyViewState<HomeViewModel>
     @Environment(\.plozziOSUpcomingFeedLoader) private var upcomingFeedLoader
     var sharedHomeViewModel: HomeViewModel {
-        homeViewModelBox.value(forKey: appModel.homeModelKey, onDiscard: { $0.invalidate() }) {
+        homeViewModelBox.value(forKey: homeContentIdentity, onDiscard: { $0.invalidate() }) {
             Self.makeHomeViewModel(appModel: appModel)
         }
     }
@@ -1590,6 +1626,15 @@ struct PlozziOSTabShell: View {
                 default: return libraryKeys.contains(key) ? .library(key) : nil
                 }
             }
+    }
+
+    static func homeRowFallbacks(
+        appModel: PlozziOSAppModel, viewModel: HomeViewModel, preparingLiveTV: Bool
+    ) -> HomePresentationRow.Fallbacks {
+        viewModel.presentationFallbacks(
+            upcomingAvailable: appModel.isLiveTVProfileAuthorized && navigationAvailability(appModel: appModel).hasUpcomingContent,
+            preparingLiveTV: preparingLiveTV
+        )
     }
 
     private static func navigationAvailability(appModel: PlozziOSAppModel) -> NavigationContentAvailability {
@@ -1917,12 +1962,11 @@ struct PlozziOSTabShell: View {
     static func makeHomeViewModel(
         appModel: PlozziOSAppModel
     ) -> HomeViewModel {
-        let scope = appModel.homeModelKey
-        return HomeViewModel(
+        let scope = appModel.navigationLibrariesScopeKey
+        let model = HomeViewModel(
             accounts: appModel.accountsProviders.homeAccounts,
             profileNamespace: appModel.profiles.activeNamespace,
             trackerWatchHistory: appModel.accountsProviders.trackerWatchHistory,
-            mdbListHome: appModel.makeMDBListHome(),
             contentStore: appModel.isOfflineMode
                 ? NoOpHomeContentStore()
                 : HomeContentStore(namespace: appModel.profiles.activeNamespace),
@@ -1932,17 +1976,22 @@ struct PlozziOSTabShell: View {
             },
             prepareHomeVisibility: { [weak appModel] load in
                 guard let appModel else { return }
-                await appModel.settings.homeVisibility.prepareServerDefaults(
-                    accounts: appModel.accountsProviders.homeAccounts, homeLoad: load
+                let visibility = appModel.settings.homeVisibility
+                await visibility.prepareServerDefaults(
+                    accounts: appModel.accountsProviders.homeAccounts, homeLoad: load,
+                    isCurrent: {
+                        appModel.settings.homeVisibility === visibility && appModel.allowsHomeContentAccess
+                            && appModel.navigationLibrariesScopeKey == scope
+                    }
                 )
             },
             isLoadingAllowed: { [weak appModel] in
                 guard let appModel else { return false }
-                return appModel.allowsHomeContentLoading && appModel.homeModelKey == scope
+                return appModel.allowsHomeContentLoading && appModel.navigationLibrariesScopeKey == scope
             },
             isSnapshotAccessAllowed: { [weak appModel] in
                 guard let appModel else { return false }
-                return appModel.allowsHomeContentAccess && appModel.homeModelKey == scope
+                return appModel.allowsHomeContentAccess && appModel.navigationLibrariesScopeKey == scope
             },
             sectionDiagnostics: appModel.settings.homeVisibility.sectionDiagnostics,
             pendingWatchMutations: { [weak appModel] in
@@ -1955,6 +2004,8 @@ struct PlozziOSTabShell: View {
             accountsAreResolved: appModel.accountsProviders.hasResolvedAccounts,
             droppedShows: .shared
         )
+        model.updateMDBListHome(appModel.makeMDBListHome(), isPreparing: appModel.isPreparingHomeCatalog)
+        return model
     }
 
     private var contentAwareTabs: some View {
@@ -2026,6 +2077,9 @@ struct PlozziOSTabShell: View {
             if phase == .active { sharedHomeViewModel.upcoming.refreshIfStale() }
         }
         .homeEditorSnapshot(sharedHomeViewModel)
+        .onChange(of: appModel.homeCatalogKey, initial: true) { _, _ in
+            sharedHomeViewModel.updateMDBListHome(appModel.makeMDBListHome(), isPreparing: appModel.isPreparingHomeCatalog)
+        }
         .onChange(of: appModel.allowsHomeContentLoading, initial: true) { _, allowed in
             if !allowed { sharedHomeViewModel.cancelPendingLoad() }
         }
@@ -2106,17 +2160,20 @@ struct PlozziOSTabShell: View {
             if appModel.profiles.activeProfile.needsSetup {
                 Color.clear
             } else {
-                contentAwareTabs
-                    .homeAmbientGradientScope(homeContentIdentity)
-                    .overlay {
-                        if let music = appModel.music, music.authorizationID != nil {
-                            MusicPlayerOverlay(
-                                session: music.player, hasBottomBar: hasVisibleBottomTabBar && !usesVerticalToolbar,
-                                contentLeft: sidebarGeometry.isVisible ? sidebarGeometry.coveredWidth : 0,
-                                appearance: music.settings.appearance
-                            )
-                        }
+                GeometryReader { proxy in
+                    contentAwareTabs
+                        .environment(\.plozziOSHomeWindowTop, proxy.safeAreaInsets.top)
+                }
+                .homeAmbientGradientScope(homeContentIdentity)
+                .overlay {
+                    if let music = appModel.music, music.authorizationID != nil {
+                        MusicPlayerOverlay(
+                            session: music.player, hasBottomBar: hasVisibleBottomTabBar && !usesVerticalToolbar,
+                            contentLeft: sidebarGeometry.isVisible ? sidebarGeometry.coveredWidth : 0,
+                            appearance: music.settings.appearance
+                        )
                     }
+                }
             }
         }
         .onChange(of: appModel.profiles.activeProfile.needsSetup, initial: true) { _, needsSetup in
@@ -2302,7 +2359,7 @@ struct PlozziOSTabShell: View {
             .environment(\.mdbListService, appModel.activeMDBListService)
             .environment(\.themeMusicPreviewResolver, {
                 try await ThemeMusicPreviewResolver.resolve(
-                    content: homeViewModelBox.existingValue(forKey: appModel.homeModelKey)?.state.value,
+                    content: homeViewModelBox.existingValue(forKey: homeContentIdentity)?.state.value,
                     accounts: appModel.accountsProviders.homeAccounts
                 )
             })

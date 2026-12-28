@@ -158,7 +158,9 @@ struct ShareWatchStateService: Sendable {
                    let scope = ShareCatalogID.seasonComponents(forSeasonID: item.id) {
                     episodes = bySeason[scope.season].map { Array($0.values) } ?? []
                 } else {
-                    episodes = bySeason.values.flatMap { $0.values }
+                    episodes = bySeason.flatMap { season, records in
+                        season == 0 && bySeason.count > 1 ? [] : Array(records.values)
+                    }
                 }
                 result[index] = Self.stampedContainer(
                     item, episodes: episodes, keepingActiveRewatches: keepingActiveRewatches

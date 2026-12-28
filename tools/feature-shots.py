@@ -4,6 +4,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import ExitStack, contextmanager
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -95,28 +96,82 @@ def runtime_for(platform, runtimes):
     return kind, runtime["identifier"]
 
 
+def _use_sim_pool():
+    setting = os.environ.get("PLOZZ_SIM_POOL")
+    if setting == "0":
+        return False
+    if not setting and (os.environ.get("CI") == "true" or os.environ.get("GITHUB_ACTIONS") == "true"):
+        return False
+    return True
+
+
 @contextmanager
 def owned(platform, runtimes, pool):
     kind, runtime = runtime_for(platform, runtimes)
-    name = f"Plozz feature {platform} {uuid.uuid4().hex[:8]}"
-    device = str(uuid.UUID(simctl("create", name, kind, runtime))).upper()
-    probe.report(created=device, name=name)
-    try:
+    if not _use_sim_pool():
+        name = f"Plozz feature {platform} {uuid.uuid4().hex[:8]}"
+        device = str(uuid.UUID(simctl("create", name, kind, runtime))).upper()
+        probe.report(created=device, name=name)
+        try:
+            boot = pool.submit(simctl, "bootstatus", device, "-b", timeout=240)
+            try:
+                yield device, boot
+            finally:
+                if not boot.cancel():
+                    # The consumer checks the result. Don't mask an earlier capture
+                    # error with a secondary boot failure during teardown.
+                    wait([boot])
+        finally:
+            try:
+                devices = json.loads(simctl("list", "devices", "-j"))["devices"]
+                if any(d["udid"] == device and d["state"] != "Shutdown" for d in devices.get(runtime, [])):
+                    simctl("shutdown", device)
+            finally:
+                simctl("delete", device)
+        return
+
+    pool_dir = Path(os.environ.get("PLOZZ_SIM_POOL_DIR") or (Path.home() / ".local/state/plozz-sim-pool"))
+    if pool_dir.is_symlink():
+        raise ValueError("Refusing redirected simulator pool")
+    pool_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = pool_dir / f"{platform}-0.lock"
+    if lock_path.is_symlink():
+        raise ValueError("Refusing redirected simulator pool lock")
+    pool_name = f"Plozz-Pool-{platform}-0"
+    host_bundle = probe.TV_HOST if platform == "tv" else probe.MOBILE_HOST
+    with lock_path.open("a") as lock_fh:
+        try:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"Waiting for warm {platform} simulator pool lock...", file=sys.stderr, flush=True)
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        devices = json.loads(simctl("list", "devices", "-j"))["devices"]
+        existing = next(
+            (
+                d["udid"]
+                for d in devices.get(runtime, [])
+                if d.get("isAvailable") and d.get("name") == pool_name and d.get("deviceTypeIdentifier") == kind
+            ),
+            None,
+        )
+        if existing:
+            device = str(uuid.UUID(existing)).upper()
+            probe.report(reused=device, name=pool_name)
+        else:
+            device = str(uuid.UUID(simctl("create", pool_name, kind, runtime))).upper()
+            probe.report(created=device, name=pool_name)
         boot = pool.submit(simctl, "bootstatus", device, "-b", timeout=240)
         try:
             yield device, boot
         finally:
             if not boot.cancel():
-                # The consumer checks the result. Don't mask an earlier capture
-                # error with a secondary boot failure during teardown.
                 wait([boot])
-    finally:
-        try:
-            devices = json.loads(simctl("list", "devices", "-j"))["devices"]
-            if any(d["udid"] == device and d["state"] != "Shutdown" for d in devices.get(runtime, [])):
-                simctl("shutdown", device)
-        finally:
-            simctl("delete", device)
+            subprocess.run(
+                ["xcrun", "simctl", "terminate", device, host_bundle],
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )
 
 
 def sample(path):

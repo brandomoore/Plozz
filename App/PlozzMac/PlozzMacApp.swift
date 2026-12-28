@@ -45,7 +45,6 @@ struct PlozzMacApp: App {
         Window(Text(verbatim: "Plozz"), id: "main") {
             if let session = windowSession {
                 MacRootView(session: session)
-                    .frame(minWidth: 760, minHeight: 480)
             } else {
                 EmptyTestScene()
             }
@@ -60,7 +59,7 @@ struct PlozzMacApp: App {
             if !Self.isTesting { openWindow(id: "main") }
         }
         .commands {
-            MacMediaCommands()
+            MacMediaCommands(windowSession: windowSession)
             #if PLOZZ_DIRECT
             CommandGroup(after: .appInfo) {
                 Button(MacSoftwareUpdateSettings.checkTitle) { updates.check() }

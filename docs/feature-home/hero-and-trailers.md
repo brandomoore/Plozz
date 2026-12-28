@@ -7,8 +7,14 @@
 Trailer discovery and playback honor the active profile's `trailerSources`
 policy in `HeroBackgroundSettings`. Off skips trailer-specific provider and
 metadata lookups; Server only also excludes server-supplied and cached YouTube
-links. Ordinary metadata and non-trailer extras remain independent. Allowed
-manual trailers are prepared during detail loading, not on button press.
+links. Ordinary metadata and non-trailer extras remain independent.
+
+On TV and mobile, opening detail starts manual trailer lookup as soon as the
+source is resolved, without waiting for seasons, resume data or a timer. Discover
+can use a known TMDb ID while artwork and availability load; otherwise it uses
+the enriched identity after checking for a library match. Leaving cancels the
+lookup. Browsing cards does not prefetch manual trailer links.
+
 Policy changes filter visible actions immediately, fence pending results, and
 refresh allowed sources without caching disabled lookups as missing trailers.
 Home and detail autoplay use the effective settings rather than the stored
@@ -137,13 +143,22 @@ for a covered page, another item's theme, or a settings preview.
   New profiles enable Continue Watching, Recently Added, Random from Library,
   and Watchlist; Collections is opt-in. They include Discovery in the carousel
   only while Seerr is configured.
-  On Apple TV, a cold hero waits for the Home feeds its sources use, not every
-  shelf. If Continue Watching is first, its merged live feed can supply one
-  slide without waiting for other selected shelves or for Random, Discovery,
-  or Collections to respond. The usual artwork, watch-state and metadata checks
-  still run before it appears. This opening slide is not saved to disk.
-  The full lineup keeps it in place if its resume feed is unchanged. A slow
-  higher-priority source is not replaced by a lower-priority title.
+  On Apple TV, iPhone and iPad, a cold hero can show one live slide from
+  Continue Watching, Recently Added or Watchlist while later sources load.
+  For example, a new viewer with no history can see a recent movie before
+  Random responds. A higher-priority feed must answer empty before Home skips
+  it. A cached row is not a live answer. The opener follows the usual watch
+  rules and is not saved as a lineup. Apple TV checks the first candidate's
+  artwork before looking ahead; mobile can use direct artwork immediately.
+  The full curation replaces the opener if its source or eligibility changes.
+
+  During appearance setup, after the viewer and libraries are confirmed,
+  Home can sample leading Continue Watching and Recently Added feeds and
+  warm one preview image. Setup previews and hero-only metadata reads skip
+  optional Season 0 badge lookups. This does not start Discovery, a tracker refresh,
+  or a watchlist import. Changing the viewer, credentials or library selection
+  invalidates the work. The authorized Home model starts loading during
+  profile entry and still checks live history before offering a resume target.
   Explicitly toggling Discovery saves that profile's choice, independent of later
   connections or disconnections. Other Hero edits retain the automatic default,
   and temporary Seerr reachability failures do not change it. Existing saved
@@ -164,8 +179,9 @@ for a covered page, another item's theme, or a settings preview.
   The next title’s metadata fades in together over 0.24 seconds;
   its certification and review scores fade in place, without sliding sideways.
   VoiceOver exposes the artwork as More Info with the current title.
-  On iPhone, the navigation stack moves the whole Home page as detail opens
-  and closes. On iPad, Home stays stationary beneath a pushed detail page.
+  Like poster cards, the hero uses the native interactive zoom to open and
+  return. Its source is the displayed artwork and reflection, including the
+  area behind a side toolbar, not the narrower transparent tap target.
   Opening an episode/season's parent show keeps the known hero artwork and title
   visible while the provider resolves the series, on both iPhone and iPad.
   This read-only preview does not start trailers or expose playback actions;

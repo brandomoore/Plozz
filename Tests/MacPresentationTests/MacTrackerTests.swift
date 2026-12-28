@@ -1,6 +1,6 @@
 import AniListService
 import AppKit
-import CoreModels
+@testable import CoreModels
 import CoreNetworking
 import CoreTrackerAuth
 import FeatureAuthCore
@@ -10,6 +10,7 @@ import MDBListService
 import MediaDownloads
 @testable import MetadataKit
 import PublicMetaDBService
+@testable import SeerService
 import SimklService
 import SwiftUI
 import Synchronization
@@ -20,6 +21,7 @@ import XCTest
 @testable import AppShellMac
 @testable import EnginePlozzigenMac
 @testable import TrackerRuntime
+@testable import TrackerSettingsUI
 
 @MainActor
 final class MacTrackerTests: XCTestCase {
@@ -276,6 +278,7 @@ final class MacTrackerTests: XCTestCase {
 
     func testTrackerListPreservesBrandColorsInBothAppearances() throws {
         let fixture = try Fixture()
+        fixture.enablesLists = true
         defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
         let session = try fixture.session()
         defer { fixture.close(session) }
@@ -296,7 +299,7 @@ final class MacTrackerTests: XCTestCase {
             let scale = rgb.pixelsWide / 480
             var missing: [String: (Int, Int, Int)] = [
                 "Trakt": (100, 56, 208), "WeTrakr": (86, 78, 243), "AniList": (0, 170, 255),
-                "MyAnimeList": (47, 82, 162), "Last.fm": (227, 27, 35)
+                "MyAnimeList": (47, 82, 162), "Last.fm": (227, 27, 35), "MDBList": (66, 132, 202)
             ]
             for y in stride(from: 0, to: rgb.pixelsHigh, by: 2 * scale) {
                 for x in stride(from: 24 * scale, to: 70 * scale, by: 3 * scale) {
@@ -311,6 +314,25 @@ final class MacTrackerTests: XCTestCase {
                 if missing.isEmpty { break }
             }
             XCTAssertTrue(missing.isEmpty, "Missing original colors in \(scheme): \(missing.keys)")
+        }
+    }
+
+    func testTrackerTilesKeepRoundedEdgesAndInsetWordmarks() throws {
+        for page in SettingsSearchPage.trackerPages(weTrakr: true, music: true, mdbList: true) {
+            let renderer = ImageRenderer(content: TrackerMark(page: page, size: 34))
+            renderer.scale = 2
+            let tile = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            for x in [1, tile.pixelsWide - 2] {
+                XCTAssertEqual(try XCTUnwrap(tile.colorAt(x: x, y: 1)).alphaComponent, 0, "\(page)")
+                XCTAssertEqual(try XCTUnwrap(tile.colorAt(x: x, y: tile.pixelsHigh / 2)).alphaComponent, 1, "\(page) should use its own artwork")
+            }
+            if page == .myanimelist || page == .wetrakr {
+                // The white letters should leave at least three points of blue on each side.
+                for x in [6, tile.pixelsWide - 7] {
+                    let reds = try (0..<tile.pixelsHigh).map { try XCTUnwrap(tile.colorAt(x: x, y: $0)).redComponent }
+                    XCTAssertLessThan(try XCTUnwrap(reds.max()), 0.7, "\(page)")
+                }
+            }
         }
     }
 
@@ -352,7 +374,8 @@ final class MacTrackerTests: XCTestCase {
         let list = try XCTUnwrap(sidebar(in: host))
         let groups = MacPlaybackSettings(session: session).sidebarGroups
         XCTAssertEqual(groups.map(\.title.key), ["Watching", "Personalization", "Connections", "Manage Plozz", "About"])
-        let sidebarRows = groups.flatMap { [MacPlaybackSettings.Page?.none] + $0.pages.map(Optional.some) }
+        XCTAssertEqual(groups.last?.pages, [.support, .about])
+        let sidebarRows = groups.dropLast().flatMap { [MacPlaybackSettings.Page?.none] + $0.pages.map(Optional.some) }
         XCTAssertEqual(list.numberOfRows, sidebarRows.count)
         XCTAssertEqual(list.selectedRow, sidebarRows.firstIndex(of: .appearance))
         let trackerRow = try XCTUnwrap(sidebarRows.firstIndex(of: .trackers))
@@ -416,16 +439,13 @@ final class MacTrackerTests: XCTestCase {
         XCTAssertNil(fixture.listTokens.load())
     }
 
-    func testMDBListTitleMenuRatesAndUpdatesOnlyTheDirectWatchlistThenRetires() async throws {
-        let fixture = try Fixture()
+    func testUnmatchedDiscoverDetailRatesAndUpdatesOnlyTheDirectWatchlistThenRetires() async throws {
+        let server = try LoopbackHTTPServer { _ in .json(#"{"Items":[],"TotalRecordCount":0}"#) }
+        addTeardownBlock { await server.stop() }
+        let fixture = try await Fixture(serverURL: server.start())
         defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
         let path = "/sync/state/movie/tmdb"
-        fixture.lists.stubSequence(pathSuffix: path, jsons: [
-            #"{"type":"movie","provider":"tmdb","items":[{"id":24,"watchlist":false}]}"#,
-            #"{"type":"movie","provider":"tmdb","items":[{"id":24,"rating_precise":8.5,"watchlist":false}]}"#,
-            #"{"type":"movie","provider":"tmdb","items":[{"id":24,"rating_precise":8.5,"watchlist":true}]}"#,
-            #"{"type":"movie","provider":"tmdb","items":[{"id":24,"rating_precise":8.5,"watchlist":false}]}"#
-        ])
+        fixture.lists.stub(pathSuffix: path, json: #"{"type":"movie","provider":"tmdb","items":[{"id":24,"watchlist":false}]}"#)
         fixture.lists.stub(pathSuffix: "/sync/ratings", json: #"{"updated":{"movies":1}}"#)
         fixture.lists.stub(pathSuffix: "/tmdb/movie/24", json: #"{"id":24,"ratings":[{"source":"imdb","value":7.3}]}"#)
         fixture.lists.stub(pathSuffix: "/watchlist/items/add", json: #"{"added":1}"#)
@@ -434,35 +454,39 @@ final class MacTrackerTests: XCTestCase {
         defer { fixture.close(session) }
         let service = try XCTUnwrap(session.library?.activeMDBList)
         service.setTrackingEnabled(false)
-        let movie = MediaItem(id: "film", title: "Orbit", kind: .movie, providerIDs: ["Tmdb": "24"],
-                              sourceAccountID: session.library?.account.id)
-        let host = NSHostingView(rootView: Menu("Actions") { MacProviderActions(item: movie) }
-            .frame(width: 180, height: 80).modifier(MacTitleActions()).environment(session)
+        let library = try XCTUnwrap(session.library)
+        let configuration = MacDiscovery.Configuration(connections: InMemorySeerAccountConnectionStore()) {
+            SeerService(connectionStore: InMemorySeerConnectionStore(), http: SeerRecordingHTTPClient())
+        }
+        library.viewer.discovery = MacDiscovery(session: session, root: library, profile: try XCTUnwrap(session.activeProfile),
+                                                configuration: configuration)
+        let scope = try XCTUnwrap(library.searchDiscovery?.audience)
+        let movie = MediaItem(id: "seer:movie:24", title: "Orbit", kind: .movie, providerIDs: ["Tmdb": "24"],
+                              locallyValidatedPlayableSource: false)
+        let host = NSHostingView(rootView: MacDiscoverDestination(library: library, route: .init(scope: scope, content: .title(movie)))
+            .background { MacPageBackground() }.modifier(MacTitleActions()).environment(session)
             .environment(\.locale, Locale(identifier: "en_US")))
-        let window = offscreenWindow(size: .init(width: 180, height: 80))
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
         window.contentView = host
         window.orderFront(nil)
         defer { window.close() }
-        await Task.yield()
-        host.layoutSubtreeIfNeeded()
-        try await choose("MDBList") { try click(window, at: .init(x: 90, y: 40)) }
-        try await waitForSheet(window, open: true)
-        let sheet = try XCTUnwrap(window.attachedSheet)
-        let content = try XCTUnwrap(sheet.contentView)
-        let rating = try await renderedPoint("Not rated", in: content)
-        try await choose("8.5 / 10") { try click(sheet, at: rating) }
-        _ = try await renderedPoint("8.5", in: content)
-        try await press("Add to MDBList watchlist", in: content)
-        try await press("Remove from MDBList watchlist", in: content)
-        _ = try await renderedPoint("Add to MDBList watchlist", in: content)
-        XCTAssertEqual(fixture.lists.sentPaths.filter { $0 != "/user" },
-                       [path, "/sync/ratings", path, "/watchlist/items/add", path, "/watchlist/items/remove", path])
-        try await press("Show ratings", in: content)
-        _ = try await renderedPoint("7.3", in: content)
+        _ = try await renderedPoint("7.3", in: host)
+        let rating = try await renderedPoint("Rate", in: host)
+        try await choose("8.5 / 10") { try click(window, at: rating) }
+        for action in ["Add to MDBList watchlist", "Remove from MDBList watchlist"] {
+            let point = try await renderedPoint("8.5", in: host)
+            let changed = expectation(forNotification: .mdbListCatalogDidChange, object: nil)
+            try await choose(action) { try click(window, at: point) }
+            await fulfillment(of: [changed], timeout: 3)
+        }
+        _ = try await renderedPoint("8.5", in: host, capture: "Mac-Discover-Ratings")
+        let calls = fixture.lists.sentPaths.filter { $0 != "/user" }
+        XCTAssertEqual(calls.prefix(2).sorted(), [path, "/tmdb/movie/24"])
+        XCTAssertEqual(Array(calls.dropFirst(2)), ["/sync/ratings", "/watchlist/items/add", "/watchlist/items/remove"])
         XCTAssertFalse(service.isWatchlistEnabled)
         XCTAssertFalse(service.isTrackingEnabled)
         session.addProfile(named: "Second")
-        try await waitForSheet(window, open: false)
+        _ = try await renderedPoint("Discover unavailable", in: host)
         XCTAssertFalse(service.permitsTracking())
     }
 
@@ -470,41 +494,26 @@ final class MacTrackerTests: XCTestCase {
         let fixture = try Fixture()
         defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
         let path = "/sync/state/show/tmdb"
-        fixture.lists.stubSequence(pathSuffix: path, jsons: [
-            #"{"type":"show","provider":"tmdb","items":[{"id":77,"rating_precise":7.5}]}"#,
-            #"{"type":"show","provider":"tmdb","items":[{"id":77}]}"#
-        ])
+        fixture.lists.stub(pathSuffix: path, json: #"{"type":"show","provider":"tmdb","items":[{"id":77,"rating_precise":7.5}]}"#)
+        fixture.lists.stub(pathSuffix: "/tmdb/show/77", json: #"{"id":77,"ratings":[]}"#)
         fixture.lists.stub(pathSuffix: "/sync/ratings/remove", json: #"{"removed":{"shows":1}}"#)
         let session = try await fixture.connectedListsSession()
         defer { fixture.close(session) }
         let library = try XCTUnwrap(session.library)
+        library.home.setEnabled(false, for: "\(library.account.id):hidden")
         let show = MediaItem(id: "series", title: "Orbit", kind: .series, providerIDs: ["Tmdb": "77"],
-                             sourceAccountID: library.account.id)
-        let host = NSHostingView(rootView: HStack {
-            MacDetailActions(library: library, item: show, downloadVersion: nil, trailer: nil, versions: [],
-                             checkedVersions: true, versionID: .constant(nil), quality: .constant(.original),
-                             loadingVersions: .constant(false)) { _, _ in XCTFail("Unexpected server action") }
-        }
-        .frame(width: 300, height: 80, alignment: .trailing)
-        .modifier(MacTitleActions()).environment(session).environment(\.locale, Locale(identifier: "en_US")))
-        let window = offscreenWindow(size: .init(width: 300, height: 80))
+                             locallyValidatedPlayableSource: false)
+        let host = NSHostingView(rootView: MacDetail(library: library, item: show)
+            .background { MacPageBackground() }.modifier(MacTitleActions())
+            .environment(session).environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 1080, height: 720))
         window.contentView = host
         window.orderFront(nil)
         defer { window.close() }
-        await Task.yield()
-        host.layoutSubtreeIfNeeded()
-        try await choose("MDBList", inspect: { menu in
-            XCTAssertEqual(menu.items.filter { !$0.isHidden && $0.isEnabled }.map(\.title), ["MDBList"])
-        }) { try click(window, at: .init(x: 282, y: 40)) }
-        try await waitForSheet(window, open: true)
-        let sheet = try XCTUnwrap(window.attachedSheet)
-        let content = try XCTUnwrap(sheet.contentView)
-        let point = try await renderedPoint("7.5", in: content)
-        try await choose("Remove rating") { try click(sheet, at: point) }
-        _ = try await renderedPoint("Not rated", in: content)
-        XCTAssertEqual(fixture.lists.sentPaths.filter { $0 != "/user" }, [path, "/sync/ratings/remove", path])
-        try await press("Done", in: content)
-        try await waitForSheet(window, open: false)
+        let point = try await renderedPoint("7.5", in: host)
+        try await choose("Remove rating") { try click(window, at: point) }
+        _ = try await renderedPoint("Rate", in: host)
+        XCTAssertEqual(fixture.lists.sentPaths.filter { $0.hasPrefix("/sync/") }, [path, "/sync/ratings/remove"])
     }
 
     @MainActor

@@ -7,6 +7,7 @@ import SwiftUI
 import UIKit
 import XCTest
 @testable import FeatureHome
+import FeatureHomeCore
 
 @MainActor
 final class HeroShowcaseStageTests: XCTestCase {
@@ -133,6 +134,37 @@ final class HeroShowcaseStageTests: XCTestCase {
         try await assertSuspendedHeroResumes(addSecondItemAfterMount: true)
     }
 
+    func testHeroPreparesItsFirstSlideButNotOnesItAdvancesToAlone() async throws {
+        let provider = StageInventoryProvider()
+        let model = StageDwellModel()
+        model.suspended = false
+        model.advanceSeconds = 2
+        model.accountID = provider.accountID
+        let preparation = DetailPlaybackPreparationEnvironment(
+            inventoryProfileID: { "profile" }, scope: { _ in nil }, provider: { _ in provider },
+            reserve: { _, _ in throw CancellationError() }
+        )
+        let host = UIHostingController(rootView: StageDwellFixture(model: model)
+            .environment(\.detailPlaybackPreparation, preparation)
+            .environment(\.detailPlaybackPreparationAllowed, true)
+            .environment(\.scenePhase, .active))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        host.view.layoutIfNeeded()
+
+        let deadline = ContinuousClock.now + .seconds(6)
+        while model.itemID != "second", ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual(model.itemID, "second")
+        try await Task.sleep(for: .milliseconds(1400))
+        XCTAssertEqual(model.itemID, "second")
+        let prepared = await provider.log.ids
+        XCTAssertEqual(prepared, ["first"])
+    }
+
     private func assertSuspendedHeroResumes(addSecondItemAfterMount: Bool) async throws {
         let model = StageDwellModel()
         model.hasSecondItem = !addSecondItemAfterMount
@@ -192,11 +224,11 @@ final class HeroShowcaseStageTests: XCTestCase {
         XCTAssertTrue(rows.isScrollEnabled)
     }
 
-    private func warmedBackdrop(_ color: UIColor) async throws -> URL {
+    private func warmedBackdrop(_ color: UIColor, size: CGSize = CGSize(width: 320, height: 180)) async throws -> URL {
         let url = try XCTUnwrap(URL(string: "https://stage.example.test/\(UUID()).png"))
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 180)).image { context in
+        let image = UIGraphicsImageRenderer(size: size).image { context in
             color.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 320, height: 180))
+            context.fill(CGRect(origin: .zero, size: size))
         }
         let bytes = try XCTUnwrap(image.pngData())
         let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
@@ -212,6 +244,78 @@ final class HeroShowcaseStageTests: XCTestCase {
         let warmed = await ArtworkImageCache.shared.image(for: url, variant: .heroBackdrop)
         XCTAssertNotNil(warmed)
         return url
+    }
+
+    func testShowcaseFadesInsetArtworkEdgesOnBothRenderers() async throws {
+        let narrow = try await warmedBackdrop(.white, size: CGSize(width: 240, height: 180))
+        let wide = try await warmedBackdrop(.white, size: CGSize(width: 360, height: 180))
+        let size = CGSize(width: 320, height: 180)
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        defer { window.isHidden = true; window.rootViewController = nil }
+
+        for tier: HardwarePerformanceTier in [.standard, .legacy] {
+            for url in [narrow, wide] {
+                let host = UIHostingController(rootView: HomeHeroBackdrop(
+                    urls: [url], asyncFallbackURL: nil, slideID: url.absoluteString,
+                    forward: true, width: size.width, height: size.height, scrimTone: .black,
+                    scrimOpacity: 0, transition: .crossfade, scrimStyle: .browse
+                )
+                .environment(\.plozzHardwareTier, tier)
+                .frame(width: size.width, height: size.height))
+                host.safeAreaRegions = []
+                window.rootViewController = host
+                window.isHidden = false
+                host.view.layoutIfNeeded()
+                func container(in view: UIView) -> HeroWipeContainerView? {
+                    if let surface = view as? HeroWipeContainerView { return surface }
+                    return view.subviews.lazy.compactMap(container).first
+                }
+                let surface = try XCTUnwrap(container(in: host.view))
+
+                func sample(_ point: CGPoint, in image: UIImage) throws -> UInt8 {
+                    let bitmap = try XCTUnwrap(image.cgImage)
+                    let pixel = try XCTUnwrap(bitmap.cropping(to: CGRect(
+                        x: point.x, y: point.y, width: 1, height: 1
+                    )))
+                    var rgba = [UInt8](repeating: 0, count: 4)
+                    try rgba.withUnsafeMutableBytes { bytes in
+                        let context = try XCTUnwrap(CGContext(
+                            data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                        ))
+                        context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                    }
+                    return rgba[0]
+                }
+
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                let renderer = UIGraphicsImageRenderer(size: size, format: format)
+                func capture() -> UIImage {
+                    renderer.image { context in
+                        UIColor.black.setFill()
+                        context.fill(CGRect(origin: .zero, size: size))
+                        surface.layer.render(in: context.cgContext)
+                    }
+                }
+                let interior = CGPoint(x: 295, y: 45)
+                let deadline = ContinuousClock.now + .seconds(3)
+                var image = capture()
+                while try sample(interior, in: image) < 225, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                    image = capture()
+                }
+                XCTAssertGreaterThan(try sample(interior, in: image), 225, "\(tier): Artwork must be present.")
+                let edge = url == narrow ? CGPoint(x: 81, y: 45) : CGPoint(x: 295, y: 158)
+                let ramp = url == narrow ? CGPoint(x: 110, y: 45) : CGPoint(x: 295, y: 138)
+                XCTAssertLessThan(try sample(edge, in: image), 10, "\(tier): Fitted artwork must blend at its own edge.")
+                XCTAssertGreaterThan(try sample(ramp, in: image), 25, "\(tier): The edge must fade, not clip.")
+                let attachment = XCTAttachment(image: image)
+                attachment.name = "Showcase-\(tier)-\(url == narrow ? "narrow" : "wide")"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+        }
     }
 
     func testLegacyShowcasePaintsLatestArtworkAfterReversalAndClearsItOnMiss() async throws {
@@ -1152,6 +1256,25 @@ private final class StageDwellModel {
     var suspended = true
     var hasSecondItem = true
     var itemID: String?
+    var advanceSeconds = 1
+    var accountID: String?
+}
+
+private actor StageInventoryLog {
+    private(set) var ids: [String] = []
+    func record(_ id: String) { ids.append(id) }
+}
+
+private final class StageInventoryProvider: FakeMediaProvider, PlaybackInventoryPreparing, @unchecked Sendable {
+    let accountID = "account"
+    let credentialRevision = CredentialRevision()
+    let log = StageInventoryLog()
+
+    init() { super.init(allItems: []) }
+    func preparePlaybackInventory(id: String, kind: MediaItemKind) async throws -> PreparedPlaybackInventory? {
+        await log.record(id)
+        return nil
+    }
 }
 
 private struct StageDwellFixture: View {
@@ -1163,11 +1286,12 @@ private struct StageDwellFixture: View {
     var body: some View {
         var settings = HeroSettings.default
         settings.autoAdvance = true
-        settings.autoAdvanceSeconds = 1
+        settings.autoAdvanceSeconds = model.advanceSeconds
         var background = HeroBackgroundSettings.default
         background.homeTrailerEnabled = false
-        let items = [MediaItem(id: "first", title: "First", kind: .movie)]
+        var items = [MediaItem(id: "first", title: "First", kind: .movie)]
             + (model.hasSecondItem ? [MediaItem(id: "second", title: "Second", kind: .movie)] : [])
+        for index in items.indices { items[index].sourceAccountID = model.accountID }
         return HomeHeroView(
             items: items,
             settings: settings, backgroundSettings: background,

@@ -490,11 +490,11 @@ final class PosterCardPresentationTests: XCTestCase {
         source.plozzShowsUnwatchedEpisodeCount = true
         source.plozzWatchStatusIndicator = .watched
         var hosted = EnvironmentValues()
-        hosted.copyHostedPresentation(from: source)
+        hosted.copyHostedPresentation(from: source, isEnabled: source.isEnabled)
         XCTAssertTrue(hosted.plozzShowsUnwatchedEpisodeCount)
         XCTAssertEqual(hosted.plozzWatchStatusIndicator, .watched)
         source.plozzShowsUnwatchedEpisodeCount = false
-        hosted.copyHostedPresentation(from: source)
+        hosted.copyHostedPresentation(from: source, isEnabled: source.isEnabled)
         XCTAssertFalse(hosted.plozzShowsUnwatchedEpisodeCount)
     }
 
@@ -503,7 +503,7 @@ final class PosterCardPresentationTests: XCTestCase {
         var hosted = EnvironmentValues()
         for color in WatchIndicatorColor.allCases {
             source.plozzWatchIndicatorColor = color
-            hosted.copyHostedPresentation(from: source)
+            hosted.copyHostedPresentation(from: source, isEnabled: source.isEnabled)
             XCTAssertEqual(hosted.plozzWatchIndicatorColor, color)
         }
     }
@@ -515,7 +515,7 @@ final class PosterCardPresentationTests: XCTestCase {
             source.plozzWatchStatusIndicator = indicator
             for style in EpisodeCountBadgeStyle.allCases {
                 source.plozzEpisodeCountBadgeStyle = style
-                hosted.copyHostedPresentation(from: source)
+                hosted.copyHostedPresentation(from: source, isEnabled: source.isEnabled)
                 XCTAssertEqual(hosted.plozzWatchStatusIndicator, indicator)
                 XCTAssertEqual(hosted.plozzEpisodeCountBadgeStyle, style)
             }

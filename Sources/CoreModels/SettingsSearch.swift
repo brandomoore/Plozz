@@ -118,7 +118,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .cards: ["Appearance", "Cards"]
         case .artwork: ["Appearance", "Artwork"]
         case .circadian: ["Appearance", "Circadian Mode"]
-        case .allScreens: platform == .television ? ["Screens & Navigation", "All screens"] : ["Ratings & spoilers"]
+        case .allScreens: ["Ratings & spoilers"]
         case .navigation: platform == .television ? ["Screens & Navigation", "App navigation"] : ["App navigation"]
         case .searchScreen: platform == .television ? ["Screens & Navigation", "Search"] : ["App navigation"]
         case .home: home

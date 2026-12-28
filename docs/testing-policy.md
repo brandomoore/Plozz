@@ -938,6 +938,17 @@ in the test host's `Documents/player-capture.mp4` and add `--capture-open-movie`
 to `--video`. Omit `--live-player` for the main player. Credit the film and
 its [CC BY 3.0 license](https://creativecommons.org/licenses/by/3.0/) with the captures.
 
+For tabletop playback, select Partially Open in Device Hub and rotate the
+inner display to portrait. Use `--player-layout-fixture --tabletop-player`
+with `--capture-open-movie` for a muted widescreen excerpt or without it for
+the bundled 4:3 clip. Capture `--display=3`. Check both with controls hidden
+and revealed, then unfold to verify the original fullscreen layout returns.
+For a standalone movie, set `PLOZZ_SHOTS_FILM_METADATA` to the simulator path
+of a JSON-encoded `MediaItem` alongside the capture. The player uses its
+movie details and cast, and reads chapter markers from the excerpt. Add
+`--capture-movie-info` to start with the Info panel open. Leave
+the variable unset for the synthetic episode and playlist controls.
+
 The `PlozziOSPresentationTests` scheme supplies a separate iOS app scene for
 native Form/picker and sheet rendering. Run it on an explicitly owned iOS
 simulator under the shared build lease, with a lane-private package workspace
@@ -1694,6 +1705,28 @@ and compares the detail-transition source rectangle with those pixels. Ordinary
 non-grid native lockup controls are unchanged. These simulator checks do not
 establish physical touchpad behavior or Apple TV frame-time performance.
 
+For the shared System grid, `see-all-grid-scroll` checks a complete simulator
+traversal, not display timing. On an approved physical TV, use
+`tools/run-physical-home-rows-first.sh` with the isolated, optimized
+`com.thatcube.Plozz.FocusHost` (`--build-grid-fixture`, verified install,
+then `--build-runner`). `--check-grid` exercises held and repeated inputs,
+the alphabet rail in both focus paths, delayed pages and detail return.
+`--measure-grid` with `PLOZZ_GRID_ARM=control` must register the injected
+stalls before comparing `swiftui` and `native`. Alternate the order of paired
+runs. Compare median `XCTHitchMetric` milliseconds per second only for complete
+14-row routes at 700 ms per input. The 168 titles share cached art to isolate
+scrolling; this does not measure provider latency or cold image decoding.
+
+For paged Browse, alternate `PLOZZ_GRID_ARM=hold500` and `hold500k` with
+`--measure-grid`. Each arm generates only requested pages, warms up once and
+measures four continuous four-second Down holds from the first row. Compare
+rows traveled, scroll offsets, loaded titles, sampled resident cells, physical
+memory and native hitch metrics together. Reversing direction must take one
+press. `--check-grid` also jumps to item 250,000 in the larger catalog, opens
+and returns from detail, crosses the letter boundary and holds Down again.
+This tests sparse indexing, not loading half a million images or traversing
+the entire catalog.
+
 `NativeLibraryRefreshHostedTests` covers count corrections while scrolled,
 same-count catalog updates, cell/selection identity, and retained native focus.
 Count-only changes insert/remove tail slots without resetting the collection.
@@ -1859,11 +1892,12 @@ and the theme-aware panel-header button style for Done's focused contrast. Commo
 branding lives in the header, not a duplicate footer. iOS navigates from the
 overview into individual sections.
 
-Hero/header previews default to the Common Sense age plus two available review
+Hero/header previews default to the Common Sense age plus up to five available review
 scores. The age never consumes a review slot or replaces the official
-certification. Home and detail preferences persist independently per profile,
-including age visibility and review count; saved source order/selections survive
-upgrades, and global hiding/spoiler rules still apply. Full title information
+certification. Home and details share the profile's review limit, order and
+source choices but keep independent visibility switches. Verify priority after
+merging scores, sparse-title fallback only for default selections, Unlimited,
+and saved overrides across upgrades. Global hiding/spoiler rules still apply. Full title information
 retains all ratings. Existing hero detail enrichment carries basic guidance
 without fetching cloud reviews. Episode Home slides use their represented
 show's guidance, while the episode play target remains unchanged.

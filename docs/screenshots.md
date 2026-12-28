@@ -55,6 +55,7 @@ replacement for behavioral tests. Use the smallest applicable command:
 tools/feature-shots.py playback --regen
 tools/feature-shots.py cards --only tv
 tools/feature-shots.py downloads --only iphone ipad
+tools/feature-shots.py home-editor-exit
 tools/feature-shots.py Artwork --route iphone appearance 'tap appearance-artwork' 'wait artwork-preset-library'
 tools/feature-shots.py tracker-status --view --only mac
 tools/feature-shots.py appearance --only iphone ipad --device iphone="$PHONE" --device ipad="$PAD"
@@ -74,6 +75,19 @@ offscreen. The Playback, Appearance and Cards presets cover TV and mobile
 only; they do not substitute a mock desktop settings screen. Duo
 captures the active portrait panel matching the fixture's viewport; this
 doesn't exercise folding or landscape.
+
+For `home-editor-exit`, record the active Duo panel continuously with
+`simctl io recordVideo` during the route. Follow the first two populated rows:
+the card edge should show a quarter of the next poster. Artwork should stay
+bright as the outlines disappear and the rows move into place. The trailing
+artwork should extend behind the vertical toolbar without a final jump. Track
+the partial poster frame by frame: the card edge must expand with the artwork,
+not cut through the last whole poster while the row grows.
+With a populated Hero, follow the wordmark separately from the backdrop:
+it should stay single as the image expands and Continue Watching moves down.
+On a tall iPhone, inspect the bottom of the picture behind Play frame by frame.
+The reflection must grow from that edge, with no dark strip between them.
+A settled screenshot cannot show this.
 
 For the fastest handoff, reuse **already running** interactive probes on the
 same source. Start them with the recipe's `--fixture` and position each at

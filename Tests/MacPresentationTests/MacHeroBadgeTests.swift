@@ -282,26 +282,48 @@ final class MacHeroBadgeTests: XCTestCase {
     }
 
     @MainActor
-    func testDetailEntranceAnimatesOnlyWhenMotionIsAllowed() async throws {
-        for reduced in [false, true] {
-            let window = offscreenWindow(size: .init(width: 300, height: 180))
+    func testDetailReflectionStaysInThePageWithTheScrolledArtworkUnlessTransparencyIsReduced() async throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("Sidebar reflections require macOS 26") }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let bands = VStack(spacing: 0) {
+            Color.green.frame(height: 100)
+            Color.blue
+        }.frame(width: 800, height: 450)
+        let artwork = try XCTUnwrap(MacHeroPicture(ImageRenderer(content: bands).cgImage, .remote(URL(filePath: "/coast"))))
+        let movie = MediaItem(id: "coast", title: "Coast", kind: .movie)
+        for transparent in [true, false] {
+            let window = offscreenWindow(size: .init(width: 960, height: 560))
             defer { window.close() }
-            let host = NSHostingView(rootView: Color.white.modifier(MacDetailEntrance()).background(.black)
-                .environment(\._accessibilityReduceMotion, reduced))
+            // Leave the sidebar strip exposed so the capture tests the page, not the system glass.
+            let host = NSHostingView(rootView: ScrollView {
+                MacHero(item: movie, detail: true, detailWidth: 800, preparedBackdrop: artwork)
+                    .padding(.leading, 160)
+                Color.clear.frame(height: 400)
+            }.background(.black).environment(session)
+                .environment(\.macTransparencyPreference, transparent ? .on : .off))
             host.sizingOptions = []
             window.contentView = host
             window.orderBack(nil)
-            var intermediate = false
-            let deadline = ContinuousClock.now + .seconds(3)
-            while true {
-                let frame = try renderedShelf(host)
-                let pixel = try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 2, y: frame.pixelsHigh / 2)?.usingColorSpace(.sRGB))
-                if pixel.brightnessComponent > 0.99 { break }
-                if pixel.brightnessComponent > 0.72 { intermediate = true }
-                guard ContinuousClock.now < deadline else { return XCTFail("Detail did not finish opening") }
-                try await Task.sleep(for: .milliseconds(8))
+            func checkBand(green: Bool) throws {
+                let bitmap = try renderedShelf(host)
+                let scale = bitmap.pixelsWide / 960
+                for x in [80, 240] {
+                    let color = try XCTUnwrap(bitmap.colorAt(x: x * scale, y: 40 * scale)?.usingColorSpace(.sRGB))
+                    let tint = color.greenComponent - color.blueComponent
+                    if x < 160 && !transparent { XCTAssertEqual(tint, 0, accuracy: 0.02) }
+                    else { XCTAssertGreaterThan(green ? tint : -tint, 0.15) }
+                }
             }
-            XCTAssertEqual(intermediate, !reduced)
+            try checkBand(green: true)
+            var hit = host.hitTest(host.convert(.init(x: 480, y: 350), from: nil))
+            while let view = hit, !(view is NSScrollView) { hit = view.superview }
+            let scroll = try XCTUnwrap(hit as? NSScrollView)
+            scroll.documentView?.scroll(.init(x: 0, y: 145))
+            await Task.yield()
+            try checkBand(green: false)
         }
     }
 
@@ -533,19 +555,6 @@ final class MacHeroBadgeTests: XCTestCase {
         let reference = try render(unrated)
         viewer.contentRatings.showsRatings = false
         let hidden = try render(movie, name: "Hidden")
-        // Compare rendered glyphs, not PNG encodings or dithering in the card scrim.
-        func ink(_ image: NSBitmapImageRep) throws -> Set<Int> {
-            let width = image.pixelsWide
-            let height = image.pixelsHigh
-            var samples = [UInt8](repeating: 0, count: width * height)
-            let cgImage = try XCTUnwrap(image.cgImage)
-            try samples.withUnsafeMutableBytes { bytes in
-                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: width, height: height,
-                    bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
-                context.draw(cgImage, in: .init(x: 0, y: 0, width: width, height: height))
-            }
-            return Set(samples.indices.filter { samples[$0] > 150 })
-        }
         for (index, surface) in ["hero", "featured card", "information"].enumerated() {
             let expected = try ink(reference[index])
             XCTAssertGreaterThan(try ink(shown[index]).symmetricDifference(expected).count, 100,
@@ -554,6 +563,66 @@ final class MacHeroBadgeTests: XCTestCase {
                               "Hiding classifications also changed other \(surface) metadata")
         }
         XCTAssertEqual(movie.officialRating, "PG-13")
+    }
+
+    // Compare rendered glyphs, not image encodings or dithering in the card scrim.
+    private func ink(_ image: NSBitmapImageRep) throws -> Set<Int> {
+        let width = image.pixelsWide
+        let height = image.pixelsHigh
+        var samples = [UInt8](repeating: 0, count: width * height)
+        let cgImage = try XCTUnwrap(image.cgImage)
+        try samples.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+            context.draw(cgImage, in: .init(x: 0, y: 0, width: width, height: height))
+        }
+        return Set(samples.indices.filter { samples[$0] > 150 })
+    }
+
+    @MainActor
+    func testDetailInformationRendersConnectedRatingsWithoutRequiringServerScores() throws {
+        let item = MediaItem(id: "film", title: "The Coast", kind: .movie, productionYear: 2025)
+        let scores: [ExternalRating] = [
+            .init(source: .letterboxd, value: 4, scale: .outOfFive),
+            .init(source: .provider, value: 85, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100")),
+            .init(source: .provider, value: 100, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "rogerebert", name: "RogerEbert.com", value: "100/100")),
+            .init(source: .provider, value: 80, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "trakt", name: "Trakt", value: "80/100")),
+            .init(source: .provider, value: 81, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "metacriticuser", name: "Metacritic User", value: "81/100")),
+            .init(source: .provider, value: 76, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "tvmaze", name: "TVmaze", value: "76/100")),
+            .init(source: .imdb, value: 8.2, scale: .outOfTen)
+        ]
+        func render(_ ratings: [ExternalRating], spoilers: SpoilerSettings = .default) throws -> NSBitmapImageRep {
+            let view = MacDetailInformation(item: item, version: nil, spoilers: spoilers)
+                .environment(\.detailInformationRatings, ratings)
+                .frame(width: 560).fixedSize(horizontal: true, vertical: true)
+                .foregroundStyle(ThemePalette.dark.primaryText).background(ThemePalette.dark.backgroundBase)
+                .environment(\.themePalette, .dark).environment(\.colorScheme, .dark)
+                .environment(\.locale, Locale(identifier: "en_US"))
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            return NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+        }
+        let shown = try render(scores)
+        let empty = try render([])
+        XCTAssertGreaterThan(shown.pixelsHigh, empty.pixelsHigh)
+        XCTAssertEqual(try render(scores, spoilers: .init(hideRatingsUntilWatched: true)).pixelsHigh, empty.pixelsHigh)
+        var userScore = try XCTUnwrap(scores.first { $0.icon == .metacriticUser })
+        let captioned = try render([userScore])
+        userScore.providerDisplay?.sourceID = "metacritic"
+        let plain = try render([userScore])
+        XCTAssertEqual(plain.size, captioned.size)
+        XCTAssertLessThan(try ink(plain).symmetricDifference(ink(captioned)).count, 20,
+                          "The caption already identifies the user score; the tile should show the plain logo.")
+        let shot = XCTAttachment(data: try XCTUnwrap(shown.representation(using: .png, properties: [:])),
+                                 uniformTypeIdentifier: "public.png")
+        shot.name = "Connected ratings"
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     @MainActor
@@ -668,7 +737,7 @@ final class MacHeroBadgeTests: XCTestCase {
     }
 
     @MainActor
-    func testServerTextOverridesKnownArtworkExceptTMDB() throws {
+    func testServerTextOverridesIMDbArtworkButNotTMDB() throws {
         let display = ExternalRating.ProviderDisplay(sourceID: "club", name: "Film Club", value: "7.7", order: 0)
         let tmdb = ExternalRating(source: .tmdb, value: 7.7, scale: .outOfTen)
         let imdb = ExternalRating(source: .imdb, value: 7.7, scale: .outOfTen)
@@ -683,6 +752,91 @@ final class MacHeroBadgeTests: XCTestCase {
     }
 
     @MainActor
+    func testKnownServerRatingsUseDirectArtworkWithoutLosingTheFormattedValue() throws {
+        for (source, key) in [(RatingSource.imdb, "imdb"), (.rottenTomatoes, "rt_critic"),
+                              (.rottenTomatoesAudience, "popcorn"), (.anilist, "anilist")] {
+            let direct = ExternalRating(source: source, value: 42, scale: .percent)
+            var server = direct
+            server.providerDisplay = .init(sourceID: key, name: "Server label", value: direct.displayValue, order: 1)
+            XCTAssertEqual(try renderedScore(server), try renderedScore(direct), key)
+            if key == "popcorn" {
+                server.source = .provider
+                XCTAssertEqual(try renderedScore(server), try renderedScore(direct))
+            }
+            server.providerDisplay?.value = "8/10"
+            XCTAssertNotEqual(try renderedScore(server), try renderedScore(direct), key)
+        }
+    }
+
+    @MainActor
+    func testNamedMarksFollowServiceAliasesAndKeepCustomLabelsAndCohortsDistinct() throws {
+        func image(_ key: String, name: String = "Trakt") throws -> Data {
+            try renderedScore(.init(source: .provider, value: 80, scale: .outOfHundred,
+                                    providerDisplay: .init(sourceID: key, name: name, value: "80/100")))
+        }
+        XCTAssertEqual(try image("trakt"), try image("whatson_trakt", name: "Trakt (WhatsOn)"))
+        XCTAssertEqual(try image("simkl_mal"), try image("myanimelist", name: "MyAnimeList"))
+        XCTAssertNotEqual(try image("club"), try image("trakt"))
+        XCTAssertNotEqual(try image("club"), try image("club", name: "Festival"))
+        let services = ["trakt", "rogerebert", "myanimelist", "mdblist", "simkl",
+                        "publicmetadb.overall", "tvmaze", "senscritique", "betaseries", "whatson",
+                        "metacritic", "metacriticuser", "allocine_critics", "allocine_users"]
+        XCTAssertEqual(try Set(services.map { try image($0) }).count, services.count)
+    }
+
+    @MainActor
+    func testAlternateScoresReserveSpaceForAnInlineLabel() throws {
+        func width(_ key: String) throws -> CGFloat {
+            let rating = ExternalRating(source: .provider, value: 80, scale: .outOfHundred,
+                                        providerDisplay: .init(sourceID: key, name: key, value: "80/100"))
+            let badges = MacHeroBadges(ratings: [rating], familyGuidanceAge: nil, formats: [])
+            return try XCTUnwrap(ImageRenderer(content: badges.fixedSize()).nsImage).size.width
+        }
+        for (primary, alternate) in [("metacritic", "metacriticuser"), ("allocine_critics", "allocine_users")] {
+            XCTAssertGreaterThan(try width(alternate), try width(primary), alternate)
+        }
+    }
+
+    @MainActor
+    func testTVmazeContrastsWithTheActivePaletteWithoutABackgroundTile() throws {
+        let rating = ExternalRating(source: .provider, value: 76, scale: .outOfHundred,
+                                    providerDisplay: .init(sourceID: "tvmaze", name: "TVmaze", value: "76/100"))
+        for palette in [ThemePalette.light, .dark, .pureBlack] {
+            let badges = MacHeroBadges(ratings: [rating], familyGuidanceAge: nil, formats: [])
+                .fixedSize()
+                .environment(\.themePalette, palette)
+                .environment(\.colorScheme, palette.isLight ? .dark : .light)
+            let renderer = ImageRenderer(content: badges)
+            renderer.scale = 8
+            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            // Sample the left bezel and the empty space beside the antenna.
+            let frame = try XCTUnwrap(image.colorAt(x: 10, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(frame.alphaComponent, 0.95)
+            XCTAssertEqual(frame.brightnessComponent, palette.isLight ? 0 : 1, accuracy: 0.1)
+            let gap = try XCTUnwrap(image.colorAt(x: 10, y: image.pixelsHigh / 2 - 38))
+            XCTAssertLessThan(gap.alphaComponent, 0.05)
+        }
+    }
+
+    @MainActor
+    func testHeroUsesSourceIdentityForMDBListAndShowsMetascoreOnce() throws {
+        var score = ExternalRating(source: .provider, value: 85, scale: .outOfHundred,
+                                   providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100"))
+        let branded = try renderedScore(score)
+        score.providerDisplay?.sourceID = "club"
+        XCTAssertNotEqual(try renderedScore(score), branded)
+        score.providerDisplay?.sourceID = "score"
+        XCTAssertEqual(try renderedScore(score), branded)
+
+        var meta = ExternalRating(source: .metacritic, value: 81, scale: .outOfHundred)
+        let direct = try renderedScore(meta)
+        meta.providerDisplay = .init(sourceID: "metacritic", name: "Metacritic", value: "81/100", order: 0)
+        XCTAssertEqual(try renderedScore(meta), direct)
+        meta.value = 39
+        XCTAssertEqual(try renderedScore(meta), direct, "The logo must not render the raw score a second time.")
+    }
+
+    @MainActor
     private func renderedScore(_ score: ExternalRating) throws -> Data {
         let badges = MacHeroBadges(ratings: [score], familyGuidanceAge: nil, formats: [])
         return try XCTUnwrap(ImageRenderer(content: badges.fixedSize()).nsImage?.tiffRepresentation)
@@ -691,26 +845,44 @@ final class MacHeroBadgeTests: XCTestCase {
     @MainActor
     func testHeroRatingArtworkInBothPalettes() throws {
         let ratings: [ExternalRating] = [
-            .init(source: .rottenTomatoes, value: 93, scale: .percent),
-            .init(source: .rottenTomatoesAudience, value: 48, scale: .percent),
-            .init(source: .imdb, value: 8.2, scale: .outOfTen),
+            .init(source: .rottenTomatoes, value: 80, scale: .percent),
+            .init(source: .rottenTomatoesAudience, value: 82, scale: .percent),
+            .init(source: .imdb, value: 7.5, scale: .outOfTen),
             .init(source: .tmdb, value: 7.7, scale: .outOfTen,
                   providerDisplay: .init(sourceID: "tmdb", name: "TMDB", value: "7.7", order: 3)),
-            .init(source: .anilist, value: 85, scale: .percent)
+            .init(source: .metacritic, value: 63, scale: .outOfHundred),
+            .init(source: .letterboxd, value: 3.7, scale: .outOfFive),
+            .init(source: .provider, value: 79, scale: .outOfHundred,
+                  providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "79/100"))
         ]
         let other: [ExternalRating] = [
             .init(source: .rottenTomatoes, value: 39, scale: .percent),
-            .init(source: .rottenTomatoesAudience, value: 84, scale: .percent),
-            .init(source: .metacritic, value: 73, scale: .outOfHundred),
+            .init(source: .rottenTomatoesAudience, value: 48, scale: .percent),
+            .init(source: .anilist, value: 85, scale: .percent),
             .init(source: .community, value: 8, scale: .outOfTen),
             .init(source: .critic, value: 86, scale: .percent),
             .init(source: .provider, value: 8, scale: .outOfTen,
                   providerDisplay: .init(sourceID: "club", name: "Film Club", value: "A", order: 5))
         ]
+        let named = [
+            ("myanimelist", 88), ("simkl", 76), ("publicmetadb.overall", 85), ("whatson", 79),
+            ("metacriticuser", 81), ("allocine_critics", 82), ("allocine_users", 74),
+            ("betaseries", 77), ("senscritique", 72), ("tvmaze", 76)
+        ].map { key, value in
+            ExternalRating(source: .provider, value: Double(value), scale: .outOfHundred,
+                           providerDisplay: .init(sourceID: key, name: key, value: "\(value)/100"))
+        }
         for palette in [ThemePalette.dark, .light] {
             let fixture = VStack(alignment: .leading) {
-                MacHeroBadges(ratings: ratings, familyGuidanceAge: nil, formats: [])
+                MacHeroBadges(ratings: ratings + [
+                    .init(source: .provider, value: 100, scale: .outOfHundred,
+                          providerDisplay: .init(sourceID: "rogerebert", name: "RogerEbert.com", value: "100/100")),
+                    .init(source: .provider, value: 80, scale: .outOfHundred,
+                          providerDisplay: .init(sourceID: "trakt", name: "Trakt", value: "80/100"))
+                ], familyGuidanceAge: 8, formats: [])
                 MacHeroBadges(ratings: other, familyGuidanceAge: nil, formats: [])
+                MacHeroBadges(ratings: Array(named.prefix(6)), familyGuidanceAge: nil, formats: [])
+                MacHeroBadges(ratings: Array(named.dropFirst(6)), familyGuidanceAge: nil, formats: [])
             }
             .fixedSize()
             .padding()
@@ -731,6 +903,9 @@ final class MacHeroBadgeTests: XCTestCase {
             let variant = palette.isLight ? "OnLight" : ""
             for asset in ["RatingTomatoFresh", "RatingTomatoRotten", "RatingPopcornFresh" + variant,
                           "RatingPopcornRotten" + variant, "IMDbLogo", "TMDBPrimaryShortBlue",
+                          "MDBListLogo", "MetacriticLogo", "TraktLogo", "MyAnimeListLogo", "SimklLogo",
+                          "PublicMetaDBLogo", "AlloCineLogo", "BetaSeriesLogo", "SensCritiqueLogo",
+                          palette.isLight ? "TVmazeLogo" : "TVmazeLogoOnDark",
                           palette.isLight ? "AniListLogoOnLight" : "AniListLogoOnDark"] {
                 XCTAssertNotNil(NSImage(named: asset), asset)
             }

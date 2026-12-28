@@ -51,6 +51,10 @@ struct MacDownloadLabel {
     }
 }
 
+private struct MacDownloadSettingsRoute: Hashable {
+    let viewer: ObjectIdentifier
+}
+
 private struct MacDownloadPage: Hashable {
     let catalog: String
     let generation: UUID
@@ -63,6 +67,19 @@ private struct MacDownloadPage: Hashable {
         generation = downloads.generation
         self.destination = destination
         self.notification = notification
+    }
+}
+
+extension MacSession {
+    // Seed the new stack as a single change. Pushing from the tab's first task can
+    // race the native stack's initial path, leaving its root covered without a page.
+    func claimDownloadPath(in library: MacLibrary) -> NavigationPath? {
+        guard let id = claimDownloadTab(in: library) else { return nil }
+        var path = NavigationPath()
+        if let route = claimDownloadRoute(id), let source = route.source(in: self) {
+            path.append(MacDownloadPage(source, destination: route.destination, notification: route))
+        }
+        return path
     }
 }
 
@@ -115,9 +132,7 @@ private extension MacDownloads {
 
 struct MacDownloadsView: View {
     let downloads: MacDownloads
-    var notificationID: UUID?
     @State private var selection: MacDownloadPage?
-    @State private var showingPage = false
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
     @Environment(\.macBrowserPath) private var path
@@ -133,7 +148,7 @@ struct MacDownloadsView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 let empty = sources.allSatisfy { !$0.available || $0.records.isEmpty }
-                let actions = MacDownloadsActions(sources: sources, showingPage: $showingPage)
+                let actions = MacDownloadsActions(sources: sources)
                 if empty || sources.count > 1 {
                     MacPageHeader(Text("Downloads")) { actions }
                 }
@@ -156,19 +171,24 @@ struct MacDownloadsView: View {
             .padding(.vertical, MacPageLayout.verticalInset)
         }
         .tint(palette.accent)
-        .modifier(MacDetailEntrance(initiallyVisible: true, covered: showingPage))
         .task(id: sources.map(ObjectIdentifier.init)) {
             await withTaskGroup(of: Void.self) { group in
                 for source in sources { group.addTask { await source.refreshArtwork() } }
             }
         }
-        .task(id: notificationID) {
-            guard !Task.isCancelled, let notificationID, session.library?.downloadSources.first === downloads,
-                  let route = session.claimDownloadRoute(notificationID), let source = route.source(in: session) else { return }
-            selection = MacDownloadPage(source, destination: route.destination, notification: route)
-        }
         .navigationDestination(for: MacDownloadPage.self, destination: page)
         .navigationDestination(item: $selection, destination: page)
+        .navigationDestination(for: MacDownloadSettingsRoute.self) { route in
+            if let viewer = session.viewer, route.viewer == ObjectIdentifier(viewer), !session.switchingProfile {
+                MacDownloadPreferences(settings: viewer.downloadSettings, session: session)
+                    .formStyle(.grouped)
+                    .toggleStyle(MacSettingsSwitchStyle())
+                    .scrollContentBackground(.hidden)
+                    .frame(maxWidth: DownloadLayout.maximumWidth)
+                    .frame(maxWidth: .infinity)
+                    .navigationTitle("Download Settings")
+            }
+        }
     }
 
     private func open(_ page: MacDownloadPage) {
@@ -183,8 +203,6 @@ struct MacDownloadsView: View {
            page.notification == nil || page.notification?.source(in: session) === source {
             MacDownloadDestination(downloads: source, multiple: sources.count > 1, destination: page.destination)
                 .environment(\.macBrowserPath, path)
-                .onAppear { showingPage = true }
-                .onDisappear { showingPage = false }
         } else {
             ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
         }
@@ -208,8 +226,11 @@ private struct MacDownloadDestination: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        MacDownloadSection(downloads: downloads, multiple: multiple, destination: destination) { item = $0 }
-                            .padding(.vertical, MacPageLayout.verticalInset)
+                        MacDownloadSection(downloads: downloads, multiple: multiple, destination: destination) { episode in
+                            if let path { path.wrappedValue.append(MacDownloadPage(downloads, destination: episode)) }
+                            else { item = episode }
+                        }
+                        .padding(.vertical, MacPageLayout.verticalInset)
                     }
                     .task(id: destination) {
                         guard case let .show(_, seasonID?) = destination else { return }
@@ -217,7 +238,6 @@ private struct MacDownloadDestination: View {
                         if !Task.isCancelled { proxy.scrollTo(seasonID, anchor: .top) }
                     }
                 }
-                .modifier(MacDetailEntrance(covered: item != nil))
             }
         }
         .tint(palette.accent)
@@ -235,12 +255,10 @@ private struct MacDownloadDestination: View {
                 MacSourceDetail(root: root, owner: owner, item: item)
                     .environment(\.macBrowserPath, path)
                     .environment(\.macDownloadOrigin, record.status == .completed ? MacDownloadOrigin(downloads: downloads, record: record) : nil)
-                    .modifier(MacDetailEntrance(animatesBack: true))
             } else if record.status == .completed {
                 MacOfflineDetail(item: item, playDownload: { restart in
                     Task { await downloads.play(record, session: session, restart: restart) }
                 })
-                .modifier(MacDetailEntrance(animatesBack: true))
             } else {
                 ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
             }
@@ -260,7 +278,6 @@ private struct MacDownloadDestination: View {
 
 private struct MacDownloadsActions: View {
     let sources: [MacDownloads]
-    @Binding var showingPage: Bool
     @Environment(MacSession.self) private var session
 
     var body: some View {
@@ -278,20 +295,7 @@ private struct MacDownloadsActions: View {
                 .accessibilityLabel("Downloaded: \(bytes, format: .byteCount(style: .file))")
             }
             if let viewer = session.viewer, !session.switchingProfile {
-                NavigationLink {
-                    if viewer === session.viewer, !session.switchingProfile {
-                        MacDownloadPreferences(settings: viewer.downloadSettings, session: session)
-                            .formStyle(.grouped)
-                            .toggleStyle(MacSettingsSwitchStyle())
-                            .scrollContentBackground(.hidden)
-                            .frame(maxWidth: DownloadLayout.maximumWidth)
-                            .frame(maxWidth: .infinity)
-                            .modifier(MacDetailEntrance())
-                            .navigationTitle("Download Settings")
-                            .onAppear { showingPage = true }
-                            .onDisappear { showingPage = false }
-                    }
-                } label: {
+                NavigationLink(value: MacDownloadSettingsRoute(viewer: ObjectIdentifier(viewer))) {
                     Label("Download Settings", systemImage: "gearshape")
                 }
                 .labelStyle(.iconOnly)

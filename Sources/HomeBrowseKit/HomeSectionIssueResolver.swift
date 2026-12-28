@@ -1,6 +1,24 @@
 import CoreModels
 
 package enum HomeSectionIssueResolver {
+    static func savedLibraryChoices(
+        missingFrom known: Set<HomeRowID>, libraries: [AggregatedLibrary],
+        visibility: HomeLibraryVisibility, accounts: [ResolvedAccount]
+    ) -> [HomeRowChoice] {
+        guard let customization = visibility.rowCustomization else { return [] }
+        var seen = known
+        let saved = customization.order + customization.shown.sorted { $0.presentationID < $1.presentationID }
+        return saved.compactMap { id in
+            guard let key = id.libraryKey, seen.insert(id).inserted, visibility.isEnabled(key),
+                  accounts.contains(where: { key.hasPrefix($0.account.id + ":") }) else { return nil }
+            let kind = id.libraryKind ?? .hubs
+            return HomeRowChoice(
+                id: id, title: kind.rawValue, localizedTitle: kind.displayName,
+                library: libraries.first { $0.key == key }, isProviderDefault: false
+            )
+        }
+    }
+
     package static func resolve(
         content: HomeContent, failures: [HomeRowKind: AppError],
         visibility: HomeLibraryVisibility, accounts: [ResolvedAccount]
@@ -16,18 +34,10 @@ package enum HomeSectionIssueResolver {
             serverRows: visibility.rowCustomization?.availableServerRows ?? [],
             recommendations: recommendations
         ).availableChoices(in: visibility)
-        var known = Set(choices.map(\.id))
-        let saved = (visibility.rowCustomization?.order ?? [])
-            + (visibility.rowCustomization?.shown ?? []).sorted { $0.presentationID < $1.presentationID }
-        for id in saved where known.insert(id).inserted {
-            guard let key = id.libraryKey, visibility.isEnabled(key),
-                  accounts.contains(where: { key.hasPrefix($0.account.id + ":") }) else { continue }
-            let kind = id.libraryKind ?? .hubs
-            choices.append(HomeRowChoice(
-                id: id, title: kind.rawValue, localizedTitle: kind.displayName,
-                library: content.libraries.first { $0.key == key }, isProviderDefault: false
-            ))
-        }
+        choices += savedLibraryChoices(
+            missingFrom: Set(choices.map(\.id)), libraries: content.libraries,
+            visibility: visibility, accounts: accounts
+        )
         return choices.compactMap { choice -> HomeSectionIssue? in
             guard visibility.isHomeRowVisible(choice), !visibility.isMergedHomeRow(choice) else { return nil }
             let explicitlyShown = visibility.rowCustomization?.shown.contains(choice.id) == true

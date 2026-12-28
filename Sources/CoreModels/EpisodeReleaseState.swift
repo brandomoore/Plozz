@@ -18,7 +18,7 @@ import Foundation
 /// - `present` — the episode exists in the library on some source; ordinary content,
 ///   no synthetic card. Once present, it never reverts to a schedule state.
 /// - `requested` — Seerr (when configured) reports the season/episode as requested or
-///   processing; shown as "Requested"/"Processing" instead of "Missing". Reflection
+///   processing; shown as "Requested" instead of "Missing". Reflection
 ///   only — Plozz never auto-requests.
 public enum EpisodeReleaseState: Sendable, Equatable, Hashable {
     /// A future episode not yet owned anywhere.

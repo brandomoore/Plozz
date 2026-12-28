@@ -273,7 +273,7 @@ def main():
     index = BRIDGE.GitHubIndex(github)
     apple = BRIDGE.API("App Store Connect", ANN.apple_token())
     published = github.pages(f"/repos/{BRIDGE.REPO}/releases")
-    beta = verified_releases(ANN.available_builds(apple, (0,)), published)
+    beta = verified_releases(ANN.available_builds(apple, (0,), platforms=ANN.RESOLUTION_PLATFORMS), published)
     store = verified_releases(app_store_builds(apple), published)
     stages = board(index, beta, store)
     synchronize(discord, channel, stages, publish=publish, pin=args.pin_guide, read_only=args.make_read_only)

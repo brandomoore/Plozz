@@ -1,9 +1,10 @@
 #if !os(macOS)
+import CoreModels
 import CoreUI
+import FeatureSettings
 #endif
 import SwiftUI
 #if os(tvOS)
-import CoreModels
 import FeatureHome
 import FeatureHomeCore
 import FeaturePlayback
@@ -17,6 +18,11 @@ struct FeatureShot: View {
     var body: some View {
         switch name {
         #if os(iOS)
+        case "view.home-editor":
+            ready(TabView {
+                Tab("Home", systemImage: "house") { DenseHomeScrollFixture(populatedRowsFirst: true) }
+                Tab("Search", systemImage: "magnifyingglass", role: .search) { EmptyView() }
+            })
         case "view.downloads":
             ready(DownloadsInteractionFixture(pinnedArtwork: true))
         #endif
@@ -25,8 +31,10 @@ struct FeatureShot: View {
             PlayerMotionReview(name: name, mounted: mounted)
         case "view.version-recovery":
             ready(PlaybackFailureFixture(versions: Self.recoveryVersions()))
-        case "view.media-list", "view.media-list-rtl", "view.row-list", "view.watchlist-list":
+        case "view.media-list", "view.media-list-rtl", "view.row-list", "view.watchlist-list",
+             "view.media-grid", "view.row-grid", "view.watchlist-grid":
             ready(MediaListFixture(name: name)
+                .environment(\.plozzCardFocusStyle, .system)
                 .environment(\.layoutDirection, name.hasSuffix("-rtl") ? .rightToLeft : .leftToRight))
         case "view.music-rail": ready(MusicAlbumProbe(style: .rail))
         case "view.music-top": ready(MusicAlbumProbe(style: .tabBar))
@@ -45,6 +53,13 @@ struct FeatureShot: View {
             ready(UpcomingCaptureFixture(calendarLayout: name.contains("-month") ? .month : .week))
         #endif
         #if !os(macOS)
+        case "view.rating-marks":
+            ready(RatingMarksFixture())
+        case "view.rating-sources":
+            ready(RatingSourcesFixture(online: [.tmdb]))
+        case "view.rating-limit":
+            ready(RatingSourcesFixture(online: [.rottenTomatoes, .rottenTomatoesAudience, .imdb,
+                                                .letterboxd, .metacritic, .tmdb]))
         case "view.music-artists":
             ready(MusicArtistGridFixture())
         case "view.music-search":
@@ -54,6 +69,8 @@ struct FeatureShot: View {
         #endif
         case "view.tracker-status":
             ready(TrackerConnectedStatus(username: "Viewer"))
+        case "view.personal-rating":
+            ready(RatingFixture())
         #if os(tvOS)
         case "view.search-results", "view.search-results-seerr":
             AllSearchScopesFixture(onResults: mounted)
@@ -67,6 +84,22 @@ struct FeatureShot: View {
             EmptyView()
         }
     }
+
+    #if !os(macOS)
+    private struct RatingSourcesFixture: View {
+        let online: Set<RatingSource>
+        @State private var settings = DetailPageSettings.default
+
+        var body: some View {
+            NavigationStack {
+                RatingSourcesView(settings: $settings)
+                    .environment(\.ratingDiscovery, RatingDiscovery(
+                        scope: "ratings-preview", accounts: [], disabledLibraries: [], online: online
+                    ))
+            }.preferredColorScheme(.dark)
+        }
+    }
+    #endif
 
     #if os(tvOS)
     private static func recoveryVersions() -> PlayerVersionMenuModel {
@@ -86,7 +119,7 @@ struct FeatureShot: View {
         init(name: String) {
             self.name = name
             let settings = LibraryPresentationSettingsModel(store: LibraryPresentationSettingsStore(namespace: "probe-list"))
-            settings.settings.usesTVList = true
+            settings.settings.usesTVList = !name.hasSuffix("-grid")
             _presentation = State(initialValue: settings)
             let titles = ["Afterglow", "Blue Hour", "Cinder", "Daybreak", "Echoes", "Far North", "Glass Lake",
                           "High Tide", "In Orbit", "Juniper", "Last Light", "Meridian", "Nightfall", "Outpost"]
@@ -115,9 +148,9 @@ struct FeatureShot: View {
 
         var body: some View {
             NavigationStack {
-                if name == "view.watchlist-list" {
+                if name.hasPrefix("view.watchlist-") {
                     WatchlistFixture(items: items)
-                } else if name != "view.row-list" {
+                } else if !name.hasPrefix("view.row-") {
                     LibraryBrowseView(
                         viewModel: LibraryBrowseViewModel(
                             provider: LibraryShowcaseProvider(logo: items[0].posterURL!, titles: items),
@@ -158,6 +191,75 @@ struct FeatureShot: View {
         }
     }
     #endif
+
+    #if !os(macOS)
+    private struct RatingMarksFixture: View {
+        private let ratings: [ExternalRating] = [
+            ("mdblist", "MDBList", 79), ("rogerebert", "RogerEbert.com", 100), ("trakt", "Trakt", 80),
+            ("myanimelist", "MyAnimeList", 88),
+            ("metacriticuser", "Metacritic User", 81), ("simkl", "Simkl", 75), ("whatson", "WhatsOn", 79),
+            ("allocine_critics", "AlloCine Critics", 82), ("allocine_users", "AlloCine Users", 74),
+            ("betaseries", "BetaSeries", 77), ("senscritique", "SensCritique", 72), ("tvmaze", "TVmaze", 76),
+            ("publicmetadb.overall", "PublicMetaDB", 85), ("club", "Film Club", 83)
+        ].map { key, name, value in
+            ExternalRating(source: .provider, value: Double(value), scale: .outOfHundred,
+                           providerDisplay: .init(sourceID: key, name: name, value: "\(value)/100"))
+        }
+
+        var body: some View {
+            VStack(spacing: 32) {
+                RatingsBadgeRow(ratings: ratings).padding(.horizontal, 24)
+                ViewThatFits(in: .vertical) {
+                    tiles(count: 6)
+                    tiles(count: 3)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(ThemePalette.dark.backgroundBase.ignoresSafeArea())
+            .environment(\.themePalette, .dark)
+            .environment(\.colorScheme, .dark)
+        }
+
+        private func tiles(count: Int) -> some View {
+            DetailInformationSections(item: MediaItem(id: "film", title: "The Coast", kind: .movie), horizontalInset: 24)
+                .environment(\.detailInformationRatings, Array(ratings.prefix(count)))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    #endif
+
+    private struct RatingFixture: View {
+        @State private var rating: Double? = 8.5
+
+        var body: some View {
+            VStack(spacing: 24) {
+                PersonalRatingMenu(rating: rating, running: false, failure: nil, setRating: { rating = $0 }, retry: {})
+                    .controlSize(.large).tint(.primary)
+                #if !os(macOS)
+                RatingsBadgeRow(ratings: [
+                    .init(source: .imdb, value: 8.2, scale: .outOfTen),
+                    .init(source: .metacritic, value: 81, scale: .outOfHundred),
+                    .init(source: .letterboxd, value: 4.1, scale: .outOfFive),
+                    .init(source: .provider, value: 85, scale: .outOfHundred,
+                          providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100"))
+                ])
+                DetailInformationSections(item: MediaItem(id: "episode", title: "Pilot", kind: .episode), horizontalInset: 24)
+                    .environment(\.detailInformationRatings, [
+                        ExternalRating(source: .imdb, value: 8.4, scale: .outOfTen, ratingCount: 421),
+                        ExternalRating(source: .provider, value: 82, scale: .outOfHundred,
+                                       providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "82/100")),
+                        ExternalRating(source: .tmdb, value: 8, scale: .outOfTen, ratingCount: 107)
+                    ])
+                #endif
+            }
+            #if !os(macOS)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(ThemePalette.dark.backgroundBase.ignoresSafeArea())
+            .environment(\.themePalette, .dark)
+            .environment(\.colorScheme, .dark)
+            #endif
+        }
+    }
 
     // Decorative components may have neither a focus target nor an accessibility element.
     private func ready(_ content: some View) -> some View {

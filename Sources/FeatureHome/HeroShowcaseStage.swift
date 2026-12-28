@@ -176,6 +176,7 @@ struct HeroShowcaseForegroundSurface: UIViewControllerRepresentable {
     let content: AnyView
     let motion: HeroShowcaseScrollMotion
     let surface: HeroShowcaseScrollMotion.Surface
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeUIViewController(context: Context) -> Controller {
         Controller(content: hosted(context), motion: motion, surface: surface)
@@ -186,8 +187,8 @@ struct HeroShowcaseForegroundSurface: UIViewControllerRepresentable {
     }
 
     private func hosted(_ context: Context) -> AnyView {
-        AnyView(content.transformEnvironment(\.self) { target in
-            target.copyHostedPresentation(from: context.environment)
+        AnyView(content.transformEnvironment(\.self) { [isEnabled] target in
+            target.copyHostedPresentation(from: context.environment, isEnabled: isEnabled)
         })
     }
 
@@ -382,6 +383,7 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
     let showcase: AnyView
     let rowContent: AnyView
     var usesNativeSidebar = false
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeUIViewController(context: Context) -> Controller {
         Controller(state: state, hero: hosted(hero, context), showcase: hosted(showcase, context),
@@ -411,8 +413,8 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
     }
 
     private func hosted(_ content: AnyView, _ context: Context) -> AnyView {
-        AnyView(content.transformEnvironment(\.self) { target in
-            target.copyHostedPresentation(from: context.environment)
+        AnyView(content.transformEnvironment(\.self) { [isEnabled] target in
+            target.copyHostedPresentation(from: context.environment, isEnabled: isEnabled)
         }.environment(\.heroShowcaseMotion, state.motion))
     }
 

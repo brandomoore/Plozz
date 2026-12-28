@@ -1,5 +1,36 @@
 import Foundation
 
+/// A settled detail page may prepare its one Play target. This never starts
+/// playback or substitutes for the explicit, viewer-checked playbackItem read.
+public protocol PlaybackInventoryPreparing: MediaProvider {
+    var accountID: String { get }
+    var credentialRevision: CredentialRevision { get }
+    /// Nil when nothing current was read, for example because the server was busy.
+    @discardableResult
+    func preparePlaybackInventory(id: String, kind: MediaItemKind) async throws -> PreparedPlaybackInventory?
+}
+
+/// A title's current versions, and where Play would read each original file.
+public struct PreparedPlaybackInventory: Sendable {
+    public let versions: [MediaVersion]
+    public let defaultSourceID: String
+    private let originalFile: @Sendable (String) -> AuthenticatedHTTPPlaybackLocator?
+
+    public init(
+        versions: [MediaVersion], defaultSourceID: String,
+        originalFile: @escaping @Sendable (String) -> AuthenticatedHTTPPlaybackLocator?
+    ) {
+        self.versions = versions
+        self.defaultSourceID = defaultSourceID
+        self.originalFile = originalFile
+    }
+
+    /// Nil when the address Play will use can't be known before it is negotiated.
+    public func originalFileLocator(for mediaSourceID: String) -> AuthenticatedHTTPPlaybackLocator? {
+        originalFile(mediaSourceID)
+    }
+}
+
 /// The provider abstraction that lets Plozz support multiple backends.
 ///
 /// Managed servers, IPTV, network shares and music-only Subsonic use this seam.
@@ -33,7 +64,7 @@ public protocol MediaProvider: Sendable {
     var catalogResumeRequiresEnrichment: Bool { get }
 
     /// Browsing metadata may omit lazily resolved files. Offer explicit source
-    /// discovery when opening the version picker; never preload it while browsing.
+    /// discovery when opening the version picker; never preload it for browse rows.
     var playbackInventoryRequiresEnrichment: Bool { get }
 
     // MARK: Library browsing

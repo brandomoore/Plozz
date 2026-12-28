@@ -6,7 +6,8 @@ import SwiftUI
 @MainActor
 @Observable
 final class MacSidebarPresentation {
-    static let inset: CGFloat = 8
+    static let inset: CGFloat = 3
+    private static let hoverWidth: CGFloat = 8
     static let defaultWidth: CGFloat = 205
     var width = defaultWidth
 
@@ -18,6 +19,7 @@ final class MacSidebarPresentation {
     private(set) var isPeeking = false
     private(set) var isPinning = false
     private(set) var isDocked = false
+    fileprivate(set) var peekMounted = false
     @ObservationIgnored private var atEdge = false
 
     func toggle(reduceMotion: Bool = false) {
@@ -54,7 +56,7 @@ final class MacSidebarPresentation {
             dismissPeek()
             return
         }
-        let insideEdge = point.x <= Self.inset
+        let insideEdge = point.x <= Self.hoverWidth
         if columns == .detailOnly, insideEdge, !atEdge {
             isPeeking = true
         } else if point.x > width + Self.inset {
@@ -93,6 +95,7 @@ struct MacSidebarSelectionStyle: NSViewRepresentable {
 
 struct MacSidebarHeader: View {
     static let height: CGFloat = 52
+    static let leadingInset: CGFloat = 14
     let toggle: () -> Void
     @State var hovering = false
     @State private var hoveringToggle = false
@@ -132,9 +135,9 @@ struct MacSidebarHeader: View {
             .buttonStyle(.plain)
             .onHover { hoveringToggle = $0 }
             .help("Toggle Sidebar")
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, Self.leadingInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: Self.height)
     }
 
@@ -198,7 +201,7 @@ struct MacSidebarWindowButton: NSViewRepresentable {
 }
 
 // Reserve titlebar space without covering the sidebar's own window buttons.
-private struct MacSidebarToolbarInset: NSViewRepresentable {
+struct MacSidebarToolbarInset: NSViewRepresentable {
     let width: CGFloat
     let search: MacSearchField?
     let fieldWidth: CGFloat
@@ -206,6 +209,7 @@ private struct MacSidebarToolbarInset: NSViewRepresentable {
     final class SpacerView: NSView {
         var field: NSHostingView<MacSearchField>?
         var fieldWidth: CGFloat = 0
+        private var forwardingHit = false
 
         override func layout() {
             super.layout()
@@ -218,10 +222,13 @@ private struct MacSidebarToolbarInset: NSViewRepresentable {
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? {
-            if let hit = super.hitTest(point), hit !== self { return hit }
-            guard let content = window?.contentView, let parent = superview,
-                  frame.contains(point) else { return nil }
-            // Returning nil leaves the titlebar container intercepting the click.
+            guard !forwardingHit, let hit = super.hitTest(point) else { return nil }
+            guard hit === self else { return hit }
+            guard let content = window?.contentView, let parent = superview else { return nil }
+            // AppKit can visit this accessory again while looking for the
+            // sidebar controls underneath it. Pass through on that second visit.
+            forwardingHit = true
+            defer { forwardingHit = false }
             return content.hitTest(parent.convert(point, to: content.superview))
         }
     }
@@ -302,14 +309,14 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     @Environment(\.layoutDirection) private var direction
     @Environment(\.macReduceTransparency) private var opaque
     @Environment(\.themePalette) private var palette
-    @State private var mounted = false
     @State private var revealed = false
+    @State private var controlsWidth: CGFloat = 0
 
     func body(content: Content) -> some View {
         let width = presentation.width + 2 * MacSidebarPresentation.inset
         content
             .overlay(alignment: direction == .leftToRight ? .leading : .trailing) {
-                if mounted && (presentation.columns == .detailOnly || presentation.isPinning) {
+                if presentation.peekMounted && (presentation.columns == .detailOnly || presentation.isPinning) {
                     sidebar
                         .frame(width: presentation.width)
                         .background {
@@ -332,7 +339,9 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
                     let fieldWidth = min(325, max(120, proxy.size.width - 2 * margin))
                     let field = MacSearchField(query: $search.query, focusRequest: search.focusRequest,
                                                prompt: prompt, size: .large, focusOnMount: search.query.isEmpty)
-                    MacSidebarToolbarInset(width: showsSearch ? (proxy.size.width + fieldWidth) / 2 : presentation.width,
+                    // The unified toolbar supplies its own leading margin and tracks the pinned divider.
+                    let inset = controlsWidth - MacSidebarHeader.leadingInset
+                    MacSidebarToolbarInset(width: showsSearch ? (proxy.size.width + fieldWidth) / 2 : inset,
                                            search: showsSearch ? field : nil, fieldWidth: fieldWidth)
                         .allowsHitTesting(false)
                 }
@@ -341,34 +350,30 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
             }
             .overlay(alignment: direction == .leftToRight ? .topLeading : .topTrailing) {
                 MacSidebarHeader { presentation.toggle(reduceMotion: reduceMotion) }
-                    .frame(width: presentation.width)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { controlsWidth = $0 }
                     .macContentScheme()
                     .ignoresSafeArea(.container, edges: .top)
             }
             .onChange(of: presentation.isPeeking || presentation.isPinning, initial: true) { _, peeking in
                 if presentation.columns != .detailOnly {
-                    mounted = false
+                    presentation.peekMounted = false
                     revealed = false
-                } else if peeking && !mounted { mounted = true }
-                else if mounted { reveal(peeking) }
+                } else if peeking && !presentation.peekMounted { presentation.peekMounted = true }
+                else if presentation.peekMounted { reveal(peeking) }
             }
             .onContinuousHover(perform: presentation.hover)
             .onDisappear { presentation.hover(.ended) }
     }
 
     @ViewBuilder private var surface: some View {
-        if #available(macOS 26, *) {
-            let shape = ConcentricRectangle(corners: .concentric(minimum: .fixed(8)), isUniform: true)
-            if opaque {
-                shape.fill(palette.opaqueGradientSurface.fill).overlay { shape.stroke(palette.cardBorder) }
-            } else {
-                Color.clear.glassEffect(.regular, in: shape)
-            }
-        } else if opaque {
-            RoundedRectangle(cornerRadius: 8).fill(palette.opaqueGradientSurface.fill)
-                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(palette.cardBorder) }
+        let shape = RoundedRectangle(cornerRadius: 13, style: .circular)
+        if opaque {
+            shape.fill(palette.opaqueGradientSurface.fill).overlay { shape.strokeBorder(palette.cardBorder) }
+        } else if #available(macOS 26, *) {
+            Color.clear.glassEffect(.regular, in: shape)
         } else {
-            RoundedRectangle(cornerRadius: 8).fill(.regularMaterial)
+            shape.fill(.regularMaterial)
         }
     }
 
@@ -377,7 +382,7 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22), completionCriteria: .removed) {
             revealed = visible
         } completion: {
-            if !presentation.isPeeking && !revealed { mounted = false }
+            if !presentation.isPeeking && !revealed { presentation.peekMounted = false }
         }
     }
 }

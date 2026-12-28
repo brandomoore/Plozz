@@ -22,7 +22,7 @@ final class PerformanceContractTests: XCTestCase {
         XCTAssertFalse(env.plozzReduceTransparency, "Hardware tier must never feed plozzReduceTransparency")
 
         var hosted = EnvironmentValues()
-        hosted.copyHostedPresentation(from: env)
+        hosted.copyHostedPresentation(from: env, isEnabled: env.isEnabled)
         XCTAssertEqual(hosted.plozzHardwareTier, .legacy)
         XCTAssertTrue(hosted.plozzPrefersFlatCompositing)
     }

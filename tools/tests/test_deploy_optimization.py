@@ -125,7 +125,7 @@ else:
                 self.assertIn("COMPILER_INDEX_STORE_ENABLE=NO", args)
                 self.assertIn("COMPILATION_CACHE_ENABLE_CACHING=YES", args)
                 self.assertTrue(any(arg.startswith("MODULE_CACHE_DIR=") for arg in args), args)
-                self.assertEqual(args[args.index("-jobs") + 1], "5")
+                self.assertEqual(args[args.index("-jobs") + 1], "10")
 
 
 if __name__ == "__main__":

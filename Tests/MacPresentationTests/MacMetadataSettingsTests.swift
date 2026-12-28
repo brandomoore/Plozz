@@ -3,6 +3,7 @@ import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
 @testable import MetadataKit
+import SwiftUI
 import XCTest
 @testable import AppShellMac
 
@@ -29,6 +30,39 @@ final class MacMetadataSettingsTests: XCTestCase {
         XCTAssertFalse(restored.prefersOnlineArtwork(in: .continueWatching, placement: .detailBackdrop))
         XCTAssertEqual(MacViewer(profileID: "guest", defaults: defaults).cards.artwork, .default)
         XCTAssertEqual(session.metadata.providers.settings, household)
+    }
+
+    func testOnlyHeroSurfacesChooseTheHomeAndDetailPairFromOnlineArtwork() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cache = MetadataDiskCache(directory: nil)
+        let runtime = MacMetadataRuntime(defaults: defaults, diskCache: cache,
+                                         baseline: .init(order: [.tvmaze], priority: .init(rules: [])),
+                                         acceptsOnlineLookups: true)
+        let session = MacSession(defaults: defaults, initialVolume: 0, metadata: runtime)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let base = try XCTUnwrap(URL(string: "https://fixture.invalid"))
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: base, provider: .jellyfin)
+        try session.connect(.init(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let first = base.appendingPathComponent("first")
+        let next = base.appendingPathComponent("next")
+        var item = MediaItem(id: "coast", title: "Coast", kind: .series, providerIDs: ["Tvdb": "42"])
+            .taggingSource(library.account.id)
+        item.artworkSelections = [.init(placement: .homeHero, references: [.remote(first), .remote(next)]),
+                                  .init(placement: .detailBackdrop, references: [.remote(first)])]
+        item.recordArtworkMetadataSource(.tvmaze, for: first)
+        item.recordArtworkMetadataSource(.tvmaze, for: next)
+        // Use the saved provider candidates without contacting the service.
+        await cache.store(nil, for: ArtworkRouter.providerCacheKey(query: MetadataQuery(item), kind: .hero, source: .tvmaze))
+        for (area, placement, expected) in [(ArtworkArea.home, ArtworkPlacement.homeHero, first),
+                                           (.details, .detailBackdrop, next), (.continueWatching, .detailBackdrop, first)] {
+            let result = await runtime.onlineArtwork(for: item, placements: [placement], language: "en", session: session, area: area)
+            XCTAssertEqual(result, expected)
+        }
     }
 
     func testRatingAvailabilityTracksKeyAndDisabledProvidersBeforeAnyNetworkLookup() throws {
@@ -77,6 +111,34 @@ final class MacMetadataSettingsTests: XCTestCase {
         restored.resetOrder()
         XCTAssertEqual(restored.sections, initial)
         XCTAssertFalse(restored.enrichmentConfig.preferOnlineArtwork)
+    }
+
+    func testDraggingAcrossDisabledHeaderChangesProviderAvailabilityOnDrop() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let runtime = MacMetadataRuntime(defaults: defaults, baseline: .init(disabledSources: [.tmdb], order: [.tvdb, .tmdb, .tvmaze]))
+        let session = MacSession(defaults: defaults, initialVolume: 0, metadata: runtime)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        runtime.orderMode = .custom
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .metadata)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 760, height: 720))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        _ = try await renderedPoint("Disabled", in: host, capture: "Metadata-priority")
+        typealias Item = MetadataProviderListLogic.ListItem
+        XCTAssertNil(reorderGrip(Item.divider, in: host))
+        let lastEnabled = try XCTUnwrap(reorderGrip(Item.element(.tvmaze), in: host))
+        XCTAssertEqual(lastEnabled.accessibilityCustomActions()?.map(\.name), ["Move Up"])
+        let disabled = try XCTUnwrap(reorderGrip(Item.element(.tmdb), in: host))
+        XCTAssertFalse(disabled.acceptsFirstResponder)
+        try await dragRow(Item.element(.tvdb), to: .element(.tmdb), in: host) {
+            XCTAssertEqual(runtime.sections.disabled, [.tmdb])
+        }
+        XCTAssertEqual(runtime.sections, .init(enabled: [.tvmaze], disabled: [.tmdb, .tvdb]))
     }
 
     func testCredentialReplacementAndRemovalInvalidateOnlySupersededResultsAndBreakers() async throws {

@@ -415,7 +415,12 @@ public struct HeroMetadataEnricher: Sendable {
         provider: any MediaProvider,
         accountID: String
     ) async -> Enrichment? {
-        guard var hydratedTarget = try? await provider.item(id: target.id) else {
+        func metadata(_ id: String) async throws -> MediaItem {
+            try await HomeRecommendationScope.$isPreparingHero.withValue(true) {
+                try await provider.item(id: id)
+            }
+        }
+        guard var hydratedTarget = try? await metadata(target.id) else {
             return nil
         }
         if hydratedTarget.sourceAccountID == nil {
@@ -424,7 +429,7 @@ public struct HeroMetadataEnricher: Sendable {
 
         if hydratedTarget.kind == .season {
             guard let seriesID = hydratedTarget.seriesID,
-                  var root = try? await provider.item(id: seriesID) else {
+                  var root = try? await metadata(seriesID) else {
                 return nil
             }
             if root.sourceAccountID == nil {
@@ -443,7 +448,7 @@ public struct HeroMetadataEnricher: Sendable {
 
         if hydratedTarget.kind == .episode {
             guard let seriesID = hydratedTarget.seriesID,
-                  var root = try? await provider.item(id: seriesID) else {
+                  var root = try? await metadata(seriesID) else {
                 return nil
             }
             if root.sourceAccountID == nil {

@@ -13,12 +13,14 @@ final class PlayerTouchLevelControl {
     private weak var screen: UIScreen?
     private var originalBrightness: CGFloat?
     private var lastBrightness: CGFloat?
-    private let readBrightness: (UIScreen) -> CGFloat
-    private let writeBrightness: (UIScreen, CGFloat) -> Void
+    private weak var dimmedScreen: UIScreen?
+    private var brightnessBeforeDimming: CGFloat?
+    private let readBrightness: @MainActor (UIScreen) -> CGFloat
+    private let writeBrightness: @MainActor (UIScreen, CGFloat) -> Void
 
     init(
-        readBrightness: @escaping (UIScreen) -> CGFloat = { $0.brightness },
-        writeBrightness: @escaping (UIScreen, CGFloat) -> Void = { $0.brightness = $1 }
+        readBrightness: @escaping @MainActor (UIScreen) -> CGFloat = { $0.brightness },
+        writeBrightness: @escaping @MainActor (UIScreen, CGFloat) -> Void = { $0.brightness = $1 }
     ) {
         self.readBrightness = readBrightness
         self.writeBrightness = writeBrightness
@@ -29,6 +31,7 @@ final class PlayerTouchLevelControl {
 
     func begin(_ kind: PlayerTouchLevel, in view: UIView) throws -> Double {
         guard let screen = view.window?.windowScene?.screen else { throw Failure.unavailable }
+        restoreAfterDimming()
         endVolume()
         switch kind {
         case .brightness:
@@ -76,7 +79,26 @@ final class PlayerTouchLevelControl {
 
     func deactivate() {
         endVolume()
+        restoreAfterDimming()
         restoreBrightness()
+    }
+
+    // Dimming temporarily covers a gesture adjustment, which still belongs to the player.
+    func dim(_ screen: UIScreen) {
+        guard dimmedScreen !== screen else { return }
+        restoreAfterDimming()
+        dimmedScreen = screen
+        brightnessBeforeDimming = readBrightness(screen)
+        writeBrightness(screen, 0)
+    }
+
+    func restoreAfterDimming() {
+        guard let dimmedScreen, let brightnessBeforeDimming else { return }
+        if readBrightness(dimmedScreen) < 0.001 {
+            writeBrightness(dimmedScreen, brightnessBeforeDimming)
+        }
+        self.dimmedScreen = nil
+        self.brightnessBeforeDimming = nil
     }
 
     private func restoreBrightness() {

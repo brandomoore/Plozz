@@ -440,10 +440,12 @@ Earlier rows retain native Up eligibility;
 making their entire mask transparent would break that navigation. Showcase's
 backdrop uses wider leading and bottom gradients without lengthening its crossfade.
 Showcase artwork fits its full image into the top-trailing backdrop slot, including
-non-16:9 sources. Hero + Showcase transition overscan extends the image's top edge
-above that slot instead of enlarging and lifting the resting image. Standalone
-Showcase and Reduce Motion preserve the same uncropped framing; carousel artwork
-keeps its existing fill treatment.
+non-16:9 sources. If the fit leaves an inset leading or bottom edge, both the
+live and precomposited renderers feather that image edge before applying the
+slot's existing scrim and dissolve. Hero + Showcase transition overscan extends
+the image's top edge above that slot instead of enlarging and lifting the resting
+image. Standalone Showcase and Reduce Motion preserve the same uncropped framing;
+carousel artwork keeps its existing fill treatment.
 Landscape heroes check usable library and online backdrops before accepting a
 portrait or square fallback. Source preference still chooses between landscape
 images; a cached online miss and its poster fallback cannot hide a server backdrop.

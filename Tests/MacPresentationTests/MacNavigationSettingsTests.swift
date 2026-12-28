@@ -4,6 +4,7 @@ import FeatureAuthCore
 import SwiftUI
 import XCTest
 @testable import AppShellMac
+@testable import PlozzMac
 
 @MainActor
 final class MacNavigationSettingsTests: XCTestCase {
@@ -61,57 +62,106 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(plan().shortcuts[films.key]?.title, Text(verbatim: "Cinema"))
     }
 
-    func testSidebarDragMovesBothDirectionsAndRejectsHiddenOrForeignShortcuts() throws {
+    func testSidebarDragMovesBothDirectionsAndRejectsHiddenOrStaleShortcuts() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let root = try makeLibrary(defaults: defaults)
+        let session = try connectedSession(defaults: defaults)
+        let root = try XCTUnwrap(session.library)
         defer { root.deactivate() }
         func plan() -> MacNavigationPlan { MacNavigationPlan(library: root) }
-        let editor = UUID()
-        let home = MacNavigationDrag(editor: editor, key: Key.homeKey)
+        let home = Key.homeKey
+        let original = plan()
         let hidden = plan().sections.disabled
-        XCTAssertTrue(plan().move(home, to: Key.watchlistKey, editor: editor))
+        XCTAssertTrue(plan().move(home, to: Key.watchlistKey, session: session, library: root))
         XCTAssertEqual(plan().destinations, [.search, .watchlist, .home])
-        XCTAssertTrue(plan().move(home, to: Key.searchKey, editor: editor))
+        XCTAssertFalse(original.move(home, to: Key.searchKey, session: session, library: root))
+        XCTAssertTrue(plan().move(home, to: Key.searchKey, session: session, library: root))
         XCTAssertEqual(plan().destinations, [.home, .search, .watchlist])
         XCTAssertEqual(plan().sections.disabled, hidden)
 
-        XCTAssertFalse(plan().move(home, to: Key.searchKey, editor: UUID()))
-        XCTAssertFalse(plan().move(home, to: Key.homeKey, editor: editor))
-        XCTAssertFalse(plan().move(home, to: Key.allLibrariesKey, editor: editor))
+        XCTAssertFalse(plan().move(home, to: Key.homeKey, session: session, library: root))
+        XCTAssertFalse(plan().move(home, to: Key.allLibrariesKey, session: session, library: root))
         plan().apply(.hide, to: Key.homeKey)
-        XCTAssertFalse(plan().move(home, to: Key.searchKey, editor: editor))
+        XCTAssertFalse(plan().move(home, to: Key.searchKey, session: session, library: root))
         XCTAssertEqual(plan().destinations, [.search, .watchlist])
     }
 
-    func testMountedNavigationSettingsFollowsSidebarDrop() async throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    private func connectedSession(defaults: UserDefaults) throws -> MacSession {
         let session = MacSession(defaults: defaults, initialVolume: 0)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         session.choosingServer = true
         let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
                                  provider: .jellyfin)
         try session.connect(.init(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        return session
+    }
+
+    func testMountedNavigationSettingsFollowsSidebarDrop() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try connectedSession(defaults: defaults)
         let library = try XCTUnwrap(session.library)
         defer { library.deactivate() }
         library.libraries = [.init(id: "films", title: "Films", kind: .movie), .init(id: "tv", title: "TV", kind: .series)]
         let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .navigation)
             .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
-            .environment(\.appearsActive, true).transaction { $0.disablesAnimations = true })
+            .environment(\.appearsActive, true).environment(\._accessibilityReduceMotion, false))
         host.sizingOptions = []
         let window = offscreenWindow(size: .init(width: 760, height: 580))
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
         let before = try await renderedPoint("Watchlist", in: host, capture: "SidebarOrder-Before")
-        let editor = UUID()
-        let drag = MacNavigationDrag(editor: editor, key: Key.watchlistKey)
-        XCTAssertTrue(MacNavigationPlan(library: library).move(drag, to: Key.homeKey, editor: editor))
+        XCTAssertTrue(MacNavigationPlan(library: library).move(Key.watchlistKey, to: Key.homeKey, session: session, library: library))
         let after = try await renderedPoint("Watchlist", in: host, capture: "SidebarOrder-After")
         XCTAssertGreaterThan(after.y, before.y)
+        let grip = try XCTUnwrap(reorderGrip(Key.watchlistKey, in: host))
+        let frame = grip.convert(grip.bounds, to: nil)
+        try await drag(window, from: CGPoint(x: frame.midX, y: frame.midY), by: before.y - after.y,
+                       library: library, target: Key.searchKey)
+        XCTAssertEqual(MacNavigationPlan(library: library).destinations, [.home, .search, .watchlist])
+    }
+
+    func testTrailerLibraryDragLeavesHiddenLibrariesAlone() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try connectedSession(defaults: defaults)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        library.libraries = ["Films", "Classics", "Family"].map { .init(id: $0, title: $0, kind: .movie) }
+        let keys = library.accountLibraries.map(\.key)
+        let model = library.viewer.playback
+        model.settings.cinemaPreviews.source = .plozz
+        model.settings.cinemaPreviews.libraries.apply(.init(enabled: [keys[0], keys[1]], disabled: [keys[2]]), available: keys)
+        let support = try XCTUnwrap(session.cinemaSupport)
+        let host = NSHostingView(rootView: Form {
+            MacCinemaSettings(model: model, support: support)
+        }.formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 540, height: 650))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try click(window, at: await renderedPoint("Plozz trailer libraries", in: host))
+        _ = try await renderedPoint("Family", in: host)
+        XCTAssertNil(reorderGrip(keys[2], in: host))
+        try await dragRow(keys[0], to: keys[1], in: host)
+        XCTAssertEqual(model.settings.cinemaPreviews.libraries.sections(available: keys),
+                       .init(enabled: [keys[1], keys[0]], disabled: [keys[2]]))
+        let films = try await renderedPoint("Films", in: host, capture: "Trailer-library-order")
+        try await choose("Move Up", inspect: { menu in
+            XCTAssertNil(menu.item(withTitle: "Move Down"))
+        }) {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: films, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+        }
+        XCTAssertEqual(model.settings.cinemaPreviews.libraries.sections(available: keys),
+                       .init(enabled: [keys[0], keys[1]], disabled: [keys[2]]))
     }
 
     func testUnavailableOnlySelectionUsesTemporaryFallbackAndNeverHidesLastDestination() throws {
@@ -136,7 +186,7 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(MacNavigationPlan(library: root).resolvedSelection(.home), .allLibraries)
     }
 
-    func testNavigationEditorAndSearchRetireForKidsAndLockedProfiles() async throws {
+    func testNavigationIsPersonalForKidsAndUnavailableWhileLocked() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -154,15 +204,21 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(MacSettingsCatalog(session: session).pages["navigation-order"], .navigation)
         session.addProfile(named: "Child", kids: true)
         XCTAssertTrue(try XCTUnwrap(session.activeProfile).isKids)
-        XCTAssertNotNil(session.library)
-        XCTAssertFalse(MacNavigationSettings.canEdit(session))
+        let child = try XCTUnwrap(session.library)
+        XCTAssertTrue(MacNavigationSettings.canEdit(session))
         let childPages = Set(settings.sidebarGroups.flatMap(\.pages))
-        XCTAssertTrue(childPages.isDisjoint(with: [.navigation, .downloads, .seerr, .profiles, .sync, .metadata, .support, .about]))
+        XCTAssertTrue(childPages.isDisjoint(with: [.downloads, .seerr, .profiles, .sync, .metadata, .support, .about]))
         XCTAssertFalse(session.canShareDiagnostics)
         XCTAssertNil(MacSettingsCatalog(session: session).pages["send-diagnostics"])
-        XCTAssertTrue(childPages.isSuperset(of: [.playback, .ratingsAndSpoilers, .language]))
-        XCTAssertNil(MacSettingsCatalog(session: session).pages["navigation-order"])
+        XCTAssertTrue(childPages.isSuperset(of: [.navigation, .playback, .ratingsAndSpoilers, .language]))
+        XCTAssertTrue(MacSettingsCatalog(session: session).entries.contains { $0.id == "navigation-order" })
+        let plan = MacNavigationPlan(library: child)
+        XCTAssertTrue(plan.move(Key.searchKey, to: Key.homeKey, session: session, library: child))
+        XCTAssertEqual(MacNavigationPlan(library: child).destinations.first, .search)
+        let stale = MacNavigationPlan(library: child)
         session.select(profile: adult)
+        XCTAssertFalse(stale.move(Key.homeKey, to: Key.searchKey, session: session, library: child))
+        XCTAssertEqual(MacNavigationPlan(library: try XCTUnwrap(session.library)).destinations.first, .home)
         try await session.setProfilePIN("1234")
         session.lockCurrentProfile()
         XCTAssertTrue(session.needsUnlock)
@@ -183,6 +239,10 @@ final class MacNavigationSettingsTests: XCTestCase {
         sidebar.toggle()
         sidebar.hover(inside)
         XCTAssertFalse(sidebar.isPeeking)
+        sidebar.hover(.active(.init(x: 7, y: 160)))
+        XCTAssertTrue(sidebar.isPeeking, "The hover target should extend past the narrow window gutter")
+        sidebar.hover(.active(.init(x: sidebar.width + 4, y: 160)))
+        XCTAssertFalse(sidebar.isPeeking)
         sidebar.hover(edge)
         sidebar.dismissPeek()
         sidebar.hover(.active(.init(x: 4, y: 200)))
@@ -198,6 +258,29 @@ final class MacNavigationSettingsTests: XCTestCase {
         sidebar.toggle()
         XCTAssertFalse(sidebar.isPeeking)
         XCTAssertEqual(sidebar.columns, .all)
+    }
+
+    func testToolbarInsetPassesThroughReentrantHitsWithoutCoveringControls() throws {
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 500, height: 200),
+                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let content = try XCTUnwrap(window.contentView)
+        let button = NSButton(frame: .init(x: 30, y: 110, width: 40, height: 30))
+        content.addSubview(button)
+        // Recreate the titlebar configuration where hitting content walks
+        // through the overlapping accessory again before reaching the button.
+        let spacer = MacSidebarToolbarInset.SpacerView(frame: .init(x: 20, y: 100, width: 300, height: 52))
+        content.addSubview(spacer)
+        let search = NSSearchField(frame: .init(x: 100, y: 10, width: 180, height: 30))
+        spacer.addSubview(search)
+
+        let point = NSPoint(x: button.frame.midX, y: button.frame.midY)
+        XCTAssertTrue(spacer.hitTest(point) === button)
+        let fieldHit = try XCTUnwrap(spacer.hitTest(.init(x: 180, y: 125)))
+        XCTAssertTrue(fieldHit === search || fieldHit.isDescendant(of: search))
+        XCTAssertNil(spacer.hitTest(.init(x: 350, y: 125)))
+        XCTAssertTrue(spacer.hitTest(point) === button)
     }
 
     func testSidebarHeaderUsesNativeWindowActionsAndRevealsColor() throws {
@@ -413,7 +496,7 @@ final class MacNavigationSettingsTests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(8))
         } while ContinuousClock.now < deadline
-        XCTAssertTrue(docking.contains { $0 > 1 && $0 < MacSidebarPresentation.inset - 1 }, "No docking motion: \(docking)")
+        XCTAssertTrue(docking.contains { $0 > 0.5 && $0 < MacSidebarPresentation.inset - 0.5 }, "No docking motion: \(docking)")
         XCTAssertTrue(docking.allSatisfy { $0 >= -1 }, "Sidebar slid offscreen: \(docking)")
         XCTAssertTrue(shrinking.contains { $0 > narrow + 5 && $0 < wide - 5 }, "Page snapped shut: \(shrinking)")
         try await waitForLayout { sidebar.columns == .all && !sidebar.isPinning && !split.isSubviewCollapsed(column) }
@@ -463,23 +546,87 @@ final class MacNavigationSettingsTests: XCTestCase {
         try await waitForLayout { sidebar.columns == .all && !split.isSubviewCollapsed(column) }
     }
 
+    func testPreviewMotionMenuChangesTheActiveViewerAndRestoresTheChoice() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try connectedSession(defaults: defaults)
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .navigation)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = backgroundFixturePanel(size: .init(width: 760, height: 580))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let point = try await renderedPoint("Glide", in: host, capture: "Page-Motion")
+        try await choose("B · Lift", inspect: { menu in
+            XCTAssertTrue(menu.item(withTitle: "A · Dissolve")?.isEnabled == true)
+            XCTAssertEqual(menu.item(withTitle: "C · Glide")?.state, .on)
+        }) { try queueClick(window, at: point) }
+        _ = try await renderedPoint("Lift", in: host)
+        XCTAssertEqual(root.viewer.pageMotion, .lift)
+        XCTAssertEqual(MacViewer(profileID: root.viewer.profileID, defaults: defaults).pageMotion, .lift)
+        XCTAssertEqual(MacViewer(profileID: "guest", defaults: defaults).pageMotion, .glide)
+    }
+
+    func testMainWindowAcceptsFirstSidebarDragForKidsProfile() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try connectedSession(defaults: defaults)
+        session.addProfile(named: "Child", kids: true)
+        XCTAssertTrue(try XCTUnwrap(session.activeProfile).isKids)
+        let root = try XCTUnwrap(session.library)
+        root.loaded = true
+        root.hero.settings.isEnabled = false
+        root.viewer.step = nil
+        session.choosingServer = false
+        PlozzMacApp.hostedWindow.session = session
+        defer { PlozzMacApp.hostedWindow.session = nil; root.deactivate() }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while session.playbackWindow == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let window = try XCTUnwrap(session.playbackWindow)
+        let host = try XCTUnwrap(window.contentView)
+        let originalFrame = window.frame
+        defer {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.setFrame(originalFrame, display: false)
+        }
+        window.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
+        window.ignoresMouseEvents = false
+        window.alphaValue = 1
+        window.makeKeyAndOrderFront(nil)
+        while reorderGrip(Key.searchKey, in: host) == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let grip = try XCTUnwrap(reorderGrip(Key.searchKey, in: host))
+        let table = try XCTUnwrap(grip.enclosingScrollView?.documentView as? NSTableView)
+        let row = table.convert(table.rect(ofRow: 1), to: nil)
+        try await drag(window, from: CGPoint(x: row.midX, y: row.midY), by: row.height,
+                       library: root, target: Key.homeKey)
+        XCTAssertEqual(MacNavigationPlan(library: root).sections.enabled.first, Key.searchKey)
+        XCTAssertEqual(table.selectedRow, 1)
+    }
+
     func testMountedSidebarKeepsSelectionThroughReorderAndRecoversWhenHidden() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults, initialVolume: 0)
-        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
-        session.choosingServer = true
-        let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
-                                 provider: .jellyfin)
-        try session.connect(.init(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let session = try connectedSession(defaults: defaults)
         let root = try XCTUnwrap(session.library)
         defer { root.deactivate() }
         root.loaded = true
         root.hero.settings.isEnabled = false
         let host = NSHostingView(rootView: MacBrowser(library: root).environment(session)
-            .defaultAppStorage(defaults).transaction { $0.disablesAnimations = true })
+            .defaultAppStorage(defaults).environment(\._accessibilityReduceMotion, false))
         let window = offscreenWindow(size: .init(width: 1040, height: 680))
+        // Keep the offscreen window composited to observe intermediate row positions.
+        window.alphaValue = 1
         host.sizingOptions = []
         window.contentView = host
         window.orderBack(nil)
@@ -505,15 +652,117 @@ final class MacNavigationSettingsTests: XCTestCase {
         try await expectSidebar(rows: 3, selected: 0)
         let table = try XCTUnwrap(sidebar(host))
         XCTAssertTrue(MacNavigationSettings.canEdit(session))
-        if let outline = table as? NSOutlineView {
-            let item = try XCTUnwrap(outline.item(atRow: 1))
-            XCTAssertNotNil(outline.dataSource?.outlineView?(outline, pasteboardWriterForItem: item), "\(outline.registeredDraggedTypes)")
-        } else {
-            XCTAssertNotNil(table.dataSource?.tableView?(table, pasteboardWriterForRow: 1), "\(table.registeredDraggedTypes)")
-        }
-        MacNavigationPlan(library: root).move(from: IndexSet(integer: 1), to: 0)
+        let row = table.convert(table.rect(ofRow: 1), to: nil)
+        try await drag(window, from: CGPoint(x: row.midX, y: row.midY), by: row.height,
+                       library: root, target: Key.homeKey, table: table)
+        XCTAssertEqual(MacNavigationPlan(library: root).destinations, [.search, .home, .watchlist])
         try await expectSidebar(rows: 3, selected: 1)
         MacNavigationPlan(library: root).apply(.hide, to: Key.homeKey)
         try await expectSidebar(rows: 2, selected: 0)
+        root.libraries = [.init(id: "records", title: "Records", kind: .folder, isMusic: true)]
+        MacNavigationPlan(library: root).apply(.show, to: Key.musicKey)
+        try await expectSidebar(rows: 3, selected: 0)
+        root.viewer.navigation.renameDestination(Key.musicKey, to: "Vinyl", homeVisibility: root.home)
+        _ = try await renderedPoint("Vinyl", in: host)
+        root.libraries.append(.init(id: "tracks", title: "Tracks", kind: .folder, isMusic: true))
+        try await expectSidebar(rows: 4, selected: 0)
+        let last = table.convert(table.rect(ofRow: 3), to: nil)
+        try await drag(window, from: CGPoint(x: last.midX, y: last.midY), by: row.height,
+                       library: root, target: Key.watchlistKey)
+        XCTAssertEqual(MacNavigationPlan(library: root).sections.enabled, [Key.searchKey, Key.musicKey, Key.watchlistKey])
+        try await expectSidebar(rows: 4, selected: 0)
+        try captureControl(renderedShelf(host), name: "Sidebar-Music-Flat")
+        try click(window, at: CGPoint(x: last.midX, y: last.midY))
+        try await expectSidebar(rows: 4, selected: 3)
+    }
+
+    private func drag(_ window: NSWindow, from point: CGPoint, by distance: CGFloat,
+                      library: MacLibrary, target: String, table: NSTableView? = nil) async throws {
+        let initial = MacNavigationPlan(library: library).sections
+        try await dragRow(window, from: point, by: distance, target: target, table: table) {
+            XCTAssertEqual(MacNavigationPlan(library: library).sections, initial)
+        }
+    }
+}
+
+@MainActor
+extension XCTestCase {
+    func reorderGrip<Key: Hashable>(_ key: Key, in view: NSView) -> MacReorderGrip<Key>.Grip? {
+        if let grip = view as? MacReorderGrip<Key>.Grip, grip.input?.key == key { return grip }
+        for child in view.subviews {
+            if let grip = reorderGrip(key, in: child) { return grip }
+        }
+        return nil
+    }
+
+    func dragRow<Key: Hashable>(_ key: Key, to target: Key, in host: NSView,
+                                beforeRelease: () throws -> Void = {}) async throws {
+        let grip = try XCTUnwrap(reorderGrip(key, in: host))
+        let destination = try XCTUnwrap(reorderGrip(target, in: host))
+        let frame = grip.convert(grip.bounds, to: nil)
+        let distance = destination.convert(destination.bounds, to: nil).midY - frame.midY
+        try await dragRow(XCTUnwrap(grip.window), from: CGPoint(x: frame.midX, y: frame.midY),
+                          by: distance, target: target, beforeRelease: beforeRelease)
+    }
+
+    fileprivate func dragRow<Key: Hashable>(_ window: NSWindow, from point: CGPoint, by distance: CGFloat,
+                                           target: Key, table: NSTableView? = nil,
+                                           beforeRelease: () throws -> Void) async throws {
+        let host = try XCTUnwrap(window.contentView)
+        let hit = host.hitTest(try XCTUnwrap(host.superview).convert(point, from: nil))
+        let grip = try XCTUnwrap(hit as? MacReorderGrip<Key>.Grip, "\(String(describing: hit))")
+        let reorder = try XCTUnwrap(grip.input?.reorder)
+        func neighborY() -> CGFloat? {
+            guard let neighbor = reorderGrip(target, in: host), let document = neighbor.enclosingScrollView?.documentView else { return nil }
+            return neighbor.convert(neighbor.bounds, to: document).midY
+        }
+        let initialY = neighborY()
+        func send(_ type: NSEvent.EventType, _ fraction: CGFloat) throws {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type,
+                location: CGPoint(x: point.x, y: point.y + distance * fraction),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            NSApp.postEvent(event, atStart: true)
+            let queued = try XCTUnwrap(window.nextEvent(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp],
+                                                       until: .distantPast, inMode: .default, dequeue: true))
+            NSApp.sendEvent(queued)
+        }
+        try send(.leftMouseDown, 0)
+        try send(.leftMouseDragged, min(0.2, 8 / abs(distance)))
+        let lift = try XCTUnwrap(reorder.lift)
+        XCTAssertEqual(lift.source, lift.target)
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        await Task.yield()
+        try send(.leftMouseDragged, 0.9)
+        XCTAssertEqual(lift.order[lift.target], target)
+        if let table {
+            let deadline = ContinuousClock.now + .seconds(1)
+            var displaced = false
+            repeat {
+                try await Task.sleep(for: .milliseconds(10))
+                let row = table.rowView(atRow: 1, makeIfNecessary: false)
+                if table.selectedRow == 1, let y = row?.layer?.presentation()?.frame.minY,
+                   y > 1, y < distance - 1 { displaced = true }
+            } while !displaced && ContinuousClock.now < deadline
+            XCTAssertTrue(displaced, "The selected row should slide into the gap before release")
+        } else if grip.input?.select == nil {
+            let deadline = ContinuousClock.now + .seconds(1)
+            let initial = try XCTUnwrap(initialY)
+            func displacement() -> CGFloat {
+                ((neighborY() ?? initial) - initial) * (distance < 0 ? -1 : 1)
+            }
+            while displacement() <= 0, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertGreaterThan(displacement(), 0, "The neighboring row should move before release")
+        }
+        try beforeRelease()
+        try send(.leftMouseUp, 0.9)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while reorder.lift != nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNil(reorder.lift)
     }
 }

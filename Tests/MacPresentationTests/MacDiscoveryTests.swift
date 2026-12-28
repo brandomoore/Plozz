@@ -704,7 +704,7 @@ final class MacDiscoveryTests: XCTestCase {
         let detail = NSHostingView(rootView: MacDiscoverDestination(library: root, route: .init(scope: scope, content: .title(item)))
             .environment(session))
         window.contentView = detail
-        try await rendered("Requested", in: detail)
+        try await rendered("Awaiting Approval", in: detail)
         XCTAssertNil(http.lastSent(pathSuffix: "/request"))
     }
 

@@ -395,7 +395,7 @@ struct InfoPanelView: View {
             // Info: a right-aligned single button wouldn't sit under Restart, so
             // the bottom row spans the column width (Spacer + button) and is its
             // own `.focusSection()`, bridging the horizontal offset.
-            VStack(alignment: .trailing, spacing: 12) {
+            VStack(alignment: .trailing, spacing: 0) {
                 HStack(spacing: 12) {
                     // Order: Restart · Previous · Next Episode (primary, far right).
                     infoActionButton(title: "Restart", icon: "arrow.counterclockwise", prominent: false, slot: .infoRestart) {

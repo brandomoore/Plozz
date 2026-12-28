@@ -69,7 +69,7 @@ final class MediaBadgeSizingTests: XCTestCase {
         var source = EnvironmentValues()
         source.plozzShowsContentRatings = false
         var destination = EnvironmentValues()
-        destination.copyHostedPresentation(from: source)
+        destination.copyHostedPresentation(from: source, isEnabled: source.isEnabled)
         XCTAssertFalse(destination.plozzShowsContentRatings)
     }
 

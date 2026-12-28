@@ -5,6 +5,7 @@ import MetadataKit
 import SeerService
 import SharedRendering
 import SwiftUI
+import TrackerSettingsUI
 
 extension MediaItem {
     var macDiscoveryStatus: LocalizedStringResource? {
@@ -272,6 +273,7 @@ struct MacDiscoverDestination: View {
                                         Text(verbatim: item.metadataComponents(maxGenres: 3).joined(separator: " · "))
                                             .foregroundStyle(.secondary)
                                         if resolved != nil {
+                                            MacPersonalRatingAction()
                                             if discovery.seer.isConfigured, discovery.seer.hasRequestIdentity(for: item) {
                                                 MacRequestAction(discovery: discovery, item: item, children: nil)
                                                     .id(SeasonRequestState.itemKey(for: item))
@@ -288,6 +290,13 @@ struct MacDiscoverDestination: View {
                             }.frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, MacPageLayout.inset)
                                 .padding(.vertical, MacPageLayout.verticalInset)
+                        }
+                        .mdbListDetailRatings(
+                            for: item, spoilers: library.viewer.spoilers.settings, settings: library.viewer.detailPage.settings
+                        ) {
+                            guard let match = resolved?.first, match.sourceAccountID == nil,
+                                  item.sourceAccountID == nil, library.searchDiscovery === discovery else { return false }
+                            return discovery.permits(route.scope)
                         }
                     }
                 case .person(let person, _, _):

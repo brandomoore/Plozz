@@ -1,12 +1,14 @@
 #if os(macOS)
 import AppKit
 import CloudSyncRuntime
+import Combine
 import CoreModels
 import CoreNetworking
 import CoreSecureStore
 import CrashReporting
 import DownloadRuntime
 import EnginePlozzigenMac
+import EngineTransport
 import FeatureAuthCore
 import FeatureLiveTVCore
 import FeatureMusicCore
@@ -83,6 +85,11 @@ final class MacShares {
 final class MacLibrary {
     let account: Account
     let plexGrant: MacPlexGrant?
+    // A Plex Home viewer can use their cloud watchlist without a share on this server.
+    var hasServerGrant: Bool {
+        guard let plexGrant else { return true }
+        return plexGrant.serverToken != nil
+    }
     var resolvedAccount: ResolvedAccount {
         ResolvedAccount(account: plexGrant?.source ?? account, provider: provider,
                         plexHomeUserID: plexGrant?.user.id, credentialRevision: account.credentialRevision)
@@ -113,6 +120,7 @@ final class MacLibrary {
     private let activationID = UUID().uuidString
     var profileID: String { viewer.profileID }
     var home: HomeLibraryVisibilityModel { viewer.home }
+    var editHomeRequested = false
     var watchlistBrowse: WatchlistBrowseModel { viewer.watchlistBrowse }
     var cards: CardStyleSettingsModel { viewer.cards }
     var hero: HeroSettingsModel { viewer.hero }
@@ -595,16 +603,18 @@ final class MacLibrary {
         return copy
     }
 
+    func permitsCatalogDetail(_ item: MediaItem) -> Bool {
+        if let universal, !item.locallyValidatedPlayableSource, item.watchlistAliasID != nil {
+            return universal.authorized && universal.universalWatchlistMembership(item)
+        }
+        return item.sourceAccountID == nil && !item.locallyValidatedPlayableSource && hero.allowsDiscovery
+            && item.watchlistAliasID == nil && [.movie, .series].contains(item.kind)
+    }
+
     func detail(for item: MediaItem) async throws -> MediaItem {
         guard authorized, item.sourceAccountID == nil || item.sourceAccountID == account.id else { throw AppError.accessRestricted }
-        if let universal, !item.locallyValidatedPlayableSource, item.watchlistAliasID != nil {
-            guard universal.authorized, universal.universalWatchlistMembership(item) else { throw AppError.accessRestricted }
-            return item
-        }
-        if item.sourceAccountID == nil, !item.locallyValidatedPlayableSource {
-            // Catalog IDs are not item IDs on the primary server.
-            guard hero.allowsDiscovery, item.watchlistAliasID == nil,
-                  [.movie, .series].contains(item.kind) else { throw AppError.accessRestricted }
+        if !item.locallyValidatedPlayableSource, item.sourceAccountID == nil || (universal != nil && item.watchlistAliasID != nil) {
+            guard permitsCatalogDetail(item) else { throw AppError.accessRestricted }
             return item
         }
         let id = await Self.watchlistCandidate(for: item, provider: provider)?.id ?? item.id
@@ -841,6 +851,7 @@ public final class MacSession {
         let preferredAccount: String?
         let parentalPIN: ParentalPIN?
         let parentalRevision: ProfileLockRevision?
+        let fromChooser: Bool
     }
     struct UnlockRequest: Identifiable {
         let id = UUID()
@@ -874,8 +885,15 @@ public final class MacSession {
         let local = Set(visible.map(\.id)).subtracting(removed)
         return Set(ids).intersection(local) == Set(accounts.map(\.id))
     }
-    private(set) var library: MacLibrary?
+    private(set) var library: MacLibrary? {
+        didSet { if library !== oldValue { PlaybackFileWarmer.shared.discard() } }
+    }
     private(set) var player: MacPlayer?
+    fileprivate var windowVideo: MacPlayer? {
+        guard livePlayback?.coordinator.isEnabled != true,
+              let video = player ?? cinema.player, !video.isMusic, !video.failed else { return nil }
+        return video
+    }
     @ObservationIgnored private var playbackOwner: (accountID: String, activation: String)?
     let versionChoice = PlaybackVersionChoiceModel()
     let cinema = MacCinemaPreviews()
@@ -978,7 +996,15 @@ public final class MacSession {
     var allowsLyricsFallback: Bool {
         defaults.object(forKey: MusicLyricsPreference.storageKey) as? Bool ?? MusicLyricsPreference.defaultEnabled
     }
-    @ObservationIgnored weak var playbackWindow: NSWindow?
+    @ObservationIgnored fileprivate weak var windowObserver: MacPlaybackWindow.WindowObserver?
+    var playbackWindow: NSWindow? { windowObserver?.window }
+    fileprivate private(set) var loadingVideoSize: CGSize? {
+        didSet {
+            guard loadingVideoSize != oldValue, windowVideo == nil else { return }
+            windowObserver?.follow(nil, locked: viewer?.locksVideoWindow ?? true, loading: loadingVideoSize)
+        }
+    }
+    fileprivate var usesVideoWindow: Bool { windowVideo != nil || loadingVideoSize != nil }
     var preparingMusic: Bool { musicCursor.preparing != nil }
     var musicFinished: Bool { musicCursor.finished }
     private(set) var musicOrder = MusicQueueOrder() {
@@ -1142,7 +1168,7 @@ public final class MacSession {
     }
 
     private func activate(_ id: String, preferring accountID: String? = nil, verified: UnlockRequest? = nil,
-                          resolved: MacPlexHome.Switch? = nil, restoring: Bool = false) throws {
+                          resolved: MacPlexHome.Switch? = nil, restoring: Bool = false, fromChooser: Bool = false) throws {
         guard let store, player == nil else { throw AppError.accessRestricted }
         var current = try profiles.readProfiles()
         try validateHousehold(current)
@@ -1158,7 +1184,8 @@ public final class MacSession {
         let remembered = profiles.activeProfileID(in: current)
         let from = current.first { $0.id == remembered }
         let selection = Selection(from: from, target: target, membership: membership, preferredAccount: accountID,
-                                  parentalPIN: pin, parentalRevision: current.first?.effectiveParentalPINRevision)
+                                  parentalPIN: pin, parentalRevision: current.first?.effectiveParentalPINRevision,
+                                  fromChooser: verified?.selection.fromChooser ?? resolved?.selection.fromChooser ?? fromChooser)
         if let verified {
             guard unlockRequest?.id == verified.id, selection == verified.selection else { throw AppError.accessRestricted }
         }
@@ -1246,9 +1273,11 @@ public final class MacSession {
         }
         next?.include(members.dropFirst(), store: store, profileID: id, localState: localState,
                       playlistDirectory: playlistDirectory, grants: grants)
-        next?.feeds.cacheDirectory = homeCacheDirectory
+        if !grants.values.contains(where: { $0.serverToken == nil }) {
+            next?.feeds.cacheDirectory = homeCacheDirectory
+        }
         if let next, let localState, !target.isKids, !grants.values.contains(where: { $0.user.isRestricted }) {
-            for owner in [next] + next.additional {
+            for owner in [next] + next.additional where owner.hasServerGrant {
                 do {
                     try owner.enableDownloads(profileID: id, store: localState) { [weak self, weak next, weak owner] in
                         guard let self, let next, let owner, self.authorizesLinks(to: next),
@@ -1389,7 +1418,7 @@ public final class MacSession {
         cloud.setupCompleted(profileID: profileID)
     }
 
-    func select(profile: String, account: String? = nil) {
+    func select(profile: String, account: String? = nil, fromChooser: Bool = false) {
         if downloadNotifications.pending?.target.profileID != profile { downloadNotifications.cancelPending() }
         if viewer != nil || switchingProfile {
             setupInvitations.cancel()
@@ -1397,7 +1426,7 @@ public final class MacSession {
         }
         plexHome.pending = nil
         unlockRequest = nil
-        do { try activate(profile, preferring: account) }
+        do { try activate(profile, preferring: account, fromChooser: fromChooser) }
         catch {
             downloadNotifications.cancelPending()
             failure = (error as? AppError)?.userMessage ?? "Couldn’t switch libraries."
@@ -1417,17 +1446,40 @@ public final class MacSession {
         downloadNotifications.cancelPending()
     }
 
-    func advancePlexSwitch(_ request: MacPlexHome.Switch, challenge: Account?, pin: String) async throws -> Account? {
+    private func validatePlexSwitch(_ request: MacPlexHome.Switch) throws -> AccountStore {
+        try Task.checkCancellation()
         guard let store, plexHome.pending === request else { throw CancellationError() }
         let current = try profiles.readProfiles()
+        try validateHousehold(current)
+        let from = profiles.activeProfileID(in: current)
+        let ids = Set(request.selection.membership ?? []).subtracting(RemovedAccountsStore(defaults: defaults).removedIDs)
+        let members = try store.confirmedSyncAccounts().filter { ids.contains($0.id) }
         guard current.contains(request.selection.target),
-              profiles.activeProfileID(in: current) == request.selection.from?.id,
+              current.first(where: { $0.id == from }) == request.selection.from,
+              Set(members) == Set(request.members),
               try profiles.readActiveAccountIDs(forProfile: request.selection.target.id) == request.selection.membership,
               try profiles.householdPIN(in: current) == request.selection.parentalPIN,
               current.first?.effectiveParentalPINRevision == request.selection.parentalRevision else {
             cancelPlexSwitch()
             throw AppError.accessRestricted
         }
+        return store
+    }
+
+    func reconnectPlex(_ login: UserSession, account: Account, request: MacPlexHome.Switch) throws {
+        let store = try validatePlexSwitch(request)
+        guard request.rejectedAccount == account, request.members.contains(account),
+              !offlineMode, player == nil else { throw AppError.accessRestricted }
+        try store.replaceAuthenticatedSession(login, expected: account)
+        cloud.signedIn([account])
+        // The new credential invalidates the old activation and all of its PIN approvals.
+        retireViewer()
+        select(profile: request.selection.target.id, account: request.selection.preferredAccount,
+               fromChooser: request.selection.fromChooser)
+    }
+
+    func advancePlexSwitch(_ request: MacPlexHome.Switch, challenge: Account?, pin: String) async throws -> Account? {
+        let store = try validatePlexSwitch(request)
         if let next = try await plexHome.advance(request, store: store, challenge: challenge, pin: pin.isEmpty ? nil : pin) {
             return next
         }
@@ -1791,6 +1843,7 @@ public final class MacSession {
         }
 
         self.preparing = nil
+        loadingVideoSize = nil
         musicCursor.preparing = nil
         busy = false
         if player == nil {
@@ -1881,6 +1934,16 @@ public final class MacSession {
         suspendMusic()
         let opened = item.taggingSource(owner.account.id)
         var versionItem = opened
+        if current == nil, viewer.locksVideoWindow, externalPlayer.settings.player == .builtIn,
+           owner.authorized, isCurrent(), opened.effectiveDiscPlayback(default: viewer.playback.settings.discPlayback) != .openMenu {
+            let selected = version ?? opened.selectedVersion ?? (opened.versions.count == 1 ? opened.versions.first : nil)
+            if selected?.isExternalSource != true,
+               selected?.sourceAccountID == nil || selected?.sourceAccountID == owner.account.id {
+                let singleFile = opened.versions.count <= 1 && (selected == nil || selected?.id == opened.versions.first?.id)
+                loadingVideoSize = MacPlayer.videoSize(for: selected)
+                    ?? (singleFile ? MacPlayer.videoSize(for: nil, metadata: opened.mediaInfo) : nil)
+            }
+        }
         prepare(title: item.title, accountID: item.sourceAccountID, selectedItem: item,
                 replacing: current, replacingStream: continuation != nil, isCurrent: isCurrent,
                 configureVideo: { player, owner, request in
@@ -2504,6 +2567,9 @@ public final class MacSession {
             }
             player.setSystemMedia(track: player.isMusic ? playingTrack : nil)
         }
+        if !player.isMusic, livePlayback?.coordinator.isEnabled != true, !player.failed {
+            windowObserver?.follow(player, locked: viewer?.locksVideoWindow ?? true, loading: nil)
+        }
         self.player = player
         refreshMusicCommands()
     }
@@ -2526,6 +2592,7 @@ public final class MacSession {
             defer {
                 if !Task.isCancelled {
                     self.mediaLinks.finishPreparation()
+                    loadingVideoSize = nil
                     busy = false
                     preparing = nil
                     musicCursor.preparing = nil
@@ -2593,6 +2660,7 @@ public final class MacSession {
                     return
                 }
                 try mediaLinks.checkPreparation(in: self, source: library)
+                if case .video = request { PlaybackFileWarmer.shared.playbackWillOpen(url) }
                 let player = try MacPlayer(url: url, title: title, request: request, provider: library.provider,
                                            settings: library.playback.settings, subtitles: library.subtitles,
                                            previousMusicReports: previousReports) { [weak owner = library] locator in
@@ -2703,7 +2771,7 @@ struct MacTitleActions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .mdbListTitleActions(service: session.switchingProfile || session.offlineMode ? nil : session.library?.activeMDBList)
+            .environment(\.mdbListService, session.switchingProfile || session.offlineMode ? nil : session.library?.activeMDBList)
             .environment(session.viewer?.detailPage)
             .environment(session.viewer?.spoilers)
     }
@@ -2899,15 +2967,17 @@ public struct MacRootView: View {
                 .macAppearancePreferences(session.viewer)
                 .interactiveDismissDisabled()
         }
-        .sheet(item: Binding(get: { session.unlockRequest }, set: { request in
-            if request == nil, session.unlockRequest != nil { session.cancelProfileUnlock() }
-            else { session.unlockRequest = request }
+        .sheet(item: Binding(get: {
+            session.unlockRequest.flatMap { $0.selection.fromChooser ? nil : $0 }
+        }, set: { request in
+            if request == nil, session.unlockRequest?.selection.fromChooser == false { session.cancelProfileUnlock() }
         })) { request in
             MacProfilePIN(request: request).id(request.id).environment(session)
         }
-        .sheet(item: Binding(get: { session.plexHome.pending }, set: { request in
-            if request == nil, session.plexHome.pending != nil { session.cancelPlexSwitch() }
-            else { session.plexHome.pending = request }
+        .sheet(item: Binding(get: {
+            session.plexHome.pending.flatMap { $0.selection.fromChooser ? nil : $0 }
+        }, set: { request in
+            if request == nil, session.plexHome.pending?.selection.fromChooser == false { session.cancelPlexSwitch() }
         })) { request in
             MacPlexUnlock(session: session, request: request).id(request.id).macAppearance(session.appearance)
         }
@@ -2928,9 +2998,13 @@ public struct MacRootView: View {
         .macAppLanguage(session.viewer?.appLanguage)
         .backgroundPreferenceValue(SidebarWindowControls.self) { sidebar in
             MacPlaybackWindow(session: session, sidebarControls: sidebar,
+                              video: session.windowVideo, locked: session.viewer?.locksVideoWindow ?? true,
+                              loading: session.loadingVideoSize,
                               hideBrowserToolbar: session.player?.isMusic == false || musicDock.presented != nil)
         }
         .windowToolbarFullScreenVisibility(.onHover)
+        // A portrait or ultrawide video may not fit on screen at the browser's minimum size.
+        .frame(minWidth: session.usesVideoWindow ? 340 : 760, minHeight: session.usesVideoWindow ? 300 : 480)
     }
 }
 
@@ -2942,6 +3016,9 @@ private struct SidebarWindowControls: PreferenceKey {
 private struct MacPlaybackWindow: NSViewRepresentable {
     let session: MacSession
     let sidebarControls: Bool
+    let video: MacPlayer?
+    let locked: Bool
+    let loading: CGSize?
     let hideBrowserToolbar: Bool
 
     func makeNSView(context: Context) -> WindowObserver {
@@ -2951,12 +3028,130 @@ private struct MacPlaybackWindow: NSViewRepresentable {
     }
 
     func updateNSView(_ view: WindowObserver, context: Context) {
+        view.reduceMotion = context.environment.accessibilityReduceMotion
         view.sidebarControls = sidebarControls
         view.hideBrowserToolbar = hideBrowserToolbar
+        view.follow(video, locked: locked, loading: video == nil ? loading : nil)
     }
 
     final class WindowObserver: NSView {
+        var reduceMotion = false
         private weak var hiddenToolbar: NSToolbar?
+        private var videoID: ObjectIdentifier?
+        private var loadingSize: CGSize?
+        private var sizes: AnyCancellable?
+        private var browserFrame: CGRect?
+        private var locked = false
+        private var ratio: CGFloat?
+        private var enteringFullScreen = false
+        private var transition: (link: CADisplayLink, start: CGRect, end: CGRect, time: CFTimeInterval)?
+
+        func follow(_ player: MacPlayer?, locked: Bool, loading: CGSize?) {
+            let id = player.map(ObjectIdentifier.init)
+            guard id != videoID || self.locked != locked || loadingSize != loading else { return }
+            let opening = videoID == nil && loadingSize == nil
+            let initial = player?.initialVideoSize ?? loading ?? loadingSize
+            loadingSize = loading
+            if videoID != nil && self.locked { cancelResize() }
+            self.locked = locked
+            videoID = id
+            ratio = nil
+            sizes = nil
+            guard (player != nil || loading != nil), locked else {
+                Task { @MainActor [weak self] in self?.updateAspect() }
+                return
+            }
+            if let initial {
+                ratio = initial.width / initial.height
+                updateAspect(immediate: opening)
+            }
+            guard let player else { return }
+            sizes = player.videoPresentationSizes.sink { [weak self] size in
+                guard let self, videoID == id, size.width > 0, size.height > 0 else { return }
+                let aspect = size.width / size.height
+                guard aspect.isFinite, aspect > 0, aspect != ratio else { return }
+                ratio = aspect
+                updateAspect()
+            }
+        }
+
+        @objc private func willEnterFullScreen() {
+            cancelResize()
+            enteringFullScreen = true
+            if browserFrame != nil { window?.resizeIncrements = .init(width: 1, height: 1) }
+        }
+
+        @objc private func didExitFullScreen() {
+            enteringFullScreen = false
+            updateChrome()
+            updateAspect()
+        }
+
+        private func updateAspect(immediate: Bool = false) {
+            guard let window, !enteringFullScreen, !window.styleMask.contains(.fullScreen) else { return }
+            guard videoID != nil || loadingSize != nil, locked else {
+                guard let browserFrame else { return }
+                window.resizeIncrements = .init(width: 1, height: 1)
+                if videoID == nil && loadingSize == nil {
+                    self.browserFrame = nil
+                    resize(window, to: window.constrainFrameRect(browserFrame, to: window.screen))
+                }
+                return
+            }
+            guard let ratio, let screen = window.screen else { return }
+            let frame = window.frame
+            let available = screen.visibleFrame
+            let minimum = max(window.minSize.width, window.minSize.height * ratio)
+            let maximum = min(available.width, available.height * ratio)
+            guard minimum <= maximum else {
+                if browserFrame != nil { window.resizeIncrements = .init(width: 1, height: 1) }
+                return
+            }
+            // The previous episode may still be restoring the browser window.
+            if browserFrame == nil { browserFrame = transition?.end ?? frame }
+            let width = min(maximum, max(minimum, frame.width))
+            let height = width / ratio
+            let target = CGRect(x: min(max(available.minX, frame.midX - width / 2), available.maxX - width),
+                                y: min(max(available.minY, frame.midY - height / 2), available.maxY - height),
+                                width: width, height: height)
+            window.aspectRatio = CGSize(width: ratio, height: 1)
+            resize(window, to: target, immediate: immediate)
+        }
+
+        private func resize(_ window: NSWindow, to target: CGRect, immediate: Bool = false) {
+            cancelResize()
+            let start = window.frame
+            guard start != target else { return }
+            guard !immediate, !reduceMotion, window.isVisible, !window.inLiveResize, !window.isMiniaturized else {
+                window.setFrame(target, display: true)
+                return
+            }
+            // A decoder correction or immediate close must supersede an in-flight resize.
+            let link = displayLink(target: self, selector: #selector(stepResize(_:)))
+            transition = (link, start, target, CACurrentMediaTime())
+            link.add(to: .main, forMode: .common)
+        }
+
+        @objc private func cancelResize() {
+            transition?.link.invalidate()
+            transition = nil
+        }
+
+        @objc private func stepResize(_ link: CADisplayLink) {
+            guard let window, let (_, start, end, time) = transition else { return cancelResize() }
+            let t = max(0, (link.targetTimestamp - time) / 0.22)
+            guard t < 1, !reduceMotion else {
+                cancelResize()
+                window.setFrame(end, display: true)
+                return
+            }
+            let progress = t * t * (3 - 2 * t)
+            func interpolate(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * progress }
+            window.setFrame(CGRect(x: interpolate(start.minX, end.minX), y: interpolate(start.minY, end.minY),
+                                   width: interpolate(start.width, end.width), height: interpolate(start.height, end.height)),
+                            display: true)
+        }
+
         weak var session: MacSession?
         var sidebarControls = false {
             didSet {
@@ -2971,19 +3166,31 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
+            cancelResize()
+            if browserFrame != nil {
+                window?.resizeIncrements = .init(width: 1, height: 1)
+                browserFrame = nil
+            }
+            enteringFullScreen = false
             restoreToolbar()
             if sidebarControls { setTitlebarButtonsHidden(false) }
-            NotificationCenter.default.removeObserver(self, name: NSWindow.didExitFullScreenNotification, object: window)
+            NotificationCenter.default.removeObserver(self)
             super.viewWillMove(toWindow: newWindow)
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            session?.playbackWindow = window
+            session?.windowObserver = self
             guard let window else { return }
-            NotificationCenter.default.addObserver(self, selector: #selector(updateChrome),
+            for name in [NSWindow.willMoveNotification, NSWindow.willStartLiveResizeNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(cancelResize), name: name, object: window)
+            }
+            NotificationCenter.default.addObserver(self, selector: #selector(willEnterFullScreen),
+                                                   name: NSWindow.willEnterFullScreenNotification, object: window)
+            NotificationCenter.default.addObserver(self, selector: #selector(didExitFullScreen),
                                                    name: NSWindow.didExitFullScreenNotification, object: window)
             updateChrome()
+            updateAspect()
         }
 
         @objc private func updateChrome() {
@@ -3089,23 +3296,30 @@ private struct MacPINInsertionPoint: NSViewRepresentable {
 }
 
 struct MacPINField: View {
+    static let slotHeight: CGFloat = 44
     let label: LocalizedStringResource
     @Binding var pin: String
     let variableLength: Bool
+    let initialFocus: Bool
     @FocusState private var focused: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.labelsVisibility) private var labelsVisibility
     @Environment(\.themePalette) private var palette
 
-    init(_ label: LocalizedStringResource, pin: Binding<String>, variableLength: Bool = false) {
+    init(_ label: LocalizedStringResource, pin: Binding<String>, variableLength: Bool = false, initialFocus: Bool = true) {
         self.label = label
         _pin = pin
         self.variableLength = variableLength
+        self.initialFocus = initialFocus
     }
 
     var body: some View {
         let count = variableLength ? max(ProfileLock.pinLength, pin.count) : ProfileLock.pinLength
         let segmented = count <= 8
         VStack(spacing: 6) {
-            Text(label).font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+            if labelsVisibility != .hidden {
+                Text(label).font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
             // One native secure editor keeps paste, deletion, tab order and VoiceOver intact.
             SecureField(text: $pin, prompt: Text(verbatim: "")) { Text(label) }
                 .labelsHidden()
@@ -3124,7 +3338,7 @@ struct MacPINField: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .frame(width: segmented ? CGFloat(count) * 46 - 8 : 220, height: 44)
+                .frame(width: segmented ? CGFloat(count) * 46 - 8 : 220, height: Self.slotHeight)
                 .background {
                     if !segmented { RoundedRectangle(cornerRadius: 10).fill(palette.fill) }
                 }
@@ -3147,7 +3361,7 @@ struct MacPINField: View {
                                                 .offset(x: index < pin.count ? 10 : 0)
                                         }
                                     }
-                                    .frame(width: 38, height: 44)
+                                    .frame(width: 38, height: Self.slotHeight)
                             }
                         }
                         .environment(\.layoutDirection, .leftToRight)
@@ -3158,11 +3372,18 @@ struct MacPINField: View {
                 .contentShape(.rect)
                 .onTapGesture { focused = true }
         }
+        .task(id: isEnabled) {
+            guard initialFocus, isEnabled else { return }
+            // Let AppKit attach the secure editor to the window's key view loop.
+            await Task.yield()
+            if !Task.isCancelled { focused = true }
+        }
     }
 }
 
 struct MacProfilePIN: View {
     let request: MacSession.UnlockRequest?
+    var chooserIdentity: MacProfileChoiceLabel?
     var editing = false
     var removing = false
     var parental = false
@@ -3175,8 +3396,19 @@ struct MacProfilePIN: View {
     @State private var submitting = false
 
     var body: some View {
+        if chooserIdentity != nil {
+            form
+        } else {
+            form.macSheetSurface()
+        }
+    }
+
+    private var form: some View {
         VStack(spacing: 16) {
-            if let request {
+            if let chooserIdentity {
+                chooserIdentity.accessibilityAddTraits(.isHeader)
+                if request?.parental == true { Text(KidsProfileCopy.parentalPIN).foregroundStyle(.secondary) }
+            } else if let request {
                 MacProfileAvatar(profile: request.profile, size: 88, photo: session.portraits[request.profile])
                 VStack(spacing: 4) {
                     Text(verbatim: request.profile.name).font(.title2.bold()).lineLimit(2)
@@ -3190,8 +3422,11 @@ struct MacProfilePIN: View {
             else { Text(ProfileLockCopy.createTitle).font(.title2) }
             if editing { MacPINField("Current PIN", pin: $currentPIN) }
             if !removing {
-                MacPINField(editing ? "New 4-digit PIN" : "4-digit PIN", pin: $pin)
-                if request == nil { MacPINField("Confirm PIN", pin: $confirmation) }
+                MacPINField(editing ? "New 4-digit PIN" : "4-digit PIN", pin: $pin, initialFocus: !editing)
+                    .onSubmit {
+                        if request != nil, !submitting, ProfileLock.isValidPIN(pin) { submitting = true }
+                    }
+                if request == nil { MacPINField("Confirm PIN", pin: $confirmation, initialFocus: false) }
             }
             if failed { Text(request == nil ? "Couldn’t update the PIN." : "Couldn’t unlock this profile.") }
             HStack {
@@ -3208,11 +3443,14 @@ struct MacProfilePIN: View {
         .textFieldStyle(.roundedBorder).controlSize(.regular)
         .padding(24).frame(width: 360)
         .overlay(alignment: .topLeading) {
-            if request != nil {
+            if let request, chooserIdentity != nil {
+                MacSheetNavigationButton(back: true) {
+                    if session.unlockRequest?.id == request.id { session.cancelProfileUnlock() }
+                }.padding(16).disabled(submitting)
+            } else if request != nil {
                 MacSheetNavigationButton(back: false) { dismiss() }.padding(16).disabled(submitting)
             }
         }
-        .macSheetSurface()
         .interactiveDismissDisabled(submitting)
         .task(id: submitting) {
             guard submitting else { return }
@@ -3241,8 +3479,9 @@ extension FocusedValues {
 public struct MacMediaCommands: Commands {
     @FocusedValue(\.macSession) private var session
     @FocusedValue(\.macHomeActions) private var home
+    private let windowSession: MacSession?
 
-    public init() {}
+    public init(windowSession: MacSession?) { self.windowSession = windowSession }
 
     public var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -3251,6 +3490,9 @@ public struct MacMediaCommands: Commands {
                 .disabled(session?.canOpenFile != true || session?.player?.isMusic == false || session?.busy == true)
         }
         CommandGroup(after: .toolbar) {
+            if let viewer = windowSession?.viewer {
+                Toggle("Lock Window to Video Aspect Ratio", isOn: Bindable(viewer).locksVideoWindow)
+            }
             if let home {
                 Divider()
                 home
@@ -3481,12 +3723,11 @@ public struct MacPlaybackSettings: View {
                                   artworkExpanded: target?.id.hasPrefix("artwork-view-") == true)
         case .detail, .ratingsAndSpoilers, .libraryPresentation:
             if let viewer = session.viewer {
-                MacScreenPreferences(session: session, viewer: viewer, page: page,
-                                     ratingsExpanded: target?.id.hasPrefix("detail-rating-source") == true)
+                MacScreenPreferences(session: session, viewer: viewer, page: page)
             }
         case .editHome:
             if let library = session.library {
-                MacHomeSettings(library: library, ratingsExpanded: target?.id.hasPrefix("hero-rating-source") == true)
+                MacHomeSettings(library: library)
             }
         case .libraries:
             MacSourcesSettings(session: session, searchTarget: target?.id)
@@ -3542,6 +3783,26 @@ struct MacSettingsSwitchStyle: ToggleStyle {
     }
 }
 
+struct MacSettingsIconButton: View {
+    let title: LocalizedStringResource
+    let systemImage: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            // Size the label inside the native bezel, independent of the symbol's bounds.
+            Label { Text(title) } icon: { Image(systemName: systemImage) }
+                .labelStyle(.iconOnly)
+                .frame(width: 16, height: 16)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle)
+        .controlSize(.regular)
+        .font(.body)
+        .help(Text(title))
+    }
+}
+
 struct MacSettingsRowLabel<Icon: View, Title: View>: View {
     @ViewBuilder let icon: Icon
     @ViewBuilder let title: Title
@@ -3557,19 +3818,24 @@ struct MacSettingsRowLabel<Icon: View, Title: View>: View {
 }
 
 struct MacSettingsDisclosureStyle: DisclosureGroupStyle {
+    var animation: Animation = .smooth(duration: 0.22)
+    var collapse: Animation?
+
     func makeBody(configuration: Configuration) -> some View {
-        Header(configuration: configuration)
+        Header(configuration: configuration,
+               animation: configuration.isExpanded ? collapse ?? animation : animation)
         if configuration.isExpanded { configuration.content }
     }
 
     private struct Header: View {
         let configuration: DisclosureGroupStyleConfiguration
+        let animation: Animation
         @Environment(\.layoutDirection) private var direction
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
             Button {
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                withAnimation(reduceMotion ? nil : animation) {
                     configuration.isExpanded.toggle()
                 }
             } label: {
@@ -3673,7 +3939,6 @@ private struct MacScreenPreferences: View {
     let session: MacSession
     let viewer: MacViewer
     let page: MacPlaybackSettings.Page
-    let ratingsExpanded: Bool
 
     var body: some View {
         Form {
@@ -3687,7 +3952,7 @@ private struct MacScreenPreferences: View {
                 @Bindable var detail = viewer.detailPage
                 MacSettingsSection(title: "Header", systemImage: "film") {
                     MacHeaderControls(logo: $detail.settings.logoSize, text: $detail.settings.textSize,
-                                      ratings: $detail.settings, expanded: ratingsExpanded, library: session.library)
+                                      ratings: $detail.settings)
                     if session.library != nil, viewer.hero.allowsDiscovery { MacRelatedControl(preference: viewer.related) }
                 }
                 MacSettingsSection(title: "TV Shows", systemImage: "tv") {
@@ -3696,11 +3961,20 @@ private struct MacScreenPreferences: View {
                 }
             } else {
                 @Bindable var spoilers = viewer.spoilers
+                @Bindable var detail = viewer.detailPage
+                @Bindable var hero = viewer.hero
                 MacSettingsSection(title: "Ratings", systemImage: "star") {
+                    if session.library != nil, hero.settings.isEnabled {
+                        Toggle("Show on Home", isOn: $hero.settings.showsRatings)
+                    }
+                    Toggle("Show on details", isOn: $detail.settings.showsHeaderRatings)
                     MacContentRatingToggle(model: viewer.contentRatings)
                         .macSetting("content-ratings")
                     Toggle("Hide ratings until watched", isOn: $spoilers.settings.hideRatingsUntilWatched)
                         .macSetting("hide-ratings")
+                }
+                MacSettingsSection(title: "Rating sources", systemImage: "list.star") {
+                    MacRatingSourceList(settings: $detail.settings, library: session.library)
                 }
                 MacSettingsSection(title: "Spoilers", systemImage: "eye.slash") {
                     Toggle("Hide spoilers for unwatched episodes", isOn: $spoilers.settings.isEnabled)

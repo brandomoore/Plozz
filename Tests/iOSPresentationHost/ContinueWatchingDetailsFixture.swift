@@ -67,7 +67,7 @@ struct ContinueWatchingDetailsFixture: View {
             model.settings.navigation.showsDiscoverInSearch = false
         }
         let serverFilms = ProcessInfo.processInfo.arguments.contains("--browse-server-films")
-        model.settings.hero.settings.isEnabled = serverFilms
+        model.settings.hero.settings.isEnabled = serverFilms && !ProcessInfo.processInfo.arguments.contains("--home-without-hero")
         if serverFilms {
             model.settings.hero.settings.sources = testsHorizontalBack
                 ? [.continueWatching] : [.continueWatching, .recentlyAdded]
@@ -87,13 +87,15 @@ struct ContinueWatchingDetailsFixture: View {
                 ContinueWatchingDetailsProvider.prepareArtwork(url: ContinueWatchingDetailsProvider.revisitURL("logo"), isLogo: true)
             }
         }
-        model.settings.homeVisibility.useRowDefaults(.combined)
-        if ProcessInfo.processInfo.arguments.contains("--browse-library-movies") {
+        if serverFilms {
+            if model.settings.homeVisibility.rowPreset != .matchServer {
+                model.settings.homeVisibility.useRowDefaults(.matchServer)
+            }
+        } else if ProcessInfo.processInfo.arguments.contains("--browse-library-movies") {
             model.settings.homeVisibility.useRowDefaults(.provider)
             model.settings.homeVisibility.setGlobalRowEnabled(true, for: .continueWatching)
-        }
-        if serverFilms {
-            model.settings.homeVisibility.useRowDefaults(.matchServer)
+        } else {
+            model.settings.homeVisibility.useRowDefaults(.combined)
         }
         model.settings.homeVisibility.setContinueWatchingLayout(
             ProcessInfo.processInfo.arguments.contains("--portrait") ? .portrait : .landscape
@@ -131,6 +133,7 @@ struct ContinueWatchingDetailsFixture: View {
                     showingProfileSwitcher: .constant(false), deferredPairingURL: .constant(nil),
                     systemColorScheme: .dark
                 )
+                .environment(\.plozziOSUpcomingFeedLoader, { _ in .init() })
             } else {
                 homePage
             }

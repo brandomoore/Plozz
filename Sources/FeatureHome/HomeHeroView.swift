@@ -209,6 +209,7 @@ struct HomeHeroView: View {
     /// The video and gauge are allowed to finish; paging occurs once interaction
     /// protection is released.
     @State private var pendingTrailerAdvance = false
+    @State private var untouchedSlide = HeroUntouchedSlide()
     /// Separate from interaction `pausedAt`: only transport-level pauses (recede
     /// or full-screen playback) freeze trailer/static progress.
     @State private var trailerPausedAt: Date?
@@ -309,6 +310,13 @@ struct HomeHeroView: View {
         return items[index]
     }
 
+    private var preparedPlayItem: MediaItem? {
+        guard isFrontmost, !pausedForRows, heroVisible, metadataVisible, let current,
+              untouchedSlide.allowsPreparation(of: current.id),
+              primaryButton(for: current) == .play else { return nil }
+        return current
+    }
+
     /// Legibility scrim tone — dark in dark mode, light in light mode (matching
     /// the detail hero).
     private var scrimTone: Color { colorScheme == .dark ? .black : .white }
@@ -371,7 +379,8 @@ struct HomeHeroView: View {
     /// availability override so the pill reflects a just-sent request instantly.
     private func heroCTA(for item: MediaItem) -> HeroCTA {
         MediaItem.heroCTA(
-            availability: requestOverrides[item.id] ?? item.availability,
+            availability: item.availability,
+            requestOverride: requestOverrides[item.id],
             downloadProgress: item.downloadProgress,
             hasValidatedPlayableSource: item.hasPlayableLibraryTarget(),
             seerConnected: seerConnected && canRequestDiscoveryItem(item),
@@ -390,7 +399,7 @@ struct HomeHeroView: View {
         switch heroCTA(for: item) {
         case .play: return .play
         case .request: return .request
-        case .downloading, .requested, .awaitingRelease: return .downloadStatus
+        case .downloading, .requested, .awaitingApproval, .awaitingRelease: return .downloadStatus
         case .unavailable: return nil
         }
     }
@@ -536,6 +545,7 @@ struct HomeHeroView: View {
             scopeID: exposureScopeID,
             onExposure: onItemExposed
         )
+        .heroPlaybackPreparation(for: preparedPlayItem)
         .confirmationDialog(
             seasonPickerItem?.title ?? "Request Seasons",
             isPresented: Binding(
@@ -737,7 +747,8 @@ struct HomeHeroView: View {
                     page(
                         to: (index + 1) % items.count,
                         keepButton: selectedButton,
-                        forward: true
+                        forward: true,
+                        automatically: true
                     )
                 }
                 return
@@ -797,7 +808,8 @@ struct HomeHeroView: View {
                     page(
                         to: (index + 1) % items.count,
                         keepButton: selectedButton,
-                        forward: true
+                        forward: true,
+                        automatically: true
                     )
                 }
             }
@@ -847,7 +859,7 @@ struct HomeHeroView: View {
             try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
             guard !Task.isCancelled else { return }
             HeroFocusDiagnostics.emit("auto-advance FIRE (from idx=\(index)) | \(hfState())")
-            page(to: (index + 1) % items.count, keepButton: selectedButton, forward: true)
+            page(to: (index + 1) % items.count, keepButton: selectedButton, forward: true, automatically: true)
         }
     }
 
@@ -2215,7 +2227,9 @@ struct HomeHeroView: View {
     /// to the new art on its own. There is no SwiftUI backdrop animation here at all
     /// — that is the whole point of the redesign. `isForward` is recorded into
     /// `lastPageForward` so the wipe enters from the correct edge.
-    private func page(to toItem: Int, keepButton: Int, forward isForward: Bool) {
+    private func page(
+        to toItem: Int, keepButton: Int, forward isForward: Bool, automatically: Bool = false
+    ) {
         guard items.indices.contains(toItem), toItem != index else {
             HeroFocusDiagnostics.emit("page IGNORED to=\(toItem) keepButton=\(keepButton) forward=\(isForward) | \(hfState())")
             return
@@ -2242,6 +2256,7 @@ struct HomeHeroView: View {
         resetTrailer(stopPlayer: true)
         pendingTrailerAdvance = false
         index = toItem
+        untouchedSlide.arrive(at: items[toItem].id, automatically: automatically)
         advanceToken &+= 1
         // A page is a fresh dwell: reset the progress gauge (so the newly-active
         // dot opens from empty instead of flashing the outgoing dot's progress)
@@ -2288,6 +2303,7 @@ struct HomeHeroView: View {
     /// resume the countdown once they stop. Purely a side effect — it never
     /// consumes the input, so edge Left/Right presses still page as normal.
     private func noteInteraction() {
+        untouchedSlide.viewerActed()
         guard settings.autoAdvance, items.count > 1 else { return }
         if pausedAt == nil {
             // Freeze the gauge at this instant and cancel the pending auto-page.
@@ -2324,7 +2340,7 @@ struct HomeHeroView: View {
         if pendingTrailerAdvance {
             pendingTrailerAdvance = false
             pausedAt = nil
-            advanceForward()
+            advanceForward(automatically: true)
             return
         }
         if activeTrailerDuration > 0 {
@@ -2361,7 +2377,7 @@ struct HomeHeroView: View {
             pendingTrailerAdvance = false
             self.pausedAt = nil
             resumeWork = nil
-            advanceForward()
+            advanceForward(automatically: true)
             return
         }
         if activeTrailerDuration <= 0 {
@@ -2375,11 +2391,11 @@ struct HomeHeroView: View {
     /// Pages one slide forward (wrapping), keeping focus on the destination's
     /// chevron so repeated chevron presses / right-edge presses walk through the
     /// carousel. Used by the chevron button and the auto-advance timer.
-    private func advanceForward() {
+    private func advanceForward(automatically: Bool = false) {
         guard items.count > 1 else { return }
         let next = (index + 1) % items.count
         let destinationButtons = buttons(for: items[next]).count
-        page(to: next, keepButton: destinationButtons - 1, forward: true)
+        page(to: next, keepButton: destinationButtons - 1, forward: true, automatically: automatically)
     }
 
     /// Schedules the fronted show's metadata (logo/title/meta/overview/buttons) to

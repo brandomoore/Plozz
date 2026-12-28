@@ -63,6 +63,7 @@ private struct HomeRowBrowseContent<Card: View>: View {
     @State private var hasResolvedEntryFocus = false
     @Environment(LibraryPresentationSettingsModel.self) private var presentation: LibraryPresentationSettingsModel?
     @Environment(\.rowListActions) private var actions
+    @Environment(\.plozzCardFocusStyle) private var focusStyle
     @FocusState private var focusedID: String?
     @State private var previewID: String?
     #endif
@@ -104,6 +105,29 @@ private struct HomeRowBrowseContent<Card: View>: View {
                     hasResolvedEntryFocus = true
                     previewID = id
                 }
+            }
+        } else if focusStyle.usesSystemEffect, let actions {
+            let items = model.query == model.appliedQuery ? model.items : []
+            let canLoad = finishedOpeningLoad && model.hasMore && !model.isLoading && model.error == nil
+                && model.query == model.appliedQuery
+            TVMediaGrid(
+                items: items, style: model.style == .landscape ? .landscape : .poster,
+                columns: columns.count, leading: horizontalPadding + navigationInset, trailing: horizontalPadding,
+                spoilers: actions.spoilers, firstItemOnly: !hasResolvedEntryFocus, onSelect: actions.select,
+                loadMore: canLoad ? { moreRequest += 1 } : nil,
+                header: {
+                    controls
+                        .padding(.leading, horizontalPadding + navigationInset)
+                        .padding(.trailing, horizontalPadding)
+                        .padding(.top, 24)
+                },
+                footer: AnyView(browseFooter(loadsOnAppearance: items.isEmpty)
+                    .padding(.leading, horizontalPadding + navigationInset)
+                    .padding(.trailing, horizontalPadding))
+            )
+            .environment(\.plozzTopNavigationScroll, nil)
+            .background {
+                NativeFocusRegionObserver(isEnabled: !hasResolvedEntryFocus) { hasResolvedEntryFocus = true }
             }
         } else {
             gridBrowser
@@ -262,7 +286,9 @@ private struct HomeRowBrowseContent<Card: View>: View {
         }
     }
 
-    @ViewBuilder private var footer: some View {
+    private var footer: some View { browseFooter(loadsOnAppearance: true) }
+
+    @ViewBuilder private func browseFooter(loadsOnAppearance: Bool) -> some View {
         if let error = model.error {
             VStack(alignment: .leading, spacing: 12) {
                 Text(error.userMessage)
@@ -275,7 +301,7 @@ private struct HomeRowBrowseContent<Card: View>: View {
                 #if os(tvOS)
                 .disabled(awaitsGridEntry)
                 #endif
-                .onAppear { moreRequest += 1 }
+                .onAppear { if loadsOnAppearance { moreRequest += 1 } }
         } else if model.items.isEmpty {
             Text("No titles to show")
                 .plozzForeground(.secondary)

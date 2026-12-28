@@ -602,6 +602,9 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     /// Playback Info reads the stream's variant, tracks and HLS logs off this.
     public var nowPlayingPlayer: AVPlayer? { underlyingEngine.nowPlayingPlayer }
     #if os(iOS)
+    public func setLivePresentationContinuation(_ enabled: Bool) {
+        underlyingEngine.setLivePresentationContinuation(enabled)
+    }
     public func setExternalDisplayActive(_ active: Bool) {
         underlyingEngine.setExternalDisplayActive(active)
     }

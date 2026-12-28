@@ -1989,6 +1989,10 @@ final class PlexProviderMappingTests: XCTestCase {
         XCTAssertEqual(page.artists.map(\.id), ["artist"])
         XCTAssertEqual(page.albums.map(\.id), ["album"])
         XCTAssertEqual(page.albums.first?.artistID, "artist")
+        let cover = try XCTUnwrap(page.albums.first?.artworkURL)
+        XCTAssertFalse(SyncURLSanitizer.containsCredential(cover))
+        XCTAssertEqual(provider.reauthenticatedImageURL(cover, maxWidth: nil),
+                       provider.imageURL(itemID: "album", kind: .primary, maxWidth: 500))
         XCTAssertEqual(page.tracks.map(\.id), ["song"])
         XCTAssertEqual(page.tracks.first?.albumID, "album")
         XCTAssertEqual(page.playlists.map(\.id), ["list"])

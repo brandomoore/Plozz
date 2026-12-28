@@ -837,6 +837,7 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         fallbackArtworkURL = try container.decodeIfPresent(URL.self, forKey: .fallbackArtworkURL)
         logoURL = try container.decodeIfPresent(URL.self, forKey: .logoURL)
         ratings = try container.decodeIfPresent([ExternalRating].self, forKey: .ratings) ?? []
+        ratings.removeAll { $0.providerDisplay?.sourceID == RatingServiceSource.retiredAverageID }
         usesProviderRatings = try container.decodeIfPresent(Bool.self, forKey: .usesProviderRatings) ?? false
         providerIDs = try container.decodeIfPresent([String: String].self, forKey: .providerIDs) ?? [:]
         discoverySources = HeroDiscoverySource.normalized(

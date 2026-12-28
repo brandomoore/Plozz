@@ -64,7 +64,7 @@ final class PublicMetaDBRatingsTests: XCTestCase {
             XCTAssertEqual(rating.displayName, "PublicMetaDB")
             XCTAssertEqual(rating.value, 85)
             XCTAssertEqual(rating.scale, .outOfHundred)
-            XCTAssertEqual(rating.displayValue, "85/100")
+            XCTAssertEqual(rating.displayValue, "85")
             XCTAssertEqual(rating.ratingCount, 1)
             XCTAssertEqual(http.sent.last?.queryItems.first(where: { $0.name == "label" })?.value, "Overall")
             let cached = try await service.communityRatings(for: movie)

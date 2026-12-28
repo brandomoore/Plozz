@@ -1,6 +1,7 @@
 import CoreModels
 import CoreNetworking
 import Foundation
+import SharedRendering
 
 /// One already-resolved file, never an instruction to discover versions or episodes.
 public struct DetailPlaybackPreparationCandidate: Hashable, Sendable {
@@ -139,18 +140,31 @@ public struct DetailPlaybackPreparationEnvironment {
     public let scope: @MainActor (String) -> DetailPlaybackPreparationScope?
     /// Provider-owned decoding of an already-known physical file ID, never a title default.
     private let exactFileRelativePath: @MainActor (MediaItem) -> String?
-    private let provider: @MainActor (String) -> (any MediaProvider)?
+    let provider: @MainActor (String) -> (any MediaProvider)?
+    let inventoryProfileID: @MainActor () -> String?
+    /// The item Play would open for a card, routed to the server it would use.
+    private let playbackItem: @MainActor (MediaItem) -> MediaItem
+    let prepareFile: PreparePlaybackFile
+    let discardPreparedFile: @MainActor () -> Void
     private let reserve: @MainActor (NetworkFileLocator, Double) async throws -> DetailPlaybackPreparationReservation
     var ownership: DetailPlaybackPreparationOwnership?
 
     public init(
         allowsMultipleVersions: Bool = false,
+        inventoryProfileID: @escaping @MainActor () -> String? = { nil },
+        playbackItem: @escaping @MainActor (MediaItem) -> MediaItem = { $0 },
+        prepareFile: @escaping PreparePlaybackFile = { _, _ in },
+        discardPreparedFile: @escaping @MainActor () -> Void = {},
         scope: @escaping @MainActor (String) -> DetailPlaybackPreparationScope?,
         exactFileRelativePath: @escaping @MainActor (MediaItem) -> String? = { _ in nil },
         provider: @escaping @MainActor (String) -> (any MediaProvider)?,
         reserve: @escaping @MainActor (NetworkFileLocator, Double) async throws -> DetailPlaybackPreparationReservation
     ) {
         self.allowsMultipleVersions = allowsMultipleVersions
+        self.inventoryProfileID = inventoryProfileID
+        self.playbackItem = playbackItem
+        self.prepareFile = prepareFile
+        self.discardPreparedFile = discardPreparedFile
         self.scope = scope
         self.exactFileRelativePath = exactFileRelativePath
         self.provider = provider
@@ -160,6 +174,16 @@ public struct DetailPlaybackPreparationEnvironment {
     public static let disabled = Self(
         scope: { _ in nil }, provider: { _ in nil }, reserve: { _, _ in throw CancellationError() }
     )
+
+    @MainActor
+    func heroInventoryTarget(for item: MediaItem) -> DetailInventoryTarget? {
+        // Routing can rank several servers, so rule out other slides first.
+        guard item.kind == .movie || item.kind == .episode else { return nil }
+        let item = playbackItem(item)
+        guard let account = item.sourceAccountID, let provider = provider(account),
+              let profileID = inventoryProfileID() else { return nil }
+        return DetailInventoryTarget(item, provider: provider, profileID: profileID, isRouted: true)
+    }
 
     @MainActor
     func candidate(for item: MediaItem) -> DetailPlaybackPreparationCandidate? {

@@ -472,10 +472,13 @@ public struct HomeView: View {
 
     #if os(tvOS)
     @Environment(\.plozzCardFocusStyle) private var railFocusStyle
+    @Environment(\.plozzCardStyle) private var railCardStyle
+    @Environment(\.plozzCardCaptionSettings) private var railCaptions
     @Environment(\.plozzHeroBaseTextScale) private var heroBaseTextScale
 
     private func homeRailMetrics(viewportHeight: CGFloat) -> PlozzMetrics {
         let height: CGFloat
+        let featuredHeight: CGFloat?
         if let focusHeroSettings {
             // The scrolling shelf and the stationary details must fit at the same time.
             let local = focusHeroSettings.showcaseTextSize.scale
@@ -484,11 +487,20 @@ public struct HomeView: View {
             height = FocusHeroLayout.rowsBottom(rowSpacing: FocusHeroLayout.rowSpacing) - FocusHeroLayout.lowestSlotTop
                 + FocusHeroLayout.rowTitleTightening + FocusHeroLayout.rowBottomTightening - FocusHeroLayout.activeTitleLift
                 - FocusHeroLayout.additionalMetadataHeight(scale: scale, metadataScale: metadataScale)
+            featuredHeight = nil
         } else {
             let lift = carouselSettings?.isActive == true ? Self.recedeRowLift : 0
-            height = viewportHeight - lift - metrics.rowSpacing - FocusHeroLayout.nextRowPeek
+            let nextRow = metrics.rowSpacing + FocusHeroLayout.nextRowPeek
+            height = viewportHeight - lift - nextRow
+            // Classic scrolls past the navigation chrome. Keep the same Featured
+            // budget without a hero, when the first row starts below navigation.
+            featuredHeight = HomeHeroLayout.screenHeight - Self.recedeRowLift - nextRow
         }
-        return metrics.fittingRailHeight(height, focusStyle: railFocusStyle)
+        return metrics.fittingRailHeight(height, focusStyle: railFocusStyle, featuredHeight: featuredHeight)
+            .matchingHomePosters(
+                cardStyle: railCardStyle,
+                showsCaption: railCaptions.showsLabels(in: .home, isShowcase: focusHeroSettings != nil)
+            )
     }
     #endif
 
@@ -569,6 +581,7 @@ public struct HomeView: View {
                 disabledLibraryKeys: visibility.visibility.disabledKeys,
                 discoveryUsesWatchlist: heroDiscoveryProvider != nil,
                 awaitingLiveHome: awaitingHeroFeeds,
+                pendingHeroFeeds: viewModel.pendingHeroFeeds,
                 language: locale.identifier
             )
             let displayEligibility = heroSourceEligibility(
@@ -1142,20 +1155,15 @@ public struct HomeView: View {
         }
         let seedMatchesConfiguration = heroRuntime.cachedKey == key.configuration
             && heroRuntime.cachedDisabledLibraryKeys == key.disabledLibraryKeys
-        let replacesOpener = heroRuntime.completedKey.map {
-            $0.isResumeOpener && !$0.canRetainLineup(for: key)
-        } ?? false
-        if configured.sources.first == .continueWatching, !content.continueWatching.isEmpty,
-           heroRuntime.items.isEmpty || replacesOpener,
+        if heroRuntime.items.isEmpty || heroRuntime.completedKey?.canRetainLineup(for: key) == false,
            !seedMatchesConfiguration || heroRuntime.cachedItems.isEmpty,
            key.awaitingLiveHome || configured.sources.contains(where: {
                $0 == .randomFromLibrary || $0 == .featured || $0 == .collection
-           }) {
-            var opening = configured
-            opening.sources = [.continueWatching]
-            opening.maxItems = 1
+           }),
+           let source = key.availableOpener {
+            let opening = HomeHeroLaunchPolicy.openingSettings(configured, source: source)
             await curateHero(content: content, randomLibraries: randomLibraries, settings: opening,
-                             key: key.resumeOpenerKey, seedMatchesConfiguration: seedMatchesConfiguration)
+                             key: key.openingKey(for: source), seedMatchesConfiguration: seedMatchesConfiguration)
             guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
         }
         // A slow hero provider need not change any Home row. Continue in this task
@@ -1219,7 +1227,7 @@ public struct HomeView: View {
         PlozzLog.boot(
             "HomeHero.curate START max=\(settings.maxItems) sources=\(settings.sources.count)"
         )
-        if !key.isResumeOpener { heroRuntime.freshnessRefresh.beganCuration() }
+        if key.openingSource == nil { heroRuntime.freshnessRefresh.beganCuration() }
         let durableWatchMutations = await viewModel.pendingHeroWatchMutations()
         guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
         heroRuntime.durableWatchMutations = durableWatchMutations
@@ -1261,6 +1269,7 @@ public struct HomeView: View {
                 randomLibraries: randomLibraries,
                 watchMutations: durableWatchMutations + heroRuntime.watchMutations,
                 freshness: viewModel.heroFreshnessSnapshot(),
+                preparesCandidatePool: key.openingSource == nil,
                 sourceEligibility: initialEligibility,
                 featuredProvider: { limit in
                     let fresh: [MediaItem]
@@ -1346,7 +1355,7 @@ public struct HomeView: View {
             watchMutations: durableWatchMutations + heroRuntime.watchMutations,
             preservesLineup: settings.style == .followsFocus
         )
-        if key.isResumeOpener {
+        if key.openingSource != nil {
             // An empty opening pass cannot settle the slot or erase the launch cache.
             guard !stableItems.isEmpty else { return }
             heroRuntime.items = stableItems
@@ -2182,11 +2191,12 @@ struct HeroRecomputeKey: Equatable {
     let disabledLibraryKeys: Set<String>
     let discoverySeeds: [HeroDiscoveryRequest.SeedIdentity]
     let awaitingLiveHome: Bool
-    private(set) var isResumeOpener = false
+    let availableOpener: HeroSourceKind?
+    private(set) var openingSource: HeroSourceKind?
 
-    var resumeOpenerKey: Self {
+    func openingKey(for source: HeroSourceKind) -> Self {
         var key = self
-        key.isResumeOpener = true
+        key.openingSource = source
         return key
     }
 
@@ -2202,9 +2212,13 @@ struct HeroRecomputeKey: Equatable {
         disabledLibraryKeys: Set<String> = [],
         discoveryUsesWatchlist: Bool = false,
         awaitingLiveHome: Bool = false,
+        pendingHeroFeeds: Set<HomeRowKind> = [],
         language: String = "en"
     ) {
         let activeSources = settings?.isActive == true ? settings?.sources ?? [] : []
+        self.availableOpener = settings.flatMap {
+            HomeHeroLaunchPolicy.openingSource(for: $0, content: content, pending: pendingHeroFeeds)
+        }
         self.sources = activeSources
         self.maxItems = activeSources.isEmpty ? 0 : settings?.maxItems ?? 0
         self.hideWatched = activeSources.isEmpty ? false : settings?.hideWatched ?? false
@@ -2269,7 +2283,8 @@ struct HeroRecomputeKey: Equatable {
             && disabledLibraryKeys == other.disabledLibraryKeys
             && discoverySeeds == other.discoverySeeds
             && awaitingLiveHome == other.awaitingLiveHome
-            && isResumeOpener == other.isResumeOpener
+            && availableOpener == other.availableOpener
+            && openingSource == other.openingSource
     }
 
     /// Whether both keys describe the same hero *configuration* — see
@@ -2279,10 +2294,19 @@ struct HeroRecomputeKey: Equatable {
         configuration == other.configuration && disabledLibraryKeys == other.disabledLibraryKeys
     }
 
-    /// A provisional slide has only the live resume feed as evidence. Do not
-    /// carry it into a new lineup if that feed or its playback positions changed.
+    /// A provisional slide depends on its feed and any higher-priority empty feeds.
     func canRetainLineup(for other: HeroRecomputeKey) -> Bool {
-        matchesConfiguration(other) && (!isResumeOpener || continueWatching == other.continueWatching)
+        guard matchesConfiguration(other) else { return false }
+        guard let openingSource else { return true }
+        guard openingSource == other.availableOpener else { return false }
+        // A higher-priority feed gaining content already changes availableOpener.
+        switch openingSource {
+        case .continueWatching: return continueWatching == other.continueWatching
+        case .recentlyAdded: return recentlyAdded == other.recentlyAdded
+        case .watchlist:
+            return watchlist == other.watchlist && watchlistMembershipRevision == other.watchlistMembershipRevision
+        case .featured, .randomFromLibrary, .collection: return false
+        }
     }
 }
 

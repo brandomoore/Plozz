@@ -28,6 +28,7 @@ final class NativeLibraryScrollTarget {
 struct NativeLibraryScrollingHeader<Content: View>: UIViewControllerRepresentable {
     let scrollTarget: NativeLibraryScrollTarget
     let content: Content
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeUIViewController(context: Context) -> NativeLibraryHeaderController {
         let controller = NativeLibraryHeaderController()
@@ -39,13 +40,13 @@ struct NativeLibraryScrollingHeader<Content: View>: UIViewControllerRepresentabl
     func updateUIViewController(_ controller: NativeLibraryHeaderController, context: Context) {
         let source = context.environment
         // Another hosting tree's private accessibility state can keep restored controls hidden.
-        controller.host.rootView = AnyView(content.transformEnvironment(\.self) { target in
+        controller.host.rootView = AnyView(content.transformEnvironment(\.self) { [isEnabled] target in
             target.colorScheme = source.colorScheme
             target.locale = source.locale
             target.layoutDirection = source.layoutDirection
             target.dynamicTypeSize = source.dynamicTypeSize
             target.displayScale = source.displayScale
-            target.isEnabled = source.isEnabled
+            target.isEnabled = isEnabled
             target.redactionReasons = source.redactionReasons
             target.themePalette = source.themePalette
             target.plozzMetrics = source.plozzMetrics
@@ -107,8 +108,7 @@ struct NativeLibraryFocusHost<Content: View>: UIViewControllerRepresentable {
         scrollTarget.focusOwner = controller
         let source = context.environment
         controller.host.rootView = AnyView(content.transformEnvironment(\.self) { target in
-            target.copyHostedPresentation(from: source)
-            target.isEnabled = isEnabled
+            target.copyHostedPresentation(from: source, isEnabled: isEnabled)
             target.themeMusicController = source.themeMusicController
             target.themeMusicSettings = source.themeMusicSettings
             target.themeMusicAuthenticatedHTTPResolver = source.themeMusicAuthenticatedHTTPResolver
@@ -191,12 +191,10 @@ struct NativeLibraryGrid<Header: View>: UIViewControllerRepresentable {
     }
 }
 
-final class NativeLibraryGridController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate {
+final class NativeLibraryGridController: UIViewController {
     weak var focusOwner: NativeLibraryFocusHostController?
     weak var scrollTarget: NativeLibraryScrollTarget?
-    private let layout = UICollectionViewFlowLayout()
-    private lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
-    private let headerHost = UIHostingController(rootView: AnyView(EmptyView()))
+    private let collection = TVMediaGridView()
     private var model: LibraryBrowseViewModel?
     private var generation = -1
     private var total = 0
@@ -204,23 +202,16 @@ final class NativeLibraryGridController: UIViewController, UICollectionViewDataS
     private var spoilerSettings = SpoilerSettings.default
     private var leadingInset: CGFloat = 0
     private var trailingInset: CGFloat = 0
-    private var onSelect: ((MediaItem, Int) -> Void)?
     private var onLoaded: ((Int) -> Void)?
     private var onScroll: ((CGFloat) -> Void)?
     private var bindings: [ObjectIdentifier: CellBinding] = [:]
-    private var pendingNavigation: MediaItem?
-    private var lastFocusedIndex: IndexPath?
-    private var requestedFocusIndex: IndexPath?
-    private var measuredHeaderHeight: CGFloat = 0
     private var hidesScrollIndicator = false
     private var viewportReport: Task<Void, Never>?
-    private let navigationScrollID = UUID()
-    private weak var navigationScroll: TopNavigationScroll?
     private var traversalRecorder: LibraryTraversalRecorder? =
         ProcessInfo.processInfo.environment["PLOZZ_LIBRARY_TRAVERSAL_RECORDING"] == "1" ? .init() : nil
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-        requestedFocusIndex == nil ? super.preferredFocusEnvironments : [collection]
+        collection.requestedFocusIndex == nil ? super.preferredFocusEnvironments : [collection]
     }
 
     private struct CellBinding {
@@ -232,24 +223,23 @@ final class NativeLibraryGridController: UIViewController, UICollectionViewDataS
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
-        collection.backgroundColor = .clear
-        collection.clipsToBounds = false
-        collection.dataSource = self
-        collection.delegate = self
-        collection.contentInsetAdjustmentBehavior = .never
-        collection.register(NativeTVLibraryCell.self, forCellWithReuseIdentifier: "poster")
-        collection.register(
-            UICollectionReusableView.self,
-            forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
-            withReuseIdentifier: "header")
-        layout.sectionHeadersPinToVisibleBounds = false
-        view.addSubview(collection)
+        collection.configure = { [weak self] cell, index in
+            guard let self else { return }
+            cell.configure(
+                item: self.model?.item(at: index), spoilerSettings: self.spoilerSettings, environment: self.environment,
+                style: self.model?.gridStyle == .landscape ? .landscape : .poster
+            )
+        }
+        collection.willDisplay = { [weak self] cell, path in self?.bind(cell, at: path) }
+        collection.didEndDisplaying = { [weak self] cell, path in self?.unbind(cell, at: path) }
+        collection.onScroll = { [weak self] offset in
+            self?.scrollTarget?.moveHeader(with: offset)
+            self?.onScroll?(offset)
+            self?.scheduleViewportReport()
+        }
+        collection.onFocus = { [weak self] context in self?.recordFocus(context) }
+        collection.install(in: self)
         if traversalRecorder != nil { enableTraversalRecording() }
-        addChild(headerHost)
-        headerHost.safeAreaRegions = []
-        headerHost.view.backgroundColor = .clear
-        headerHost.didMove(toParent: self)
     }
 
     func update(
@@ -277,46 +267,15 @@ final class NativeLibraryGridController: UIViewController, UICollectionViewDataS
         self.spoilerSettings = spoilerSettings
         self.leadingInset = leadingInset
         self.trailingInset = trailingInset
-        self.onSelect = onSelect
+        collection.onSelect = onSelect
         self.onLoaded = onLoaded
         self.onScroll = onScroll
         self.hidesScrollIndicator = hidesScrollIndicator
-        headerHost.rootView = AnyView(
-            header.fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.size.height
-                } action: { [weak self] height in
-                    guard let self, height.isFinite, height >= 0,
-                          abs(self.measuredHeaderHeight - height) > 0.5 else { return }
-                    self.measuredHeaderHeight = height
-                    self.view.setNeedsLayout()
-                }
-        )
         loadViewIfNeeded()
         updateScrollIndicators()
-        collection.semanticContentAttribute =
-            environment.layoutDirection == .rightToLeft
-            ? .forceRightToLeft : .forceLeftToRight
-        if reset {
-            lastFocusedIndex = nil
-            requestedFocusIndex = nil
-            collection.reloadData()
-            collection.setContentOffset(CGPoint(x: 0, y: -collection.contentInset.top), animated: false)
-        } else {
-            if previousCount != total {
-                if let lastFocusedIndex, lastFocusedIndex.item >= total {
-                    self.lastFocusedIndex = total > 0 ? IndexPath(item: total - 1, section: 0) : nil
-                }
-                UIView.performWithoutAnimation {
-                    collection.performBatchUpdates {
-                        if total > previousCount {
-                            collection.insertItems(at: (previousCount..<total).map { IndexPath(item: $0, section: 0) })
-                        } else {
-                            collection.deleteItems(at: (total..<previousCount).map { IndexPath(item: $0, section: 0) })
-                        }
-                    }
-                }
-            }
+        collection.updateChrome(header: header, environment: environment)
+        collection.updateCount(to: total, reset: reset)
+        if !reset {
             for cell in collection.visibleCells {
                 guard let cell = cell as? NativeTVLibraryCell else { continue }
                 cell.configure(
@@ -331,37 +290,13 @@ final class NativeLibraryGridController: UIViewController, UICollectionViewDataS
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         layoutViewport()
-        bindNavigationScroll()
         scrollTarget?.moveHeader(with: collection.contentOffset.y + collection.adjustedContentInset.top)
-        guard view.bounds.width > 0 else { return }
-        let metrics = environment.plozzMetrics
         let landscape = model?.gridStyle == .landscape
-        let columns = max(1, metrics.libraryPosterColumns.count / (landscape ? 2 : 1))
-        let usable = view.bounds.width - leadingInset - trailingInset - CGFloat(columns - 1) * metrics.gridSpacing
-        let width = max(1, floor(usable / CGFloat(columns)))
-        let size = CGSize(width: width, height: NativeTVLibraryCell.height(
-            for: width, environment: environment, style: landscape ? .landscape : .poster
-        ))
-        let headerHeight: CGFloat
-        if headerHost.view.bounds.width != view.bounds.width || measuredHeaderHeight <= 0 {
-            headerHeight = headerHost.sizeThatFits(in: CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude)).height
-        } else {
-            headerHeight = measuredHeaderHeight
-        }
-        let headerSize = CGSize(width: view.bounds.width, height: ceil(headerHeight))
-        let insets = UIEdgeInsets(
-            top: metrics.sectionTitleSpacing, left: leadingInset,
-            bottom: PlozzTheme.Metrics.screenVerticalPadding, right: trailingInset)
-        if layout.itemSize != size || layout.headerReferenceSize != headerSize
-            || layout.sectionInset != insets || layout.minimumLineSpacing != metrics.gridSpacing
-        {
-            layout.itemSize = size
-            layout.minimumInteritemSpacing = metrics.gridSpacing
-            layout.minimumLineSpacing = metrics.gridSpacing
-            layout.sectionInset = insets
-            layout.headerReferenceSize = headerSize
-            layout.invalidateLayout()
-        }
+        collection.layoutGrid(
+            columns: environment.plozzMetrics.libraryPosterColumns.count / (landscape ? 2 : 1),
+            style: landscape ? .landscape : .poster, leading: leadingInset, trailing: trailingInset,
+            environment: environment
+        )
         scheduleViewportReport()
     }
 
@@ -390,14 +325,6 @@ final class NativeLibraryGridController: UIViewController, UICollectionViewDataS
         collection.indexDisplayMode = hidesScrollIndicator ? .alwaysHidden : .automatic
     }
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        let offset = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
-        scrollTarget?.moveHeader(with: offset)
-        navigationScroll?.update(offset: offset, source: navigationScrollID)
-        onScroll?(offset)
-        scheduleViewportReport()
-    }
-
     private func scheduleViewportReport() {
         guard viewportReport == nil, viewIfLoaded?.window != nil else { return }
         let generation = generation
@@ -407,9 +334,7 @@ final class NativeLibraryGridController: UIViewController, UICollectionViewDataS
             guard !Task.isCancelled, let self else { return }
             self.viewportReport = nil
             guard self.generation == generation, self.viewIfLoaded?.window != nil,
-                  let first = self.layout.layoutAttributesForElements(in: self.collection.bounds)?
-                    .filter({ $0.representedElementCategory == .cell && $0.frame.intersects(self.collection.bounds) })
-                    .map(\.indexPath.item).min() else { return }
+                  let first = self.collection.visibleRange?.lowerBound else { return }
             self.model?.reportViewport(firstIndex: first, generation: generation)
         }
     }
@@ -427,58 +352,8 @@ final class NativeLibraryGridController: UIViewController, UICollectionViewDataS
         }
     }
 
-    private func bindNavigationScroll() {
-        let navigation = environment.plozzTopNavigationScroll
-        guard navigationScroll !== navigation else { return }
-        navigationScroll?.unregister(source: navigationScrollID)
-        navigationScroll = navigation
-        navigation?.register(
-            source: navigationScrollID,
-            offset: collection.contentOffset.y + collection.adjustedContentInset.top
-        ) { [weak self] in
-            guard let self else { return }
-            self.requestedFocusIndex = nil
-            self.lastFocusedIndex = nil
-            self.collection.setContentOffset(
-                CGPoint(x: 0, y: -self.collection.adjustedContentInset.top), animated: false
-            )
-        }
-    }
-
-    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { total }
-
-    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        let reusable = collectionView.dequeueReusableCell(withReuseIdentifier: "poster", for: indexPath)
-        guard let cell = reusable as? NativeTVLibraryCell else {
-            preconditionFailure("Library poster registration must produce NativeTVLibraryCell")
-        }
-        cell.configure(
-            item: model?.item(at: indexPath.item), spoilerSettings: spoilerSettings, environment: environment,
-            style: model?.gridStyle == .landscape ? .landscape : .poster
-        )
-        return cell
-    }
-
-    func collectionView(
-        _ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at indexPath: IndexPath
-    ) -> UICollectionReusableView {
-        let header = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: "header", for: indexPath)
-        if headerHost.view.superview !== header {
-            let content = headerHost.view!
-            content.translatesAutoresizingMaskIntoConstraints = false
-            header.addSubview(content)
-            NSLayoutConstraint.activate([
-                content.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-                content.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-                content.topAnchor.constraint(equalTo: header.topAnchor),
-                content.bottomAnchor.constraint(equalTo: header.bottomAnchor)
-            ])
-        }
-        return header
-    }
-
-    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
-        guard let cell = cell as? NativeTVLibraryCell, let model else { return }
+    private func bind(_ cell: NativeTVLibraryCell, at indexPath: IndexPath) {
+        guard let model else { return }
         let id = ObjectIdentifier(cell)
         if bindings[id]?.index == indexPath.item, bindings[id]?.generation == generation { return }
         cell.onRequestFocus = { [weak self, weak cell] in
@@ -486,14 +361,14 @@ final class NativeLibraryGridController: UIViewController, UICollectionViewDataS
                 let path = self.collection.indexPath(for: cell),
                 let system = UIFocusSystem.focusSystem(for: self.collection)
             else { return false }
-            self.requestedFocusIndex = path
+            self.collection.requestedFocusIndex = path
             if let owner = self.focusOwner {
                 owner.requestFocus(to: self.collection, using: system)
             } else {
                 system.requestFocusUpdate(to: self)
                 system.updateFocusIfNeeded()
             }
-            self.requestedFocusIndex = nil
+            self.collection.requestedFocusIndex = nil
             return cell.isFocused
         }
         let token = UUID()
@@ -523,20 +398,16 @@ final class NativeLibraryGridController: UIViewController, UICollectionViewDataS
         }
     }
 
-    func collectionView(
-        _ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath
-    ) {
+    private func unbind(_ cell: NativeTVLibraryCell, at indexPath: IndexPath) {
         let id = ObjectIdentifier(cell)
         guard let binding = bindings[id], binding.index == indexPath.item else { return }
         bindings.removeValue(forKey: id)
         binding.load?.cancel()
         model?.itemDisappeared(at: binding.index, generation: binding.generation)
-        (cell as? NativeTVLibraryCell)?.cancelArtwork()
     }
 
     func stopObserving() {
-        navigationScroll?.unregister(source: navigationScrollID)
-        navigationScroll = nil
+        collection.bindNavigation(nil)
         viewportReport?.cancel()
         viewportReport = nil
         for binding in bindings.values {
@@ -558,36 +429,21 @@ final class NativeLibraryGridController: UIViewController, UICollectionViewDataS
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        bindNavigationScroll()
+        collection.bindNavigation(environment.plozzTopNavigationScroll)
         updateScrollIndicators()
         for cell in collection.visibleCells {
-            guard let indexPath = collection.indexPath(for: cell) else { continue }
-            collectionView(collection, willDisplay: cell, forItemAt: indexPath)
+            guard let cell = cell as? NativeTVLibraryCell, let indexPath = collection.indexPath(for: cell) else { continue }
+            bind(cell, at: indexPath)
         }
     }
 
-    func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? {
-        if let requestedFocusIndex { return requestedFocusIndex }
-        let visible = collectionView.indexPathsForVisibleItems.filter {
-            collectionView.cellForItem(at: $0)?.canBecomeFocused == true
-                && collectionView.layoutAttributesForItem(at: $0)?.frame.intersects(collectionView.bounds) == true
-        }
-        if let lastFocusedIndex, visible.contains(lastFocusedIndex) { return lastFocusedIndex }
-        // Loaded and loading slots share the same native focus identity.
-        return visible.sorted().first ?? lastFocusedIndex
-    }
-
-    func collectionView(
-        _ collectionView: UICollectionView, didUpdateFocusIn context: UICollectionViewFocusUpdateContext,
-        with coordinator: UIFocusAnimationCoordinator
-    ) {
+    private func recordFocus(_ context: UICollectionViewFocusUpdateContext) {
         let next = context.nextFocusedIndexPath?.item
         traversalRecorder?.record(
             from: context.previouslyFocusedIndexPath?.item, to: next,
             loaded: next.flatMap { model?.item(at: $0) } != nil,
             uptime: ProcessInfo.processInfo.systemUptime
         )
-        if let path = context.nextFocusedIndexPath { lastFocusedIndex = path }
     }
 
     var traversalSnapshot: LibraryTraversalSnapshot? {
@@ -607,70 +463,5 @@ final class NativeLibraryGridController: UIViewController, UICollectionViewDataS
         view.addSubview(probe)
     }
 
-    func collectionView(_ collectionView: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
-        environment.isEnabled
-    }
-
-    func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
-        environment.isEnabled && model?.item(at: indexPath.item) != nil
-    }
-
-    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        guard let item = model?.item(at: indexPath.item), environment.isEnabled else { return }
-        (collectionView.cellForItem(at: indexPath) as? NativeTVLibraryCell)?.prepareForSelection()
-        onSelect?(item, indexPath.item)
-    }
-
-    func collectionView(
-        _ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint
-    ) -> UIContextMenuConfiguration? {
-        guard environment.isEnabled,
-            let indexPath = indexPaths.first, let item = model?.item(at: indexPath.item),
-            let handler = environment.mediaItemActionHandler
-        else { return nil }
-        let context = environment.mediaItemActionContext
-        let navigator = environment.mediaItemNavigator
-        let actions = handler.actions(for: item, context: context).filter { !$0.isNavigation || navigator != nil }
-        guard !actions.isEmpty else { return nil }
-        let locale = environment.locale
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
-            let makeAction: (MediaItemAction) -> UIAction = { action in
-                var title = action.title
-                title.locale = locale
-                let menuAction = UIAction(
-                    title: String(localized: title), image: UIImage(systemName: action.systemImage), // l10n:content — UIKit menu boundary; resolved with the current menu locale
-                    attributes: action.isDestructive ? .destructive : []
-                ) { [weak self] _ in
-                    if action.isNavigation {
-                        self?.pendingNavigation = item.navigationTarget(for: action)
-                    } else {
-                        handler.perform(action, on: item, context: context)
-                    }
-                }
-                if var value = action.accessibilityState {
-                    value.locale = locale
-                    menuAction.accessibilityValue = String(localized: value) // l10n:content — UIKit accessibility boundary; resolved with the current menu locale
-                }
-                return menuAction
-            }
-            let main = actions.filter { !$0.isSetApartInMenu }.map(makeAction)
-            let separate = actions.filter(\.isSetApartInMenu).map(makeAction)
-            return UIMenu(children: main + (separate.isEmpty ? [] : [UIMenu(options: .displayInline, children: separate)]))
-        }
-    }
-
-    func collectionView(
-        _ collectionView: UICollectionView, willEndContextMenuInteraction configuration: UIContextMenuConfiguration,
-        animator: (any UIContextMenuInteractionAnimating)?
-    ) {
-        guard let target = pendingNavigation else { return }
-        pendingNavigation = nil
-        let navigator = environment.mediaItemNavigator
-        if let animator {
-            animator.addCompletion { navigator?(target) }
-        } else {
-            navigator?(target)
-        }
-    }
 }
 #endif

@@ -440,6 +440,38 @@ so iPhone Duo does not reserve a side strip beside the video and custom controls
 This is a stable presentation policy, not a controls-visibility toggle; physical
 safe-area protection, aspect-ratio fitting, and the browsing/embedded Live TV
 page's native bars are unchanged.
+
+On iOS 27.1 and later, an active horizontal display division puts fullscreen
+video and subtitles above the fold and the existing touch controls below it.
+Both panes accept playback gestures. The title, timeline and actions have their
+own rounded glass tiles. In tabletop mode each native menu opens from its
+own button, including its glass background. Brightness and volume flank the playback buttons
+at full row height when level gestures are enabled. Each tile shows a faint
+level that brightens on touch. Drag vertically to adjust without shifting the playback buttons.
+Buttons and level sliders share the same native press lift, limited to
+3 points into the 8-point gap between tiles.
+Scrubbing expands the timeline into the rows above and below while keeping
+its center steady. Tap the empty strip below the tabs to hide the controls.
+Opening an on-demand panel raises the tabs just enough to fit the card below,
+replacing the playback tiles, level controls and timeline. The panel fades in once the tabs
+settle. Switching tabs keeps the row in place. Tab labels share the available
+width and scroll horizontally if they cannot fit. Landscape panels use the
+same height even when Info reserves space for a song match.
+Opening a menu blocks input without removing the level tiles.
+The lower pane mirrors a small copy of the current decoder frame without
+adding a material tint or boosting saturation. The blurred
+reflection is brightest near the fold and diffuses at both edges
+as it fades into black. The image extends past the fade
+so the whole frame isn't compressed into the visible glow.
+While folding, the mirror can appear in unused space below the picture
+before the horizontal division activates. At 90 degrees it reaches the
+bottom edge. Closing farther shortens the bottom fade, while opening toward
+flat contracts, softens and dims the reflection.
+The picture eases into and out of the upper pane when the division changes
+state. The mirror fades in when its first frame arrives.
+Reduce Transparency leaves the lower background black. Flat
+and book layouts, inline previews and external displays keep their usual layout.
+
 The engine, video surface, and its native parent remain mounted across expansion, return,
 and rotation. Dark inline previews mirror that same compositor surface above, below,
 and into available side gutters with native blur and gradual transparency fades.
@@ -522,9 +554,18 @@ video and subtitles at the display's preferred mode. On iOS 27 and later, the
 device player registers a scene accessory for its entire presentation, including
 recovery. Earlier systems connect the scene from the manifest. Transport controls stay
 on the device. Guide previews, multiview, interactive menus, PiP and AirPlay
-do not use this output. The player releases its display wake lease and requests
-continued background playback while connected. iOS and the adapter determine
-whether the external display remains active during device lock. If iOS
+do not use this output. During external playback, iPhone allows Auto-Lock.
+iPad keeps the foreground playback wake lease because Auto-Lock can blank
+the connected display. When the fullscreen controls hide during playback,
+the iPad dims its own screen to minimum brightness. Showing controls, pausing,
+leaving the foreground or disconnecting restores the prior brightness unless
+the viewer changed it elsewhere. This is not screen sleep.
+
+Both request continued background playback. If the external window goes away
+while the device scene is inactive, the frontmost player keeps its session
+only while the same HDMI, DisplayPort or Thunderbolt audio route remains.
+Losing that route or returning without a display ends this exception.
+The system and adapter determine whether video remains visible after a manual lock. If iOS
 backgrounds the entire app, Aether's software renderer switches to audio only
 outside PiP. Disconnecting restores local playback and the user's background
 audio policy.
@@ -534,6 +575,11 @@ inactivity (including Control Center); VOD checkpoints without capturing a
 tvOS clock-reset snapshot. `AutomaticPictureInPictureHandoff` allows up to
 three seconds after background entry for AVKit's will-start callback. The
 system preference is not readable, so a declined start may produce no callback.
+For Live TV, the player's scene deactivation reserves the guide's authorized
+stream before the guide backgrounds. Both this pending handoff and manual PiP
+use `.continuesIfPossible` on the retained AVPlayer and any replacement.
+The inline picture stays in place until AVKit takes over. Neither path issues
+Play over a viewer's pause.
 Without a handoff, or if the presentation fails or ends in the background,
 normal suspension resumes: live streams stop and VOD pauses unless another
 route or background audio keeps it playing. Returning cancels the wait.
@@ -1152,6 +1198,8 @@ dismissing the card does not advance playback, even during a post-credits previe
 In a playlist the card offers the next entry in playlist order, including repeated
 videos, without opening a stream for it. Outside a playlist it offers the next
 episode, if there is one. Standalone movies and final playlist entries have no card.
+The episode browser and Up Next use the same season listing as detail when the
+series is known. A generic folder can include unaired episodes as ordinary files.
 Advancing to the queued successor during terminal credits completes the outgoing
 episode even if its credits begin before the usual watched-percentage cutoff.
 Dismissing Skip Credits does not change that result or mark an ordinary exit as watched.

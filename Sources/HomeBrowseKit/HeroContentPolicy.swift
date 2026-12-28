@@ -4,6 +4,44 @@ import HeroKit
 
 /// Hero curation must not consume stale rows while their live replacements load.
 public enum HomeHeroLaunchPolicy {
+    /// Only skip a higher-priority feed once it has actually answered empty.
+    /// Never race a local title against a preferred discovery or collection source.
+    public static func openingSource(
+        for settings: HeroSettings, content: HomeContent, pending: Set<HomeRowKind>
+    ) -> HeroSourceKind? {
+        guard settings.isActive else { return nil }
+        for source in settings.sources {
+            switch source {
+            case .continueWatching:
+                guard !pending.contains(.continueWatching) else { return nil }
+                if content.continueWatching.isEmpty { continue }
+            case .recentlyAdded:
+                guard !pending.contains(.recentlyAdded) else { return nil }
+                if content.latest.isEmpty { continue }
+            case .watchlist:
+                guard !pending.contains(.watchlist) else { return nil }
+                if content.watchlist.isEmpty { continue }
+            case .featured:
+                if !settings.allowsDiscovery || settings.discoverySources.isEmpty { continue }
+                return nil
+            case .collection:
+                if settings.collections.isEmpty { continue }
+                return nil
+            case .randomFromLibrary:
+                return nil
+            }
+            return source
+        }
+        return nil
+    }
+
+    public static func openingSettings(_ settings: HeroSettings, source: HeroSourceKind) -> HeroSettings {
+        var opening = settings
+        opening.sources = [source]
+        opening.maxItems = 1
+        return opening
+    }
+
     public static func isAwaitingSources(
         settings: HeroSettings,
         loadingRows: Set<HomeRowKind>
@@ -75,9 +113,11 @@ public enum HeroContentPolicy {
 
     public static func ratings(
         focused: HeroPresentation,
-        root: HeroPresentation
+        root: HeroPresentation,
+        supplemental: [ExternalRating] = []
     ) -> [ExternalRating] {
-        focused.ratings.isEmpty ? root.ratings : focused.ratings
+        let existing = focused.ratings.isEmpty && focused.kind != .episode ? root.ratings : focused.ratings
+        return supplemental.isEmpty ? existing : supplemental.mergedWithAuthoritative(existing)
     }
 
     /// Common Sense guidance covers the show, not an individual focused episode.

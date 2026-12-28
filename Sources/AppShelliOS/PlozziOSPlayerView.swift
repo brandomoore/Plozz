@@ -125,6 +125,14 @@ struct PlozziOSPlayerView: View {
     private var displayedPlayer: PlayerViewModel? { cinema.player ?? viewModel }
     @State private var keyboardActions = PlozziOSPlayerKeyboardActions()
     @State private var controlsHideClose = false
+    @State private var tabletop = PlayerTabletop()
+
+    private var playerLayout: PlayerTabletop {
+        guard let player = displayedPlayer, !player.controls.externalDisplayActive,
+              player.externalPlaybackRouteName == nil, !player.controls.systemPresentationActive,
+              player.videoEngine.discMenu?.presentsMenu != true else { return PlayerTabletop() }
+        return tabletop
+    }
     @State private var playbackSession: PlozziOSAppModel.PlaybackSession?
     @State private var playerIdentity = UUID()
     @State private var handoffTask: Task<Void, Never>?
@@ -183,6 +191,7 @@ struct PlozziOSPlayerView: View {
                     onDismiss: dismiss
                 )
                 .id(ObjectIdentifier(viewModel))
+                .tabletopPicture(playerLayout)
                 .disabled(versionChoice.prompt != nil)
                 .accessibilityHidden(versionChoice.prompt != nil)
                 if versionChoice.prompt == nil, viewModel.phase == .ready, !viewModel.showBringUpSpinner,
@@ -193,7 +202,8 @@ struct PlozziOSPlayerView: View {
                         keyboardActions: keyboardActions,
                         hasVersions: cinema.player == nil && PlayerVersionSelection.versions(for: versionItem).count > 1,
                         versionsPresented: presentsVersions,
-                        onShowVersions: { presentsVersions = true }
+                        onShowVersions: { presentsVersions = true },
+                        tabletop: playerLayout
                     )
                     .id(ObjectIdentifier(viewModel))
                 }
@@ -210,11 +220,13 @@ struct PlozziOSPlayerView: View {
         .overlay {
             if versionChoice.prompt == nil {
                 closeButton
+                    .tabletopControls(playerLayout)
                     .opacity(controlsHideClose ? 0 : 1)
                     .allowsHitTesting(!controlsHideClose)
                     .accessibilityHidden(controlsHideClose)
             }
         }
+        .observePlayerTabletop($tabletop)
         // The fullscreen cover and the window can finish rotating on different
         // frames. Keep preparation running behind the incoming black surface.
         .accessibilityHidden(orientation.isRotatingIntoPlayback)
@@ -808,9 +820,8 @@ struct PlozziOSPlayerView: View {
             let next = offline.next
             return { (previous: previous, next: next) }
         }
-        guard item.kind == .episode, let seasonID = item.seasonID else { return nil }
+        guard item.kind == .episode, item.seasonID != nil else { return nil }
         let provider = self.provider
-        let accountID = item.sourceAccountID
         // Carry the show's remembered version onto the neighbours — see the tvOS
         // shell's resolver for the reasoning. Both platforms need this: the
         // neighbours arrive from the provider with no version selected, so
@@ -819,11 +830,9 @@ struct PlozziOSPlayerView: View {
         let versionPreferences = appModel.versionPreferences
         let deviceCapabilities = MediaCapabilities.detected()
         return {
-            let siblings = (try? await provider.children(of: seasonID)) ?? []
-            let tagged = accountID.map { id in
-                siblings.map { $0.taggingSource(id) }
-            } ?? siblings
-            let (previous, next) = EpisodeSequence.neighbors(of: item, in: tagged)
+            guard let (previous, next) = try? await EpisodeSequence.playbackNeighbors(
+                of: item, from: provider
+            ) else { return (nil, nil) }
             func applyingPreferredVersion(_ episode: MediaItem?) -> MediaItem? {
                 guard let episode, episode.versions.count > 1 else { return episode }
                 guard let id = DetailPlaybackSelection.preferredVersionID(

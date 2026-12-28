@@ -44,6 +44,8 @@ private struct HomePreviewPresentation: ViewModifier {
     let isShowcase: Bool
     #if os(tvOS)
     @Environment(\.homeRowPreviewViewport) private var viewport
+    @Environment(\.plozzCardStyle) private var cardStyle
+    @Environment(\.plozzCardCaptionSettings) private var captions
     @Environment(\.plozzNavigationContentInset) private var navigationInset
     @Environment(\.plozzNavigationRootContentInset) private var rootNavigationInset
     @Environment(\.plozzPinnedSidebarActive) private var pinnedSidebarActive
@@ -61,6 +63,9 @@ private struct HomePreviewPresentation: ViewModifier {
             .environment(\.plozzCardCaptionIsShowcase, isShowcase)
             .environment(\.plozzCardCaptionView, .home)
             #if os(tvOS)
+            .transformEnvironment(\.plozzMetrics) {
+                $0 = $0.matchingHomePosters(cardStyle: cardStyle, showsCaption: captions.showsLabels(in: .home, isShowcase: isShowcase))
+            }
             .environment(\.mediaRowSizingViewportWidth, sizingViewportWidth)
             .environment(\.plozzNavigationContentInset, 0)
             .environment(\.plozzPinnedSidebarActive, false)

@@ -3,7 +3,7 @@ import AVFoundation
 import CoreImage
 import UIKit
 
-/// Elective 2 Hz analysis of the existing decoder, never another player or demuxer.
+/// Shares the existing decoder. Only the moving tabletop mirror needs more than 2 Hz.
 @MainActor
 final class VideoPreviewColorSampler {
     private weak var engine: (any VideoEngine)?
@@ -16,12 +16,20 @@ final class VideoPreviewColorSampler {
     private var lastTime: TimeInterval?
     private var worker: VideoPreviewColorWorker?
     private var sampleInFlight = false
-    private let publish: ([SIMD4<Float>]) -> Void
+    private enum Consumer {
+        case palette(([SIMD4<Float>]) -> Void)
+        case mirror((VideoPreviewColorWorker.Mirror?) -> Void)
+    }
+    private let consumer: Consumer
     private(set) var sampleCount = 0
     var isRunning: Bool { task != nil }
 
     init(publish: @escaping ([SIMD4<Float>]) -> Void) {
-        self.publish = publish
+        consumer = .palette(publish)
+    }
+
+    init(mirror: @escaping (VideoPreviewColorWorker.Mirror?) -> Void) {
+        consumer = .mirror(mirror)
     }
 
     deinit {
@@ -36,11 +44,15 @@ final class VideoPreviewColorSampler {
         }
         guard enabled else { stop(); return }
         guard task == nil else { return }
+        let interval: Duration = switch consumer {
+        case .palette: .milliseconds(500)
+        case .mirror: .milliseconds(40)
+        }
         task = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard self != nil else { return }
                 await self?.sample()
-                do { try await Task.sleep(for: .milliseconds(500)) }
+                do { try await Task.sleep(for: interval) }
                 catch { return }
             }
         }
@@ -52,7 +64,6 @@ final class VideoPreviewColorSampler {
         generation &+= 1
         detach()
         if !sampleInFlight { worker = nil }
-        publish([])
     }
 
     private func detach() {
@@ -62,12 +73,16 @@ final class VideoPreviewColorSampler {
         sourceID = nil
         sourceGeneration = nil
         lastTime = nil
+        switch consumer {
+        case .palette(let publish): publish([])
+        case .mirror(let publish): publish(nil)
+        }
     }
 
     private func sample() async {
         guard !sampleInFlight else { return }
         guard let engine, engine.hasPresentedVideoFrame else {
-            if sourceID != nil { detach(); publish([]) }
+            if sourceID != nil { detach() }
             return
         }
         let currentItem = engine.nowPlayingPlayer?.currentItem
@@ -75,7 +90,6 @@ final class VideoPreviewColorSampler {
         let frameGeneration = engine.previewFrameGeneration
         if sourceID != currentID || sourceGeneration != frameGeneration {
             detach()
-            publish([])
             sourceID = currentID
             sourceGeneration = frameGeneration
             if let currentItem {
@@ -89,7 +103,13 @@ final class VideoPreviewColorSampler {
             }
         }
         let time = engine.nowPlayingPlayer?.currentTime().seconds ?? engine.currentTime
-        if let lastTime, abs(time - lastTime) < 0.1 { return }
+        if let lastTime {
+            let minimumDelta: TimeInterval = switch consumer {
+            case .palette: 0.1
+            case .mirror: 0.025
+            }
+            if abs(time - lastTime) < minimumDelta { return }
+        }
         let buffer: CVPixelBuffer?
         if let output, let player = engine.nowPlayingPlayer {
             let itemTime = player.currentTime()
@@ -107,21 +127,51 @@ final class VideoPreviewColorSampler {
             sampleInFlight = false
             if task == nil { worker = nil }
         }
-        let colors = await sampler.colors(in: CIImage(cvPixelBuffer: buffer))
+        let image = CIImage(cvPixelBuffer: buffer)
+        let deliver: () -> Void
+        switch consumer {
+        case .mirror(let publish):
+            let mirror = await sampler.mirror(in: image)
+            deliver = { publish(mirror) }
+        case .palette(let publish):
+            let colors = await sampler.colors(in: image)
+            deliver = { publish(colors) }
+        }
         guard !Task.isCancelled, generation == ticket, self.engine === engine,
               engine.hasPresentedVideoFrame, engine.previewFrameGeneration == frameGeneration,
               engine.nowPlayingPlayer?.currentItem === currentItem else { return }
         lastTime = time
         sampleCount += 1
-        publish(colors)
+        deliver()
     }
 }
 
 actor VideoPreviewColorWorker {
+    struct Mirror: Sendable {
+        let near: CGImage
+        let far: CGImage
+    }
+
     private let context = CIContext(options: [.cacheIntermediates: false, .priorityRequestLow: true])
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
     static let width = 24
     static let height = 14
+
+    func mirror(in image: CIImage) -> Mirror? {
+        guard !Task.isCancelled, !image.extent.isEmpty, !image.extent.isInfinite else { return nil }
+        let size = CGSize(width: 128, height: 128)
+        let bounds = CGRect(origin: .zero, size: size)
+        let small = image.transformed(by: CGAffineTransform(
+            scaleX: size.width / image.extent.width, y: size.height / image.extent.height
+        )).clampedToExtent()
+        // Clamp before filtering so the frame edges don't mix with transparent black.
+        func blurred(_ radius: Double) -> CGImage? {
+            context.createCGImage(small.applyingGaussianBlur(sigma: radius), from: bounds,
+                                  format: .RGBA8, colorSpace: colorSpace)
+        }
+        guard let near = blurred(3), !Task.isCancelled, let far = blurred(10) else { return nil }
+        return Mirror(near: near, far: far)
+    }
 
     func colors(in image: CIImage) -> [SIMD4<Float>] {
         guard !Task.isCancelled, image.extent.width > 0, image.extent.height > 0,

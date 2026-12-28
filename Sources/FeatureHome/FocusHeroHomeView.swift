@@ -2102,6 +2102,7 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
     var stagesPosterPrefetch = false
     var entryGate: FeaturedRowEntryGate?
     var waitsForEntry = false
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeUIViewController(context: Context) -> Controller {
         let shelf = stagesPosterPrefetch ? StagedPosterShelf() : nil
@@ -2136,8 +2137,8 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
     private func hostedContent(environment source: EnvironmentValues, shelf: StagedPosterShelf?) -> AnyView {
         // Preserve public presentation/actions, not another hosting tree's
         // internal accessibility environment, which hides this tree's children.
-        AnyView(content.transformEnvironment(\.self) { target in
-            target.copyHostedPresentation(from: source)
+        AnyView(content.transformEnvironment(\.self) { [isEnabled] target in
+            target.copyHostedPresentation(from: source, isEnabled: isEnabled)
             target.plozzStagedPosterShelf = shelf
             #if DEBUG
             target.focusHeroLayoutMeasurement = source.focusHeroLayoutMeasurement
