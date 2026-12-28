@@ -714,6 +714,10 @@ struct HomeHeroView: View {
         // Fast/local trailers only: resolution and the three-second still-image
         // lead-in overlap. The same single player persists into detail navigation.
         .task(id: trailerTaskKey) {
+            HandoffDiagnostics.emit("trailer HOME item=\(HandoffDiagnostics.correlationID(current?.id))"
+                + " enabled=\(backgroundSettings.homeTrailerPlaybackEnabled) front=\(isFrontmost)"
+                + " suspended=\(showcaseSuspended) featured=\(trailerController.isFeaturedReserved)"
+                + " fullscreen=\(trailerController.isFullScreen)")
             guard !trailerController.isFullScreen else { return }
             guard isFrontmost, !showcaseSuspended, !trailerController.isFeaturedReserved, backgroundSettings.homeTrailerPlaybackEnabled,
                   let item = current else {
@@ -748,6 +752,7 @@ struct HomeHeroView: View {
             if let cached = trailerSourceCache[item.id] {
                 source = cached
             } else if noFastTrailerIDs.contains(item.id) {
+                HandoffDiagnostics.emit("trailer CACHED_MISS item=\(HandoffDiagnostics.correlationID(item.id))")
                 source = nil
             } else {
                 source = await trailerResolver(item)

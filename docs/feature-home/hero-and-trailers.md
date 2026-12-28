@@ -21,6 +21,12 @@ Home and detail autoplay use the effective settings rather than the stored
 surface choices, so turning trailers off preserves those choices and does not
 disable detail theme music.
 
+In the local playback trace, `trailer HOME` and `DETAIL` show autoplay gates.
+Follow `LOOKUP` through discovery, negotiation, URL resolution and duration to
+`QUEUED` and `PLAY_REQUESTED` (a request, not proof of displayed frames).
+`CATALOG` reports the projected local count (`-1` means absent); `CACHED_MISS`
+means Home reused an earlier miss. Correlate IDs by hash, never by signed URL.
+
 ## Theme music
 
 Theme audio is owned by `SharedRendering.ThemeMusicController` and the shared

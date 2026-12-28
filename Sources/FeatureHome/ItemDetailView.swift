@@ -353,6 +353,7 @@ public struct ItemDetailView: View {
         }
         .task(id: heroTrailerTaskID) {
             guard let item = viewModel.state.value?.item else { return }
+            HandoffDiagnostics.emit("trailer DETAIL item=\(HandoffDiagnostics.correlationID(item.id)) enabled=\(heroBackground.settings.detailTrailerEnabled) owner=\(isTrailerOwner)")
             guard isTrailerOwner else {
                 if isPageVisible || !preservesHeroTrailerOnDisappear(item.id) {
                     heroTrailerController.stop(ifShowing: item.id, ownedBy: trailerHandlerOwnerID)

@@ -1073,6 +1073,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         // to avoid those routes for empty lists; absent counts are not zero.
         let metadata = kind == .jellyfin ? try await client.extraMetadata(userID: session.userID, id: itemID) : nil
         try Task.checkCancellation()
+        HandoffDiagnostics.emit("trailer CATALOG item=\(HandoffDiagnostics.correlationID(itemID)) localCount=\(metadata?.LocalTrailerCount ?? -1)")
         async let localTask = metadata?.LocalTrailerCount == 0 ? [] : client.localTrailers(userID: session.userID, id: itemID)
         async let remoteTask = kind == .jellyfin ? metadata?.RemoteTrailers ?? [] : client.embyRemoteTrailers(userID: session.userID, id: itemID)
 
@@ -1080,7 +1081,14 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         // remote trailers are links that open in YouTube. Both are best-effort
         // so one failing doesn't hide the
         // other.
-        let local = ((try? await localTask) ?? []).map { map(item: $0).markingAsTrailer() }
+        let local: [MediaItem]
+        do {
+            local = try await localTask.map { map(item: $0).markingAsTrailer() }
+        } catch {
+            let reason = (error as? AppError).map(HandoffDiagnostics.errorCode) ?? String((error as NSError).code)
+            HandoffDiagnostics.emit("trailer LOCAL_FAILED item=\(HandoffDiagnostics.correlationID(itemID)) error=\(reason)")
+            local = []
+        }
         let remote = ((try? await remoteTask) ?? []).compactMap { link -> MediaItem? in
             guard let url = link.Url else { return nil }
             return MediaItem.youTubeTrailer(fromURL: url, title: link.Name ?? "Trailer")
