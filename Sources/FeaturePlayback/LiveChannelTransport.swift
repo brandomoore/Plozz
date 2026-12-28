@@ -1033,13 +1033,12 @@ struct LiveChannelOverlay: View {
             },
             ended: { committed in
                 guard scrubPanActive else { return }
-                let bridge = scrub.bridgesOnLift
                 if scrub.handledHorizontalPan { scrubEndedAt = Date() }
                 scrubPanActive = false
-                scrub.cancel()
-                if !committed {
+                let outcome = scrub.end(gestureEnded: committed)
+                if !committed || outcome == .cancel {
                     resetScrub()
-                } else if bridge, scrubBehind != nil {
+                } else if outcome == .bridgeCommit, scrubBehind != nil {
                     flickCommitTask = Task { @MainActor in
                         try? await Task.sleep(for: ScrubGestureInterpreter.flickBridgeWindow)
                         guard !Task.isCancelled else { return }

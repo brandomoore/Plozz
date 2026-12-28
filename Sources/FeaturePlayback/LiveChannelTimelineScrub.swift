@@ -18,8 +18,6 @@ struct LiveChannelTimelineScrub {
     private var continuingFlick = false
     private var gestureTuning = Self.tuning(windowSeconds: 0)
 
-    var bridgesOnLift: Bool { behindLive != nil && lastSpeed >= gesture.flickCommitThreshold }
-
     mutating func begin(behindLive current: TimeInterval, continuingFlick: Bool = false) {
         startBehind = max(0, current)
         self.continuingFlick = continuingFlick
@@ -55,10 +53,9 @@ struct LiveChannelTimelineScrub {
         behindLive = min(max((behindLive ?? startBehind) - delta, 0), max(0, windowSeconds))
     }
 
-    /// The scrub's landing, or nil if the swipe never became one.
-    mutating func end() -> TimeInterval? {
+    mutating func end(gestureEnded: Bool) -> ScrubGestureInterpreter.EndOutcome {
         defer { cancel() }
-        return behindLive
+        return gesture.ended(gestureEnded: gestureEnded, velocityX: lastSpeed, isScrubbing: behindLive != nil)
     }
 
     mutating func cancel() {

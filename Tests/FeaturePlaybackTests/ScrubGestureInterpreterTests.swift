@@ -436,15 +436,32 @@ final class ScrubGestureInterpreterTests: XCTestCase {
         XCTAssertEqual(end, .commit)
     }
 
-    func testCancelledGestureCommitsRatherThanBridges() {
+    func testBriefFlickMustFinishInItsOriginalDirectionUnlessItSlowsDown() {
+        func lift(x: Double, y: Double, velocity: Double, elapsed: TimeInterval = 0.015) -> ScrubGestureInterpreter.EndOutcome {
+            var g = makeInterpreter()
+            g.begin()
+            _ = g.changed(translationX: 150, translationY: 5, velocityX: 2500,
+                          isScrubbing: false, seekWithoutPausing: true, isPaused: false, elapsed: 0.060)
+            _ = g.changed(translationX: x, translationY: y, velocityX: velocity,
+                          isScrubbing: true, seekWithoutPausing: true, isPaused: true, elapsed: elapsed)
+            return g.ended(gestureEnded: true, velocityX: velocity, isScrubbing: true)
+        }
+        XCTAssertEqual(lift(x: 250, y: 10, velocity: 5000), .bridgeCommit)
+        XCTAssertEqual(lift(x: 120, y: 110, velocity: 2000), .cancel)
+        XCTAssertEqual(lift(x: -120, y: 0, velocity: -2000), .cancel)
+        XCTAssertEqual(lift(x: 65, y: 0, velocity: -2000), .cancel)
+        XCTAssertEqual(lift(x: 65, y: 0, velocity: -100), .commit)
+        XCTAssertEqual(lift(x: -120, y: 0, velocity: -2000, elapsed: 0.100), .bridgeCommit)
+        XCTAssertEqual(lift(x: 12, y: 0, velocity: 0), .cancel)
+    }
+
+    func testCancelledGestureDiscardsPreviewRatherThanBridging() {
         var g = makeInterpreter()
         g.begin()
         _ = g.changed(translationX: 20, translationY: 0, velocityX: 400,
                       isScrubbing: true, seekWithoutPausing: true, isPaused: true)
-        // .cancelled/.failed (gestureEnded == false) must never bridge, even at a
-        // flick-speed lift — a cancel should settle, not leave a session dangling.
         let end = g.ended(gestureEnded: false, velocityX: 5000, isScrubbing: true)
-        XCTAssertEqual(end, .commit)
+        XCTAssertEqual(end, .cancel)
     }
 
     func testEndWithoutHorizontalScrubIsNoOp() {

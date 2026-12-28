@@ -44,6 +44,8 @@ struct ScrubGestureInterpreter {
     /// What the host controller should do when the gesture ends.
     enum EndOutcome: Equatable {
         case none
+        /// Discard the preview without moving the playhead.
+        case cancel
         /// A deliberate landing — commit the seek (and resume) immediately.
         case commit
         /// A fast flick — keep the scrub session alive and bridge to a possible
@@ -61,6 +63,12 @@ struct ScrubGestureInterpreter {
     private static let protectedSwipeDistance = 90.0
     private static let protectedDirectionRatio = 1.5
     private static let minimumSeekContact: TimeInterval = 0.050
+    private static let briefFlickDuration: TimeInterval = 0.100
+
+    private static func isClearSwipe(along: Double, across: Double) -> Bool {
+        abs(along) >= protectedSwipeDistance && abs(along) >= protectedDirectionRatio * abs(across)
+    }
+
     /// EMA weight at the 60 Hz reference cadence. Actual samples are weighted by
     /// elapsed time, so matching 24 Hz video does not slow the acceleration ramp.
     let speedSmoothing: Double
@@ -71,6 +79,8 @@ struct ScrubGestureInterpreter {
     private(set) var axis: Axis = .undecided
     private var contactDuration: TimeInterval = 0
     private var earlyCrossingX: Double?
+    private var playingSwipeDirection: FloatingPointSign?
+    private var lastTranslationY: Double = 0
     /// The pan `translation.x` from the previous scrub sample. Each sample scrubs
     /// by the increment since this value, seeded at the dead-zone boundary so
     /// delayed delivery cannot discard most or all of a short swipe.
@@ -98,6 +108,7 @@ struct ScrubGestureInterpreter {
         axis = .undecided
         contactDuration = 0
         earlyCrossingX = nil
+        playingSwipeDirection = nil
         lastTranslationX = 0
     }
 
@@ -116,8 +127,8 @@ struct ScrubGestureInterpreter {
         var beginScrub = false
         var continueTraversal = false
 
+        contactDuration += elapsed
         if axis == .undecided {
-            contactDuration += elapsed
             let absX = abs(translationX)
             let absY = abs(translationY)
             // Wait for a clear directional signal before committing to an axis.
@@ -126,8 +137,7 @@ struct ScrubGestureInterpreter {
                 // Gate only entry. Keep the original dead-zone origin so a deliberate
                 // swipe (even one delivered entirely on lift) retains its travel.
                 if !isScrubbing, !isPaused, seekWithoutPausing {
-                    guard absX >= Self.protectedSwipeDistance,
-                          absX >= Self.protectedDirectionRatio * absY else { return .pendingHorizontal }
+                    guard Self.isClearSwipe(along: absX, across: absY) else { return .pendingHorizontal }
                     // A brush can clear the entire distance in one sample. A resting
                     // finger or a stationary lift must not confirm that early jump.
                     if let previous = earlyCrossingX, previous.sign != translationX.sign {
@@ -141,6 +151,7 @@ struct ScrubGestureInterpreter {
                     if let earlyCrossingX, absX - abs(earlyCrossingX) < axisDeadZone {
                         return .pendingHorizontal
                     }
+                    playingSwipeDirection = translationX.sign
                 }
                 axis = .horizontal
                 if isScrubbing {
@@ -164,8 +175,7 @@ struct ScrubGestureInterpreter {
                 guard absY >= verticalNavigationDistance else { return .ignore }
                 // Keep diagonal thumb rolls undecided so they can still become a seek.
                 if translationY > 0, opensInfoOnSwipeDown {
-                    guard absY >= Self.protectedSwipeDistance,
-                          absY >= Self.protectedDirectionRatio * absX else { return .ignore }
+                    guard Self.isClearSwipe(along: absY, across: absX) else { return .ignore }
                 }
                 axis = .verticalIgnored
                 if translationY < 0 { return .moveUp }
@@ -177,6 +187,7 @@ struct ScrubGestureInterpreter {
 
         let dx = translationX - lastTranslationX
         lastTranslationX = translationX
+        lastTranslationY = translationY
         let rawSpeed = abs(velocityX)
         let weight = 1 - pow(1 - speedSmoothing, elapsed * 60)
         smoothedSpeed += (rawSpeed - smoothedSpeed) * weight
@@ -189,11 +200,18 @@ struct ScrubGestureInterpreter {
     mutating func ended(gestureEnded: Bool, velocityX: Double, isScrubbing: Bool) -> EndOutcome {
         defer { axis = .undecided }
         guard axis == .horizontal, isScrubbing else { return .none }
-        let liftSpeed = abs(velocityX)
-        if gestureEnded, liftSpeed >= flickCommitThreshold {
-            return .bridgeCommit
+        guard gestureEnded else { return .cancel }
+        let flick = abs(velocityX) >= flickCommitThreshold
+        if let playingSwipeDirection {
+            // Judge the finger, not the accelerated preview. A quick brush can
+            // cross the entry threshold and then roll back or veer off-axis.
+            if abs(lastTranslationX) <= axisDeadZone { return .cancel }
+            if flick, contactDuration < Self.briefFlickDuration {
+                guard lastTranslationX.sign == playingSwipeDirection,
+                      Self.isClearSwipe(along: lastTranslationX, across: lastTranslationY) else { return .cancel }
+            }
         }
-        return .commit
+        return flick ? .bridgeCommit : .commit
     }
 }
 #endif

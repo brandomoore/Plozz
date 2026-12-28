@@ -3044,7 +3044,12 @@ horizontal travel, at least 1.5 times the vertical travel, and 50 ms from first
 contact. If the swipe crosses early, it must travel another 18 points beyond the furthest early sample in that
 direction. Waiting alone never starts a seek. The first preview includes all
 movement beyond the original 18-point dead zone.
-Paused scrubs and follow-up flicks start at 18 points.
+An interrupted horizontal pan discards its preview. On the first swipe from
+playing, lifting within 18 horizontal points of the origin also cancels. A
+flick ending before 100 ms must still meet the entry distance and direction
+in the original direction. This is a check at lift, not a wait: slowing down
+to place the playhead commits immediately outside the origin zone.
+Paused scrubs and follow-up flicks start at 18 points and skip these lift filters.
 This applies to on-demand and live timelines. Opening Info on the on-demand
 surface requires 90 points down and at least 1.5 times as
 much vertical as horizontal travel, even while paused. Up

@@ -1249,12 +1249,18 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             // AVPlayerViewController — but distinguish a deliberate landing
             // (commit + resume now) from a fast flick (keep the session alive and
             // bridge to the next swipe so we don't seek + rebuffer between swipes).
-            switch scrubGesture.ended(
+            let outcome = scrubGesture.ended(
                 gestureEnded: gesture.state == .ended,
                 velocityX: Double(gesture.velocity(in: view).x),
-                isScrubbing: model.isScrubbing) {
+                isScrubbing: model.isScrubbing)
+            if HandoffDiagnostics.remoteTouchTrace, outcome != .none {
+                HandoffDiagnostics.emit("input PAN_END phase=\(gesture.state.rawValue) decision=\(outcome)")
+            }
+            switch outcome {
             case .none:
                 if model.isScrubbing, !remoteScanActive, scrubCommitTask == nil { scheduleScrubCommit() }
+            case .cancel:
+                cancelScrub()
             case .commit:
                 commitScrub()
             case .bridgeCommit:
