@@ -39,7 +39,9 @@ Paused percentages strictly between 0% and 100% may be applied to the measured
 duration of the matched media-share file, never a managed server.
 
 Completed movies are watched-state observations, not individual play counts.
-Only originally recorded episode rows become episode observations; imports need
+Only originally recorded episode rows become episode observations. For display
+in tracker-only mode, a single numbered episode with only parent IDs can match
+by show identity and season/episode coordinates, as with Trakt. Imports need
 matching, distinct episode and parent IDs plus matching coordinates. Bulk show
 completion and anime counters remain aggregate observations. The unknown-watch
 date sentinel (`1970-01-01T00:00:01Z`) stays unknown. No rewatches or episode order

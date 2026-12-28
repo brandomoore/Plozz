@@ -115,7 +115,7 @@ final class TrackerWatchHistoryTests: XCTestCase {
         XCTAssertFalse(history.project(episode).isPlayed)
     }
 
-    func testParentOnlyTraktWatchIsDisplayEvidenceOnlyForOneNumberedEpisode() throws {
+    func testParentOnlyTraktAndSimklWatchesAreDisplayEvidenceOnlyForOneNumberedEpisode() throws {
         let history = TrackerWatchHistory(enabled: true)
         let record = try TrackerHistoryObservation(
             recordID: "watch", kind: .episode,
@@ -126,10 +126,10 @@ final class TrackerWatchHistoryTests: XCTestCase {
         )
         var episode = MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 2,
                                 providerIDs: ["SeriesTmdb": "100"])
-        for tracker in ["simkl", "trakt"] {
+        for tracker in ["other", "trakt", "simkl"] {
             history.replace(snapshots: [try .init(trackerID: tracker, connectionID: "viewer",
                                                   observations: [record], expectedCount: 1)])
-            XCTAssertEqual(history.project(episode).isPlayed, tracker == "trakt")
+            XCTAssertEqual(history.project(episode).isPlayed, tracker != "other")
             XCTAssertFalse(record.matches(episode), "Display evidence must not authorize a server write")
         }
         episode.episodeNumberEnd = 3

@@ -49,7 +49,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     @MainActor package func install(_ replacement: Index) {
         guard enabled else { return }
         let previous = lock.withLock { index }
-        guard previous?.traktRecords != replacement.traktRecords || previous?.observations != replacement.observations else { return }
+        guard previous?.numberedWatchRecords != replacement.numberedWatchRecords || previous?.observations != replacement.observations else { return }
         lock.withLock { index = replacement }
         revision &+= 1
     }
@@ -63,18 +63,20 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         let observations: [TrackerHistoryObservation]
         private let byIdentity: [MediaIdentity: [Int]]
         private let seriesCounts: [MediaIdentity: [Int]]
-        let traktRecords: IndexSet
+        let numberedWatchRecords: IndexSet
 
         package init(_ snapshots: [TrackerHistorySnapshot]) {
             var records: [TrackerHistoryObservation] = []
-            var trakt = IndexSet()
+            var numbered = IndexSet()
             for snapshot in snapshots.sorted(by: { $0.trackerID < $1.trackerID }) {
                 let start = records.count
                 records.append(contentsOf: snapshot.observations)
-                if snapshot.trackerID == "trakt" { trakt.insert(integersIn: start..<records.count) }
+                if snapshot.trackerID == "trakt" || snapshot.trackerID == "simkl" {
+                    numbered.insert(integersIn: start..<records.count)
+                }
             }
             observations = records
-            traktRecords = trakt
+            numberedWatchRecords = numbered
             var lookup: [MediaIdentity: [Int]] = [:]
             var counts: [MediaIdentity: [Int]] = [:]
             for (i, record) in observations.enumerated() {
@@ -129,7 +131,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                     continue
                 }
                 guard record.matches(item) || Self.matchesTitledPause(record, item: item, parentIDs: parentIDs)
-                        || (traktRecords.contains(i) && Self.matchesNumberedWatch(record, item: item, ids: ids)) else { continue }
+                        || (numberedWatchRecords.contains(i) && Self.matchesNumberedWatch(record, item: item, ids: ids)) else { continue }
                 switch record.fact {
                 case .watched(let date):
                     completed = max(completed ?? .distantPast, date ?? .distantPast)
@@ -188,8 +190,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             return item
         }
 
-        // Trakt accepts a show plus episode coordinates. Mirror that for display
-        // when the library supplies only parent IDs, never for import or export.
+        // Trakt and Simkl report individual numbered watches. Use these only
+        // for display when the library has parent IDs but no episode IDs.
         private static func matchesNumberedWatch(
             _ record: TrackerHistoryObservation, item: MediaItem, ids: [MediaIdentity]
         ) -> Bool {
