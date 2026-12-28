@@ -2,7 +2,7 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// AniBridge v3 regular episodes. A show ID alone cannot distinguish cours.
+/// AniBridge v3 regular AniDB episodes. A show ID alone cannot distinguish cours.
 final class AnimeEpisodeMappings: Sendable {
     private struct Segment: Sendable {
         let episodes: ClosedRange<Int>
@@ -29,6 +29,10 @@ final class AnimeEpisodeMappings: Sendable {
             let tvdb = Set(targets.keys.filter { $0.hasPrefix("tvdb_show:") }.compactMap {
                 $0.split(separator: ":").dropFirst().first.map(String.init)
             })
+            if let specials = Self.specials(for: key, targets: targets, rows: rows) {
+                shows[id] = [specials]
+                continue
+            }
             for (name, ranges) in targets where name.hasPrefix("tmdb_show:") {
                 let parts = name.split(separator: ":")
                 guard parts.count == 3, let show = Int(parts[1]), show > 0,
@@ -53,6 +57,34 @@ final class AnimeEpisodeMappings: Sendable {
         }
         guard !shows.isEmpty else { throw URLError(.cannotParseResponse) }
         self.shows = shows
+    }
+
+    private typealias Targets = [String: [String: String]]
+
+    // A finale may be regular on TVDB but a special on TMDb. Require a
+    // direct anchor and the same one-to-one range in both directions via TVDB.
+    private static func specials(for key: String, targets: Targets, rows: [String: Any]) -> Segment? {
+        let tmdb = targets.keys.filter { $0.hasPrefix("tmdb_show:") }
+        let tvdb = targets.keys.filter { $0.hasPrefix("tvdb_show:") }
+        guard tmdb.count == 1, let special = tmdb.first, special.hasSuffix(":s0"),
+              tvdb.count == 1, let regular = tvdb.first, !regular.hasSuffix(":s0"),
+              let tmdbID = Int(special.dropFirst("tmdb_show:".count).dropLast(3)), tmdbID > 0,
+              let tvdbID = regular.split(separator: ":").dropFirst().first.flatMap({ Int($0) }), tvdbID > 0,
+              let links = targets[regular], links.count == 1, let (from, via) = links.first,
+              let tv = rows[regular] as? Targets, tv[key]?[via] == from,
+              let to = tv[special]?[via], let reverse = rows[special] as? Targets,
+              reverse[regular]?[to] == via,
+              let source = range(from), let middle = range(via), let destination = range(to),
+              source.count == middle.count, source.count == destination.count,
+              let anchors = targets[special], !anchors.isEmpty else { return nil }
+        let offset = destination.lowerBound - source.lowerBound
+        for (a, b) in anchors {
+            guard reverse[key]?[b] == a, let start = range(a), let end = range(b),
+                  source.contains(start.lowerBound), source.contains(start.upperBound),
+                  start.count == end.count, start.lowerBound + offset == end.lowerBound else { return nil }
+        }
+        return Segment(episodes: source, tmdb: String(tmdbID), tvdb: String(tvdbID),
+                       season: 0, offset: offset, allowsAbsolute: false)
     }
 
     private static func range(_ text: String) -> ClosedRange<Int>? {

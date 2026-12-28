@@ -51,7 +51,9 @@ Tracker-only display also looks up regular AniDB episodes in the public
 [AniBridge v3 mappings](https://github.com/anibridge/anibridge-mappings).
 Plozz downloads the catalog without sending history or account IDs, caches it
 for a week and can reuse a stale copy offline. Only unambiguous, reciprocal
-one-to-one ranges add TMDb season coordinates. Nonoverlapping absolute numbers
+one-to-one ranges add TMDb season coordinates. A regular episode can match a
+TMDb special only when a direct mapping agrees with a reciprocal range through
+a regular TVDB season. Nonoverlapping absolute numbers
 within a season can match the same watch without increasing the series count.
 These aliases never enter Simkl snapshots or authorize sync writes.
 

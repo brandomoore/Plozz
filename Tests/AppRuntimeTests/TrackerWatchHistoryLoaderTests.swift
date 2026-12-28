@@ -211,6 +211,31 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         XCTAssertFalse(history.project(episode).isPlayed)
     }
 
+    func testSimklFinaleNeedsReciprocalSpecialRangeAndAgreeingAnchor() throws {
+        func mapped(anchor: String = "36", reverse: String = "29-30") throws -> TrackerHistoryObservation? {
+            let mappings = try AnimeEpisodeMappings(data: Data("""
+            {
+              "$meta":{"schema_version":"3.0.3"},
+              "anidb:1:R":{"tmdb_show:1:s1":{"1":"1"}},
+              "tmdb_show:1:s1":{"anidb:1:R":{"1":"1"}},
+              "anidb:17303:R":{"tvdb_show:267440:s4":{"1-2":"29-30"},"tmdb_show:1429:s0":{"1":"\(anchor)"}},
+              "tvdb_show:267440:s4":{"anidb:17303:R":{"29-30":"1-2"},"tmdb_show:1429:s0":{"29-30":"36-37"}},
+              "tmdb_show:1429:s0":{"anidb:17303:R":{"\(anchor)":"1"},"tvdb_show:267440:s4":{"36-37":"\(reverse)"}}
+            }
+            """.utf8))
+            return try mappings.alias(for: .init(
+                recordID: "anime/finale:s1e2", kind: .episode,
+                identities: [.external(source: "series-anidb:s1e2", value: "17303")],
+                season: 1, episode: 2, requiresExactEpisodeIdentity: true, fact: .watched(at: nil)
+            ))?.relative
+        }
+        let finale = try XCTUnwrap(mapped())
+        XCTAssertEqual(finale.season, 0)
+        XCTAssertEqual(finale.episode, 37)
+        XCTAssertNil(try mapped(anchor: "35"))
+        XCTAssertNil(try mapped(reverse: "28-29"))
+    }
+
     func testFailedRefreshKeepsOnlyStillAuthorizedConnections() async throws {
         let a = Reader("a"), b = Reader("b")
         let history = TrackerWatchHistory(enabled: false)
