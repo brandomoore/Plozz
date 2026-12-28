@@ -220,12 +220,16 @@ final class MacSeriesTests: XCTestCase {
 
     func testSwitchingEpisodeCopiesResolvesTheSelectedServersParentEvenWhenEpisodeIDsMatch() async throws {
         let listener = try LoopbackHTTPServer { request in
+            if request.target.contains("/SpecialFeatures") || request.target.contains("/LocalTrailers") { return .json("[]") }
+            if request.target.hasPrefix("/Users/original/Items?"), request.target.contains("Ids=foreign") {
+                return .json(#"{"Items":[{"Id":"foreign","Type":"Series","Name":"Coastlines","Overview":"The opening series."}]}"#)
+            }
             if request.target.hasPrefix("/Users/alternate/Items?") {
                 if request.target.contains("Ids=pilot") {
                     return .json(#"{"Items":[{"Id":"pilot","Type":"Episode","Name":"Pilot","SeriesId":"local","SeriesName":"Coastlines"}]}"#)
                 }
                 if request.target.contains("Ids=local") {
-                    return .json(#"{"Items":[{"Id":"local","Type":"Series","Name":"Coastlines","Overview":"The original series."}]}"#)
+                    return .json(#"{"Items":[{"Id":"local","Type":"Series","Name":"Coastlines","Overview":"The alternate series."}]}"#)
                 }
             }
             return .json(#"{"Items":[],"TotalRecordCount":0}"#)
@@ -245,17 +249,42 @@ final class MacSeriesTests: XCTestCase {
         let root = try XCTUnwrap(session.library)
         defer { root.deactivate() }
         let alternate = try XCTUnwrap(root.additional.first { $0.account.userID == "alternate" })
-        let episode = MediaItem(id: "pilot", title: "Pilot", kind: .episode, seriesID: "foreign", sourceAccountID: root.account.id)
-        let copy = episode.selectingSource(.init(accountID: alternate.account.id, itemID: "pilot", kind: .episode), explicit: true)
+        var episode = MediaItem(id: "pilot", title: "Pilot", kind: .episode, seriesID: "foreign", sourceAccountID: root.account.id)
+        episode.sources = [
+            .init(accountID: root.account.id, itemID: "duplicate", kind: .episode),
+            .init(accountID: root.account.id, itemID: "pilot", kind: .episode),
+            .init(accountID: alternate.account.id, itemID: "pilot", kind: .episode)
+        ]
         let host = NSHostingView(rootView: NavigationStack {
-            MacEpisodeDestination(library: alternate, original: episode, episode: copy)
+            MacSourceDetail(root: root, owner: root, item: episode, opensSeries: true)
                 .background { MacPageBackground() }
-        }.environment(session).macAppearance(root.viewer.appearance))
+        }.frame(width: 900, height: 760)
+            .environment(session).macAppearance(root.viewer.appearance)
+            .environment(\.macTransparencyPreference, .off).environment(\.appearsActive, true)
+            .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US")))
         host.sizingOptions = []
-        let window = offscreenWindow(size: .init(width: 900, height: 760))
+        let window = backgroundFixturePanel(size: .init(width: 900, height: 760))
         window.contentView = host
-        window.orderBack(nil)
+        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
+        func more() async throws -> CGPoint {
+            let deadline = ContinuousClock.now + .seconds(4)
+            let hero = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
+            let y = window.convertPoint(toScreen: .init(x: 0, y: host.bounds.height - hero + 24 + MacPageLayout.headerHeight / 2)).y
+            repeat {
+                if let frame = heroControlFrame("detail-more-actions", in: host, screenY: y) {
+                    return window.convertPoint(fromScreen: .init(x: frame.midX, y: frame.midY))
+                }
+                try await Task.sleep(for: .milliseconds(20))
+            } while ContinuousClock.now < deadline
+            XCTFail("Missing More actions in the series hero")
+            throw AppError.invalidResponse
+        }
+        let button = try await more()
+        try captureControl(renderedShelf(host), name: "Server-actions")
+        let labels = [root.sourceLabel, alternate.sourceLabel]
+        try await selectMenuItem(alternate.sourceLabel, replacing: root.sourceLabel, in: window,
+                                 at: button, choices: labels, submenu: "Server")
         let deadline = ContinuousClock.now + .seconds(4)
         while await !listener.requests.contains(where: { $0.target.contains("ParentId=local") }),
               ContinuousClock.now < deadline {
@@ -265,7 +294,14 @@ final class MacSeriesTests: XCTestCase {
         XCTAssertTrue(requests.contains { $0.target.contains("Ids=pilot") })
         XCTAssertTrue(requests.contains { $0.target.contains("Ids=local") })
         XCTAssertTrue(requests.contains { $0.target.contains("ParentId=local") })
-        XCTAssertFalse(requests.contains { $0.target.contains("foreign") || $0.target.contains("/Users/original/Items") })
+        XCTAssertFalse(requests.contains { $0.target.contains("/Users/alternate/") && $0.target.contains("foreign") })
+        XCTAssertTrue(session.library === root)
+        let alternateButton = try await more()
+        try captureControl(renderedShelf(host), name: "Server-alternate")
+        try await selectMenuItem(root.sourceLabel, replacing: alternate.sourceLabel, in: window,
+                                 at: alternateButton, choices: labels, submenu: "Server")
+        _ = try await renderedPoint("The opening series.", in: host)
+        XCTAssertTrue(session.library === root)
     }
 
     func testSeasonRejectsUnplayableAndConflictingChildrenWithoutReassigningTheirSource() throws {

@@ -3738,6 +3738,22 @@ private struct MacWatchlist: View {
     }
 }
 
+struct MacDetailServerPicker: View {
+    let root: MacLibrary
+    let choices: [MediaSourceRef]
+    @Binding var selection: String
+
+    var body: some View {
+        Picker("Server", selection: $selection) {
+            ForEach(choices) { copy in
+                if let source = root.source(copy.accountID) {
+                    Text(verbatim: source.sourceLabel).tag(copy.id)
+                }
+            }
+        }
+    }
+}
+
 struct MacSourceDetail: View {
     let root: MacLibrary
     let owner: MacLibrary
@@ -3747,31 +3763,26 @@ struct MacSourceDetail: View {
 
     var body: some View {
         let copies = item.sources.filter {
-            $0.kind == item.kind && !item.rejectedSourceIDs.contains($0.id) && root.source($0.accountID) != nil
+            $0.kind == item.kind && !item.rejectedSourceIDs.contains($0.id) && root.source($0.accountID)?.authorized == true
         }
         let preferred = copies.first { $0.accountID == owner.account.id && $0.itemID == item.id }
-        let selected = copies.first { $0.id == selection }
+        let choices = DetailPlaybackSelection.serverChoices(from: preferred.map { [$0] + copies } ?? copies)
+        let selected = choices.first { $0.id == selection }
         let library = selected.flatMap { root.source($0.accountID) } ?? owner
         let target = selected.map { item.selectingSource($0, explicit: true) } ?? item
+        let picker = preferred.flatMap { preferred in
+            choices.count > 1 ? MacDetailServerPicker(root: root, choices: choices, selection: Binding(
+                get: { selected?.id ?? preferred.id }, set: { selection = $0 }
+            )) : nil
+        }
         Group {
             if opensSeries, target.kind == .episode {
-                MacEpisodeDestination(library: library, original: item, episode: target)
+                MacEpisodeDestination(library: library, original: item, episode: target, serverPicker: picker)
             } else {
-                MacDetail(library: library, item: target)
+                MacDetail(library: library, item: target, serverPicker: picker)
             }
         }
-        .id(target.stablePresentationID)
-        .toolbar {
-            if copies.count > 1, let preferred {
-                Picker("Server", selection: Binding(get: { selection ?? preferred.id }, set: { selection = $0 })) {
-                    ForEach(copies) { copy in
-                        if let source = root.source(copy.accountID) {
-                            Text(verbatim: source.sourceLabel).tag(copy.id)
-                        }
-                    }
-                }.frame(maxWidth: 220).help("Choose server")
-            }
-        }
+        .id(selected?.id ?? preferred?.id ?? target.stablePresentationID)
     }
 }
 
@@ -3779,15 +3790,20 @@ struct MacEpisodeDestination: View {
     let library: MacLibrary
     let original: MediaItem
     let episode: MediaItem
+    var serverPicker: MacDetailServerPicker?
     @State private var resolved: MediaItem?
     @State private var failure: LocalizedStringResource?
 
     var body: some View {
         let sameSource = original.sourceAccountID == episode.sourceAccountID && original.id == episode.id
         if let child = sameSource ? episode : resolved {
-            MacDetail(library: library, item: SeriesEpisodeEntry.parent(for: child, originAccountID: library.account.id) ?? child)
+            MacDetail(library: library, item: SeriesEpisodeEntry.parent(for: child, originAccountID: library.account.id) ?? child,
+                      serverPicker: serverPicker)
         } else if let failure {
-            Text(failure)
+            VStack {
+                Text(failure)
+                serverPicker
+            }
         } else {
             // A merged episode's server picker carries episode IDs, not the other server's series ID.
             ProgressView().task {
@@ -3827,6 +3843,7 @@ struct MacDetailActions: View {
     @Binding var loadingVersions: Bool
     let update: (MediaItem, Bool) -> Void
     var episodes: MacSeriesEpisodes?
+    var serverPicker: MacDetailServerPicker?
     @State private var editing: StreamingQuality?
     @Environment(MacSession.self) private var session
     @Environment(\.personalRatingMenu) private var rating
@@ -3868,8 +3885,9 @@ struct MacDetailActions: View {
                     ForEach(0..<count, id: \.self) { index in
                         command(extras[index]).labelStyle(.iconOnly).modifier(MacHeroButton(.icon))
                     }
-                    if hasOptions || canCheck || rating != nil || count < extras.count {
+                    if serverPicker != nil || hasOptions || canCheck || rating != nil || count < extras.count {
                         Menu {
+                            serverPicker
                             ForEach(count..<extras.count, id: \.self) { index in
                                 command(extras[index])
                             }
@@ -4105,6 +4123,7 @@ struct MacDetail: View {
     let library: MacLibrary
     private var provider: any MediaProvider { library.provider }
     let item: MediaItem
+    var serverPicker: MacDetailServerPicker?
     @State private var resolved: MediaItem?
     @State private var children: [MediaItem] = []
     @State private var episodes = MacSeriesEpisodes()
@@ -4153,7 +4172,7 @@ struct MacDetail: View {
                 downloadVersion: downloadVersion,
                 trailer: session.spoilers.shouldHideText(for: media) ? nil : visibleExtras.first { $0.kind == .trailer }?.playbackItem,
                 versions: versions, checkedVersions: inventory != nil, versionID: $versionID, quality: selectedQuality,
-                loadingVersions: $loadingVersions, update: update, episodes: episodes
+                loadingVersions: $loadingVersions, update: update, episodes: episodes, serverPicker: serverPicker
             )
         }
         return ScrollView {
@@ -4201,8 +4220,12 @@ struct MacDetail: View {
                         }
                     }
                 }
-                if let failure { Text(failure).padding(.horizontal, Self.pageInset) }
-                else if resolved == nil { ProgressView().frame(maxWidth: .infinity) }
+                if let failure {
+                    HStack {
+                        Text(failure)
+                        if resolved == nil { serverPicker }
+                    }.padding(.horizontal, Self.pageInset)
+                } else if resolved == nil { ProgressView().frame(maxWidth: .infinity) }
             }.padding(.bottom, 28)
         }
         .detailInventoryPreparation {
