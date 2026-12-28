@@ -57,6 +57,11 @@ a regular TVDB season. Nonoverlapping absolute numbers
 within a season can match the same watch without increasing the series count.
 These aliases never enter Simkl snapshots or authorize sync writes.
 
+When mappings are cached, the tracker-only loader publishes the mapped history
+in one revision. A first download does not block the initial history. Unchanged
+reads reuse the installed index while the same connections and revision remain
+active. A mapping refresh can still update badges without new Simkl activity.
+
 The current detailed playback documentation uses `paused_at`; some published
 schemas still use `watched_at`. Both shapes can retain percentage observations,
 but only an explicit `paused_at` becomes a pause date. These observations cannot

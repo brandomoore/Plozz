@@ -21,16 +21,25 @@ package final class TrackerWatchHistoryLoader {
     }
 
     private let readers: [any TrackerHistorySyncReading]
+    private let mappingStore: AnimeEpisodeMappingStore
     private let scope: @MainActor () -> (TrackerWatchHistory, String?, Bool, Bool)?
     private var request: Request?
     private weak var owner: TrackerWatchHistory?
     private var cache: [Connection: TrackerHistorySnapshot] = [:]
     private var load: Task<Void, Never>?
     private var animeMappings: AnimeEpisodeMappings?
+    private var installedRevision: UInt64?
+    private var needsMappings = false
 
-    package init(readers: [any TrackerHistorySyncReading],
-                 scope: @escaping @MainActor () -> (TrackerWatchHistory, String?, Bool, Bool)?) {
+    package convenience init(readers: [any TrackerHistorySyncReading],
+                             scope: @escaping @MainActor () -> (TrackerWatchHistory, String?, Bool, Bool)?) {
+        self.init(readers: readers, mappingStore: .shared, scope: scope)
+    }
+
+    init(readers: [any TrackerHistorySyncReading], mappingStore: AnimeEpisodeMappingStore,
+         scope: @escaping @MainActor () -> (TrackerWatchHistory, String?, Bool, Bool)?) {
         self.readers = readers
+        self.mappingStore = mappingStore
         self.scope = scope
         observe()
     }
@@ -58,12 +67,14 @@ package final class TrackerWatchHistoryLoader {
             owner?.replace(snapshots: [])
             owner = history
             cache.removeAll()
+            installedRevision = nil
         }
         let previousCount = cache.count
         cache = cache.filter { next.connections.contains($0.key) }
         if cache.count != previousCount {
             // Withdraw disconnected identities before suspending for another read.
             history.replace(snapshots: Array(cache.values))
+            installedRevision = nil
         }
         let refreshing = history.writeGeneration == next.refresh && request?.refresh != next.refresh
         request = next
@@ -88,27 +99,51 @@ package final class TrackerWatchHistoryLoader {
                 }
             }
             guard !Task.isCancelled, current()?.0 == next else { return }
-            let snapshots = Array(fresh.values)
-            let anime = snapshots.first { $0.trackerID == "simkl" }?.observations ?? []
-            let needsMappings = anime.contains { $0.kind == .episode && $0.recordID.hasPrefix("anime/") }
-            let index = await Self.index(snapshots, anime: anime, mappings: animeMappings)
+            let previous = cache
+            let reuse = installedRevision == history.revision
+            let inputs = await Task.detached(priority: .utility) { [fresh, needsMappings] in
+                if reuse, previous.count == fresh.count,
+                   fresh.allSatisfy({ previous[$0.key]?.observations == $0.value.observations }) {
+                    return (changed: false, anime: needsMappings)
+                }
+                let anime = fresh.values.contains { snapshot in
+                    snapshot.trackerID == "simkl" && snapshot.observations.contains {
+                        $0.kind == .episode && $0.recordID.hasPrefix("anime/")
+                    }
+                }
+                return (changed: true, anime: anime)
+            }.value
             guard !Task.isCancelled, current()?.0 == next else { return }
-            cache = fresh
-            history.install(index)
+            if inputs.changed || installedRevision != history.revision {
+                // Use local mappings before publishing. Never hold up ordinary
+                // watches for the first network download.
+                let local = inputs.anime ? await mappingStore.cachedMappings() : nil
+                guard !Task.isCancelled, current()?.0 == next else { return }
+                let index = await Self.index(Array(fresh.values), mappings: local)
+                guard !Task.isCancelled, current()?.0 == next else { return }
+                cache = fresh
+                needsMappings = inputs.anime
+                animeMappings = local
+                history.install(index)
+                installedRevision = history.revision
+            }
             history.refreshFailed = failed
-            guard needsMappings, let mappings = await AnimeEpisodeMappingStore.shared.mappings(), mappings !== animeMappings,
+            guard needsMappings, let mappings = await mappingStore.mappings(), mappings !== animeMappings,
                   !Task.isCancelled, current()?.0 == next else { return }
-            animeMappings = mappings
-            let enriched = await Self.index(snapshots, anime: anime, mappings: mappings)
+            let enriched = await Self.index(Array(fresh.values), mappings: mappings)
             guard !Task.isCancelled, current()?.0 == next else { return }
+            animeMappings = mappings
             history.install(enriched)
+            installedRevision = history.revision
         }
     }
 
-    private static func index(_ snapshots: [TrackerHistorySnapshot], anime: [TrackerHistoryObservation],
-                              mappings: AnimeEpisodeMappings?) async -> TrackerWatchHistory.Index {
+    private static func index(
+        _ snapshots: [TrackerHistorySnapshot], mappings: AnimeEpisodeMappings?
+    ) async -> TrackerWatchHistory.Index {
         await Task.detached(priority: .utility) {
             do {
+                let anime = snapshots.first { $0.trackerID == "simkl" }?.observations ?? []
                 let aliases = try mappings.map { try anime.compactMap($0.alias(for:)) } ?? []
                 return TrackerWatchHistory.Index(snapshots, animeAliases: aliases)
             } catch {

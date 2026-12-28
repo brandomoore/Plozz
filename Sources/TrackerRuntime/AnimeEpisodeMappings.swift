@@ -129,13 +129,30 @@ final class AnimeEpisodeMappings: Sendable {
 actor AnimeEpisodeMappingStore {
     static let shared = AnimeEpisodeMappingStore()
     private let source = URL(string: "https://github.com/anibridge/anibridge-mappings/releases/download/v3/mappings.min.json")!
-    private let file = URL.cachesDirectory.appendingPathComponent("anime-episodes-v3.json")
+    private let file: URL
     private var cached: AnimeEpisodeMappings?
     private var nextRefresh = Date.distantPast
     private var refresh: Task<AnimeEpisodeMappings?, Never>?
 
+    init(file: URL = URL.cachesDirectory.appendingPathComponent("anime-episodes-v3.json")) {
+        self.file = file
+    }
+
+    func cachedMappings() -> AnimeEpisodeMappings? {
+        guard cached == nil, nextRefresh == .distantPast,
+              FileManager.default.fileExists(atPath: file.path) else { return cached }
+        do {
+            cached = try AnimeEpisodeMappings(data: Data(contentsOf: file))
+            if let modified = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
+                nextRefresh = modified.addingTimeInterval(604_800)
+            }
+        } catch { PlozzLog.app.error("Could not load cached anime episode mappings") }
+        return cached
+    }
+
     func mappings() async -> AnimeEpisodeMappings? {
         if let refresh { return await refresh.value }
+        _ = cachedMappings()
         guard Date() >= nextRefresh else { return cached }
         let task = Task { await load() }
         refresh = task
@@ -145,16 +162,6 @@ actor AnimeEpisodeMappingStore {
 
     private func load() async -> AnimeEpisodeMappings? {
         nextRefresh = Date().addingTimeInterval(3600)
-        if cached == nil, FileManager.default.fileExists(atPath: file.path) {
-            do {
-                cached = try AnimeEpisodeMappings(data: Data(contentsOf: file))
-                let modified = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-                if let modified, modified.addingTimeInterval(604_800) > Date() {
-                    nextRefresh = modified.addingTimeInterval(604_800)
-                    return cached
-                }
-            } catch { PlozzLog.app.error("Could not load cached anime episode mappings") }
-        }
         do {
             let (data, response) = try await OfflineNetworkSession.shared.data(for: URLRequest(url: source, timeoutInterval: 30))
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
