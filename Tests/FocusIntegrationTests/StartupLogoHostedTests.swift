@@ -66,6 +66,17 @@ final class StartupLogoHostedTests: XCTestCase {
         }
     }
 
+    func testASceneThatNeverBecomesActiveStillGetsPastTheLogo() async throws {
+        for phase in [ScenePhase.inactive, .background] {
+            try await withFixture(phase: phase) { _, probe in
+                try await waitUntil { probe.completions.count == 1 }
+                probe.phase = .active
+                try await Task.sleep(for: .seconds(1))
+                XCTAssertEqual(probe.completions.count, 1)
+            }
+        }
+    }
+
     func testReduceMotionSkipsTheAnimationHold() async throws {
         try await withFixture(reduceMotion: true) { _, probe in
             try await waitUntil { probe.completions.count == 1 }
