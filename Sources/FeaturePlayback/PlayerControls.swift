@@ -270,6 +270,7 @@ struct PlayerControls: View {
 
     enum FocusSlot: Hashable {
         case button(Category)
+        case undoSkip, dismissUndoSkip
         case skipPreview, playFeature
         /// Invisible strip above the Info tab. Focusing it IS the "leave the card"
         /// gesture — see `infoExitGuide`.
@@ -1037,6 +1038,45 @@ struct PlayerControls: View {
             trackControlButtons
                 .layoutPriority(1)
         }
+        .overlay(alignment: .top) {
+            if showsGoBack, let player {
+                HStack(spacing: 16) {
+                    Button {
+                        onExitToSurface()
+                        player.undoSkip()
+                    } label: {
+                        Label("Go Back", systemImage: "arrow.uturn.backward")
+                    }
+                    .playerGlassButton(prominent: false)
+                    .focused($focus, equals: .undoSkip)
+                    .disabled(entryLocksOut(.undoSkip))
+
+                    Button {
+                        onExitToSurface()
+                        player.dismissSkipUndo()
+                    } label: {
+                        SkipUndoDismissLabel(model: model)
+                    }
+                    .accessibilityLabel("Dismiss Go Back")
+                    .playerGlassButton(prominent: false)
+                    .focused($focus, equals: .dismissUndoSkip)
+                    .disabled(entryLocksOut(.dismissUndoSkip))
+                }
+                .buttonBorderShape(.capsule)
+                .plozzFocusSection()
+                .alignmentGuide(.top) { $0[.bottom] + 16 }
+            }
+        }
+        .onChange(of: model.skipGesture.undoPosition) { _, position in
+            if position == nil, focus == .undoSkip || focus == .dismissUndoSkip {
+                onExitToSurface()
+            }
+        }
+    }
+
+    private var showsGoBack: Bool {
+        model.controlsVisible && model.cinemaSession == nil && !model.isScrubbing && openPanel == nil
+            && model.skipGesture.undoPosition != nil && player != nil
     }
 
     /// The track controls at the trailing edge their
@@ -1704,6 +1744,7 @@ struct PlayerControls: View {
             #endif
             return .skipPreview
         }
+        if showsGoBack { return .undoSkip }
         guard let first = model.trackControlCategories.first else { return .button(.info) }
         return .button(first)
     }

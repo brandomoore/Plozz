@@ -62,8 +62,7 @@ struct PlozziOSPlayerControlsOverlay: View {
     @State private var autoHideTask: Task<Void, Never>?
     @State private var touchGestures = PlayerTouchGestureState()
     @State private var availableSize: CGSize = .zero
-    /// The Skip button's interactive frame, measured in the touch surface's space
-    /// so taps on it never become a ±skip shortcut or pair into a double-tap.
+    /// The visible skip prompt's frame, so its buttons cannot trigger a video shortcut.
     @State private var skipButtonFrame: CGRect?
     @Environment(\.scenePhase) private var environmentPhase
     private var scenePhase: ScenePhase {
@@ -75,6 +74,7 @@ struct PlozziOSPlayerControlsOverlay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @Environment(\.playerControlForeground) private var controlForeground
     private var allowsAutoHide: Bool {
         let mode = playbackSettings?.settings.controlsAutoHide ?? PlaybackSettings.default.controlsAutoHide
         return mode.allowsHiding(paused: viewModel.controls.intendsPause) && !voiceOver && !switchControl
@@ -110,6 +110,12 @@ struct PlozziOSPlayerControlsOverlay: View {
         return [item?.sourceAccountID, item?.id, item?.selectedVersionID]
     }
     private var scrubSeconds: TimeInterval { viewModel.controls.scrubSeconds }
+    private var showsGoBack: Bool {
+        viewModel.cinemaSession == nil && viewModel.controls.skipGesture.undoPosition != nil
+            && !isScrubbing && !isCardOpen
+            && !showsUpNext && !isPlayingElsewhere && !nativeMenuPresented
+            && !versionsPresented && presentedSheet == nil
+    }
 
     private var controlsLayer: some View {
         ZStack {
@@ -122,7 +128,8 @@ struct PlozziOSPlayerControlsOverlay: View {
                 dimsDevice: viewModel.controls.externalDisplayActive && viewModel.phase == .ready
                     && !viewModel.controls.intendsPause && !viewModel.controls.isPaused
                     && !controlsVisible && !touchGestures.isActive && touchShortcutsEnabled
-                    && !showsSegmentSkip && !viewModel.controls.diagnosticsEnabled && !voiceOver && !switchControl,
+                    && !showsSegmentSkip && !showsGoBack
+                    && !viewModel.controls.diagnosticsEnabled && !voiceOver && !switchControl,
                 canSeek: canSeekOnTimeline,
                 canBoost: !viewModel.controls.intendsPause
                     && viewModel.controls.engineCapabilities.contains(.playbackSpeed),
@@ -160,7 +167,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 )
             }
 
-            if !tabletop.isActive && (controlsVisible || touchGestures.skip != nil) {
+            if !tabletop.isActive && (controlsVisible || touchGestures.skip != nil || showsGoBack) {
                 LinearGradient(
                     colors: [
                         .black.opacity(controlsVisible ? 0.65 : 0),
@@ -176,7 +183,7 @@ struct PlozziOSPlayerControlsOverlay: View {
 
             let showsPrimaryControls = controlsVisible && (!isScrubbing || usesTiles) && !isCardOpen && !showsUpNext
             let tiled = usesTiles && controlsVisible && !showsUpNext
-            if controlsVisible || touchGestures.skip != nil || showsUpNext {
+            if controlsVisible || touchGestures.skip != nil || showsUpNext || showsGoBack {
                 VStack(spacing: 0) {
                     if controlsVisible && !isScrubbing && !tiled {
                         PlozziOSPlayerTopBar(
@@ -206,7 +213,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                     }
                     PlozziOSPlayerTransport(
                         viewModel: viewModel,
-                        showsTransport: controlsVisible || touchGestures.skip != nil,
+                        showsTransport: controlsVisible || touchGestures.skip != nil || showsGoBack,
                         showsUpNext: showsUpNext,
                         playbackControls: primaryPlaybackControls(compact: !tiled, tiled: tiled),
                         timelineOnly: !controlsVisible || (isScrubbing && !tiled),
@@ -240,7 +247,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                                 cancelTouchInteraction()
                                 cancelAutoHide()
                             } else {
-                                seekOnTimeline(to: scrubSeconds)
+                                seekOnTimeline(to: scrubSeconds, undo: .largeJump)
                                 scrubPreviewCoordinator?.clear()
                                 scheduleAutoHide()
                             }
@@ -262,6 +269,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                         isCardOpen: $isCardOpen,
                         onInteraction: noteInteraction,
                         availableSize: availableSize,
+                        goBackPrompt: showsGoBack ? AnyView(goBackPrompt) : nil,
                         tiled: tiled, onClose: onClose,
                         showsLevels: viewModel.volumeBrightnessGesturesEnabled && !isPlayingElsewhere,
                         allowsTransportInput: keyboardShortcutsEnabled
@@ -283,7 +291,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 PlayerTouchGestureFeedbackView(state: touchGestures)
             }
 
-            if !showsUpNext && showsSegmentSkip && !(usesTiles && isCardOpen) {
+            if !showsUpNext && showsSegmentSkip && !showsGoBack && !(usesTiles && isCardOpen) {
                 segmentSkipButton
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(24)
@@ -629,7 +637,7 @@ struct PlozziOSPlayerControlsOverlay: View {
             within: 0...(viewModel.cinemaSession == nil ? max(0, duration - 1) : duration)
         ) else { return false }
         beginTouchInteraction()
-        seekOnTimeline(to: target, origin: origin)
+        seekOnTimeline(to: target, origin: origin, undo: .skip)
         return true
     }
 
@@ -649,6 +657,46 @@ struct PlozziOSPlayerControlsOverlay: View {
         touchGestures.cancel()
     }
 
+    private var goBackPrompt: some View {
+        PlayerGlassControlGroup {
+            HStack(spacing: 0) {
+                Button {
+                    touchGestures.cancel()
+                    viewModel.undoSkip()
+                    noteInteraction()
+                } label: {
+                    Label("Go Back", systemImage: "arrow.uturn.backward")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.leading, 14)
+                        .padding(.trailing, 10)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+
+                Button {
+                    viewModel.dismissSkipUndo()
+                } label: {
+                    SkipUndoDismissLabel(model: viewModel.controls)
+                        .foregroundStyle(controlForeground.opacity(0.8))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Dismiss Go Back")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(controlForeground)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: SkipButtonFramePreference.self,
+                    value: proxy.frame(in: .named(playerTouchSurfaceSpace))
+                )
+            }
+        }
+    }
+
     private func seek(by interval: TimeInterval) {
         guard canSeekOnTimeline else { return }
         let start = viewModel.controls.timelineSeekOrigin
@@ -657,13 +705,13 @@ struct PlozziOSPlayerControlsOverlay: View {
             viewModel.controls.timelineDuration
         )
         guard target != start else { return }
-        seekOnTimeline(to: target)
+        seekOnTimeline(to: target, undo: .skip)
         TouchFeedback.shared.emit(.impact)
         noteInteraction()
     }
 
-    private func seekOnTimeline(to target: TimeInterval, origin: String = "transport") {
-        viewModel.controls.seekOnTimeline(to: target) { viewModel.requestSeek(to: $0, origin: origin) }
+    private func seekOnTimeline(to target: TimeInterval, origin: String = "transport", undo: PlaybackSeekUndo) {
+        viewModel.controls.seekOnTimeline(to: target) { viewModel.requestSeek(to: $0, origin: origin, undo: undo) }
     }
 
     /// Re-arms or suspends auto-hide when the card opens or closes.
@@ -965,6 +1013,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
     let onInteraction: () -> Void
     /// The full player bounds, not this bottom cluster's intrinsic size.
     let availableSize: CGSize
+    var goBackPrompt: AnyView? = nil
     var tiled = false
     var onClose: (() -> Void)?
     var showsLevels = false
@@ -1011,8 +1060,15 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
         showsTransport && !timelineOnly && (tiled || !isCardOpen)
     }
 
+    private var placesGoBackInHeader: Bool {
+        showsHeader && !tiled && availableSize.width > availableSize.height && goBackPrompt != nil
+    }
+
     private var transportControls: some View {
         VStack(spacing: 0) {
+            if !placesGoBackInHeader, let goBackPrompt {
+                goBackPrompt.padding(.bottom, 8)
+            }
             HStack(alignment: tiled ? .center : .bottom, spacing: tiled ? 8 : 16) {
                 if tiled {
                     PlozziOSPlayerTopBar(
@@ -1052,14 +1108,20 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                     in: viewModel.controls.subtitleLayout, region: .title,
                     isVisible: showsHeader
                 )
+                .frame(maxWidth: placesGoBackInHeader ? .infinity : nil, alignment: .leading)
 
-                if !tiled { Spacer(minLength: 12) }
+                if placesGoBackInHeader, let goBackPrompt {
+                    goBackPrompt
+                } else if !tiled {
+                    Spacer(minLength: 12)
+                }
 
                 trackControls
                     .reportSubtitleControlsFrame(
                         in: viewModel.controls.subtitleLayout, region: .trackControls,
                         isVisible: showsHeader
                     )
+                    .frame(maxWidth: placesGoBackInHeader ? .infinity : nil, alignment: .trailing)
             }
             .foregroundStyle(.white)
             .playerCameraSafeRow()
@@ -1082,7 +1144,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                 availableSize: availableSize,
                 isCardOpen: $isCardOpen,
                 player: viewModel,
-                onRestart: { viewModel.requestSeek(to: 0, origin: "restart") },
+                onRestart: { viewModel.requestSeek(to: 0, origin: "restart", undo: .largeJump) },
                 onNextEpisode: { viewModel.playNextEpisode() },
                 onPreviousEpisode: {
                     if let previous = viewModel.previousEpisode {

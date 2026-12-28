@@ -14,6 +14,7 @@ struct PlayerActions {
     /// calls into a single in-flight seek that always targets the latest
     /// requested time, so rapid left/right skips can NEVER race or snap back.
     var seek: (TimeInterval) -> Void = { _ in }
+    var skip: ((TimeInterval) -> Void)?
     var togglePlayPause: () -> Void = {}
     var selectAudio: (Int) -> Void = { _ in }
     var selectSubtitle: (Int) -> Void = { _ in }
@@ -813,6 +814,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
+    private var lastSkipUndoDeadline: ContinuousClock.Instant?
+
     private func refreshFromEngine() {
         #if !os(iOS)
         // An advancing preview is active transport even though its video is paused.
@@ -836,6 +839,13 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         if let isPaused = resolution.isPaused { model.isPaused = isPaused }
 
         if resolution.shouldEvaluateSkip { evaluateSkipPresentation() }
+
+        // Chapter jumps, automatic segment skips and system commands can bypass
+        // the remote's transport flash. Reveal the prompt without taking focus.
+        if model.skipGesture.undoDeadline != lastSkipUndoDeadline {
+            lastSkipUndoDeadline = model.skipGesture.undoDeadline
+            if lastSkipUndoDeadline != nil, focusContext == .surface { flashControls() }
+        }
 
         // While focus lives in the control bar, treat any focus/menu activity as a
         // reason to restart the idle countdown so the transport never hides mid-
@@ -1664,6 +1674,10 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// have steal focus.
     @objc private func handleUp() {
         guard focusContext == .surface, !model.isScrubbing else { return }
+        if model.skipGesture.undoPosition != nil {
+            enterControlBar(entry: .trackControls)
+            return
+        }
         if presentingSkipButton, model.activeSkipSegment != nil {
             enterSkipButton(stealFocus: true)
             return
@@ -1694,8 +1708,13 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             let target = min(max(0, base + seconds), model.timelineDuration)
             let timelineOnly = model.skipGesture.jumpWithoutShowingControls && !model.controlsVisible
             guard target != base || !timelineOnly else { return }
-            model.seekOnTimeline(to: target, localSeek: actions.seek)
-            if !timelineOnly { flashControls() }
+            model.seekOnTimeline(to: target, localSeek: actions.skip ?? actions.seek)
+            if timelineOnly {
+                // The jump has its own reveal; don't flash the full controls on refresh.
+                lastSkipUndoDeadline = model.skipGesture.undoDeadline
+            } else {
+                flashControls()
+            }
             flashSkipHint(forward: seconds > 0)
         }
     }
@@ -1946,7 +1965,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private func hasControlBarContent(for entry: ControlBarEntryModel.Entry) -> Bool {
         switch entry {
         case .info: return true
-        case .trackControls: return model.cinemaSession != nil || !model.trackControlCategories.isEmpty
+        case .trackControls:
+            return model.cinemaSession != nil || model.skipGesture.undoPosition != nil || !model.trackControlCategories.isEmpty
         }
     }
 

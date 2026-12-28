@@ -353,6 +353,10 @@ public final class SkipGestureModel {
     public var showsControlsOnTap = true
     public var jumpWithoutShowingControls = PlaybackSettings.default.jumpWithoutShowingControls
 
+    public internal(set) var undoPosition: TimeInterval?
+    static let undoDuration: Duration = .seconds(7)
+    var undoDeadline: ContinuousClock.Instant?
+
     /// Whether the last skip was forward; drives which glyph the hint shows.
     public var hintForward: Bool = true
     /// True while the transient skip indicator is on screen.
