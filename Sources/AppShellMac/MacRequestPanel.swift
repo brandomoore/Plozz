@@ -396,7 +396,7 @@ private struct MacSeasonRequestButton: View {
                 .accessibilityLabel("Season Requests")
                 .accessibilityValue(progress.map { Text("Server download: \($0, format: .percent.precision(.fractionLength(0)))") } ?? title)
                 .help(title)
-                .padding(.trailing, 12)
+                .padding(.trailing, MacHeroButton.spacing)
         } else {
             button
         }

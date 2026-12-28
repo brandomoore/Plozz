@@ -105,7 +105,7 @@ final class MacHeroBadgeTests: XCTestCase {
         window.appearance = NSAppearance(named: .darkAqua)
         defer { window.close() }
         for glass in [true, false] {
-            let host = NSHostingView(rootView: HStack(spacing: 12) {
+            let host = NSHostingView(rootView: HStack(spacing: MacHeroButton.spacing) {
                 MacHeroPlay(item: movie, detail: true, version: nil, quality: .original)
                 actions
             }
@@ -119,7 +119,7 @@ final class MacHeroBadgeTests: XCTestCase {
             let image = try await activeHeroCapture(window)
             try captureControl(image, name: glass ? "Hero-glass" : "Hero-opaque")
             let scale = CGFloat(image.pixelsWide) / host.bounds.width
-            let y = image.pixelsHigh - Int((host.bounds.midY + 10) * scale)
+            let y = image.pixelsHigh - Int(host.bounds.midY * scale)
             let background = try XCTUnwrap(image.colorAt(x: image.pixelsWide / 8, y: y)?.usingColorSpace(.sRGB))
             let surfaces = IndexSet(try (0..<image.pixelsWide).filter { x in
                 let color = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
@@ -127,6 +127,11 @@ final class MacHeroBadgeTests: XCTestCase {
             })
             let circles = Array(surfaces.rangeView.filter { CGFloat($0.count) > 20 * scale }.suffix(3))
             XCTAssertEqual(circles.count, 3)
+            for (left, right) in zip(circles, circles.dropFirst()) {
+                let gap = CGFloat(right.lowerBound - left.upperBound) / scale
+                XCTAssertGreaterThan(gap, 0)
+                XCTAssertLessThanOrEqual(gap, 10)
+            }
             let more = try XCTUnwrap(circles.last)
             XCTAssertEqual(CGFloat(more.count), CGFloat(try XCTUnwrap(circles.first).count), accuracy: 3 * scale)
             let center = CGFloat(more.lowerBound + more.upperBound) / (2 * scale)
@@ -134,6 +139,27 @@ final class MacHeroBadgeTests: XCTestCase {
                 try click(window, at: .init(x: center + 10, y: host.bounds.midY))
             }
         }
+    }
+
+    @MainActor
+    func testHeroMoreOpensTheCompleteSynopsisOnlyWhenClipped() async throws {
+        let summary = "A lighthouse keeper follows a forgotten route across the bay. The last ferry has sailed."
+        let window = offscreenWindow(size: .init(width: 620, height: 400))
+        defer { window.close() }
+        func preview(width: CGFloat) -> some View {
+            MacHeroOverview(title: "Across the Bay", summary: summary, font: .body, lines: 2)
+                .frame(width: width).environment(\.locale, Locale(identifier: "en_US"))
+        }
+        let host = NSHostingView(rootView: preview(width: 180))
+        window.contentView = host
+        window.orderBack(nil)
+        try click(window, at: await renderedPoint("More", in: host, wordOnly: true))
+        try await waitForSheet(window, open: true)
+        _ = try await renderedPoint("last ferry", in: XCTUnwrap(window.attachedSheet?.contentView))
+        window.attachedSheet?.cancelOperation(nil)
+        try await waitForSheet(window, open: false)
+        host.rootView = preview(width: 500)
+        _ = try await renderedPoint("last ferry", in: host)
     }
 
     private struct VersionRow: View {
@@ -148,7 +174,7 @@ final class MacHeroBadgeTests: XCTestCase {
             let actions = MacDetailActions(library: library, item: movie, downloadVersion: version, trailer: nil,
                                            versions: versions, checkedVersions: true, versionID: $selected,
                                            quality: .constant(.original), loadingVersions: .constant(false)) { _, _ in }
-            HStack(spacing: 12) {
+            HStack(spacing: MacHeroButton.spacing) {
                 MacHeroPlay(item: movie, detail: true, version: version, quality: .original, versionPicker: actions.versionPicker)
                 actions
             }.onChange(of: selected) { _, value in changed(value) }
@@ -255,7 +281,7 @@ final class MacHeroBadgeTests: XCTestCase {
         try XCTUnwrap(ImageRenderer(content: sky).nsImage?.tiffRepresentation).write(to: url)
         _ = try await library.artwork.image(url: url, maxPixels: 2560, library: library)
         var movie = MediaItem(id: "bay", title: "Across the Bay", kind: .movie,
-                              overview: "A lighthouse keeper follows a forgotten route across the bay.",
+                              overview: "A lighthouse keeper follows a forgotten route across the bay. A storm closes the harbor just as a light appears on the far shore. With the last ferry gone, the keeper sets out alone to find who is sending the signal.",
                               productionYear: 2025, officialRating: "PG-13", genres: ["Adventure", "Drama"],
                               runtime: 5_400, backdropURL: url)
         let thumb = ArtworkReference.remote(try XCTUnwrap(URL(string: "https://example.invalid/Images/Thumb")))

@@ -135,10 +135,12 @@ struct MacHeroAmbient: ViewModifier {
             .environment(\.themeMusicAuthenticatedHTTPResolver, owner?.resolver)
             .toolbar {
                 if request != nil, ambient.trailer.showsVideo(on: role, itemID: key) {
+                    MacDetailToolbarSpacer()
                     ToolbarItem(placement: .primaryAction) {
                         mute(ambient.trailer.isMuted, theme: false, action: ambient.trailer.toggleMuted)
                     }
                 } else if themeSource != nil, ambient.theme.currentPlaybackID == key, ambient.theme.isPlaying {
+                    MacDetailToolbarSpacer()
                     ToolbarItem(placement: .primaryAction) {
                         mute(ambient.theme.isMuted, theme: true, action: ambient.theme.toggleMuted)
                     }

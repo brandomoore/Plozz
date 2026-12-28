@@ -205,6 +205,8 @@ The header keeps actions together and moves them below
 the title when space is tight. Use `macRailHeading()` for
 sections within a page. Full-bleed heroes keep their artwork edge to edge.
 Hero facts and badges use the available width independently of the synopsis.
+When a Home or Details synopsis is cut short, **More** opens the full text
+without moving the hero controls.
 Wide detail heroes place cast and director credits beside the actions, with
 studio and source information for anime. Narrow windows keep the actions and
 let badges wrap rather than shrinking them. Detail actions sit beside Play.

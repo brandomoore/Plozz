@@ -1891,7 +1891,7 @@ struct MacHero: View {
                                         awaitingDetail: awaitingDetail,
                                         familyGuidanceAge: preferences.headerFamilyGuidanceAge(
                                             from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings))
-                        HStack(spacing: 12) {
+                        HStack(spacing: MacHeroButton.spacing) {
                             if [.movie, .episode, .video, .series, .season].contains(target.kind),
                                target.heroCTA(seerConnected: false) == .play, !target.opensExternalSource, !target.isUpcomingUnaired {
                                 MacHeroPlay(item: target, detail: detail, version: version, quality: quality,
@@ -2137,11 +2137,9 @@ struct MacHeroMetadata: View {
                 Text(verbatim: " ").font(font.weight(.medium)).hidden()
             }
             if let summary = copy.summary {
-                Text(verbatim: summary)
-                    .font(font).lineSpacing(2)
-                    .lineLimit(textSize.descriptionLineLimit(base: detail ? 3 : 2))
+                MacHeroOverview(title: copy.title, summary: summary, font: font,
+                                lines: textSize.descriptionLineLimit(base: detail ? 3 : 2))
                     .frame(maxWidth: copyWidth, alignment: .leading)
-                    .help(summary)
             }
             MacHeroBadges(ratings: ratings, familyGuidanceAge: familyGuidanceAge,
                           formats: MacHeroCopy.formats(for: item, version: version),
@@ -2152,6 +2150,56 @@ struct MacHeroMetadata: View {
         .foregroundStyle(palette.primaryText)
         .shadow(color: (palette.isLight ? Color.white : .black).opacity(0.65), radius: 3, y: 1)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct MacHeroOverview: View {
+    let title: String // l10n:content — media title
+    let summary: String
+    let font: Font
+    let lines: Int
+    @State private var visibleHeight: CGFloat = 0
+    @State private var fullHeight: CGFloat = 0
+    @State private var moreWidth: CGFloat = 0
+    @State private var expanded = false
+
+    var body: some View {
+        let text = Text(verbatim: summary).font(font).lineSpacing(2)
+        let truncated = visibleHeight > 0 && fullHeight > visibleHeight + 1
+        text.lineLimit(lines)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
+            .background {
+                text.fixedSize(horizontal: false, vertical: true).hidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+            }
+            .mask {
+                if truncated {
+                    InlineOverviewTailMask(moreWidth: moreWidth, lineCount: lines)
+                } else {
+                    Rectangle()
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if truncated {
+                    Button("More") { expanded = true }
+                        .buttonStyle(.plain).font(font.weight(.semibold))
+                        .padding(.leading, 12)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { moreWidth = $0 }
+                }
+            }
+            .sheet(isPresented: $expanded) {
+                VStack(spacing: 16) {
+                    MacSheetHeader(title: Text(verbatim: title), back: nil) { EmptyView() }
+                    ScrollView {
+                        text.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+                .padding(20).frame(width: 500, height: 320)
+                .macSheetSurface()
+            }
+            .onChange(of: summary) { expanded = false }
     }
 }
 
@@ -2207,6 +2255,7 @@ private struct MacHeroWordmark: View {
 }
 
 struct MacHeroButton: ViewModifier {
+    static let spacing: CGFloat = 6
     enum Kind { case play, secondary, icon, menu }
     let kind: Kind
     @Environment(\.themePalette) private var palette
@@ -3889,11 +3938,12 @@ struct MacDetailActions: View {
         let extras = actions()
         if item.watchlistSubject.id != item.id, library.supportsFavorites {
             MacHeroWatchlist(owner: library, item: item).id(item.stablePresentationID)
-                .padding(.trailing, 12)
+                .padding(.trailing, MacHeroButton.spacing)
         }
         ViewThatFits(in: .horizontal) {
             ForEach((0...extras.count).reversed(), id: \.self) { count in
-                HStack(spacing: 12) {
+                // The native circle bezels already leave four points between adjacent icons.
+                HStack(spacing: MacHeroButton.spacing - 4) {
                     ForEach(0..<count, id: \.self) { index in
                         command(extras[index]).labelStyle(.iconOnly).modifier(MacHeroButton(.icon))
                     }
@@ -3946,7 +3996,7 @@ struct MacDetailActions: View {
                 if let downloads = library.downloads, downloads.canSave {
                     MacDownloadAction(downloads: downloads, item: item, version: nil, seriesModel: episodes)
                         .id(item.stablePresentationID)
-                        .padding(.trailing, 12)
+                        .padding(.trailing, MacHeroButton.spacing)
                 }
                 if !item.isPersonalVideo, let children = episodes.requestChildren(for: root.revision),
                    let discovery = library.viewer.discovery, let scope = discovery.audience,
@@ -3963,7 +4013,7 @@ struct MacDetailActions: View {
                   item.kind == .season || downloads.eligible(item, version: downloadVersion) {
             MacDownloadAction(downloads: downloads, item: item, version: downloadVersion)
                 .id(downloadVersion?.id ?? item.stablePresentationID)
-                .padding(.trailing, 12)
+                .padding(.trailing, MacHeroButton.spacing)
         }
     }
 

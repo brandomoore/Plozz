@@ -172,9 +172,14 @@ final class MacHeroPlaybackTests: XCTestCase {
         window.styleMask.insert(.fullSizeContentView)
         window.toolbarStyle = .unified
         window.alphaValue = 1
-        let host = NSHostingView(rootView: NavigationStack(path: .constant([1])) {
-            Color.clear.navigationDestination(for: Int.self) { _ in
-                ScrollView { MacHero(item: item, detail: true, ambientEnabled: true) }
+        let host = NSHostingView(rootView: NavigationSplitView {
+            Color.clear.toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(180)
+        } detail: {
+            NavigationStack(path: .constant([1])) {
+                Color.clear.navigationDestination(for: Int.self) { _ in
+                    ScrollView { MacHero(item: item, detail: true, ambientEnabled: true) }
+                }
             }
         }.modifier(MacAmbientScope(session: session, library: library))
             .environment(\.locale, Locale(identifier: "en_US"))
@@ -203,7 +208,7 @@ final class MacHeroPlaybackTests: XCTestCase {
         let muteFrame = mute.convert(mute.bounds, to: nil)
         XCTAssertEqual(backFrame.midY, muteFrame.midY, accuracy: 1)
         XCTAssertEqual(backFrame.height, muteFrame.height, accuracy: 2)
-        XCTAssertGreaterThan(muteFrame.midX, host.bounds.maxX - 60)
+        XCTAssertGreaterThan(muteFrame.midX, window.frame.width - 44)
         try captureControl(await compositedFixture(window), name: "Detail-Audio-Toolbar")
         session.busy = true
         let teardown = ContinuousClock.now + .seconds(2)
