@@ -33,6 +33,11 @@ including after a fresh inventory loads. Same-account editions keep their files
 together, with the opened item's list first. File size and automatic or remembered
 selections do not move a row. Locally grouped share files and synthesized
 single-file editions have no server version list and retain their stable fallback order.
+For a single episode, Automatic prefers files labeled with its series, season
+and episode, then matching season/episode numbers alone. A filename outranks
+a conflicting provider label. Remembered formats and device quality rank the
+matching files. Without a positive match, normal ranking still applies.
+Manual picks and Server Order bypass this matching.
 On Apple TV, the detail and Play pickers open on the first row even when a
 different file is checked. Focus alone never changes the playback preference.
 In the Play list, Back cancels from any row. The bottom edge fades while more

@@ -175,7 +175,7 @@ public enum DetailPlaybackSelection {
         if let versionOverride, let selected = matchingVersion(versionOverride, in: versions, for: item) {
             return selected.id
         }
-        if mode != .serverOrder || item.explicitVersionSelection {
+        if item.explicitVersionSelection || (item.kind != .episode && mode != .serverOrder) {
             let owned = item.explicitVersionSelection ? versions.filter {
                 ($0.sourceAccountID == nil || $0.sourceAccountID == item.sourceAccountID)
                     && ($0.sourceItemID == nil || $0.sourceItemID == item.id)
@@ -188,7 +188,7 @@ public enum DetailPlaybackSelection {
                 return owned.first { !$0.isExternalSource }?.id
             }
         }
-        let candidates: [MediaVersion]
+        var candidates: [MediaVersion]
         if let opening = item.editionOpeningSource {
             let editionVersions = versions.filter { version in
                 if let account = version.sourceAccountID, let id = version.sourceItemID {
@@ -211,6 +211,11 @@ public enum DetailPlaybackSelection {
                 }
             }
             return nil
+        }
+        candidates = episodeCandidates(for: item, in: candidates)
+        if item.kind == .episode, !item.explicitVersionSelection, let selectedID = item.selectedVersionID,
+           let selected = matchingVersion(selectedID, in: candidates, for: item) {
+            return selected.id
         }
         let key = versionPreferenceKey(for: item)
         // An exact file id, but ONLY for a title whose key is its own — a movie
@@ -250,6 +255,46 @@ public enum DetailPlaybackSelection {
         return candidates.recommendedSelection(for: capabilities)?.id
     }
 
+    // A provider may return a movie, extras, or an entire season alongside the episode.
+    // Only narrow the inventory on positive evidence; opaque names and alternate
+    // numbering schemes must still work. Never change picker or server order.
+    private static let episodeMarker = try? NSRegularExpression(
+        pattern: #"(?i)(?<![\p{L}\d])S(\d{1,4})[^\p{L}\d\r\n]*E(\d{1,5})(?!\d)((?:[-–]E?|E)\d+)?"#
+    )
+
+    private static func episodeCandidates(for item: MediaItem, in versions: [MediaVersion]) -> [MediaVersion] {
+        guard item.kind == .episode, let episodeMarker,
+              let season = item.seasonNumber, let episode = item.episodeNumber,
+              item.episodeNumberEnd == nil || item.episodeNumberEnd == episode else { return versions }
+        let series = MediaItemIdentity.normalizedTitle(item.parentTitle ?? "")
+        var matches = [MediaVersion]()
+        var seriesMatches = [MediaVersion]()
+        for version in versions where !version.isExternalSource {
+            for label in [version.fileName, version.name] {
+                guard let label,
+                      let match = episodeMarker.firstMatch(in: label, range: NSRange(label.startIndex..., in: label)),
+                      let seasonRange = Range(match.range(at: 1), in: label),
+                      let episodeRange = Range(match.range(at: 2), in: label),
+                      let marker = Range(match.range, in: label) else { continue }
+                // A filename with explicit coordinates takes precedence over a generated label.
+                guard match.range(at: 3).location == NSNotFound,
+                      Int(label[seasonRange]) == season, Int(label[episodeRange]) == episode else { break }
+                matches.append(version)
+                guard !series.isEmpty else { break }
+                let prefix = label[..<marker.lowerBound].split(
+                    omittingEmptySubsequences: false, whereSeparator: \.isNewline
+                ).last ?? ""
+                let title = MediaItemIdentity.normalizedTitle(String(prefix))
+                if title == series || title.hasSuffix(" " + series) {
+                    seriesMatches.append(version)
+                }
+                break
+            }
+        }
+        if !seriesMatches.isEmpty { return seriesMatches }
+        return matches.isEmpty ? versions : matches
+    }
+
     /// The item as it should actually be played: the show's remembered version
     /// resolved against THIS item's own files.
     ///
@@ -269,7 +314,7 @@ public enum DetailPlaybackSelection {
         capabilities: MediaCapabilities
     ) -> MediaItem {
         guard item.versions.count > 1, !item.explicitVersionSelection,
-              item.selectedVersionID == nil || preferences.selectionMode == .serverOrder
+              item.selectedVersionID == nil || item.kind == .episode || preferences.selectionMode == .serverOrder
         else { return item }
         guard let id = preferredVersionID(
             for: item,
