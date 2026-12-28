@@ -222,28 +222,32 @@ def main():
         if "PLOZZ_DEPLOY_INSTALL_DEADLINE" in os.environ:
             deadline = time.monotonic() + positive_setting("PLOZZ_DEPLOY_INSTALL_DEADLINE", 900, 7200)
         lease_fds = runpy.run_path(str(ROOT / "tools/run-bounded.py"))["inherited_lease_fds"]()
+        physical_device_lock = runpy.run_path(
+            str(ROOT / "tools/lib/physical-device-lock.py")
+        )["physical_device_lock"]
         base = ROOT / ".build/device-installs"
         base.mkdir(parents=True, exist_ok=True)
         evidence = Path(tempfile.mkdtemp(prefix="install-", dir=base))
         print(f"Installation evidence: {evidence}", flush=True)
-        installer = Installer(
-            args.device, args.app.resolve(), evidence, Commands(evidence, lease_fds, deadline),
-            attempts=attempts, timeout=timeout,
-        )
-        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(signum, interrupt)
-        try:
-            return 0 if installer.install(force=args.force, launch=not args.no_launch) else 1
-        except (Interrupted, KeyboardInterrupt):
-            if installer.confirmed:
-                return 0
-            installer.finish("cancelled", installer.attempt)
-            print("Installation cancelled; owned command stopped.", file=sys.stderr)
-            return 130
-        except (OSError, ValueError, TimeoutError):
-            if not installer.confirmed:
-                installer.finish("failed", installer.attempt)
-            raise
+        with physical_device_lock(args.device, owner="install-verified"):
+            installer = Installer(
+                args.device, args.app.resolve(), evidence, Commands(evidence, lease_fds, deadline),
+                attempts=attempts, timeout=timeout,
+            )
+            for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                signal.signal(signum, interrupt)
+            try:
+                return 0 if installer.install(force=args.force, launch=not args.no_launch) else 1
+            except (Interrupted, KeyboardInterrupt):
+                if installer.confirmed:
+                    return 0
+                installer.finish("cancelled", installer.attempt)
+                print("Installation cancelled; owned command stopped.", file=sys.stderr)
+                return 130
+            except (OSError, ValueError, TimeoutError):
+                if not installer.confirmed:
+                    installer.finish("failed", installer.attempt)
+                raise
     except (OSError, ValueError, TimeoutError) as error:
         print(f"Installation failed: {error}", file=sys.stderr)
         return 1
