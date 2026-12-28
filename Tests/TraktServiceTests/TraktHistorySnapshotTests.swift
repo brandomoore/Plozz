@@ -151,6 +151,31 @@ final class TraktHistorySnapshotTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testStaleSecondPageRequiresIndependentFullCountAndFirstPageMembership() async throws {
+        let path = "/users/me/history"
+        let first = (1...250).map { watch($0).replacingOccurrences(of: date, with: "2000-01-01T00:00:00Z") }
+        let full = "[" + first.joined(separator: ",") + "]"
+        for replacement in [nil, 999] {
+            let http = RecordingHTTPClient()
+            http.stub(pathSuffix: "/sync/last_activities", json: activity())
+            http.stub(pathSuffix: path, json: full, headers: headers(count: 251, limit: 250))
+            http.stub(pathSuffix: path, json: "[]", headers: headers(page: 2, count: 250, limit: 250))
+            let verified = replacement.map { full.replacingOccurrences(of: #""id":1,"#, with: "\"id\":\($0),") } ?? full
+            http.stub(pathSuffix: path, json: verified, headers: headers(count: 250, limit: 250))
+            http.stub(pathSuffix: path, json: "[\(watch(251))]", headers: headers(count: 1, limit: 250))
+            http.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers())
+            let client = TraktClient(config: .init(clientID: "fixture"), http: http, historyRead: .init(cooldown: .init()))
+            do {
+                let result = try await client.historySnapshot(accessToken: "fixture", connectionID: "test", validateScope: {})
+                XCTAssertNil(replacement)
+                XCTAssertEqual(result.observations.count, 251)
+            } catch TrackerHistoryError.incompleteSnapshot {
+                XCTAssertNotNil(replacement)
+            }
+        }
+    }
+
     func testActivityChangesInvalidateTheWholeSnapshot() async {
         let http = http(history: "[\(watch())]", historyCount: 1)
         http.stub(pathSuffix: "/sync/last_activities", json: activity("2026-10-24T12:00:01.000Z"))

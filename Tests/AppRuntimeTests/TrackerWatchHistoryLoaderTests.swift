@@ -59,7 +59,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
             """)
         library.stub(pathSuffix: "/Shows/show/Episodes", json: """
             {"Items":[{"Id":"e","Name":"Episode","Type":"Episode","SeriesId":"show","SeasonId":"s",
-            "ParentIndexNumber":1,"IndexNumber":2,"ProviderIds":{"Tmdb":"200"},"UserData":{"Played":false}}]}
+            "ParentIndexNumber":1,"IndexNumber":2,"ProviderIds":{},"UserData":{"Played":false}}]}
             """)
         func openDetail() async -> ItemDetailViewModel {
             let model = ItemDetailViewModel(provider: provider, itemID: "show", sourceAccountID: "a",
@@ -88,6 +88,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
             """
         }
         http.stub(pathSuffix: "/users/settings", json: #"{"user":{"username":"fixture"}}"#)
+        http.stub(pathSuffix: "/sync/last_activities", json: activity(old))
         http.stub(pathSuffix: "/sync/last_activities", json: activity(old))
         http.stub(pathSuffix: "/sync/last_activities", json: activity(old))
         http.stub(pathSuffix: "/sync/last_activities", json: activity(new))
@@ -124,7 +125,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         )
         let queue = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier,
                                          permitsSourceHistory: { false }, onTrackerHistoryChanged: {
-            Task { @MainActor in history.requestRefresh() }
+            Task { @MainActor in history.requestRefresh(afterWrite: true) }
         })
         let handler = MediaItemActionCoordinator(
             providerResolver: { _ in provider }, primaryAccountID: { "a" }, crossServerWatchSyncEnabled: { true },

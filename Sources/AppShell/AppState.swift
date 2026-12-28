@@ -665,7 +665,7 @@ public final class AppState {
             onTrackerHistoryChanged: { [weak self] in
                 Task { @MainActor in
                     guard let self, self.profilesModel.activeProfileID == profileID else { return }
-                    self.accountsProviders.trackerWatchHistory.requestRefresh()
+                    self.accountsProviders.trackerWatchHistory.requestRefresh(afterWrite: true)
                 }
             },
             automaticRetryAllowed: { [weak self] in

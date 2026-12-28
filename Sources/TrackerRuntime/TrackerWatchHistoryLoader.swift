@@ -64,6 +64,7 @@ package final class TrackerWatchHistoryLoader {
             // Withdraw disconnected identities before suspending for another read.
             history.replace(snapshots: Array(cache.values))
         }
+        let refreshing = history.writeGeneration == next.refresh && request?.refresh != next.refresh
         request = next
         if next.connections.isEmpty { history.refreshFailed = false }
         guard next.foreground, !next.connections.isEmpty else { return }
@@ -75,7 +76,7 @@ package final class TrackerWatchHistoryLoader {
                 guard !Task.isCancelled, current()?.0 == next,
                       let reader = readers.first(where: { $0.historySyncTrackerID == connection.tracker }) else { return }
                 do {
-                    let snapshot = try await reader.historySnapshot(expectedConnectionID: connection.connection)
+                    let snapshot = try await snapshot(for: connection, reader: reader, request: next, refreshing: refreshing)
                     guard snapshot.trackerID == connection.tracker,
                           snapshot.connectionID == connection.connection else { throw TrackerHistoryError.scopeChanged }
                     fresh[connection] = snapshot
@@ -93,6 +94,23 @@ package final class TrackerWatchHistoryLoader {
             history.install(index)
             history.refreshFailed = failed
         }
+    }
+
+    private func snapshot(
+        for connection: Connection, reader: any TrackerHistorySyncReading, request: Request, refreshing: Bool
+    ) async throws -> TrackerHistorySnapshot {
+        // A scrobble receipt can precede both the activity stamp and consistent
+        // pagination. Retry reads only; never replay the mutation.
+        if refreshing, connection.tracker == "trakt", let prior = cache[connection] {
+            for delay in [Duration.seconds(1), .seconds(3), .seconds(6)] {
+                let result = try await reader.historySnapshot(expectedConnectionID: connection.connection)
+                guard result.connectionID == connection.connection, result.trackerID == connection.tracker,
+                      result.observations == prior.observations else { return result }
+                try await Task.sleep(for: delay)
+                guard current()?.0 == request else { throw TrackerHistoryError.scopeChanged }
+            }
+        }
+        return try await reader.historySnapshot(expectedConnectionID: connection.connection)
     }
 
     deinit { load?.cancel() }

@@ -317,7 +317,9 @@ struct TraktClient: Sendable {
                     requiresCompleteEvidence: true, reportCorrectedWatchTotal: !playback, validateScope: validateScope
                 )
             } catch let correction as TraktCorrectedWatchTotal {
-                all = try await verifyWatchRanges(correction, accessToken: accessToken, validateScope: validateScope)
+                let boundary = correction.ids.count < correction.count
+                    ? Self.parseTimestamp(before.all).map { Date(timeIntervalSince1970: floor($0.timeIntervalSince1970)) } : nil
+                all = try await verifyWatchRanges(correction, boundary: boundary, accessToken: accessToken, validateScope: validateScope)
             }
             guard all.allSatisfy({ $0.type == "movie" || $0.type == "episode" }) else {
                 throw TrackerHistoryError.invalidObservation
@@ -434,7 +436,7 @@ struct TraktClient: Sendable {
                    !entries.isEmpty, entries.count <= limit, seenIDs.count + entries.count == count {
                     let ids = seenIDs.union(entries.map(\.id))
                     guard ids.count == count else { throw TraktHistoryDiagnostics.incomplete(source, "duplicate-record") }
-                    throw TraktCorrectedWatchTotal(ids: ids)
+                    throw TraktCorrectedWatchTotal(ids: ids, count: count)
                 }
                 guard (0...(limit * maximumPages)).contains(count) else {
                     throw TraktHistoryDiagnostics.incomplete(source, "pagination-totals")
@@ -442,6 +444,11 @@ struct TraktClient: Sendable {
                 guard (expectedItemCount == nil || expectedItemCount == count),
                       (expectedPageCount == nil || expectedPageCount == pages) else {
                     if reportFilteredTotalsChange { throw TraktFilteredTotalsChanged() }
+                    if reportCorrectedWatchTotal, historyRead != nil, let original = expectedItemCount, count < original {
+                        // Page one can reflect the new watch before older pages do.
+                        // Rebuild independently; never append the stale page.
+                        throw TraktCorrectedWatchTotal(ids: seenIDs, count: original)
+                    }
                     throw TraktHistoryDiagnostics.incomplete(source, "pagination-totals")
                 }
                 guard (count == 0 && page == 1 && (pages == 0 || pages == 1))
