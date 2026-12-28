@@ -3039,9 +3039,9 @@ overlapping deliveries from all three routes as one press.
 `ScrubGestureInterpreter` routes upward and downward swipes through the same
 actions as the corresponding directional presses: Up reaches the track controls
 (or a pending Skip/Up Next affordance), and Down opens Info. With **Prevent accidental
-touches** on (the default), a new scrub during playback requires 54 points of
-horizontal-dominant travel and 50 ms from first contact. If the swipe crosses
-early, it must travel another 18 points beyond the last early sample in that
+touches** on (the default), a new scrub during playback requires 90 points of
+horizontal travel, at least 1.5 times the vertical travel, and 50 ms from first
+contact. If the swipe crosses early, it must travel another 18 points beyond the furthest early sample in that
 direction. Waiting alone never starts a seek. The first preview includes all
 movement beyond the original 18-point dead zone.
 Paused scrubs, follow-up flicks and unprotected swipes start at 18 points.

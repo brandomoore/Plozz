@@ -58,7 +58,8 @@ struct ScrubGestureInterpreter {
     /// delivered sample still leans vertical can lock horizontal on a later one.
     let verticalNavigationDistance: Double
     private let opensInfoOnSwipeDown: Bool
-    private static let protectedDownDistance = 90.0
+    private static let protectedSwipeDistance = 90.0
+    private static let protectedDirectionRatio = 1.5
     private static let minimumSeekContact: TimeInterval = 0.050
     /// EMA weight at the 60 Hz reference cadence. Actual samples are weighted by
     /// elapsed time, so matching 24 Hz video does not slow the acceleration ramp.
@@ -126,15 +127,19 @@ struct ScrubGestureInterpreter {
                 // Gate only entry. Keep the original dead-zone origin so a deliberate
                 // swipe (even one delivered entirely on lift) retains its travel.
                 if preventAccidentalTouches, !isScrubbing, !isPaused, seekWithoutPausing {
-                    guard absX >= verticalNavigationDistance else { return .pendingHorizontal }
+                    guard absX >= Self.protectedSwipeDistance,
+                          absX >= Self.protectedDirectionRatio * absY else { return .pendingHorizontal }
                     // A brush can clear the entire distance in one sample. A resting
                     // finger or a stationary lift must not confirm that early jump.
+                    if let previous = earlyCrossingX, previous.sign != translationX.sign {
+                        return .pendingHorizontal
+                    }
                     if contactDuration < Self.minimumSeekContact {
+                        if let previous = earlyCrossingX, abs(previous) > absX { return .pendingHorizontal }
                         earlyCrossingX = translationX
                         return .pendingHorizontal
                     }
-                    if let earlyCrossingX, earlyCrossingX.sign == translationX.sign,
-                       absX - abs(earlyCrossingX) < axisDeadZone {
+                    if let earlyCrossingX, absX - abs(earlyCrossingX) < axisDeadZone {
                         return .pendingHorizontal
                     }
                 }
@@ -160,7 +165,8 @@ struct ScrubGestureInterpreter {
                 guard absY >= verticalNavigationDistance else { return .ignore }
                 // Keep diagonal thumb rolls undecided so they can still become a seek.
                 if translationY > 0, opensInfoOnSwipeDown, preventAccidentalTouches {
-                    guard absY >= Self.protectedDownDistance, absY >= 1.5 * absX else { return .ignore }
+                    guard absY >= Self.protectedSwipeDistance,
+                          absY >= Self.protectedDirectionRatio * absX else { return .ignore }
                 }
                 axis = .verticalIgnored
                 if translationY < 0 { return .moveUp }

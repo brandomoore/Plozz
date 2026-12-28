@@ -379,6 +379,7 @@ struct ManagedServerSignInView: View {
                 server: server,
                 appModel: appModel,
                 http: http,
+                verificationOnly: verificationOnly,
                 onAuthenticated: onAuthenticated,
                 onUseQuickConnect: server.provider == .jellyfin
                     ? { usesPassword = false }
@@ -484,6 +485,7 @@ struct PasswordServerSignInView: View {
         server: MediaServer,
         appModel: PlozziOSAppModel,
         http: any HTTPClient = URLSessionHTTPClient(),
+        verificationOnly: Bool = false,
         onAuthenticated: @escaping (UserSession) throws -> Void,
         onUseQuickConnect: (() -> Void)? = nil
     ) {
@@ -496,6 +498,11 @@ struct PasswordServerSignInView: View {
                     deviceID: appModel.deviceID,
                     http: http
                 ),
+                onEmbySetup: { session, password in
+                    guard !verificationOnly,
+                          (!appModel.profiles.firstRunProfileSetupComplete || appModel.profileOnboardingID != nil) else { return }
+                    appModel.seerService.prepareEmbySignIn(session, password: password, accounts: appModel.accountsProviders.accounts)
+                },
                 onAuthenticated: onAuthenticated
             )
         )

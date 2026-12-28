@@ -1752,7 +1752,10 @@ private struct OnboardingPageContent: View {
                     .font(.title2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                AuthView(server: server, deviceID: appState.accountsProviders.deviceID, onAuthenticated: { session in
+                AuthView(server: server, deviceID: appState.accountsProviders.deviceID, onEmbySetup: { session, password in
+                    guard !appState.profilesModel.firstRunProfileSetupComplete || appState.profilesModel.activeProfile.needsSetup else { return }
+                    appState.seerService.prepareEmbySignIn(session, password: password, accounts: appState.accountsProviders.accounts)
+                }, onAuthenticated: { session in
                     guard permitsSetup() else { throw AppError.cancelled }
                     guard appState.didAuthenticate(session) else { throw AppError.invalidResponse }
                 }, onCancel: cancel)

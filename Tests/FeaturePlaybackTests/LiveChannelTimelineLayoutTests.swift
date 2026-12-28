@@ -192,13 +192,13 @@ final class LiveChannelTimelineScrubTests: XCTestCase {
     func testRemotePanKeepsItsSensitivityButHonorsTheLatestSeekLimit() throws {
         var scrub = LiveChannelTimelineScrub()
         scrub.begin(behindLive: 60)
-        scrub.change(translationX: -60, translationY: 0, speed: 100, windowSeconds: 3_600, contactDuration: 0.060)
+        scrub.change(translationX: -90, translationY: 0, speed: 100, windowSeconds: 3_600, contactDuration: 0.060)
         let locked = try XCTUnwrap(scrub.behindLive)
-        scrub.change(translationX: -160, translationY: 0, speed: 100, windowSeconds: 3_600, contactDuration: 0.090)
+        scrub.change(translationX: -190, translationY: 0, speed: 100, windowSeconds: 3_600, contactDuration: 0.090)
         let first = try XCTUnwrap(scrub.behindLive)
-        scrub.change(translationX: -260, translationY: 0, speed: 100, windowSeconds: 7_200, contactDuration: 0.120)
+        scrub.change(translationX: -290, translationY: 0, speed: 100, windowSeconds: 7_200, contactDuration: 0.120)
         XCTAssertEqual(try XCTUnwrap(scrub.behindLive) - first, first - locked, accuracy: 0.0001)
-        scrub.change(translationX: -261, translationY: 0, speed: 100, windowSeconds: 65, contactDuration: 0.150)
+        scrub.change(translationX: -291, translationY: 0, speed: 100, windowSeconds: 65, contactDuration: 0.150)
         XCTAssertEqual(scrub.end(), 65)
     }
 }

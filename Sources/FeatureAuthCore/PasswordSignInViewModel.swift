@@ -22,14 +22,17 @@ public final class PasswordSignInViewModel {
     public private(set) var phase: Phase = .idle
 
     private let service: PasswordSignInService
+    private let onEmbySetup: ((UserSession, String) -> Void)?
     private let onAuthenticated: (UserSession) throws -> Void
     private var task: Task<Void, Never>?
 
     public init(
         service: PasswordSignInService,
+        onEmbySetup: ((UserSession, String) -> Void)? = nil,
         onAuthenticated: @escaping (UserSession) throws -> Void
     ) {
         self.service = service
+        self.onEmbySetup = onEmbySetup
         self.onAuthenticated = onAuthenticated
     }
 
@@ -51,6 +54,10 @@ public final class PasswordSignInViewModel {
                 let session = try await service.signIn(username: username, password: password)
                 if Task.isCancelled { return }
                 try self.onAuthenticated(session)
+                if session.server.provider == .emby {
+                    self.onEmbySetup?(session, password)
+                    self.password = ""
+                }
                 self.phase = .success
             } catch is CancellationError {
                 // Cancelled (view dismissed); leave phase untouched.

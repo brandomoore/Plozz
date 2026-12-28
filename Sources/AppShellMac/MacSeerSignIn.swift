@@ -102,7 +102,7 @@ struct MacSeerSignIn: View {
             if address.isEmpty, discovery.authorized { seer.prepareSetup() }
         }
         .onChange(of: discovery.audience) { _, newValue in if newValue != scope { dismiss() } }
-        .onDisappear { operation = nil; setup.cancel() }
+        .onDisappear { operation = nil; setup.cancel(); seer.clearEmbySignIn() }
         .task(id: operation?.id) { if let operation { await perform(operation) } }
     }
 
@@ -112,6 +112,11 @@ struct MacSeerSignIn: View {
         let credentials = media && [2, 3].contains(methods.mediaServerType)
         if media {
             Section {
+                if methods.mediaServerType == 3, discovery.root?.viewer.step == .libraries,
+                   let url = SeerConfig.normalizedBaseURL(from: address),
+                   let option = seer.embySetupOption(for: url) {
+                    Button("Sign in with Emby as \(option.name)") { start(.existing(option)) }
+                }
                 if methods.jellyfinQuickConnect != false {
                     ForEach(seer.loginOptions().filter { $0.mediaServerType == methods.mediaServerType }) { option in
                         Button("Continue as \(option.name) · \(option.serverName ?? "")") { start(.existing(option)) }
