@@ -1,6 +1,5 @@
 #if os(macOS)
 import AppKit
-import CoreModels
 import SwiftUI
 
 extension EnvironmentValues {
@@ -10,6 +9,7 @@ extension EnvironmentValues {
 /// Align the incoming document while the column dissolves, then let it settle at
 /// its native scroll position. Neither scroll view's actual offset changes.
 @MainActor final class MacHeroScroll {
+    private static let movementKey = "plozz.pageMovement"
     fileprivate static let dissolveDuration = 0.15
     fileprivate weak var home: NSView?
     fileprivate weak var detail: NSView?
@@ -18,7 +18,7 @@ extension EnvironmentValues {
     private var pending: (toDetail: Bool, offset: CGFloat, interrupted: Bool)?
 
     fileprivate func cancel() {
-        movingDocument?.removeAnimation(forKey: MacPageMotion.movementKey)
+        movingDocument?.removeAnimation(forKey: Self.movementKey)
         movingDocument = nil
         pending = nil
     }
@@ -26,7 +26,7 @@ extension EnvironmentValues {
     fileprivate func begin(toDetail: Bool, in column: CALayer) {
         let source = toDetail ? home : detail
         var shift: CGFloat = 0
-        if let movingDocument, movingDocument.animation(forKey: MacPageMotion.movementKey) != nil,
+        if let movingDocument, movingDocument.animation(forKey: Self.movementKey) != nil,
            let visible = movingDocument.presentation() {
             shift = visible.position.y - movingDocument.position.y
         }
@@ -67,7 +67,7 @@ extension EnvironmentValues {
         let group = CAAnimationGroup()
         group.animations = [shift]
         group.duration = shift.beginTime + shift.duration
-        layer.add(group, forKey: MacPageMotion.movementKey)
+        layer.add(group, forKey: Self.movementKey)
         movingDocument = layer
     }
 }
@@ -112,11 +112,9 @@ struct MacHeroScrollMarker: NSViewRepresentable {
 struct MacPageTransition: NSViewRepresentable {
     let stack: UUID
     let depth: Int
-    let motion: MacPageMotion
     var sharesHomeHero = false
     var heroScroll: MacHeroScroll?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.layoutDirection) private var direction
 
     final class Anchor: NSView {
         var stack: UUID?
@@ -157,56 +155,21 @@ struct MacPageTransition: NSViewRepresentable {
               let layer = anchor.detailLayer else {
             heroScroll?.cancel()
             anchor.animatedLayer?.removeAnimation(forKey: kCATransition)
-            anchor.animatedLayer?.removeAnimation(forKey: MacPageMotion.movementKey)
             anchor.animatedLayer = nil
             return
         }
         anchor.animatedLayer = layer
         let handoff = (previous == 0 && depth == 1 && sharesHomeHero)
             || (previous == 1 && depth == 0 && anchor.sharesHomeHero)
-        (handoff ? .dissolve : motion).animate(layer, forward: previous < depth, direction: direction,
-                                              fadeDuration: handoff ? MacHeroScroll.dissolveDuration : nil)
-        if handoff { heroScroll?.begin(toDetail: previous < depth, in: layer) }
-        else { heroScroll?.cancel() }
-    }
-}
-
-enum MacPageMotion: String {
-    case dissolve, lift, glide
-
-    static func key(namespace: String?) -> String {
-        SettingsKey.scoped("com.plozz.mac.pageMotion", namespace: namespace)
-    }
-
-    fileprivate static let movementKey = "plozz.pageMovement"
-
-    @MainActor func animate(_ layer: CALayer, forward: Bool, direction: LayoutDirection, fadeDuration: CFTimeInterval? = nil) {
         let fade = CATransition()
         fade.type = .fade
         // Hold the outgoing frame until the compositor starts blending the new page.
         fade.fillMode = .backwards
-        fade.duration = fadeDuration ?? (self == .dissolve ? 0.22 : 0.26)
+        fade.duration = handoff ? MacHeroScroll.dissolveDuration : 0.22
         fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         layer.add(fade, forKey: kCATransition)
-        guard self != .dissolve else {
-            layer.removeAnimation(forKey: Self.movementKey)
-            return
-        }
-        let zoom = CABasicAnimation(keyPath: "sublayerTransform")
-        zoom.fillMode = .backwards
-        let bounds = layer.bounds
-        // Scale about the entry edge rather than sliding a gap into the mirrored backdrop.
-        let scaleDelta = min(0.07, 84 / max(1, bounds.width))
-        let leading = forward == (direction == .leftToRight)
-        let x = self == .glide ? (leading ? bounds.minX : bounds.maxX) : bounds.midX
-        let y = self == .lift ? (forward ? bounds.maxY : bounds.minY) : bounds.midY
-        var transform = CATransform3DMakeTranslation(-scaleDelta * x, -scaleDelta * y, 0)
-        transform = CATransform3DScale(transform, 1 + scaleDelta, 1 + scaleDelta, 1)
-        zoom.fromValue = transform
-        zoom.toValue = layer.sublayerTransform
-        zoom.duration = 0.46
-        zoom.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0.14, 0.18, 1)
-        layer.add(zoom, forKey: Self.movementKey)
+        if handoff { heroScroll?.begin(toDetail: previous < depth, in: layer) }
+        else { heroScroll?.cancel() }
     }
 }
 #endif

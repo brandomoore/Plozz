@@ -214,16 +214,15 @@ without changing the app-wide server. Each account appears once.
 
 Press Escape to go back in the current stack. An open prompt or editor
 handles Escape first. Opening a page and going back blend the whole page,
-including the hero and its reflection. Glide moves in opposite directions
-on entry and return. Click the Home artwork or the Details button to open
+including the hero and its reflection, without zooming or sliding. Genres,
+actions and Cast & Crew fade in together when the server replies, without
+holding up the page. Click the Home artwork or the Details button to open
 the title. The artwork and its reflection scroll with the text and controls.
 When the pages share a hero, they line up for the dissolve, then move together
 to the top of Details or back to your place on Home. If the positions already
 match, only the page content changes. This includes seasons and episodes
 showing their series artwork. If Details selects another backdrop, it fades
 in with its reflection.
-In **Plozz Mac Preview**, choose **Settings > App
-Navigation > Page Motion** to compare Dissolve, Lift and Glide per profile.
 Sidebar and Settings selections crossfade the content pane. Each sidebar
 destination keeps its own navigation history. You can leave an album or a
 See All grid and return to it without pressing Back first. Reduce Motion

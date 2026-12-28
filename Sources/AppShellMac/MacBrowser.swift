@@ -327,7 +327,7 @@ struct MacBrowser: View {
         }
         .background {
             MacPageBackground()
-            MacPageTransition(stack: activation, depth: presentedDepth, motion: library.viewer.pageMotion,
+            MacPageTransition(stack: activation, depth: presentedDepth,
                               sharesHomeHero: current == .home && sharesHomeHero, heroScroll: heroScroll)
             Button("Toggle Sidebar") { sidebar.toggle(reduceMotion: reduceMotion) }
                 .keyboardShortcut("s", modifiers: [.control, .command])
@@ -1888,6 +1888,7 @@ struct MacHero: View {
                         }
                         MacHeroMetadata(item: target, detail: detail, spoilers: spoilers,
                                         ratings: ratings, logoSize: logoSize, textSize: textSize, version: version,
+                                        awaitingDetail: awaitingDetail,
                                         familyGuidanceAge: preferences.headerFamilyGuidanceAge(
                                             from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings))
                         HStack(spacing: 12) {
@@ -2102,6 +2103,7 @@ struct MacHeroMetadata: View {
     let logoSize: HeroLogoSize
     let textSize: HeroTextSize
     var version: MediaVersion?
+    var awaitingDetail = false
     var familyGuidanceAge: Double?
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.themePalette) private var palette
@@ -2130,6 +2132,9 @@ struct MacHeroMetadata: View {
                 }
                 .lineLimit(1)
                 .frame(maxWidth: copyWidth, alignment: .leading)
+            } else if awaitingDetail, [.movie, .series].contains(item.kind), !spoilers.shouldHideText(for: item) {
+                // Sparse listings often omit genres. Keep the wordmark clear of the incoming line.
+                Text(verbatim: " ").font(font.weight(.medium)).hidden()
             }
             if let summary = copy.summary {
                 Text(verbatim: summary)
@@ -4119,6 +4124,8 @@ struct MacDetailToolbarSpacer: ToolbarContent {
 }
 
 struct MacDetail: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var reveal: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.18) }
     static let pageInset = MacRailLayout.inset
     let library: MacLibrary
     private var provider: any MediaProvider { library.provider }
@@ -4225,7 +4232,9 @@ struct MacDetail: View {
                         Text(failure)
                         if resolved == nil { serverPicker }
                     }.padding(.horizontal, Self.pageInset)
-                } else if resolved == nil { ProgressView().frame(maxWidth: .infinity) }
+                } else if resolved == nil {
+                    ProgressView().frame(maxWidth: .infinity).transition(.identity)
+                }
             }.padding(.bottom, 28)
         }
         .detailInventoryPreparation {
@@ -4250,19 +4259,19 @@ struct MacDetail: View {
             do {
                 let full = try await library.detail(for: item)
                 try Task.checkCancellation()
-                resolved = full
+                withAnimation(resolved == nil ? reveal : nil) { resolved = full }
                 async let membership: Void = refreshMembership(full)
                 async let enrichment = session.metadata.enrich(full, owner: library, session: session, language: locale.identifier)
                 guard full.locallyValidatedPlayableSource else { await membership; return }
                 if [.folder, .collection, .playlist].contains(full.kind) {
                     let results = try await provider.children(of: full.id)
                     try Task.checkCancellation()
-                    children = results.map { $0.taggingSource(library.account.id) }
+                    withAnimation(reveal) { children = results.map { $0.taggingSource(library.account.id) } }
                 }
                 if [.movie, .series, .episode].contains(full.kind) {
                     let videos = try await provider.extras(for: full.id)
                     try Task.checkCancellation()
-                    extras = MediaExtra.ordered(videos.map { $0.taggingSource(library.account.id) })
+                    withAnimation(reveal) { extras = MediaExtra.ordered(videos.map { $0.taggingSource(library.account.id) }) }
                 }
                 await membership
                 let enriched = await enrichment
@@ -4272,7 +4281,7 @@ struct MacDetail: View {
                       resolved?.id == full.id else { return }
                 var display = enriched
                 display.isFavorite = resolved?.isFavorite ?? full.isFavorite
-                resolved = display
+                withAnimation(reveal) { resolved = display }
             } catch {
                 if !Task.isCancelled { failure = (error as? AppError)?.userMessage ?? "Couldn’t load details." }
             }

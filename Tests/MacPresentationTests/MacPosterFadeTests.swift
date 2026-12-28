@@ -389,6 +389,63 @@ final class MacPosterFadeTests: XCTestCase {
         try await checkReveal(reduceMotion: true)
     }
 
+    func testDelayedDetailFadesCastInUnlessMotionIsReduced() async throws {
+        for reduced in [false, true] {
+            let gate = AsyncStream.makeStream(of: Void.self)
+            defer { gate.continuation.finish() }
+            let server = try LoopbackHTTPServer { request in
+                guard request.target.contains("Ids=bay") else { return .json("[]") }
+                for await _ in gate.stream { break }
+                return .json(#"{"Items":[{"Id":"bay","Name":"Bay","Type":"Movie","Genres":["Drama"],"People":[{"Id":"1","Name":"Alex","Type":"Actor"}]}]}"#)
+            }
+            addTeardownBlock { await server.stop() }
+            let session = try makeSession(try await server.start())
+            let library = try XCTUnwrap(session.library)
+            defer { library.deactivate() }
+            library.viewer.appearance.theme = .dark
+            let movie = MediaItem(id: "bay", title: "Bay", kind: .movie).taggingSource(library.account.id)
+            let size = CGSize(width: 900, height: 760)
+            let window = offscreenWindow(size: size)
+            defer { window.close() }
+            let host = NSHostingView(rootView: MacDetail(library: library, item: movie)
+                .background(.black).environment(session).macAppearance(library.viewer.appearance)
+                .environment(\._accessibilityReduceMotion, reduced))
+            host.sizingOptions = []
+            window.contentView = host
+            window.orderBack(nil)
+            let requestDeadline = ContinuousClock.now + .seconds(4)
+            while await !server.requests.contains(where: { $0.target.contains("Ids=bay") }) {
+                guard ContinuousClock.now < requestDeadline else { return XCTFail("No detail request") }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let top = MacHero.detailHeight(width: size.width, viewport: size.height) + MacPageLayout.sectionSpacing
+            func headingBrightness() throws -> CGFloat {
+                let area = CGRect(x: MacPageLayout.inset, y: top, width: 110, height: 30)
+                host.layoutSubtreeIfNeeded()
+                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: area))
+                host.cacheDisplay(in: area, to: bitmap)
+                var peak: CGFloat = 0
+                for y in stride(from: 0, to: bitmap.pixelsHigh, by: 3) {
+                    for x in stride(from: 0, to: bitmap.pixelsWide, by: 3) {
+                        let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+                        peak = max(peak, color?.redComponent ?? 0)
+                    }
+                }
+                return peak
+            }
+            XCTAssertLessThan(try headingBrightness(), 0.1)
+            gate.continuation.finish()
+            var samples = [CGFloat]()
+            let deadline = ContinuousClock.now + .seconds(3)
+            repeat {
+                try await Task.sleep(for: .milliseconds(10))
+                samples.append(try headingBrightness())
+            } while (samples.last ?? 0) < 0.85 && ContinuousClock.now < deadline
+            XCTAssertGreaterThan(try XCTUnwrap(samples.last), 0.85)
+            XCTAssertEqual(samples.contains { (0.1...0.8).contains($0) }, !reduced, "\(samples)")
+        }
+    }
+
     func testDetailRevealsLateArtworkAndItsReflectionWithoutBlankingHomeOrReplayingWarmArt() async throws {
         for seeded in [false, true] {
             for reduced in [false, true] {
@@ -540,7 +597,6 @@ final class MacPosterFadeTests: XCTestCase {
         let library = try XCTUnwrap(session.library)
         defer { library.deactivate() }
         library.viewer.heroBackground.settings.trailerSources = .off
-        library.viewer.pageMotion = .glide
         library.hero.settings.sources = kind == .season ? [.recentlyAdded] : [.continueWatching]
         library.hero.settings.autoAdvance = false
         library.loaded = true

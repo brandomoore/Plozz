@@ -1109,7 +1109,6 @@ final class MacBrowsePolishTests: XCTestCase {
 
     private struct DetailFixture: View {
         @Bindable var navigation: DetailNavigation
-        let viewer: MacViewer
 
         var body: some View {
             NavigationSplitView {
@@ -1124,22 +1123,18 @@ final class MacBrowsePolishTests: XCTestCase {
                 }
             }
             .background {
-                MacPageTransition(stack: navigation.stack, depth: navigation.path.count, motion: viewer.pageMotion,
+                MacPageTransition(stack: navigation.stack, depth: navigation.path.count,
                                   sharesHomeHero: !navigation.path.isEmpty)
             }
         }
     }
 
     func testDetailPushAndNativeBackAnimateTheColumnAndRestoreScrollUnlessMotionIsReduced() async throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let viewer = MacViewer(profileID: "viewer", defaults: defaults, liveTVStorage: InMemorySecureStore())
         for reduced in [false, true] {
             let navigation = DetailNavigation()
             let window = keyboardFixtureWindow(size: .init(width: 800, height: 500))
             defer { window.close() }
-            let host = NSHostingView(rootView: DetailFixture(navigation: navigation, viewer: viewer)
+            let host = NSHostingView(rootView: DetailFixture(navigation: navigation)
                 .environment(\.layoutDirection, .leftToRight)
                 .environment(\._accessibilityReduceMotion, reduced))
             host.sizingOptions = []
@@ -1163,14 +1158,14 @@ final class MacBrowsePolishTests: XCTestCase {
             let column = try XCTUnwrap(firstView(NSSplitView.self, in: host)?.arrangedSubviews.last?.layer)
             func checkTransition(_ message: String, returning: Bool, sharedHero: Bool = false) async throws {
                 var blended = false
-                var movement: CATransform3D?
                 try await waitFor("\(message), Reduce Motion: \(reduced)") {
-                    if movement == nil, let transform = column.presentation()?.sublayerTransform, transform.m11 > 1.001 {
-                        movement = transform
+                    if let transform = column.presentation()?.sublayerTransform {
+                        XCTAssertTrue(CATransform3DIsIdentity(transform), message)
                     }
                     // An offscreen window can keep completed animations registered until its next display.
                     if let fade = column.animation(forKey: kCATransition) as? CATransition,
                        fade.beginTime == 0 || column.convertTime(CACurrentMediaTime(), from: nil) < fade.beginTime + fade.duration {
+                        XCTAssertEqual(fade.type, .fade, message)
                         blended = true
                         return false
                     }
@@ -1182,27 +1177,14 @@ final class MacBrowsePolishTests: XCTestCase {
                     return column.presentation()?.sublayerTransform.m11 == 1
                 }
                 XCTAssertEqual(blended, !reduced, message)
-                if reduced || sharedHero || viewer.pageMotion == .dissolve {
-                    XCTAssertNil(movement, message)
-                } else {
-                    let transform = try XCTUnwrap(movement, message)
-                    // The center of the incoming page must move from the opposite side on Back.
-                    let center = CGPoint(x: column.bounds.midX, y: column.bounds.midY)
-                    let start = center.applying(CATransform3DGetAffineTransform(transform))
-                    let offset = viewer.pageMotion == .glide ? start.x - center.x : center.y - start.y
-                    XCTAssertGreaterThan(returning ? -offset : offset, 0, message)
-                }
             }
-            for motion in [MacPageMotion.glide, .dissolve, .lift] {
-                viewer.pageMotion = motion
-                navigation.path.append(2)
-                try await checkTransition("Push \(motion)", returning: false)
-                page()?.documentView?.scroll(.init(x: 0, y: 130))
-                try goBack(window)
-                try await checkTransition("Back \(motion)", returning: true)
-                XCTAssertEqual(navigation.path, [1])
-                XCTAssertEqual(first.contentView.bounds.minY, offset, accuracy: 1)
-            }
+            navigation.path.append(2)
+            try await checkTransition("Push", returning: false)
+            page()?.documentView?.scroll(.init(x: 0, y: 130))
+            try goBack(window)
+            try await checkTransition("Back", returning: true)
+            XCTAssertEqual(navigation.path, [1])
+            XCTAssertEqual(first.contentView.bounds.minY, offset, accuracy: 1)
             try goBack(window)
             try await checkTransition("Return to Home hero", returning: true, sharedHero: true)
             navigation.path.append(1)

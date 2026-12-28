@@ -149,7 +149,7 @@ struct MacOfflineBrowser: View {
         }
         .background {
             MacPageBackground()
-            MacPageTransition(stack: stack, depth: path.count, motion: library.viewer.pageMotion)
+            MacPageTransition(stack: stack, depth: path.count)
             MacBrowseEscape(session: session, pop: {
                 guard activation == stack, !path.isEmpty else { return false }
                 path.removeLast()

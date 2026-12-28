@@ -534,9 +534,6 @@ final class MacViewer {
     var step: ProfileSetupCheckpoint?
     private(set) var appearance: ThemeSettingsModel
     private(set) var navigation: NavigationStyleSettingsModel
-    var pageMotion: MacPageMotion {
-        didSet { defaults.set(pageMotion.rawValue, forKey: MacPageMotion.key(namespace: namespace)) }
-    }
     private let videoWindowLockKey: String
     var locksVideoWindow: Bool {
         didSet { defaults.set(locksVideoWindow, forKey: videoWindowLockKey) }
@@ -582,8 +579,6 @@ final class MacViewer {
         let lockKey = SettingsKey.scoped("com.plozz.mac.locksVideoWindow", namespace: namespace)
         videoWindowLockKey = lockKey
         locksVideoWindow = defaults.object(forKey: lockKey) as? Bool ?? true
-        pageMotion = defaults.string(forKey: MacPageMotion.key(namespace: namespace))
-            .flatMap(MacPageMotion.init(rawValue:)) ?? .glide
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
         navigation = NavigationStyleSettingsModel(
             store: NavigationStyleSettingsStore(defaults: defaults, namespace: namespace),
