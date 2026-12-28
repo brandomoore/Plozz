@@ -20,12 +20,23 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         var fails = false
         var attempts = 0
         var episode: Int?
+        var progress: Int?
+        var limited = false
 
         init(_ name: String) { historySyncTrackerID = name }
         func setTrackerEnabled(_ enabled: Bool) { historyActivationID = enabled ? "active" : nil }
         func historySnapshot(expectedConnectionID: String) async throws -> TrackerHistorySnapshot {
             attempts += 1
+            if limited { throw AppError.rateLimited(retryAfter: 60) }
             guard !fails else { throw TrackerHistoryError.incompleteSnapshot }
+            if let progress {
+                let fact = try TrackerAnimeListProgress(status: .watching, episodesWatched: progress,
+                                                        repeats: nil, score: nil, updatedAt: Date(timeIntervalSince1970: 12))
+                return try .init(trackerID: historySyncTrackerID, connectionID: expectedConnectionID,
+                                 observations: [.init(recordID: "list/1", kind: .series,
+                                     identities: [.external(source: historySyncTrackerID, value: "1")],
+                                     fact: .animeList(fact))], expectedCount: 1)
+            }
             if let episode {
                 let suffix = ":s1e\(episode)"
                 return try .init(trackerID: historySyncTrackerID, connectionID: expectedConnectionID,
@@ -243,6 +254,111 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         XCTAssertEqual(finale.episode, 37)
         XCTAssertNil(try mapped(anchor: "35"))
         XCTAssertNil(try mapped(reverse: "28-29"))
+    }
+
+    func testListProgressUsesOnlyVerifiedSpansAndUnionsTrackerEvidence() async throws {
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("""
+        {"$meta":{"schema_version":"3.0.3"},
+         "anilist:1":{"tmdb_show:2:s3":{"1-10":"13-22"},"tmdb_show:2:s4":{"11-15":"1-5"}},
+         "mal:1":{"tmdb_show:2:s3":{"1-10":"13-22"},"tmdb_show:2:s1":{"1-10":"38-47"},
+                  "tvdb_show:3:s3":{"1-10":"13-22"}},
+         "tvdb_show:3:s3":{"mal:1":{"13-22":"1-10"}},
+         "anidb:1:R":{"tmdb_show:2:s3":{"1-10":"13-22"}},
+         "tmdb_show:2:s3":{"anilist:1":{"13-22":"1-10"},"mal:1":{"13-22":"1-10"},"anidb:1:R":{"13-22":"1-10"}},
+         "tmdb_show:2:s1":{"mal:1":{"38-47":"1-10"}}}
+        """.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let ani = Reader("anilist"), mal = Reader("myanimelist"), simkl = Reader("simkl")
+        ani.progress = 3
+        mal.progress = 5
+        simkl.episode = 2
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [mal, simkl, ani], mappingStore: .init(file: file)) {
+            (history, "p", true, true)
+        }
+        defer { withExtendedLifetime(loader) {} }
+        func episode(_ number: Int, season: Int = 3) -> MediaItem {
+            history.project(MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: season,
+                                      episodeNumber: number, providerIDs: ["SeriesTmdb": "2"]))
+        }
+        try await wait { episode(17).isPlayed }
+        XCTAssertEqual(history.observations.count, 3)
+        XCTAssertFalse(episode(12).isPlayed)
+        XCTAssertFalse(episode(18).isPlayed)
+        XCTAssertFalse(episode(38, season: 1).isPlayed)
+        var combined = episode(1, season: 1)
+        combined.providerIDs["SeriesAniList"] = "1"
+        XCTAssertFalse(history.project(combined).isPlayed)
+        XCTAssertNil(episode(17).lastPlayedAt)
+        let show = MediaItem(id: "s", title: "Series", catalogEpisodeCount: 20, kind: .series, providerIDs: ["Tmdb": "2"])
+        XCTAssertEqual(history.project(show).playedPercentage, 0.25)
+        var conflict = episode(17)
+        conflict.providerIDs["SeriesTvdb"] = "4"
+        XCTAssertFalse(history.project(conflict).isPlayed)
+        mal.setTrackerEnabled(false)
+        try await wait { history.observations.count == 2 && episode(15).isPlayed }
+        XCTAssertFalse(episode(16).isPlayed)
+        ani.progress = 12
+        history.requestRefresh()
+        try await wait { episode(22).isPlayed }
+        XCTAssertFalse(episode(1, season: 4).isPlayed)
+        ani.progress = 0
+        history.requestRefresh()
+        try await wait { !episode(13).isPlayed }
+        XCTAssertTrue(episode(14).isPlayed)
+    }
+
+    func testSplitSpecialAndMissingDirectListLinksRequireReciprocalEvidence() throws {
+        let mappings = try AnimeEpisodeMappings(data: Data("""
+        {"$meta":{"schema_version":"3.0.3"},
+         "anilist:1":{"tmdb_show:2:s0":{"1":"37"},"tvdb_show:3:s4":{"1":"30"}},
+         "tvdb_show:3:s4":{"anilist:1":{"30":"1"},"tmdb_show:2:s0":{"29-30":"36-37"}},
+         "tmdb_show:2:s0":{"anilist:1":{"37":"1"},"tvdb_show:3:s4":{"36-37":"29-30"}},
+         "anilist:2":{"anidb:4:R":{"1-12":"1-12"},"mal:5":{"1-12":"1-12"}},
+         "anilist:3":{"anidb:4:R":{"1-12":"1-12"},"mal:5":{"1-12":"1-12"}},
+         "anidb:4:R":{"anilist:2":{"1-12":"1-12"},"tmdb_show:6:s1":{"1-12":"1-12"}},
+         "mal:5":{"anilist:2":{"1-12":"1-12"},"tmdb_show:6:s1":{"1-12":"1-12"}},
+         "tmdb_show:6:s1":{"mal:5":{"1-12":"1-12"},"anidb:4:R":{"1-12":"1-12"}}}
+        """.utf8))
+        func projected(_ id: String, tmdb: String, season: Int, episode: Int) throws -> Bool {
+            let snapshot = try TrackerHistorySnapshot(trackerID: "anilist", connectionID: "a", observations: [
+                .init(recordID: "list/1", kind: .series, identities: [.external(source: "anilist", value: id)],
+                      fact: .animeList(.init(status: .completed, episodesWatched: 1, repeats: nil, score: nil, updatedAt: nil)))
+            ], expectedCount: 1)
+            let history = TrackerWatchHistory(enabled: true)
+            history.install(.init([snapshot], animeRanges: try mappings.listRanges(for: snapshot)))
+            let show = MediaItem(id: "s", title: "Show", kind: .series, providerIDs: ["Tmdb": tmdb, "AniList": id])
+            if id != "3" {
+                XCTAssertTrue(history.project(show).hasBeenPlayed)
+                XCTAssertFalse(history.project(show).isPlayed)
+            }
+            return history.project(MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: season,
+                                             episodeNumber: episode, providerIDs: ["SeriesTmdb": tmdb])).isPlayed
+        }
+        XCTAssertTrue(try projected("1", tmdb: "2", season: 0, episode: 37))
+        XCTAssertFalse(try projected("1", tmdb: "2", season: 0, episode: 36))
+        XCTAssertTrue(try projected("2", tmdb: "6", season: 1, episode: 1))
+        XCTAssertFalse(try projected("3", tmdb: "6", season: 1, episode: 1))
+    }
+
+    func testRateLimitedAnimeReaderKeepsEvidenceWithoutRepeatingTheWalk() async throws {
+        let reader = Reader("anilist")
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [reader]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { history.observations.count == 1 }
+        reader.limited = true
+        history.requestRefresh()
+        try await wait { history.refreshFailed }
+        reader.limited = false
+        history.refreshFailed = false
+        history.requestRefresh()
+        try await wait { history.refreshFailed || reader.attempts > 2 }
+        XCTAssertEqual(reader.attempts, 2)
+        XCTAssertEqual(history.observations.count, 1)
+        reader.historyConnectionID = "new"
+        try await wait { reader.attempts == 3 && !history.refreshFailed }
     }
 
     func testCachedAnimePublishesOnceAndRefreshRechecksEvidenceAndAuthority() async throws {

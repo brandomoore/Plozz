@@ -52,7 +52,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         let previous = lock.withLock { index }
         guard previous?.numberedWatchRecords != replacement.numberedWatchRecords
                 || previous?.displayRecords != replacement.displayRecords
-                || previous?.observations.count != replacement.observations.count else { return }
+                || previous?.observations.count != replacement.observations.count
+                || previous?.animeRanges != replacement.animeRanges else { return }
         lock.withLock { index = replacement }
         revision &+= 1
     }
@@ -72,6 +73,23 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         }
     }
 
+    /// One watched portion of a cour, not a play event for every preceding episode.
+    package struct AnimeRange: Equatable, Sendable {
+        let trackerID: String
+        let tmdb: String
+        let season: Int
+        let episodes: ClosedRange<Int>
+        let hint: TrackerHistoryObservation
+
+        package init(trackerID: String, tmdb: String, season: Int, episodes: ClosedRange<Int>, hint: TrackerHistoryObservation) {
+            self.trackerID = trackerID
+            self.tmdb = tmdb
+            self.season = season
+            self.episodes = episodes
+            self.hint = hint
+        }
+    }
+
     package struct Index: Sendable {
         let observations: [TrackerHistoryObservation]
         let displayRecords: [TrackerHistoryObservation]
@@ -79,20 +97,23 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         private let seriesCounts: [MediaIdentity: [Int]]
         private let mappedOriginals: IndexSet
         let numberedWatchRecords: IndexSet
+        let animeRanges: [String: [AnimeRange]]
 
-        package init(_ snapshots: [TrackerHistorySnapshot], animeAliases: [AnimeAlias] = []) {
+        package init(_ snapshots: [TrackerHistorySnapshot], animeAliases: [AnimeAlias] = [],
+                     animeRanges: [AnimeRange] = []) {
             var records: [TrackerHistoryObservation] = []
             var numbered = IndexSet()
             var mapped = IndexSet()
-            let remappedIDs = Set(animeAliases.map(\.relative.recordID))
+            var remappedIDs = Dictionary(grouping: animeRanges, by: \.trackerID).mapValues { Set($0.map(\.hint.recordID)) }
+            if !animeAliases.isEmpty { remappedIDs["simkl"] = Set(animeAliases.map(\.relative.recordID)) }
             for snapshot in snapshots.sorted(by: { $0.trackerID < $1.trackerID }) {
                 let start = records.count
                 records.append(contentsOf: snapshot.observations)
                 if snapshot.trackerID == "trakt" || snapshot.trackerID == "simkl" {
                     numbered.insert(integersIn: start..<records.count)
                 }
-                if snapshot.trackerID == "simkl", !remappedIDs.isEmpty {
-                    for i in start..<records.count where remappedIDs.contains(records[i].recordID) {
+                if let ids = remappedIDs[snapshot.trackerID] {
+                    for i in start..<records.count where ids.contains(records[i].recordID) {
                         mapped.insert(i)
                     }
                 }
@@ -105,11 +126,14 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 records.append(contentsOf: animeAliases.compactMap(\.absolute))
                 numbered.insert(integersIn: observations.count..<records.count)
             }
-            displayRecords = records
+            self.animeRanges = Dictionary(grouping: animeRanges, by: \.tmdb)
+            // Feed discovery needs the parent IDs. Never index a cour's completed
+            // list status as completion of the entire TMDb series.
+            displayRecords = animeRanges.isEmpty ? records : records + animeRanges.map(\.hint)
             numberedWatchRecords = numbered
             var lookup: [MediaIdentity: [Int]] = [:]
             var counts: [MediaIdentity: [Int]] = [:]
-            for (i, record) in displayRecords.enumerated() {
+            for (i, record) in records.enumerated() {
                 if record.kind == .series, case .animeList = record.fact {
                     for id in record.identities { counts[id, default: []].append(i) }
                 }
@@ -138,11 +162,37 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             let candidates = Set(ids.flatMap { byIdentity[$0] ?? [] })
             var completed: Date?
             var resume: (fraction: Double, at: Date)?
-            var watchedEpisodes: Set<[Int]> = []
+            var watchedEpisodes: [Int: IndexSet] = [:]
             var count = 0
+            let parents = item.kind == .series ? ids : parentIDs
+            let tmdb: String? = {
+                guard !animeRanges.isEmpty || !mappedOriginals.isEmpty,
+                      item.episodeOrdering == nil || item.episodeOrdering == .tmdb else { return nil }
+                for case let .external("tmdb", value) in parents { return value }
+                return nil
+            }()
+            if let tmdb, !item.isPersonalVideo,
+               let ranges = animeRanges[tmdb], TrackerHistoryObservation.hasUnambiguousEpisodeIDs(item) {
+                for range in ranges {
+                    if item.kind == .episode {
+                        guard !item.isExtra, !item.isTrailer, !item.isYouTubeTrailer,
+                              item.seasonNumber == range.season, let number = item.episodeNumber,
+                              item.episodeNumberEnd == nil || item.episodeNumberEnd == number,
+                              range.episodes.contains(number) else { continue }
+                    }
+                    guard !MediaItemIdentity.externalIdentitiesConflict(parents, range.hint.identities) else { continue }
+                    if item.kind == .series {
+                        watchedEpisodes[range.season, default: []].insert(integersIn: range.episodes)
+                    } else {
+                        completed = .distantPast
+                        break
+                    }
+                }
+            }
             if case let .episode(number) = AnimeListPlay(item) {
                 for id in parentIDs {
                     for i in seriesCounts[id] ?? [] {
+                        if tmdb != nil, mappedOriginals.contains(i) { continue }
                         let record = observations[i]
                         guard case let .animeList(progress) = record.fact,
                               let watched = progress.episodesWatched, number <= watched,
@@ -153,8 +203,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             }
             for i in candidates {
                 let record = displayRecords[i]
-                if mappedOriginals.contains(i), item.episodeOrdering == nil || item.episodeOrdering == .tmdb,
-                   item.providerIDs.providerID(item.kind == .series ? .tmdb : .seriesTmdb) != nil {
+                if mappedOriginals.contains(i), tmdb != nil {
                     // Count the mapped episode once, not also at its absolute number.
                     guard item.kind == .episode, record.matches(item) else { continue }
                 }
@@ -168,7 +217,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                     guard !Set(ids).isDisjoint(with: record.seriesIdentities),
                           !MediaItemIdentity.externalIdentitiesConflict(ids, record.seriesIdentities),
                           case let .watched(date) = record.fact, let s = record.season, let e = record.episode else { continue }
-                    watchedEpisodes.insert([s, e])
+                    if e < Int.max { watchedEpisodes[s, default: []].insert(e) }
                     if let date { item.lastPlayedAt = max(item.lastPlayedAt ?? .distantPast, date) }
                     continue
                 }
@@ -195,7 +244,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 }
             }
 
-            count = max(count, watchedEpisodes.count)
+            count = max(count, watchedEpisodes.values.reduce(0) { $0 + $1.count })
             item.hasBeenPlayed = completed != nil || count > 0
             item.isPlayed = completed != nil
             if let completed, completed != .distantPast {

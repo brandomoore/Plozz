@@ -2,9 +2,9 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// AniBridge v3 regular AniDB episodes. A show ID alone cannot distinguish cours.
+/// AniBridge v3 episode ranges. A show ID alone cannot distinguish cours.
 final class AnimeEpisodeMappings: Sendable {
-    private struct Segment: Sendable {
+    private struct Segment: Equatable, Sendable {
         let episodes: ClosedRange<Int>
         let tmdb: String
         let tvdb: String?
@@ -23,14 +23,28 @@ final class AnimeEpisodeMappings: Sendable {
             throw URLError(.cannotParseResponse)
         }
         var shows: [String: [Segment]] = [:]
-        for (key, value) in rows where key.hasPrefix("anidb:") && key.hasSuffix(":R") {
-            let id = String(key.dropFirst(6).dropLast(2))
+        var linkedTitles: [(key: String, mal: String, aniDB: String, span: ClosedRange<Int>)] = []
+        for (key, value) in rows {
+            let aniDB = key.hasPrefix("anidb:") && key.hasSuffix(":R")
+            guard aniDB || key.hasPrefix("anilist:") || key.hasPrefix("mal:") else { continue }
             guard let targets = value as? [String: [String: String]] else { continue }
+            // Some AniList rows omit TMDb. Only bridge identical numbering
+            // when two independent, reciprocal title links agree.
+            if key.hasPrefix("anilist:"), !targets.keys.contains(where: { $0.hasPrefix("tmdb_show:") }),
+               let mal = targets.keys.first(where: { $0.hasPrefix("mal:") }),
+               let db = targets.keys.first(where: { $0.hasPrefix("anidb:") && $0.hasSuffix(":R") }),
+               let links = targets[mal], links.count == 1, let (from, to) = links.first,
+               from == to, let span = Self.range(from), targets[db] == links,
+               (rows[mal] as? Targets)?[key] == links, (rows[db] as? Targets)?[key] == links,
+               targets.keys.filter({ $0.hasPrefix("mal:") || $0.hasPrefix("anidb:") }).count == 2 {
+                linkedTitles.append((key, mal, db, span))
+                continue
+            }
             let tvdb = Set(targets.keys.filter { $0.hasPrefix("tvdb_show:") }.compactMap {
                 $0.split(separator: ":").dropFirst().first.map(String.init)
             })
             if let specials = Self.specials(for: key, targets: targets, rows: rows) {
-                shows[id] = [specials]
+                shows[key] = [specials]
                 continue
             }
             for (name, ranges) in targets where name.hasPrefix("tmdb_show:") {
@@ -43,17 +57,59 @@ final class AnimeEpisodeMappings: Sendable {
                           source.count == destination.count, reverse[key]?[to] == from else { continue }
                     // Some servers keep absolute numbers within the TMDb season.
                     // Only offer both when the two number spaces cannot overlap.
-                    let allowsAbsolute = season > 1 && destination.lowerBound == 1
+                    let allowsAbsolute = aniDB && season > 1 && destination.lowerBound == 1
                         && source.lowerBound > destination.upperBound
                         && reverse.keys.filter { $0.hasPrefix("anidb:") } == [key]
                         && reverse[key]?.count == 1
-                    shows[id, default: []].append(Segment(
+                    shows[key, default: []].append(Segment(
                         episodes: source, tmdb: String(show), tvdb: tvdb.count == 1 ? tvdb.first : nil,
                         season: season, offset: destination.lowerBound - source.lowerBound,
                         allowsAbsolute: allowsAbsolute
                     ))
                 }
             }
+            // A combined and a split season can both be reciprocal. Prefer a
+            // split only when TVDB independently confirms the exact same span.
+            if !aniDB, tvdb.count == 1, let tv = tvdb.first, let candidates = shows[key], candidates.count > 1 {
+                let confirmed = candidates.filter { segment in
+                    let name = "tvdb_show:\(tv):s\(segment.season)"
+                    guard let links = targets[name], let reverse = rows[name] as? Targets else { return false }
+                    return links.contains { from, to in
+                        guard reverse[key]?[to] == from, Self.range(from) == segment.episodes,
+                              let destination = Self.range(to) else { return false }
+                        return destination.count == segment.episodes.count &&
+                            destination.lowerBound == segment.episodes.lowerBound + segment.offset
+                    }
+                }
+                shows[key] = candidates.filter { candidate in
+                    !confirmed.contains { other in
+                        other.tmdb == candidate.tmdb && other.episodes == candidate.episodes &&
+                            other.season != candidate.season
+                    }
+                }
+            }
+        }
+        // AniBridge v3 omits these TMDb seasons entirely. Only supplement
+        // verified season pairs (https://www.themoviedb.org/tv/46261/seasons)
+        // while the upstream season is absent and both TVDB directions agree.
+        for (season, length) in [(2, 48), (3, 54), (4, 25)] where rows["tmdb_show:46261:s\(season)"] == nil {
+            let tv = "tvdb_show:114801:s\(season)"
+            let span = "1-\(length)"
+            guard let reverse = rows[tv] as? Targets else { continue }
+            for key in ["anilist:6702", "mal:6702", "anidb:6662:R"] {
+                guard let from = reverse[key]?[span], (rows[key] as? Targets)?[tv]?[from] == span,
+                      let source = Self.range(from), source.count == length,
+                      let segments = shows[key], segments.contains(where: {
+                          $0.tmdb == "46261" && $0.tvdb == "114801" && $0.season == 1 && $0.episodes == 1...48
+                      }), !segments.contains(where: { $0.episodes.overlaps(source) }) else { continue }
+                shows[key, default: []].append(Segment(episodes: source, tmdb: "46261", tvdb: "114801",
+                                                       season: season, offset: 1 - source.lowerBound, allowsAbsolute: false))
+            }
+        }
+        for link in linkedTitles {
+            guard let mal = shows[link.mal], mal.count == 1, let segment = mal.first,
+                  segment.episodes == link.span, segment.season > 0, shows[link.aniDB] == mal else { continue }
+            shows[link.key] = mal
         }
         guard !shows.isEmpty else { throw URLError(.cannotParseResponse) }
         self.shows = shows
@@ -72,12 +128,17 @@ final class AnimeEpisodeMappings: Sendable {
               let tvdbID = regular.split(separator: ":").dropFirst().first.flatMap({ Int($0) }), tvdbID > 0,
               let links = targets[regular], links.count == 1, let (from, via) = links.first,
               let tv = rows[regular] as? Targets, tv[key]?[via] == from,
-              let to = tv[special]?[via], let reverse = rows[special] as? Targets,
-              reverse[regular]?[to] == via,
-              let source = range(from), let middle = range(via), let destination = range(to),
-              source.count == middle.count, source.count == destination.count,
+              let bridge = tv[special], let reverse = rows[special] as? Targets,
+              let source = range(from), let middle = range(via), source.count == middle.count,
               let anchors = targets[special], !anchors.isEmpty else { return nil }
-        let offset = destination.lowerBound - source.lowerBound
+        // AniList can split a two-episode finale into separate list entries.
+        let spans = bridge.compactMap { a, b -> Int? in
+            guard reverse[regular]?[b] == a, let start = range(a), let end = range(b),
+                  start.count == end.count, start.contains(middle.lowerBound),
+                  start.contains(middle.upperBound) else { return nil }
+            return end.lowerBound - start.lowerBound + middle.lowerBound - source.lowerBound
+        }
+        guard spans.count == 1, let offset = spans.first else { return nil }
         for (a, b) in anchors {
             guard reverse[key]?[b] == a, let start = range(a), let end = range(b),
                   source.contains(start.lowerBound), source.contains(start.upperBound),
@@ -94,6 +155,37 @@ final class AnimeEpisodeMappings: Sendable {
         return first...last
     }
 
+    func listRanges(for snapshot: TrackerHistorySnapshot) throws -> [TrackerWatchHistory.AnimeRange] {
+        let source = snapshot.trackerID
+        guard source == "anilist" || source == "myanimelist" else { return [] }
+        let prefix = source == "anilist" ? "anilist:" : "mal:"
+        var result: [TrackerWatchHistory.AnimeRange] = []
+        for record in snapshot.observations {
+            guard record.kind == .series, case .animeList(let progress) = record.fact,
+                  let watched = progress.episodesWatched, watched > 0 else { continue }
+            let ids = record.identities.compactMap { identity -> String? in
+                guard case .external(source, let id) = identity else { return nil }
+                return id
+            }
+            guard ids.count == 1, let id = ids.first, let segments = shows[prefix + id] else { continue }
+            for segment in segments where segment.episodes.lowerBound <= watched {
+                guard !segments.contains(where: {
+                    $0.episodes.overlaps(segment.episodes) &&
+                        ($0.tmdb != segment.tmdb || $0.season != segment.season || $0.offset != segment.offset)
+                }) else { continue }
+                var parents: [MediaIdentity] = [.external(source: "tmdb", value: segment.tmdb)]
+                if let tvdb = segment.tvdb { parents.append(.external(source: "tvdb", value: tvdb)) }
+                let hint = try TrackerHistoryObservation(recordID: record.recordID, kind: .series,
+                                                         identities: parents, fact: record.fact)
+                let first = segment.episodes.lowerBound + segment.offset
+                let last = min(watched, segment.episodes.upperBound) + segment.offset
+                result.append(.init(trackerID: source, tmdb: segment.tmdb, season: segment.season,
+                                    episodes: first...last, hint: hint))
+            }
+        }
+        return result
+    }
+
     func alias(for watch: TrackerHistoryObservation) throws -> TrackerWatchHistory.AnimeAlias? {
         guard watch.recordID.hasPrefix("anime/"), case .watched = watch.fact,
               watch.season == 1, let episode = watch.episode else { return nil }
@@ -103,7 +195,7 @@ final class AnimeEpisodeMappings: Sendable {
             return nil
         }
         guard ids.count == 1, let id = ids.first,
-              let matches = shows[id]?.filter({ $0.episodes.contains(episode) }),
+              let matches = shows["anidb:\(id):R"]?.filter({ $0.episodes.contains(episode) }),
               matches.count == 1, let match = matches.first else { return nil }
         let number = episode + match.offset
         var mapped: [MediaIdentity] = [.external(source: "tmdb", value: match.tmdb)]

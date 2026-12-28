@@ -26,6 +26,7 @@ package final class TrackerWatchHistoryLoader {
     private var request: Request?
     private weak var owner: TrackerWatchHistory?
     private var cache: [Connection: TrackerHistorySnapshot] = [:]
+    private var retryAfter: [Connection: Date] = [:]
     private var load: Task<Void, Never>?
     private var animeMappings: AnimeEpisodeMappings?
     private var installedRevision: UInt64?
@@ -67,10 +68,12 @@ package final class TrackerWatchHistoryLoader {
             owner?.replace(snapshots: [])
             owner = history
             cache.removeAll()
+            retryAfter.removeAll()
             installedRevision = nil
         }
         let previousCount = cache.count
         cache = cache.filter { next.connections.contains($0.key) }
+        retryAfter = retryAfter.filter { next.connections.contains($0.key) && $0.value > Date() }
         if cache.count != previousCount {
             // Withdraw disconnected identities before suspending for another read.
             history.replace(snapshots: Array(cache.values))
@@ -87,6 +90,10 @@ package final class TrackerWatchHistoryLoader {
             for connection in next.connections {
                 guard !Task.isCancelled, current()?.0 == next,
                       let reader = readers.first(where: { $0.historySyncTrackerID == connection.tracker }) else { return }
+                if let until = retryAfter[connection], until > Date() {
+                    failed = true
+                    continue
+                }
                 do {
                     let snapshot = try await snapshot(for: connection, reader: reader, request: next, refreshing: refreshing)
                     guard snapshot.trackerID == connection.tracker,
@@ -94,6 +101,12 @@ package final class TrackerWatchHistoryLoader {
                     fresh[connection] = snapshot
                 } catch {
                     guard !Task.isCancelled, current()?.0 == next else { return }
+                    if connection.tracker == "anilist" || connection.tracker == "myanimelist",
+                       case AppError.rateLimited(let seconds) = error {
+                        retryAfter[connection] = Date().addingTimeInterval(seconds.flatMap {
+                            $0.isFinite && $0 > 0 ? $0 : nil
+                        } ?? 60)
+                    }
                     failed = true
                     PlozzLog.app.error("Could not refresh tracker watch history for \(connection.tracker)")
                 }
@@ -107,8 +120,15 @@ package final class TrackerWatchHistoryLoader {
                     return (changed: false, anime: needsMappings)
                 }
                 let anime = fresh.values.contains { snapshot in
-                    snapshot.trackerID == "simkl" && snapshot.observations.contains {
-                        $0.kind == .episode && $0.recordID.hasPrefix("anime/")
+                    switch snapshot.trackerID {
+                    case "simkl":
+                        return snapshot.observations.contains { $0.kind == .episode && $0.recordID.hasPrefix("anime/") }
+                    case "anilist", "myanimelist":
+                        return snapshot.observations.contains {
+                            guard $0.kind == .series, case .animeList(let progress) = $0.fact else { return false }
+                            return (progress.episodesWatched ?? 0) > 0
+                        }
+                    default: return false
                     }
                 }
                 return (changed: true, anime: anime)
@@ -145,7 +165,9 @@ package final class TrackerWatchHistoryLoader {
             do {
                 let anime = snapshots.first { $0.trackerID == "simkl" }?.observations ?? []
                 let aliases = try mappings.map { try anime.compactMap($0.alias(for:)) } ?? []
-                return TrackerWatchHistory.Index(snapshots, animeAliases: aliases)
+                let ordered = snapshots.sorted { $0.trackerID < $1.trackerID }
+                let ranges = try mappings.map { try ordered.flatMap($0.listRanges(for:)) } ?? []
+                return TrackerWatchHistory.Index(snapshots, animeAliases: aliases, animeRanges: ranges)
             } catch {
                 PlozzLog.app.error("Could not index anime episode mappings")
                 return TrackerWatchHistory.Index(snapshots)
