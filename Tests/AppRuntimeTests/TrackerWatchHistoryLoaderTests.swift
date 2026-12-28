@@ -155,6 +155,62 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         XCTAssertFalse((library.sentPaths + detail.sentPaths).contains { $0.contains("PlayedItems") })
     }
 
+    func testSimklAnimeDisplayMapsOnlyExplicitSeasonRangesAndOffsets() throws {
+        let mappings = try AnimeEpisodeMappings(data: Data("""
+        {
+          "$meta": {"schema_version":"3.0.3"},
+          "anidb:69:R": {"tmdb_show:37854:s2":{"62-77":"1-16"}, "tvdb_show:81797:s5":{"62-69":"2-9"}},
+          "tmdb_show:37854:s2": {"anidb:69:R":{"1-16":"62-77"}},
+          "anidb:14444:R": {"tmdb_show:1429:s3":{"1-10":"13-22"}},
+          "tmdb_show:1429:s3": {"anidb:14444:R":{"13-22":"1-10"}},
+          "anidb:226:R": {"tmdb_show:34165:s2":{"1-13":"1-13"}, "tmdb_show:34165:s3":{"1-13":"1-13"}},
+          "tmdb_show:34165:s2": {"anidb:226:R":{"1-13":"1-13"}},
+          "tmdb_show:34165:s3": {"anidb:226:R":{"1-13":"1-13"}}
+        }
+        """.utf8))
+        func watch(_ id: String, _ episode: Int, tmdb: String? = nil) throws -> TrackerHistoryObservation {
+            let suffix = ":s1e\(episode)"
+            var ids: [MediaIdentity] = [.external(source: "series-anidb" + suffix, value: id)]
+            if let tmdb { ids.append(.external(source: "series-tmdb" + suffix, value: tmdb)) }
+            return try .init(recordID: "anime/\(id)" + suffix, kind: .episode, identities: ids,
+                             season: 1, episode: episode, requiresExactEpisodeIdentity: true, fact: .watched(at: nil))
+        }
+        let watches = try [watch("69", 62, tmdb: "37854"), watch("14444", 1)]
+        let snapshot = try TrackerHistorySnapshot(trackerID: "simkl", connectionID: "test",
+                                                  observations: watches, expectedCount: 2)
+        let history = TrackerWatchHistory(enabled: true)
+        history.install(.init([snapshot], animeAliases: try watches.compactMap(mappings.alias(for:))))
+        XCTAssertEqual(history.observations, watches)
+        var episode = MediaItem(id: "one", title: "Episode", kind: .episode, seasonNumber: 2, episodeNumber: 1,
+                                providerIDs: ["SeriesTmdb": "37854"])
+        XCTAssertTrue(history.project(episode).isPlayed)
+        XCTAssertFalse(watches[0].matches(episode))
+        episode.episodeNumber = 62
+        XCTAssertTrue(history.project(episode).isPlayed)
+        episode.seasonNumber = 1
+        XCTAssertFalse(history.project(episode).isPlayed)
+        let show = MediaItem(id: "show", title: "Show", catalogEpisodeCount: 100, kind: .series,
+                             providerIDs: ["Tmdb": "37854"])
+        XCTAssertEqual(history.project(show).playedPercentage, 0.01)
+        episode.seasonNumber = 2
+        episode.episodeNumber = 1
+        episode.episodeOrdering = .dvd
+        XCTAssertFalse(history.project(episode).isPlayed)
+        episode.episodeOrdering = nil
+        episode.providerIDs["SeriesTvdb"] = "999"
+        XCTAssertFalse(history.project(episode).isPlayed)
+        episode.providerIDs = ["SeriesTmdb": "1429"]
+        episode.seasonNumber = 3
+        XCTAssertFalse(history.project(episode).isPlayed)
+        episode.episodeNumber = 13
+        XCTAssertTrue(history.project(episode).isPlayed)
+        XCTAssertNil(try mappings.alias(for: watch("69", 78)))
+        XCTAssertNil(try mappings.alias(for: watch("69", 62, tmdb: "999")))
+        XCTAssertNil(try mappings.alias(for: watch("226", 1)))
+        history.replace(snapshots: [])
+        XCTAssertFalse(history.project(episode).isPlayed)
+    }
+
     func testFailedRefreshKeepsOnlyStillAuthorizedConnections() async throws {
         let a = Reader("a"), b = Reader("b")
         let history = TrackerWatchHistory(enabled: false)

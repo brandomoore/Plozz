@@ -20,6 +20,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
 
     public var enabled: Bool { lock.withLock { index != nil } }
     public var observations: [TrackerHistoryObservation] { lock.withLock { index?.observations ?? [] } }
+    var feedEvidence: [TrackerHistoryObservation] { lock.withLock { index?.displayRecords ?? [] } }
 
     /// External displays must not restore a previous connection's cards before
     /// this profile's tracker evidence has been refreshed.
@@ -49,7 +50,9 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     @MainActor package func install(_ replacement: Index) {
         guard enabled else { return }
         let previous = lock.withLock { index }
-        guard previous?.numberedWatchRecords != replacement.numberedWatchRecords || previous?.observations != replacement.observations else { return }
+        guard previous?.numberedWatchRecords != replacement.numberedWatchRecords
+                || previous?.displayRecords != replacement.displayRecords
+                || previous?.observations.count != replacement.observations.count else { return }
         lock.withLock { index = replacement }
         revision &+= 1
     }
@@ -59,31 +62,59 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         return index.project(item)
     }
 
+    package struct AnimeAlias: Sendable {
+        package let relative: TrackerHistoryObservation
+        package let absolute: TrackerHistoryObservation?
+
+        package init(relative: TrackerHistoryObservation, absolute: TrackerHistoryObservation?) {
+            self.relative = relative
+            self.absolute = absolute
+        }
+    }
+
     package struct Index: Sendable {
         let observations: [TrackerHistoryObservation]
+        let displayRecords: [TrackerHistoryObservation]
         private let byIdentity: [MediaIdentity: [Int]]
         private let seriesCounts: [MediaIdentity: [Int]]
+        private let mappedOriginals: IndexSet
         let numberedWatchRecords: IndexSet
 
-        package init(_ snapshots: [TrackerHistorySnapshot]) {
+        package init(_ snapshots: [TrackerHistorySnapshot], animeAliases: [AnimeAlias] = []) {
             var records: [TrackerHistoryObservation] = []
             var numbered = IndexSet()
+            var mapped = IndexSet()
+            let remappedIDs = Set(animeAliases.map(\.relative.recordID))
             for snapshot in snapshots.sorted(by: { $0.trackerID < $1.trackerID }) {
                 let start = records.count
                 records.append(contentsOf: snapshot.observations)
                 if snapshot.trackerID == "trakt" || snapshot.trackerID == "simkl" {
                     numbered.insert(integersIn: start..<records.count)
                 }
+                if snapshot.trackerID == "simkl", !remappedIDs.isEmpty {
+                    for i in start..<records.count where remappedIDs.contains(records[i].recordID) {
+                        mapped.insert(i)
+                    }
+                }
             }
+            mappedOriginals = mapped
             observations = records
+            let absoluteStart = records.count + animeAliases.count
+            if !animeAliases.isEmpty {
+                records.append(contentsOf: animeAliases.map(\.relative))
+                records.append(contentsOf: animeAliases.compactMap(\.absolute))
+                numbered.insert(integersIn: observations.count..<records.count)
+            }
+            displayRecords = records
             numberedWatchRecords = numbered
             var lookup: [MediaIdentity: [Int]] = [:]
             var counts: [MediaIdentity: [Int]] = [:]
-            for (i, record) in observations.enumerated() {
+            for (i, record) in displayRecords.enumerated() {
                 if record.kind == .series, case .animeList = record.fact {
                     for id in record.identities { counts[id, default: []].append(i) }
                 }
-                for id in Set((record.verifiedEpisodeIdentities ?? record.identities) + record.seriesIdentities) {
+                let parents = i < absoluteStart ? record.seriesIdentities : []
+                for id in Set((record.verifiedEpisodeIdentities ?? record.identities) + parents) {
                     lookup[id, default: []].append(i)
                 }
             }
@@ -121,7 +152,18 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 }
             }
             for i in candidates {
-                let record = observations[i]
+                let record = displayRecords[i]
+                if mappedOriginals.contains(i), item.episodeOrdering == nil || item.episodeOrdering == .tmdb,
+                   item.providerIDs.providerID(item.kind == .series ? .tmdb : .seriesTmdb) != nil {
+                    // Count the mapped episode once, not also at its absolute number.
+                    guard item.kind == .episode, record.matches(item) else { continue }
+                }
+                if i >= observations.count {
+                    // A TMDb season map is not evidence of another provider's order.
+                    guard item.episodeOrdering == nil || item.episodeOrdering == .tmdb,
+                          let tmdb = item.providerIDs.providerID(item.kind == .series ? .tmdb : .seriesTmdb),
+                          record.seriesIdentities.contains(.external(source: "tmdb", value: tmdb)) else { continue }
+                }
                 if item.kind == .series, record.kind == .episode {
                     guard !Set(ids).isDisjoint(with: record.seriesIdentities),
                           !MediaItemIdentity.externalIdentitiesConflict(ids, record.seriesIdentities),

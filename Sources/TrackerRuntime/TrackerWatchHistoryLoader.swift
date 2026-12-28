@@ -26,6 +26,7 @@ package final class TrackerWatchHistoryLoader {
     private weak var owner: TrackerWatchHistory?
     private var cache: [Connection: TrackerHistorySnapshot] = [:]
     private var load: Task<Void, Never>?
+    private var animeMappings: AnimeEpisodeMappings?
 
     package init(readers: [any TrackerHistorySyncReading],
                  scope: @escaping @MainActor () -> (TrackerWatchHistory, String?, Bool, Bool)?) {
@@ -88,12 +89,33 @@ package final class TrackerWatchHistoryLoader {
             }
             guard !Task.isCancelled, current()?.0 == next else { return }
             let snapshots = Array(fresh.values)
-            let index = await Task.detached(priority: .utility) { TrackerWatchHistory.Index(snapshots) }.value
+            let anime = snapshots.first { $0.trackerID == "simkl" }?.observations ?? []
+            let needsMappings = anime.contains { $0.kind == .episode && $0.recordID.hasPrefix("anime/") }
+            let index = await Self.index(snapshots, anime: anime, mappings: animeMappings)
             guard !Task.isCancelled, current()?.0 == next else { return }
             cache = fresh
             history.install(index)
             history.refreshFailed = failed
+            guard needsMappings, let mappings = await AnimeEpisodeMappingStore.shared.mappings(), mappings !== animeMappings,
+                  !Task.isCancelled, current()?.0 == next else { return }
+            animeMappings = mappings
+            let enriched = await Self.index(snapshots, anime: anime, mappings: mappings)
+            guard !Task.isCancelled, current()?.0 == next else { return }
+            history.install(enriched)
         }
+    }
+
+    private static func index(_ snapshots: [TrackerHistorySnapshot], anime: [TrackerHistoryObservation],
+                              mappings: AnimeEpisodeMappings?) async -> TrackerWatchHistory.Index {
+        await Task.detached(priority: .utility) {
+            do {
+                let aliases = try mappings.map { try anime.compactMap($0.alias(for:)) } ?? []
+                return TrackerWatchHistory.Index(snapshots, animeAliases: aliases)
+            } catch {
+                PlozzLog.app.error("Could not index anime episode mappings")
+                return TrackerWatchHistory.Index(snapshots)
+            }
+        }.value
     }
 
     private func snapshot(
