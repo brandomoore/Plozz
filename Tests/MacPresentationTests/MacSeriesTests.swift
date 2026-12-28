@@ -12,6 +12,28 @@ import XCTest
 
 @MainActor
 final class MacSeriesTests: XCTestCase {
+    func testSeasonMenuShowsAHeadingUnlessThereIsAnotherChoice() async throws {
+        let season = MediaItem(id: "one", title: "Season 1", kind: .season)
+        func picker(loose: Bool) -> some View {
+            SeriesSeasonPicker(seasons: [season], selection: season.id, hasLooseEpisodes: loose,
+                               style: .menu, horizontalInset: 0, tabStyle: MacSeasonTabStyle.init(isSelected:),
+                               onSelect: { _ in })
+        }
+        let heading = NSHostingView(rootView: Text(verbatim: season.title).macRailHeading().fixedSize())
+        let single = NSHostingView(rootView: picker(loose: false).fixedSize())
+        XCTAssertEqual(single.fittingSize.width, heading.fittingSize.width, accuracy: 1)
+        let window = offscreenWindow(size: CGSize(width: 320, height: 88))
+        defer { window.close() }
+        let host = NSHostingView(rootView: picker(loose: false)
+            .padding(24).frame(maxWidth: .infinity, alignment: .leading).background(.black)
+            .environment(\.themePalette, .dark))
+        window.contentView = host
+        window.orderBack(nil)
+        _ = try await renderedPoint("Season 1", in: host, capture: "Single season")
+        let multiple = NSHostingView(rootView: picker(loose: true).fixedSize())
+        XCTAssertGreaterThan(multiple.fittingSize.width, single.fittingSize.width)
+    }
+
     func testContinueWatchingOpensOwningSeriesAcrossLiveThemeChanges() async throws {
         let cover = LinearGradient(colors: [.blue, .indigo], startPoint: .leading, endPoint: .trailing)
             .overlay { Image(systemName: "water.waves").font(.largeTitle).foregroundStyle(.white) }
@@ -187,18 +209,18 @@ final class MacSeriesTests: XCTestCase {
         viewer.detailPage.settings.seasonPickerStyle = .adaptive
         _ = try await renderedPoint("Specials", in: host, capture: "Adaptive-Wide")
         window.setContentSize(.init(width: 680, height: 800))
-        let visibleEpisode = try await renderedPoint("Hidden cove", in: host)
+        _ = try await renderedPoint("Hidden cove", in: host)
+        let narrow = try await renderedPoint("Season 2", in: host, capture: "Adaptive-Narrow")
         let image = try renderedShelf(host)
         let scale = CGFloat(image.pixelsWide) / host.bounds.width
-        let y = Int((host.bounds.height - visibleEpisode.y - 40) * scale)
+        let titleY = Int((host.bounds.height - narrow.y) * scale)
+        let y = titleY + Int(60 * scale)
         let artwork = try (0..<image.pixelsWide).filter { x in
             let color = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
             return color.blueComponent > color.redComponent + 0.25
         }
         XCTAssertEqual(CGFloat(try XCTUnwrap(artwork.last) + 1) / scale, host.bounds.width, accuracy: 1)
-        let narrow = try await renderedPoint("Season 2", in: host, capture: "Adaptive-Narrow")
         let x = Int(narrow.x * scale)
-        let titleY = Int((host.bounds.height - narrow.y) * scale)
         let cardTop = try XCTUnwrap((titleY..<max(titleY, y)).first { row in
             guard let color = image.colorAt(x: x, y: row)?.usingColorSpace(.sRGB) else { return false }
             return color.blueComponent > color.redComponent + 0.25
@@ -207,13 +229,12 @@ final class MacSeriesTests: XCTestCase {
         try await choose("Season 1", inspect: { menu in
             XCTAssertEqual(menu.item(withTitle: "Season 2")?.state, .on)
         }) { try click(window, at: narrow) }
-        let bay = try await renderedPoint("The bay", in: host)
+        _ = try await renderedPoint("The bay", in: host)
         let firstEdge = CGFloat(try XCTUnwrap(IndexSet(artwork).rangeView.first { $0.contains(x) }).lowerBound) / scale
-        let layout = MacRailLayout(width: host.bounds.width - firstEdge, preferredWidth: 260, scale: 1)
         try await choose("Episode Details", inspect: { menu in
             XCTAssertEqual(menu.item(withTitle: "Download")?.isEnabled, true)
         }) {
-            try click(window, at: .init(x: firstEdge + layout.cardWidth - 22, y: bay.y - 24))
+            try click(window, at: .init(x: firstEdge + 22, y: host.bounds.height - CGFloat(cardTop) / scale - 22))
         }
         _ = try await renderedPoint("Beyond the lighthouse", in: host)
     }

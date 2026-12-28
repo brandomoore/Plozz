@@ -704,6 +704,7 @@ sizing stays with its screen, while overall display size stays in Appearance.
 On iPhone, iPad and Mac, Movie & show details also stores the profile's
 **Season picker** in `DetailPageSettings`: scrolling **Tabs** (default),
 **Menu**, or **Adaptive** based on the actual width of the season names.
+**Menu** shows a plain heading when there is only one choice.
 Changing presentation does not change the selected season or resume target.
 Apple TV keeps its focus-driven season bar.
 

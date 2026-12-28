@@ -791,7 +791,8 @@ For eligible movies and episodes, right-click a card to start, pause,
 resume or remove the selected download.
 In **Movie & show details > Season picker**, **Tabs**
 scroll across the page by default. **Menu** lists all seasons, and **Adaptive**
-switches to the menu when the tabs don't fit.
+switches to the menu when the tabs don't fit. With only one choice, **Menu**
+shows a plain season heading. Right-click it for season actions.
 Season tabs match the hero Play button's height and font. The season
 menu shares the media row heading style and spacing. Detail
 content starts at the rail inset.
