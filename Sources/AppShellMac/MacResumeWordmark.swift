@@ -2,26 +2,44 @@
 import SharedRendering
 import SwiftUI
 
+struct MacWordmarkImage: View {
+    let logo: MacPreparedLogo
+    let bounds: CGSize
+    var background: HeroBackgroundSample?
+    var hero = false
+    var constrainsToBounds = true
+
+    var body: some View {
+        let image = logo.image
+        let tone = logo.tone
+        let fitted = HeroLogoFit.fittedSize(for: CGSize(width: image.width, height: image.height),
+            maxWidth: bounds.width, maxHeight: bounds.height, coverage: tone.coverage, constrainsToBounds: constrainsToBounds)
+        let help = background.map { 1 - ContinueWatchingCardShape.separation(logo: tone, background: $0) }
+        let halo = !hero || (background.map { tone.needsHeroHalo(on: $0) } ?? true)
+        Image(decorative: image, scale: 1)
+            .renderingMode(tone.isMonochrome ? .template : .original)
+            .resizable().scaledToFit()
+            .frame(width: fitted.width, height: fitted.height)
+            .modifier(LogoToneLift(needsHelp: help, luminance: tone.luminance, active: !tone.isMonochrome))
+            .modifier(LogoLegibilityHalo(active: !tone.isMonochrome && halo,
+                scale: LogoLegibilityHalo.scale(forLogoHeight: fitted.height), isGentle: !hero))
+    }
+}
+
 struct MacResumeWordmark: View {
-    let logo: CGImage?
+    let logo: MacPreparedLogo?
     let title: String // l10n:content — provider title when no wordmark is available
     let pending: Bool
     let backdropPixels: CGImage?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let logos = MacWordmarkSamples<ResolvedLogoTone> { ArtworkToneSampler.logo($0) }
     static let backdrops = MacWordmarkSamples<HeroBackgroundSample> {
         ArtworkToneSampler.background($0, region: ContinueWatchingCardShape.logoSampleRegion)
     }
 
     var body: some View {
-        let ink = Self.logos.sample(for: logo)
         let background = Self.backdrops.sample(for: logo == nil ? nil : backdropPixels)
-        let tone = ink?.value
-        let dim = ContinueWatchingCardShape.artworkDim(logo: tone, background: background?.value)
-        let help = tone.flatMap { logo in
-            background?.value.map { 1 - ContinueWatchingCardShape.separation(logo: logo, background: $0) }
-        }
+        let dim = ContinueWatchingCardShape.artworkDim(logo: logo?.tone, background: background?.value)
         GeometryReader { proxy in
             let size = proxy.size
             let box = ContinueWatchingCardShape.logoBox(cardWidth: size.width,
@@ -30,16 +48,7 @@ struct MacResumeWordmark: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: dim)
             Group {
                 if let logo {
-                    let monochrome = tone?.isMonochrome == true
-                    let fitted = HeroLogoFit.fittedSize(for: CGSize(width: logo.width, height: logo.height),
-                        maxWidth: box.width, maxHeight: box.height, coverage: tone?.coverage ?? 1)
-                    Image(decorative: logo, scale: 1)
-                        .renderingMode(monochrome ? .template : .original)
-                        .resizable().scaledToFit()
-                        .frame(width: fitted.width, height: fitted.height)
-                        .modifier(LogoToneLift(needsHelp: help, luminance: tone?.luminance ?? 0, active: !monochrome))
-                        .modifier(LogoLegibilityHalo(active: !monochrome,
-                            scale: LogoLegibilityHalo.scale(forLogoHeight: fitted.height), isGentle: true))
+                    MacWordmarkImage(logo: logo, bounds: box, background: background?.value, constrainsToBounds: false)
                 } else if !pending {
                     Text(verbatim: title).font(.system(size: max(17, size.width * 0.092), weight: .bold))
                         .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
@@ -51,7 +60,6 @@ struct MacResumeWordmark: View {
             .position(x: size.width / 2, y: size.height * ContinueWatchingCardShape.logoCenter)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: pending)
         }
-        .task(id: ink.map(ObjectIdentifier.init)) { await ink?.resolve() }
         .task(id: background.map(ObjectIdentifier.init)) { await background?.resolve() }
     }
 }

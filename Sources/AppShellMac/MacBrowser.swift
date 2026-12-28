@@ -2117,12 +2117,10 @@ struct MacHeroMetadata: View {
         let font = Font.system(size: bodySize * textSize.scale)
         let copyWidth = detail ? 480 : max(420, 320 * logoSize.scale)
         VStack(alignment: .leading, spacing: 9) {
-            MacPreferredArtwork(item: item, area: detail ? .details : .home, placements: [.logo],
-                                local: copy.logoReferences,
-                                loading: spoilers.shouldHideText(for: item) ? .skipLookup : .showLibraryWhilePending) { candidates in
-                MacHeroWordmark(title: copy.title, candidates: candidates, size: logoSize, backdrop: backdrop)
-                    .id(item.stablePresentationID)
-            }
+            MacHeroWordmark(item: item, area: detail ? .details : .home, title: copy.title,
+                            candidates: copy.logoReferences, size: logoSize, backdrop: backdrop,
+                            showsLogo: !spoilers.shouldHideText(for: item))
+                .id(item.stablePresentationID)
                 .frame(maxWidth: copyWidth, alignment: .leading)
                 .font(.system(size: titleSize * textSize.scale, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
@@ -2211,70 +2209,118 @@ struct MacHeroOverview: View {
 }
 
 struct MacHeroWordmark: View {
+    let item: MediaItem
+    let area: ArtworkArea
     let title: String // l10n:content — fallback for provider artwork
     let candidates: [ArtworkReference]
     let size: HeroLogoSize
     let backdrop: CGImage?
-    @Environment(MacSession.self) private var session
-    @Environment(\.macArtworkSelectionPending) private var selectingArtwork
+    var showsLogo = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let logos = MacWordmarkSamples<HeroLogoBitmap> { HeroLogoBitmap.prepare($0) }
     private static let backgrounds = MacWordmarkSamples<HeroBackgroundSample> {
         ArtworkToneSampler.background($0, region: CGRect(x: 0, y: 0.28, width: 0.5, height: 0.4))
     }
+
+    var body: some View {
+        MacLogoArtwork(item: item, area: area, local: candidates, enabled: showsLogo) { logo, pending in
+            let background = Self.backgrounds.sample(for: logo == nil ? nil : backdrop)
+            ZStack(alignment: .bottomLeading) {
+                if let logo {
+                    MacWordmarkImage(logo: logo, bounds: CGSize(width: 320 * size.scale, height: 90 * size.scale),
+                                     background: background?.value, hero: true)
+                } else if !pending {
+                    Text(verbatim: title).lineLimit(2).minimumScaleFactor(0.7)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .bottomLeading)
+            .frame(height: 90 * size.scale, alignment: .bottomLeading)
+            .animation(reduceMotion || logo == nil ? nil : MacDetail.revealAnimation, value: logo != nil)
+            .task(id: background.map(ObjectIdentifier.init)) { await background?.resolve() }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: title))
+        .help(title)
+    }
+}
+
+struct MacPreparedLogo: Sendable {
+    let image: CGImage
+    let tone: ResolvedLogoTone
+
+    @MainActor static let samples = MacWordmarkSamples<Self> { image in
+        HeroLogoBitmap.prepare(image).map { Self(image: $0.image, tone: $0.tone) }
+    }
+}
+
+struct MacLogoArtwork<Content: View>: View {
+    let item: MediaItem
+    let area: ArtworkArea
+    let local: [ArtworkReference]
+    var enabled = true
+    @ViewBuilder let content: (MacPreparedLogo?, Bool) -> Content
+    @Environment(MacSession.self) private var session
+    @Environment(\.locale) private var locale
+
     private struct Request: Equatable {
         let owner: UUID
         let candidates: [ArtworkReference]
+        let lookup: MacArtworkLookup?
+        let onlineFirst: Bool
     }
-    @State private var resolved: (request: Request, reference: ArtworkReference, logo: HeroLogoBitmap)?
+    @State private var resolved: (request: Request, reference: ArtworkReference, logo: MacPreparedLogo)?
     @State private var unavailable: Request?
 
     var body: some View {
         let library = session.library
         let request = library.flatMap { owner -> Request? in
-            guard owner.active, !candidates.isEmpty else { return nil }
-            for case let .networkFile(file) in candidates {
+            guard enabled, owner.active, !session.spoilers.shouldHideText(for: item) else { return nil }
+            for case let .networkFile(file) in local {
                 guard owner.shares?.artwork.owner(for: file, in: owner) != nil else { return nil }
             }
-            return Request(owner: owner.artwork.id, candidates: candidates)
+            let lookup = MacArtworkLookup.lookup(item, area: area, placements: [.logo], local: local,
+                                                 session: session, locale: locale)
+            guard !local.isEmpty || lookup != nil else { return nil }
+            let settings = session.viewer?.cards.artwork ?? .default
+            return Request(owner: owner.artwork.id, candidates: local, lookup: lookup,
+                           onlineFirst: lookup != nil && settings.prefersOnlineArtwork(in: area, placement: .logo))
         }
-        let logo = resolved.flatMap { current in
-            current.request.owner == request?.owner && candidates.contains(current.reference) ? current.logo : nil
-        } ?? request?.candidates.lazy.compactMap { reference in
-            Self.logos.sample(for: library?.artwork.cachedBitmap(reference, maxPixels: 920, blurred: false))?.value
-        }.first
-        let background = Self.backgrounds.sample(for: request == nil ? nil : backdrop)
-        ZStack(alignment: .bottomLeading) {
-            if let logo {
-                let image = logo.image
-                let tone = logo.tone
-                let fitted = HeroLogoFit.fittedSize(for: CGSize(width: image.width, height: image.height),
-                    maxWidth: 320 * size.scale, maxHeight: 90 * size.scale, coverage: tone.coverage, constrainsToBounds: true)
-                let help = background?.value.map { 1 - ContinueWatchingCardShape.separation(logo: tone, background: $0) }
-                let halo = background?.value.map { tone.needsHeroHalo(on: $0) } ?? true
-                Image(decorative: image, scale: 1)
-                    .renderingMode(tone.isMonochrome ? .template : .original)
-                    .resizable().scaledToFit()
-                    .frame(width: fitted.width, height: fitted.height)
-                    .modifier(LogoToneLift(needsHelp: help, luminance: tone.luminance, active: !tone.isMonochrome))
-                    .modifier(LogoLegibilityHalo(active: !tone.isMonochrome && halo,
-                        scale: LogoLegibilityHalo.scale(forLogoHeight: fitted.height)))
-            } else if !selectingArtwork && (request == nil || unavailable == request) {
-                Text(verbatim: title).lineLimit(2).minimumScaleFactor(0.7)
+        let cached = request.flatMap { request -> MacPreparedLogo? in
+            guard !request.onlineFirst, let first = request.candidates.first else { return nil }
+            return MacPreparedLogo.samples.sample(for: library?.artwork.cachedBitmap(first, maxPixels: 920, blurred: false))?.value
+        }
+        let logo = resolved.flatMap { current -> MacPreparedLogo? in
+            guard let request, request.owner == current.request.owner,
+                  request.onlineFirst == current.request.onlineFirst else { return nil }
+            if current.request == request { return current.logo }
+            guard unavailable != request else { return nil }
+            guard request.lookup == current.request.lookup, local.contains(current.reference) else { return nil }
+            return current.logo
+        } ?? cached
+        // A caption can have no children until the lookup finishes. Keep its task mounted.
+        ZStack { content(logo, logo == nil && request != nil && unavailable != request) }
+            .task(id: request) { await resolve(request, in: library) }
+    }
+
+    private func resolve(_ request: Request?, in library: MacLibrary?) async {
+        guard let request, let library else { resolved = nil; unavailable = nil; return }
+        guard resolved?.request != request else { return }
+        unavailable = nil
+        var attempted = Set<ArtworkReference>()
+        for online in [request.onlineFirst, !request.onlineFirst] {
+            let references: [ArtworkReference]
+            if online {
+                guard let lookup = request.lookup,
+                      let url = await session.metadata.onlineArtwork(for: item, placements: [.logo],
+                          language: lookup.locale, session: session, area: area) else { continue }
+                references = [.remote(url)]
+            } else {
+                references = request.candidates
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .bottomLeading)
-        .frame(height: 90 * size.scale, alignment: .bottomLeading)
-        .animation(reduceMotion || logo == nil ? nil : MacDetail.revealAnimation, value: logo != nil)
-        .task(id: background.map(ObjectIdentifier.init)) { await background?.resolve() }
-        .task(id: request) {
-            guard let request, let library else { resolved = nil; unavailable = nil; return }
-            guard resolved?.request != request else { return }
-            unavailable = nil
-            for reference in request.candidates {
+            for reference in references where attempted.insert(reference).inserted {
+                guard !Task.isCancelled, session.library === library, library.active else { return }
                 do {
                     let image = try await library.artwork.image(reference: reference, maxPixels: 920, library: library)
-                    let sample = Self.logos.sample(for: image)
+                    let sample = MacPreparedLogo.samples.sample(for: image)
                     await sample?.resolve()
                     guard !Task.isCancelled, session.library === library, library.active else { return }
                     guard let prepared = sample?.value else { continue }
@@ -2284,15 +2330,15 @@ struct MacHeroWordmark: View {
                     return
                 } catch {
                     guard !Task.isCancelled, session.library === library, library.active else { return }
-                    PlozzLog.networking.error("Mac hero logo unavailable.")
-                    if (error as? AppError) == .unauthorized || (error as? AppError) == .accessRestricted { break }
+                    PlozzLog.networking.error("Mac logo unavailable.")
+                    if (error as? AppError) == .unauthorized || (error as? AppError) == .accessRestricted {
+                        unavailable = request
+                        return
+                    }
                 }
             }
-            unavailable = request
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: title))
-        .help(title)
+        if !Task.isCancelled { unavailable = request }
     }
 }
 
@@ -3273,12 +3319,10 @@ struct MacCardFace: View {
                     let title = spoilers.title(for: item)
                     MacFeaturedCaption(showsProgress: progressBars && item.resumeProgressFraction != nil) { size in
                         VStack(alignment: .leading, spacing: 8) {
-                            MacArtwork(url: hidden ? nil : item.libraryArtworkURL(item.logoURL)) { logo in
+                            MacLogoArtwork(item: item, area: area, local: item.artworkReferences(for: .logo)) { logo, pending in
                                 if let logo {
-                                    logo.resizable().scaledToFit()
-                                        .frame(maxWidth: size.width * 0.72, maxHeight: size.height * 0.19, alignment: .bottomLeading)
-                                        .shadow(color: .black.opacity(0.5), radius: 3)
-                                } else {
+                                    MacWordmarkImage(logo: logo, bounds: CGSize(width: size.width * 0.72, height: size.height * 0.19))
+                                } else if !pending {
                                     Text(verbatim: title).font(.title2.bold()).lineLimit(2)
                                 }
                             }
@@ -3296,9 +3340,14 @@ struct MacCardFace: View {
                         }
                     }
                 } else if style == .landscape, titleLogo == .on {
-                    MacArtwork(url: hidden ? nil : item.libraryArtworkURL(item.logoURL)) { logo, unavailable in
-                        if let logo { logo.resizable().scaledToFit().padding(24).shadow(radius: 3) }
-                        else if unavailable && !showsCaption {
+                    MacLogoArtwork(item: item, area: area, local: item.artworkReferences(for: .logo)) { logo, pending in
+                        if let logo {
+                            GeometryReader { proxy in
+                                MacWordmarkImage(logo: logo, bounds: proxy.size)
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }.padding(24)
+                        } else if !pending && !showsCaption {
                             Text(verbatim: spoilers.title(for: item)).font(.title2.bold()).foregroundStyle(.white)
                                 .multilineTextAlignment(.center).lineLimit(2).padding()
                                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.4))

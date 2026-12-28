@@ -221,8 +221,12 @@ Press Escape to go back in the current stack. An open prompt or editor
 handles Escape first. Opening a page and going back blend the whole page,
 including the hero and its reflection, without zooming or sliding. Server
 updates replace hero facts and actions without animating their layout. Home
-and Details share logo selection, plate removal, fitting and adaptive contrast
-with the other platforms. Only late wordmarks fade within the title slot.
+and Details, Continue Watching, Upcoming and title-logo cards use one logo
+loader. Each area follows the viewer's artwork preference and tries the other
+source if the preferred logo is missing, unreadable or blank. The shared
+renderer removes background plates and fits the visible ink. Continue Watching
+samples the center of the card and adjusts dimming separately from the hero;
+compact captions use a gentler shadow over the gradient.
 Cast & Crew fades in when the server replies. Seasons,
 episodes and related titles use the same fade as each row arrives.
 Click the Home artwork or the Details button to open

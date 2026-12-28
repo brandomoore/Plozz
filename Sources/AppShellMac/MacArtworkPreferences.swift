@@ -242,18 +242,22 @@ struct MacArtworkLookup: Equatable {
     let title: String // l10n:content — provider title used for artwork matching
     let year: Int?
     let kind: MediaItemKind
+    let seriesID: String?
+    let parentTitle: String?
 
     @MainActor static func lookup(_ item: MediaItem, area: ArtworkArea, placements: [ArtworkPlacement],
                                   local: [ArtworkReference], session: MacSession, locale: Locale) -> Self? {
         let runtime = session.metadata
         let preferences = session.viewer?.cards.artwork ?? .default
-        guard preferences.prefersOnlineArtwork(in: area, placement: placements.first) || local.isEmpty,
+        // A library logo can decode successfully but contain no usable ink.
+        guard placements == [.logo] || preferences.prefersOnlineArtwork(in: area, placement: placements.first) || local.isEmpty,
               !session.spoilers.shouldHideThumbnail(for: item), item.supportsExternalArtworkLookup,
               runtime.mayResolveArtwork(item, in: session) else { return nil }
         return Self(item: item.stablePresentationID, account: item.sourceAccountID, owner: session.library?.contextID,
                     placements: placements, policy: runtime.providers.settings,
                     revision: runtime.credentialRevision, locale: locale.identifier, area: area,
-                    identifiers: item.providerIDs, title: item.title, year: item.productionYear, kind: item.kind)
+                    identifiers: item.providerIDs, title: item.title, year: item.productionYear, kind: item.kind,
+                    seriesID: item.seriesID, parentTitle: item.parentTitle)
     }
 }
 

@@ -408,7 +408,8 @@ final class MacPosterFadeTests: XCTestCase {
         try XCTUnwrap(ImageRenderer(content: plate.overlay { letters }).nsImage?.tiffRepresentation).write(to: mark)
         let window = offscreenWindow(size: CGSize(width: 320, height: 90))
         defer { window.close() }
-        let host = NSHostingView(rootView: MacHeroWordmark(title: "", candidates: [.remote(blank), .remote(mark)],
+        let host = NSHostingView(rootView: MacHeroWordmark(item: MediaItem(id: "mark", title: "", kind: .movie),
+            area: .home, title: "", candidates: [.remote(blank), .remote(mark)],
             size: .default, backdrop: nil).foregroundStyle(.white).background(.black).environment(session))
         host.sizingOptions = []
         window.contentView = host

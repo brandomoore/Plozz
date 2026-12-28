@@ -9,6 +9,100 @@ import XCTest
 
 @MainActor
 final class MacMetadataSettingsTests: XCTestCase {
+    func testCardLogosRespectAreaOverridesAndSkipUnusableArtwork() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cache = MetadataDiskCache(directory: nil)
+        let runtime = MacMetadataRuntime(defaults: defaults, diskCache: cache,
+            baseline: .init(order: [.tvmaze], priority: .init(rules: [])), acceptsOnlineLookups: true)
+        let session = MacSession(defaults: defaults, initialVolume: 0, metadata: runtime)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(.init(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func fixture(_ name: String, _ view: some View) throws -> URL {
+            let file = folder.appendingPathComponent(name + ".tiff")
+            try XCTUnwrap(ImageRenderer(content: view).nsImage?.tiffRepresentation).write(to: file)
+            return file
+        }
+        let plate = Color.white.frame(width: 360, height: 112)
+        let title = Text(verbatim: "COAST").font(.system(size: 82, weight: .black, design: .rounded))
+        let local = try fixture("library", plate.overlay { title.foregroundStyle(.orange) })
+        let online = try fixture("provider", plate.overlay { title.foregroundStyle(.cyan) })
+        let blank = try fixture("blank", plate)
+        let backdrop = try fixture("sky", LinearGradient(colors: [.indigo, .black], startPoint: .topLeading,
+                                                        endPoint: .bottomTrailing).frame(width: 480, height: 270))
+        var item = MediaItem(id: "coast", title: "Coast", kind: .series, backdropURL: backdrop,
+                             logoURL: local, providerIDs: ["Tvdb": "42"]).taggingSource(library.account.id)
+        let query = MetadataQuery(item).forArtworkLanguage("en")
+        let key = ArtworkRouter.providerCacheKey(query: query, kind: .logo, source: .tvmaze)
+        await cache.store(online, for: key)
+        await cache.store(nil, for: ArtworkRouter.providerCacheKey(query: query, kind: .hero, source: .tvmaze))
+        let cards = library.cards
+        cards.artwork.applyPreset(.library)
+        cards.artwork.setOverride(.online, for: .continueWatching)
+        let window = offscreenWindow(size: CGSize(width: 640, height: 250))
+        defer { window.close() }
+        func pair(_ item: MediaItem) -> some View {
+            let release = UpcomingRelease(id: "release", titleKey: item.id, item: item, date: .now,
+                                          datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
+            return HStack(spacing: 16) {
+                MacResumeCardFace(item: item, style: .logoAndArtwork, details: .detailed, showsCaption: false)
+                    .frame(width: 300)
+                MacReleaseArtwork(release: release).frame(width: 300)
+            }
+            .frame(width: 640, height: 250).background(.black)
+            .environment(\.locale, Locale(identifier: "en")).environment(session)
+        }
+        let host = NSHostingView(rootView: pair(item))
+        window.contentView = host
+        window.orderBack(nil)
+        func check(onlineLeft: Bool, onlineRight: Bool, name: String) async throws {
+            let deadline = ContinuousClock.now + .seconds(4)
+            repeat {
+                try await Task.sleep(for: .milliseconds(30))
+                let frame = try renderedShelf(host)
+                func hasLogo(_ right: Bool, online: Bool) throws -> Bool {
+                    var hits = 0
+                    for y in stride(from: frame.pixelsHigh / 4, to: frame.pixelsHigh * 4 / 5, by: 4) {
+                        let start = right ? frame.pixelsWide / 2 : 0
+                        for x in stride(from: start, to: start + frame.pixelsWide / 2, by: 4) {
+                            let color = try XCTUnwrap(frame.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                            let difference = color.redComponent - color.blueComponent
+                            if color.greenComponent > 0.38 && (online ? difference < -0.4 : difference > 0.4) { hits += 1 }
+                        }
+                    }
+                    return hits > 30
+                }
+                let sky = try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 12, y: frame.pixelsHigh / 5)?.usingColorSpace(.sRGB))
+                if try sky.blueComponent > 0.55 && hasLogo(false, online: onlineLeft) && hasLogo(true, online: onlineRight) {
+                    try captureControl(frame, name: name)
+                    return
+                }
+            } while ContinuousClock.now < deadline
+            try captureControl(renderedShelf(host), name: name)
+            XCTFail("Unexpected logo source: \(name)")
+        }
+        try await check(onlineLeft: true, onlineRight: false, name: "Continue Watching online, Upcoming library")
+        cards.artwork.setOverride(.library, for: .continueWatching)
+        cards.artwork.setOverride(.online, for: .homeRows)
+        try await check(onlineLeft: false, onlineRight: true, name: "Continue Watching library, Upcoming online")
+        item.logoURL = blank
+        host.rootView = pair(item)
+        try await check(onlineLeft: true, onlineRight: true, name: "Blank library logo falls back to provider")
+        await cache.store(blank, for: key)
+        item.logoURL = local
+        host.rootView = pair(item)
+        try await check(onlineLeft: false, onlineRight: false, name: "Blank provider logo falls back to library")
+    }
+
     func testArtworkOverridesAreSearchableAndIsolatedFromHouseholdAndOtherViewers() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
