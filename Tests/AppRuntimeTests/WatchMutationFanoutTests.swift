@@ -42,6 +42,16 @@ final class WatchMutationFanoutTests: XCTestCase {
         XCTAssertNotNil(intent.trakt)
         XCTAssertTrue(intent.targets.isEmpty)
         XCTAssertFalse(intent.expansionPending)
+        let episode = MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 2,
+                                seriesID: "show", seasonID: "season", sourceAccountID: "origin")
+        coordinator.perform(.markWatched, on: episode, context: .init(orderedSiblings: [episode]))
+        XCTAssertEqual(queued.count, 2)
+        XCTAssertEqual(queued.last?.trakt?.episodeNumber, 2)
+        XCTAssertTrue(try XCTUnwrap(queued.last).targets.isEmpty)
+        let season = MediaItem(id: "season", title: "Season", kind: .season, seriesID: "show")
+        XCTAssertEqual(MediaItemActionCatalog.seasonWatchActions(for: season) {
+            coordinator.actions(for: $0, context: .none)
+        }, [.markWatched])
     }
 
     func testResetActionsRetainObservedServerTimeWithoutChangingTheActionClock() throws {

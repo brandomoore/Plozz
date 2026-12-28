@@ -20,7 +20,9 @@ extension TraktClient {
         }
         let byTitle = Dictionary(grouping: prior.records) { group.movies ? $0.movie?.ids.trakt : $0.show?.ids.trakt }
         guard byTitle[nil] == nil else { return try await category() }
-        let rows = try await watchedTitles(movies: group.movies, token: token, validate: validate)
+        guard let rows = try await watchedTitles(movies: group.movies, token: token, validate: validate) else {
+            return try await category()
+        }
         var result: [TraktHistoryRecord] = []
         var changed: [(Int, Int)] = []
         var seen = Set<Int>()
@@ -59,7 +61,7 @@ extension TraktClient {
 
     private func watchedTitles(
         movies: Bool, token: String, validate: @escaping @Sendable () async throws -> Void
-    ) async throws -> [TraktWatchedTitle] {
+    ) async throws -> [TraktWatchedTitle]? {
         let query = movies ? [] : [
             URLQueryItem(name: "extended", value: "noseasons"), URLQueryItem(name: "hidden", value: "true"),
             URLQueryItem(name: "specials", value: "true"), URLQueryItem(name: "count_specials", value: "true")
@@ -75,11 +77,20 @@ extension TraktClient {
         try Task.checkCancellation()
         try await validate()
         guard response.statusCode == 200 else { throw oauthError(data: data, response: response) }
-        // This is Trakt's unpaginated title summary, not its paginated minimal format.
-        guard data.count <= 32 * 1024 * 1024, !["Page", "Limit", "Page-Count", "Item-Count"].contains(where: {
-            response.value(forHTTPHeaderField: "X-Pagination-" + $0) != nil
-        }) else { throw TraktHistoryDiagnostics.incomplete("watches", "title-summary-pagination") }
-        return try JSONDecoder().decode([TraktWatchedTitle].self, from: data)
+        guard data.count <= 32 * 1024 * 1024 else { throw TrackerHistoryError.incompleteSnapshot }
+        // Never infer deletions from a partial title list. If Trakt paginates
+        // the summary, use verified category history unless this is the whole list.
+        func header(_ key: String) -> String? {
+            response.value(forHTTPHeaderField: "X-Pagination-" + key)
+        }
+        guard ["Page", "Limit", "Page-Count", "Item-Count"].contains(where: { header($0) != nil }) else {
+            return try JSONDecoder().decode([TraktWatchedTitle].self, from: data)
+        }
+        guard header("Page") == "1", header("Page-Count") == "1",
+              let count = header("Item-Count").flatMap(Int.init),
+              let limit = header("Limit").flatMap(Int.init), limit > 0, count <= limit else { return nil }
+        let titles = try JSONDecoder().decode([TraktWatchedTitle].self, from: data)
+        return titles.count == count ? titles : nil
     }
 }
 

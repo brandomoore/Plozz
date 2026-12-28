@@ -32,26 +32,31 @@ public struct MediaItemActionContext: Sendable, Equatable {
 public enum MediaItemActionCatalog {
     package static func supportsTrackerOnlyAction(_ action: MediaItemAction, item: MediaItem) -> Bool {
         switch action {
-        case .markUnwatched, .markWatchedUpToHere, .removeFromContinueWatching:
+        case .markUnwatched, .removeFromContinueWatching:
             // These are source-only operations, not tracker history deletions.
             return false
-        case .markWatched:
-            return (item.kind == .movie || item.kind == .episode) && !item.isExtra && !item.isTrailer && !item.isYouTubeTrailer
+        case .markWatched, .markWatchedUpToHere:
+            guard !item.isExtra, !item.isTrailer, !item.isYouTubeTrailer, !item.isUpcomingUnaired,
+                  !item.isMetadataOnlyEpisode else { return false }
+            if action == .markWatchedUpToHere { return item.kind == .episode && item.seriesID != nil }
+            return [.movie, .episode, .series].contains(item.kind) || (item.kind == .season && item.seriesID != nil)
         default:
             return true
         }
     }
 
-    /// Season containers do not reliably report aggregate watch state. Offer
-    /// both explicit operations, but only when the provider supports watch edits.
+    /// Season containers do not reliably report aggregate watch state. Ask
+    /// about both states without synthesizing an unsupported tracker deletion.
     public static func seasonWatchActions(
         for item: MediaItem,
-        availableActions: [MediaItemAction]
+        availableActions: (MediaItem) -> [MediaItemAction]
     ) -> [MediaItemAction] {
-        guard item.kind == .season,
-              availableActions.contains(.markWatched) || availableActions.contains(.markUnwatched)
-        else { return [] }
-        return [.markWatched, .markUnwatched]
+        guard item.kind == .season else { return [] }
+        var season = item
+        return [MediaItemAction.markWatched, .markUnwatched].filter { action in
+            season.isPlayed = action == .markUnwatched
+            return availableActions(season).contains(action)
+        }
     }
 
     /// The ordered actions to show for `item`.

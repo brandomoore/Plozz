@@ -133,7 +133,9 @@ An updated pause refreshes only the relevant current playback list. A watched
 change reads the affected kind's [watched-title summary](https://github.com/trakt/trakt-api/blob/dab7797de4e30bdd3fa0f98c0f8b5d8509845991/projects/api/src/contracts/users/subroutes/watched.ts)
 and fetches individual movie or show histories that need verification. The
 summary is not a change feed: it includes unchanged titles, but not their
-individual plays. A watch-date cursor alone would miss backdated plays,
+individual plays. If pagination headers do not prove the entire summary fits
+in the response, Plozz reads the affected category's verified history instead.
+A watch-date cursor alone would miss backdated plays,
 deletions and equal-count replacements. Bulk edits can read the affected kind
 when that takes fewer pages. Missing baselines or missing native IDs also
 require a broader read; an invalid or changing response cannot advance a revision.

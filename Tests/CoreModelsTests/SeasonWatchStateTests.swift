@@ -5,9 +5,10 @@ final class SeasonWatchStateTests: XCTestCase {
     func testSeasonMenuOffersBothStatesRegardlessOfContainerFlag() {
         for played in [false, true] {
             let season = MediaItem(id: "s2", title: "Season 2", kind: .season, isPlayed: played)
-            let available = MediaItemActionCatalog.actions(for: season, supportsWatchState: true)
             XCTAssertEqual(
-                MediaItemActionCatalog.seasonWatchActions(for: season, availableActions: available),
+                MediaItemActionCatalog.seasonWatchActions(for: season) {
+                    MediaItemActionCatalog.actions(for: $0, supportsWatchState: true)
+                },
                 [.markWatched, .markUnwatched]
             )
         }
@@ -18,12 +19,12 @@ final class SeasonWatchStateTests: XCTestCase {
         let unavailable: [[MediaItemAction]] = [[], [.refreshMetadata], [.browseFiles]]
         for available in unavailable {
             XCTAssertTrue(MediaItemActionCatalog.seasonWatchActions(
-                for: season, availableActions: available
+                for: season, availableActions: { _ in available }
             ).isEmpty)
         }
         let episode = MediaItem(id: "e1", title: "Episode", kind: .episode)
         XCTAssertTrue(MediaItemActionCatalog.seasonWatchActions(
-            for: episode, availableActions: [.markWatched]
+            for: episode, availableActions: { _ in [.markWatched] }
         ).isEmpty)
     }
 
