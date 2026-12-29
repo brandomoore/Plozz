@@ -11,6 +11,22 @@ import XCTest
 /// NEON point 5: instant, hitch-free tvOS Series & Season detail presentation.
 @MainActor
 final class SeriesDetailPresentationUITests: XCTestCase {
+    func testExtraArtworkFallsBackToCurrentMovieWithoutChangingPlayback() throws {
+        let backdrop = try XCTUnwrap(URL(string: "https://fixture.invalid/movie.jpg"))
+        let thumbnail = try XCTUnwrap(URL(string: "https://fixture.invalid/clip.jpg"))
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie, backdropURL: backdrop, sourceAccountID: "a")
+        var extra = MediaExtra(item: MediaItem(id: "clip", title: "Trailer", kind: .video, sourceAccountID: "a"), kind: .trailer)
+        func candidates() -> [URL] {
+            ExtrasRowView.cardItem(for: extra, parent: movie).artworkCandidates(for: .landscape, artworkPolicy: .extra)
+        }
+        XCTAssertEqual(candidates(), [backdrop])
+        XCTAssertNil(extra.playbackItem.backdropURL)
+        extra.item.posterURL = thumbnail
+        XCTAssertEqual(candidates(), [thumbnail, backdrop])
+        extra = extra.taggingSource("b")
+        XCTAssertEqual(candidates(), [thumbnail])
+    }
+
     /// A hero↔browser recede flips `isReceded`. Read in a leaf modifier, that
     /// must move the browser column without re-running the page body above it.
     func testRecedeOffsetMovesTheColumnWithoutReevaluatingItsParent() throws {

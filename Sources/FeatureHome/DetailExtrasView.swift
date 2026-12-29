@@ -21,7 +21,8 @@ struct DetailExtrasView: View {
     /// Leading inset so the cast row and chip strips align with the hero text
     /// above. Defaults to the standard screen padding.
     var leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding
-    /// Movie detail has no episode browser and stays visible.
+    var movieReceded: Binding<Bool>?
+    var onMovieRowEntered: (() -> Void)?
     var seriesReceded: Binding<Bool>?
     /// A series with a definitively empty season/episode browser has no lower
     /// focus target that could trigger recede, so Cast must be available directly.
@@ -116,12 +117,33 @@ struct DetailExtrasView: View {
         }
     }
 
+    private enum Row { case extras, cast, related }
+
+    private var firstRow: Row? {
+        if showsExtras && !extrasState.isLoading { return .extras }
+        if !item.detailCredits.isEmpty { return .cast }
+        if showsRelated && !relatedEntries.isEmpty { return .related }
+        return nil
+    }
+
+    @ViewBuilder
+    private func movieEntry(_ row: Row) -> some View {
+        #if os(tvOS)
+        if movieReceded != nil, firstRow == row {
+            // Only the leading row returns the page to the logo. Deeper
+            // sections keep native scrolling and their intrinsic heights.
+            SeriesBrowserRevealScrollGuard(isActive: false)
+        }
+        #endif
+    }
+
     var body: some View {
         if hasContent {
             VStack(alignment: .leading, spacing: castBottomSpacing) {
                 if showsExtras, let onSelectExtra {
                     ExtrasRowView(
                         state: extrasState,
+                        parent: item,
                         leadingInset: leadingInset,
                         spoilerSettings: spoilerSettings,
                         onFocusEntered: onCastFocusEntered,
@@ -129,6 +151,7 @@ struct DetailExtrasView: View {
                         onRetry: { onRetryExtras?() }
                     )
                     .environment(\.plozzMetrics, .standard)
+                    .background { movieEntry(.extras) }
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
                         suppressesFocus: suppressesFocus
@@ -150,6 +173,7 @@ struct DetailExtrasView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .focusSection()
                         #endif
+                        .background { movieEntry(.cast) }
                         .modifier(SeriesCastRevealModifier(
                             revealed: seriesContentRevealed,
                             suppressesFocus: suppressesFocus
@@ -164,6 +188,7 @@ struct DetailExtrasView: View {
                         onSelect: onSelectRelated
                     )
                     .environment(\.plozzMetrics, .standard)
+                    .background { movieEntry(.related) }
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
                         suppressesFocus: suppressesFocus
@@ -184,7 +209,44 @@ struct DetailExtrasView: View {
                 ))
                 .id("detail-extras-info")
             }
+            .modifier(MovieDetailStage(item: item, receded: movieReceded, onEntry: onMovieRowEntered))
         }
+    }
+}
+
+private struct MovieDetailStage: ViewModifier {
+    let item: MediaItem
+    let receded: Binding<Bool>?
+    let onEntry: (() -> Void)?
+    #if os(tvOS)
+    @Environment(\.detailEntranceSession) private var entrance
+    #endif
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if os(tvOS)
+        if let receded, let onEntry {
+            content
+                .disabled(entrance?.blocksNavigation == true && entrance?.isClosing != true)
+                .background {
+                    NativeFocusRegionObserver(ignoresPresentedFocus: true, onFocusEntered: onEntry)
+                }
+                .background(alignment: .top) {
+                    DetailRecededLogo(item: item, isReceded: receded)
+                }
+                .padding(.top, -SeriesEpisodeBrowserLayout.heroOverlap)
+                // Movies have no season picker. Rest the first heading at the
+                // series artwork keyline, but leave no empty slot on reveal.
+                .modifier(SeriesRecedeOffset(
+                    isReceded: receded,
+                    restingOffset: SeriesEpisodeBrowserLayout.browserRestDrop + SeriesEpisodeBrowserLayout.seasonBarHeight
+                ))
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
 

@@ -293,11 +293,7 @@ struct SeriesEpisodeBrowser<SeasonContent: View, EpisodeContent: View>: View {
         // chip found nothing. Here it draws in exactly the same place while
         // contributing no layout and no focus geometry at all.
         .background(alignment: .top) {
-            SeriesRecededLogo(series: series, isReceded: $isReceded)
-                .frame(maxWidth: .infinity)
-                .frame(height: SeriesEpisodeBrowserLayout.recededLogoHeight, alignment: .center)
-                .offset(y: -SeriesEpisodeBrowserLayout.recededLogoHeight)
-                .allowsHitTesting(false)
+            DetailRecededLogo(item: series, isReceded: $isReceded)
         }
         // NOTE: the resting drop is applied by the page, to the browser AND
         // everything below it together (see `SeriesDetailView`), so Cast and
@@ -489,8 +485,8 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 }
 #endif
 
-private struct SeriesRecededLogo: View {
-    let series: MediaItem
+struct DetailRecededLogo: View {
+    let item: MediaItem
     @Binding var isReceded: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -498,15 +494,15 @@ private struct SeriesRecededLogo: View {
     var body: some View {
         let revealed = isReceded
         HeroLogoArtwork(
-            references: series.artworkReferences(for: .logo),
+            references: item.artworkReferences(for: .logo),
             asyncFallbackURL: logoFallback,
-            displayedArtworkID: "detail:\(series.id)",
+            displayedArtworkID: "detail:\(item.id)",
             maxWidth: 620,
             maxHeight: SeriesEpisodeBrowserLayout.recededLogoHeight,
             constrainsToBounds: true,
             alignment: .center
         ) {
-            Text(series.title)
+            Text(item.title)
                 .font(.system(size: 64, weight: .bold))
                 .lineLimit(2)
                 .minimumScaleFactor(0.5)
@@ -528,11 +524,14 @@ private struct SeriesRecededLogo: View {
                     : SeriesHeroRevealTransition.logoExit),
             value: revealed
         )
+        .frame(maxWidth: .infinity)
+        .offset(y: -SeriesEpisodeBrowserLayout.recededLogoHeight)
+        .allowsHitTesting(false)
         .accessibilityHidden(!revealed)
     }
 
     private var logoFallback: HeroLogoFallback? {
-        let source = series
+        let source = item
         return HeroLogoFallback(for: source, localizedResolve: { language in
             await ArtworkRouter.shared.artworkURL(.logo, for: source, language: language)
         })

@@ -30,7 +30,7 @@ struct DetailHeroView: View, Equatable {
     ///
     /// `playButtonFocus` is deliberately absent: a `FocusState` binding drives
     /// focus through its own graph dependency, not through the view value.
-    /// The series binding belongs to this page for its lifetime; its value
+    /// The browser binding belongs to this page for its lifetime; its value
     /// updates the moving leaves independently of the hero inputs.
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item == rhs.item
@@ -40,7 +40,7 @@ struct DetailHeroView: View, Equatable {
             && lhs.offersParentNavigation == rhs.offersParentNavigation
             && lhs.presentsEpisodeStill == rhs.presentsEpisodeStill
             && lhs.actionItem == rhs.actionItem
-            && (lhs.seriesReceded == nil) == (rhs.seriesReceded == nil)
+            && (lhs.browserReceded == nil) == (rhs.browserReceded == nil)
             && lhs.scheduleLine == rhs.scheduleLine
             && lhs.spoilerSettings == rhs.spoilerSettings
             && lhs.playTitle == rhs.playTitle
@@ -137,7 +137,7 @@ struct DetailHeroView: View, Equatable {
     /// Watchlist is deliberately excluded: you save a *show*, not an episode, so
     /// it keeps targeting `item`.
     var actionItem: MediaItem?
-    var seriesReceded: Binding<Bool>?
+    var browserReceded: Binding<Bool>?
     /// A short air-schedule line for a still-airing series, e.g. "New episodes
     /// Fridays" or "New season Aug 5". `nil` when nothing is known.
     var scheduleLine: LocalizedStringResource? = nil
@@ -804,7 +804,7 @@ struct DetailHeroView: View, Equatable {
             ? Self.horizontalSafeAreaInset + PlozzTheme.Metrics.heroLeadingPadding
             : PlozzTheme.Metrics.screenVerticalPadding
         let unshiftedBottomInset = baseBottomInset
-            + (seriesReceded == nil ? 0 : SeriesEpisodeBrowserLayout.heroContentBottomLift)
+            + (browserReceded == nil ? 0 : SeriesEpisodeBrowserLayout.heroContentBottomLift)
         // Nudge the whole hero content block (logo → subtitle/metadata → Starring
         // → overview → action row) DOWN by roughly one action-button height (~70pt)
         // plus ~20pt of breathing room, per design — done by trimming the bottom
@@ -1087,10 +1087,10 @@ struct DetailHeroView: View, Equatable {
         // proposed width), never the full 1920pt panel.
         .frame(maxWidth: .infinity, minHeight: heroHeight, alignment: .bottomLeading)
         .frame(
-            height: seriesReceded == nil ? nil : heroHeight,
+            height: browserReceded == nil ? nil : heroHeight,
             alignment: .bottomLeading
         )
-        .modifier(SeriesHeroContentLiftModifier(seriesReceded: seriesReceded))
+        .modifier(DetailHeroContentLiftModifier(browserReceded: browserReceded))
         .modifier(DetailHeroContentReveal(isVisible: heroVisible || hasStagedEntrance, reduceMotion: reduceMotion))
         // The full-bleed backdrop lives in a `.background`, which by definition is
         // sized to the host and does NOT contribute to the host's measured size.
@@ -1156,7 +1156,7 @@ struct DetailHeroView: View, Equatable {
                 .padding(.bottom, bottomInset)
                 .contentTransition(.opacity)
                 .allowsHitTesting(false)
-                .modifier(SeriesHeroContentLiftModifier(seriesReceded: seriesReceded))
+                .modifier(DetailHeroContentLiftModifier(browserReceded: browserReceded))
                 .modifier(DetailHeroContentReveal(isVisible: heroVisible || hasStagedEntrance, reduceMotion: reduceMotion))
                 .detailEntranceStage(.metadata)
             }
@@ -1194,7 +1194,7 @@ struct DetailHeroView: View, Equatable {
                     && heroTrailerController.isPlaying
                     && heroTrailerController.isClaimed(by: .detail, itemID: backdrop.id)
                     && (heroActionRowFocus != nil || playButtonHasFocus || playButtonFocus?.wrappedValue == true),
-                isReceded: seriesReceded ?? .constant(false)
+                isReceded: browserReceded ?? .constant(false)
             )
             .padding(.top, 40)
         }
@@ -1413,7 +1413,7 @@ struct DetailHeroView: View, Equatable {
             width: Self.screenWidth,
             height: Self.screenHeight * heroHeightFraction,
             scrimTone: scrimTone,
-            receded: seriesReceded ?? .constant(false),
+            receded: browserReceded ?? .constant(false),
             trailerController: heroTrailerController,
             showsTrailer: heroBackground.settings.detailTrailerEnabled
                 && heroTrailerController.isShowing((backdropItem ?? item).id)
@@ -2215,13 +2215,13 @@ final class HeroPresentationCache {
     }
 }
 
-private struct SeriesHeroContentLiftModifier: ViewModifier {
+private struct DetailHeroContentLiftModifier: ViewModifier {
     @Binding var receded: Bool
-    let isSeries: Bool
+    let hasBrowser: Bool
 
-    init(seriesReceded: Binding<Bool>?) {
-        _receded = seriesReceded ?? .constant(false)
-        isSeries = seriesReceded != nil
+    init(browserReceded: Binding<Bool>?) {
+        _receded = browserReceded ?? .constant(false)
+        hasBrowser = browserReceded != nil
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2268,7 +2268,7 @@ private struct SeriesHeroContentLiftModifier: ViewModifier {
     }
 
     private func heroOffset(receded: Bool) -> CGFloat {
-        guard isSeries else { return 0 }
+        guard hasBrowser else { return 0 }
         // This is the resting layout, not optional animation travel.
         return receded
             ? -SeriesEpisodeBrowserLayout.heroContentRecedeLift

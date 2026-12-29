@@ -3,6 +3,64 @@ import ObjectiveC.runtime
 
 @MainActor
 final class DetailReturnFocusRemoteTests: XCTestCase {
+    func testMovieBrowserStartsWithFirstAvailableRow() throws {
+        continueAfterFailure = false
+        for (row, arguments) in [
+            ("Official Trailer", ["--movie-trailer"]),
+            ("Character", ["--related-empty"]),
+            ("Related Show", ["--cast-empty"])
+        ] {
+            let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+            app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser"] + arguments
+            app.launch()
+            defer { app.terminate() }
+            let play = app.buttons["detail-hero-play"]
+            XCTAssertTrue(play.waitForExistence(timeout: 20))
+            let first = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", row)).firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 10), app.debugDescription)
+            func capture(_ name: String) {
+                let shot = XCTAttachment(screenshot: app.screenshot())
+                shot.name = "\(row) \(name)"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            capture("hero")
+            XCTAssertTrue(play.hasFocus, app.debugDescription)
+            XCUIRemote.shared.press(.down)
+            Thread.sleep(forTimeInterval: 1.2)
+            capture("browser")
+            assertSeriesRowFocused(row, in: app)
+            assertSeriesFocusVisible(in: app)
+            if row != "Official Trailer" {
+                let title = app.staticTexts.matching(NSPredicate(format: "label == %@", "Night Crossing"))
+                    .allElementsBoundByIndex.first { $0.frame.midY > 0 && $0.frame.midY < 272 }
+                XCTAssertEqual(try XCTUnwrap(title).frame.midX, app.frame.midX, accuracy: 2)
+            }
+            let heading = row == "Official Trailer" ? "Extras" : (row == "Character" ? "Cast" : "Related")
+            let headingY = app.staticTexts[heading].frame.minY
+            XCTAssertTrue((240...300).contains(headingY), "No space should remain for absent rows: \(headingY)")
+            let position = first.frame.midY
+            if row == "Official Trailer" {
+                XCUIRemote.shared.press(.down)
+                assertSeriesRowFocused("Character", in: app)
+                assertSeriesFocusVisible(in: app)
+                XCUIRemote.shared.press(.up)
+                assertSeriesRowFocused(row, in: app)
+                Thread.sleep(forTimeInterval: 0.8)
+                XCTAssertEqual(first.frame.midY, position, accuracy: 2)
+            }
+            try withImmediateRemoteInput {
+                XCUIRemote.shared.press(.up)
+                XCUIRemote.shared.press(.down)
+            }
+            Thread.sleep(forTimeInterval: 1.2)
+            assertSeriesRowFocused(row, in: app)
+            XCTAssertEqual(first.frame.midY, position, accuracy: 2)
+            XCUIRemote.shared.press(.up)
+            XCTAssertTrue(play.hasFocus)
+        }
+    }
+
     func testReversingHeroReturnKeepsEpisodesOnTheirStage() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")

@@ -5,6 +5,7 @@ import SwiftUI
 
 struct ExtrasRowView: View {
     let state: LoadState<[MediaExtra]>
+    let parent: MediaItem
     var leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding
     var spoilerSettings: SpoilerSettings = .default
     var onFocusEntered: (() -> Void)?
@@ -34,7 +35,7 @@ struct ExtrasRowView: View {
         case .loaded(let extras) where !extras.isEmpty:
             MediaRowView(
                 title: Text("Extras"),
-                items: extras.map(\.item),
+                items: extras.map { Self.cardItem(for: $0, parent: parent) },
                 style: .landscape,
                 artworkPolicy: .extra,
                 spoilerSettings: spoilerSettings,
@@ -62,6 +63,23 @@ struct ExtrasRowView: View {
         default:
             EmptyView()
         }
+    }
+
+    // Use only the active library item's artwork, never a title search for
+    // generic clip names such as "Official Trailer". Playback uses the original.
+    static func cardItem(for extra: MediaExtra, parent: MediaItem) -> MediaItem {
+        var card = extra.item
+        guard parent.kind == .movie || parent.kind == .series,
+              card.sourceAccountID == nil || parent.sourceAccountID == nil
+                || card.sourceAccountID == parent.sourceAccountID else { return card }
+        let fallback = parent.artworkReferences(for: .landscapeCard)
+            + parent.artworkReferences(for: .detailBackdrop)
+            + parent.artworkReferences(for: .poster)
+        guard !fallback.isEmpty else { return card }
+        let native = card.artworkReferences(for: .landscapeCard) + card.artworkReferences(for: .detailBackdrop)
+        card.artworkSelections.removeAll { $0.placement == .detailBackdrop }
+        card.artworkSelections.append(.init(placement: .detailBackdrop, references: native + fallback))
+        return card
     }
 }
 

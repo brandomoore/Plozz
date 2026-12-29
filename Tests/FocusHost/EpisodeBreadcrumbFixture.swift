@@ -38,9 +38,11 @@ struct EpisodeBreadcrumbFixture: View {
                     .mediaItemActionHandler(model.actions)
                     .environment(\.seasonRequestContextID, model.actions.contextID)
                     .overlay(alignment: .topTrailing) {
-                        Text(verbatim: "\(item.id)|\(item.seasonID ?? "-")|\(item.sourceAccountID ?? "-")")
-                            .accessibilityIdentifier("breadcrumb-route")
-                            .allowsHitTesting(false)
+                        if !model.provider.movie {
+                            Text(verbatim: "\(item.id)|\(item.seasonID ?? "-")|\(item.sourceAccountID ?? "-")")
+                                .accessibilityIdentifier("breadcrumb-route")
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
         }
@@ -144,6 +146,8 @@ private final class EpisodeBreadcrumbModel {
     init() {
         let arguments = ProcessInfo.processInfo.arguments
         provider = EpisodeBreadcrumbProvider(
+            movie: arguments.contains("--movie-browser"),
+            trailer: arguments.contains("--movie-trailer"),
             isUpcoming: arguments.contains("--upcoming"),
             hasBrowser: arguments.contains("--series-navigation"),
             delaysChildren: arguments.contains("--delayed-series-entry"),
@@ -151,6 +155,7 @@ private final class EpisodeBreadcrumbModel {
             castCount: arguments.contains("--cast-empty") ? 0 : (arguments.contains("--cast-single") ? 1 : 12),
             relatedCount: arguments.contains("--related-empty") ? 0 : (arguments.contains("--related-single") ? 1 : 3)
         )
+        if provider.movie { EpisodeBreadcrumbProvider.seedMovieBackdrop() }
         episode = Self.detail(provider.episode, provider: provider)
         let related = provider.related
         let loader = RelatedTitlesLoader(
@@ -297,6 +302,8 @@ private final class MenuAppearanceObserver: UIView {
 }
 
 private struct EpisodeBreadcrumbProvider: MediaProvider {
+    let movie: Bool
+    let trailer: Bool
     let isUpcoming: Bool
     let hasBrowser: Bool
     let delaysChildren: Bool
@@ -313,10 +320,15 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
         )
     }
     var series: MediaItem {
-        var item = MediaItem(id: "show", title: "Fixture Show", kind: .series, overview: "Series plot",
+        var item = MediaItem(id: "show", title: movie ? "Night Crossing" : "Fixture Show",
+                             kind: movie ? .movie : .series, overview: movie ? "A ferry sets out on its final journey." : "Series plot",
                              providerIDs: isDiscovery ? ["Tmdb": "123"] : [:],
                              sourceAccountID: "breadcrumb-account")
         item.locallyValidatedPlayableSource = !isDiscovery
+        if movie {
+            item.backdropURL = Self.movieBackdrop
+            if trailer { item.logoURL = Self.movieLogo }
+        }
         if hasBrowser {
             item.people = (0..<castCount).map { index in
                 let i = index + 1
@@ -324,6 +336,34 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
             }
         }
         return item
+    }
+    private static let movieBackdrop = URL(string: "https://movie-browser.example.test/backdrop.png")!
+    private static let movieLogo = URL(string: "https://movie-browser.example.test/logo.png")!
+
+    @MainActor
+    static func seedMovieBackdrop() {
+        let logo = UIGraphicsImageRenderer(size: CGSize(width: 760, height: 110)).image { _ in
+            ("NIGHT CROSSING" as NSString).draw(at: .zero, withAttributes: [
+                .font: UIFont.italicSystemFont(ofSize: 86), .foregroundColor: UIColor.white
+            ])
+        }
+        guard let cache = ArtworkSession.shared.configuration.urlCache else {
+            preconditionFailure("Movie artwork fixture is unavailable")
+        }
+        for (url, image) in [(movieBackdrop, NativeComparisonPattern.makeImage()), (movieLogo, logo)] {
+            guard let bytes = image.pngData() else { preconditionFailure("Invalid fixture image") }
+            for variant in ArtworkImageVariant.allCases {
+                let target = variant.requestURL(for: url)
+                let response = HTTPURLResponse(url: target, statusCode: 200, httpVersion: nil,
+                                              headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=3600"])!
+                cache.storeCachedResponse(CachedURLResponse(response: response, data: bytes), for: URLRequest(url: target))
+            }
+        }
+    }
+
+    func extras(for itemID: String) async throws -> [MediaExtra] {
+        guard movie, trailer, itemID == "show" else { return [] }
+        return [MediaExtra(item: MediaItem(id: "clip", title: "Official Trailer", kind: .video), kind: .trailer)]
     }
     var episode: MediaItem {
         var item = MediaItem(
@@ -347,7 +387,7 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func item(id: String) async throws -> MediaItem { id == "show" ? series : episode }
     func children(of itemID: String) async throws -> [MediaItem] {
-        guard hasBrowser else { return [] }
+        guard hasBrowser, !movie else { return [] }
         if delaysChildren { try await Task.sleep(for: .seconds(8)) }
         if itemID == "show" {
             return [MediaItem(id: "season-2", title: "Season 2", kind: .season,

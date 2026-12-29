@@ -419,7 +419,7 @@ struct SeriesDetailView: View {
                         // the hero rests on the show, marking watched must not
                         // sweep the entire series.
                         actionItem: playTarget,
-                        seriesReceded: $isReceded,
+                        browserReceded: $isReceded,
                         scheduleLine: upcomingHeroLine,
                         spoilerSettings: spoilerSettings,
                         playTitle: playTarget.map { viewModel.playButtonTitle(for: $0) },
