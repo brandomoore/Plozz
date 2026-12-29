@@ -37,6 +37,8 @@ struct UpcomingCaptureFixture: View {
     @State private var isLoaded = false
     #if os(tvOS)
     @State private var navigationChrome = NavigationChromeModel()
+    @State private var sidebarFocus = NavigationDestinationFocusHandoff()
+    @State private var selectedRelease: MediaItem?
     @State private var tvSelection: NavigationRailDestination =
         ProcessInfo.processInfo.arguments.contains("--capture-home") ? .home : .upcoming
     #endif
@@ -45,7 +47,25 @@ struct UpcomingCaptureFixture: View {
     var body: some View {
         Group {
             #if os(tvOS)
-            if pinned {
+            if ProcessInfo.processInfo.arguments.contains("--capture-sidebar") {
+                NativeSidebarNavigation(selection: tvSelection, handoff: sidebarFocus, content:
+                    TabView(selection: $tvSelection) {
+                        ForEach([NavigationRailDestination.home, .upcoming], id: \.self) { destination in
+                            Tab(value: destination) {
+                                NativeSidebarFocusDestination(
+                                    destination: destination, selection: tvSelection, handoff: sidebarFocus,
+                                    content: page(home: destination == .home)
+                                )
+                            } label: {
+                                if destination == .home { Label("Home", systemImage: "house") }
+                                else { Label("Upcoming", systemImage: "calendar") }
+                            }
+                        }
+                    }
+                    .tabViewStyle(.sidebarAdaptable)
+                )
+                .environment(\.plozzNavigationStyle, .sidebar)
+            } else if pinned {
                 NavigationRailShell(
                     profile: Profile(name: "Viewer"), entries: [],
                     destinations: [.home, .upcoming], selection: $tvSelection,
@@ -69,7 +89,7 @@ struct UpcomingCaptureFixture: View {
                         default: AnyView(Label("Search", systemImage: "magnifyingglass"))
                         }
                     },
-                    profile: Profile(name: "Viewer"), onOpenProfileSwitcher: {}
+                    profile: Profile(name: "Viewer"), onOpenProfileSwitcher: {}, chrome: navigationChrome
                 )
             }
             #else
@@ -695,17 +715,33 @@ struct UpcomingCaptureFixture: View {
                         homeContent
                     }
                 } else {
-                    UpcomingView(
+                    let upcoming = UpcomingView(
                         model: fixture.home.upcoming,
                         interval: DateInterval(
                             start: Date().addingTimeInterval(-30 * 86_400),
                             end: Date().addingTimeInterval(90 * 86_400)
                         )
                     )
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("--capture-standard-agenda") {
+                        upcoming.standardAgenda()
+                    } else {
+                        upcoming
+                    }
+                    #else
+                    upcoming
+                    #endif
                 }
+            }
+            .mediaItemNavigator { selectedRelease = $0 }
+            .navigationDestination(item: $selectedRelease) { item in
+                Button {} label: { Text(verbatim: item.title) }
+                    .accessibilityIdentifier("upcoming.fixture.detail")
+                    .toolbar(.hidden, for: .tabBar)
             }
             .background { AppBackground(palette: palette) }
         }
+        .reportsNavigationDepth(selectedRelease == nil ? 0 : 1, to: navigationChrome)
     }
 
     @ViewBuilder

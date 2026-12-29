@@ -41,14 +41,11 @@ struct FeatureShot: View {
         case "view.music-sidebar": ready(MusicAlbumProbe(style: .sidebar))
         #endif
         #if DEBUG && os(tvOS)
-        case "view.upcoming-month-pinned", "view.upcoming-week-pinned", "view.upcoming-timeline-pinned",
-            "view.upcoming-month-busy", "view.upcoming-week-busy":
-            ready(UpcomingCaptureFixture(
-                calendarLayout: name.contains("-month") ? .month : name.contains("-week") ? .week : .timeline,
-                pinned: true
-            ))
-        #endif
-        #if DEBUG && !os(macOS)
+        case "view.upcoming-month-pinned", "view.upcoming-month-busy":
+            ready(UpcomingCaptureFixture(pinned: true))
+        case "view.upcoming-month":
+            ready(UpcomingCaptureFixture())
+        #elseif DEBUG && os(iOS)
         case "view.upcoming-month", "view.upcoming-week", "view.upcoming-month-busy", "view.upcoming-week-busy":
             ready(UpcomingCaptureFixture(calendarLayout: name.contains("-month") ? .month : .week))
         #endif

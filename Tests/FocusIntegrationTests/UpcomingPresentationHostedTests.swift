@@ -305,7 +305,7 @@ final class UpcomingPresentationHostedTests: XCTestCase {
             UpcomingFeedSnapshot(releases: releases)
         }
         var selected: [MediaItem] = []
-        let window = try host(UpcomingView(model: model, interval: .init(start: today, duration: 86_400))
+        let window = try host(UpcomingView(model: model, interval: .init(start: today, duration: 86_400)).standardAgenda()
             .environment(\.locale, Locale(identifier: "en_US"))
             .environment(\.plozzCardStyle, .borderless)
             .environment(\.plozzCardFocusStyle, .system)
@@ -317,7 +317,10 @@ final class UpcomingPresentationHostedTests: XCTestCase {
         }
         try await waitUntil { cards().count == 2 }
         let buttons = cards()
-        XCTAssertEqual(Set(buttons.compactMap(\.accessibilityValue)), ["S2 · E1", "S3 · E1"])
+        let date = today.formatted(.dateTime.month(.abbreviated).day().year())
+        XCTAssertEqual(Set(buttons.compactMap(\.accessibilityValue)), [
+            "Season 2 · Episode 1 · \(date)", "Season 3 · Episode 1 · \(date)"
+        ])
         for button in buttons { button.sendActions(for: .primaryActionTriggered) }
         XCTAssertEqual(selected, [item, item], "Presentation must not replace the real provider/navigation identity.")
     }
@@ -718,7 +721,7 @@ private struct PinnedUpcoming: View {
             profile: Profile(name: "Viewer"), entries: [],
             destinations: [.home, .upcoming], selection: $selection,
             onOpenProfileSwitcher: {}, chrome: chrome,
-            content: NavigationStack { UpcomingView(model: model, interval: interval) },
+            content: NavigationStack { UpcomingView(model: model, interval: interval).standardAgenda() },
             contentDestination: selection
         )
         .environment(chrome)

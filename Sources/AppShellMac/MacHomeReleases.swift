@@ -384,7 +384,7 @@ struct MacUpcomingPage: View {
                                 },
                                 droppedShows: model.droppedShows,
                                 canChange: { library.active && model.scopeKey == library.releaseScope }
-                            ) { release, _ in
+                            ) { release in
                                 MacCardFace(item: release.item, style: .poster,
                                             titleLogo: .off, showsCaption: false, showsStatus: false)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)

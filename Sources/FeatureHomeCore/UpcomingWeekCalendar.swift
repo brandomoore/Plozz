@@ -34,9 +34,7 @@ struct UpcomingWeekCalendar: View {
     var body: some View {
         let week = UpcomingCalendarWeek(containing: displayedWeek, calendar: calendar)
         VStack(alignment: .leading, spacing: 16) {
-            #if !DEBUG
             week.heading.font(.headline).foregroundStyle(palette.primaryText)
-            #endif
             HStack(spacing: 16) {
                 control(
                     Button { displayedWeek = week.previous } label: {

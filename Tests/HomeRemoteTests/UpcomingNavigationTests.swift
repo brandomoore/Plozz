@@ -30,7 +30,7 @@ final class UpcomingNavigationTests: XCTestCase {
         XCTAssertFalse(nextWeek.isHittable, "The week strip must scroll away rather than stay pinned.")
         XCTAssertFalse(app.buttons["upcoming.calendar"].isHittable, "The page header must scroll away too.")
         XCTAssertFalse(app.buttons["upcoming.filters"].isHittable)
-        XCTAssertFalse(app.buttons["upcoming.layout"].isHittable)
+        XCTAssertFalse(app.buttons["upcoming.layout"].exists)
         XCUIRemote.shared.press(.up)
         assertFocused(app.buttons.matching(NSPredicate(
             format: "label BEGINSWITH %@", "Upcoming day \(offset - 1)"
@@ -100,114 +100,139 @@ final class UpcomingNavigationTests: XCTestCase {
         attach(app, name: "Upcoming first release focused")
     }
 
-    func testLayoutMenuSharesTheDateHeaderAndRestoresFocus() {
-        let app = launch()
-        defer { app.terminate() }
-        let layout = app.buttons["upcoming.layout"]
-        let filters = app.buttons["upcoming.filters"]
-        let calendar = app.buttons["upcoming.calendar"]
-        XCTAssertTrue(layout.waitForExistence(timeout: 20), app.debugDescription)
-        assertFocused(today(in: app), in: app)
-        XCTAssertEqual(layout.value as? String, "Timeline")
-        XCTAssertEqual(app.staticTexts["upcoming.week.range"].frame.midY, layout.frame.midY, accuracy: 2)
-        XCTAssertEqual(calendar.frame.midY, layout.frame.midY, accuracy: 2)
-        moveFocus(to: calendar, in: app)
-        XCUIRemote.shared.press(.right)
-        assertFocused(filters, in: app)
-        XCUIRemote.shared.press(.right)
-        assertFocused(layout, in: app)
-        for name in ["Week", "Month"] {
-            chooseLayout(name, in: app)
-            let next = app.buttons["Next"]
-            let today = app.buttons["Today"]
-            XCTAssertEqual(next.frame.midY, layout.frame.midY, accuracy: 2)
-            XCTAssertEqual(filters.frame.midY, layout.frame.midY, accuracy: 2)
-            XCTAssertEqual(next.frame.height, today.frame.height, accuracy: 2)
-            XCTAssertEqual(next.frame.height, filters.frame.height, accuracy: 2)
-            XCTAssertEqual(today.frame.minX - app.buttons["Previous"].frame.maxX, next.frame.minX - today.frame.maxX, accuracy: 1)
-            XCTAssertLessThan(next.frame.maxX, filters.frame.minX)
-            XCTAssertLessThan(filters.frame.maxX, layout.frame.minX)
-            XCTAssertFalse(calendar.exists)
-        }
-        XCUIRemote.shared.press(.select)
-        let timeline = app.cells.containing(.any, identifier: "Timeline").firstMatch
-        XCTAssertTrue(timeline.waitForExistence(timeout: 5), app.debugDescription)
-        XCUIRemote.shared.press(.menu)
-        assertFocused(layout, in: app)
-        XCTAssertEqual(layout.value as? String, "Month")
-        chooseLayout("Timeline", in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocused(filters, in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocused(calendar, in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocused(app.buttons["Upcoming"], in: app)
-    }
+    func testCalendarWithPinnedRail() throws { try checkCalendar(navigation: "--capture-pinned") }
+    func testCalendarWithNativeSidebar() throws { try checkCalendar(navigation: "--capture-sidebar") }
+    func testCalendarWithTopBar() throws { try checkCalendar(navigation: "--capture-top") }
 
-    func testPinnedMonthStartsOnTodayAndRestoresTheHeader() {
-        let app = launch(sparse: false, fixture: "view.upcoming-month-busy")
+    private func checkCalendar(navigation: String) throws {
+        let app = launch(extraArguments: [navigation], standard: false)
         defer { app.terminate() }
-        let layout = app.buttons["upcoming.layout"]
+        let remote = XCUIRemote.shared
         let today = monthDay(Date(), in: app)
         XCTAssertTrue(today.waitForExistence(timeout: 20), app.debugDescription)
         assertFocused(today, in: app)
         XCTAssertTrue(today.isSelected)
-        XCUIRemote.shared.press(.select)
-        assertFocused(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "The Simpsons")).firstMatch, in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocused(today, in: app)
-        moveFocus(to: layout, in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocused(app.buttons["upcoming.filters"], in: app)
-        XCUIRemote.shared.press(.left)
+        XCTAssertFalse(app.buttons["upcoming.layout"].exists)
+        XCTAssertTrue(app.staticTexts["Nothing airs"].exists)
+        let first = firstRelease(in: app)
+        let later = app.buttons["Later upcoming movie"]
+        let filters = app.buttons["upcoming.filters"]
+        remote.press(.select)
+        assertFocused(first, in: app)
+        remote.press(.down)
+        assertFocused(later, in: app)
+        let laterDay = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 10, to: Date()))
+        XCTAssertTrue(monthDay(laterDay, in: app).isSelected)
+        remote.press(.left)
+        assertFocused(monthDay(laterDay, in: app), in: app)
+        remote.press(.select)
+        assertFocused(later, in: app)
+        remote.press(.select)
+        assertFocused(app.buttons["upcoming.fixture.detail"], in: app)
+        remote.press(.menu)
+        assertFocused(later, in: app)
+        remote.press(.up)
+        assertFocused(first, in: app)
+        remote.press(.up)
+        assertFocused(filters, in: app)
+        remote.press(.select)
+        XCTAssertTrue(app.cells.containing(.any, identifier: "Reset filters").firstMatch.waitForExistence(timeout: 5))
+        remote.press(.menu)
+        assertFocused(filters, in: app)
+        remote.press(.left)
         assertFocused(app.buttons["Next"], in: app)
-        XCUIRemote.shared.press(.left)
+        remote.press(.left)
         assertFocused(app.buttons["Today"], in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocused(app.buttons["Upcoming"], in: app)
-        XCUIRemote.shared.press(.right)
+        remote.press(.select)
+        XCTAssertTrue(today.isSelected)
+        remote.press(.right)
+        assertFocused(app.buttons["Next"], in: app)
+        remote.press(.select)
+        let nextMonth = try XCTUnwrap(Calendar.current.date(byAdding: .month, value: 1, to: Date()))
+        XCTAssertTrue(monthDay(nextMonth, in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(monthDay(nextMonth, in: app).isSelected)
+        remote.press(.left)
+        remote.press(.left)
+        assertFocused(app.buttons["Previous"], in: app)
+        remote.press(.select)
+        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        XCTAssertTrue(today.isSelected)
         assertFocused(app.buttons["Today"], in: app)
+        if navigation == "--capture-top" {
+            remote.press(.up)
+            assertFocused(app.buttons["top-navigation-upcoming"], in: app)
+            remote.press(.left)
+            assertFocused(app.buttons["top-navigation-home"], in: app)
+            remote.press(.right)
+            assertFocused(app.buttons["top-navigation-upcoming"], in: app)
+            remote.press(.down)
+            assertFocused(today, in: app)
+            remote.press(.select)
+        } else {
+            func destination(_ label: String) -> XCUIElement {
+                // The native sidebar focuses its enclosing cell on tvOS 27, the button on 26.
+                if #available(tvOS 27, *), navigation == "--capture-sidebar" {
+                    return app.cells.containing(.button, identifier: label).firstMatch
+                }
+                return app.buttons[label].firstMatch
+            }
+            remote.press(.left)
+            assertFocused(destination("Upcoming"), in: app)
+            remote.press(.up)
+            assertFocused(destination("Home"), in: app)
+            remote.press(.down)
+            assertFocused(destination("Upcoming"), in: app)
+            remote.press(.right)
+            assertFocused(app.buttons["Today"], in: app)
+            remote.press(.right)
+            assertFocused(app.buttons["Next"], in: app)
+            remote.press(.right)
+            assertFocused(filters, in: app)
+            remote.press(.down)
+        }
+        assertFocused(first, in: app)
+        attach(app, name: "Upcoming \(navigation) release return")
     }
 
-    func testMonthDaysAndTheirReleasesReachEachOther() throws {
-        let app = launch(sparse: false, extraArguments: ["--capture-calendar-edge"])
+    func testCalendarDirectionsAndOffscreenReleases() throws {
+        let app = launch(sparse: false, extraArguments: ["--capture-pinned", "--capture-many-days"], standard: false)
         defer { app.terminate() }
-        let layout = app.buttons["upcoming.layout"]
-        XCTAssertTrue(layout.waitForExistence(timeout: 20), app.debugDescription)
-        moveFocus(to: layout, in: app)
-        chooseLayout("Month", in: app)
-
+        let remote = XCUIRemote.shared
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
-        let weekEnd = try XCTUnwrap(calendar.dateInterval(of: .weekOfYear, for: today)?.end)
-        let monthEnd = try XCTUnwrap(calendar.dateInterval(of: .month, for: today)?.end)
-        let edge = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: min(weekEnd, monthEnd)))
-        let spokenDate = Date.FormatStyle(locale: Locale(identifier: "en_US")).weekday(.wide).month(.wide).day().year()
-
-        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "The Simpsons")).firstMatch
-        XCUIRemote.shared.press(.down)
-        assertFocused(first, in: app)
-        XCTAssertTrue(app.staticTexts[today.formatted(spokenDate)].exists)
-        XCUIRemote.shared.press(.left)
-        assertFocused(monthDay(today, in: app), in: app)
-        XCUIRemote.shared.press(.select)
-        assertFocused(first, in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocused(monthDay(today, in: app), in: app)
-
-        let steps = try XCTUnwrap(calendar.dateComponents([.day], from: today, to: edge).day)
-        for _ in 0..<steps {
-            XCUIRemote.shared.press(.right)
+        let todayButton = monthDay(today, in: app)
+        XCTAssertTrue(todayButton.waitForExistence(timeout: 20))
+        assertFocused(todayButton, in: app)
+        remote.press(.select)
+        assertFocused(app.buttons["The Simpsons"].firstMatch, in: app)
+        attach(app, name: "Upcoming portrait agenda")
+        for _ in 0..<3 { remote.press(.down) }
+        assertFocused(app.buttons["A saved movie"], in: app)
+        for offset in 3...12 {
+            remote.press(.down)
+            assertFocused(app.buttons["Upcoming day \(offset)"], in: app)
         }
+        remote.press(.up)
+        assertFocused(app.buttons["Upcoming day 11"], in: app)
+        let date = try XCTUnwrap(calendar.date(byAdding: .day, value: 11, to: today))
+        remote.press(.left)
+        assertFocused(monthDay(date, in: app), in: app)
+        attach(app, name: "Upcoming return to date")
+        let offset = calendar.component(.day, from: date) > 7 ? -7 : 7
+        let neighbor = try XCTUnwrap(calendar.date(byAdding: .day, value: offset, to: date))
+        remote.press(offset < 0 ? .up : .down)
+        assertFocused(monthDay(neighbor, in: app), in: app)
+        remote.press(offset < 0 ? .down : .up)
+        assertFocused(monthDay(date, in: app), in: app)
+        let weekEnd = try XCTUnwrap(calendar.dateInterval(of: .weekOfYear, for: date)?.end)
+        let monthEnd = try XCTUnwrap(calendar.dateInterval(of: .month, for: date)?.end)
+        let edge = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: min(weekEnd, monthEnd)))
+        let steps = try XCTUnwrap(calendar.dateComponents([.day], from: date, to: edge).day)
+        for _ in 0..<steps { remote.press(.right) }
         assertFocused(monthDay(edge, in: app), in: app)
-        XCTAssertTrue(app.staticTexts[edge.formatted(spokenDate)].exists)
-        guard weekEnd <= monthEnd else { return }
-        // The last column can have other releases alongside Severance.
-        let releases = app.scrollViews["upcoming.month.releases"]
-        XCTAssertTrue(releases.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Severance")).firstMatch.exists)
-        XCUIRemote.shared.press(.right)
-        assertFocused(releases, in: app)
-        XCUIRemote.shared.press(.left)
+        remote.press(.right)
+        assertFocused(app.buttons["Upcoming day \(11 + steps)"], in: app)
+        remote.press(.left)
         assertFocused(monthDay(edge, in: app), in: app)
     }
 
@@ -277,18 +302,6 @@ final class UpcomingNavigationTests: XCTestCase {
         return app.buttons[date.formatted(style)]
     }
 
-    private func chooseLayout(_ name: String, in app: XCUIApplication) {
-        let menu = app.buttons["upcoming.layout"]
-        XCUIRemote.shared.press(.select)
-        let choice = app.cells.containing(.any, identifier: name).firstMatch
-        XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
-        moveFocus(to: choice, in: app)
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
-        assertFocused(menu, in: app)
-        XCTAssertEqual(menu.value as? String, name)
-    }
-
     private func moveFocus(to target: XCUIElement, in app: XCUIApplication) {
         XCTAssertTrue(target.exists, app.debugDescription)
         for _ in 0..<24 {
@@ -306,15 +319,15 @@ final class UpcomingNavigationTests: XCTestCase {
         XCTFail("Could not reach \(target) using the remote: \(app.debugDescription)")
     }
 
-    private func launch(sparse: Bool = true, extraArguments: [String] = [], fixture: String? = nil) -> XCUIApplication {
+    private func launch(sparse: Bool = true, extraArguments: [String] = [], standard: Bool = true) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = [
-            "--upcoming-capture-fixture", "--capture-pinned",
+            "--upcoming-capture-fixture",
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
         ] + (sparse ? ["--capture-sparse"] : []) + extraArguments
+        if standard { app.launchArguments += ["--capture-pinned", "--capture-standard-agenda"] }
         app.launchEnvironment["PLZHFOCUS_STDOUT"] = "1"
-        app.launchEnvironment["PLOZZ_FEATURE_SHOT"] = fixture
         app.launch()
         return app
     }

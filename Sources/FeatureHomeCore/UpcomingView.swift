@@ -90,6 +90,16 @@
         @State private var showingCalendar = false
         private let interval: DateInterval
         private let trailingToolbar: TrailingToolbar
+        #if DEBUG && os(tvOS)
+        private var usesPrototype = true
+
+        // Keep the shipping agenda mounted in its own hosted and remote regression tests.
+        func standardAgenda() -> Self {
+            var view = self
+            view.usesPrototype = false
+            return view
+        }
+        #endif
 
         public init(
             model: UpcomingFeedModel, interval: DateInterval,
@@ -126,12 +136,30 @@
             }
             .toolbar { ToolbarItem(placement: .topBarLeading) { layoutPicker } }
             .tint(palette.primaryText)
+            #elseif DEBUG && os(tvOS)
+            if usesPrototype { tvCalendar } else { timeline }
             #else
             timeline
             #endif
         }
 
-        #if DEBUG && (os(iOS) || os(tvOS))
+        #if DEBUG && os(tvOS)
+        private var tvCalendar: some View {
+            VStack(alignment: .leading, spacing: PlozzTheme.Spacing.medium) {
+                calendarPage(UpcomingPeriod(selected: selectedDay, month: true, interval: calendarInterval, calendar: calendar))
+                if model.lastHiddenTitle != nil {
+                    Button("Undo hide", action: model.undoHide)
+                }
+            }
+            .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
+            .padding(.leading, navigationInset)
+            .padding(.top, topNavigationInsets.top)
+            .padding(.vertical, PlozzTheme.Spacing.medium)
+            .tint(palette.primaryText)
+        }
+        #endif
+
+        #if DEBUG && os(iOS)
         private var layoutPicker: some View {
             Menu {
                 Picker("View", selection: $model.layout) {
@@ -163,32 +191,21 @@
         }
 
         private var calendarPeriod: UpcomingPeriod {
-            #if os(tvOS)
-            let bounds = calendarInterval
-            #else
-            let bounds = interval
-            #endif
-            return UpcomingPeriod(selected: selectedDay, month: model.layout == .month, interval: bounds, calendar: calendar)
+            UpcomingPeriod(selected: selectedDay, month: model.layout == .month, interval: interval, calendar: calendar)
         }
+        #endif
 
-        private var detailWidth: CGFloat { (agendaContentWidth * 0.3).rounded() }
-
+        #if DEBUG && (os(iOS) || os(tvOS))
         @ViewBuilder private func calendarPage(_ period: UpcomingPeriod) -> some View {
             UpcomingCalendarPrototype(
                 period: period, releases: upcomingAgendaReleases(model.visibleReleases),
-                selected: $selectedDay, detailWidth: detailWidth,
+                selected: $selectedDay,
                 posterFraction: metrics.posterWidth / metrics.cardSlotWidth(for: .poster, cardStyle: cardStyle),
                 navigate: { navigate?($0) }, hide: model.hide, droppedShows: model.droppedShows
-            ) { release, tile in
-                if tile {
-                    FeaturedCardArtwork(item: release.item, size: CGSize(width: 240, height: 240),
-                                        release: release) { EmptyView() }
-                        .pictureOnly()
-                } else {
-                    PosterCardView(item: release.item, style: .poster) {}
-                        .artworkOnly(cornerRadius: 8, playbackTextSize: 0, playbackInset: 0,
-                                     showsPlaybackIndicators: false, showsCornerStatus: false)
-                }
+            ) { release in
+                PosterCardView(item: release.item, style: .poster) {}
+                    .artworkOnly(cornerRadius: 8, playbackTextSize: 0, playbackInset: 0,
+                                 showsPlaybackIndicators: false, showsCornerStatus: false)
             } hero: { release, size in
                 FeaturedCardArtwork(item: release.item, size: size, usesNativeClipping: true,
                                     subtitle: SeriesUpcoming.releaseLine(for: release), release: release) { EmptyView() }
@@ -201,14 +218,13 @@
                     .navigationEntryFocus(release.date >= selectedDay ? .content : nil)
             } entryMarker: {
                 AnyView(Color.clear.navigationEntryFocus(.content))
+            } filters: {
+                AnyView(UpcomingFilterMenu(model: model).buttonBorderShape(.circle))
             } status: {
                 UpcomingFeedStatus(model: model)
             }
             .environment(\.plozzArtworkArea, .homeRows)
             .plozzActionButton(role: .secondary)
-            #if os(tvOS)
-            .frame(height: period.month ? max(420, agendaHeight - headerHeight - headerSpacing) : nil)
-            #endif
             .onAppear { model.refreshIfStale() }
             #if os(iOS)
             if model.lastHiddenTitle != nil {
@@ -226,10 +242,6 @@
                         ScrollView {
                             #if os(tvOS)
                             VStack(alignment: .leading, spacing: headerSpacing) {
-                                #if DEBUG
-                                let period = model.layout == .timeline ? nil : calendarPeriod
-                                let header = tvHeader(period: period)
-                                #else
                                 let header = HStack(spacing: 32) {
                                     Text("Upcoming").font(.title.bold())
                                     Spacer()
@@ -238,18 +250,13 @@
                                         UpcomingFilterMenu(model: model)
                                     }
                                 }
-                                #endif
                                 header
                                     .plozzActionButton(role: .secondary)
                                     .focusSection()
                                     .navigationEntryFocus(.fallback)
                                     .id("upcoming.header")
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0.rounded() }
-                                #if DEBUG
-                                if let period { calendarPage(period) } else { timelineAgenda(visibleReleases) }
-                                #else
                                 timelineAgenda(visibleReleases)
-                                #endif
                             }
                             .padding(.vertical)
                             .padding(.horizontal, PlozzTheme.Metrics.screenPadding + metrics.railShadowClearance)
@@ -536,35 +543,6 @@
             )
         }
 
-        #if DEBUG
-        private func tvHeader(period: UpcomingPeriod?) -> some View {
-            let showsDetail = period?.month == true
-            return HStack(spacing: showsDetail ? UpcomingCalendarSpacing.detail : PlozzTheme.Spacing.medium) {
-                if let period {
-                    UpcomingPeriodHeader(period: period, selected: $selectedDay)
-                } else {
-                    UpcomingCalendarWeek(containing: displayedWeek, calendar: calendar).heading
-                        .font(.title3.bold())
-                        .foregroundStyle(palette.primaryText)
-                    Spacer()
-                    calendarButton.buttonBorderShape(.circle)
-                }
-                HStack(spacing: PlozzTheme.Spacing.medium) {
-                    if showsDetail {
-                        Text(selectedDay, format: .dateTime.weekday(.abbreviated).day())
-                            .font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.75)
-                            .accessibilityLabel(Text(selectedDay, format: .dateTime.weekday(.wide).month(.wide).day().year()))
-                            .accessibilityAddTraits(.isHeader)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    UpcomingFilterMenu(model: model)
-                        .buttonBorderShape(.circle)
-                    layoutPicker
-                }
-                .frame(width: showsDetail ? detailWidth : nil)
-            }
-        }
-        #endif
         #endif
     }
 

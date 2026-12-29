@@ -193,19 +193,20 @@ without a duplicate page title. The shared
 active-profile Settings control sits separately to their right, both in the
 Upcoming tab and when opened from a Home row.
 
-The **Debug-only calendar prototype** remembers Timeline (the default), Week
-or Month per profile. On TV the date range or month replaces the Upcoming
-title. The date controls, Filters and a top-right menu showing the current
-layout share one scrolling row. In Month the release column shows just the
-selected weekday and day number. Select a day with releases to move into its cards;
-Left returns to that day. Mobile uses a leading toolbar menu and Mac uses a
-segmented picker. All layouts use the same filtered feed. On TV and mobile,
-calendar artwork follows the Home rows preference, not Browse. Month uses
+The **Debug-only calendar prototype** on TV pairs a month grid with a scrolling
+list of portrait posters grouped by week. The grid keeps every date in place;
+the list skips empty days except the selected one. Select a date to focus its
+first release or the next available release. Moving up or down the list updates
+the selected date, and Left returns to it. Filters sit beside the first week
+heading. The shipping agenda remains available in the TV test fixture with
+`--capture-standard-agenda`.
+
+Mobile and Mac remember Timeline (the default), Week or Month per profile.
+Mobile uses a leading toolbar menu and Mac uses a segmented picker. Month uses
 Home's Upcoming artwork card for featured releases. Its logo lookup is shared
-with Continue Watching, which keeps its own artwork preference. Month days show
-one dot per release, up to five. On TV a day also shows its first release's
-text-free picture: Plex square art when the artwork settings allow it, otherwise
-a backdrop. The date and its dots share one leading edge.
+with Continue Watching, which keeps its own artwork preference. All layouts use
+the same filtered feed. On TV and mobile, calendar artwork follows the Home rows
+preference, not Browse. Month days show one dot per release, up to five.
 
 The partial-refresh footer applies to the entire feed, not the final date:
 it preserves Retry when history, requests, or release-date lookups fail, even

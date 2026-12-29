@@ -48,6 +48,7 @@ package struct UpcomingPeriodHeader: View {
     #if os(tvOS)
     // tvOS sizes the circular control from the width of its label.
     @ScaledMetric(relativeTo: .body) private var arrowLabelWidth: CGFloat = 36
+    @FocusState private var todayFocused: Bool
     #endif
 
     package init(period: UpcomingPeriod, selected: Binding<Date>) {
@@ -75,6 +76,9 @@ package struct UpcomingPeriodHeader: View {
             Spacer(minLength: 4)
             arrow(period.previous, forward: false)
             Button("Today") { selected = calendar.startOfDay(for: .now) }
+                #if os(tvOS)
+                .focused($todayFocused)
+                #endif
             arrow(period.next, forward: true)
         }
         #if os(tvOS)
@@ -84,7 +88,15 @@ package struct UpcomingPeriodHeader: View {
 
     private func arrow(_ target: Date?, forward: Bool) -> some View {
         Button {
-            if let target { selected = target }
+            guard let target else { return }
+            selected = target
+            #if os(tvOS)
+            // tvOS otherwise leaves the highlight on a disabled arrow at the feed boundary.
+            let month = calendar.dateInterval(of: .month, for: target)!
+            if forward ? month.end >= period.interval.end : month.start <= period.interval.start {
+                todayFocused = true
+            }
+            #endif
         } label: {
             Image(systemName: forward ? "chevron.forward" : "chevron.backward")
                 #if os(tvOS)
@@ -109,23 +121,24 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
     let hide: (UpcomingRelease) -> Void
     let droppedShows: DroppedShowsModel?
     let canChange: @MainActor () -> Bool
-    let artwork: (UpcomingRelease, _ tile: Bool) -> Artwork
+    let artwork: (UpcomingRelease) -> Artwork
     let hero: (UpcomingRelease, CGSize) -> Hero
     let card: (UpcomingRelease, CGFloat) -> Card
     let entryMarker: () -> AnyView
+    let filters: () -> AnyView
     let status: () -> Status
-    let detailWidth: CGFloat
     let posterFraction: CGFloat
 
     package init(
         period: UpcomingPeriod, releases: [UpcomingRelease], selected: Binding<Date>,
-        detailWidth: CGFloat = 0, posterFraction: CGFloat = 1,
+        posterFraction: CGFloat = 1,
         navigate: @escaping (MediaItem) -> Void, hide: @escaping (UpcomingRelease) -> Void,
         droppedShows: DroppedShowsModel? = nil, canChange: @escaping @MainActor () -> Bool = { true },
-        @ViewBuilder artwork: @escaping (UpcomingRelease, _ tile: Bool) -> Artwork,
+        @ViewBuilder artwork: @escaping (UpcomingRelease) -> Artwork,
         @ViewBuilder hero: @escaping (UpcomingRelease, CGSize) -> Hero,
         @ViewBuilder card: @escaping (UpcomingRelease, CGFloat) -> Card,
         entryMarker: @escaping () -> AnyView = { AnyView(EmptyView()) },
+        filters: @escaping () -> AnyView = { AnyView(EmptyView()) },
         @ViewBuilder status: @escaping () -> Status
     ) {
         self.period = period
@@ -139,8 +152,8 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         self.hero = hero
         self.card = card
         self.entryMarker = entryMarker
+        self.filters = filters
         self.status = status
-        self.detailWidth = detailWidth
         self.posterFraction = posterFraction
     }
 
@@ -154,8 +167,6 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let wide = true
     private let gap: CGFloat = 16
-    /// Keeps a lifted card and its shadow inside the scrolling release list.
-    private let focusRoom: CGFloat = 40
     #elseif os(macOS)
     private let wide = true
     private let gap: CGFloat = 8
@@ -178,31 +189,33 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
 
     package var body: some View {
         let groups = Dictionary(grouping: releases) { calendar.startOfDay(for: $0.date) }
+        #if os(tvOS)
+        HStack(alignment: .top, spacing: UpcomingCalendarSpacing.column) {
+            VStack(spacing: gap) {
+                UpcomingPeriodHeader(period: period, selected: $selected)
+                grid(groups: groups)
+            }
+            .frame(maxWidth: .infinity)
+            Divider()
+            agenda(groups)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .focusSection()
+        }
+        #else
         Group {
             if period.month && wide {
                 HStack(alignment: .top, spacing: UpcomingCalendarSpacing.detail) {
                     VStack(spacing: gap) {
-                        #if !os(tvOS)
                         UpcomingPeriodHeader(period: period, selected: $selected)
-                        #endif
                         grid(groups: groups)
                     }
-                    #if os(tvOS)
-                    detail(groups)
-                        .frame(width: detailWidth)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .focusSection()
-                    #else
                     ScrollView { detail(groups).padding(.horizontal, 12) }
                         .id(selected)
                         .containerRelativeFrame(.horizontal) { width, _ in width * 0.32 }
-                    #endif
                 }
             } else {
                 VStack(spacing: gap) {
-                    #if !os(tvOS)
                     UpcomingPeriodHeader(period: period, selected: $selected)
-                    #endif
                     if !period.month && releases.isEmpty {
                         status().frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if period.month {
@@ -211,11 +224,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                             detail(groups).padding(.top)
                         }
                     } else if wide {
-                        #if os(tvOS)
-                        weekColumns(groups: groups)
-                        #else
                         ScrollView { weekColumns(groups: groups) }
-                        #endif
                     } else {
                         weekList(groups: groups)
                     }
@@ -245,8 +254,10 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                date >= period.interval.start, date < period.interval.end { selected = date }
         }
         #endif
+        #endif
     }
 
+    #if !os(tvOS)
     private func weekColumns(groups: [Date: [UpcomingRelease]]) -> some View {
         let columnGap = UpcomingCalendarSpacing.column
         let width = max(0, (weekWidth - 6 * columnGap) / 7)
@@ -273,9 +284,6 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .top)
-                #if os(tvOS)
-                .focusSection()
-                #endif
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { weekWidth = $0.rounded(.down) }
@@ -301,6 +309,8 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
             .id(period.days.first)
         }
     }
+
+    #endif
 
     private func grid(groups: [Date: [UpcomingRelease]]) -> some View {
         let rows = (period.leading + period.days.count + 6) / 7
@@ -342,23 +352,14 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         let chosen = calendar.isDate(day, inSameDayAs: selected)
         let shape = RoundedRectangle(cornerRadius: tileRadius)
         #if os(tvOS)
-        // Without art the tile stays plain: a placeholder glyph would collide with the date.
-        let pictured = items.first {
-            !($0.item.artworkReferences(for: .squareHero) + $0.item.artworkReferences(for: .homeHero)).isEmpty
-        }
         let focused = focusedDay == day
-        let outlined = chosen && !focused
-        let outline = palette.primaryText.opacity(0.5)
-        let ring: CGFloat = 2
-        #else
-        let outlined = chosen
-        let outline = palette.primaryText
-        let ring: CGFloat = wide ? 3 : 2
         #endif
         return Button {
             selected = day
             #if os(tvOS)
-            focusedRelease = items.first?.id
+            if let target = releases.first(where: { $0.date >= day }) {
+                focusedRelease = target.id
+            }
             #endif
         } label: {
             ZStack {
@@ -366,36 +367,19 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                 shape.fill(palette.backgroundBase)
                 Group {
                     shape.fill(chosen ? palette.fill : palette.fillSubtle)
-                    #if os(tvOS)
-                    // Tiles here are big enough for the show's picture; elsewhere
-                    // it stays in the day's details and the tile reads as a count.
-                    if let pictured {
-                        artwork(pictured, true)
-                        LinearGradient(stops: ArtworkGradientRamp.fadingStops(peak: 0.75, from: 0, to: 0.9),
-                                       startPoint: .top, endPoint: .bottom)
-                    }
-                    // The date sits in the corner, so its dots start where its digits do.
-                    VStack(alignment: .dateLeading, spacing: dotSize * 0.5) {
-                        dayNumber(day, overArtwork: pictured != nil)
-                        releaseDots(items.count, overArtwork: pictured != nil)
-                    }
-                    .padding(dayInset)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    #else
                     VStack(spacing: dotSize) {
                         dayNumber(day)
                         releaseDots(items.count)
                     }
                     .padding(.vertical, dayInset)
-                    #endif
                 }
                 .opacity(day < calendar.startOfDay(for: .now) && !chosen ? 0.4 : 1)
             }
             .frame(height: height)
             .clipShape(shape)
-            .overlay {
-                if outlined { shape.strokeBorder(outline, lineWidth: ring) }
-            }
+            #if !os(tvOS)
+            .overlay { if chosen { shape.strokeBorder(palette.primaryText, lineWidth: wide ? 3 : 2) } }
+            #endif
             .contentShape(shape)
             #if os(tvOS)
             .hoverEffect(.highlight)
@@ -405,8 +389,8 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         .buttonStyle(.borderless)
         .buttonBorderShape(.roundedRectangle(radius: tileRadius))
         .focused($focusedDay, equals: day)
-        // Spatial entry from the rail can otherwise select a later week before the page hands off focus.
-        .disabled(!hasEnteredGrid && !chosen)
+        // Rail entry and the return from a release must land on the highlighted date.
+        .disabled((!hasEnteredGrid || focusedRelease != nil) && !chosen)
         // The system enlarges tiles this small by about 27%; this keeps the lift inside the gaps.
         .scaleEffect(focused ? 0.87 : 1)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: focused)
@@ -422,7 +406,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
     }
 
     #if os(tvOS)
-    private var dotSize: CGFloat { 12 * textScale }
+    private var dotSize: CGFloat { 8 * textScale }
     #else
     private var dotSize: CGFloat { (wide ? 6 : 4.5) * textScale }
     #endif
@@ -430,7 +414,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
     /// One dot per release, as many as fit up to five, under the date. A numeral
     /// here would read as another date. Days without releases keep the row so
     /// numbers line up.
-    private func releaseDots(_ count: Int, overArtwork: Bool = false) -> some View {
+    private func releaseDots(_ count: Int) -> some View {
         ViewThatFits(in: .horizontal) {
             ForEach([5, 4, 3, 2], id: \.self) { limit in
                 HStack(spacing: dotSize * 0.6) {
@@ -440,72 +424,114 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                 }
             }
         }
-        .foregroundStyle(overArtwork ? AnyShapeStyle(.white) : AnyShapeStyle(palette.secondaryText))
+        .foregroundStyle(palette.secondaryText)
         .frame(height: dotSize)
         .accessibilityHidden(true)
     }
 
-    /// The filled circle always means today; selection is an outline, and focus on tvOS is the system's.
-    private func dayNumber(_ day: Date, overArtwork: Bool = false) -> some View {
+    private func dayNumber(_ day: Date, inRow: Bool = false) -> some View {
         let today = calendar.isDateInToday(day)
-        #if os(tvOS)
-        // Every date starts at the same two-digit edge; today stays centred in its circle.
-        let number = ZStack(alignment: today ? .center : .leading) {
-            Text(28, format: .number).hidden()
-            Text(day, format: .dateTime.day())
-        }
-        .alignmentGuide(.dateLeading) { $0[.leading] }
-        #else
-        let number = Text(day, format: .dateTime.day())
-        #endif
-        return number
+        let ink = inRow ? AnyShapeStyle(.primary) : AnyShapeStyle(palette.primaryText)
+        return Text(day, format: .dateTime.day())
             .font(.subheadline.weight(.semibold)).monospacedDigit()
-            .foregroundStyle(today ? palette.onAccent : overArtwork ? .white : palette.primaryText)
+            .foregroundStyle(today ? AnyShapeStyle(palette.onAccent) : ink)
             .frame(width: dayCircle, height: dayCircle)
             .background { if today { Circle().fill(palette.accent) } }
     }
 
+    #if os(tvOS)
+    private func agenda(_ groups: [Date: [UpcomingRelease]]) -> some View {
+        let days = Set(groups.keys).union([selected]).sorted()
+        let first = releases.first { $0.date >= selected }?.id
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: gap) {
+                    ForEach(Array(days.enumerated()), id: \.element) { index, day in
+                        let items = groups[day] ?? []
+                        let week = calendar.dateInterval(of: .weekOfYear, for: day)!
+                        let startsWeek = index == 0 || days[index - 1] < week.start
+                        if index != 0 { Divider() }
+                        if startsWeek {
+                            HStack(spacing: gap) {
+                                UpcomingWeekHeading(week: week)
+                                Spacer(minLength: 0)
+                                if index == 0 { filters() }
+                            }
+                            .padding(.bottom, gap)
+                            .focusSection()
+                        }
+                        if items.isEmpty, !releases.isEmpty {
+                            HStack(spacing: gap) {
+                                Text(day, format: .dateTime.weekday().month().day())
+                                Text("Nothing airs").foregroundStyle(.secondary)
+                            }
+                            .font(.subheadline)
+                            .id(day)
+                        }
+                        ForEach(items) { release in
+                            Button { navigate(release.item) } label: {
+                                HStack(spacing: UpcomingCalendarSpacing.column) {
+                                    VStack(spacing: 0) {
+                                        Text(day, format: .dateTime.weekday(.abbreviated)).font(.caption)
+                                        dayNumber(day, inRow: true)
+                                    }
+                                    .frame(width: dayCircle * 1.5)
+                                    .opacity(release.id == items.first?.id ? 1 : 0)
+                                    artwork(release).frame(width: dayCircle * 2, height: dayCircle * 3)
+                                    caption(release)
+                                    Spacer(minLength: 0)
+                                }
+                                .foregroundStyle(focusedDay == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(palette.primaryText))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .focused($focusedRelease, equals: release.id)
+                            .disabled(focusedDay != nil && release.id != first)
+                            .accessibilityLabel(Text(verbatim: release.item.title))
+                            .accessibilityValue(Text("\(day, format: .dateTime.weekday().month().day()) \(Text(release.cardCue))"))
+                            .contextMenu { releaseMenu(release) }
+                            .id(release.id)
+                        }
+                    }
+                    status()
+                }
+                .padding(.horizontal, gap * 2)
+            }
+            .scrollIndicators(.hidden)
+            .padding(.horizontal, -gap)
+            .accessibilityIdentifier("upcoming.month.releases")
+            .onChange(of: selected) { _, day in
+                guard focusedRelease == nil else { return }
+                if let target = groups[day]?.first {
+                    proxy.scrollTo(target.id)
+                } else {
+                    proxy.scrollTo(day)
+                }
+            }
+            .onChange(of: focusedRelease) { _, id in
+                if let release = releases.first(where: { $0.id == id }) {
+                    selected = calendar.startOfDay(for: release.date)
+                }
+            }
+        }
+    }
+    #else
     private func detail(_ groups: [Date: [UpcomingRelease]]) -> some View {
         let end = calendar.dateInterval(of: .weekOfYear, for: selected)!.end
         let later = groups.filter { $0.key > selected && $0.key < end }.values.reduce(0) { $0 + $1.count }
         let items = groups[selected] ?? []
         return VStack(alignment: .leading, spacing: 16) {
-            #if !os(tvOS)
             Text(selected, format: .dateTime.weekday(.wide).month(.abbreviated).day())
                 .font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.75)
                 .accessibilityAddTraits(.isHeader)
-            #endif
             if releases.isEmpty {
                 status()
             } else {
-                #if os(tvOS)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
-                        ForEach(items) { feature($0, aspect: items.count > 2 ? 2.6 : 16.0 / 9) }
-                        detailFooter(isEmpty: items.isEmpty, later: later)
-                    }
-                    .padding(.horizontal, focusRoom)
-                    .padding(.vertical, 20)
-                }
-                .id(selected)
-                .accessibilityIdentifier("upcoming.month.releases")
-                .scrollIndicators(.hidden)
-                .mask {
-                    VStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 40)
-                    }
-                }
-                .padding(.horizontal, -focusRoom)
-                .padding(.top, -16)
-                #else
                 if let first = items.first {
                     feature(first)
                     if items.count > 1 { dayReleases(Array(items.dropFirst()), day: selected) }
                 }
                 detailFooter(isEmpty: items.isEmpty, later: later)
-                #endif
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -529,22 +555,17 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                 }
                 .clipShape(RoundedRectangle(cornerRadius: tileRadius))
         }
-        #if os(tvOS)
-        .buttonStyle(.card)
-        .buttonBorderShape(.roundedRectangle(radius: tileRadius))
-        .focused($focusedRelease, equals: release.id)
-        .zIndex(focusedRelease == release.id ? 1 : 0)
-        #else
         .buttonStyle(.plain)
-        #endif
         .contextMenu { releaseMenu(release) }
     }
+    #endif
 
     @ViewBuilder private func releaseMenu(_ release: UpcomingRelease) -> some View {
         Button("Hide title") { hide(release) }
         DropShowMenuButton(item: release.item, model: droppedShows, isCurrent: canChange)
     }
 
+    #if !os(tvOS)
     private func dayReleases(_ items: [UpcomingRelease], day: Date) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if day < period.interval.start || day >= period.interval.end {
@@ -555,7 +576,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
             ForEach(items) { release in
                 Button { navigate(release.item) } label: {
                     HStack(spacing: 14) {
-                        poster(release).frame(width: wide ? 80 : 48, height: wide ? 120 : 72)
+                        artwork(release).frame(width: wide ? 80 : 48, height: wide ? 120 : 72)
                         caption(release)
                         Spacer(minLength: 0)
                     }
@@ -567,6 +588,8 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    #endif
 
     private func caption(_ release: UpcomingRelease) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -581,18 +604,29 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         }
     }
 
-    private func poster(_ release: UpcomingRelease) -> some View {
-        artwork(release, false)
-    }
 }
 
 #if os(tvOS)
-private extension HorizontalAlignment {
-    enum DateLeading: AlignmentID {
-        static func defaultValue(in dimensions: ViewDimensions) -> CGFloat { dimensions[.leading] }
-    }
+private struct UpcomingWeekHeading: View {
+    let week: DateInterval
+    @Environment(\.calendar) private var calendar
 
-    static let dateLeading = HorizontalAlignment(DateLeading.self)
+    var body: some View {
+        let last = calendar.date(byAdding: .day, value: -1, to: week.end)!
+        let next = calendar.date(byAdding: .weekOfYear, value: 1, to: Date())!
+        HStack(spacing: UpcomingCalendarSpacing.control) {
+            if week.contains(.now) {
+                Text("This week").font(.title3.bold())
+            } else if week.contains(next) {
+                Text("Next week").font(.title3.bold())
+            }
+            Text(week.start..<last, format: .interval.month(.abbreviated).day())
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .accessibilityAddTraits(.isHeader)
+    }
 }
 #endif
 #endif
