@@ -46,6 +46,7 @@ struct DetailHeroView: View, Equatable {
             && lhs.spoilerSettings == rhs.spoilerSettings
             && lhs.playTitle == rhs.playTitle
             && lhs.showsPlayPlaceholder == rhs.showsPlayPlaceholder
+            && lhs.movieStreamCheck == rhs.movieStreamCheck
             && lhs.isRetryingPlaybackInventory == rhs.isRetryingPlaybackInventory
             && lhs.allowsDeferredActivation == rhs.allowsDeferredActivation
             && lhs.deferredActionOwner == rhs.deferredActionOwner
@@ -151,6 +152,7 @@ struct DetailHeroView: View, Equatable {
     var onPlayDisc: ((DiscPlaybackBehavior) -> Void)? = nil
     var onPlayExternal: ((ExternalPlayer) -> Void)? = nil
     var showsPlayPlaceholder: Bool = false
+    var movieStreamCheck: ItemDetailViewModel.MovieStreamCheck?
     var onRetryPlaybackInventory: (() -> Void)?
     var isRetryingPlaybackInventory = false
     /// The parent cancels deferred input when covered or when episode browsing changes the target.
@@ -1297,6 +1299,7 @@ struct DetailHeroView: View, Equatable {
         }
         switch pending.kind {
         case .play:
+            guard movieStreamCheck == nil else { cancelPendingPrimaryAction(); return }
             if let onRetryPlaybackInventory, !isRetryingPlaybackInventory {
                 preparePrimaryAction()
                 onRetryPlaybackInventory()
@@ -1424,7 +1427,7 @@ struct DetailHeroView: View, Equatable {
         let liveResumeText = opensMenu ? nil : resumeText
         let sizingText = reservedResumeText ?? liveResumeText
         let button = Button {
-            guard !isRetryingPlaybackInventory, pendingPrimaryAction == nil else { return }
+            guard movieStreamCheck != .checking, !isRetryingPlaybackInventory, pendingPrimaryAction == nil else { return }
             if let onRetryPlaybackInventory {
                 preparePrimaryAction()
                 onRetryPlaybackInventory()
@@ -1440,7 +1443,13 @@ struct DetailHeroView: View, Equatable {
                 if let sizingText, !opensMenu, onRetryPlaybackInventory == nil {
                     playResumeSizer(remaining: sizingText).hidden()
                 }
-                if onRetryPlaybackInventory != nil {
+                if movieStreamCheck == .checking {
+                    ProgressView().controlSize(.small)
+                        .tint(playButtonHasFocus || colorScheme == .light ? .black : .white)
+                        .accessibilityLabel("Loading")
+                } else if movieStreamCheck == .failed {
+                    Label("Try Again", systemImage: "arrow.clockwise")
+                } else if onRetryPlaybackInventory != nil {
                     NoStreamsButtonLabel(
                         isLoading: isRetryingPlaybackInventory,
                         onLight: playButtonHasFocus || colorScheme == .light

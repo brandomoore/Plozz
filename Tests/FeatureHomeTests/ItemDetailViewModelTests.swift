@@ -343,6 +343,42 @@ final class ItemDetailViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state.value?.item.usesProviderRatings, false)
     }
 
+    func testMoviePointerRequiresLiveInventoryBeforeOfferingPlay() async throws {
+        let seed = MediaItem(id: "film", title: "Film", kind: .movie)
+        var pointer = seed
+        pointer.filePresentationEvidence = .streamPointer("r1")
+        let provider = FakeMediaProvider(allItems: [pointer])
+        provider.playbackInventoryRequiresEnrichment = true
+        let vm = ItemDetailViewModel(provider: provider, itemID: seed.id, initialItem: seed,
+                                     sourceAccountID: "server", onlineTrailerResolver: { _ in [] })
+        defer { vm.suspendEnrichment() }
+        XCTAssertEqual(vm.movieStreamCheck(for: seed), .checking)
+        await vm.load()
+        let item = try XCTUnwrap(vm.state.value?.item)
+        XCTAssertEqual(vm.movieStreamCheck(for: item), .checking)
+        XCTAssertNil(vm.movieStreamCheck(for: item.taggingSource("other")))
+        XCTAssertNil(vm.movieStreamCheck(for: seed), "Ordinary files do not need a second lookup.")
+        provider.playbackItemHandler = { _ in throw URLError(.timedOut) }
+        await vm.checkMovieStreams(for: item)
+        XCTAssertEqual(vm.movieStreamCheck(for: item), .failed)
+        XCTAssertFalse(vm.hasNoPlaybackStreams(for: item))
+        provider.playbackItemHandler = { _ in throw StreamingQualityError.noStreams }
+        await vm.checkMovieStreams(for: item)
+        XCTAssertTrue(vm.hasNoPlaybackStreams(for: item))
+        XCTAssertEqual(vm.movieStreamCheck(for: item), .unavailable)
+        provider.playbackItemHandler = { _ in
+            var available = seed
+            available.filePresentationEvidence = .resolved("r1")
+            available.versions = [.init(id: "real")]
+            return available
+        }
+        await vm.retryPlaybackInventory(for: item)
+        let available = try XCTUnwrap(vm.state.value?.item)
+        XCTAssertFalse(vm.hasNoPlaybackStreams(for: available))
+        XCTAssertNil(vm.movieStreamCheck(for: available))
+        XCTAssertEqual(available.versions.map(\.id), ["real"])
+    }
+
     func testConfirmedNoStreamsReplacesStaleInventoryAndExplicitRetryCanRecover() async throws {
         for isEpisode in [false, true] {
             let root = MediaItem(id: "root", title: "Title", kind: isEpisode ? .series : .movie)

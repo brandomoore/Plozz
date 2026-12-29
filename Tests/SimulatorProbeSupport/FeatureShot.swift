@@ -32,6 +32,8 @@ struct FeatureShot: View {
             PlayerMotionReview(name: name, mounted: mounted)
         case "view.version-recovery":
             ready(PlaybackFailureFixture(versions: Self.recoveryVersions()))
+        case "view.movie-no-streams":
+            ready(DetailSelectionFixture(noStreams: true))
         case "view.media-list", "view.media-list-rtl", "view.row-list", "view.watchlist-list",
              "view.media-grid", "view.row-grid", "view.watchlist-grid":
             ready(MediaListFixture(name: name)

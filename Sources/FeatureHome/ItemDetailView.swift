@@ -39,6 +39,8 @@ public struct ItemDetailView: View {
     @State private var pageIdentity = UUID()
     @State private var isPageVisible = false
     @State private var playbackPreparation = DetailPlaybackPreparationCoordinator()
+    @State private var movieCheckAttempt = 0
+    @Environment(\.detailPlaybackPreparationAllowed) private var preparationAllowed
     @State private var preparationSourceSwitch = UUID()
     @State private var isPreparationSourceSwitching = false
     /// Fast/local trailer resolver. A nil result leaves the static detail hero;
@@ -311,6 +313,10 @@ public struct ItemDetailView: View {
             isActive: isTrailerOwner && !isPreparationSourceSwitching,
             coordinator: playbackPreparation
         )
+        .task(id: movieCheckID) {
+            guard movieCheckID != nil, let item = viewModel.state.value?.item else { return }
+            await viewModel.checkMovieStreams(for: item)
+        }
         .alert("Couldn't load versions", isPresented: Binding(
             get: { viewModel.playbackInventoryRetryError != nil },
             set: { if !$0 { viewModel.playbackInventoryRetryError = nil } }
@@ -697,8 +703,9 @@ public struct ItemDetailView: View {
             detail.item.hasPlayableLibraryTarget(additionalSources: sources)
         let usesExternalDetail = isDiscoveryItem
             || !hasValidatedPlayableSource
-        let canPlay = isPlayable(detail.item)
-            && hasValidatedPlayableSource
+        let check = streamCheck(for: detail.item)
+        let retry = inventoryRetry(for: detail.item, check: check)
+        let canPlay = isPlayable(detail.item) && hasValidatedPlayableSource && check == nil && retry == nil
         let requestCTA = MediaItem.heroCTA(
             availability: detail.item.availability,
             requestOverride: requestOverride,
@@ -764,14 +771,13 @@ public struct ItemDetailView: View {
                             let item = self.currentPlayItem(for: detail.item)
                             onPlay(item.requestingExternalPlayer(player))
                         } : nil,
-                        showsPlayPlaceholder: !usesExternalDetail && DetailPlaybackSelection.showsPlayPlaceholder(
+                        showsPlayPlaceholder: check == .checking || retry != nil || (!usesExternalDetail && DetailPlaybackSelection.showsPlayPlaceholder(
                             for: detail.item, hasPlayTarget: canPlay,
                             childrenLoaded: detail.childrenLoaded,
                             seasonLoadState: nil
-                        ),
-                        onRetryPlaybackInventory: viewModel.hasNoPlaybackStreams(for: detail.item) ? {
-                            Task { await viewModel.retryPlaybackInventory(for: detail.item) }
-                        } : nil,
+                        )),
+                        movieStreamCheck: check,
+                        onRetryPlaybackInventory: retry,
                         isRetryingPlaybackInventory: viewModel.isRetryingPlaybackInventory(for: detail.item),
                         allowsDeferredActivation: isPageVisible && !hasChildOnTop,
                         deferredActionOwner: ObjectIdentifier(viewModel),
@@ -782,10 +788,10 @@ public struct ItemDetailView: View {
                             if viewModel.canPlayTrailer(trailer) { onPlay(trailer) }
                         } },
                         trailerItem: viewModel.trailers.first,
-                        versions: usesExternalDetail ? [] : effectiveVersions,
+                        versions: usesExternalDetail || check != nil ? [] : effectiveVersions,
                         selectedVersionID: effectiveVersionID,
                         onSelectVersion: { id in selectVersion(id, for: detail.item) },
-                        loadVersions: viewModel.playbackVersionsLoader(for: detail.item),
+                        loadVersions: check == nil ? viewModel.playbackVersionsLoader(for: detail.item) : nil,
                         sources: usesExternalDetail ? [] : serverChoices,
                         offlineSourceAccountIDs: viewModel.unreachableSourceAccountIDs,
                         selectedSourceAccountID: effectiveSource?.accountID,
@@ -1078,8 +1084,33 @@ public struct ItemDetailView: View {
         DetailPlaybackSelection.versionPreferenceKey(for: item)
     }
 
+    private func inventoryRetry(for item: MediaItem, check: ItemDetailViewModel.MovieStreamCheck?) -> (() -> Void)? {
+        if check == .failed { return { movieCheckAttempt += 1 } }
+        guard check != .unavailable, viewModel.hasNoPlaybackStreams(for: item) else { return nil }
+        return { Task { await viewModel.retryPlaybackInventory(for: item) } }
+    }
+
+    private func streamCheck(for item: MediaItem) -> ItemDetailViewModel.MovieStreamCheck? {
+        guard linkedPlaybackItem == nil, !OfflineMode.shared.isEnabled, !item.isUpcomingUnaired,
+              item.hasPlayableLibraryTarget(additionalSources: viewModel.sources),
+              let check = viewModel.movieStreamCheck(for: item) else { return nil }
+        let target = currentPlayItem(for: item)
+        guard target.id == item.id, target.sourceAccountID == item.sourceAccountID,
+              !target.opensExternalSource else { return nil }
+        return check
+    }
+
+    private var movieCheckID: String? {
+        guard isTrailerOwner, !isPreparationSourceSwitching, preparationAllowed, scenePhase == .active,
+              let item = viewModel.state.value?.item, case let .streamPointer(revision) = item.filePresentationEvidence,
+              let check = streamCheck(for: item), check != .unavailable,
+              let loader = viewModel.playbackVersionsLoader(for: item) else { return nil }
+        return "\(loader.id):\(revision ?? ""):\(movieCheckAttempt)"
+    }
+
     private var preparationItem: MediaItem? {
         guard !isDiscoveryItem, let item = viewModel.state.value?.item,
+              streamCheck(for: item) == nil,
               [.movie, .episode].contains(item.kind),
               !item.isUpcomingUnaired, !viewModel.hasNoPlaybackStreams(for: item) else { return nil }
         return currentPlayItem(for: item)

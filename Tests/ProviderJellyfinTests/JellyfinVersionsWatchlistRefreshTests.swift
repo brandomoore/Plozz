@@ -195,6 +195,24 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
         XCTAssertEqual(item.versions.recommendedSelection(for: .default)?.id, "b")
     }
 
+    func testFullPlayAccessDoesNotProveAStreamPointerHasAFile() async throws {
+        let stub = StubHTTPClient()
+        stub.stubPresentation("i1", json: """
+        {"Id":"i1","Type":"Movie","Etag":"r1","Path":"/library/Film.STRM","LocationType":"FileSystem","PlayAccess":"Full"}
+        """)
+        stub.stub(pathSuffix: "/Items/i1/PlaybackInfo", json: #"{"MediaSources":[{"Id":"actual"}]}"#)
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+        let item = try await provider.item(id: "i1")
+        guard case let .streamPointer(revision) = item.filePresentationEvidence else {
+            return XCTFail("A catalog pointer must not count as a playable file.")
+        }
+        XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items"])
+        let confirmed = try await provider.playbackItem(id: "i1")
+        XCTAssertEqual(confirmed.filePresentationEvidence, .resolved(try XCTUnwrap(revision)))
+        XCTAssertTrue(confirmed.versions.isEmpty, "One playable source needs no version picker.")
+        XCTAssertTrue(stub.sentPaths.contains("/Items/i1/PlaybackInfo"))
+    }
+
     func testDetailPreparationSharesInventoryWithVersionsAndPlayButNotNegotiation() async throws {
         let stub = StubHTTPClient()
         stub.stubPresentation("i1", json: #"{"Id":"i1","Type":"Episode","Etag":"r1"}"#)

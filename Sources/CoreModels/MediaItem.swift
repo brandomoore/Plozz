@@ -424,6 +424,8 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     /// can reuse previously resolved choices for display, never to authorize Play.
     public enum FilePresentationEvidence: Codable, Hashable, Sendable {
         case catalog(String)
+        /// A catalog pointer, not evidence that its destination has a stream.
+        case streamPointer(String?)
         case resolved(String)
     }
     public var filePresentationEvidence: FilePresentationEvidence?

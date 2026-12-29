@@ -376,8 +376,13 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   mobile source/version actions use that episode even while
   the hero shows the series' artwork and description, matching tvOS. Choosing a
   version therefore remembers the episode/series preference, not a container file.
-  A confirmed no-stream result from explicit detail discovery replaces Play with
-  `No streams found` on both platforms. It rechecks the selected source without
+  Apple TV checks a Jellyfin movie's `.strm` pointer on the active detail page
+  before offering Play. A catalog entry with full access is not a stream. The
+  primary button holds focus during lookup and offers retry on a network failure.
+  When Jellyfin confirms there is no video, Apple TV hides the movie's Play
+  and version controls, leaving trailers, Watchlist and other servers available.
+  Other detail flows retain the `No streams found` retry action after explicit
+  version discovery. It rechecks the selected source without
   starting playback; successful recovery restores Play. This page-local result is
   scoped to the active server and episode, not inferred from timeouts, missing
   metadata or generic source errors. Retry failures remain visible and secondary
