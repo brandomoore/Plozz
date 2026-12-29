@@ -141,34 +141,26 @@ public final class PlaybackVersionChoiceModel {
                     + " editions=\(HandoffDiagnostics.ms(editionsStart)) sources=\(item.sources.count)"
                     + " provider=\(provider.kind.rawValue)"
             )
-            if !item.explicitSourceSelection
-                || (settings.settings.versionSelectionMode == .serverOrder && !item.explicitVersionSelection) {
-                item = item.selectingVersion(nil)
-            }
         } else {
             return opened
         }
         try Task.checkCancellation()
         guard owner == id, isCurrent() else { throw CancellationError() }
-        let versions = PlayerVersionSelection.versions(for: item)
-        guard versions.count > 1
-                || (settings.settings.versionSelectionMode == .serverOrder && !versions.isEmpty)
-        else { return item }
-        let selectedID = DetailPlaybackSelection.preferredVersionID(
-            for: item, versions: versions, versionOverride: nil,
-            preferences: preferences, capabilities: capabilities,
-            mode: settings.settings.versionSelectionMode ?? .automatic
-        )
-        if let mode = settings.settings.versionSelectionMode, mode != .askEveryTime {
-            guard let selectedID,
-                  let selected = PlayerVersionSelection.selecting(
-                    selectedID, in: item, explicit: item.explicitSourceSelection,
-                    explicitVersion: item.explicitVersionSelection
-                  ) else {
-                PlozzLog.playback.error("Could not resolve a playback version for the selected mode.")
-                throw AppError.invalidResponse
-            }
+        let versions: [MediaVersion]
+        let selectedID: String?
+        switch PlaybackVersionDecision(
+            for: item, mode: settings.settings.versionSelectionMode,
+            preferences: preferences, capabilities: capabilities
+        ) {
+        case .play(let selected):
             return selected
+        case .unresolved:
+            PlozzLog.playback.error("Could not resolve a playback version for the selected mode.")
+            throw AppError.invalidResponse
+        case .ask(let choice, let offered, let suggested):
+            item = choice
+            versions = offered
+            selectedID = suggested
         }
         self.settings = settings
         self.preferences = preferences

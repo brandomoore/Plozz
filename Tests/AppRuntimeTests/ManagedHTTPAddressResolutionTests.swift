@@ -243,6 +243,34 @@ final class ManagedHTTPAddressResolutionTests: XCTestCase {
         } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
     }
 
+    func testOnlyJellyfinOriginalVideoLeavesThePlaybackSessionOutOfItsAddress() async throws {
+        func address(_ provider: ProviderKind, path: String = "Videos/movie/stream.mkv",
+                     staticName: String = "static", session: String?) async throws -> URL {
+            let resolver = ManagedAuthenticatedHTTPResolver()
+            let revision = CredentialRevision()
+            resolver.configure { _ in
+                .init(provider: provider, accountID: "account", credentialRevision: revision,
+                      baseURL: URL(string: "https://server.test")!, token: "credential")
+            }
+            return try await resolver.resolve(AuthenticatedHTTPPlaybackLocator(
+                provider: provider, accountID: "account", credentialRevision: revision,
+                itemID: "movie", deliveryMode: .directFile,
+                resource: AuthenticatedHTTPResource(
+                    pathBase: .configuredBaseURL, path: path,
+                    queryItems: [AuthenticatedHTTPQueryItem(name: staticName, value: "true")]
+                ),
+                playSessionID: session
+            ))
+        }
+        let prepared = try await address(.jellyfin, session: nil)
+        let played = try await address(.jellyfin, session: "fresh")
+        XCTAssertEqual(prepared, played)
+        let live = try await address(.jellyfin, staticName: "Static", session: "fresh")
+        let audio = try await address(.jellyfin, path: "Audio/song/stream", session: "fresh")
+        let emby = try await address(.emby, session: "fresh")
+        for url in [live, audio, emby] { XCTAssertTrue(url.absoluteString.contains("fresh"), url.path) }
+    }
+
     func testResolvedOriginUsesItsBasePathAndRejectsAnAddressEditDuringSuspension() async throws {
         for changeDuringResolution in [false, true] {
             let resolver = ManagedAuthenticatedHTTPResolver()

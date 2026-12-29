@@ -33,6 +33,15 @@ including after a fresh inventory loads. Same-account editions keep their files
 together, with the opened item's list first. File size and automatic or remembered
 selections do not move a row. Locally grouped share files and synthesized
 single-file editions have no server version list and retain their stable fallback order.
+For a single episode, Automatic prefers files labeled with its series, season
+and episode, or a numbered filename matching the episode title, then matching
+season/episode numbers alone. A filename outranks a conflicting provider label.
+After remembered choices, prefer plausible file sizes and measured tracks
+over sparse estimates at the same resolution, then device quality and provider
+order for ties. Without a positive episode match, normal ranking still applies
+but Automatic will not guess another episode during recovery.
+First from Server bypasses this matching and follows provider order even
+when recovering from an unavailable file. Manual picks never switch files.
 On Apple TV, the detail and Play pickers open on the first row even when a
 different file is checked. Focus alone never changes the playback preference.
 In the Play list, Back cancels from any row. The bottom edge fades while more
@@ -375,6 +384,28 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   mobile actions continue to overflow before the primary label is squeezed.
 
 ## Playback preparation
+
+- **Version lists for Jellyfin** — A settled movie or episode asks its server for
+  the version list before Play, on detail pages and on the Home hero. This is one
+  item read plus `PlaybackInfo`; it opens no playback session, yields to an
+  in-flight or rate-limited server, and Play joins or reuses the result. Leaving
+  cancels it. Detail pages wait 250 ms and the hero 500 ms, so passing by costs
+  nothing. The hero uses the server copy Play would route to. Its first slide,
+  and any slide the viewer pages to or interacts with, qualifies. A slide the
+  carousel reached by itself doesn't, so an idle Home never costs a lookup per
+  slide (`HeroUntouchedSlide`). A series or season prepares only once its episode
+  is already known; preparation never walks seasons to find one.
+
+- **Start of the file for Jellyfin** — One second after that list arrives, the app
+  fetches the opening of the file Play would choose, up to 8 MB. Play then opens it
+  from memory, or takes over a download still running. `PlaybackVersionDecision` makes
+  the choice for both, and the address leaves out the playback session so the two
+  match. Nothing is fetched when Play could open something else: a quality limit or
+  forced conversion, another player, a download, a version the viewer still has to
+  pick, or another edition on the same server. iPhone and iPad also skip it on
+  cellular and in Low Data Mode. `PlaybackFileWarmer` owns the download, not the
+  page, because Play ends the page's work. It keeps only the latest title and drops
+  it when the profile or accounts change.
 
 - **Bounded detail playback preparation** — The visible, active detail page may
   prepare one already-known WebDAV file after a 750 ms dwell. Movies use the

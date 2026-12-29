@@ -8,6 +8,7 @@ import CoreSecureStore
 import CrashReporting
 import DownloadRuntime
 import EnginePlozzigenMac
+import EngineTransport
 import FeatureAuthCore
 import FeatureLiveTVCore
 import FeatureMusicCore
@@ -876,7 +877,9 @@ public final class MacSession {
         let local = Set(visible.map(\.id)).subtracting(removed)
         return Set(ids).intersection(local) == Set(accounts.map(\.id))
     }
-    private(set) var library: MacLibrary?
+    private(set) var library: MacLibrary? {
+        didSet { if library !== oldValue { PlaybackFileWarmer.shared.discard() } }
+    }
     private(set) var player: MacPlayer?
     fileprivate var windowVideo: MacPlayer? {
         guard livePlayback?.coordinator.isEnabled != true,
@@ -2024,7 +2027,14 @@ public final class MacSession {
                         .configure(&options)
                 }
                 options.startPosition = startPosition
-                request = try await provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false, streaming: options)
+                request = try await AutomaticPlaybackRecovery.resolve(
+                    item: version == nil && continuation == nil ? versionItem : nil,
+                    sourceID: source, mode: viewer.playback.settings.versionSelectionMode,
+                    provider: provider, profileID: viewer.profileID, capabilities: .detected(), isCurrent: isCurrent
+                ) { candidate in
+                    try await provider.playbackInfo(for: id, mediaSourceID: candidate, forceTranscode: false, streaming: options)
+                }
+                if let selected = request.item.selectedVersionID { versionItem.selectedVersionID = selected }
             } else {
                 guard quality == .original else { throw AppError.invalidResponse }
                 request = try await library.provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false)
@@ -2652,6 +2662,7 @@ public final class MacSession {
                     return
                 }
                 try mediaLinks.checkPreparation(in: self, source: library)
+                if case .video = request { PlaybackFileWarmer.shared.playbackWillOpen(url) }
                 let player = try MacPlayer(url: url, title: title, request: request, provider: library.provider,
                                            settings: library.playback.settings, subtitles: library.subtitles,
                                            previousMusicReports: previousReports) { [weak owner = library] locator in

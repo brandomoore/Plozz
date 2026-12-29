@@ -136,51 +136,84 @@ final class LiveChannelTimelineScrubTests: XCTestCase {
         XCTAssertFalse(view.gestureRecognizerShouldBegin(pan))
     }
     #endif
+    func testShortBrushConsumesMoveCommandWithoutSeekingUnlessPaused() {
+        var scrub = LiveChannelTimelineScrub()
+        scrub.begin(behindLive: 0)
+        scrub.change(translationX: -40, translationY: 2, speed: 2_000, windowSeconds: 3_600, contactDuration: 0.060)
+        XCTAssertTrue(scrub.handledHorizontalPan)
+        XCTAssertEqual(scrub.end(gestureEnded: true), .none)
+
+        scrub.begin(behindLive: 0)
+        scrub.change(translationX: -333, translationY: 2, speed: 2_000, windowSeconds: 3_600, contactDuration: 0.030)
+        scrub.change(translationX: -544, translationY: 2, speed: 2_000, windowSeconds: 3_600, contactDuration: 0.045)
+        XCTAssertTrue(scrub.handledHorizontalPan)
+        XCTAssertEqual(scrub.end(gestureEnded: true), .none)
+
+        scrub.begin(behindLive: 0)
+        scrub.change(translationX: -40, translationY: 2, speed: 100, windowSeconds: 3_600, isPaused: true, contactDuration: 0.015)
+        XCTAssertEqual(scrub.end(gestureEnded: true), .commit)
+    }
+
+    func testReturnToOriginDiscardsPlayingPreviewButPreservesPreciseScrubs() {
+        var scrub = LiveChannelTimelineScrub()
+        for paused in [false, true] {
+            scrub.begin(behindLive: 30)
+            scrub.change(translationX: -150, translationY: 0, speed: 2000, windowSeconds: 3600,
+                         isPaused: paused, contactDuration: 0.060)
+            XCTAssertNotNil(scrub.behindLive)
+            scrub.change(translationX: -10, translationY: 0, speed: 0, windowSeconds: 3600,
+                         isPaused: paused, contactDuration: 0.090)
+            XCTAssertEqual(scrub.end(gestureEnded: true), paused ? .commit : .cancel)
+            XCTAssertNil(scrub.behindLive)
+        }
+    }
+
     func testHorizontalSwipePreviewsAndCommitsOnLift() throws {
         var scrub = LiveChannelTimelineScrub()
         scrub.begin(behindLive: 0)
         // Below the axis lock: nothing previews yet.
-        scrub.change(translationX: -10, translationY: 0, speed: 100, windowSeconds: 3_600)
+        scrub.change(translationX: -10, translationY: 0, speed: 100, windowSeconds: 3_600, contactDuration: 0.015)
         XCTAssertNil(scrub.behindLive)
         // Left swipe: back into the window.
-        scrub.change(translationX: -40, translationY: 2, speed: 100, windowSeconds: 3_600)
-        scrub.change(translationX: -240, translationY: 4, speed: 100, windowSeconds: 3_600)
+        scrub.change(translationX: -40, translationY: 2, speed: 100, windowSeconds: 3_600, contactDuration: 0.030)
+        scrub.change(translationX: -240, translationY: 4, speed: 100, windowSeconds: 3_600, contactDuration: 0.060)
         let preview = try XCTUnwrap(scrub.behindLive)
         XCTAssertGreaterThan(preview, 0)
-        XCTAssertEqual(scrub.end(), preview)
+        XCTAssertEqual(scrub.end(gestureEnded: true), .commit)
         XCTAssertNil(scrub.behindLive)
     }
 
     func testVerticalSwipeNeverScrubs() {
         var scrub = LiveChannelTimelineScrub()
         scrub.begin(behindLive: 30)
-        scrub.change(translationX: 5, translationY: 60, speed: 100, windowSeconds: 3_600)
-        scrub.change(translationX: 200, translationY: 80, speed: 100, windowSeconds: 3_600)
+        scrub.change(translationX: 5, translationY: 60, speed: 100, windowSeconds: 3_600, contactDuration: 0.015)
+        scrub.change(translationX: 200, translationY: 80, speed: 100, windowSeconds: 3_600, contactDuration: 0.090)
         XCTAssertNil(scrub.behindLive)
-        XCTAssertNil(scrub.end())
+        XCTAssertEqual(scrub.end(gestureEnded: true), .none)
     }
 
     func testScrubStaysInsideTheWindow() throws {
         var scrub = LiveChannelTimelineScrub()
         scrub.begin(behindLive: 50)
-        scrub.change(translationX: -30, translationY: 0, speed: 5_000, windowSeconds: 60)
-        scrub.change(translationX: -3_000, translationY: 0, speed: 5_000, windowSeconds: 60)
+        scrub.change(translationX: -30, translationY: 0, speed: 5_000, windowSeconds: 60, contactDuration: 0.030)
+        scrub.change(translationX: -3_000, translationY: 0, speed: 5_000, windowSeconds: 60, contactDuration: 0.060)
         XCTAssertEqual(try XCTUnwrap(scrub.behindLive), 60)
-        scrub.change(translationX: 6_000, translationY: 0, speed: 5_000, windowSeconds: 60)
+        scrub.change(translationX: 6_000, translationY: 0, speed: 5_000, windowSeconds: 60, contactDuration: 0.090)
         XCTAssertEqual(try XCTUnwrap(scrub.behindLive), 0)
     }
 
     func testRemotePanKeepsItsSensitivityButHonorsTheLatestSeekLimit() throws {
         var scrub = LiveChannelTimelineScrub()
         scrub.begin(behindLive: 60)
-        scrub.change(translationX: -30, translationY: 0, speed: 100, windowSeconds: 3_600)
+        scrub.change(translationX: -90, translationY: 0, speed: 100, windowSeconds: 3_600, contactDuration: 0.060)
         let locked = try XCTUnwrap(scrub.behindLive)
-        scrub.change(translationX: -130, translationY: 0, speed: 100, windowSeconds: 3_600)
+        scrub.change(translationX: -190, translationY: 0, speed: 100, windowSeconds: 3_600, contactDuration: 0.090)
         let first = try XCTUnwrap(scrub.behindLive)
-        scrub.change(translationX: -230, translationY: 0, speed: 100, windowSeconds: 7_200)
+        scrub.change(translationX: -290, translationY: 0, speed: 100, windowSeconds: 7_200, contactDuration: 0.120)
         XCTAssertEqual(try XCTUnwrap(scrub.behindLive) - first, first - locked, accuracy: 0.0001)
-        scrub.change(translationX: -231, translationY: 0, speed: 100, windowSeconds: 65)
-        XCTAssertEqual(scrub.end(), 65)
+        scrub.change(translationX: -291, translationY: 0, speed: 100, windowSeconds: 65, contactDuration: 0.150)
+        XCTAssertEqual(scrub.behindLive, 65)
+        XCTAssertEqual(scrub.end(gestureEnded: true), .commit)
     }
 }
 #endif

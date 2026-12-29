@@ -6,10 +6,13 @@ support Apple silicon and Intel with their own sandbox and Sparkle updates.
 Generate the standard project with
 `tools/generate-project.sh`, select **PlozzMac** and run on **My Mac**. It has
 its own sandbox. Sign in locally, pair another device, or opt into iCloud Sync.
-For a standalone **Plozz Mac Preview**, use `tools/build-mac-preview.sh`.
-It builds the app and widget with the separate `com.thatcube.Plozz.Mac`
-identity and checks their embedded dependencies. The script does not install
-or launch the app. Keep Debug builds in Xcode: their Swift package runpaths
+For a standalone **Plozz Mac Preview**, use `tools/deploy-mac-preview.sh`
+(or `tools/build-mac-preview.sh` to compile without installing). They build the
+app and widget with the separate `com.thatcube.Plozz.Mac` identity and check
+their embedded dependencies; `tools/deploy-mac-preview.sh` then stops any
+running `Plozz Mac Preview` / widget process, atomically replaces
+`~/Applications/Plozz Mac Preview.app`, and relaunches the new binary. Keep
+Debug builds in Xcode: their Swift package runpaths
 can load a later build's playback engine instead of the bundled copy.
 Normal Release builds use `com.thatcube.Plozz` for the existing App Store Connect record.
 Use the [Mac-only TestFlight path](../../docs/release-versioning.md#native-mac-testflight)

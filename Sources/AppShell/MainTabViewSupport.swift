@@ -523,12 +523,10 @@ private func makePlayerViewModel(
     let liveItemID = request.item.id
     // For an episode, resolve its neighbours off the main actor so a clean
     // playthrough auto-advances and controls can offer a mid-play jump. The
-    // provider is captured (a value-type session); `children(of:)` lists the
-    // season in broadcast order. Movies/trailers pass no resolver.
+    // provider is captured (a value-type session). Movies/trailers pass no resolver.
     let episodeProvider = try resolveProvider(request.item.sourceAccountID, in: accounts)
     let neighborResolver: (@Sendable () async -> (previous: MediaItem?, next: MediaItem?))?
-    if convergingItem.kind == .episode, let seasonID = convergingItem.seasonID {
-        let originAccountID = convergingItem.sourceAccountID
+    if convergingItem.kind == .episode, convergingItem.seasonID != nil {
         // Carry the show's remembered version onto the neighbours.
         //
         // They arrive straight from the provider with no version selected, so
@@ -543,9 +541,9 @@ private func makePlayerViewModel(
         // has (see `MediaVersionDescriptor`).
         let deviceCapabilities = MediaCapabilities.detected()
         neighborResolver = {
-            let siblings = (try? await episodeProvider.children(of: seasonID)) ?? []
-            let tagged = originAccountID.map { id in siblings.map { $0.taggingSource(id) } } ?? siblings
-            let (previous, next) = EpisodeSequence.neighbors(of: convergingItem, in: tagged)
+            guard let (previous, next) = try? await EpisodeSequence.playbackNeighbors(
+                of: convergingItem, from: episodeProvider
+            ) else { return (nil, nil) }
             func applyingPreferredVersion(_ episode: MediaItem?) -> MediaItem? {
                 guard let episode, episode.versions.count > 1 else { return episode }
                 let id = DetailPlaybackSelection.preferredVersionID(

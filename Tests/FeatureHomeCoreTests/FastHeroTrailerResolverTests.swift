@@ -1,9 +1,33 @@
 import CoreModels
+import CoreNetworking
+import ProviderJellyfin
 import XCTest
 import SharedRendering
 
 @MainActor
 final class FastHeroTrailerResolverTests: XCTestCase {
+    func testRemuxSTRMTrailerUsesNegotiatedMP4DespiteZeroCatalogCount() async throws {
+        let provider = JellyfinProvider(session: UserSession(
+            server: MediaServer(id: "server", name: "Server", baseURL: try XCTUnwrap(URL(string: "http://media.test")), provider: .jellyfin),
+            userID: "viewer", userName: "Viewer", deviceID: "device", accessToken: "fixture"
+        ), accountID: "account", http: TrailerHTTP())
+        let result = await FastHeroTrailerResolver.resolve(
+            item: MediaItem(id: "movie", title: "Movie", kind: .movie).taggingSource("account"),
+            identitySources: [], providerForAccountID: { _ in provider },
+            authenticatedHTTPResolver: TrailerURLResolver { locator in
+                XCTAssertEqual(locator.resource.path, "Videos/clip/stream.mp4")
+                XCTAssertTrue(locator.resource.queryItems.contains { $0.name == "static" && $0.value == "true" })
+                return provider.session.server.baseURL.appendingPathComponent(locator.resource.path)
+            },
+            resolveDuration: { url in
+                XCTAssertEqual(url.path, "/Videos/clip/stream.mp4")
+                return 160.08
+            }
+        )
+        XCTAssertEqual(result?.trailerItemID, "clip")
+        XCTAssertEqual(result?.duration, 160.08)
+    }
+
     func testFailedOrCancelledResolveReleasesExactNegotiationBeforeReturning() async {
         for failure in [Failure.afterNegotiation, .url, .duration, .afterDuration] {
             let provider = TrailerProvider(cancelNegotiation: failure == .afterNegotiation)
@@ -59,6 +83,27 @@ final class FastHeroTrailerResolverTests: XCTestCase {
                 return failure == .duration ? nil : 30
             }
         )
+    }
+}
+
+private struct TrailerHTTP: HTTPClient {
+    func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+        let clip = #"{"Id":"clip","Type":"Trailer","MediaType":"Video","Path":"/remux/video.strm","RunTimeTicks":1800000000}"#
+        let json: String
+        switch endpoint.path {
+        case "/Users/viewer/Items":
+            json = #"{"Items":[{"Id":"movie","Type":"Movie","Remux":{},"LocalTrailerCount":0}]}"#
+        case "/Users/viewer/Items/movie/LocalTrailers": json = "[\(clip)]"
+        case "/Users/viewer/Items/clip": json = clip
+        case "/Items/clip/PlaybackInfo":
+            json = """
+            {"MediaSources":[{"Id":"clip","Protocol":"File","Container":"mp4","SupportsDirectPlay":true,
+            "IsRemote":false,"MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","CodecTag":"avc1",
+            "Width":1280,"Height":720},{"Index":1,"Type":"Audio","Codec":"aac","Channels":2,"SampleRate":44100}]}]}
+            """
+        default: throw AppError.notFound
+        }
+        return (Data(json.utf8), try XCTUnwrap(HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)))
     }
 }
 

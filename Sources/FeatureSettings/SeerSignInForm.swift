@@ -60,7 +60,6 @@ struct SeerSignInForm: View {
                 SeerSuggestedSetupView(
                     address: address,
                     detectedServer: detectedServer,
-                    accountName: suggestedAccountName,
                     provider: mediaProvider,
                     signInTitle: suggestedSignInTitle,
                     signInHelp: passwordRequirement,
@@ -183,6 +182,7 @@ struct SeerSignInForm: View {
             await perform(operation)
         }
         .onDisappear {
+            if suggestsSetup { seer.clearEmbySignIn() }
             password = ""; key = ""; operation = nil; plexURL = nil
             seer.setupDiscovery.cancel()
         }
@@ -273,6 +273,10 @@ struct SeerSignInForm: View {
     }
 
     private var availableAccounts: [SeerLoginOption] {
+        if suggestsSetup, methods?.mediaServerLogin == true, methods?.mediaServerType == 3,
+           let url = normalizedURL, let option = seer.embySetupOption(for: url) {
+            return [option]
+        }
         guard methods?.jellyfinQuickConnect != false else { return [] }
         return matchingAccounts
     }
@@ -302,13 +306,9 @@ struct SeerSignInForm: View {
         return names.count == 1 ? names.first : nil
     }
 
-    private var suggestedAccountName: String? {
-        let accounts = availableAccounts
-        return accounts.count == 1 ? accounts.first?.name : suggestedEmbyUsername
-    }
-
     private var suggestedSignInTitle: LocalizedStringResource {
-        if availableAccounts.count > 1 { return "Choose existing account" }
+        if !availableAccounts.isEmpty { return existingAccountTitle }
+        if let suggestedEmbyUsername { return "Continue as \(suggestedEmbyUsername)" }
         guard let methods else { return "Continue" }
         if methods.mediaServerLogin == true {
             switch methods.mediaServerType {
@@ -597,7 +597,13 @@ struct SeerSignInForm: View {
             return
         } catch {
             guard self.operation?.id == operation.id, seer.activeProfileID == profileID else { return }
-            if error as? SeerAuthentication.Failure == .quickConnectUnavailable,
+            if case let .existing(option) = operation.action, option.mediaServerType == 3 {
+                seer.clearEmbySignIn()
+                manualSetup = true
+                selectMode(.media)
+                username = suggestedEmbyUsername ?? ""
+                self.error = "Couldn’t sign in. Check your details and try again."
+            } else if error as? SeerAuthentication.Failure == .quickConnectUnavailable,
                case let .existing(option) = operation.action, option.mediaServerType == 2 {
                 manualSetup = true
                 selectMode(.media)
@@ -626,7 +632,6 @@ struct SeerSignInForm: View {
 struct SeerSuggestedSetupView: View {
     let address: String
     let detectedServer: Bool
-    let accountName: String?
     let provider: ProviderKind?
     let signInTitle: LocalizedStringResource
     let signInHelp: LocalizedStringResource?
@@ -682,7 +687,7 @@ struct SeerSuggestedSetupView: View {
                         ProviderBrandMark(provider: provider, size: 24, showsBackground: false)
                             .accessibilityLabel(Text(verbatim: provider.displayName))
                     }
-                    Text(primaryTitle)
+                    Text(signInTitle)
                 }
                 .frame(maxWidth: .infinity).plozzPageActionLabel()
             }
@@ -701,11 +706,6 @@ struct SeerSuggestedSetupView: View {
         #if os(tvOS)
         .defaultFocus($primaryFocused, true)
         #endif
-    }
-
-    private var primaryTitle: LocalizedStringResource {
-        if let accountName { return "Continue as \(accountName)" }
-        return signInTitle
     }
 
     private var serverTitle: LocalizedStringResource {

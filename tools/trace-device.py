@@ -113,15 +113,12 @@ def sample_summary(path, pid, window=None):
 
 @contextmanager
 def device_lock(udid):
-    directory = Path.home() / ".cache/plozz/device-captures"
-    directory.mkdir(parents=True, exist_ok=True)
-    # A single resolved hardware ID coordinates all worktrees and CoreDevice aliases.
-    with (directory / (re.sub(r"[^a-zA-Z0-9-]", "_", udid) + ".lock")).open("a+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise RuntimeError("Another capture owns this device. It has not been stopped.") from error
-        yield
+    helper = runpy.run_path(str(ROOT / "tools/lib/physical-device-lock.py"))
+    try:
+        with helper["physical_device_lock"](udid, wait=False, owner="trace-device"):
+            yield
+    except helper["DeviceBusyError"] as error:
+        raise RuntimeError("Another capture owns this device. It has not been stopped.") from error
 
 
 class Capture:

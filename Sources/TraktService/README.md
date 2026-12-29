@@ -133,7 +133,16 @@ An updated pause refreshes only the relevant current playback list. A watched
 change reads the affected kind's [watched-title summary](https://github.com/trakt/trakt-api/blob/dab7797de4e30bdd3fa0f98c0f8b5d8509845991/projects/api/src/contracts/users/subroutes/watched.ts)
 and fetches individual movie or show histories that need verification. The
 summary is not a change feed: it includes unchanged titles, but not their
-individual plays. A watch-date cursor alone would miss backdated plays,
+individual plays. If pagination headers do not prove the entire summary fits
+in the response, Plozz reads the affected category's verified history instead.
+If pagination totals change during a filtered read, Plozz discards the result
+and tries the full watch or playback list once. The same completeness checks
+and original activity timestamps must still hold before replacing cached history.
+When later pages of the full watch list still report an older, smaller total,
+the app can rebuild from two independently paginated ranges split at the activity
+timestamp. The union must match the first page's total and include every ID
+from the consistent prefix. No stale page is appended.
+A watch-date cursor alone would miss backdated plays,
 deletions and equal-count replacements. Bulk edits can read the affected kind
 when that takes fewer pages. Missing baselines or missing native IDs also
 require a broader read; an invalid or changing response cannot advance a revision.
@@ -144,6 +153,11 @@ correction exactly, Plozz discards that read and checks two open-ended date rang
 Both must paginate completely and together reproduce the exact set of individual
 play IDs. A mismatch, duplicate outside the overlap, or activity change still stops sync.
 Paused playback and export do not use this recovery path.
+In tracker-only mode, a write receipt can precede the activity update. An
+unchanged Trakt snapshot gets up to three delayed reads, not another write.
+For libraries with only show IDs, the watched badge can match a single episode
+by matching show IDs and season/episode numbers. This does not authorize imports,
+exports, or matching a conflicting episode ID.
 The app requests 250 watches per page and still caps the read at 100,000 entries.
 On HTTP 429, history reads honor the service cooldown. A snapshot may retry the
 same GET once after a short `Retry-After` (up to 15 seconds); longer waits or

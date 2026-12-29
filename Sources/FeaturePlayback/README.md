@@ -9,6 +9,19 @@ On Apple TV, if preparation fails because the selected version is unavailable,
 another discovery request. **Retry** still requests the original file. A server
 fallback never silently replaces an explicit selection.
 
+For Jellyfin and Emby movie/episode starts, `AutomaticPlaybackRecovery`
+uses the normal negotiation response before an engine or progress reporter
+starts. A source-specific unavailability or a tiny direct file contradicting
+the advertised size and duration or audio can trigger another file on the
+same account and item. Automatic ranks matching alternatives. First from Server
+tries eligible files in provider order without reranking them by quality or
+filename. Both modes make at most three file selections, not
+parallel probes. Rejected sessions are released without reporting progress.
+Failures are kept in memory for two minutes, scoped to the profile, account,
+server user, item and file. Ambiguous network errors, rate limits, authorization
+failures, explicit picks and ongoing quality changes do not
+trigger version switching. This is not recovery from a mid-stream failure.
+
 ### Trailers before playback
 
 The initial player presentation resolves the feature's source and version
@@ -383,6 +396,11 @@ bounded language-match/accessibility flags without track titles or URLs.
   flick-bridged swipes, and catch up when motion slows; reversing requests a new
   frame immediately. Commit, cancellation and teardown discard pending requests.
   Held directional scanning, button skips, and mobile scrubbing are unchanged.
+  For a tvOS Debug launch with `PLOZZ_REMOTE_TRACE=1`, the playback journal
+  pairs `CONTACT` (relative travel, peak displacement and duration) with `PAN`
+  (axis decision or undecided lift) by contact timestamp. Distances are points
+  and velocities are points/second. Contacts below UIKit's pan threshold
+  have no `PAN` entry. A normal relaunch disables capture.
   Final settling may require finishing the current extraction and one latest
   extraction; this trades a bounded extra decode for continuous motion feedback.
   The opt-in `seek-generated-*` and `seek-plex-bif` workloads in
@@ -1198,6 +1216,8 @@ dismissing the card does not advance playback, even during a post-credits previe
 In a playlist the card offers the next entry in playlist order, including repeated
 videos, without opening a stream for it. Outside a playlist it offers the next
 episode, if there is one. Standalone movies and final playlist entries have no card.
+The episode browser and Up Next use the same season listing as detail when the
+series is known. A generic folder can include unaired episodes as ordinary files.
 Advancing to the queued successor during terminal credits completes the outgoing
 episode even if its credits begin before the usual watched-percentage cutoff.
 Dismissing Skip Credits does not change that result or mark an ordinary exit as watched.
@@ -3033,9 +3053,23 @@ overlapping deliveries from all three routes as one press.
 
 `ScrubGestureInterpreter` routes upward and downward swipes through the same
 actions as the corresponding directional presses: Up reaches the track controls
-(or a pending Skip/Up Next affordance), and Down opens Info. Scrubbing locks after
-18 points of horizontal-dominant travel; vertical navigation waits for 54 points
-of vertical-dominant travel. A right swipe's first delivered sample can still lean
+(or a pending Skip/Up Next affordance), and Down opens Info. A new scrub
+during playback always requires 90 points of
+horizontal travel, at least 1.5 times the vertical travel, and 50 ms from first
+contact. If the swipe crosses early, it must travel another 18 points beyond the furthest early sample in that
+direction. Waiting alone never starts a seek. The first preview includes all
+movement beyond the original 18-point dead zone.
+An interrupted horizontal pan discards its preview. On the first swipe from
+playing, lifting within 18 horizontal points of the origin also cancels. A
+flick ending before 100 ms must still meet the entry distance and direction
+in the original direction. This is a check at lift, not a wait: slowing down
+to place the playhead commits immediately outside the origin zone.
+Paused scrubs and follow-up flicks start at 18 points and skip these lift filters.
+This applies to on-demand and live timelines. Opening Info on the on-demand
+surface requires 90 points down and at least 1.5 times as
+much vertical as horizontal travel, even while paused. Up
+still requires 54 points of vertical-dominant travel. Directional clicks are
+unchanged. A right swipe's first delivered sample can still lean
 downward, and locking there opened Info and let the rest of the swipe move focus to Cast.
 
 First-generation touchpad edge clicks arrive as UIKit **Select** presses, not

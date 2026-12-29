@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import EngineTransport
 import Foundation
 import HeroKit
 import Observation
@@ -63,6 +64,22 @@ struct MacHeroLibraryRequest: Equatable {
               scope.allows(accountID: owner, libraryID: copy.libraryID),
               HeroDiscoveryIdentityVerification.matches(item, copy) else { return nil }
         return copy
+    }
+}
+
+extension MacSession {
+    func preparePlaybackFile(for item: MediaItem, in inventory: PreparedPlaybackInventory) async {
+        guard let owner = library?.source(item.sourceAccountID), owner.authorized else { return }
+        let settings = owner.playback.settings
+        externalPlayer.migrateIfNeeded(from: settings.externalPlayer)
+        guard let file = await PlaybackFilePreparation.originalFile(
+            for: item, in: inventory, mode: settings.versionSelectionMode,
+            streaming: owner.streamingOptions(for: item), externalPlayer: externalPlayer.settings,
+            preferences: owner.viewer.versionPreferences
+        ) else { return }
+        await PlaybackFileWarmer.shared.warm(file, resolver: owner.resolver) {
+            library?.source(item.sourceAccountID) === owner && owner.authorized && !switchingProfile
+        }
     }
 }
 

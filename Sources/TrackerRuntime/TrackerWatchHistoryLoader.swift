@@ -21,15 +21,26 @@ package final class TrackerWatchHistoryLoader {
     }
 
     private let readers: [any TrackerHistorySyncReading]
+    private let mappingStore: AnimeEpisodeMappingStore
     private let scope: @MainActor () -> (TrackerWatchHistory, String?, Bool, Bool)?
     private var request: Request?
     private weak var owner: TrackerWatchHistory?
     private var cache: [Connection: TrackerHistorySnapshot] = [:]
+    private var retryAfter: [Connection: Date] = [:]
     private var load: Task<Void, Never>?
+    private var animeMappings: AnimeEpisodeMappings?
+    private var installedRevision: UInt64?
+    private var needsMappings = false
 
-    package init(readers: [any TrackerHistorySyncReading],
-                 scope: @escaping @MainActor () -> (TrackerWatchHistory, String?, Bool, Bool)?) {
+    package convenience init(readers: [any TrackerHistorySyncReading],
+                             scope: @escaping @MainActor () -> (TrackerWatchHistory, String?, Bool, Bool)?) {
+        self.init(readers: readers, mappingStore: .shared, scope: scope)
+    }
+
+    init(readers: [any TrackerHistorySyncReading], mappingStore: AnimeEpisodeMappingStore,
+         scope: @escaping @MainActor () -> (TrackerWatchHistory, String?, Bool, Bool)?) {
         self.readers = readers
+        self.mappingStore = mappingStore
         self.scope = scope
         observe()
     }
@@ -57,13 +68,18 @@ package final class TrackerWatchHistoryLoader {
             owner?.replace(snapshots: [])
             owner = history
             cache.removeAll()
+            retryAfter.removeAll()
+            installedRevision = nil
         }
         let previousCount = cache.count
         cache = cache.filter { next.connections.contains($0.key) }
+        retryAfter = retryAfter.filter { next.connections.contains($0.key) && $0.value > Date() }
         if cache.count != previousCount {
             // Withdraw disconnected identities before suspending for another read.
             history.replace(snapshots: Array(cache.values))
+            installedRevision = nil
         }
+        let refreshing = history.writeGeneration == next.refresh && request?.refresh != next.refresh
         request = next
         if next.connections.isEmpty { history.refreshFailed = false }
         guard next.foreground, !next.connections.isEmpty else { return }
@@ -74,25 +90,106 @@ package final class TrackerWatchHistoryLoader {
             for connection in next.connections {
                 guard !Task.isCancelled, current()?.0 == next,
                       let reader = readers.first(where: { $0.historySyncTrackerID == connection.tracker }) else { return }
+                if let until = retryAfter[connection], until > Date() {
+                    failed = true
+                    continue
+                }
                 do {
-                    let snapshot = try await reader.historySnapshot(expectedConnectionID: connection.connection)
+                    let snapshot = try await snapshot(for: connection, reader: reader, request: next, refreshing: refreshing)
                     guard snapshot.trackerID == connection.tracker,
                           snapshot.connectionID == connection.connection else { throw TrackerHistoryError.scopeChanged }
                     fresh[connection] = snapshot
                 } catch {
                     guard !Task.isCancelled, current()?.0 == next else { return }
+                    if connection.tracker == "anilist" || connection.tracker == "myanimelist",
+                       case AppError.rateLimited(let seconds) = error {
+                        retryAfter[connection] = Date().addingTimeInterval(seconds.flatMap {
+                            $0.isFinite && $0 > 0 ? $0 : nil
+                        } ?? 60)
+                    }
                     failed = true
                     PlozzLog.app.error("Could not refresh tracker watch history for \(connection.tracker)")
                 }
             }
             guard !Task.isCancelled, current()?.0 == next else { return }
-            let snapshots = Array(fresh.values)
-            let index = await Task.detached(priority: .utility) { TrackerWatchHistory.Index(snapshots) }.value
+            let previous = cache
+            let reuse = installedRevision == history.revision
+            let inputs = await Task.detached(priority: .utility) { [fresh, needsMappings] in
+                if reuse, previous.count == fresh.count,
+                   fresh.allSatisfy({ previous[$0.key]?.observations == $0.value.observations }) {
+                    return (changed: false, anime: needsMappings)
+                }
+                let anime = fresh.values.contains { snapshot in
+                    switch snapshot.trackerID {
+                    case "simkl":
+                        return snapshot.observations.contains { $0.kind == .episode && $0.recordID.hasPrefix("anime/") }
+                    case "anilist", "myanimelist":
+                        return snapshot.observations.contains {
+                            guard $0.kind == .series, case .animeList(let progress) = $0.fact else { return false }
+                            return (progress.episodesWatched ?? 0) > 0
+                        }
+                    default: return false
+                    }
+                }
+                return (changed: true, anime: anime)
+            }.value
             guard !Task.isCancelled, current()?.0 == next else { return }
-            cache = fresh
-            history.install(index)
+            if inputs.changed || installedRevision != history.revision {
+                // Use local mappings before publishing. Never hold up ordinary
+                // watches for the first network download.
+                let local = inputs.anime ? await mappingStore.cachedMappings() : nil
+                guard !Task.isCancelled, current()?.0 == next else { return }
+                let index = await Self.index(Array(fresh.values), mappings: local)
+                guard !Task.isCancelled, current()?.0 == next else { return }
+                cache = fresh
+                needsMappings = inputs.anime
+                animeMappings = local
+                history.install(index)
+                installedRevision = history.revision
+            }
             history.refreshFailed = failed
+            guard needsMappings, let mappings = await mappingStore.mappings(), mappings !== animeMappings,
+                  !Task.isCancelled, current()?.0 == next else { return }
+            let enriched = await Self.index(Array(fresh.values), mappings: mappings)
+            guard !Task.isCancelled, current()?.0 == next else { return }
+            animeMappings = mappings
+            history.install(enriched)
+            installedRevision = history.revision
         }
+    }
+
+    private static func index(
+        _ snapshots: [TrackerHistorySnapshot], mappings: AnimeEpisodeMappings?
+    ) async -> TrackerWatchHistory.Index {
+        await Task.detached(priority: .utility) {
+            do {
+                let anime = snapshots.first { $0.trackerID == "simkl" }?.observations ?? []
+                let aliases = try mappings.map { try anime.compactMap($0.alias(for:)) } ?? []
+                let ordered = snapshots.sorted { $0.trackerID < $1.trackerID }
+                let ranges = try mappings.map { try ordered.flatMap($0.listRanges(for:)) } ?? []
+                return TrackerWatchHistory.Index(snapshots, animeAliases: aliases, animeRanges: ranges)
+            } catch {
+                PlozzLog.app.error("Could not index anime episode mappings")
+                return TrackerWatchHistory.Index(snapshots)
+            }
+        }.value
+    }
+
+    private func snapshot(
+        for connection: Connection, reader: any TrackerHistorySyncReading, request: Request, refreshing: Bool
+    ) async throws -> TrackerHistorySnapshot {
+        // A scrobble receipt can precede both the activity stamp and consistent
+        // pagination. Retry reads only; never replay the mutation.
+        if refreshing, connection.tracker == "trakt", let prior = cache[connection] {
+            for delay in [Duration.seconds(1), .seconds(3), .seconds(6)] {
+                let result = try await reader.historySnapshot(expectedConnectionID: connection.connection)
+                guard result.connectionID == connection.connection, result.trackerID == connection.tracker,
+                      result.observations == prior.observations else { return result }
+                try await Task.sleep(for: delay)
+                guard current()?.0 == request else { throw TrackerHistoryError.scopeChanged }
+            }
+        }
+        return try await reader.historySnapshot(expectedConnectionID: connection.connection)
     }
 
     deinit { load?.cancel() }

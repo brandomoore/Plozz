@@ -115,6 +115,35 @@ final class TrackerWatchHistoryTests: XCTestCase {
         XCTAssertFalse(history.project(episode).isPlayed)
     }
 
+    func testParentOnlyTraktAndSimklWatchesAreDisplayEvidenceOnlyForOneNumberedEpisode() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let record = try TrackerHistoryObservation(
+            recordID: "watch", kind: .episode,
+            identities: [.external(source: "series-tmdb:s1e2", value: "100"),
+                         .external(source: "series-tvdb:s1e2", value: "101"),
+                         .external(source: "tmdb:s1e2", value: "200")],
+            season: 1, episode: 2, requiresExactEpisodeIdentity: true, fact: .watched(at: nil)
+        )
+        var episode = MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 2,
+                                providerIDs: ["SeriesTmdb": "100"])
+        for tracker in ["other", "trakt", "simkl"] {
+            history.replace(snapshots: [try .init(trackerID: tracker, connectionID: "viewer",
+                                                  observations: [record], expectedCount: 1)])
+            XCTAssertEqual(history.project(episode).isPlayed, tracker != "other")
+            XCTAssertFalse(record.matches(episode), "Display evidence must not authorize a server write")
+        }
+        episode.episodeNumberEnd = 3
+        XCTAssertFalse(history.project(episode).isPlayed)
+        episode.episodeNumberEnd = nil
+        episode.episodeOrdering = .dvd
+        XCTAssertFalse(history.project(episode).isPlayed)
+        episode.episodeOrdering = nil
+        episode.providerIDs["SeriesTvdb"] = "999"
+        XCTAssertFalse(history.project(episode).isPlayed)
+        episode.providerIDs = ["SeriesTmdb": "100", "Tmdb": "999"]
+        XCTAssertFalse(history.project(episode).isPlayed)
+    }
+
     func testCatalogueTotalIsNotProofOfCompletingALibraryRoster() throws {
         let history = TrackerWatchHistory(enabled: true)
         history.replace(snapshots: [try .init(trackerID: "simkl", connectionID: "viewer", observations: [

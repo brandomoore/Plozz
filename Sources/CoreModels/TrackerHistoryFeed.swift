@@ -133,7 +133,7 @@ public actor TrackerHistoryFeed {
             try await exactTitles(.series, ids: [series.id], in: library) { parent = $0 }
             if let parent {
                 let ids = Set(MediaItemIdentity.identities(for: parent))
-                guard history.observations.contains(where: {
+                guard history.feedEvidence.contains(where: {
                     Self.canContribute($0) && ($0.kind == .episode
                         ? $0.seriesIdentities.isEmpty || !ids.isDisjoint(with: $0.seriesIdentities)
                         : $0.kind == .series && !ids.isDisjoint(with: $0.identities))
@@ -170,7 +170,7 @@ public actor TrackerHistoryFeed {
         if revision == nil { revision = await history?.revision }
         try await check()
         guard let history, limit > 0, libraryIDs?.isEmpty != true else { return [] }
-        let facts = history.observations.filter(Self.canContribute)
+        let facts = history.feedEvidence.filter(Self.canContribute)
         guard !facts.isEmpty else { return [] }
         if !preparedIndex {
             if let accountID, let revision, let index = await history.libraryIndex {

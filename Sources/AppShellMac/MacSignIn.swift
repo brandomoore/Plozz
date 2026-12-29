@@ -313,6 +313,7 @@ struct MacEmbyConnect: View {
 }
 
 struct MacServerLogin: View {
+    @Environment(MacSession.self) private var session: MacSession?
     let server: MediaServer
     let deviceID: String
     let connect: (UserSession) throws -> Void
@@ -350,7 +351,14 @@ struct MacServerLogin: View {
     private func showPassword() {
         quick?.cancel()
         quick = nil
-        password = PasswordSignInViewModel(service: .init(server: server, deviceID: deviceID), onAuthenticated: connect)
+        password = PasswordSignInViewModel(
+            service: .init(server: server, deviceID: deviceID),
+            onEmbySetup: { [weak session] user, password in
+                guard let session, session.needsSetup else { return }
+                session.viewer?.discovery?.seer.prepareEmbySignIn(user, password: password, accounts: session.accounts)
+            },
+            onAuthenticated: connect
+        )
     }
 }
 

@@ -552,10 +552,13 @@ it a quality bonus for that rate alone. The detailed file has both video frame
 rate and audio sample rate; the sparse one lacks both and has no video bitrate.
 All-sparse inventories retain their normal ranking. This does not reorder the
 picker, override a remembered or explicit file, or permit a different file at
-negotiation.
+negotiation. Automatic and First from Server may start a separate negotiation
+for another file under [playback recovery](../FeaturePlayback/README.md).
 Mobile download selection requests file details only for the chosen titles.
 Local trailers and special features use projected counts to skip empty legacy
 routes; an omitted count is not evidence that the list is empty.
+For items with a `Remux` object, trailer discovery and extras always consult
+`LocalTrailers`: generated trailers can exist despite a zero catalog count.
 
 Play and explicitly opening Version use `playbackItem(id:)`, which requests this
 inventory for movies and episodes and requires it to succeed. Each version retains
@@ -570,7 +573,9 @@ presentation while leaving browsing available. Cancellation still propagates.
 An explicitly remote source whose ID is the item ID and whose description starts
 with the bridge's `No streams · ` marker is a negative lookup, not a file. It is
 excluded from both inventory and playback negotiation, even when the bridge
-supplies invented tracks and direct-play support. Default Play uses the first
+supplies invented tracks and direct-play support. So is a source with the item's ID,
+the exact name `No streams found` and one of the server's stand-in paths
+(`/videos/no-streams` or `/remux/…`), which leads to a short clip. Default Play uses the first
 remaining source in server order; an explicit version never switches files.
 Ordinary file names and local files are not classified by loose keyword matching.
 An all-placeholder inventory throws `StreamingQualityError.noStreams`, distinct

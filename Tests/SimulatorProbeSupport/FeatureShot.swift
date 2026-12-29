@@ -2,6 +2,7 @@
 import CoreModels
 import CoreUI
 import FeatureSettings
+import SeerService
 #endif
 import SwiftUI
 #if os(tvOS)
@@ -41,6 +42,8 @@ struct FeatureShot: View {
         case "view.music-sidebar": ready(MusicAlbumProbe(style: .sidebar))
         #endif
         #if !os(macOS)
+        case "view.emby-seerr":
+            ready(EmbySeerrFixture().environment(\.colorScheme, .dark))
         case "view.rating-marks":
             ready(RatingMarksFixture())
         case "view.rating-sources":
@@ -74,6 +77,28 @@ struct FeatureShot: View {
     }
 
     #if !os(macOS)
+    private struct EmbySeerrFixture: View {
+        private let profile = Profile(id: "viewer", name: "Alex")
+        @State private var service = SeerService(connectionStore: InMemorySeerConnectionStore())
+
+        var body: some View {
+            ProfileSeerrSetupView(seer: service, profile: profile, onSelect: { _ in }, onContinue: {})
+                .onAppear {
+                    service.configureProfiles(store: InMemorySeerAccountConnectionStore(), profiles: [profile], current: { profile })
+                    let server = MediaServer(id: "media", name: "Media", baseURL: URL(string: "https://media.example")!, provider: .emby)
+                    let user = UserSession(server: server, userID: "viewer", userName: "Alex", deviceID: "fixture", accessToken: "fixture")
+                    let account = Account(from: user)
+                    service.setupSources = { [.init(scopeID: account.connectionScopeKey, urls: [server.baseURL], mediaServerType: 3)] }
+                    service.suggestedAddresses = { [URL(string: "https://requests.example")!] }
+                    service.discoverServers = { _ in AsyncStream { $0.finish() } }
+                    service.discoveryMethods = { _ in
+                        try JSONDecoder().decode(SeerLoginMethods.self, from: Data(#"{"initialized":true,"mediaServerLogin":true,"mediaServerType":3}"#.utf8))
+                    }
+                    service.prepareEmbySignIn(user, password: "fixture", accounts: [account])
+                }
+        }
+    }
+
     private struct RatingSourcesFixture: View {
         let online: Set<RatingSource>
         @State private var settings = DetailPageSettings.default

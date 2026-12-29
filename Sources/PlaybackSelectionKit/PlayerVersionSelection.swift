@@ -8,6 +8,12 @@ public enum PlayerVersionSelection {
               resolved.sourceAccountID == nil || resolved.sourceAccountID == opened.sourceAccountID else { return opened }
         var item = opened
         if authoritativeVersions || !resolved.versions.isEmpty {
+            if item.kind == .episode {
+                if item.parentTitle == nil { item.parentTitle = resolved.parentTitle }
+                if item.seasonNumber == nil { item.seasonNumber = resolved.seasonNumber }
+                if item.episodeNumber == nil { item.episodeNumber = resolved.episodeNumber }
+                if item.episodeNumberEnd == nil { item.episodeNumberEnd = resolved.episodeNumberEnd }
+            }
             item.versions = resolved.versions
             for index in item.sources.indices
             where item.sources[index].accountID == item.sourceAccountID

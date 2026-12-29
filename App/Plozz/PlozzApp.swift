@@ -24,6 +24,9 @@ struct PlozzApp: App {
         _ = AppInstallation.current
         _launchProfiles = State(initialValue: SyncSetupLaunchPreparation.prepareProfiles())
         ProcessSignalPolicy.ignoreBrokenPipe()
+        if HandoffDiagnostics.remoteTouchTrace {
+            HandoffDiagnostics.emit("input REMOTE_TRACE armed")
+        }
         URLCache.shared = URLCache(
             memoryCapacity: 64 * 1024 * 1024,   // 64 MB in memory
             diskCapacity: 512 * 1024 * 1024,    // 512 MB on disk
