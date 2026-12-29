@@ -87,7 +87,6 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private let video: Video
     private var isLayoutSample = false
     private var isPictureOnly = false
-    private var showsReleaseDate = true
     @State private var resolvedArtwork: ArtworkReference?
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.plozzNativeFocusSurface) private var nativeFocusSurface
@@ -129,13 +128,6 @@ public struct FeaturedCardArtwork<Video: View>: View {
     public func pictureOnly() -> Self {
         var copy = self
         copy.isPictureOnly = true
-        return copy
-    }
-
-    /// For a page that already names the day: shows the air time, when known, instead of the date.
-    public func hidingReleaseDate() -> Self {
-        var copy = self
-        copy.showsReleaseDate = false
         return copy
     }
 
@@ -293,13 +285,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
                         FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork,
                                          releasePictureHeight: releasePictureHeight)
                     } stamp: {
-                        if showsReleaseDate {
-                            ReleaseDateStamp(date: release.date)
-                        } else if release.datePrecision == .dateAndTime {
-                            Text(release.date, format: .dateTime.hour().minute())
-                                .font(.system(size: metrics.resumeChipFontSize, weight: .medium))
-                                .foregroundStyle(.white)
-                        }
+                        ReleaseDateStamp(date: release.date)
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 12) {

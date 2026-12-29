@@ -197,8 +197,7 @@ The **Debug-only calendar prototype** on TV pairs a fixed month grid with a
 full-height list of portrait posters grouped by week. Each date appears once
 in a separate column outside the focus highlight. Releases on the same day
 sit closer together and share the same poster alignment. Rows scroll to the
-screen edges while focused releases stay inside the safe area. Both columns share a
-flat theme background. The grid keeps every date in place;
+screen edges while focused releases stay inside the safe area. The grid keeps every date in place;
 the list skips empty days except the selected one. Select a date to focus its
 first release or the next available release. Moving up or down the list updates
 the selected date, and Left returns to it. When the month changes, the title
@@ -209,9 +208,11 @@ heading. The shipping agenda remains available in the TV test fixture with
 `--capture-standard-agenda`.
 
 Mobile and Mac remember Timeline (the default), Week or Month per profile.
-Mobile uses a leading toolbar menu and Mac uses a segmented picker. Month uses
-Home's Upcoming artwork card for featured releases. Its logo lookup is shared
-with Continue Watching, which keeps its own artwork preference. All layouts use
+Mobile uses a leading toolbar menu and Mac uses a segmented picker. Month lists
+every release as a compact portrait row with its title, release cue and known air
+time. Week columns never enlarge posters beyond the current card size.
+Calendar dates use translucent fills over the page's normal gradient or flat
+background on all platforms. All layouts use
 the same filtered feed. On TV and mobile, calendar artwork follows the Home rows
 preference, not Browse. Month days show one dot per release, up to five.
 

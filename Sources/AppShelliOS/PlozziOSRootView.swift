@@ -1844,7 +1844,6 @@ struct PlozziOSTabShell: View {
             }
                 .plozziOSItemNavigation(appModel: appModel)
                 .toolbarBackground(.automatic, for: .navigationBar)
-                .background { AppBackground(palette: palette) }
         case .liveTV:
             PlozziOSLiveTVDestination(
                 isActive: liveTVIsActive,

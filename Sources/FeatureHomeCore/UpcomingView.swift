@@ -119,6 +119,14 @@
         }
 
         public var body: some View {
+            #if os(iOS)
+            page.background { AppBackground(palette: palette) }
+            #else
+            page
+            #endif
+        }
+
+        @ViewBuilder private var page: some View {
             #if DEBUG && os(iOS)
             Group {
                 if model.layout == .timeline {
@@ -155,7 +163,6 @@
             .padding(.leading, navigationInset)
             .safeAreaPadding(.top, topNavigationInsets.top)
             .safeAreaPadding(.vertical, PlozzTheme.Spacing.medium)
-            .background { palette.backgroundBase.ignoresSafeArea() }
             .tint(palette.primaryText)
         }
         #endif
@@ -198,22 +205,19 @@
 
         #if DEBUG && (os(iOS) || os(tvOS))
         @ViewBuilder private func calendarPage(_ period: UpcomingPeriod) -> some View {
+            let slotWidth = metrics.cardSlotWidth(for: .poster, cardStyle: cardStyle)
             UpcomingCalendarPrototype(
                 period: period, releases: upcomingAgendaReleases(model.visibleReleases),
                 selected: $selectedDay,
-                posterFraction: metrics.posterWidth / metrics.cardSlotWidth(for: .poster, cardStyle: cardStyle),
+                maximumCardWidth: slotWidth, posterFraction: metrics.posterWidth / slotWidth,
                 navigate: { navigate?($0) }, hide: model.hide, droppedShows: model.droppedShows
             ) { release in
                 PosterCardView(item: release.item, style: .poster) {}
                     .artworkOnly(cornerRadius: 8, playbackTextSize: 0, playbackInset: 0,
                                  showsPlaybackIndicators: false, showsCornerStatus: false)
-            } hero: { release, size in
-                FeaturedCardArtwork(item: release.item, size: size, usesNativeClipping: true,
-                                    subtitle: SeriesUpcoming.releaseLine(for: release), release: release) { EmptyView() }
-                    .hidingReleaseDate()
             } card: { release, width in
                 UpcomingReleaseCard(release: release)
-                    .environment(\.plozzMetrics, metrics.scalingPosters(by: width / metrics.cardSlotWidth(for: .poster, cardStyle: cardStyle)))
+                    .environment(\.plozzMetrics, metrics.scalingPosters(by: width / slotWidth))
                     .environment(\.plozzCardCaptionView, .home)
                     .frame(width: width)
                     .navigationEntryFocus(release.date >= selectedDay ? .content : nil)

@@ -294,8 +294,9 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertTrue(root.upcoming.homeReleases(now: date).upcoming.isEmpty)
         XCTAssertEqual(root.upcoming.visibleReleases, releases)
         let window = offscreenWindow(size: .init(width: 820, height: 560))
-        let host = NSHostingView(rootView: NavigationStack { MacUpcomingPage(library: root) }
-            .environment(session).macAppearance(root.viewer.appearance))
+        let host = NSHostingView(rootView: NavigationStack {
+            MacUpcomingPage(library: root).background(Color.teal)
+        }.environment(session).macAppearance(root.viewer.appearance))
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
@@ -319,8 +320,20 @@ final class MacHomeBrowseTests: XCTestCase {
             let request = VNRecognizeTextRequest()
             try VNImageRequestHandler(cgImage: XCTUnwrap(renderedShelf(host).cgImage)).perform([request])
             let text = request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ") ?? ""
-            return text.contains(date.formatted(.dateTime.month(.wide).year())) && text.contains("Film")
+            return text.contains(date.formatted(.dateTime.month(.wide).year()))
+                && text.contains("Film 1") && text.contains("Film 3")
         }
+        // A flat backing on each date would mask most of the page behind the grid.
+        let frame = try renderedShelf(host)
+        var tinted = 0
+        for row in 30..<80 {
+            for column in 10..<55 {
+                let pixel = try XCTUnwrap(frame.colorAt(x: column * frame.pixelsWide / 100,
+                                                        y: row * frame.pixelsHigh / 100)?.usingColorSpace(.sRGB))
+                if pixel.greenComponent - pixel.redComponent > 0.2 { tinted += 1 }
+            }
+        }
+        XCTAssertGreaterThan(tinted, 50 * 45 * 3 / 4)
         try capture(host, "Upcoming Month")
         #endif
         XCTAssertNil(session.player)

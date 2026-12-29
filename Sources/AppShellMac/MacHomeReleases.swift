@@ -174,6 +174,7 @@ struct MacUpcomingRail: View {
 struct MacUpcomingCard: View {
     let release: UpcomingRelease
     let appearance: HomeRowAppearance
+    var showsDay = true
     @Environment(MacSession.self) private var session
 
     var body: some View {
@@ -193,13 +194,17 @@ struct MacUpcomingCard: View {
                     MacCardFace(item: item, style: style, titleLogo: appearance.titleLogo, showsCaption: labels, showsStatus: false)
                     if labels {
                         item.posterCaptionText(spoilerSettings: session.spoilers).font(.headline).lineLimit(1)
-                        let compact = SeriesUpcoming.compactReleaseLine(for: release)
-                        ViewThatFits(in: .horizontal) {
-                            Text(line).fixedSize()
-                            Text(compact.short).fixedSize()
-                            Text(release.date, format: compact.dateFormat)
+                        if showsDay {
+                            let compact = SeriesUpcoming.compactReleaseLine(for: release)
+                            ViewThatFits(in: .horizontal) {
+                                Text(line).fixedSize()
+                                Text(compact.short).fixedSize()
+                                Text(release.date, format: compact.dateFormat)
+                            }
+                            .lineLimit(1).foregroundStyle(.secondary)
+                        } else {
+                            Text(release.cardCue).foregroundStyle(.secondary)
                         }
-                        .lineLimit(1).foregroundStyle(.secondary)
                     }
                 }
                 .macCardPresentation(session.viewer?.cards.style ?? .default)
@@ -216,8 +221,6 @@ struct MacUpcomingCard: View {
 
 private struct MacReleaseArtwork: View {
     let release: UpcomingRelease
-    var aspect = 1 / FeaturedArtwork.releaseHeightRatio
-    var showsDate = true
     @Environment(MacSession.self) private var session
     @Environment(\.macReduceTransparency) private var reduceTransparency
     @Environment(\.macCardScale) private var scale
@@ -230,7 +233,7 @@ private struct MacReleaseArtwork: View {
             : item.artworkReferences(for: .homeHero) + item.artworkReferences(for: .poster)
         let fontSize = (baseSize * scale).rounded()
         Rectangle().fill(.black)
-            .aspectRatio(aspect, contentMode: .fit)
+            .aspectRatio(1 / FeaturedArtwork.releaseHeightRatio, contentMode: .fit)
             .overlay {
                 GeometryReader { proxy in
                     let size = proxy.size
@@ -261,12 +264,7 @@ private struct MacReleaseArtwork: View {
                                 }
                             }
                         } stamp: {
-                            if showsDate {
-                                ReleaseDayMark(date: release.date, referenceDate: .now, baseSize: fontSize)
-                            } else if release.datePrecision == .dateAndTime {
-                                Text(release.date, format: .dateTime.hour().minute())
-                                    .font(.system(size: fontSize, weight: .medium))
-                            }
+                            ReleaseDayMark(date: release.date, referenceDate: .now, baseSize: fontSize)
                         }
                         .foregroundStyle(.white)
                     }
@@ -377,6 +375,7 @@ struct MacUpcomingPage: View {
                                                        interval: interval, calendar: calendar),
                                 releases: visible,
                                 selected: Binding(get: { calendar.startOfDay(for: day) }, set: { day = $0 }),
+                                maximumCardWidth: CollectionSection.CardStyle.poster.macWidth * scale,
                                 navigate: { path?.wrappedValue.append(MacTitleRoute(item: $0)) },
                                 hide: { release in
                                     guard library.active, model.scopeKey == library.releaseScope else { return }
@@ -385,14 +384,11 @@ struct MacUpcomingPage: View {
                                 droppedShows: model.droppedShows,
                                 canChange: { library.active && model.scopeKey == library.releaseScope }
                             ) { release in
-                                MacCardFace(item: release.item, style: .poster,
-                                            titleLogo: .off, showsCaption: false, showsStatus: false)
+                                MacCardFace(item: release.item, style: .poster, titleLogo: .off, showsStatus: false)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            } hero: { release, size in
-                                MacReleaseArtwork(release: release, aspect: size.width / max(1, size.height), showsDate: false)
                             } card: { release, width in
                                 Button { path?.wrappedValue.append(MacTitleRoute(item: release.item)) } label: {
-                                    MacCardFace(item: release.item, style: .poster, titleLogo: .off)
+                                    MacUpcomingCard(release: release, appearance: .init(style: .poster), showsDay: false)
                                 }
                                 .buttonStyle(.plain)
                                 .frame(width: width)

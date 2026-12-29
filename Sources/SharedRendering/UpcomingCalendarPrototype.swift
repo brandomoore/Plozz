@@ -140,7 +140,7 @@ package struct UpcomingPeriodHeader: View {
     }
 }
 
-package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, Status: View>: View {
+package struct UpcomingCalendarPrototype<Artwork: View, Card: View, Status: View>: View {
     let period: UpcomingPeriod
     let releases: [UpcomingRelease]
     @Binding var selected: Date
@@ -149,20 +149,19 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
     let droppedShows: DroppedShowsModel?
     let canChange: @MainActor () -> Bool
     let artwork: (UpcomingRelease) -> Artwork
-    let hero: (UpcomingRelease, CGSize) -> Hero
     let card: (UpcomingRelease, CGFloat) -> Card
     let entryMarker: () -> AnyView
     let filters: () -> AnyView
     let status: () -> Status
+    let maximumCardWidth: CGFloat
     let posterFraction: CGFloat
 
     package init(
         period: UpcomingPeriod, releases: [UpcomingRelease], selected: Binding<Date>,
-        posterFraction: CGFloat = 1,
+        maximumCardWidth: CGFloat, posterFraction: CGFloat = 1,
         navigate: @escaping (MediaItem) -> Void, hide: @escaping (UpcomingRelease) -> Void,
         droppedShows: DroppedShowsModel? = nil, canChange: @escaping @MainActor () -> Bool = { true },
         @ViewBuilder artwork: @escaping (UpcomingRelease) -> Artwork,
-        @ViewBuilder hero: @escaping (UpcomingRelease, CGSize) -> Hero,
         @ViewBuilder card: @escaping (UpcomingRelease, CGFloat) -> Card,
         entryMarker: @escaping () -> AnyView = { AnyView(EmptyView()) },
         filters: @escaping () -> AnyView = { AnyView(EmptyView()) },
@@ -176,11 +175,11 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         self.droppedShows = droppedShows
         self.canChange = canChange
         self.artwork = artwork
-        self.hero = hero
         self.card = card
         self.entryMarker = entryMarker
         self.filters = filters
         self.status = status
+        self.maximumCardWidth = maximumCardWidth
         self.posterFraction = posterFraction
     }
 
@@ -289,7 +288,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
     #if !os(tvOS)
     private func weekColumns(groups: [Date: [UpcomingRelease]]) -> some View {
         let columnGap = UpcomingCalendarSpacing.column
-        let width = max(0, (weekWidth - 6 * columnGap) / 7)
+        let width = min(maximumCardWidth, max(0, (weekWidth - 6 * columnGap) / 7))
         return HStack(alignment: .top, spacing: columnGap) {
             ForEach(period.days, id: \.self) { day in
                 VStack(spacing: columnGap) {
@@ -308,7 +307,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                         RoundedRectangle(cornerRadius: tileRadius)
                             .fill(palette.fillSubtle).opacity(0.5)
                             .aspectRatio(2 / 3, contentMode: .fit)
-                            .padding(.horizontal, width * (1 - posterFraction) / 2)
+                            .frame(width: width * posterFraction)
                             .accessibilityLabel("Nothing airs")
                     }
                 }
@@ -386,10 +385,8 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         let unavailable = day < period.interval.start || day >= period.interval.end
         #if os(tvOS)
         let focused = focusedDay == day
-        let fill = palette.fillSubtle.opacity(unavailable ? 0 : 0.5)
-        #else
-        let fill = palette.fillSubtle
         #endif
+        let fill = palette.fillSubtle.opacity(unavailable ? 0 : 0.5)
         return Button {
             selected = day
             #if os(tvOS)
@@ -399,19 +396,14 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
             #endif
         } label: {
             ZStack {
-                #if !os(tvOS)
-                shape.fill(palette.backgroundBase)
-                #endif
-                Group {
-                    shape.fill(chosen ? palette.fill : fill)
-                    VStack(spacing: dotSize) {
-                        dayNumber(day)
-                        releaseDots(items.count)
-                    }
-                    .padding(.vertical, dayInset)
+                shape.fill(chosen ? palette.fill : fill)
+                VStack(spacing: dotSize) {
+                    dayNumber(day)
+                    releaseDots(items.count)
                 }
-                .opacity(day < calendar.startOfDay(for: .now) && !chosen ? 0.4 : 1)
+                .padding(.vertical, dayInset)
             }
+            .opacity(day < calendar.startOfDay(for: .now) && !chosen ? 0.4 : 1)
             .frame(height: height)
             .clipShape(shape)
             #if !os(tvOS)
@@ -571,37 +563,16 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
             if releases.isEmpty {
                 status()
             } else {
-                if let first = items.first {
-                    feature(first)
-                    if items.count > 1 { dayReleases(Array(items.dropFirst()), day: selected) }
+                dayReleases(items, day: selected)
+                if later > 0 {
+                    Divider()
+                    Text("Later this week: \(later)").foregroundStyle(.secondary)
                 }
-                detailFooter(isEmpty: items.isEmpty, later: later)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private func detailFooter(isEmpty: Bool, later: Int) -> some View {
-        if isEmpty { Text("Nothing airs").foregroundStyle(.secondary) }
-        if later > 0 {
-            Divider()
-            Text("Later this week: \(later)").foregroundStyle(.secondary)
-        }
-    }
-
-    private func feature(_ release: UpcomingRelease, aspect: CGFloat = 16.0 / 9) -> some View {
-        Button { navigate(release.item) } label: {
-            Color.clear.aspectRatio(aspect, contentMode: .fit)
-                .overlay {
-                    GeometryReader { proxy in
-                        hero(release, CGSize(width: proxy.size.width.rounded(), height: proxy.size.height.rounded()))
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: tileRadius))
-        }
-        .buttonStyle(.plain)
-        .contextMenu { releaseMenu(release) }
-    }
     #endif
 
     @ViewBuilder private func releaseMenu(_ release: UpcomingRelease) -> some View {
