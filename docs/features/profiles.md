@@ -12,5 +12,5 @@ the required checks and confirm the active viewer and allowed libraries.
 **iPhone fixture:** `ProfilePickerInteractionTests/testPlexPINStaysInsidePickerAndCancelReturnsToProfiles`
 
 **Watch for:** A local profile lock and Plex PIN can both apply. Two Plozz
-profiles using the same server user can share server history; different
+profiles using the same server user can share [watch history](watch-history.md); different
 history is not a reliable isolation check. See [profile ownership](../../Sources/CoreModels/Profile.swift).

@@ -3,7 +3,7 @@
 Make Plozz easier to understand, harder to implement incorrectly and easier
 to verify. Prefer observable evidence over assurances. Keep the process simple.
 
-**Next check-in:** Review the [six pilot entries](features/README.md) and
+**Next check-in:** Review the [pilot entries](features/README.md) and
 their evidence before expanding Phase 1. Defer new platforms until the final
 review.
 
@@ -35,7 +35,8 @@ Adapt the tools as needed; these are principles, not permanent agent rules.
 
 ## Phase 1 pilot
 
-Start with [Continue Watching](features/continue-watching.md). Use Search,
+Start with [Continue Watching](features/continue-watching.md) and its shared
+[Watch History](features/watch-history.md) rules. Use Search,
 Live TV, Profiles, Subtitles and Watchlist to check whether the same short
 format works for different journeys. Map current behavior, not proposed rewrites.
 

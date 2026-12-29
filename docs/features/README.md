@@ -2,10 +2,13 @@
 
 Pick a user goal. Each page gives a route, an expected result and repeatable
 iPhone checks. These are recipes, not a claim of platform parity.
+Keep related settings with the goal they serve. When a rule affects several
+features, explain it once and link to it from the other journeys.
 
 | Feature | What the interaction test checks |
 | --- | --- |
 | [Continue Watching](continue-watching.md) | Movie cards open movie details; TV episodes open the series |
+| [Watch History](watch-history.md) | Tracker-only mode hides and restores the cross-server sync preference |
 | [Search](search.md) | Studio credit → movie → back to the same query |
 | [Live TV](live-tv.md) | Find channels and programs, then restore the guide category |
 | [Profiles](profiles.md) | Cancel a Plex PIN prompt without entering the profile |
