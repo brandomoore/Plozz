@@ -15,6 +15,9 @@ skips details, as does Apple TV's Play/Pause button. Choose **Resume** if prompt
 Confirm the episode and position, resume, advance and exit. Refresh Home and
 reopen the same copy. For duplicate copies, check the playback source
 and which accounts received progress with cross-server sync off and on.
+After playback, that copy determines the merged card in either mode.
+Compare a failed refresh with a successful empty feed: only the failure
+can reuse that account's previous results in the same session.
 
 **Home context menu:** Every card, including unstarted Next Up episodes, must
 open its own menu on the first try. Hold Select on Apple TV, touch and hold
@@ -44,6 +47,9 @@ restore it. Hiding it suspends Next Up merging without erasing the choice.
   turn it off and refresh. The paused movie stays; the unstarted episode
   can return to its own configured row. Turn it on to combine them again.
   Plex's combined feed can still contain suggestions with the switch off.
+  For Remux, check an episode listed a day early against its scheduled
+  premiere. Check both Home and the player's Up Next across midnight:
+  a scheduled preview stays out, but a verified early copy can appear.
 - **Artwork:** [Artwork + logo](artwork-and-logos.md) overlays the title logo
   on landscape art. **Thumbnail** uses an episode still or movie artwork.
   **Poster** shows the movie or series poster in portrait.

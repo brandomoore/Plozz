@@ -339,10 +339,13 @@ private struct ProfilePickerFocusEntry: UIViewControllerRepresentable {
     let isPending: Bool
     let onReady: () -> Void
     @Environment(\.isEnabled) private var isEnabled
+    /// Read so that coming to the front schedules again, announced or not.
+    @Environment(\.scenePhase) private var scenePhase
 
     func makeUIViewController(context: Context) -> Controller { Controller() }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
+        _ = scenePhase
         controller.onReady = isPending && isEnabled ? onReady : nil
         controller.schedule()
     }
@@ -392,7 +395,7 @@ private struct ProfilePickerFocusEntry: UIViewControllerRepresentable {
         private var isReady: Bool {
             appeared && !requested && onReady != nil
                 && viewIfLoaded?.window?.isKeyWindow == true
-                && viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive
+                && viewIfLoaded?.window?.windowScene?.isInFront == true
                 && viewIfLoaded?.bounds.isEmpty == false
         }
 

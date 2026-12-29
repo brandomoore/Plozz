@@ -525,6 +525,8 @@ transitions reuse it. Reduce Motion leaves the smile and does not advance the
 rotation. Each selected expression begins at 0.25 seconds and reports intro completion
 from the animation timeline at 0.7 seconds. The optional completion is one-shot,
 does not advance in inactive scenes, and fires immediately with Reduce Motion.
+It also fires three seconds after the logo appears whatever the scene's phase, so an app that is
+never marked active (opened behind the tvOS profile picker) still gets past its logo.
 The shell may retain the launch presentation for that intro without delaying
 startup work. Longer loading keeps the existing eight-second expression loop.
 

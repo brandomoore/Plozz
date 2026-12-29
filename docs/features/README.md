@@ -28,14 +28,9 @@ history. See [tracker acceptance](../testing-policy.md#opt-in-tracker-acceptance
 
 ## Run a check
 
-Follow the page's route with [plozz-verification](../../.github/skills/plozz-verification/SKILL.md).
-Mute playback. Check the action,
-the visible result and any external change at its destination.
-
-Keep [evidence](../feature-review.md) with the run. Record the
-feature, platform, entry point, data source and observed result. Mark blocked
-or untested paths explicitly. A simulated check doesn't prove live delivery,
-and one platform's result doesn't verify another.
+Follow [plozz-verification](../../.github/skills/plozz-verification/SKILL.md)
+for setup, evidence and cleanup. A simulated check doesn't prove live
+delivery, and one platform's result doesn't verify another.
 
 ## Review a map entry
 
@@ -43,6 +38,10 @@ Start with one user goal, not a list of tests. Trace where people enter,
 what decides the result, which settings change it and where the change
 should persist. Note other surfaces and exceptions without duplicating
 shared rules. Keep commands in the verification skill or linked procedures.
+
+After pulling changes, compare the affected decisions with the map. Pick
+two cases that should differ (for example, an empty feed and a failed fetch).
+If the recipe would pass both with the same result, sharpen the check.
 
 Before reusing the format, have a fresh reader find the journey unaided.
 Compare their account with a separate code-only inventory. Run one path

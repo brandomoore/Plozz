@@ -6,7 +6,7 @@ to verify. Prefer observable evidence over assurances. Keep the process simple.
 **Phase 1 check-in:** Review the [map review procedure](features/README.md#review-a-map-entry)
 before expanding. A fresh reader found Continue Watching, a code-only review
 exposed omissions and a blind reviewer caught all three planted errors.
-The [Home menu](../.github/skills/plozz-verification/SKILL.md#home-card-menus)
+The [Home menu](../.github/skills/plozz-verification/continue-watching.md#home-card-menus)
 check passed after an XCTest connection failure and a fresh simulator retry.
 A new reader ran [Search](features/search.md) through detail and back.
 Neither journey proves live delivery or other platforms. Reading took roughly

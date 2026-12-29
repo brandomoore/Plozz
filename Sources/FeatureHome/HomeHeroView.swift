@@ -130,6 +130,11 @@ struct HomeHeroView: View {
     @Environment(\.seasonRequestContextID) private var seasonRequestContextID
     @Environment(\.plozzArtworkPolicy) var artworkPolicy
 
+    /// Home can mount before the app is in front. Until the scene has been active once, no trailer starts; a later
+    /// interruption (Control Center, the app switcher) leaves a playing one alone.
+    @State private var hasBeenActive = false
+    private var mayStartTrailer: Bool { hasBeenActive || scenePhase == .active }
+
     /// The index of the slide currently fronted.
     /// Internal (not private) so the artwork extension in a sibling file can center
     /// its preload window on the current slide; still owned only by this view.
@@ -731,6 +736,9 @@ struct HomeHeroView: View {
             guard !showcaseSuspended else { return }
             await warmHeroLogos()
         }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { hasBeenActive = true }
+        }
         // Fast/local trailers only: resolution and the three-second still-image
         // lead-in overlap. The same single player persists into detail navigation.
         .task(id: trailerTaskKey) {
@@ -738,7 +746,7 @@ struct HomeHeroView: View {
                 + " enabled=\(backgroundSettings.homeTrailerPlaybackEnabled) front=\(isFrontmost)"
                 + " suspended=\(showcaseSuspended) featured=\(trailerController.isFeaturedReserved)"
                 + " fullscreen=\(trailerController.isFullScreen)")
-            guard !trailerController.isFullScreen else { return }
+            guard !trailerController.isFullScreen, mayStartTrailer else { return }
             guard isFrontmost, !showcaseSuspended, !trailerController.isFeaturedReserved, backgroundSettings.homeTrailerPlaybackEnabled,
                   let item = current else {
                 // When detail is pushed over Home, relinquish control without
@@ -971,7 +979,7 @@ struct HomeHeroView: View {
     }
 
     private var trailerTaskKey: String {
-        "\(current?.id ?? "-")|\(backgroundSettings.homeTrailerPlaybackEnabled)|\(isFrontmost)|\(trailerController.isFeaturedReserved)|\(showcaseSuspended)|\(trailerController.isFullScreen)"
+        "\(current?.id ?? "-")|\(backgroundSettings.homeTrailerPlaybackEnabled)|\(isFrontmost)|\(trailerController.isFeaturedReserved)|\(showcaseSuspended)|\(trailerController.isFullScreen)|\(mayStartTrailer)"
     }
 
     // MARK: - Content column

@@ -18,14 +18,14 @@ a time, then combine them. Check each supported operation separately.
   server stayed unchanged and verify the tracker write where supported.
 - **AniList, MyAnimeList:** Use a verified anime episode match. Check watched
   episodes and the next suggestion, not a made-up timestamp.
-- **First launch:** Delay the first tracker response. Don't show a final empty
-  row or server progress while history and playable matches are pending.
-- **Removal:** First check whether this build offers tracker-only dismissal.
-  If unavailable, report the missing action, not a tracker API limitation.
-  Where supported, check local hiding for this profile and tracker set
-  until newer playback. Verify remote removal separately: a matching Trakt
-  pause is not watched history or proof of support on other trackers.
-  Failed removal should leave the card available to retry.
+- **First launch:** Delay the first tracker response. Expect a placeholder,
+  not an empty result or server progress, until history and library matching
+  finish. Switching profiles or tracker connections must withdraw stale cards.
+- **Removal:** Dismiss a matched movie or episode. Neighbours should stay
+  visible. The movie or series stays hidden on this device for this profile
+  and tracker set until newer playback, even without a pause to delete.
+  Only a matching Trakt pause is removed remotely. Verify watched history
+  stays intact and failed removal leaves the card available to retry.
 - **Combined:** A newer pause beats completion; completion wins a tie.
   Empty or failed tracker history must not bring back server progress.
   Turn the option off and check server history and the prior **Sync across
