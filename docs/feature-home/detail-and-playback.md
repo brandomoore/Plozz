@@ -476,7 +476,8 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   previous movie's trailer. A confirmed cancelled cinematic Back restores the page that
   remains on the real navigation stack, removes its cover/input guard, and keeps
   its controls focusable. Older transition completions cannot finish a newer pop.
-  On Apple TV, Down from a movie hero reveals the same centered logo (or
+  On Apple TV, the resting movie hero fills the screen without a row heading
+  or artwork peeking in. Down reveals the same centered logo (or
   title) as a series. Extras, Cast & Crew or Related leads according to what
   is present. Short rows keep their natural height. Moving deeper scrolls
   normally; returning to the first row restores the logo above it.

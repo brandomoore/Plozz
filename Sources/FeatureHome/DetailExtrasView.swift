@@ -215,6 +215,9 @@ struct DetailExtrasView: View {
 }
 
 private struct MovieDetailStage: ViewModifier {
+    // Keep the first row reachable by native focus. Mask the part above the
+    // fold instead of moving the whole focus target offscreen.
+    private static let restingDrop: CGFloat = 685
     let item: MediaItem
     let receded: Binding<Bool>?
     let onEntry: (() -> Void)?
@@ -234,13 +237,14 @@ private struct MovieDetailStage: ViewModifier {
                 .background(alignment: .top) {
                     DetailRecededLogo(item: item, isReceded: receded)
                 }
+                .mask {
+                    Rectangle()
+                        .padding(.horizontal, -600)
+                        .padding(.bottom, -600)
+                        .padding(.top, receded.wrappedValue ? -600 : 144)
+                }
                 .padding(.top, -SeriesEpisodeBrowserLayout.heroOverlap)
-                // Movies have no season picker. Rest the first heading at the
-                // series artwork keyline, but leave no empty slot on reveal.
-                .modifier(SeriesRecedeOffset(
-                    isReceded: receded,
-                    restingOffset: SeriesEpisodeBrowserLayout.browserRestDrop + SeriesEpisodeBrowserLayout.seasonBarHeight
-                ))
+                .modifier(SeriesRecedeOffset(isReceded: receded, restingOffset: Self.restingDrop))
         } else {
             content
         }

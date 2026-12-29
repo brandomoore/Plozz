@@ -817,6 +817,9 @@ struct DetailHeroView: View, Equatable {
             unshiftedBottomInset - heroContentDownShift,
             min(unshiftedBottomInset, Self.horizontalSafeAreaInset)
         )
+        // Movies retain their original full-screen action baseline. Series
+        // leave room below the actions for the episode preview.
+        let restingDrop = item.kind == .movie ? bottomInset - baseBottomInset : SeriesEpisodeBrowserLayout.heroContentRestDrop
         // The leading-aligned content column. It is the ONLY thing that sizes the
         // hero, so the hero always reports the safe viewport width — never the
         // full panel — keeping its title/logo/Play on-screen and focusable.
@@ -1090,7 +1093,7 @@ struct DetailHeroView: View, Equatable {
             height: browserReceded == nil ? nil : heroHeight,
             alignment: .bottomLeading
         )
-        .modifier(DetailHeroContentLiftModifier(browserReceded: browserReceded))
+        .modifier(DetailHeroContentLiftModifier(browserReceded: browserReceded, restingDrop: restingDrop))
         .modifier(DetailHeroContentReveal(isVisible: heroVisible || hasStagedEntrance, reduceMotion: reduceMotion))
         // The full-bleed backdrop lives in a `.background`, which by definition is
         // sized to the host and does NOT contribute to the host's measured size.
@@ -1156,7 +1159,7 @@ struct DetailHeroView: View, Equatable {
                 .padding(.bottom, bottomInset)
                 .contentTransition(.opacity)
                 .allowsHitTesting(false)
-                .modifier(DetailHeroContentLiftModifier(browserReceded: browserReceded))
+                .modifier(DetailHeroContentLiftModifier(browserReceded: browserReceded, restingDrop: restingDrop))
                 .modifier(DetailHeroContentReveal(isVisible: heroVisible || hasStagedEntrance, reduceMotion: reduceMotion))
                 .detailEntranceStage(.metadata)
             }
@@ -2217,11 +2220,11 @@ final class HeroPresentationCache {
 
 private struct DetailHeroContentLiftModifier: ViewModifier {
     @Binding var receded: Bool
-    let hasBrowser: Bool
+    let restingDrop: CGFloat
 
-    init(browserReceded: Binding<Bool>?) {
+    init(browserReceded: Binding<Bool>?, restingDrop: CGFloat) {
         _receded = browserReceded ?? .constant(false)
-        hasBrowser = browserReceded != nil
+        self.restingDrop = browserReceded == nil ? 0 : restingDrop
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2268,11 +2271,10 @@ private struct DetailHeroContentLiftModifier: ViewModifier {
     }
 
     private func heroOffset(receded: Bool) -> CGFloat {
-        guard hasBrowser else { return 0 }
         // This is the resting layout, not optional animation travel.
         return receded
             ? -SeriesEpisodeBrowserLayout.heroContentRecedeLift
-            : SeriesEpisodeBrowserLayout.heroContentRestDrop
+            : restingDrop
     }
 }
 
