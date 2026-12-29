@@ -125,12 +125,8 @@ public struct HeroLogoFallback: Sendable {
 /// Renders a show's stylized title/logo art for the detail hero, falling back to
 /// a plain text title when no logo can be found.
 ///
-/// Resolution order:
-///   1. `primaryURL` — the provider's own `Logo` image (e.g. Jellyfin).
-///   2. `asyncFallbackURL` — a TMDb logo lookup, used only when the provider has
-///      no usable logo.
-///   3. `textFallback` — the caller's styled title `Text`, retained when no logo
-///      can be found. `.whenResolved` keeps it invisible while artwork resolves.
+/// Library and online artwork are tried in the viewer's preferred order.
+/// `.whenResolved` hides the caller's styled title until both sources miss.
 ///
 /// The logo is fit (never cropped) inside a `maxWidth` × `maxHeight` box and
 /// defaults to leading alignment, while callers presenting a centered logo can
@@ -880,7 +876,7 @@ public enum HeroLogoPreloader {
     ) async -> UIImage? {
         await loadPreparedHeroLogo(
             references: references, asyncFallbackURL: fallback, priority: .background,
-            prefersOnlineArtwork: prefersOnlineArtwork, background: true
+            prefersOnlineArtwork: prefersOnlineArtwork
         )?.image
     }
 
@@ -937,8 +933,7 @@ public enum HeroLogoPreloader {
         }
         guard let prepared = await loadPreparedHeroLogo(
             references: references, asyncFallbackURL: fallback?.resolve,
-            priority: .background, prefersOnlineArtwork: policy.prefersOnlineArtwork,
-            background: true
+            priority: .background, prefersOnlineArtwork: policy.prefersOnlineArtwork
         ), !Task.isCancelled else { return }
         HeroLogoMemo.store(HeroLogoAnalysis.analyze(prepared, backgroundSample: nil), for: key, visit: visit)
     }
@@ -948,25 +943,16 @@ private func loadPreparedHeroLogo(
     references: [ArtworkReference],
     asyncFallbackURL: (@Sendable () async -> URL?)?,
     priority: TaskPriority,
-    prefersOnlineArtwork: Bool = false,
-    background: Bool = false
+    prefersOnlineArtwork: Bool = false
 ) async -> PreparedLogo? {
-    guard !Task.isCancelled else { return nil }
-    guard let firstPaint = await ArtworkFirstPaintResolver.resolve(
-        references: references,
-        variant: .original,
-        maxAspectRatio: nil,
-        asyncOnlineURL: asyncFallbackURL,
-        prefersOnlineArtwork: prefersOnlineArtwork,
-        background: background,
-        imageLoader: { reference in
-            await HeroLogoPipeline.shared.preparedLogo(for: reference, priority: priority)?.image
-        }
-    ), !Task.isCancelled else { return nil }
-    return await HeroLogoPipeline.shared.preparedLogo(
-        for: firstPaint.reference,
-        priority: priority
-    )
+    let selected: LogoResolver.Selection<PreparedLogo>? = await LogoResolver.resolve(
+        library: references, prefersOnline: prefersOnlineArtwork, online: asyncFallbackURL
+    ) { reference in
+        guard let logo = await HeroLogoPipeline.shared.preparedLogo(for: reference, priority: priority),
+              logo.image.size.height > 0 else { return .unavailable }
+        return .ready(logo)
+    }
+    return selected?.logo
 }
 
 /// A logo after background removal/trim, carrying the mean luminance *and* mean

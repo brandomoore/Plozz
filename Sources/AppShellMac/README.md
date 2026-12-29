@@ -222,7 +222,7 @@ handles Escape first. Opening a page and going back blend the whole page,
 including the hero and its reflection, without zooming or sliding. Server
 updates replace hero facts and actions without animating their layout. Home
 and Details, Continue Watching, Upcoming and title-logo cards use one logo
-loader. Each area follows the viewer's artwork preference and tries the other
+resolver with iPhone, iPad and Apple TV. Each area follows the viewer's artwork preference and tries the other
 source if the preferred logo is missing, unreadable or blank. The shared
 renderer removes background plates and fits the visible ink. Continue Watching
 samples the center of the card and adjusts dimming separately from the hero;

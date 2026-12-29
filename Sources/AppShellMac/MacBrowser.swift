@@ -2305,40 +2305,37 @@ struct MacLogoArtwork<Content: View>: View {
         guard let request, let library else { resolved = nil; unavailable = nil; return }
         guard resolved?.request != request else { return }
         unavailable = nil
-        var attempted = Set<ArtworkReference>()
-        for online in [request.onlineFirst, !request.onlineFirst] {
-            let references: [ArtworkReference]
-            if online {
-                guard let lookup = request.lookup,
-                      let url = await session.metadata.onlineArtwork(for: item, placements: [.logo],
-                          language: lookup.locale, session: session, area: area) else { continue }
-                references = [.remote(url)]
-            } else {
-                references = request.candidates
-            }
-            for reference in references where attempted.insert(reference).inserted {
-                guard !Task.isCancelled, session.library === library, library.active else { return }
-                do {
-                    let image = try await library.artwork.image(reference: reference, maxPixels: 920, library: library)
-                    let sample = MacPreparedLogo.samples.sample(for: image)
-                    await sample?.resolve()
-                    guard !Task.isCancelled, session.library === library, library.active else { return }
-                    guard let prepared = sample?.value else { continue }
-                    resolved = (request, reference, prepared)
-                    return
-                } catch is CancellationError {
-                    return
-                } catch {
-                    guard !Task.isCancelled, session.library === library, library.active else { return }
-                    PlozzLog.networking.error("Mac logo unavailable.")
-                    if (error as? AppError) == .unauthorized || (error as? AppError) == .accessRestricted {
-                        unavailable = request
-                        return
-                    }
-                }
+        let online: (@Sendable () async -> URL?)? = request.lookup.map { lookup in
+            { @MainActor @Sendable [session, item, area] in
+                await session.metadata.onlineArtwork(for: item, placements: [.logo],
+                    language: lookup.locale, session: session, area: area)
             }
         }
-        if !Task.isCancelled { unavailable = request }
+        let selection: LogoResolver.Selection<MacPreparedLogo>? = await LogoResolver.resolve(
+            library: request.candidates, prefersOnline: request.onlineFirst, online: online
+        ) { @MainActor [session] reference in
+            guard session.library === library, library.active else { return .stop }
+            do {
+                let image = try await library.artwork.image(reference: reference, maxPixels: 920, library: library)
+                let sample = MacPreparedLogo.samples.sample(for: image)
+                await sample?.resolve()
+                guard let prepared = sample?.value else { return .unavailable }
+                return .ready(prepared)
+            } catch is CancellationError {
+                return .stop
+            } catch {
+                guard !Task.isCancelled, session.library === library, library.active else { return .stop }
+                PlozzLog.networking.error("Mac logo unavailable.")
+                if (error as? AppError) == .unauthorized || (error as? AppError) == .accessRestricted { return .stop }
+                return .unavailable
+            }
+        }
+        guard !Task.isCancelled, session.library === library, library.active else { return }
+        if let selection {
+            resolved = (request, selection.reference, selection.logo)
+        } else {
+            unavailable = request
+        }
     }
 }
 

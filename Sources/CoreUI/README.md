@@ -761,6 +761,12 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   logo lookup and decoding, rather than flashing it before the logo arrives.
   Titles with no logo sources show text immediately; cached logos also paint immediately.
 
+  `SharedRendering.LogoResolver` selects the first usable prepared logo on
+  Mac, iPhone, iPad and Apple TV. Both lookup APIs use the same localized
+  series subject for episodes. Native adapters own authorized image access
+  and bitmap caches; a denied request stops rather than trying another source.
+  The tvOS Showcase highlight-preserving lift stays specific to that surface.
+
   `ArtworkPresentationPolicy` and `MediaArtworkSource` own source ordering;
   `MediaArtworkSource.heroFallback` supplies the same placement-aware online
   chooser and last-resort library poster to both platform heroes. Episode stills explicitly use the Episodes
