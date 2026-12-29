@@ -33,11 +33,14 @@ def _stub_binary(cache_dir: Path) -> Path:
     return out_bin
 
 
+FIXTURE_PREVIEW_ID = "com.example.plozz.preview-fixture"
+
+
 def _make_fake_app(
     bundle_path: Path,
     *,
     stub: Path,
-    bundle_id: str = "com.thatcube.Plozz.Mac",
+    bundle_id: str = FIXTURE_PREVIEW_ID,
     version: str = "2026.12.29",
     build: str = "9001",
     include_widget: bool = True,
@@ -46,14 +49,14 @@ def _make_fake_app(
     macos_dir.mkdir(parents=True, exist_ok=True)
     info = {
         "CFBundleIdentifier": bundle_id,
-        "CFBundleName": "Plozz",
-        "CFBundleDisplayName": "Plozz",
-        "CFBundleExecutable": "Plozz",
+        "CFBundleName": "PlozzFixture",
+        "CFBundleDisplayName": "PlozzFixture",
+        "CFBundleExecutable": "PlozzFixture",
         "CFBundleShortVersionString": version,
         "CFBundleVersion": build,
     }
     (bundle_path / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
-    exec_path = macos_dir / "Plozz"
+    exec_path = macos_dir / "PlozzFixture"
     shutil.copyfile(stub, exec_path)
     exec_path.chmod(0o755)
 
@@ -63,14 +66,14 @@ def _make_fake_app(
         widget_macos.mkdir(parents=True, exist_ok=True)
         w_info = {
             "CFBundleIdentifier": f"{bundle_id}.Widgets",
-            "CFBundleName": "PlozzMacWidgets",
+            "CFBundleName": "PlozzFixtureWidgets",
             "CFBundlePackageType": "XPC!",
-            "CFBundleExecutable": "PlozzMacWidgets",
+            "CFBundleExecutable": "PlozzFixtureWidgets",
             "CFBundleShortVersionString": version,
             "CFBundleVersion": build,
         }
         (widget_macos.parent / "Info.plist").write_bytes(plistlib.dumps(w_info))
-        w_exec = widget_macos / "PlozzMacWidgets"
+        w_exec = widget_macos / "PlozzFixtureWidgets"
         shutil.copyfile(stub, w_exec)
         w_exec.chmod(0o755)
         subprocess.run(["codesign", "-s", "-", "--force", str(widget_appex)], check=True, capture_output=True)
@@ -100,7 +103,7 @@ class DeployMacPreviewTests(unittest.TestCase):
             f"Path({str(self.open_args_file)!r}).write_text('\\n'.join(sys.argv[1:]) + '\\n', encoding='utf-8')\n"
             "app = Path(sys.argv[-1])\n"
             "subprocess.Popen(\n"
-            "    [str(app / 'Contents/MacOS/Plozz'), '120'],\n"
+            "    [str(app / 'Contents/MacOS/PlozzFixture'), '120'],\n"
             "    stdin=subprocess.DEVNULL,\n"
             "    stdout=subprocess.DEVNULL,\n"
             "    stderr=subprocess.DEVNULL,\n"
@@ -133,6 +136,7 @@ class DeployMacPreviewTests(unittest.TestCase):
             {
                 "PLOZZ_DEVICE_LOCKS_DIR": str(self.locks_dir),
                 "PLOZZ_SKIP_DEVICE_ALIAS_LOOKUP": "1",
+                "PLOZZ_MAC_PREVIEW_EXPECTED_ID": FIXTURE_PREVIEW_ID,
                 "PLOZZ_MAC_PREVIEW_SKIP_LSREGISTER": "1",
                 "PLOZZ_MAC_PREVIEW_ASSUME_FRONTMOST": "0",
                 "PLOZZ_MAC_PREVIEW_OPEN_BIN": str(self.fake_open),
@@ -147,18 +151,18 @@ class DeployMacPreviewTests(unittest.TestCase):
         return proc
 
     def test_replaces_and_restarts_only_mac_preview_preserving_sibling_apps(self) -> None:
-        dest = self.apps_dir / "Plozz Mac Preview.app"
+        dest = self.apps_dir / "PlozzFixture Preview.app"
         _make_fake_app(dest, stub=self.stub, build="9000")
-        sibling = self.apps_dir / "Plozz Direct.app"
-        _make_fake_app(sibling, stub=self.stub, bundle_id="com.thatcube.Plozz.Direct", build="8000")
+        sibling = self.apps_dir / "PlozzFixture Direct.app"
+        _make_fake_app(sibling, stub=self.stub, bundle_id="com.example.plozz.direct-fixture", build="8000")
 
-        old_main = self._start_bundle_proc(dest / "Contents/MacOS/Plozz")
+        old_main = self._start_bundle_proc(dest / "Contents/MacOS/PlozzFixture")
         old_widget = self._start_bundle_proc(
-            dest / "Contents/PlugIns/PlozzMacWidgets.appex/Contents/MacOS/PlozzMacWidgets"
+            dest / "Contents/PlugIns/PlozzMacWidgets.appex/Contents/MacOS/PlozzFixtureWidgets"
         )
-        sibling_proc = self._start_bundle_proc(sibling / "Contents/MacOS/Plozz")
+        sibling_proc = self._start_bundle_proc(sibling / "Contents/MacOS/PlozzFixture")
 
-        new_src = self.base / "built/Plozz.app"
+        new_src = self.base / "built/PlozzFixture.app"
         _make_fake_app(new_src, stub=self.stub, build="9001")
 
         res = subprocess.run(
@@ -190,8 +194,8 @@ class DeployMacPreviewTests(unittest.TestCase):
         self.assertEqual(open_args[0], "-g")
 
     def test_activate_flag_relaunches_in_foreground(self) -> None:
-        dest = self.apps_dir / "Plozz Mac Preview.app"
-        new_src = self.base / "built/Plozz.app"
+        dest = self.apps_dir / "PlozzFixture Preview.app"
+        new_src = self.base / "built/PlozzFixture.app"
         _make_fake_app(new_src, stub=self.stub, build="9002")
 
         res = subprocess.run(
@@ -217,11 +221,11 @@ class DeployMacPreviewTests(unittest.TestCase):
         self.assertNotIn("-g", open_args)
 
     def test_no_launch_stops_old_process_and_skips_open(self) -> None:
-        dest = self.apps_dir / "Plozz Mac Preview.app"
+        dest = self.apps_dir / "PlozzFixture Preview.app"
         _make_fake_app(dest, stub=self.stub, build="9000")
-        old_main = self._start_bundle_proc(dest / "Contents/MacOS/Plozz")
+        old_main = self._start_bundle_proc(dest / "Contents/MacOS/PlozzFixture")
 
-        new_src = self.base / "built/Plozz.app"
+        new_src = self.base / "built/PlozzFixture.app"
         _make_fake_app(new_src, stub=self.stub, build="9003")
 
         res = subprocess.run(
@@ -247,9 +251,9 @@ class DeployMacPreviewTests(unittest.TestCase):
         self.assertIn("launch skipped", res.stdout)
 
     def test_refuses_non_preview_destination_or_symlink(self) -> None:
-        store_like = self.apps_dir / "Plozz.app"
-        _make_fake_app(store_like, stub=self.stub, bundle_id="com.thatcube.Plozz", build="80")
-        new_src = self.base / "built/Plozz.app"
+        store_like = self.apps_dir / "PlozzFixtureStore.app"
+        _make_fake_app(store_like, stub=self.stub, bundle_id="com.example.plozz.store-fixture", build="80")
+        new_src = self.base / "built/PlozzFixture.app"
         _make_fake_app(new_src, stub=self.stub, build="9004")
 
         res = subprocess.run(

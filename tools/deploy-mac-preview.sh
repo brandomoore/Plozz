@@ -96,7 +96,7 @@ import sys
 import tempfile
 import time
 
-PREVIEW_ID = "com.thatcube.Plozz.Mac"
+PREVIEW_ID = os.environ.get("PLOZZ_MAC_PREVIEW_EXPECTED_ID") or "com.thatcube.Plozz.Mac"
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 src = Path(sys.argv[1]).resolve()
