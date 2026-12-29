@@ -367,7 +367,7 @@ final class MacNavigationSettingsTests: XCTestCase {
         let images = try [Color.teal, .indigo, .pink, .orange, .purple].map { color in
             let art = LinearGradient(colors: [color, .indigo, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
                 .frame(width: 960, height: 540)
-                .overlay { Image(systemName: "mountain.2.fill").font(.system(size: 160)).foregroundStyle(.white.opacity(0.5)) }
+                .overlay { Circle().stroke(.white, lineWidth: 6).frame(width: 160, height: 160) }
             return try XCTUnwrap(ImageRenderer(content: art).nsImage?.tiffRepresentation)
         }
         let server = try LoopbackHTTPServer { request in
@@ -412,7 +412,8 @@ final class MacNavigationSettingsTests: XCTestCase {
             .environment(session).defaultAppStorage(defaults).macAppearance(root.viewer.appearance)
             .environment(\.macTransparencyPreference, .default)
             .environment(\._accessibilityReduceMotion, false))
-        let window = sidebarWindow(host, size: .init(width: 1440, height: 1000))
+        let window = sidebarWindow(host, size: .init(width: 1920, height: 1080))
+        window.setContentSize(.init(width: 1920, height: 1080))
         defer { window.close() }
 
         _ = try await renderedPoint("Coastline", in: host)
@@ -429,7 +430,7 @@ final class MacNavigationSettingsTests: XCTestCase {
         for collapsed in [true, false] {
             var pageWidths: Set<CGFloat> = []
             var railWidths: Set<CGFloat> = [document.bounds.width]
-            var moved = false
+            var sawSlide = false
             let deadline = ContinuousClock.now + .seconds(3)
             try queueClick(window, at: toggle)
             repeat {
@@ -439,19 +440,37 @@ final class MacNavigationSettingsTests: XCTestCase {
                     let x = layer.convert(layer.bounds, to: parent).minX
                     let first = MacRailLayout.inset
                     let last = first + full - pinned
-                    if x > first + 4 && x < last - 4 { moved = true }
-                    if moved, abs(x - (collapsed ? first : last)) < 0.5,
+                    let square = layer.convert(CGRect(x: 0, y: 0, width: 100, height: 100), to: parent)
+                    XCTAssertEqual(square.width, 100, accuracy: 0.1)
+                    XCTAssertEqual(square.height, 100, accuracy: 0.1)
+                    XCTAssertNil(detail.layer?.animation(forKey: kCATransition))
+                    if let slide = column.layer?.animation(forKey: kCATransition) as? CATransition {
+                        XCTAssertEqual(slide.type, collapsed ? .reveal : .moveIn)
+                        sawSlide = true
+                    } else if sawSlide, abs(x - (collapsed ? first : last)) < 0.5,
                        split.isSubviewCollapsed(column) == collapsed { break }
                 }
                 try await Task.sleep(for: .milliseconds(8))
             } while ContinuousClock.now < deadline
-            XCTAssertTrue(moved, "The loaded page must slide, not snap to its final position")
+            XCTAssertTrue(sawSlide)
             XCTAssertEqual(split.isSubviewCollapsed(column), collapsed)
             XCTAssertEqual(sidebar.detailWidth, collapsed ? full : pinned)
             XCTAssertEqual(pageWidths, [pinned, full], "The divider laid out intermediate pages")
             XCTAssertEqual(railWidths.count, 2, "The rail reflowed during motion: \(railWidths)")
             XCTAssertTrue(rail.documentView === document && document.window === window)
         }
+        sidebar.toggle()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while column.layer?.animation(forKey: kCATransition) == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        XCTAssertNotNil(column.layer?.animation(forKey: kCATransition))
+        sidebar.toggle(reduceMotion: true)
+        while sidebar.detailWidth != pinned, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        XCTAssertEqual(sidebar.detailWidth, pinned)
+        XCTAssertNil(column.layer?.animation(forKey: kCATransition))
     }
 
     func testFloatingSidebarMotionKeepsDetailAtFullWidth() async throws {
@@ -509,12 +528,10 @@ final class MacNavigationSettingsTests: XCTestCase {
         let narrow = pageWidth()
         let toggle = NSPoint(x: 111, y: host.bounds.height - 26)
         let column = try XCTUnwrap(split.arrangedSubviews.first)
-        var expanding: [CGFloat] = []
         var frames: [NSBitmapImageRep] = []
         func sample() async throws {
             let start = ContinuousClock.now
             repeat {
-                expanding.append(pageWidth())
                 frames.append(try renderedShelf(host))
                 try await Task.sleep(for: .milliseconds(24))
             } while ContinuousClock.now - start < .milliseconds(360)
@@ -522,9 +539,8 @@ final class MacNavigationSettingsTests: XCTestCase {
         try queueClick(window, at: toggle)
         try await sample()
         let full = try await renderedPoint("The Crossing", in: host)
-        XCTAssertNil(sidebar.transition)
         let wide = pageWidth()
-        XCTAssertTrue(expanding.contains { $0 > narrow + 5 && $0 < wide - 5 }, "Page snapped open: \(narrow) \(expanding) \(wide)")
+        XCTAssertGreaterThan(wide, narrow)
         XCTAssertLessThan(full.x, pinned.x - 50)
         let firstFullFrame = frames.count
         frames.append(try renderedShelf(host))
@@ -591,10 +607,9 @@ final class MacNavigationSettingsTests: XCTestCase {
         try captureControl(try await compositedFixture(window), name: "Sidebar-BeforeDock")
         try queueClick(window, at: toggle)
         var docking: [CGFloat] = []
-        var shrinking: [CGFloat] = []
         let deadline = ContinuousClock.now + .milliseconds(550)
         repeat {
-            shrinking.append(pageWidth())
+            XCTAssertNil(column.layer?.animation(forKey: kCATransition))
             if let layer = panel.layer?.presentation(), let parent = host.layer?.presentation(), panel.window != nil {
                 docking.append(layer.convert(layer.bounds, to: parent).minX)
             }
@@ -602,9 +617,8 @@ final class MacNavigationSettingsTests: XCTestCase {
         } while ContinuousClock.now < deadline
         XCTAssertTrue(docking.contains { $0 > 0.5 && $0 < MacSidebarPresentation.inset - 0.5 }, "No docking motion: \(docking)")
         XCTAssertTrue(docking.allSatisfy { $0 >= -1 }, "Sidebar slid offscreen: \(docking)")
-        XCTAssertTrue(shrinking.contains { $0 > narrow + 5 && $0 < wide - 5 }, "Page snapped shut: \(shrinking)")
+        XCTAssertEqual(pageWidth(), narrow, accuracy: 1)
         try await waitForLayout { sidebar.columns == .all && !sidebar.isPinning && !split.isSubviewCollapsed(column) }
-        XCTAssertNil(sidebar.transition)
         XCTAssertNil(find(NSTableView.self, in: host, excluding: split))
         let layer = try XCTUnwrap(column.layer)
         XCTAssertEqual((layer.presentation() ?? layer).frame.minX, column.frame.minX, accuracy: 1)
@@ -707,6 +721,15 @@ final class MacNavigationSettingsTests: XCTestCase {
         window.ignoresMouseEvents = false
         window.alphaValue = 1
         window.makeKeyAndOrderFront(nil)
+        // The scene can restore a hidden sidebar from the last app session.
+        while find(NSSplitView.self, in: host)?.arrangedSubviews.count != 2, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let split = try XCTUnwrap(find(NSSplitView.self, in: host))
+        let column = try XCTUnwrap(split.arrangedSubviews.first)
+        if split.isSubviewCollapsed(column) {
+            try queueClick(window, at: NSPoint(x: 111, y: host.bounds.height - 26))
+        }
         while reorderGrip(Key.searchKey, in: host) == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }

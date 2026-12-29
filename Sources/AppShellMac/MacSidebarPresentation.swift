@@ -10,37 +10,24 @@ final class MacSidebarPresentation {
     private static let hoverWidth: CGFloat = 8
     static let defaultWidth: CGFloat = 205
     private static let duration = 0.2
-    private static let movement = "plozz.sidebarDetail"
     @ObservationIgnored weak var anchor: MacPageTransition.Anchor?
     var width = defaultWidth
     private(set) var detailWidth: CGFloat?
-    @ObservationIgnored private(set) var transition: CGFloat?
+    @ObservationIgnored private var pendingToggle = false
 
     func layoutDetail(_ width: CGFloat) {
         detailWidth = width
-        guard let previous = transition else { return }
-        transition = nil
-        guard width > 0, previous > 0, let split = anchor?.splitView,
-              let page = split.arrangedSubviews.last?.layer else { return }
-        let timing = CAMediaTimingFunction(name: .easeInEaseOut)
-        // AppKit extends the page behind the sidebar. Keep its far edge stationary
-        // while the compositor reveals the already fitted destination.
-        let stretch = previous / width
-        let delta = page.bounds.width * (1 - page.anchorPoint.x) * (1 - stretch)
-        let slide = CABasicAnimation(keyPath: "transform")
-        slide.fromValue = CATransform3DScale(CATransform3DMakeTranslation(delta, 0, 0), stretch, 1, 1)
-        slide.toValue = CATransform3DIdentity
-        slide.duration = Self.duration
-        slide.timingFunction = timing
-        page.add(slide, forKey: Self.movement)
-        if !isPinning, let column = split.arrangedSubviews.first?.layer {
-            let motion = CATransition()
-            motion.type = columns == .detailOnly ? .reveal : .moveIn
-            motion.subtype = columns == .detailOnly ? .fromRight : .fromLeft
-            motion.duration = Self.duration
-            motion.timingFunction = timing
-            column.add(motion, forKey: kCATransition)
-        }
+        guard pendingToggle else { return }
+        pendingToggle = false
+        guard width > 0, let split = anchor?.splitView,
+              let column = split.arrangedSubviews.first?.layer else { return }
+        let motion = CATransition()
+        motion.type = columns == .detailOnly ? .reveal : .moveIn
+        let leadingLeft = split.userInterfaceLayoutDirection == .leftToRight
+        motion.subtype = (columns == .detailOnly) == leadingLeft ? .fromRight : .fromLeft
+        motion.duration = Self.duration
+        motion.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        column.add(motion, forKey: kCATransition)
     }
 
     var columns: NavigationSplitViewVisibility = .automatic {
@@ -57,14 +44,8 @@ final class MacSidebarPresentation {
     func toggle(reduceMotion: Bool = false) {
         guard !isPinning else { return }
         let split = anchor?.splitView
-        if !reduceMotion, let detailWidth, let page = split?.arrangedSubviews.last?.layer {
-            let scale = page.animation(forKey: Self.movement) == nil ? 1 : page.presentation()?.transform.m11 ?? 1
-            transition = detailWidth * scale
-        } else {
-            transition = nil
-            split?.arrangedSubviews.last?.layer?.removeAnimation(forKey: Self.movement)
-            split?.arrangedSubviews.first?.layer?.removeAnimation(forKey: kCATransition)
-        }
+        pendingToggle = !reduceMotion && !isPeeking && detailWidth != nil && split != nil
+        split?.arrangedSubviews.first?.layer?.removeAnimation(forKey: kCATransition)
         if isPeeking && !reduceMotion {
             // Dock the visible panel while the split view makes room underneath it.
             withAnimation(.easeInOut(duration: Self.duration), completionCriteria: .removed) {
