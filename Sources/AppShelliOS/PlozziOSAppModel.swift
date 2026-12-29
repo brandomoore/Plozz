@@ -682,6 +682,7 @@ final class PlozziOSAppModel {
                 self.settings.playback.settings.syncWatchAcrossServers
             },
             trackerOnlyWatchHistory: { [unowned self] in self.settings.playback.settings.trackerOnlyWatchHistory },
+            activeNamespace: { [unowned self] in self.profiles.activeNamespace },
             scopedHistoryOutbox: { [weak self] namespace in
                 guard let self, !isOfflineMode, allowsHomeContentAccess, accountsProviders.hasResolvedAccounts,
                       profiles.activeNamespace == namespace else { return nil }
@@ -2840,7 +2841,7 @@ final class PlozziOSAppModel {
             onTrackerHistoryChanged: { [weak self] in
                 Task { @MainActor in
                     guard let self, self.profiles.activeProfileID == profileID else { return }
-                    self.accountsProviders.trackerWatchHistory.requestRefresh()
+                    self.accountsProviders.trackerWatchHistory.requestRefresh(afterWrite: true)
                 }
             },
             automaticRetryAllowed: { [weak self] in

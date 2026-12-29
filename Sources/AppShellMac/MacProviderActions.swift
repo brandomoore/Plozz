@@ -1,8 +1,10 @@
 #if os(macOS)
 import CoreModels
+import MDBListService
 import MediaDownloads
 import SharedRendering
 import SwiftUI
+import TrackerRuntime
 
 struct MacProviderActions: View {
     let item: MediaItem
@@ -137,8 +139,8 @@ struct MacProviderActionTarget {
     }
 
     private var canMarkThrough: Bool {
-        guard item.kind == .episode, owner.provider is any WatchStateProviding,
-              context.precedingContainerIDs.isEmpty,
+        guard item.kind == .episode, trackerOnly || owner.provider is any WatchStateProviding,
+              trackerOnly || context.precedingContainerIDs.isEmpty,
               let end = context.orderedSiblings.firstIndex(where: { $0.id == item.id }) else { return false }
         let scope = root.discoveryScope
         return context.orderedSiblings[...end].allSatisfy { episode in
@@ -150,16 +152,19 @@ struct MacProviderActionTarget {
 
     var actions: [MediaItemAction] {
         guard active else { return [] }
+        let canMarkTrackerBatch = trackerOnly && [.season, .series].contains(item.kind)
         return MediaItemActionCatalog.actions(
-            for: item, supportsWatchState: canMarkThrough,
+            for: item, supportsWatchState: canMarkThrough || canMarkTrackerBatch,
             supportsMetadataRefresh: owner.provider is any MetadataRefreshing,
             isDropped: DroppedShowsModel.shared.isDropped(item), context: context
         ).filter { action in
+            guard !trackerOnly || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item) else {
+                return false
+            }
             switch action {
-            case .markWatchedUpToHere, .refreshMetadata:
-                !trackerOnly || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item)
-            case .dropShow, .undropShow: true
-            default: false
+            case .markWatched: return canMarkTrackerBatch
+            case .markWatchedUpToHere, .refreshMetadata, .dropShow, .undropShow: return true
+            default: return false
             }
         }
     }
@@ -167,6 +172,23 @@ struct MacProviderActionTarget {
     func perform(_ action: MediaItemAction, authorized: @escaping @MainActor () -> Bool) async throws {
         try Task.checkCancellation()
         guard actions.contains(action), owner.authorized, authorized() else { throw AppError.accessRestricted }
+        if trackerOnly, action == .markWatched || action == .markWatchedUpToHere {
+            guard let trackers = owner.trackers else { throw AppError.accessRestricted }
+            let scope = trackers.watchMutationServerScope
+            let visibility = root.discoveryScope
+            try await WatchMutationFactory.markTrackerEpisodes(
+                item: item, context: context, accountID: owner.account.id, provider: owner.provider,
+                destination: (scope, trackers.reconciler),
+                trackerEdit: { trackers.services.mdbList.historyEdit(item: $0, watched: $1, at: $2) }
+            ) {
+                try Task.checkCancellation()
+                guard active, authorized(), owner.authorized, trackerOnly, trackers.authorized,
+                      root.discoveryScope == visibility, trackers.watchMutationServerScope == scope else {
+                    throw AppError.accessRestricted
+                }
+            }
+            return
+        }
         switch action {
         case .dropShow, .undropShow:
             DroppedShowsModel.shared.setDropped(action == .dropShow, for: item)

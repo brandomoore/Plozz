@@ -61,6 +61,68 @@ public final class SeerService {
     @ObservationIgnored public var onConnectionsChanged: () -> Void = {}
     @ObservationIgnored public var loginOptions: () -> [SeerLoginOption] = { [] }
     @ObservationIgnored public var embyUsernames: () -> [String] = { [] }
+    @ObservationIgnored private var embySetupPassword: String?
+    @ObservationIgnored private var embySetupExpiry: Task<Void, Never>?
+    private var embySetup: (id: UUID, profile: String, account: Account)?
+
+    public func prepareEmbySignIn(_ session: UserSession, password: String, accounts: [Account]) {
+        clearEmbySignIn()
+        synchronizeProfile()
+        guard session.server.provider == .emby, session.embyConnectGrant == nil,
+              !password.isEmpty, let profile = activeProfileID, profileSource?().isKids == false,
+              !isConfigured, let account = accounts.first(where: {
+                  $0.mediaLinkSourceID == Account.stableID(for: session) && $0.server.baseURL == session.server.baseURL
+              }) else { return }
+        embySetup = (UUID(), profile, account)
+        embySetupPassword = password
+        embySetupExpiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(300)) } catch { return }
+            self?.clearEmbySignIn()
+        }
+    }
+
+    public func clearEmbySignIn() {
+        embySetupExpiry?.cancel()
+        embySetupExpiry = nil
+        embySetupPassword = nil
+        embySetup = nil
+    }
+
+    private func permitsEmbySignIn(profile: String, account: Account) -> Bool {
+        guard activeProfileID == profile, let current = profileSource?(), current.id == profile,
+              !current.isKids, !isConfigured else { return false }
+        return setupSources().filter { $0.mediaServerType == 3 }.map(\.scopeID) == [account.connectionScopeKey]
+    }
+
+    /// The option captures only identity. Take the password once on explicit sign-in to this destination.
+    public func embySetupOption(for destination: URL) -> SeerLoginOption? {
+        guard let (id, profile, account) = embySetup, destination.fragment == nil,
+              SeerServerIdentity(baseURL: destination) != nil,
+              permitsEmbySignIn(profile: profile, account: account) else { return nil }
+        return SeerLoginOption(id: account.id, name: account.userName, mediaServerType: 3,
+                               serverName: account.server.name, serverURL: account.server.baseURL) { [weak self] url in
+            guard let self, url == destination, self.embySetup?.id == id else { throw AppError.unauthorized }
+            let revision = self.connectionRevision
+            let check: @MainActor @Sendable () throws -> Void = { [weak self] in
+                try Task.checkCancellation()
+                guard let self, self.connectionRevision == revision,
+                      self.permitsEmbySignIn(profile: profile, account: account) else { throw AppError.unauthorized }
+            }
+            try check()
+            let result = try await self.authentication(url).emby(username: account.userName) { [weak self] in
+                try check()
+                guard let self, self.embySetup?.id == id, let password = self.embySetupPassword else {
+                    throw AppError.unauthorized
+                }
+                self.clearEmbySignIn()
+                return password
+            }
+            try check()
+            guard result.mediaUserID?.replacingOccurrences(of: "-", with: "").lowercased()
+                    == account.userID.replacingOccurrences(of: "-", with: "").lowercased() else { throw AppError.unauthorized }
+            return result
+        }
+    }
     @ObservationIgnored public var suggestedAddresses: () async throws -> [URL] = { [] }
     public let setupDiscovery = SeerSetupDiscovery()
     @ObservationIgnored public var setupSources: () -> [SeerSetupDiscovery.Source] = { [] }
@@ -330,6 +392,7 @@ public final class SeerService {
 
     public func synchronizeProfile() {
         guard let profile = profileSource?(), profile.id != activeProfileID else { return }
+        clearEmbySignIn()
         setupDiscovery.reset()
         _ = beginConnectionIntent()
         activeProfileID = profile.id
@@ -348,6 +411,7 @@ public final class SeerService {
 
     /// End a window's authorization without deleting the profile's saved connections.
     package func retireProfile() {
+        clearEmbySignIn()
         setupDiscovery.reset()
         _ = beginConnectionIntent()
         profileSource = nil

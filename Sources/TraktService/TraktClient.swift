@@ -319,29 +319,37 @@ struct TraktClient: Sendable {
             let groups = TraktHistoryGroup.allCases.filter { $0.playback == playback }
             let changed = groups.filter { entries[$0]?.stamp != $0.stamp(before) }
             if changed.isEmpty { continue }
-            if groups.allSatisfy({ entries[$0] == nil }) {
-                let all: [TraktHistoryRecord]
+            if groups.contains(where: { entries[$0] != nil }) {
                 do {
-                    all = try await paginatedGET(
-                        path: playback ? "/sync/playback" : "/users/me/history", accessToken: accessToken,
-                        requiresCompleteEvidence: true, reportCorrectedWatchTotal: !playback, validateScope: validateScope
-                    )
-                } catch let correction as TraktCorrectedWatchTotal {
-                    all = try await verifyWatchRanges(correction, accessToken: accessToken, validateScope: validateScope)
+                    for group in changed {
+                        let records = try await refreshedRecords(
+                            group, prior: entries[group], revision: group.stamp(before), token: accessToken, validate: validateScope
+                        )
+                        updates[group] = try .init(group, stamp: group.stamp(before), records: records)
+                    }
+                    continue
+                } catch is TraktFilteredTotalsChanged {
+                    // Discard the filtered read. Rebuild both groups from the same
+                    // verified endpoint used on first sync, under the original activity fence.
+                    HandoffDiagnostics.emit("TRAKT_HISTORY retry=unfiltered playback=\(playback)")
                 }
-                guard all.allSatisfy({ $0.type == "movie" || $0.type == "episode" }) else {
-                    throw TrackerHistoryError.invalidObservation
-                }
-                for group in groups {
-                    updates[group] = try .init(group, stamp: group.stamp(before), records: all.filter { $0.type == group.type })
-                }
-            } else {
-                for group in changed {
-                    let records = try await refreshedRecords(
-                        group, prior: entries[group], revision: group.stamp(before), token: accessToken, validate: validateScope
-                    )
-                    updates[group] = try .init(group, stamp: group.stamp(before), records: records)
-                }
+            }
+            let all: [TraktHistoryRecord]
+            do {
+                all = try await paginatedGET(
+                    path: playback ? "/sync/playback" : "/users/me/history", accessToken: accessToken,
+                    requiresCompleteEvidence: true, reportCorrectedWatchTotal: !playback, validateScope: validateScope
+                )
+            } catch let correction as TraktCorrectedWatchTotal {
+                let boundary = correction.ids.count < correction.count
+                    ? Self.parseTimestamp(before.all).map { Date(timeIntervalSince1970: floor($0.timeIntervalSince1970)) } : nil
+                all = try await verifyWatchRanges(correction, boundary: boundary, accessToken: accessToken, validateScope: validateScope)
+            }
+            guard all.allSatisfy({ $0.type == "movie" || $0.type == "episode" }) else {
+                throw TrackerHistoryError.invalidObservation
+            }
+            for group in groups {
+                updates[group] = try .init(group, stamp: group.stamp(before), records: all.filter { $0.type == group.type })
             }
         }
         if !updates.isEmpty {
@@ -388,6 +396,7 @@ struct TraktClient: Sendable {
         path: String, accessToken: String?, requiresCompleteEvidence: Bool,
         query: [URLQueryItem] = [], maximumResponseBytes: Int? = nil,
         reportCorrectedWatchTotal: Bool = false,
+        reportFilteredTotalsChange: Bool = false,
         validateScope: @Sendable () async throws -> Void
     ) async throws -> [T] {
         let limit = historyRead != nil && (path == "/users/me/history" || path.hasPrefix("/users/me/history/")) ? 250 : 100
@@ -451,11 +460,19 @@ struct TraktClient: Sendable {
                    !entries.isEmpty, entries.count <= limit, seenIDs.count + entries.count == count {
                     let ids = seenIDs.union(entries.map(\.id))
                     guard ids.count == count else { throw TraktHistoryDiagnostics.incomplete(source, "duplicate-record") }
-                    throw TraktCorrectedWatchTotal(ids: ids)
+                    throw TraktCorrectedWatchTotal(ids: ids, count: count)
                 }
-                guard (0...(limit * maximumPages)).contains(count),
-                      (expectedItemCount == nil || expectedItemCount == count),
+                guard (0...(limit * maximumPages)).contains(count) else {
+                    throw TraktHistoryDiagnostics.incomplete(source, "pagination-totals")
+                }
+                guard (expectedItemCount == nil || expectedItemCount == count),
                       (expectedPageCount == nil || expectedPageCount == pages) else {
+                    if reportFilteredTotalsChange { throw TraktFilteredTotalsChanged() }
+                    if reportCorrectedWatchTotal, historyRead != nil, let original = expectedItemCount, count < original {
+                        // Page one can reflect the new watch before older pages do.
+                        // Rebuild independently; never append the stale page.
+                        throw TraktCorrectedWatchTotal(ids: seenIDs, count: original)
+                    }
                     throw TraktHistoryDiagnostics.incomplete(source, "pagination-totals")
                 }
                 guard (count == 0 && page == 1 && (pages == 0 || pages == 1))

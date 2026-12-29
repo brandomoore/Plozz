@@ -38,6 +38,33 @@ private struct DetailRecommendations: RelatedTitlesProviding {
 
 @MainActor
 final class ItemDetailViewModelTests: XCTestCase {
+    func testNumberedTrackerWatchRespectsSeriesOrderingWhenEpisodeOmitsIt() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer", observations: [
+            .init(recordID: "watch", kind: .episode,
+                  identities: [.external(source: "series-tmdb:s1e2", value: "100"),
+                               .external(source: "tmdb:s1e2", value: "200")],
+                  season: 1, episode: 2, requiresExactEpisodeIdentity: true, fact: .watched(at: nil))
+        ], expectedCount: 1)])
+        for ordering in [EpisodeOrdering.dvd, .absolute, .aired] {
+            var show = series("show")
+            show.providerIDs = ["Tmdb": "100"]
+            show.episodeOrdering = ordering
+            let provider = FakeMediaProvider(allItems: [show])
+            provider.trackerWatchHistory = history
+            provider.childrenByParent = [
+                "show": [season("s1", "Season 1")],
+                "s1": [MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 2)]
+            ]
+            let vm = ItemDetailViewModel(provider: provider, itemID: show.id)
+            defer { vm.suspendEnrichment() }
+            await vm.load()
+            await vm.loadEpisodes(for: "s1")
+            let episode = try XCTUnwrap(vm.seasonEpisodes["s1"]?.first)
+            XCTAssertEqual(episode.isPlayed, ordering == .aired, "\(ordering)")
+        }
+    }
+
     func testTrackerHistoryReprojectsSeedAndEveryPlaybackSourceWithoutLosingFavorites() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let provider = FakeMediaProvider(allItems: [])

@@ -5,6 +5,71 @@ import CoreModels
 /// An episode's preference key is its SERIES', so a per-file id stored there can
 /// only ever match the one episode it was saved from.
 final class DetailPlaybackSelectionTests: XCTestCase {
+    func testAutomaticRecognizesNumberedTitleAndPrefersInspectedFileOverPackEstimate() {
+        var item = MediaItem(id: "episode", title: "The Hero's Melancholy", kind: .episode,
+                             parentTitle: "Show", seasonNumber: 1, episodeNumber: 9)
+        let inspected = MediaVersion(
+            id: "inspected", fileName: "09. The Hero's Melancholy", height: 1080, sizeBytes: 4_700_000_000,
+            duration: 1_431, videoCodec: "h264",
+            sourceMetadata: .init(video: .init(frameRate: 24), audio: .init(sampleRate: 48_000))
+        )
+        let sparse = MediaVersion(id: "estimate", fileName: "Show.S01E09.mkv", height: 1080,
+                                  bitrate: 80_000_000, duration: 1_440, isDefault: true, videoCodec: "h264")
+        var pack = sparse
+        pack.id = "pack"
+        pack.height = 2160
+        pack.sizeBytes = 90_000_000_000
+        let store = VersionPreferenceStore(namespace: UUID().uuidString)
+        item.versions = [pack, sparse, inspected]
+        XCTAssertEqual(DetailPlaybackSelection.playbackReady(item, preferences: store, capabilities: .default).selectedVersionID, "inspected")
+        item.versions = [pack, sparse]
+        XCTAssertEqual(DetailPlaybackSelection.playbackReady(item, preferences: store, capabilities: .default).selectedVersionID, "estimate")
+    }
+
+    func testAutomaticMatchesTheSeriesAndEpisodeBeforeStoredChoicesAndQuality() {
+        var item = MediaItem(id: "ep", title: "Arrival", kind: .episode, parentTitle: "Example Show",
+                             seasonNumber: 2, episodeNumber: 62)
+        item.seriesID = "series"
+        item.versions = [
+            MediaVersion(id: "other", fileName: "Other.Show.S05E02.mkv", height: 2160, isDefault: true, videoCodec: "hevc"),
+            MediaVersion(id: "arc", name: "Example Show Movie Arc S02 E62", height: 2160, videoCodec: "hevc"),
+            MediaVersion(id: "pack", fileName: "Example.Show.S02E62-77.mkv", height: 2160, videoCodec: "hevc"),
+            MediaVersion(id: "small", fileName: "Example.Show.s02e62.mkv", height: 720, videoCodec: "h264"),
+            MediaVersion(id: "large", fileName: "[Group] Example.Show.S002E062.mkv", height: 1080, videoCodec: "h264")
+        ]
+        let store = VersionPreferenceStore(namespace: UUID().uuidString)
+        store.setPreferredVersionDescriptor(MediaVersionDescriptor(version: item.versions[0]), forTitle: "series")
+        item.selectedVersionID = "other"
+        let ready = DetailPlaybackSelection.playbackReady(item, preferences: store, capabilities: .default)
+        XCTAssertEqual(ready.selectedVersionID, "large")
+        XCTAssertEqual(ready.versions, item.versions)
+        XCTAssertEqual(DetailPlaybackSelection.preferredVersionID(
+            for: item, versions: item.versions, versionOverride: nil, preferences: store,
+            capabilities: .default, mode: .serverOrder
+        ), "other")
+        item.explicitVersionSelection = true
+        XCTAssertEqual(DetailPlaybackSelection.preferredVersionID(
+            for: item, versions: item.versions, versionOverride: nil, preferences: store,
+            capabilities: .default, mode: .automatic
+        ), "other")
+    }
+
+    func testAutomaticUsesProviderLabelsButNotOverContradictoryFilenames() {
+        var item = MediaItem(id: "ep", title: "Pilot", kind: .episode, parentTitle: "Example",
+                             seasonNumber: 1, episodeNumber: 1)
+        let label = "HD\nExample 🍂 S01 🎞️ E01"
+        item.versions = [
+            MediaVersion(id: "wrong", name: label, fileName: "Example.S01E10.mkv", isDefault: true),
+            MediaVersion(id: "right", name: label)
+        ]
+        let store = VersionPreferenceStore(namespace: UUID().uuidString)
+        XCTAssertEqual(DetailPlaybackSelection.playbackReady(item, preferences: store, capabilities: .default).selectedVersionID, "right")
+        item.versions[1].name = "HD"
+        item.versions[0].fileName = nil
+        item.versions[0].name = "Original"
+        XCTAssertEqual(DetailPlaybackSelection.playbackReady(item, preferences: store, capabilities: .default).selectedVersionID, "wrong")
+    }
+
     func testResolvedPickerAndPlayKeepCollidingFilesScopedToAccountAndEdition() throws {
         let item = selectionItem()
         let sources = [

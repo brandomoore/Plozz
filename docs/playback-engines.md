@@ -889,13 +889,16 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/b5f08f0bfad1d527f64bbdc09f1041b806e70aca)
-at commit `b5f08f0bfad1d527f64bbdc09f1041b806e70aca`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/126859134c76cab3576ce8b29a596a19727be92f)
+at commit `126859134c76cab3576ce8b29a596a19727be92f`, integrating upstream
 **7.84.0** (`da31ca6ab0286ae2363c6a53b728f7379e81bd76`) and the HDMI
 passthrough changes through `8d0c3245ad55eb5d09149d535dd8d7c0db0b496e`,
 plus the [TrueHD timing and audio-session fixes](https://github.com/superuser404notfound/AetherEngine/pull/1371)
 and selected upstream changes through `ab7e2e47` for transport fallback,
-clock recovery, remote resume and software-host Dolby Vision. Supported HEVC
+clock recovery, remote resume and software-host Dolby Vision. Further backports
+through `dbaeae55` preserve paused seek positions and handle overlapping HDMI
+pauses. They also bridge short
+E-AC-3 syncframes on the native path before AVPlayer rejects them. Supported HEVC
 and AV1 sources can retain Dolby Vision metadata when bitstream output selects
 the software host. Profile 5 requires full-range metadata and hardware decode.
 Playback diagnostics show `AetherEngine v7.84.0`, read from the linked engine
@@ -1644,7 +1647,7 @@ bridging is needed. Volume Boost and song identification do not process HDMI
 bursts. A receiver may take several seconds to lock after opening, seeking or
 resuming. A successful load does not establish what the receiver decoded.
 
-This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/b5f08f0bfad1d527f64bbdc09f1041b806e70aca/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
+This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/126859134c76cab3576ce8b29a596a19727be92f/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
 sends IEC 61937 bursts as linear PCM through Remote IO. The sample-buffer
 renderer keeps time without playing the bursts. Stereo transport checks the
 HDMI clock and can use a short silent clip to restore it before sending audio.

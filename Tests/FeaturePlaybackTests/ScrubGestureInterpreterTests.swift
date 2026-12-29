@@ -16,6 +16,85 @@ final class ScrubGestureInterpreterTests: XCTestCase {
 
     // MARK: Axis lock + dead-zone
 
+    func testFastBrushCannotStartOrCommitASeek() {
+        var g = makeInterpreter()
+        for x in [-89.0, 89.0] {
+            g.begin()
+            XCTAssertEqual(g.changed(translationX: x, translationY: 2, velocityX: 3_000,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false, elapsed: 0.150),
+                           .pendingHorizontal)
+            XCTAssertEqual(g.axis, .undecided)
+            XCTAssertEqual(g.ended(gestureEnded: true, velocityX: 3_000, isScrubbing: false), .none)
+        }
+    }
+
+    func testClearSwipeStartsOnCrossingAndKeepsTravelInBothDirections() {
+        for sign in [-1.0, 1.0] {
+            var g = makeInterpreter()
+            g.begin()
+            _ = g.changed(translationX: sign * 30, translationY: 0, velocityX: 100,
+                          isScrubbing: false, seekWithoutPausing: true, isPaused: false, elapsed: 0.040)
+            XCTAssertEqual(g.changed(translationX: sign * 90, translationY: 60, velocityX: 100,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false),
+                           .advance(deltaPoints: sign * 72, smoothedSpeed: 25,
+                                    beginScrub: true, continueTraversal: false))
+            XCTAssertEqual(g.ended(gestureEnded: true, velocityX: 0, isScrubbing: true), .commit)
+        }
+    }
+
+    func testFastBrushCannotSeekOnLiftOrAfterResting() {
+        var g = makeInterpreter()
+        for (x, duration) in [(-333.0, 0.030), (-177, 0.015), (-60, 0.045)] {
+            g.begin()
+            XCTAssertEqual(g.changed(translationX: x, translationY: 0, velocityX: -2_200,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false,
+                                     elapsed: duration), .pendingHorizontal)
+            XCTAssertEqual(g.changed(translationX: x - 4, translationY: 0, velocityX: 0,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false,
+                                     elapsed: 0.210), .pendingHorizontal)
+            XCTAssertEqual(g.ended(gestureEnded: true, velocityX: 0, isScrubbing: false), .none)
+        }
+    }
+
+    func testEarlyBrushThatDoublesBackCannotConfirmByReturningToItsPeak() {
+        var g = makeInterpreter()
+        g.begin()
+        for x in [150.0, 100, 150, -160, 150] {
+            XCTAssertEqual(g.changed(translationX: x, translationY: 2, velocityX: 0,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false,
+                                     elapsed: 0.020), .pendingHorizontal)
+        }
+        XCTAssertEqual(g.ended(gestureEnded: true, velocityX: 0, isScrubbing: false), .none)
+    }
+
+    func testEarlySwipeConfirmsAtFiftyMillisecondsAndKeepsAccumulatedTravel() {
+        for sign in [-1.0, 1.0] {
+            var g = makeInterpreter()
+            g.begin()
+            XCTAssertEqual(g.changed(translationX: sign * 110, translationY: 0, velocityX: 0,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false,
+                                     elapsed: 0.049), .pendingHorizontal)
+            XCTAssertEqual(g.changed(translationX: sign * 128, translationY: 0, velocityX: 0,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false,
+                                     elapsed: 0.001),
+                           .advance(deltaPoints: sign * 110, smoothedSpeed: 0,
+                                    beginScrub: true, continueTraversal: false))
+        }
+    }
+
+    func testShortSwipeStillWorksWhenContinuingAFlick() {
+        var g = makeInterpreter()
+        g.begin()
+        XCTAssertEqual(g.changed(translationX: 90, translationY: 0, velocityX: 0,
+                                 isScrubbing: false, seekWithoutPausing: true, isPaused: false, elapsed: 0.050),
+                       .advance(deltaPoints: 72, smoothedSpeed: 0, beginScrub: true, continueTraversal: false))
+        XCTAssertEqual(g.ended(gestureEnded: true, velocityX: 1_500, isScrubbing: true), .bridgeCommit)
+        g.begin()
+        XCTAssertEqual(g.changed(translationX: -25, translationY: 0, velocityX: 0,
+                                 isScrubbing: true, seekWithoutPausing: true, isPaused: false),
+                       .advance(deltaPoints: -7, smoothedSpeed: 0, beginScrub: false, continueTraversal: true))
+    }
+
     func testBelowDeadZoneIsIgnoredAndLeavesAxisUndecided() {
         var g = makeInterpreter()
         g.begin()
@@ -45,7 +124,7 @@ final class ScrubGestureInterpreterTests: XCTestCase {
     func testVerticalDownEntersControlBarAndLocksVertical() {
         var g = makeInterpreter()
         g.begin()
-        let outcome = g.changed(translationX: 3, translationY: 60, velocityX: 0,
+        let outcome = g.changed(translationX: 3, translationY: 90, velocityX: 0,
                                 isScrubbing: false, seekWithoutPausing: true, isPaused: true)
         XCTAssertEqual(outcome, .enterControlBar)
         XCTAssertEqual(g.axis, .verticalIgnored)
@@ -92,7 +171,7 @@ final class ScrubGestureInterpreterTests: XCTestCase {
     }
 
     func testVerticalNavigationDoesNotRequirePausing() {
-        for (translationY, expected) in [(60.0, ScrubGestureInterpreter.PanOutcome.enterControlBar),
+        for (translationY, expected) in [(90.0, ScrubGestureInterpreter.PanOutcome.enterControlBar),
                                          (-60.0, .moveUp)] {
             var g = makeInterpreter()
             g.begin()
@@ -146,20 +225,20 @@ final class ScrubGestureInterpreterTests: XCTestCase {
         XCTAssertTrue(beginScrub)
     }
 
-    func testVerticalSwipesNavigateOnceTheyTravelTheNavigationDistance() {
-        for (sign, expected) in [(1.0, ScrubGestureInterpreter.PanOutcome.enterControlBar),
-                                 (-1.0, .moveUp)] {
+    func testDownRequiresMoreTravelThanUpEvenWithPauseToSeek() {
+        for (distance, expected) in [(90.0, ScrubGestureInterpreter.PanOutcome.enterControlBar),
+                                     (-54.0, .moveUp)] {
             var g = makeInterpreter()
             g.begin()
-            for y in [20.0, 53.9] {
+            for y in [distance / 2, distance * 0.99] {
                 XCTAssertEqual(
-                    g.changed(translationX: 2, translationY: sign * y, velocityX: 0,
+                    g.changed(translationX: 2, translationY: y, velocityX: 0,
                               isScrubbing: false, seekWithoutPausing: false, isPaused: false),
                     .ignore)
                 XCTAssertEqual(g.axis, .undecided)
             }
             XCTAssertEqual(
-                g.changed(translationX: 4, translationY: sign * 54, velocityX: 0,
+                g.changed(translationX: 4, translationY: distance, velocityX: 0,
                           isScrubbing: false, seekWithoutPausing: false, isPaused: false),
                 expected)
             XCTAssertEqual(g.axis, .verticalIgnored)
@@ -171,16 +250,38 @@ final class ScrubGestureInterpreterTests: XCTestCase {
         g.begin()
         // Waiting for vertical travel never hands a downward swipe to scrubbing:
         // horizontal still needs at least as much x as y.
-        for (x, y) in [(3.0, 30.0), (20.0, 45.0)] {
+        for (x, y) in [(3.0, 30.0), (20.0, 45.0), (25.0, 89.0)] {
             XCTAssertEqual(
                 g.changed(translationX: x, translationY: y, velocityX: 300,
                           isScrubbing: false, seekWithoutPausing: true, isPaused: true),
                 .ignore)
         }
         XCTAssertEqual(
-            g.changed(translationX: 25, translationY: 70, velocityX: 300,
+            g.changed(translationX: 25, translationY: 90, velocityX: 300,
                       isScrubbing: false, seekWithoutPausing: true, isPaused: true),
             .enterControlBar)
+    }
+
+    func testDiagonalDownwardRollCanResolveToSeekOrInfoWithoutAnotherSwipe() {
+        for direction in [-1.0, 1.0] {
+            var g = makeInterpreter()
+            g.begin()
+            XCTAssertEqual(g.changed(translationX: direction * 80, translationY: 100, velocityX: 500,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false), .ignore)
+            XCTAssertEqual(g.axis, .undecided)
+            XCTAssertEqual(g.changed(translationX: direction * 130, translationY: 105, velocityX: 0,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false, elapsed: 0.045),
+                           .pendingHorizontal)
+            XCTAssertEqual(g.changed(translationX: direction * 160, translationY: 105, velocityX: 0,
+                                     isScrubbing: false, seekWithoutPausing: true, isPaused: false),
+                           .advance(deltaPoints: direction * 142, smoothedSpeed: 0,
+                                    beginScrub: true, continueTraversal: false))
+            g.begin()
+            XCTAssertEqual(g.changed(translationX: direction * 80, translationY: 100, velocityX: 500,
+                                     isScrubbing: false, seekWithoutPausing: false, isPaused: false), .ignore)
+            XCTAssertEqual(g.changed(translationX: direction * 80, translationY: 120, velocityX: 0,
+                                     isScrubbing: false, seekWithoutPausing: false, isPaused: false), .enterControlBar)
+        }
     }
 
     func testShortVerticalTwitchDoesNothing() {
@@ -335,15 +436,32 @@ final class ScrubGestureInterpreterTests: XCTestCase {
         XCTAssertEqual(end, .commit)
     }
 
-    func testCancelledGestureCommitsRatherThanBridges() {
+    func testBriefFlickMustFinishInItsOriginalDirectionUnlessItSlowsDown() {
+        func lift(x: Double, y: Double, velocity: Double, elapsed: TimeInterval = 0.015) -> ScrubGestureInterpreter.EndOutcome {
+            var g = makeInterpreter()
+            g.begin()
+            _ = g.changed(translationX: 150, translationY: 5, velocityX: 2500,
+                          isScrubbing: false, seekWithoutPausing: true, isPaused: false, elapsed: 0.060)
+            _ = g.changed(translationX: x, translationY: y, velocityX: velocity,
+                          isScrubbing: true, seekWithoutPausing: true, isPaused: true, elapsed: elapsed)
+            return g.ended(gestureEnded: true, velocityX: velocity, isScrubbing: true)
+        }
+        XCTAssertEqual(lift(x: 250, y: 10, velocity: 5000), .bridgeCommit)
+        XCTAssertEqual(lift(x: 120, y: 110, velocity: 2000), .cancel)
+        XCTAssertEqual(lift(x: -120, y: 0, velocity: -2000), .cancel)
+        XCTAssertEqual(lift(x: 65, y: 0, velocity: -2000), .cancel)
+        XCTAssertEqual(lift(x: 65, y: 0, velocity: -100), .commit)
+        XCTAssertEqual(lift(x: -120, y: 0, velocity: -2000, elapsed: 0.100), .bridgeCommit)
+        XCTAssertEqual(lift(x: 12, y: 0, velocity: 0), .cancel)
+    }
+
+    func testCancelledGestureDiscardsPreviewRatherThanBridging() {
         var g = makeInterpreter()
         g.begin()
         _ = g.changed(translationX: 20, translationY: 0, velocityX: 400,
                       isScrubbing: true, seekWithoutPausing: true, isPaused: true)
-        // .cancelled/.failed (gestureEnded == false) must never bridge, even at a
-        // flick-speed lift — a cancel should settle, not leave a session dangling.
         let end = g.ended(gestureEnded: false, velocityX: 5000, isScrubbing: true)
-        XCTAssertEqual(end, .commit)
+        XCTAssertEqual(end, .cancel)
     }
 
     func testEndWithoutHorizontalScrubIsNoOp() {

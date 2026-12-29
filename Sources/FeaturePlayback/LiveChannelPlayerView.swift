@@ -772,6 +772,7 @@ public struct LiveChannelPlayerView: View {
 
     private func transportOverlay(_ model: LiveChannelPlayerModel, sourceMatches: Bool) -> LiveChannelOverlay {
         let seekSpan = model.archiveSeekRange?.upperBound ?? model.seekWindowSeconds
+        let settings = playbackSettingsModel?.settings ?? displayTransitionSettings()
         return LiveChannelOverlay(
             title: title, logoURL: logoURL, plozzChannelID: plozzChannelID, plozzChannelMood: plozzChannelMood,
             channelID: channelID, input: input, program: program, earlierPrograms: earlierPrograms,
@@ -781,7 +782,7 @@ public struct LiveChannelPlayerView: View {
             behindLiveSeconds: sourceMatches ? model.behindLiveSeconds : 0,
             canPause: sourceMatches && model.canPause, canGoLive: sourceMatches && model.canGoLive,
             seekWindowSeconds: sourceMatches ? seekSpan : nil,
-            seekWithoutPausing: playbackSettingsModel?.settings.seekWithoutPausing ?? displayTransitionSettings().seekWithoutPausing,
+            seekWithoutPausing: settings.seekWithoutPausing,
             onSeekBy: seek(by:), onSeekBehindLive: seek(behindLive:), focus: $focusedControl,
             onClose: dismissPlayer, onPrevious: channelPrevious, onPlayPause: togglePlayPause,
             onGoLive: goLive, onNext: channelNext,

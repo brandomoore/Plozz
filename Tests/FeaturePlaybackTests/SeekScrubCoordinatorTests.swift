@@ -483,18 +483,21 @@ final class PlayerScrubInputTests: XCTestCase {
         XCTAssertFalse(model.isScrubbing)
     }
 
-    func testCancellationDoesNotApplyUncommittedTerminalTravel() {
+    func testCancellationDiscardsThePreviewAndPreservesPause() {
         let (controller, model, recorder) = makeInput()
         defer { controller.viewDidDisappear(false) }
         let gesture = ScrubInputPan()
         gesture.phase = .began
         gesture.travel = CGPoint(x: 40, y: 0)
         controller.handlePan(gesture)
-        let preview = model.scrubSeconds
+        XCTAssertTrue(model.isScrubbing)
         gesture.phase = .cancelled
         gesture.travel = CGPoint(x: 1000, y: 0)
         controller.handlePan(gesture)
-        XCTAssertEqual(recorder.targets, [preview])
+        XCTAssertTrue(recorder.targets.isEmpty)
+        XCTAssertFalse(model.isScrubbing)
+        XCTAssertTrue(model.isPaused)
+        XCTAssertEqual(model.displaySeconds, 100)
     }
 
     func testFollowUpPanSuspendsFlickCommitBeforeAxisLock() async throws {
@@ -570,6 +573,9 @@ final class PlayerScrubInputTests: XCTestCase {
         XCTAssertFalse(model.controlBarVisible)
         gesture.phase = .changed
         gesture.travel = CGPoint(x: 4, y: 80)
+        controller.handlePan(gesture)
+        XCTAssertFalse(model.controlBarVisible)
+        gesture.travel = CGPoint(x: 4, y: 90)
         controller.handlePan(gesture)
         XCTAssertTrue(model.controlBarVisible)
         XCTAssertEqual(model.controlBar.entry, .info)

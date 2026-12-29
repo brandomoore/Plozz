@@ -27,29 +27,54 @@ public enum FastHeroTrailerResolver {
             )
         }
 
+        func trace(_ stage: @autoclosure () -> String, error: Error? = nil) {
+            guard HandoffDiagnostics.isEnabled else { return }
+            let reason = error.map {
+                ($0 as? AppError).map(HandoffDiagnostics.errorCode) ?? String(($0 as NSError).code)
+            }
+            HandoffDiagnostics.emit("trailer LOOKUP item=\(HandoffDiagnostics.correlationID(item.id)) stage=\(stage())"
+                + (reason.map { " error=\($0)" } ?? ""))
+        }
+
+        trace("start sources=\(sources.count)")
         for source in sources {
             guard !Task.isCancelled else { return nil }
-            guard let provider = providerForAccountID(source.accountID) else { continue }
-            let trailers = (try? await provider.trailers(for: source.itemID)) ?? []
+            guard let provider = providerForAccountID(source.accountID) else {
+                trace("inactive")
+                continue
+            }
+            let trailers: [MediaItem]
+            do {
+                trailers = try await provider.trailers(for: source.itemID)
+            } catch {
+                trace("discovery", error: error)
+                continue
+            }
             guard !Task.isCancelled, providerForAccountID(source.accountID) != nil else { return nil }
-            guard let local = trailers.first(where: { !$0.isYouTubeTrailer }) else { continue }
+            guard let local = trailers.first(where: { !$0.isYouTubeTrailer }) else {
+                trace(trailers.isEmpty ? "empty" : "online-only")
+                continue
+            }
+            trace("local clip=\(HandoffDiagnostics.correlationID(local.id))")
 
             let request: PlaybackRequest
             let streaming = provider as? any StreamingQualityProviding
-            if provider.kind.playbackInfoIsIdempotent {
-                // Preserve the lightweight lookup for direct files (including Plex).
-                guard let resolved = try? await provider.playbackInfo(for: local.id) else { continue }
-                request = resolved
-            } else if let streaming {
-                // Negotiate a request with an explicit, watch-neutral release
-                // contract. A reporting playSessionID alone does not grant ownership.
-                var options = StreamingPlaybackOptions(quality: .original)
-                options.subtitlesOff = true
-                guard let resolved = try? await streaming.playbackInfo(
-                    for: local.id, mediaSourceID: nil, forceTranscode: false, streaming: options
-                ) else { continue }
-                request = resolved
-            } else {
+            do {
+                if provider.kind.playbackInfoIsIdempotent {
+                    request = try await provider.playbackInfo(for: local.id)
+                } else if let streaming {
+                    // Negotiate a watch-neutral release contract, not just a reporting ID.
+                    var options = StreamingPlaybackOptions(quality: .original)
+                    options.subtitlesOff = true
+                    request = try await streaming.playbackInfo(
+                        for: local.id, mediaSourceID: nil, forceTranscode: false, streaming: options
+                    )
+                } else {
+                    trace("unsupported")
+                    continue
+                }
+            } catch {
+                trace("negotiation", error: error)
                 continue
             }
             let session: HeroTrailerSession?
@@ -68,17 +93,39 @@ public enum FastHeroTrailerResolver {
                 url = streamURL
             } else if case .some(.authenticatedHTTP(let locator)) =
                 request.playbackSource {
-                url = try? await authenticatedHTTPResolver.resolve(locator)
+                do {
+                    url = try await authenticatedHTTPResolver.resolve(locator)
+                } catch {
+                    trace("authentication", error: error)
+                    await session?.release()
+                    continue
+                }
             } else {
                 url = request.playbackSource?.publicURL
             }
 
-            guard !Task.isCancelled, providerForAccountID(source.accountID) != nil,
-                  let url, let duration = await resolveDuration(url), !Task.isCancelled,
-                  providerForAccountID(source.accountID) != nil else {
+            guard let url else {
+                trace("missing-url")
                 await session?.release()
                 continue
             }
+            guard !Task.isCancelled, providerForAccountID(source.accountID) != nil else {
+                await session?.release()
+                continue
+            }
+            trace("duration")
+            let measured = await resolveDuration(url)
+            guard !Task.isCancelled, providerForAccountID(source.accountID) != nil else {
+                trace(Task.isCancelled ? "cancelled" : "inactive")
+                await session?.release()
+                continue
+            }
+            guard let duration = measured else {
+                trace("duration-unavailable")
+                await session?.release()
+                continue
+            }
+            trace("resolved")
             return HeroTrailerSource(ownerItemID: item.id, trailerItemID: local.id, url: url,
                                      duration: duration, session: session)
         }

@@ -277,6 +277,8 @@ struct BaseItemDto: Decodable {
     /// metadata key — the key lives on the user's own server.
     let RemoteTrailers: [MediaUrlDto]?
     let LocalTrailerCount: Int?
+    /// Remux can expose generated trailer rows even when the parent reports zero.
+    var canSkipLocalTrailers: Bool { Remux == nil && LocalTrailerCount == 0 }
     let SpecialFeatureCount: Int?
 }
 
