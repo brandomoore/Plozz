@@ -104,6 +104,35 @@ final class UpcomingNavigationTests: XCTestCase {
     func testCalendarWithNativeSidebar() throws { try checkCalendar(navigation: "--capture-sidebar") }
     func testCalendarWithTopBar() throws { try checkCalendar(navigation: "--capture-top") }
 
+    func testReleaseFocusPagesTheCalendarAcrossMonthEndAndBack() throws {
+        let app = launch(extraArguments: ["--capture-pinned", "--capture-month-boundary"], standard: false)
+        defer { app.terminate() }
+        let calendar = Calendar.current
+        let withinFeed = try XCTUnwrap(calendar.date(byAdding: .weekOfYear, value: 10, to: Date()))
+        let boundary = try XCTUnwrap(calendar.dateInterval(of: .month, for: withinFeed)).start
+        let last = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: boundary))
+        let heading = Date.FormatStyle(locale: Locale(identifier: "en_US")).month(.wide).year()
+        let remote = XCUIRemote.shared
+        let first = firstRelease(in: app)
+        XCTAssertTrue(first.waitForExistence(timeout: 20))
+        assertFocused(monthDay(Date(), in: app), in: app)
+        remote.press(.select)
+        assertFocused(first, in: app)
+        XCTAssertTrue(monthDay(last, in: app).isSelected)
+        remote.press(.down)
+        assertFocused(app.buttons["Later upcoming movie"], in: app)
+        XCTAssertTrue(app.staticTexts[boundary.formatted(heading)].exists)
+        XCTAssertTrue(monthDay(boundary, in: app).isSelected)
+        XCTAssertFalse(monthDay(last, in: app).exists)
+        remote.press(.up)
+        assertFocused(first, in: app)
+        XCTAssertTrue(app.staticTexts[last.formatted(heading)].exists)
+        XCTAssertTrue(monthDay(last, in: app).isSelected)
+        XCTAssertFalse(monthDay(boundary, in: app).exists)
+        remote.press(.left)
+        assertFocused(monthDay(last, in: app), in: app)
+    }
+
     private func checkCalendar(navigation: String) throws {
         let app = launch(extraArguments: [navigation], standard: false)
         defer { app.terminate() }

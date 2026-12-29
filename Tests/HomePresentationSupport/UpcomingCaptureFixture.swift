@@ -727,6 +727,11 @@ struct UpcomingCaptureFixture: View {
                         upcoming.standardAgenda()
                     } else {
                         upcoming
+                            .transformEnvironment(\.calendar) { calendar in
+                                if ProcessInfo.processInfo.arguments.contains("--capture-month-boundary") {
+                                    calendar.firstWeekday = 2
+                                }
+                            }
                     }
                     #else
                     upcoming
@@ -977,10 +982,20 @@ private struct UpcomingCaptureProvider: MediaProvider {
     static var releases: [UpcomingRelease] {
         let today = Calendar.current.startOfDay(for: Date())
         if ProcessInfo.processInfo.arguments.contains("--capture-sparse") {
-            return [("first", "First upcoming movie", 2), ("later", "Later upcoming movie", 10)].flatMap { id, title, offset in
+            let calendar = Calendar.current
+            let first: Date
+            let later: Date
+            if ProcessInfo.processInfo.arguments.contains("--capture-month-boundary") {
+                let withinFeed = calendar.date(byAdding: .weekOfYear, value: 10, to: today)!
+                later = calendar.dateInterval(of: .month, for: withinFeed)!.start
+                first = calendar.date(byAdding: .day, value: -1, to: later)!
+            } else {
+                first = calendar.date(byAdding: .day, value: 2, to: today)!
+                later = calendar.date(byAdding: .day, value: 10, to: today)!
+            }
+            return [("first", "First upcoming movie", first), ("later", "Later upcoming movie", later)].flatMap { id, title, date in
                 UpcomingReleaseBuilder.movies(
-                    [.init(kind: .digital, date: Calendar.current.date(byAdding: .day, value: offset, to: today)!,
-                           regionCode: "US")],
+                    [.init(kind: .digital, date: date, regionCode: "US")],
                     for: MediaItem(id: id, title: title, kind: .movie), interests: [.watchlist], regionCode: "US"
                 )
             }

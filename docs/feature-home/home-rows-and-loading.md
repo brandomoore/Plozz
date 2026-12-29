@@ -201,7 +201,10 @@ screen edges while focused releases stay inside the safe area. Both columns shar
 flat theme background. The grid keeps every date in place;
 the list skips empty days except the selected one. Select a date to focus its
 first release or the next available release. Moving up or down the list updates
-the selected date, and Left returns to it. Filters sit beside the first week
+the selected date, and Left returns to it. When the month changes, the title
+and dates fade in from below for a later month or above for an earlier one.
+Weekday labels and controls stay put. Reduce Motion switches months instantly.
+Filters sit beside the first week
 heading. The shipping agenda remains available in the TV test fixture with
 `--capture-standard-agenda`.
 

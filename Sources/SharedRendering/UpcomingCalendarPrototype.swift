@@ -41,6 +41,30 @@ package enum UpcomingCalendarSpacing {
     package static let detail = column * 2
 }
 
+#if os(tvOS)
+private struct UpcomingMonthChange: ViewModifier {
+    let month: Date
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entryOffset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        // Animate the new month in place so two sets of dates never overlap.
+        content
+            .onChange(of: month) { previous, current in
+                entryOffset = current < previous ? -48 : 48
+            }
+            .keyframeAnimator(initialValue: 0.0, trigger: month) { view, remaining in
+                view
+                    .offset(y: reduceMotion ? 0 : entryOffset * remaining)
+                    .opacity(reduceMotion ? 1 : 1 - remaining)
+            } keyframes: { _ in
+                MoveKeyframe(1)
+                CubicKeyframe(0, duration: 0.24, startVelocity: -7, endVelocity: 0)
+            }
+    }
+}
+#endif
+
 package struct UpcomingPeriodHeader: View {
     let period: UpcomingPeriod
     @Binding var selected: Date
@@ -60,7 +84,10 @@ package struct UpcomingPeriodHeader: View {
         HStack(spacing: UpcomingCalendarSpacing.control) {
             Group {
                 if period.month {
-                    Text(selected, format: .dateTime.month(.wide).year())
+                    Text(period.days[0], format: .dateTime.month(.wide).year())
+                        #if os(tvOS)
+                        .modifier(UpcomingMonthChange(month: period.days[0]))
+                        #endif
                 } else {
                     #if os(tvOS)
                     Text(period.days[0]..<period.days[6], format: .interval.month(.wide).day().year())
@@ -334,6 +361,9 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                         cell(day, items: groups[day] ?? [], height: height)
                     }
                 }
+                #if os(tvOS)
+                .modifier(UpcomingMonthChange(month: period.days[0]))
+                #endif
             }
             #if os(tvOS)
             .focusSection()
