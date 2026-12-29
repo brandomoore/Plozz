@@ -668,7 +668,7 @@ public enum ContinueWatchingCardShape {
 /// A file-level enum because ``ExtendedArtworkFill`` is generic, and a generic
 /// type can hold no static stored properties — which is exactly what the
 /// prebuilt gradient below has to be.
-private enum ExtendedArtworkWash {
+package enum ExtendedArtworkWash {
     /// How dark the reflection gets at the foot of the card.
     ///
     /// It starts at **exactly zero** at the mirror line, which is the whole trick:
@@ -698,14 +698,14 @@ private enum ExtendedArtworkWash {
     /// The cost is that the reflection is off by this much — it shows the row it
     /// would have shown two points lower. Adjacent rows of a photograph are
     /// indistinguishable, so this costs nothing.
-    static let seamOverlap: CGFloat = 2
+    package static let seamOverlap: CGFloat = 2
     /// Cover the portrait's side joins beneath the sharp original during focus scaling.
     static let sideSeamOverlap: CGFloat = 1
 
     /// Built once. Every input is a constant, so rebuilding the ramp inside
     /// `body` would only mean allocating the same eight stops again for every
     /// card on every pass, on a rail that scrolls.
-    static let gradient = Gradient(
+    package static let gradient = Gradient(
         stops: ArtworkGradientRamp.stops(
             peak: footWash,
             from: 0,

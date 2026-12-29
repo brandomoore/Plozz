@@ -130,7 +130,9 @@ private struct TrailerFullscreenModifier: ViewModifier {
             .background {
                 // Nested Home hosts can swallow SwiftUI move commands. Observe
                 // only the native focus region without consuming navigation.
-                TVFocusActivityObserver(onActivity: {}, onUp: { _ = openTrailer(showingControls: true) })
+                if enabled {
+                    TVFocusActivityObserver(onActivity: {}, onUp: { _ = openTrailer(showingControls: true) })
+                }
             }
             .background {
                 TrailerFullscreenPresentation(controller: controller, request: $request, title: title)

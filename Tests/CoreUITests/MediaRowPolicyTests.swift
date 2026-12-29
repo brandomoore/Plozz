@@ -144,6 +144,29 @@ final class MediaRowPolicyTests: XCTestCase {
     }
 
     @MainActor
+    func testHeldTitleWindowsLeaveCapacityForDirectionalPosters() async throws {
+        let hero = ArtworkPrefetchWindow.homeTitles()
+        let series = ArtworkPrefetchWindow.homeTitles()
+        let posters = ArtworkPrefetchWindow()
+        defer {
+            hero.cancelAll()
+            series.cancelAll()
+            posters.cancelAll()
+        }
+        let probe = PrefetchProbe()
+        for (name, window) in [("hero", hero), ("series", series)] {
+            window.update((0..<4).map { index in
+                .init(id: "\(name)-\(index)") { await probe.hold(name) }
+            })
+        }
+        try await waitForPrefetch { await probe.started.count >= 2 }
+        posters.update([.init(id: "right") { await probe.start("right") }])
+        try await waitForPrefetch { await probe.started.contains("right") }
+        let started = await probe.started
+        XCTAssertEqual(started.count, 3, "All speculative title windows must share one budget.")
+    }
+
+    @MainActor
     func testHeldBackgroundMetadataDoesNotOccupyForegroundPermits() async throws {
         let probe = PrefetchProbe()
         let background = Task {

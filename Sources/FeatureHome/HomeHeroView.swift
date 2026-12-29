@@ -686,16 +686,18 @@ struct HomeHeroView: View {
         // Keep only the fronted slide's current warm pass alive. Rapid paging
         // cancels the old five-slide window before it can keep downloading and
         // decoding artwork the user has already skipped.
-        .task(id: ArtworkResolutionKey(
+        .task(id: showcaseSuspended ? nil : ArtworkResolutionKey(
             slideToken: slideToken, index: index, policyIdentity: artworkPolicy.heroPolicy.identity
         )) {
+            guard !showcaseSuspended else { return }
             await resolveArtwork(around: index)
         }
         // A cheap 768px preview for every configured hero slide makes even a
         // 20-item fly-through immediate. This task survives page changes; all work
         // stays behind the shared background limiter and full hero art still has
         // foreground priority.
-        .task(id: ArtworkPrewarmKey(setToken: artworkSetToken, policyIdentity: artworkPolicy.heroPolicy.identity)) {
+        .task(id: showcaseSuspended ? nil : ArtworkPrewarmKey(setToken: artworkSetToken, policyIdentity: artworkPolicy.heroPolicy.identity)) {
+            guard !showcaseSuspended else { return }
             await warmHeroPreviews()
         }
         // Every schedule already on disk, published before a single request — a
@@ -717,7 +719,8 @@ struct HomeHeroView: View {
         // network fetch plus decode/analysis. Warm them in likely paging order so
         // each slide arrives with its final identity instead of replacing a settled
         // text title. The shared limiter keeps this behind foreground artwork.
-        .task(id: ArtworkPrewarmKey(setToken: artworkSetToken, policyIdentity: artworkPolicy.heroPolicy.identity)) {
+        .task(id: showcaseSuspended ? nil : ArtworkPrewarmKey(setToken: artworkSetToken, policyIdentity: artworkPolicy.heroPolicy.identity)) {
+            guard !showcaseSuspended else { return }
             await warmHeroLogos()
         }
         // Fast/local trailers only: resolution and the three-second still-image
@@ -1205,7 +1208,9 @@ struct HomeHeroView: View {
                 neighbours: foregroundNeighbours(for: item),
                 logoFallbacks: foregroundLogoFallbacks(for: item),
                 logoReferences: foregroundLogoReferences(for: item),
-                backgroundSample: displayedArtwork?.sample(for: item.id),
+                // The hidden carousel shares this state with Showcase. Observing
+                // it here rebuilds the carousel for every settled row poster.
+                backgroundSample: showcaseSuspended ? nil : displayedArtwork?.sample(for: item.id),
                 metadataVisible: metadataVisible,
                 logoSize: settings.logoSize,
                 textSize: settings.textSize,
@@ -1374,7 +1379,7 @@ struct HomeHeroView: View {
     /// prepare off-transition so a page finds the model + logo already warm. Built
     /// with a neutral selection/focus (the real page re-applies the correct one).
     private func foregroundNeighbours(for item: MediaItem) -> [HeroForegroundModel] {
-        guard items.count > 1 else { return [] }
+        guard !showcaseSuspended, items.count > 1 else { return [] }
         let current = items.firstIndex(where: { $0.id == item.id }) ?? index
         let previous = (current - 1 + items.count) % items.count
         let next = (current + 1) % items.count

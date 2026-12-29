@@ -864,7 +864,7 @@ enum NativePosterArtworkBitmap {
     static func composite(
         source: UIImage?, overlay: UIImage?, size: CGSize, scale: CGFloat,
         backgroundColor: UIColor?, clipsToArtwork: Bool,
-        artworkBackground: NativePosterArtworkBackground
+        artworkBackground: NativePosterArtworkBackground, extended: Bool = false
     ) async -> UIImage? {
         guard size.width.isFinite, size.height.isFinite, scale.isFinite,
               size.width > 0, size.height > 0, scale > 0,
@@ -877,7 +877,7 @@ enum NativePosterArtworkBitmap {
         return await composeOffMain(
             source: source, overlay: overlay, size: size, scale: scale,
             backgroundColor: backgroundColor, clipsToArtwork: clipsToArtwork,
-            dimming: artworkBackground.dimming, gradient: gradient
+            dimming: artworkBackground.dimming, gradient: gradient, extended: extended
         )
     }
 
@@ -900,7 +900,7 @@ enum NativePosterArtworkBitmap {
     nonisolated private static let composeQueue: OperationQueue = {
         let queue = OperationQueue()
         queue.name = "Plozz native poster composition"
-        queue.maxConcurrentOperationCount = 2
+        queue.maxConcurrentOperationCount = ArtworkImageCache.artworkWorkersPerLane
         queue.qualityOfService = .userInitiated
         return queue
     }()
@@ -908,7 +908,7 @@ enum NativePosterArtworkBitmap {
     static func composeOffMain(
         source: UIImage?, overlay: UIImage?, size: CGSize, scale: CGFloat,
         backgroundColor: UIColor?, clipsToArtwork: Bool, dimming: CGFloat = 0, gradient: CGGradient? = nil,
-        aspectFit: Bool = false
+        aspectFit: Bool = false, extended: Bool = false
     ) async -> UIImage? {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
         return await withTaskCancellationHandler {
@@ -919,7 +919,7 @@ enum NativePosterArtworkBitmap {
                         compose(
                             source: source, overlay: overlay, size: size, scale: scale,
                             backgroundColor: backgroundColor, clipsToArtwork: clipsToArtwork,
-                            dimming: dimming, gradient: gradient, aspectFit: aspectFit
+                            dimming: dimming, gradient: gradient, aspectFit: aspectFit, extended: extended
                         )
                     }
                     continuation.resume(returning: cancelled.withLock { $0 } ? nil : image)
@@ -934,7 +934,7 @@ enum NativePosterArtworkBitmap {
     nonisolated static func compose(
         source: UIImage?, overlay: UIImage?, size: CGSize, scale: CGFloat,
         backgroundColor: UIColor?, clipsToArtwork: Bool, dimming: CGFloat = 0, gradient: CGGradient? = nil,
-        aspectFit: Bool = false, drawOverlay: (CGContext) -> Void = { _ in }
+        aspectFit: Bool = false, extended: Bool = false, drawOverlay: (CGContext) -> Void = { _ in }
     ) -> UIImage {
         #if DEBUG
         compositionCounter.withLock {
@@ -961,7 +961,9 @@ enum NativePosterArtworkBitmap {
                 background.setFill()
                 context.fill(bounds)
             }
-            if let source {
+            if let source, extended {
+                drawLandscape(source, in: context.cgContext, size: size)
+            } else if let source {
                 let ratio = aspectFit
                     ? min(size.width / source.size.width, size.height / source.size.height)
                     : max(size.width / source.size.width, size.height / source.size.height)
@@ -1004,6 +1006,37 @@ enum NativePosterArtworkBitmap {
                 outside.fill()
             }
         }
+    }
+
+    // The landscape fill has no blur. Draw its mirror in the same pass as the
+    // chrome so a late Continue Watching row doesn't rasterize on the main actor.
+    nonisolated private static func drawLandscape(_ image: UIImage, in context: CGContext, size: CGSize) {
+        let geometry = ExtendedArtworkGeometry(
+            slot: size, artworkAspectRatio: ContinueWatchingCardShape.artworkAspectRatio,
+            sideCrop: ContinueWatchingCardShape.artworkSideCrop
+        )
+        let ratio = max(geometry.renderedWidth / image.size.width, geometry.pictureHeight / image.size.height)
+        let width = image.size.width * ratio, height = image.size.height * ratio
+        let rect = CGRect(x: (size.width - width) / 2, y: (geometry.pictureHeight - height) / 2,
+                          width: width, height: height)
+        image.draw(in: rect)
+        guard geometry.reflectionHeight > 0 else { return }
+        let seam = geometry.pictureHeight - ExtendedArtworkWash.seamOverlap
+        context.saveGState()
+        context.clip(to: CGRect(x: 0, y: seam, width: size.width, height: size.height - seam))
+        context.translateBy(x: 0, y: seam + geometry.pictureHeight)
+        context.scaleBy(x: 1, y: -1)
+        image.draw(in: rect)
+        context.restoreGState()
+        let stops = ExtendedArtworkWash.gradient.stops
+        guard let wash = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                    colors: stops.map { UIColor($0.color).cgColor } as CFArray,
+                                    locations: stops.map(\.location)) else {
+            PlozzLog.app.error("Unable to prepare landscape reflection gradient")
+            return
+        }
+        context.drawLinearGradient(wash, start: CGPoint(x: 0, y: seam),
+                                   end: CGPoint(x: 0, y: size.height), options: [])
     }
 }
 

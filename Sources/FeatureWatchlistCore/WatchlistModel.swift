@@ -372,6 +372,42 @@ public final class WatchlistModel {
         localPresentationScope = scope
     }
 
+    private func prepareLocalPresentation(
+        profileID: String, union: WatchlistUnion, aliasSnapshot: MediaAliasSnapshot,
+        localPresentationScope: String?
+    ) throws {
+        try ensureHydrated(profileID)
+        resetLocalPresentation(
+            scope: profileID == activeProfileID ? localPresentationScope : nil
+        )
+        guard !localPresentationItems.isEmpty else { return }
+        localPresentationItems = localPresentationItems.reduce(into: [:]) {
+            result, entry in
+            let aliasID = aliasSnapshot.resolvedAliasID(for: entry.key) ?? entry.key
+            if union.activeAliasIDs.contains(aliasID) {
+                result[aliasID] = entry.value
+            }
+        }
+    }
+
+    /// Matches an empty-candidate presentation without resolving playback sources or artwork.
+    package func hasUpcomingTitles(
+        profileID: String, union: WatchlistUnion, aliasSnapshot: MediaAliasSnapshot,
+        localPresentationScope: String
+    ) throws -> Bool {
+        try prepareLocalPresentation(
+            profileID: profileID, union: union, aliasSnapshot: aliasSnapshot,
+            localPresentationScope: localPresentationScope
+        )
+        return union.orderedEntries.contains { entry in
+            if let retained = localPresentationItems[entry.aliasID] {
+                return retained.kind == .movie || retained.kind == .series
+            }
+            guard entry.kind == .movie || entry.kind == .series else { return false }
+            return entry.presentation != nil || aliasSnapshot.record(for: entry.aliasID)?.presentation != nil
+        }
+    }
+
     public func presentationSnapshot(
         profileID: String,
         union: WatchlistUnion,
@@ -381,18 +417,10 @@ public final class WatchlistModel {
         capabilities: MediaCapabilities? = nil,
         localPresentationScope: String? = nil
     ) throws -> [WatchlistPresentationEntry] {
-        try ensureHydrated(profileID)
-        resetLocalPresentation(
-            scope: profileID == activeProfileID ? localPresentationScope : nil
+        try prepareLocalPresentation(
+            profileID: profileID, union: union, aliasSnapshot: aliasSnapshot,
+            localPresentationScope: localPresentationScope
         )
-        let members = Set(union.orderedEntries.map(\.aliasID))
-        localPresentationItems = localPresentationItems.reduce(into: [:]) {
-            result, entry in
-            let aliasID = aliasSnapshot.resolvedAliasID(for: entry.key) ?? entry.key
-            if members.contains(aliasID) {
-                result[aliasID] = entry.value
-            }
-        }
         let current = localPresentationItems.merging(currentItemsByAliasID) {
             retained, candidate in
             // A verified Discovery rejection is not an unresolved native row.

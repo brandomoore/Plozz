@@ -181,7 +181,13 @@ public struct MediaCardPlaybackIndicators: View {
     /// Any chrome along the card's bottom edge that needs the artwork darkened
     /// behind it — the progress bar, the download badge, or both.
     private var hasBottomChrome: Bool {
-        rendersBottom && ((progressBarEnabled && showsProgressBar) || downloadState != nil)
+        hasBottomChrome(showsProgressBars: showsProgressBars)
+    }
+
+    // Native artwork is composed before the overlay has a SwiftUI environment.
+    func hasBottomChrome(showsProgressBars: Bool) -> Bool {
+        rendersBottom && ((progressBarEnabled && showsProgressBars
+            && MediaPlaybackIndicatorPresentation.showsProgress(for: playback)) || downloadState != nil)
     }
 
     /// Only the library mark needs the TOP of the artwork darkened. The watched

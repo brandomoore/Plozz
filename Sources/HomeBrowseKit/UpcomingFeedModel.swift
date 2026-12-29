@@ -29,11 +29,19 @@ public struct UpcomingFeedSnapshot: Sendable {
 @MainActor
 @Observable
 public final class UpcomingFeedModel {
-    public private(set) var releases: [UpcomingRelease] = []
+    public private(set) var releases: [UpcomingRelease] = [] {
+        didSet { updateHomeRow() }
+    }
     public private(set) var isLoading = false
     /// Keep unresolved filters in place across partial results and the handoff
     /// to a newer revision. Same-viewer refreshes retain the last settled state.
+    @ObservationIgnored private var fallback: HomePresentationRow.Fallbacks.Upcoming = .loading {
+        didSet { updateHomeRow() }
+    }
     package private(set) var homeRowFallback: HomePresentationRow.Fallbacks.Upcoming = .loading
+    private var homeRowReleases: [UpcomingRelease] = []
+    @ObservationIgnored private var resumeHomeUpdatesAt: ContinuousClock.Instant?
+    @ObservationIgnored private nonisolated(unsafe) var homeUpdate: Task<Void, Never>?
     public private(set) var failedSourceCount = 0
     // A cache, partial progress, or retained interests from a failed source aren't fresh export evidence.
     public private(set) var confirmedReleases: [UpcomingRelease]?
@@ -74,6 +82,7 @@ public final class UpcomingFeedModel {
 
     deinit {
         task?.cancel()
+        homeUpdate?.cancel()
         for observer in interestObservers { NotificationCenter.default.removeObserver(observer) }
     }
 
@@ -82,7 +91,29 @@ public final class UpcomingFeedModel {
     }
 
     public func homeReleases(continuingEpisodes: [MediaItem] = [], now: Date = Date()) -> UpcomingHomeReleases {
-        UpcomingHomeReleases(releases, hiddenTitles: hiddenTitles, continuingEpisodes: continuingEpisodes, now: now)
+        UpcomingHomeReleases(homeRowReleases, hiddenTitles: hiddenTitles, continuingEpisodes: continuingEpisodes, now: now)
+    }
+
+    /// Only Home's shelf waits. The calendar, cache and source requests keep
+    /// receiving live progress, even during a long run of remote repeats.
+    package func deferHomeUpdates(until deadline: ContinuousClock.Instant) {
+        resumeHomeUpdatesAt = deadline
+    }
+
+    private func updateHomeRow() {
+        guard !isRetired, homeUpdate == nil else { return }
+        if let deadline = resumeHomeUpdatesAt, deadline > .now {
+            homeUpdate = Task { [weak self] in
+                do { try await Task.sleep(until: deadline, clock: .continuous) }
+                catch { return }
+                guard !Task.isCancelled, let self else { return }
+                self.homeUpdate = nil
+                self.updateHomeRow()
+            }
+            return
+        }
+        if homeRowReleases != releases { homeRowReleases = releases }
+        if homeRowFallback != fallback { homeRowFallback = fallback }
     }
 
     public func hide(_ release: UpcomingRelease) {
@@ -130,6 +161,9 @@ public final class UpcomingFeedModel {
         generation = UUID()
         task?.cancel()
         task = nil
+        homeUpdate?.cancel()
+        homeUpdate = nil
+        resumeHomeUpdatesAt = nil
     }
 
     /// Called while SwiftUI may be building the replacement Home. Fence work
@@ -141,7 +175,7 @@ public final class UpcomingFeedModel {
 
     public func invalidate() {
         cancelRefresh()
-        homeRowFallback = .loading
+        fallback = .loading
         confirmedReleases = nil
         scopeKey = nil
         releases = []
@@ -205,16 +239,16 @@ public final class UpcomingFeedModel {
         }
         if !force, !needsRefresh() { return }
         isLoading = true
-        if homeRowFallback == .hidden { homeRowFallback = .loading }
+        if fallback == .hidden { fallback = .loading }
         confirmedReleases = nil
         let generation = generation
         let revision = refreshRevision
         let work = Task { [weak self] in
             defer {
                 if let self, self.generation == generation {
-                    if self.refreshRevision == revision, self.homeRowFallback == .loading {
+                    if self.refreshRevision == revision, self.fallback == .loading {
                         // Cancellation without a replacement is not an empty result.
-                        self.homeRowFallback = .hidden
+                        self.fallback = .hidden
                     }
                     self.isLoading = false
                     self.task = nil
@@ -236,7 +270,7 @@ public final class UpcomingFeedModel {
                         if self.refreshRevision == revision, revision == 0, !force {
                             self.refreshedAt = cached.savedAt
                             if !self.needsRefresh() {
-                                self.homeRowFallback = cached.failedSourceCount == 0 ? .empty : .failed
+                                self.fallback = cached.failedSourceCount == 0 ? .empty : .failed
                                 return
                             }
                         }
@@ -290,7 +324,7 @@ public final class UpcomingFeedModel {
                 }
                 self.releases = UpcomingReleaseBuilder.merging(refreshed)
                 if self.refreshRevision == revision {
-                    self.homeRowFallback = snapshot.failedSourceCount == 0 ? .empty : .failed
+                    self.fallback = snapshot.failedSourceCount == 0 ? .empty : .failed
                     self.confirmedReleases = snapshot.failedSourceCount == 0 ? self.releases :
                         snapshot.releases.filter { !snapshot.failedEpisodeStateTitles.contains($0.titleKey) }
                 }
@@ -308,7 +342,7 @@ public final class UpcomingFeedModel {
                 guard let self, self.generation == generation, isCurrent() else { return }
                 PlozzLog.networking.error("Upcoming releases could not be refreshed")
                 self.failedSourceCount = max(1, self.failedSourceCount)
-                if self.refreshRevision == revision { self.homeRowFallback = .failed }
+                if self.refreshRevision == revision { self.fallback = .failed }
                 self.refreshedAt = self.refreshRevision == revision ? Date() : nil
             }
         }

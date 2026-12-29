@@ -11,7 +11,7 @@ import SeerService
 /// projection so sessions and unfinished setup never enter the cloud ledger.
 @MainActor @Observable
 public final class SeerCredentialSync {
-    struct Permission {
+    struct Permission: Equatable {
         let id = UUID()
         let account: String
         let profiles: [String]

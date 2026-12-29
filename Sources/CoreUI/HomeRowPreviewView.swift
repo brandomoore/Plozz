@@ -13,7 +13,7 @@ struct HomeRowPreviewViewport: Equatable {
 
 extension EnvironmentValues {
     @Entry var homeRowPreviewViewport: HomeRowPreviewViewport? = nil
-    @Entry var mediaRowSizingViewportWidth: CGFloat? = nil
+    @Entry package var mediaRowSizingViewportWidth: CGFloat? = nil
     @Entry var homeRowPreviewOutset: CGFloat = 0
 }
 

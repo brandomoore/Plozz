@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import CoreModels
+import FeatureAuth
 @testable import AppShell
 
 /// Unit tests for ``ProfileSettingsModel`` — the per-profile settings facet split
@@ -10,6 +11,29 @@ import CoreModels
 /// as immutable and never rebuilt.
 @MainActor
 final class ProfileSettingsModelTests: XCTestCase {
+    func testCloudChangesForAnotherViewerPreserveHomeButActiveSettingsStillRefresh() throws {
+        let suite = "ProfileSettingsSync.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+        let viewer = profiles.add(name: "Viewer")
+        let other = profiles.add(name: "Other")
+        profiles.select(viewer.id)
+        let app = AppState(accountStore: AccountStore(secureStore: InMemorySecureStore()), profilesModel: profiles)
+        let home = app.profileSettings.heroSettingsModel
+        let key = ContentRatingSettingsStore.storageKey
+        let scoped = SettingsKey.scoped(key, namespace: viewer.id)
+        defer { UserDefaults.standard.removeObject(forKey: scoped) }
+        app.profileSettings.contentRatingModel.showsRatings = false
+
+        app.applySyncRecords([SyncRecordKey(kind: .setting, id: other.id, subkey: key).recordName: nil])
+        XCTAssertTrue(app.profileSettings.heroSettingsModel === home)
+        XCTAssertFalse(app.profileSettings.contentRatingModel.showsRatings)
+
+        app.applySyncRecords([SyncRecordKey(kind: .setting, id: viewer.id, subkey: key).recordName: nil])
+        XCTAssertTrue(app.profileSettings.contentRatingModel.showsRatings)
+    }
+
     func testPlayerCircadianModelSurvivesOnlySameProfileRefresh() {
         let model = ProfileSettingsModel(namespace: nil)
         let player = model.nightShiftModel

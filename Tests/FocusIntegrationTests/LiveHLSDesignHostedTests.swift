@@ -12,9 +12,6 @@ final class LiveHLSDesignHostedTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
-        let host = UIHostingController(rootView: AnyView(EmptyView()))
-        window.rootViewController = host
-        window.makeKeyAndVisible()
         let input = LiveChannelInput.stream(url: try XCTUnwrap(URL(string: "https://fixture.invalid/live.m3u8")), httpHeaders: [:])
         let tracks = LiveChannelPlayerModel(engine: try PlozzigenVideoEngine(), input: input, isAudible: false)
         defer { tracks.stop(); window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
@@ -28,9 +25,12 @@ final class LiveHLSDesignHostedTests: XCTestCase {
         ]
         for (preference, phase, shouldSeek, history, behind) in cases {
             var targets: [Double] = []
-            host.rootView = AnyView(LiveHLSDesignFixture(input: input, tracks: tracks, showsDiagnostics: false,
+            // A retained observer can still carry the previous phase's callbacks.
+            let host = UIHostingController(rootView: LiveHLSDesignFixture(input: input, tracks: tracks, showsDiagnostics: false,
                 phase: phase, seekWithoutPausing: preference, history: history, behind: behind,
                 onSeek: { targets.append($0) }))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
             window.layoutIfNeeded()
             let deadline = ContinuousClock.now + .seconds(3)
             while observer(in: host.view) == nil, ContinuousClock.now < deadline {
@@ -38,14 +38,15 @@ final class LiveHLSDesignHostedTests: XCTestCase {
             }
             let remote = try XCTUnwrap(observer(in: host.view))
             func swipe(_ speed: Double, release: Bool) {
+                let distance = 150.0
                 remote.began?()
-                remote.changed?(CGPoint(x: -150, y: 0), speed)
+                remote.changed?(CGPoint(x: -distance, y: 0), speed, distance / speed)
                 remote.ended?(release)
             }
             swipe(100, release: false)
             XCTAssertTrue(targets.isEmpty)
             swipe(100, release: true)
-            XCTAssertEqual(targets.count, shouldSeek ? 1 : 0)
+            XCTAssertEqual(targets.count, shouldSeek ? 1 : 0, "phase=\(phase) seekWithoutPausing=\(preference) history=\(history)")
             if shouldSeek {
                 let movement = try XCTUnwrap(targets.first) - behind
                 XCTAssertGreaterThan(movement, 0)

@@ -777,16 +777,33 @@
                     #endif
                 }
                 #if os(tvOS)
-                .task(id: focusedRelease) {
-                    guard let focusedRelease, let onFocusChange else { return }
-                    do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
-                    onFocusChange(releases.first { $0.id == focusedRelease }?.item)
-                }
+                .modifier(ReleaseFocusReport(
+                    focusedRelease: $focusedRelease, releases: releases, onFocusChange: onFocusChange
+                ))
                 #endif
             } else {
                 standardRail
             }
         }
+
+        #if os(tvOS)
+        // Keep focus changes out of the rail builder and its live artwork.
+        private struct ReleaseFocusReport: ViewModifier {
+            @Binding var focusedRelease: UpcomingRelease.ID?
+            let releases: [UpcomingRelease]
+            let onFocusChange: ((MediaItem?) -> Void)?
+            @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
+
+            func body(content: Content) -> some View {
+                content.task(id: focusedRelease) { [focusedRelease] in
+                    guard let focusedRelease, let onFocusChange else { return }
+                    let delay = MediaRowView.focusReportMilliseconds(legacyShowcase: legacyTV)
+                    do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                    onFocusChange(releases.first { $0.id == focusedRelease }?.item)
+                }
+            }
+        }
+        #endif
 
         private func reportFocus(_ focused: Bool, release: UpcomingRelease) {
             #if os(tvOS)

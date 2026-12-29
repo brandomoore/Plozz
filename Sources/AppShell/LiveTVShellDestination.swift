@@ -17,12 +17,17 @@ struct RetainedLiveTVDestination<Content: View>: View {
     static var preloadDelay: Duration { .seconds(2) }
     let isActive: Bool
     let preloads: Bool
+    private let waitForPreload: @MainActor () async throws -> Void
     private let content: () -> Content
     @State private var hasAppeared = false
 
-    init(isActive: Bool, preloads: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+    init(
+        isActive: Bool, preloads: Bool = false, waitForPreload: @escaping @MainActor () async throws -> Void = {},
+        @ViewBuilder content: @escaping () -> Content
+    ) {
         self.isActive = isActive
         self.preloads = preloads
+        self.waitForPreload = waitForPreload
         self.content = content
     }
 
@@ -33,9 +38,13 @@ struct RetainedLiveTVDestination<Content: View>: View {
                     .onAppear { hasAppeared = true }
             }
         }
-        .task(id: preloads) {
-            guard LiveTVCatalogActivation.shouldPreload(preloads: preloads, hasAppeared: hasAppeared) else { return }
-            try? await Task.sleep(for: Self.preloadDelay)
+        .task(id: preloads && !isActive && !hasAppeared) {
+            guard !isActive, LiveTVCatalogActivation.shouldPreload(preloads: preloads, hasAppeared: hasAppeared) else { return }
+            do {
+                try await Task.sleep(for: Self.preloadDelay)
+                try await waitForPreload()
+            } catch is CancellationError { return }
+            catch { assertionFailure("Unexpected preload scheduling error: \(error)"); return }
             if !Task.isCancelled { hasAppeared = true }
         }
     }

@@ -1,6 +1,7 @@
 #if os(tvOS)
 import CoreModels
 @testable import FeatureHome
+@testable import HomeBrowseKit
 import Observation
 import SwiftUI
 import UIKit
