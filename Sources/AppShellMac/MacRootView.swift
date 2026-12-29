@@ -3392,7 +3392,7 @@ struct MacPINField: View {
 
 struct MacProfilePIN: View {
     let request: MacSession.UnlockRequest?
-    var chooserIdentity: MacProfileChoiceLabel?
+    var chooser: MacChooserPrompt?
     var editing = false
     var removing = false
     var parental = false
@@ -3405,8 +3405,10 @@ struct MacProfilePIN: View {
     @State private var submitting = false
 
     var body: some View {
-        if chooserIdentity != nil {
-            form
+        if let chooser, let request {
+            chooser.page(form, submitting: submitting) {
+                if session.unlockRequest?.id == request.id { session.cancelProfileUnlock() }
+            }
         } else {
             form.macSheetSurface()
         }
@@ -3414,8 +3416,8 @@ struct MacProfilePIN: View {
 
     private var form: some View {
         VStack(spacing: 16) {
-            if let chooserIdentity {
-                chooserIdentity.accessibilityAddTraits(.isHeader)
+            if let chooser {
+                chooser.identity.accessibilityAddTraits(.isHeader)
                 if request?.parental == true { Text(KidsProfileCopy.parentalPIN).foregroundStyle(.secondary) }
             } else if let request {
                 MacProfileAvatar(profile: request.profile, size: 88, photo: session.portraits[request.profile])
@@ -3455,11 +3457,7 @@ struct MacProfilePIN: View {
         .textFieldStyle(.roundedBorder).controlSize(.regular)
         .padding(24).frame(width: 360)
         .overlay(alignment: .topLeading) {
-            if let request, chooserIdentity != nil {
-                MacSheetNavigationButton(back: true) {
-                    if session.unlockRequest?.id == request.id { session.cancelProfileUnlock() }
-                }.padding(16).disabled(submitting)
-            } else if request != nil {
+            if chooser == nil, request != nil {
                 MacSheetNavigationButton(back: false) { dismiss() }.padding(16).disabled(submitting)
             }
         }

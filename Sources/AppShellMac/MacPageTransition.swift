@@ -114,6 +114,7 @@ struct MacPageTransition: NSViewRepresentable {
     let depth: Int
     var sharesHomeHero = false
     var heroScroll: MacHeroScroll?
+    var sidebar: MacSidebarPresentation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     final class Anchor: NSView {
@@ -125,11 +126,11 @@ struct MacPageTransition: NSViewRepresentable {
 
         // A marker inside NavigationStack detaches with the root page. Resolve the
         // native split from its background instead, even on an already pushed stack.
-        var detailLayer: CALayer? {
+        var splitView: NSSplitView? {
             var branch: NSView = self
             while let parent = branch.superview {
                 for sibling in parent.subviews where sibling !== branch && !sibling.isHidden {
-                    if let split = splitView(in: sibling) { return split.arrangedSubviews.last?.layer }
+                    if let split = splitView(in: sibling) { return split }
                 }
                 branch = parent
             }
@@ -148,11 +149,12 @@ struct MacPageTransition: NSViewRepresentable {
     func makeNSView(context: Context) -> Anchor { Anchor() }
 
     func updateNSView(_ anchor: Anchor, context: Context) {
+        sidebar?.anchor = anchor
         defer { anchor.depth = depth; anchor.stack = stack; anchor.sharesHomeHero = sharesHomeHero }
         guard let previous = anchor.depth else { return }
         guard previous != depth || anchor.stack != stack || reduceMotion else { return }
         guard anchor.stack == stack, !reduceMotion, !context.transaction.disablesAnimations,
-              let layer = anchor.detailLayer else {
+              let layer = anchor.splitView?.arrangedSubviews.last?.layer else {
             heroScroll?.cancel()
             anchor.animatedLayer?.removeAnimation(forKey: kCATransition)
             anchor.animatedLayer = nil

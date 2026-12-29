@@ -119,7 +119,8 @@ extension XCTestCase {
         }
     }
 
-    func renderedPoint(_ label: String, in host: NSView, capture name: String? = nil, wordOnly: Bool = false) async throws -> CGPoint {
+    func renderedPoint(_ label: String, in host: NSView, capture name: String? = nil, wordOnly: Bool = false,
+                       ready: @escaping (CGPoint) -> Bool = { _ in true }) async throws -> CGPoint {
         var labels: [String] = []
         let deadline = ContinuousClock.now + .seconds(4)
         repeat {
@@ -129,14 +130,17 @@ extension XCTestCase {
             labels = rows.compactMap { $0.topCandidates(1).first?.string }
             let exact = rows.last { $0.topCandidates(1).first?.string == label }
             if let row = exact ?? rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
-                if let name { try captureControl(bitmap, name: name) }
                 var box = row.boundingBox
                 if wordOnly, let text = row.topCandidates(1).first, let range = text.string.range(of: label) {
                     box = try XCTUnwrap(text.boundingBox(for: range)).boundingBox
                 }
                 let point = CGPoint(x: box.midX * host.bounds.width,
                                     y: (host.isFlipped ? 1 - box.midY : box.midY) * host.bounds.height)
-                return host.convert(point, to: nil)
+                let location = host.convert(point, to: nil)
+                if ready(location) {
+                    if let name { try captureControl(bitmap, name: name) }
+                    return location
+                }
             }
             // Let the sheet's main-actor work progress between full-window OCR passes.
             try await Task.sleep(for: .milliseconds(30))
@@ -542,7 +546,9 @@ final class MacSetupPresentationTests: XCTestCase {
                 !session.switchingProfile && firstView(NSSecureTextField.self, in: host) == nil
             }
             XCTAssertNil(session.viewer)
-            let restored = try await renderedPoint(locked.name, in: host)
+            let restored = try await renderedPoint(locked.name, in: host) {
+                reduced || (abs($0.x - start.x) <= 3 && abs($0.y - start.y) <= 3)
+            }
             XCTAssertEqual(restored.x, start.x, accuracy: 3)
             XCTAssertEqual(restored.y, start.y, accuracy: 3)
             try click(window, at: restored)

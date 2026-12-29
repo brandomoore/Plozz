@@ -96,7 +96,12 @@ photos carry through to the PIN prompt; a missing picture never blocks selection
 In the profile chooser, the selected picture and name move above the PIN field.
 Back or Escape returns them to their place in the grid. Reduce Motion skips
 the animation. A locked profile opens directly to PIN entry at launch.
+The top-right X dismisses that prompt to the profile grid without unlocking.
+After choosing a profile from the grid, use the top-left Back button instead.
 Switching profiles from a menu still uses a separate sheet.
+An existing profile without a local library shows **Sign In** beside each
+pending server for that profile, or **Add Source** if none are pending.
+**More** holds profile management, setup invitations and local file access.
 Plex Home shows the server name when choosing a user. The unlock prompt
 keeps the portrait and name above the PIN slots.
 PIN prompts focus the first field automatically. When changing a PIN, type
@@ -680,8 +685,8 @@ Home resolves the preferred backdrop or its fallback before sliding and keeps
 the same image when the slide lands.
 Close, minimize and fullscreen stay in the top-left corner and show their
 colors on hover. Use **Toggle Sidebar** beside them or Control-Command-S
-to hide or pin the sidebar. While the native divider moves, media rows fit
-their cards to the destination width once instead of repaging at each step.
+to hide or pin the sidebar. The page fits the destination width once, then
+the sidebar and page animate together without laying out each row per frame.
 Dragging the divider or resizing the window still uses the live width.
 When hidden, move the pointer to the left edge of the window to reveal
 the sidebar over the current page at its last pinned width. The rounded

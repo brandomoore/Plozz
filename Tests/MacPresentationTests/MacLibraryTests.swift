@@ -340,7 +340,7 @@ final class MacLibraryTests: XCTestCase {
         let request = try XCTUnwrap(session.unlockRequest)
         do { try await session.unlock(request, pin: "1235"); XCTFail("Incorrect PIN opened the profile") }
         catch AppError.accessRestricted {}
-        try sendPINKey("\u{1b}", code: 53, to: window)
+        try click(window, at: CGPoint(x: host.bounds.width - 32, y: host.bounds.height - 32))
         _ = try await renderedPoint("Profiles", in: host)
         XCTAssertNil(session.unlockRequest)
         do { try await session.unlock(request, pin: "1234"); XCTFail("A cancelled request was accepted") }
@@ -855,16 +855,25 @@ final class MacLibraryTests: XCTestCase {
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"uuid":"member","title":"Morgan","protected":true}]}"#)
         let session = try restoredHome([.plex], http: http)
-        session.cancelPlexSwitch()
         let (window, host) = profileChooserWindow(session)
         defer { window.close() }
-        try click(window, at: await renderedPoint("Morgan", in: host))
-        let deadline = ContinuousClock.now + .seconds(4)
-        while !(window.firstResponder is NSTextView), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
+        func focusedEditor() async throws -> NSTextView {
+            let deadline = ContinuousClock.now + .seconds(4)
+            while !(window.firstResponder is NSTextView), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            return try XCTUnwrap(window.firstResponder as? NSTextView)
         }
-        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
-        let name = try await renderedPoint("Morgan", in: host, capture: "Plex-Chooser-PIN")
+        _ = try await focusedEditor()
+        _ = try await renderedPoint("Morgan", in: host, capture: "Plex-Startup-PIN")
+        try click(window, at: CGPoint(x: host.bounds.width - 32, y: host.bounds.height - 32))
+        _ = try await renderedPoint("Profiles", in: host)
+        XCTAssertNil(session.viewer)
+        try click(window, at: await renderedPoint("Morgan", in: host))
+        let editor = try await focusedEditor()
+        let name = try await renderedPoint("Morgan", in: host, capture: "Plex-Chooser-PIN") {
+            $0.y > editor.convert(editor.bounds, to: nil).midY
+        }
         XCTAssertGreaterThan(name.y, editor.convert(editor.bounds, to: nil).midY)
         XCTAssertNil(window.attachedSheet)
         XCTAssertTrue(window.firstResponder is NSTextView)

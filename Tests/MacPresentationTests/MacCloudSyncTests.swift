@@ -3,6 +3,7 @@ import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
 import FeatureSyncSetup
+import ProviderSilo
 import SwiftUI
 import XCTest
 @testable import AppShellMac
@@ -357,6 +358,36 @@ final class MacCloudSyncTests: XCTestCase {
         XCTAssertNil(local.cloud.service)
         XCTAssertTrue(flag.isInitialRestorationPending)
         XCTAssertTrue(flag.isEnabled)
+    }
+
+    func testReturningProfileOffersDirectSiloSignInOnThisMac() async throws {
+        let source = try makeSession()
+        let target = try makeSession()
+        let auth = SiloAuthentication(baseURL: try XCTUnwrap(URL(string: "https://silo.example.test")),
+                                      http: OnboardingPreviewHTTP(approved: true))
+        let challenge = try await auth.beginPairing()
+        let poll = try await auth.poll(challenge, deviceID: "test")
+        let tokens = try XCTUnwrap(poll.tokens)
+        let profiles = try await auth.profiles(token: tokens.access_token)
+        let login = try await auth.makeSession(tokens: tokens, profile: XCTUnwrap(profiles.first { !$0.has_pin }),
+                                               profileToken: nil, deviceID: "test")
+        source.choosingServer = true
+        try source.connect(login)
+        defer { source.library?.deactivate(); target.library?.deactivate() }
+        target.profiles.setFirstRunProfileSetupComplete(true)
+        ProfileSetupCheckpointStore(defaults: target.cloud.defaults).clear(for: target.profileID)
+        target.select(profile: target.profileID)
+        target.cloud.apply(source.cloud.capture([:]).mapValues(Optional.some))
+        XCTAssertFalse(target.needsSetup)
+        let (window, host) = profileChooserWindow(target)
+        defer { window.close() }
+        _ = try await renderedPoint(login.server.name, in: host, capture: "Silo-Sign-In")
+        let action = try await renderedPoint("Sign In", in: host)
+        try click(window, at: action)
+        try await waitForSheet(window, open: true)
+        XCTAssertEqual(target.initialProvider, .silo)
+        XCTAssertEqual(target.cloud.suggestedServer?.id, source.accounts.first?.id)
+        XCTAssertNil(target.library)
     }
 
     func testPendingSignInRejectsWrongServerBeforeChangingKeychain() throws {

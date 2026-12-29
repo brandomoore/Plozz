@@ -91,7 +91,6 @@ struct MacBrowser: View {
     }
 
     var body: some View {
-        @Bindable var sidebar = sidebar
         let plan = MacNavigationPlan(library: library, including: temporary)
         let current = plan.resolvedSelection(selection)
         let activation = stackID
@@ -218,17 +217,7 @@ struct MacBrowser: View {
         let navigation = rows
             .padding(.top, MacSidebarHeader.height)
             .macContentScheme()
-        let browser = NavigationSplitView(columnVisibility: $sidebar.columns) {
-            navigation
-                .ignoresSafeArea(.container, edges: .top)
-                .opacity(sidebar.isPinning ? 0 : 1)
-                .animation(nil, value: sidebar.isPinning)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                    if sidebar.columns != .detailOnly, width >= 160 { sidebar.width = width }
-                }
-                .toolbar(removing: .sidebarToggle)
-                .navigationSplitViewColumnWidth(min: 160, ideal: MacSidebarPresentation.defaultWidth, max: 300)
-        } detail: {
+        let browser = MacSidebarSplit(presentation: sidebar, navigation: navigation) {
             let path = Binding(get: { paths[current] ?? NavigationPath() }, set: { path in
                 // An outgoing stack can still publish an empty path after a rapid return to the same tab.
                 guard stackID == activation, selection == current, path != (paths[current] ?? NavigationPath()) else { return }
@@ -318,7 +307,6 @@ struct MacBrowser: View {
             .navigationBarBackButtonHidden(sidebar.peekMounted)
             .macContentScheme()
             .safeAreaPadding(.bottom, musicInset)
-            .environment(sidebar)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebar.layoutDetail($0) }
             .id(current)
             .id(activation)
@@ -328,7 +316,7 @@ struct MacBrowser: View {
         .background {
             MacPageBackground()
             MacPageTransition(stack: activation, depth: presentedDepth,
-                              sharesHomeHero: current == .home && sharesHomeHero, heroScroll: heroScroll)
+                              sharesHomeHero: current == .home && sharesHomeHero, heroScroll: heroScroll, sidebar: sidebar)
             Button("Toggle Sidebar") { sidebar.toggle(reduceMotion: reduceMotion) }
                 .keyboardShortcut("s", modifiers: [.control, .command])
                 .frame(width: 0, height: 0).clipped().accessibilityHidden(true).allowsHitTesting(false)
@@ -2963,7 +2951,6 @@ struct MacCardRail<Cards: View>: View {
     private var inset: CGFloat { editingHome ? MacPageLayout.spacing : MacRailLayout.inset }
     @Environment(\.macCardScale) private var scale
     @Environment(\.macHomeRailLayout) private var isHome
-    @Environment(MacSidebarPresentation.self) private var sidebar: MacSidebarPresentation?
     @Environment(\.macEditingHome) private var editingHome
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var leadingID: Subview.ID?
@@ -3042,19 +3029,13 @@ struct MacCardRail<Cards: View>: View {
             pendingPage = nil
             if phase == .idle { scroll(to: target) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width - inset } action: { measured in
-            let resize = sidebar?.transition
-            let width = resize.map { $0.railWidth(at: measured + inset) - inset } ?? measured
+        .onGeometryChange(for: CGFloat.self) { $0.size.width - inset } action: { width in
             guard width != viewportWidth else { return }
             if viewportWidth == nil, let initialIndex, initialIndex > 0, !cells.isEmpty {
                 let fitted = MacRailLayout(width: width, preferredWidth: preferredWidth, scale: scale, home: isHome)
                 leadingID = cells[min(initialIndex, max(0, cells.count - fitted.count))].id
             }
-            if resize != nil, viewportWidth != nil, !reduceMotion {
-                withAnimation(MacSidebarPresentation.toggleAnimation) { viewportWidth = width }
-            } else {
-                viewportWidth = width
-            }
+            viewportWidth = width
         }
         .onChange(of: layout) { [first] _, layout in
             pendingPage = nil

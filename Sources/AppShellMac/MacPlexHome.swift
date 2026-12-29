@@ -150,7 +150,7 @@ struct MacPlexUserChoices: View {
 struct MacPlexUnlock: View {
     let session: MacSession
     let request: MacPlexHome.Switch
-    var chooserIdentity: MacProfileChoiceLabel?
+    var chooser: MacChooserPrompt?
     @State private var challenge: Account?
     @State private var pin = ""
     @State private var running = true
@@ -158,27 +158,52 @@ struct MacPlexUnlock: View {
     @State private var signIn: PlexAuthViewModel?
 
     var body: some View {
-        if let signIn {
-            MacPlexLink(plex: signIn)
-                .environment(\.macSignInBack, {
-                    signIn.cancel()
-                    self.signIn = nil
-                })
-                .interactiveDismissDisabled()
-                .onDisappear { signIn.cancel() }
-        } else if chooserIdentity != nil {
-            unlock
+        if let chooser, let signIn {
+            MacSetupScroll(size: chooser.size) { link(signIn) }
+        } else if let signIn {
+            link(signIn)
+        } else if let chooser {
+            chooser.page(unlock, back: selectedAccount != nil, cancel: cancel)
         } else {
-            unlock.macSheetSurface()
+            unlock.overlay(alignment: .topLeading) {
+                MacSheetNavigationButton(back: selectedAccount != nil, action: cancel).padding(16)
+            }.macSheetSurface()
+        }
+    }
+
+    private func link(_ signIn: PlexAuthViewModel) -> some View {
+        MacPlexLink(plex: signIn)
+            .environment(\.macSignInBack, {
+                signIn.cancel()
+                self.signIn = nil
+            })
+            .interactiveDismissDisabled()
+            .onDisappear { signIn.cancel() }
+    }
+
+    private var selectedAccount: Account? {
+        guard !running, let challenge, request.selections[challenge.id] != nil else { return nil }
+        return challenge
+    }
+
+    private func cancel() {
+        guard session.plexHome.pending === request else { return }
+        if let selectedAccount {
+            pin = ""
+            request.selections[selectedAccount.id] = nil
+            request.pinUser = nil
+            running = true
+        } else {
+            session.cancelPlexSwitch()
         }
     }
 
     private var unlock: some View {
         VStack(spacing: 16) {
             let profile = request.selection.target
-            if let chooserIdentity, request.choices.isEmpty,
+            if let chooser, request.choices.isEmpty,
                challenge.map({ request.selections[$0.id] == nil }) ?? true {
-                chooserIdentity.accessibilityAddTraits(.isHeader)
+                chooser.identity.accessibilityAddTraits(.isHeader)
                 if let user = request.pinUser, user.name != profile.name {
                     Text(verbatim: user.name).font(.headline)
                 }
@@ -197,7 +222,7 @@ struct MacPlexUnlock: View {
             if running {
                 // Keep the portrait at its PIN position while Plex checks the selected viewer.
                 ProgressView()
-                    .frame(height: chooserIdentity == nil ? nil : MacPINField.slotHeight)
+                    .frame(height: chooser == nil ? nil : MacPINField.slotHeight)
             } else if let challenge {
                 if request.choices.isEmpty {
                     MacPINField("Plex PIN", pin: $pin) { running = true }
@@ -235,20 +260,6 @@ struct MacPlexUnlock: View {
         }
         .multilineTextAlignment(.center)
         .padding(24).frame(width: 416)
-        .overlay(alignment: .topLeading) {
-            if !running, let challenge, request.selections[challenge.id] != nil {
-                MacSheetNavigationButton(back: true) {
-                    pin = ""
-                    request.selections[challenge.id] = nil
-                    request.pinUser = nil
-                    running = true
-                }.padding(16)
-            } else {
-                MacSheetNavigationButton(back: chooserIdentity != nil) {
-                    if session.plexHome.pending === request { session.cancelPlexSwitch() }
-                }.padding(16)
-            }
-        }
         .interactiveDismissDisabled()
         .task(id: running) {
             guard running else { return }

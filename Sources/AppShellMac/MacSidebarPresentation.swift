@@ -9,33 +9,37 @@ final class MacSidebarPresentation {
     static let inset: CGFloat = 3
     private static let hoverWidth: CGFloat = 8
     static let defaultWidth: CGFloat = 205
-    static let toggleAnimation = Animation.easeInOut(duration: 0.18)
-    var width = defaultWidth {
-        didSet { if width != oldValue { transition = nil } }
-    }
+    private static let duration = 0.2
+    private static let movement = "plozz.sidebarDetail"
+    @ObservationIgnored weak var anchor: MacPageTransition.Anchor?
+    var width = defaultWidth
     private(set) var detailWidth: CGFloat?
-    private(set) var transition: Resize?
-    @ObservationIgnored private var fullWidth: CGFloat?
-
-    struct Resize {
-        let start: CGFloat
-        let end: CGFloat
-
-        func railWidth(at width: CGFloat) -> CGFloat {
-            // Start fitting when the divider actually moves, not on the button press.
-            min(start, end) < width && width < max(start, end) ? end : width
-        }
-    }
-
-    func layoutWindow(_ width: CGFloat) {
-        fullWidth = width
-        transition = nil
-    }
+    @ObservationIgnored private(set) var transition: CGFloat?
 
     func layoutDetail(_ width: CGFloat) {
         detailWidth = width
-        if let transition, abs(width - transition.end) < 0.5 {
-            self.transition = nil
+        guard let previous = transition else { return }
+        transition = nil
+        guard width > 0, previous > 0, let split = anchor?.splitView,
+              let page = split.arrangedSubviews.last?.layer else { return }
+        let timing = CAMediaTimingFunction(name: .easeInEaseOut)
+        // AppKit extends the page behind the sidebar. Keep its far edge stationary
+        // while the compositor reveals the already fitted destination.
+        let stretch = previous / width
+        let delta = page.bounds.width * (1 - page.anchorPoint.x) * (1 - stretch)
+        let slide = CABasicAnimation(keyPath: "transform")
+        slide.fromValue = CATransform3DScale(CATransform3DMakeTranslation(delta, 0, 0), stretch, 1, 1)
+        slide.toValue = CATransform3DIdentity
+        slide.duration = Self.duration
+        slide.timingFunction = timing
+        page.add(slide, forKey: Self.movement)
+        if !isPinning, let column = split.arrangedSubviews.first?.layer {
+            let motion = CATransition()
+            motion.type = columns == .detailOnly ? .reveal : .moveIn
+            motion.subtype = columns == .detailOnly ? .fromRight : .fromLeft
+            motion.duration = Self.duration
+            motion.timingFunction = timing
+            column.add(motion, forKey: kCATransition)
         }
     }
 
@@ -52,19 +56,19 @@ final class MacSidebarPresentation {
 
     func toggle(reduceMotion: Bool = false) {
         guard !isPinning else { return }
-        // AppKit publishes each intermediate divider position. Fit the rails once,
-        // then let their cards animate alongside the moving column.
-        if !reduceMotion, let fullWidth, let detailWidth, fullWidth > width {
-            transition = Resize(start: transition?.end ?? detailWidth,
-                                end: columns == .detailOnly ? fullWidth - width : fullWidth)
+        let split = anchor?.splitView
+        if !reduceMotion, let detailWidth, let page = split?.arrangedSubviews.last?.layer {
+            let scale = page.animation(forKey: Self.movement) == nil ? 1 : page.presentation()?.transform.m11 ?? 1
+            transition = detailWidth * scale
         } else {
             transition = nil
+            split?.arrangedSubviews.last?.layer?.removeAnimation(forKey: Self.movement)
+            split?.arrangedSubviews.first?.layer?.removeAnimation(forKey: kCATransition)
         }
         if isPeeking && !reduceMotion {
             // Dock the visible panel while the split view makes room underneath it.
-            withAnimation(.easeInOut(duration: 0.32), completionCriteria: .removed) {
+            withAnimation(.easeInOut(duration: Self.duration), completionCriteria: .removed) {
                 isPinning = true
-                columns = .all
             } completion: {
                 // Keep glass behind the list until the page has moved clear.
                 withAnimation(.easeOut(duration: 0.12), completionCriteria: .removed) {
@@ -74,13 +78,11 @@ final class MacSidebarPresentation {
                     self.isDocked = false
                 }
             }
-            return
         }
-        var transaction = Transaction(animation: Self.toggleAnimation)
-        if reduceMotion {
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
+        // Animating columnVisibility asks every scroll view, hero and grid to
+        // lay out again at each divider position. Commit only the final geometry.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
         withTransaction(transaction) {
             columns = columns == .detailOnly ? .all : .detailOnly
         }
@@ -104,6 +106,26 @@ final class MacSidebarPresentation {
 
     func dismissPeek() {
         if isPeeking { isPeeking = false }
+    }
+}
+
+struct MacSidebarSplit<Sidebar: View, Detail: View>: View {
+    @Bindable var presentation: MacSidebarPresentation
+    let navigation: Sidebar
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $presentation.columns) {
+            navigation
+                .ignoresSafeArea(.container, edges: .top)
+                .opacity(presentation.isPinning ? 0 : 1)
+                .animation(nil, value: presentation.isPinning)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    if presentation.columns != .detailOnly, width >= 160 { presentation.width = width }
+                }
+                .toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(min: 160, ideal: MacSidebarPresentation.defaultWidth, max: 300)
+        } detail: { detail }
     }
 }
 
@@ -359,7 +381,6 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     func body(content: Content) -> some View {
         let width = presentation.width + 2 * MacSidebarPresentation.inset
         content
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { presentation.layoutWindow($0) }
             .overlay(alignment: direction == .leftToRight ? .leading : .trailing) {
                 if presentation.peekMounted && (presentation.columns == .detailOnly || presentation.isPinning) {
                     sidebar
