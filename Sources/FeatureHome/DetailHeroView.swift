@@ -30,9 +30,8 @@ struct DetailHeroView: View, Equatable {
     ///
     /// `playButtonFocus` is deliberately absent: a `FocusState` binding drives
     /// focus through its own graph dependency, not through the view value.
-    /// `seriesRecedeModel` is compared by identity because it is `@Observable` —
-    /// reading `isReceded` registers an observation that invalidates the body on
-    /// its own.
+    /// The series binding belongs to this page for its lifetime; its value
+    /// updates the moving leaves independently of the hero inputs.
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item == rhs.item
             && lhs.backdropItem == rhs.backdropItem
@@ -41,7 +40,7 @@ struct DetailHeroView: View, Equatable {
             && lhs.offersParentNavigation == rhs.offersParentNavigation
             && lhs.presentsEpisodeStill == rhs.presentsEpisodeStill
             && lhs.actionItem == rhs.actionItem
-            && lhs.seriesRecedeModel === rhs.seriesRecedeModel
+            && (lhs.seriesReceded == nil) == (rhs.seriesReceded == nil)
             && lhs.scheduleLine == rhs.scheduleLine
             && lhs.spoilerSettings == rhs.spoilerSettings
             && lhs.playTitle == rhs.playTitle
@@ -138,9 +137,7 @@ struct DetailHeroView: View, Equatable {
     /// Watchlist is deliberately excluded: you save a *show*, not an episode, so
     /// it keeps targeting `item`.
     var actionItem: MediaItem?
-    /// Optional series-only cosmetic recede state. The model is consumed by leaf
-    /// modifiers so changing it never invalidates the parent page or episode rail.
-    var seriesRecedeModel: SeriesHeroRecedeModel? = nil
+    var seriesReceded: Binding<Bool>?
     /// A short air-schedule line for a still-airing series, e.g. "New episodes
     /// Fridays" or "New season Aug 5". `nil` when nothing is known.
     var scheduleLine: LocalizedStringResource? = nil
@@ -807,7 +804,7 @@ struct DetailHeroView: View, Equatable {
             ? Self.horizontalSafeAreaInset + PlozzTheme.Metrics.heroLeadingPadding
             : PlozzTheme.Metrics.screenVerticalPadding
         let unshiftedBottomInset = baseBottomInset
-            + (seriesRecedeModel == nil ? 0 : SeriesEpisodeBrowserLayout.heroContentBottomLift)
+            + (seriesReceded == nil ? 0 : SeriesEpisodeBrowserLayout.heroContentBottomLift)
         // Nudge the whole hero content block (logo → subtitle/metadata → Starring
         // → overview → action row) DOWN by roughly one action-button height (~70pt)
         // plus ~20pt of breathing room, per design — done by trimming the bottom
@@ -1090,10 +1087,10 @@ struct DetailHeroView: View, Equatable {
         // proposed width), never the full 1920pt panel.
         .frame(maxWidth: .infinity, minHeight: heroHeight, alignment: .bottomLeading)
         .frame(
-            height: seriesRecedeModel == nil ? nil : heroHeight,
+            height: seriesReceded == nil ? nil : heroHeight,
             alignment: .bottomLeading
         )
-        .modifier(SeriesHeroContentLiftModifier(model: seriesRecedeModel))
+        .modifier(SeriesHeroContentLiftModifier(seriesReceded: seriesReceded))
         .modifier(DetailHeroContentReveal(isVisible: heroVisible || hasStagedEntrance, reduceMotion: reduceMotion))
         // The full-bleed backdrop lives in a `.background`, which by definition is
         // sized to the host and does NOT contribute to the host's measured size.
@@ -1159,7 +1156,7 @@ struct DetailHeroView: View, Equatable {
                 .padding(.bottom, bottomInset)
                 .contentTransition(.opacity)
                 .allowsHitTesting(false)
-                .modifier(SeriesHeroContentLiftModifier(model: seriesRecedeModel))
+                .modifier(SeriesHeroContentLiftModifier(seriesReceded: seriesReceded))
                 .modifier(DetailHeroContentReveal(isVisible: heroVisible || hasStagedEntrance, reduceMotion: reduceMotion))
                 .detailEntranceStage(.metadata)
             }
@@ -1192,12 +1189,12 @@ struct DetailHeroView: View, Equatable {
         // Artwork (including an inherited trailer) is visible immediately. Only
         // the foreground fades, keeping its focus targets and geometry stable.
         .overlay(alignment: .top) {
-            TrailerPlaybackCue(isEligible:
+            TrailerPlaybackCue(heroFocused:
                 isVisible && heroBackground.settings.detailTrailerEnabled
                     && heroTrailerController.isPlaying
                     && heroTrailerController.isClaimed(by: .detail, itemID: backdrop.id)
-                    && (heroActionRowFocus != nil || playButtonHasFocus || playButtonFocus?.wrappedValue == true)
-                    && seriesRecedeModel?.isReceded != true
+                    && (heroActionRowFocus != nil || playButtonHasFocus || playButtonFocus?.wrappedValue == true),
+                isReceded: seriesReceded ?? .constant(false)
             )
             .padding(.top, 40)
         }
@@ -1416,7 +1413,7 @@ struct DetailHeroView: View, Equatable {
             width: Self.screenWidth,
             height: Self.screenHeight * heroHeightFraction,
             scrimTone: scrimTone,
-            recedeModel: seriesRecedeModel,
+            receded: seriesReceded ?? .constant(false),
             trailerController: heroTrailerController,
             showsTrailer: heroBackground.settings.detailTrailerEnabled
                 && heroTrailerController.isShowing((backdropItem ?? item).id)
@@ -2219,12 +2216,17 @@ final class HeroPresentationCache {
 }
 
 private struct SeriesHeroContentLiftModifier: ViewModifier {
-    let model: SeriesHeroRecedeModel?
+    @Binding var receded: Bool
+    let isSeries: Bool
+
+    init(seriesReceded: Binding<Bool>?) {
+        _receded = seriesReceded ?? .constant(false)
+        isSeries = seriesReceded != nil
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let receded = model?.isReceded == true
         // Render-only, deliberately. The hero action row's LAYOUT frame stays
         // parked above the season bar at all times, so tvOS can always reach it
         // with UP and never has to scroll the page to reveal it. What the viewer
@@ -2250,7 +2252,7 @@ private struct SeriesHeroContentLiftModifier: ViewModifier {
             .mask {
                 Rectangle()
                     .padding(-600)
-                    .opacity(model == nil || !receded ? 1 : 0)
+                    .opacity(receded ? 0 : 1)
                     // Scoped to the mask, so only the fade is retimed — the
                     // content's travel still runs on the ambient clock with the
                     // rest of the transition.
@@ -2266,7 +2268,7 @@ private struct SeriesHeroContentLiftModifier: ViewModifier {
     }
 
     private func heroOffset(receded: Bool) -> CGFloat {
-        guard model != nil else { return 0 }
+        guard isSeries else { return 0 }
         // This is the resting layout, not optional animation travel.
         return receded
             ? -SeriesEpisodeBrowserLayout.heroContentRecedeLift
@@ -2283,7 +2285,7 @@ private struct SeriesDetailHeroBackdrop: View {
     let width: CGFloat
     let height: CGFloat
     let scrimTone: Color
-    let recedeModel: SeriesHeroRecedeModel?
+    @Binding var receded: Bool
     let trailerController: HeroTrailerController
     let showsTrailer: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2292,7 +2294,6 @@ private struct SeriesDetailHeroBackdrop: View {
     #endif
 
     var body: some View {
-        let receded = recedeModel?.isReceded == true
         HeroBackdropLayer(
             references: references,
             asyncFallbackURL: asyncFallbackURL,

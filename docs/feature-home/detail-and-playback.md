@@ -556,6 +556,9 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   on the trailing side rather than indenting the artwork.
   The shared hero/browser motion uses a finite 0.9-second curve with an earlier
   slowdown and gentle landing, including logo and backdrop parallax.
+  The hero, season bar, episode column and lower rows bind to the same page
+  state. Reversing direction mid-animation must not leave the column at its
+  588pt resting drop while the compact logo is visible.
   A spring's logical completion leaves
   several points of upward travel after the apparent landing, even when the
   outer page never scrolls.

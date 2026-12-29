@@ -1,32 +1,12 @@
 #if canImport(SwiftUI)
 import CoreNetworking
 import SwiftUI
-import Observation
 import CoreModels
 import CoreUI
 import MetadataKit
 #if canImport(UIKit)
 import UIKit
 #endif
-
-/// Whether the series hero has receded behind the episode browser.
-///
-/// Deliberately a bare flag with no mutating helpers: the value is owned by a
-/// single `.onScrollGeometryChange` observer on the page (see
-/// `SeriesDetailView`), so nothing else may push it out of step with the actual
-/// scroll offset. The earlier `recede()` / `restore()` pair existed for
-/// focus-driven callers, and those callers were exactly what let the flag
-/// disagree with the geometry.
-@MainActor
-@Observable
-final class SeriesHeroRecedeModel {
-    var isReceded = false {
-        didSet {
-            guard oldValue != isReceded else { return }
-            SeriesFocusTrace.record(isReceded ? "recede" : "restore")
-        }
-    }
-}
 
 /// TEMPORARY. Falsifies (or confirms) the leading explanation for the detail-page
 /// hang: a focus ping-pong between the receded hero and the episode browser.
@@ -265,7 +245,7 @@ enum SeriesEpisodeBrowserLayout {
 /// position when either Seasons or Episodes first receives focus.
 struct SeriesEpisodeBrowser<SeasonContent: View, EpisodeContent: View>: View {
     let series: MediaItem
-    let recedeModel: SeriesHeroRecedeModel
+    @Binding var isReceded: Bool
     let showsSeasons: Bool
     let focusAnchorID: String
     @ViewBuilder let seasonContent: () -> SeasonContent
@@ -313,7 +293,7 @@ struct SeriesEpisodeBrowser<SeasonContent: View, EpisodeContent: View>: View {
         // chip found nothing. Here it draws in exactly the same place while
         // contributing no layout and no focus geometry at all.
         .background(alignment: .top) {
-            SeriesRecededLogo(series: series, recedeModel: recedeModel)
+            SeriesRecededLogo(series: series, isReceded: $isReceded)
                 .frame(maxWidth: .infinity)
                 .frame(height: SeriesEpisodeBrowserLayout.recededLogoHeight, alignment: .center)
                 .offset(y: -SeriesEpisodeBrowserLayout.recededLogoHeight)
@@ -328,7 +308,7 @@ struct SeriesEpisodeBrowser<SeasonContent: View, EpisodeContent: View>: View {
 }
 
 struct SeriesRecedeReveal<Content: View>: View {
-    let recedeModel: SeriesHeroRecedeModel
+    @Binding var isReceded: Bool
     /// Reveals the content regardless of the recede state. Used by the season bar,
     /// whose chips must never be invisible while they hold focus.
     var forceVisible: Bool = false
@@ -346,7 +326,7 @@ struct SeriesRecedeReveal<Content: View>: View {
     /// with the column's motion; leaving it runs short and front-loaded, so the
     /// chips are gone early while the bar is still travelling.
     var body: some View {
-        let revealed = recedeModel.isReceded || forceVisible
+        let revealed = isReceded || forceVisible
         content()
             // Alpha-zero controls leave tvOS's focus tree. Mask the drawing,
             // like the hero, so DOWN can reach the resting season bar. Preserve
@@ -511,12 +491,12 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 
 private struct SeriesRecededLogo: View {
     let series: MediaItem
-    let recedeModel: SeriesHeroRecedeModel
+    @Binding var isReceded: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let revealed = recedeModel.isReceded
+        let revealed = isReceded
         HeroLogoArtwork(
             references: series.artworkReferences(for: .logo),
             asyncFallbackURL: logoFallback,

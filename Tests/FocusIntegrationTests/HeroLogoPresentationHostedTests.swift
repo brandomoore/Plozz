@@ -1672,12 +1672,10 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
                 id: UUID().uuidString, title: "Series fixture", kind: .series,
                 backdropURL: url, logoURL: url
             )
-            let model = SeriesHeroRecedeModel()
-            model.isReceded = true
             let host = UIHostingController(rootView:
                 Color.black.overlay(alignment: .top) {
                     SeriesEpisodeBrowser(
-                        series: series, recedeModel: model, showsSeasons: true,
+                        series: series, isReceded: .constant(true), showsSeasons: true,
                         focusAnchorID: "logo-fixture",
                         seasonContent: {
                             Color.purple.frame(height: SeriesEpisodeBrowserLayout.seasonBarHeight)

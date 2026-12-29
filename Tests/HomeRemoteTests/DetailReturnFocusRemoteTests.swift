@@ -3,6 +3,57 @@ import ObjectiveC.runtime
 
 @MainActor
 final class DetailReturnFocusRemoteTests: XCTestCase {
+    func testReversingHeroReturnKeepsEpisodesOnTheirStage() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation"]
+        app.launch()
+        defer { app.terminate() }
+        let play = app.buttons["detail-hero-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 20))
+        let season = app.buttons["Season 2"]
+        let episode = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Fixture Episode 1,")
+        ).firstMatch
+        XCTAssertTrue(episode.waitForExistence(timeout: 10))
+        XCTAssertTrue(play.hasFocus)
+        XCUIRemote.shared.press(.down)
+        if season.hasFocus { XCUIRemote.shared.press(.down) }
+        assertSeriesRowFocused("Fixture Episode", in: app)
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(season.hasFocus)
+        // Measure after the full 0.9s transition, not during a crossing.
+        Thread.sleep(forTimeInterval: 1.2)
+        let seasonY = season.frame.midY
+        let episodeY = episode.frame.minY
+        XCTAssertTrue(app.frame.contains(episode.frame))
+
+        for delay in [0.0, 0.04, 0.1, 0.18, 0.25, 0.36, 0.45, 0.6] {
+            try withImmediateRemoteInput {
+                // Down from Play can land on the season or directly on the
+                // episode. Two Ups reach the hero from either destination.
+                for reversal in 0..<4 {
+                    if reversal > 0 { XCUIRemote.shared.press(.up, forDuration: 0.03) }
+                    XCUIRemote.shared.press(.up, forDuration: 0.03)
+                    Thread.sleep(forTimeInterval: delay)
+                    XCUIRemote.shared.press(.down, forDuration: 0.03)
+                }
+            }
+            Thread.sleep(forTimeInterval: 1.2)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Reversal after \(Int(delay * 1000)) ms"
+            add(shot)
+            XCTAssertEqual(season.frame.midY, seasonY, accuracy: 2, "Reversal after \(delay)s")
+            XCTAssertEqual(episode.frame.minY, episodeY, accuracy: 2, "Reversal after \(delay)s")
+            XCTAssertTrue(app.frame.contains(episode.frame))
+            if !season.hasFocus {
+                assertSeriesRowFocused("Fixture Episode", in: app)
+                XCUIRemote.shared.press(.up)
+                XCTAssertTrue(season.hasFocus)
+            }
+        }
+    }
+
     func testSingleCastMemberCannotBeSkippedForRelated() throws {
         try checkLowerRowEntry(arguments: ["--cast-single"])
     }

@@ -21,9 +21,8 @@ struct DetailExtrasView: View {
     /// Leading inset so the cast row and chip strips align with the hero text
     /// above. Defaults to the standard screen padding.
     var leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding
-    /// Series pages supply their cosmetic recede model so only Cast participates
-    /// in the browser transition. Movie detail leaves this nil and stays visible.
-    var seriesRecedeModel: SeriesHeroRecedeModel? = nil
+    /// Movie detail has no episode browser and stays visible.
+    var seriesReceded: Binding<Bool>?
     /// A series with a definitively empty season/episode browser has no lower
     /// focus target that could trigger recede, so Cast must be available directly.
     var revealsSeriesCastWithoutBrowser = false
@@ -70,8 +69,8 @@ struct DetailExtrasView: View {
     /// receded and everything reads correctly. Arriving from search or the hero's
     /// info button leaves focus on the hero, and that is where the reserved space
     /// shows up as a void.
-    private var seriesContentRevealed: Bool {
-        (seriesRecedeModel?.isReceded ?? true) || revealsSeriesCastWithoutBrowser
+    private var seriesContentRevealed: Binding<Bool> {
+        revealsSeriesCastWithoutBrowser ? .constant(true) : seriesReceded ?? .constant(true)
     }
 
     /// Related now stays in the layout and is revealed in place like the cast.
@@ -131,8 +130,7 @@ struct DetailExtrasView: View {
                     )
                     .environment(\.plozzMetrics, .standard)
                     .modifier(SeriesCastRevealModifier(
-                        model: seriesRecedeModel,
-                        revealsWithoutBrowser: revealsSeriesCastWithoutBrowser,
+                        revealed: seriesContentRevealed,
                         suppressesFocus: suppressesFocus
                     ))
                     .id("detail-extras-media")
@@ -153,8 +151,7 @@ struct DetailExtrasView: View {
                         .focusSection()
                         #endif
                         .modifier(SeriesCastRevealModifier(
-                            model: seriesRecedeModel,
-                            revealsWithoutBrowser: revealsSeriesCastWithoutBrowser,
+                            revealed: seriesContentRevealed,
                             suppressesFocus: suppressesFocus
                         ))
                         .id("detail-extras-cast")
@@ -168,8 +165,7 @@ struct DetailExtrasView: View {
                     )
                     .environment(\.plozzMetrics, .standard)
                     .modifier(SeriesCastRevealModifier(
-                        model: seriesRecedeModel,
-                        revealsWithoutBrowser: revealsSeriesCastWithoutBrowser,
+                        revealed: seriesContentRevealed,
                         suppressesFocus: suppressesFocus
                     ))
                     .id("detail-extras-related")
@@ -183,7 +179,9 @@ struct DetailExtrasView: View {
                     spoilerSettings: spoilerSettings,
                     onSelectTag: onSelectTag
                 )
-                .disabled(suppressesFocus || !seriesContentRevealed)
+                .modifier(SeriesRecedeEnabled(
+                    isReceded: seriesContentRevealed, browserHoldsFocus: false, isEligible: !suppressesFocus
+                ))
                 .id("detail-extras-info")
             }
         }
@@ -191,14 +189,12 @@ struct DetailExtrasView: View {
 }
 
 private struct SeriesCastRevealModifier: ViewModifier {
-    let model: SeriesHeroRecedeModel?
-    let revealsWithoutBrowser: Bool
+    @Binding var revealed: Bool
     let suppressesFocus: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let revealed = (model?.isReceded ?? true) || revealsWithoutBrowser
         content
             .opacity(revealed ? 1 : 0)
             .disabled(!revealed || suppressesFocus)
