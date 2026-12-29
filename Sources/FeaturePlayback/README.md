@@ -9,6 +9,17 @@ On Apple TV, if preparation fails because the selected version is unavailable,
 another discovery request. **Retry** still requests the original file. A server
 fallback never silently replaces an explicit selection.
 
+For Automatic Jellyfin and Emby movie/episode starts, `AutomaticPlaybackRecovery`
+uses the normal negotiation response before an engine or progress reporter
+starts. A source-specific unavailability or a tiny direct file contradicting
+the advertised size and duration or audio can trigger another matching file
+on the same account and item. It makes at most three file selections, not
+parallel probes. Rejected sessions are released without reporting progress.
+Failures are kept in memory for two minutes, scoped to the profile, account,
+server user, item and file. Ambiguous network errors, rate limits, authorization
+failures, explicit picks, Server Order and ongoing quality changes do not
+trigger version switching. This is not recovery from a mid-stream failure.
+
 ### Trailers before playback
 
 The initial player presentation resolves the feature's source and version

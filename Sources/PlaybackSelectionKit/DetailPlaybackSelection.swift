@@ -212,7 +212,7 @@ public enum DetailPlaybackSelection {
             }
             return nil
         }
-        candidates = episodeCandidates(for: item, in: candidates)
+        candidates = episodeCandidates(for: item, in: candidates, recovering: false)
         if item.kind == .episode, !item.explicitVersionSelection, let selectedID = item.selectedVersionID,
            let selected = matchingVersion(selectedID, in: candidates, for: item) {
             return selected.id
@@ -252,7 +252,35 @@ public enum DetailPlaybackSelection {
            let match = candidates.bestMatch(for: descriptor) {
             return match.id
         }
-        return candidates.recommendedSelection(for: capabilities)?.id
+        return reliableCandidates(candidates).recommendedSelection(
+            for: capabilities, preferProviderOrderOnTie: true
+        )?.id
+    }
+
+    static func reliableCandidates(_ matches: [MediaVersion]) -> [MediaVersion] {
+        guard matches.count > 1 else { return matches }
+        // An uninspected pack can advertise its entire size as a single episode's bitrate.
+        let playable = matches.filter { !$0.isExternalSource }
+        guard playable.count > 1 else { return matches }
+        let credible = playable.filter { version in
+            guard let seconds = version.duration, seconds >= 600,
+                  let bytes = version.sizeBytes, bytes > 0,
+                  version.sourceMetadata?.video?.frameRate == nil else { return true }
+            let bytesPerSecond = Double(bytes) / seconds
+            return bytesPerSecond >= 1_000 && bytesPerSecond <= 25_000_000
+        }
+        let pool = credible.isEmpty ? playable : credible
+        let measured = Set(pool.compactMap { version -> Int? in
+            guard (version.sourceMetadata?.video?.frameRate ?? 0) > 0,
+                  (version.sourceMetadata?.audio?.sampleRate ?? 0) > 0 else { return nil }
+            return version.height
+        })
+        guard !measured.isEmpty else { return pool }
+        return pool.filter { version in
+            guard let height = version.height, measured.contains(height) else { return true }
+            return version.sourceMetadata?.video?.frameRate != nil || version.sourceMetadata?.audio?.sampleRate != nil
+                || version.sourceMetadata?.video?.bitrate != nil
+        }
     }
 
     // A provider may return a movie, extras, or an entire season alongside the episode.
@@ -262,14 +290,27 @@ public enum DetailPlaybackSelection {
         pattern: #"(?i)(?<![\p{L}\d])S(\d{1,4})[^\p{L}\d\r\n]*E(\d{1,5})(?!\d)((?:[-–]E?|E)\d+)?"#
     )
 
-    private static func episodeCandidates(for item: MediaItem, in versions: [MediaVersion]) -> [MediaVersion] {
+    static func episodeCandidates(
+        for item: MediaItem, in versions: [MediaVersion], recovering: Bool
+    ) -> [MediaVersion] {
         guard item.kind == .episode, let episodeMarker,
               let season = item.seasonNumber, let episode = item.episodeNumber,
-              item.episodeNumberEnd == nil || item.episodeNumberEnd == episode else { return versions }
+              item.episodeNumberEnd == nil || item.episodeNumberEnd == episode else {
+            return recovering && item.kind == .episode ? [] : versions
+        }
         let series = MediaItemIdentity.normalizedTitle(item.parentTitle ?? "")
+        let episodeTitle = MediaItemIdentity.normalizedTitle(item.title)
         var matches = [MediaVersion]()
         var seriesMatches = [MediaVersion]()
         for version in versions where !version.isExternalSource {
+            if let file = version.fileName, file.first?.isNumber == true,
+               !episodeTitle.isEmpty, !episodeTitle.hasPrefix("episode "),
+               let separator = file.firstIndex(where: { !$0.isNumber }),
+               Int(file[..<separator]) == episode,
+               MediaItemIdentity.normalizedTitle(String(file[separator...])) == episodeTitle {
+                seriesMatches.append(version)
+                continue
+            }
             for label in [version.fileName, version.name] {
                 guard let label,
                       let match = episodeMarker.firstMatch(in: label, range: NSRange(label.startIndex..., in: label)),
@@ -292,7 +333,7 @@ public enum DetailPlaybackSelection {
             }
         }
         if !seriesMatches.isEmpty { return seriesMatches }
-        return matches.isEmpty ? versions : matches
+        return matches.isEmpty && !recovering ? versions : matches
     }
 
     /// The item as it should actually be played: the show's remembered version

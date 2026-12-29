@@ -34,9 +34,12 @@ together, with the opened item's list first. File size and automatic or remember
 selections do not move a row. Locally grouped share files and synthesized
 single-file editions have no server version list and retain their stable fallback order.
 For a single episode, Automatic prefers files labeled with its series, season
-and episode, then matching season/episode numbers alone. A filename outranks
-a conflicting provider label. Remembered formats and device quality rank the
-matching files. Without a positive match, normal ranking still applies.
+and episode, or a numbered filename matching the episode title, then matching
+season/episode numbers alone. A filename outranks a conflicting provider label.
+After remembered choices, prefer plausible file sizes and measured tracks
+over sparse estimates at the same resolution, then device quality and provider
+order for ties. Without a positive episode match, normal ranking still applies
+but automatic recovery will not guess another episode.
 Manual picks and Server Order bypass this matching.
 On Apple TV, the detail and Play pickers open on the first row even when a
 different file is checked. Focus alone never changes the playback preference.

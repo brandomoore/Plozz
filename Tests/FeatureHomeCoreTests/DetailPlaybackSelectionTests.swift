@@ -5,6 +5,27 @@ import CoreModels
 /// An episode's preference key is its SERIES', so a per-file id stored there can
 /// only ever match the one episode it was saved from.
 final class DetailPlaybackSelectionTests: XCTestCase {
+    func testAutomaticRecognizesNumberedTitleAndPrefersInspectedFileOverPackEstimate() {
+        var item = MediaItem(id: "episode", title: "The Hero's Melancholy", kind: .episode,
+                             parentTitle: "Show", seasonNumber: 1, episodeNumber: 9)
+        let inspected = MediaVersion(
+            id: "inspected", fileName: "09. The Hero's Melancholy", height: 1080, sizeBytes: 4_700_000_000,
+            duration: 1_431, videoCodec: "h264",
+            sourceMetadata: .init(video: .init(frameRate: 24), audio: .init(sampleRate: 48_000))
+        )
+        let sparse = MediaVersion(id: "estimate", fileName: "Show.S01E09.mkv", height: 1080,
+                                  bitrate: 80_000_000, duration: 1_440, isDefault: true, videoCodec: "h264")
+        var pack = sparse
+        pack.id = "pack"
+        pack.height = 2160
+        pack.sizeBytes = 90_000_000_000
+        let store = VersionPreferenceStore(namespace: UUID().uuidString)
+        item.versions = [pack, sparse, inspected]
+        XCTAssertEqual(DetailPlaybackSelection.playbackReady(item, preferences: store, capabilities: .default).selectedVersionID, "inspected")
+        item.versions = [pack, sparse]
+        XCTAssertEqual(DetailPlaybackSelection.playbackReady(item, preferences: store, capabilities: .default).selectedVersionID, "estimate")
+    }
+
     func testAutomaticMatchesTheSeriesAndEpisodeBeforeStoredChoicesAndQuality() {
         var item = MediaItem(id: "ep", title: "Arrival", kind: .episode, parentTitle: "Example Show",
                              seasonNumber: 2, episodeNumber: 62)

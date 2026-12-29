@@ -2022,7 +2022,14 @@ public final class MacSession {
                         .configure(&options)
                 }
                 options.startPosition = startPosition
-                request = try await provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false, streaming: options)
+                request = try await AutomaticPlaybackRecovery.resolve(
+                    item: version == nil && continuation == nil ? versionItem : nil,
+                    sourceID: source, mode: viewer.playback.settings.versionSelectionMode,
+                    provider: provider, profileID: viewer.profileID, capabilities: .detected(), isCurrent: isCurrent
+                ) { candidate in
+                    try await provider.playbackInfo(for: id, mediaSourceID: candidate, forceTranscode: false, streaming: options)
+                }
+                if let selected = request.item.selectedVersionID { versionItem.selectedVersionID = selected }
             } else {
                 guard quality == .original else { throw AppError.invalidResponse }
                 request = try await library.provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false)
