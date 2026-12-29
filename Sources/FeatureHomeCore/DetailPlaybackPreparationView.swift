@@ -67,12 +67,14 @@ private struct DetailPlaybackPreparationModifier: ViewModifier {
 
 private struct HeroPlaybackPreparationModifier: ViewModifier {
     let item: MediaItem?
+    let unavailableMovie: Binding<DetailInventoryTarget.ID?>?
     @Environment(\.detailPlaybackPreparation) private var preparation
     @Environment(\.detailPlaybackPreparationAllowed) private var allowed
 
     func body(content: Content) -> some View {
         content.detailInventoryPreparation(
-            after: HeroInventoryPreparation.delay, prepareFile: preparation.prepareFile
+            after: HeroInventoryPreparation.delay, prepareFile: preparation.prepareFile,
+            unavailableMovie: unavailableMovie
         ) {
             guard allowed, let item else { return nil }
             return preparation.heroInventoryTarget(for: item)
@@ -119,7 +121,13 @@ public extension View {
     /// Asks the server for the versions behind a settled hero slide's Play button.
     /// Pass nil while Play isn't available or the slide shouldn't cost a lookup.
     func heroPlaybackPreparation(for item: MediaItem?) -> some View {
-        modifier(HeroPlaybackPreparationModifier(item: item))
+        modifier(HeroPlaybackPreparationModifier(item: item, unavailableMovie: nil))
+    }
+
+    package func heroPlaybackPreparation(
+        for item: MediaItem?, unavailableMovie: Binding<DetailInventoryTarget.ID?>
+    ) -> some View {
+        modifier(HeroPlaybackPreparationModifier(item: item, unavailableMovie: unavailableMovie))
     }
 
     func detailPlaybackPreparation(

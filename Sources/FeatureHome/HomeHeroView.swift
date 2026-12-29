@@ -148,6 +148,8 @@ struct HomeHeroView: View {
     /// container `onMoveCommand` read the *post-move* button on device and paged
     /// the instant focus merely landed on an edge button — the bug this fixes.)
     @State private var selectedButton: Int = 0
+    @State private var unavailableMovie: DetailInventoryTarget.ID?
+    @Environment(\.detailPlaybackPreparation) private var preparation
     /// Uptime of the last `activateSelected` dispatch, used to de-dupe the two
     /// Select paths (SwiftUI tap + window recognizer) into one activation.
     @State private var lastActivateAt: TimeInterval = 0
@@ -313,7 +315,7 @@ struct HomeHeroView: View {
     private var preparedPlayItem: MediaItem? {
         guard isFrontmost, !pausedForRows, heroVisible, metadataVisible, let current,
               untouchedSlide.allowsPreparation(of: current.id),
-              primaryButton(for: current) == .play else { return nil }
+              heroCTA(for: current) == .play else { return nil }
         return current
     }
 
@@ -392,6 +394,8 @@ struct HomeHeroView: View {
     /// The leading primary button for `item`, or `nil` when the slide offers no
     /// primary action (a not-owned featured title with Seerr disconnected).
     private func primaryButton(for item: MediaItem) -> HeroButton? {
+        if item.kind == .movie, let unavailableMovie,
+           preparation.heroInventoryTarget(for: item)?.id == unavailableMovie { return nil }
         if item.kind == .series, seerConnected, canRequestDiscoveryItem(item), onRequestSeasons != nil,
            !item.hasPlayableLibraryTarget() {
             return .request
@@ -545,7 +549,11 @@ struct HomeHeroView: View {
             scopeID: exposureScopeID,
             onExposure: onItemExposed
         )
-        .heroPlaybackPreparation(for: preparedPlayItem)
+        .heroPlaybackPreparation(for: preparedPlayItem, unavailableMovie: $unavailableMovie)
+        .onChange(of: unavailableMovie) { _, _ in
+            guard let current else { return }
+            selectedButton = min(selectedButton, max(0, buttons(for: current).count - 1))
+        }
         .confirmationDialog(
             seasonPickerItem?.title ?? "Request Seasons",
             isPresented: Binding(

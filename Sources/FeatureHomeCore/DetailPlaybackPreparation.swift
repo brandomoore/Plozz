@@ -176,7 +176,7 @@ public struct DetailPlaybackPreparationEnvironment {
     )
 
     @MainActor
-    func heroInventoryTarget(for item: MediaItem) -> DetailInventoryTarget? {
+    package func heroInventoryTarget(for item: MediaItem) -> DetailInventoryTarget? {
         // Routing can rank several servers, so rule out other slides first.
         guard item.kind == .movie || item.kind == .episode else { return nil }
         let item = playbackItem(item)

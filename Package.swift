@@ -385,7 +385,7 @@ let package = Package(
         // MARK: Shared UI (design system + reusable tvOS components)
         .target(
             name: "SharedRendering",
-            dependencies: ["CoreModels", "CoreNetworking"]
+            dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore"]
         ),
         .target(
             name: "CoreUI",
@@ -407,7 +407,7 @@ let package = Package(
         // a large user base without a "bring your own API key" design.
         .target(
             name: "MetadataKit",
-            dependencies: ["CoreModels", "CoreNetworking"]
+            dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore"]
         ),
 
         // MARK: Providers
@@ -612,7 +612,7 @@ let package = Package(
         ),
         .target(
             name: "FeatureSettings",
-            dependencies: ["CoreModels", "CoreUI", "CoreNetworking", "CrashReporting", "FeatureProfiles", "TraktService", "WetrakrService", "MDBListService", "PublicMetaDBService", "SeerService", "SimklService", "AniListService", "MALService", "LastFmService", "OpenSubtitlesService", "TrackerSettingsUI"]
+            dependencies: ["SharedRendering", "CoreModels", "CoreUI", "CoreNetworking", "CrashReporting", "FeatureProfiles", "TraktService", "WetrakrService", "MDBListService", "PublicMetaDBService", "SeerService", "SimklService", "AniListService", "MALService", "LastFmService", "OpenSubtitlesService", "TrackerSettingsUI"]
         ),
         .target(
             name: "FeatureProfiles",
@@ -1086,6 +1086,7 @@ let package = Package(
         .target(
             name: "AppShelliOS",
             dependencies: [
+                "SharedRendering",
                 "HomeWidgetRuntime",
                 "DownloadRuntime",
                 "FeatureMusic",

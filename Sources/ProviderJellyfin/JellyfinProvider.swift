@@ -96,9 +96,16 @@ extension JellyfinProvider: PlaybackInventoryPreparing {
         try Task.checkCancellation()
         guard dto.Id == id, dto.Type == (kind == .movie ? "Movie" : "Episode"),
               dto.PlayAccess == nil || dto.PlayAccess == "Full",
-              dto.IsPlaceHolder != true, dto.LocationType != "Virtual", !dto.isIndexedSingleVideoFile,
-              let revision = filePresentationRevision(dto),
-              let facts = try await inventoryFacts(id: id, revision: revision, preparing: true) else { return nil }
+              dto.IsPlaceHolder != true, dto.LocationType != "Virtual", !dto.isIndexedSingleVideoFile else { return nil }
+        guard let revision = filePresentationRevision(dto) else {
+            // A pointer without an ETag can still report unavailability, but its
+            // files cannot be safely cached for a later Play.
+            if kind == .movie, dto.Path?.lowercased().hasSuffix(".strm") == true {
+                _ = try await playbackSources(id: id, revision: nil, onlyIfIdle: true)
+            }
+            return nil
+        }
+        guard let facts = try await inventoryFacts(id: id, revision: revision, preparing: true) else { return nil }
         return PreparedPlaybackInventory(
             versions: facts.versions, defaultSourceID: facts.defaultSourceID
         ) { sourceID in

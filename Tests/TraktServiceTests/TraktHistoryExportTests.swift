@@ -24,6 +24,24 @@ final class TraktHistoryExportTests: XCTestCase {
     }
     private func gate() -> TraktHistoryExportGate { .init(sleep: { _ in }) }
 
+    func testRemovalDeletesOnlyTheUnchangedPlaybackRecord() async throws {
+        let http = TraktExportHTTP()
+        http.protection = "paused"
+        let client = client(http)
+        let rows: [TraktHistoryRecord] = try await client.paginatedGET(
+            path: "/sync/playback", accessToken: "fixture", requiresCompleteEvidence: true, validateScope: {})
+        let pause = try XCTUnwrap(rows.first).observation(playback: true)
+        http.exported = true
+        do {
+            try await client.removePause(pause, token: "fixture", validate: {})
+            XCTFail("A newer pause must survive")
+        } catch TrackerHistoryError.stalePreview {}
+        XCTAssertFalse(http.requests.contains { $0.method == .delete })
+        http.exported = false
+        try await client.removePause(pause, token: "fixture", validate: {})
+        XCTAssertEqual(http.requests.filter { $0.method == .delete }.map(\.path), ["/sync/playback/5"])
+    }
+
     func testMovieResolutionChecksPublicLookupAndCanonicalIdentity() async throws {
         let http = TraktExportHTTP()
         let adapter = TraktHistoryExportAdapter(client: client(http))
@@ -395,6 +413,9 @@ private final class TraktExportHTTP: HTTPClient {
             let number = protection == "another-season" ? 2 : 0
             json = ["season", "another-season"].contains(protection)
                 ? #"[{"id":6,"type":"season","listed_at":"\#(stamp)","show":\#(show),"season":{"number":\#(number),"ids":{"trakt":40}}}]"# : "[]"
+        case "/sync/playback/5":
+            status = 204
+            json = ""
         case "/sync/playback":
             json =
                 protection == "paused"

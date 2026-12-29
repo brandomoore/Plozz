@@ -144,6 +144,18 @@ public final class TraktService: TrackerHistorySyncReading {
         return snapshot
     }
 
+    package func removePause(
+        _ pause: TrackerHistoryObservation, validate: @escaping @MainActor @Sendable () throws -> Void
+    ) async throws {
+        try validate()
+        try historyCooldown.requireReady()
+        guard let token = try await coordinator.accessToken(store: tokenStore.snapshot(), auth: auth) else {
+            throw AppError.unauthorized
+        }
+        try validate()
+        try await TraktClient(config: config, http: http).removePause(pause, token: token) { try await validate() }
+    }
+
     private var historyCacheScope: String? {
         guard let identity = tokenStore.load()?.stableAccountIdentity else { return nil }
         return WatchlistReconciliationIdentity.credential(

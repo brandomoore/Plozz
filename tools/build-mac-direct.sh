@@ -125,7 +125,7 @@ settings=(-project Plozz.xcodeproj -scheme PlozzMac -configuration Release
           PLOZZ_MAC_APP_ID=com.thatcube.Plozz.Direct
           "PLOZZ_SPARKLE_KEY=$key" "PLOZZ_UPDATE_ARCH=$arch")
 # Keep local service credentials out of every downloadable image, including CI.
-settings+=(PLOZZ_SENTRY_DSN= OMDB_API_KEY= TMDB_BEARER_TOKEN= TMDB_PROXY_BASE_URL= TVDB_API_KEY=
+settings+=(PLOZZ_SENTRY_DSN= OMDB_API_KEY= TMDB_BEARER_TOKEN= TMDB_PROXY_BASE_URL= TVDB_API_KEY= FANART_API_KEY=
            TRAKT_CLIENT_ID= WETRAKR_CLIENT_ID= MDBLIST_DEVICE_CLIENT_ID= MDBLIST_PKCE_CLIENT_ID=
            MAL_CLIENT_ID= SIMKL_CLIENT_ID= ANILIST_CLIENT_ID= ANILIST_CLIENT_SECRET=
            LASTFM_API_KEY= LASTFM_SHARED_SECRET=)

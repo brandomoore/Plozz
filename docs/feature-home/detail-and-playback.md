@@ -403,6 +403,10 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   carousel reached by itself doesn't, so an idle Home never costs a lookup per
   slide (`HeroUntouchedSlide`). A series or season prepares only once its episode
   is already known; preparation never walks seasons to find one.
+  If the selected movie returns only an unavailable placeholder, Home drops
+  Play and keeps the detail action. A missing revision on a movie pointer
+  still permits this idle check, but not file reuse. A skipped check or network
+  failure does not establish unavailability.
 
 - **Start of the file for Jellyfin** — One second after that list arrives, the app
   fetches the opening of the file Play would choose, up to 8 MB. Play then opens it
