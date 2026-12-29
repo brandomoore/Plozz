@@ -162,6 +162,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     let liveTVLeases = JellyfinLiveTVLeaseStore()
     private let serverRatingsReader = JellyfinServerRatings()
     let themeArchiveResolver: @Sendable (String?) async -> URL?
+    private let catalogSchedule: (@Sendable (MediaItem, Bool) async -> [UpcomingEpisode])?
     private let authenticatedStreamProber: (any AuthenticatedHTTPStreamProbing)?
     private let probeDescriptors: MediaBrowserProbeDescriptorStore
     private let filePresentations = JellyfinFilePresentations()
@@ -201,6 +202,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         authenticatedStreamProber: (any AuthenticatedHTTPStreamProbing)? = nil,
         addressProbe: any HTTPClient = URLSessionHTTPClient(session: .plozzDiscovery),
         playbackRequests: PlaybackInfoRequestCoordinator = .shared,
+        catalogSchedule: (@Sendable (MediaItem, Bool) async -> [UpcomingEpisode])? = nil,
         themeArchiveResolver: @escaping @Sendable (String?) async -> URL? = {
             await ThemeMusicArchive.resolvedURL(tvdbID: $0)
         }
@@ -216,6 +218,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             durableStore.map { JellyfinHomeDismissals(context: context, session: session, store: $0) }
         }
         self.themeArchiveResolver = themeArchiveResolver
+        self.catalogSchedule = catalogSchedule
         self.authenticatedStreamProber = authenticatedStreamProber
         self.hybridEngineEnabled = hybridEngineEnabled
         self.probeDescriptors = MediaBrowserProbeDescriptorStore()
@@ -399,7 +402,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             let resume = try await client.resumeItems(
                 userID: session.userID, limit: dismissals.fetchLimit(limit), parentID: parentID
             )
-            items += resume.filter { dismissals.admits($0) && seen.insert($0.Id).inserted }.compactMap { dto in
+            let available = try await availableHistory(resume)
+            items += available.filter { dismissals.admits($0) && seen.insert($0.Id).inserted }.compactMap { dto in
                 let item = historyItem(dto)
                 guard ContinueWatchingPolicy.admits(item) else { return nil }
                 return parentID.map { item.taggingLibrary($0) } ?? item
@@ -415,8 +419,15 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         let items = try await client.nextUpItems(
             userID: session.userID, limit: dismissals.fetchLimit(limit), parentID: libraryID
         )
-        let visible = items.lazy.filter(dismissals.admits).map(historyItem).filter(ContinueWatchingPolicy.admits)
+        let available = try await availableHistory(items)
+        let visible = available.lazy.filter(dismissals.admits).map(historyItem).filter(ContinueWatchingPolicy.admits)
         return Array(visible.prefix(limit))
+    }
+
+    private func availableHistory(_ items: [BaseItemDto], refresh: Bool = false) async throws -> [BaseItemDto] {
+        guard kind == .jellyfin, items.contains(where: { $0.Remux != nil }) else { return items }
+        let upcoming = try await catalogPreviews(items, refresh: refresh)
+        return items.filter { upcoming[$0.Id] == nil && !$0.isUnavailableCatalogEpisode }
     }
 
     /// Continue Watching = in-progress items (`/Items/Resume`) followed by the
@@ -620,7 +631,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }
 
         var seen = Set<String>()
-        let merged = (resume + nextUp).filter { dismissals.admits($0) && seen.insert($0.Id).inserted }
+        let candidates = (resume + nextUp).filter { dismissals.admits($0) && seen.insert($0.Id).inserted }
+        let merged = try await availableHistory(candidates, refresh: seriesID != nil)
         let scope = parentID == nil ? "account" : seriesID == nil ? "library" : "series"
         PlozzLog.networking.info(
             "\(kind.rawValue) history scope=\(scope) resume=\(resume.count) nextUp=\(nextUp.count) successfulFeeds=\(successfulEndpointCount)/2 items=\(merged.count)"
@@ -924,6 +936,12 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }
         if kind == .emby { await probeDescriptors.remember(itemID: id, sources: dto.MediaSources) }
         var item = try await mapCards([dto])[0]
+        if let preview = try await catalogPreviews([dto], refresh: true)[dto.Id] {
+            item.locallyValidatedPlayableSource = false
+            item.scheduledAirDate = preview.airDate
+            item.scheduledAirDateHasTime = preview.datePrecision == .dateAndTime
+            return item
+        }
         if let revision = filePresentationRevision(dto) {
             item.filePresentationEvidence = .catalog(revision)
             if let facts = await filePresentations.facts(for: revision) {
@@ -1253,15 +1271,54 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             response = try await client.children(userID: session.userID, parentID: containerID)
             origin = .childrenRequest
         }
+        let upcoming = try await catalogPreviews(response, refresh: seriesID != nil)
         var returnedEpisodes = 0
         let children = try await mapCards(response).compactMap { child -> MediaItem? in
             if child.kind == .episode { returnedEpisodes += 1 }
-            return child.isMetadataOnlyEpisode ? nil : child
+            return child.isMetadataOnlyEpisode || upcoming[child.id] != nil ? nil : child
         }
         return EpisodeChildListing(
             items: origin == .seasonRequest ? children : Self.canonicalChildOrder(children),
+            upcoming: response.compactMap { upcoming[$0.Id] },
             evidence: .init(origin: origin, returnedEpisodes: returnedEpisodes)
         )
+    }
+
+    /// A generated file path and PlayAccess=Full describe the catalog, not a resolved copy.
+    /// Some catalogs date an episode a day early. Check the exact series/season/episode
+    /// against the schedule on the release boundary, never by title or episode IMDb ID.
+    private func catalogPreviews(_ records: [BaseItemDto], refresh: Bool) async throws -> [String: UpcomingEpisode] {
+        guard kind == .jellyfin else { return [:] }
+        var result: [String: UpcomingEpisode] = [:]
+        var schedules: [String: [UpcomingEpisode]] = [:]
+        let now = Date()
+        let today = Calendar.current.startOfDay(for: now)
+        for dto in records {
+            guard dto.Type == "Episode", let remux = dto.Remux, remux.HasVerifiedSource != true,
+                  let seriesID = dto.SeriesId, let season = dto.ParentIndexNumber, let number = dto.IndexNumber,
+                  let day = dto.catalogReleaseDay, day >= today else { continue }
+            if day > now {
+                result[dto.Id] = UpcomingEpisode(
+                    seriesIdentity: .sameItemID(seriesID), seasonNumber: season, episodeNumber: number,
+                    title: dto.Name, airDate: day, datePrecision: .dateOnly, source: .server, refreshedAt: now
+                )
+            }
+            guard let catalogSchedule, let key = remux.StremioId else { continue }
+            let parts = key.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 3, Int(parts[1]) == season, Int(parts[2]) == number,
+                  parts[0].hasPrefix("tt"), parts[0].count > 2,
+                  parts[0].dropFirst(2).allSatisfy({ $0.isASCII && $0.isNumber }) else { continue }
+            let imdb = String(parts[0])
+            if schedules[imdb] == nil {
+                let series = MediaItem(id: seriesID, title: dto.SeriesName ?? "", kind: .series, providerIDs: ["Imdb": imdb])
+                schedules[imdb] = await catalogSchedule(series, refresh)
+                try Task.checkCancellation()
+            }
+            if let match = schedules[imdb]?.first(where: { $0.seasonNumber == season && $0.episodeNumber == number && $0.airDate > now }) {
+                result[dto.Id] = match
+            }
+        }
+        return result
     }
 
     /// Emby and Jellyfin can apply `SortName` differently (e.g. Episode 10 before
@@ -3163,7 +3220,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             ratings: Self.ratings(from: dto),
             providerIDs: dto.ProviderIds ?? [:],
             artworkSelections: Self.heroArtworkSelections(for: dto, client: client),
-            locallyValidatedPlayableSource: dto.LocationType?.caseInsensitiveCompare("Virtual") != .orderedSame,
+            locallyValidatedPlayableSource: dto.LocationType?.caseInsensitiveCompare("Virtual") != .orderedSame
+                && !(self.kind == .jellyfin && dto.isUnavailableCatalogEpisode),
             mediaInfo: Self.sourceMetadata(
                 container: dto.MediaSources?.first?.Container,
                 streams: dto.MediaStreams ?? dto.MediaSources?.first?.MediaStreams ?? [],

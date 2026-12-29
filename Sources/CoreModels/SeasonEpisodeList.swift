@@ -28,6 +28,14 @@ public enum SeasonEpisodeAvailability: Equatable, Sendable {
         }
     }
 
+    public static func localReleaseDay(_ airDate: Date, calendar: Calendar = .current) -> Date? {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = calendar.timeZone
+        return local.date(from: utc.dateComponents([.year, .month, .day], from: airDate))
+    }
+
     public static func scheduled(
         airDate: Date?,
         hasTime: Bool = false,
@@ -40,9 +48,7 @@ public enum SeasonEpisodeAvailability: Equatable, Sendable {
         localCalendar.timeZone = calendar.timeZone
         let localDate: Date
         if !hasTime && calendarDayStoredInUTC {
-            var utc = Calendar(identifier: .gregorian)
-            utc.timeZone = .gmt
-            guard let date = localCalendar.date(from: utc.dateComponents([.year, .month, .day], from: airDate))
+            guard let date = localReleaseDay(airDate, calendar: localCalendar)
             else { return .releaseDateUnknown }
             localDate = date
         } else {

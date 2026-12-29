@@ -1401,13 +1401,10 @@ struct SeriesDetailView: View {
     /// own (`initializeWithCopy for MediaItem` and array-buffer growth were among
     /// the few symbolicated hot frames).
     ///
-    /// Safe to key on counts rather than contents: placeholders describe UNAIRED
-    /// episodes, which are derived from the schedule and the owned episodes'
-    /// numbering. They carry no watched state or badges, so the in-place
-    /// mutations that do change owned episodes cannot change these.
+    /// A verified early copy can replace a catalog preview without changing the season count.
     private var upcomingPlaceholders: [MediaItem] {
-        guard let schedule = viewModel.state.value?.upcomingSchedule,
-              !schedule.upcomingEpisodes.isEmpty else { return [] }
+        let schedule = viewModel.upcomingEpisodes(for: [selectedSeasonID ?? series.id])
+        guard !schedule.isEmpty else { return [] }
         let seasonNumber = selectedSeasonID
             .flatMap { id in seasons.first { $0.id == id } }?
             .seasonNumber
@@ -1415,15 +1412,15 @@ struct SeriesDetailView: View {
         return placeholderCache.placeholders(
             seasonNumber: seasonNumber,
             seriesID: series.id,
-            ownedCount: owned.count,
-            scheduleCount: schedule.upcomingEpisodes.count
+            ownedNumbers: owned.compactMap(\.episodeNumber),
+            schedule: schedule
         ) {
             SeriesUpcoming.placeholders(
                 for: seasonNumber,
                 seriesID: series.id,
                 seriesTitle: series.title,
                 ownedEpisodes: owned,
-                schedule: schedule.upcomingEpisodes,
+                schedule: schedule,
                 seriesArtwork: series
             )
         }
@@ -1872,8 +1869,8 @@ private final class SeriesPlaceholderCache {
     private struct Key: Hashable {
         let seasonNumber: Int?
         let seriesID: String
-        let ownedCount: Int
-        let scheduleCount: Int
+        let ownedNumbers: [Int]
+        let schedule: [UpcomingEpisode]
     }
 
     private var key: Key?
@@ -1882,15 +1879,15 @@ private final class SeriesPlaceholderCache {
     func placeholders(
         seasonNumber: Int?,
         seriesID: String,
-        ownedCount: Int,
-        scheduleCount: Int,
+        ownedNumbers: [Int],
+        schedule: [UpcomingEpisode],
         build: () -> [MediaItem]
     ) -> [MediaItem] {
         let candidate = Key(
             seasonNumber: seasonNumber,
             seriesID: seriesID,
-            ownedCount: ownedCount,
-            scheduleCount: scheduleCount
+            ownedNumbers: ownedNumbers,
+            schedule: schedule
         )
         if key == candidate { return value }
         let built = build()
