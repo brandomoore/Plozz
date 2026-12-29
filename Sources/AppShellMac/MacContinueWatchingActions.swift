@@ -137,10 +137,13 @@ struct MacContinueWatchingTarget {
     var actions: [MediaItemAction] {
         guard playable else { return [] }
         return MediaItemActionCatalog.actions(
-            for: item, supportsWatchState: owner.provider is any WatchStateProviding,
+            for: item, supportsWatchState: owner.provider is any WatchStateProviding || owner.playback.trackerWatchHistory.enabled,
             supportsWatchlist: owner.canToggleFavorite(item), isWatchlisted: owner.universal?.universalWatchlistMembership(item),
             context: .init(isWatchHistoryRow: true)
         ).filter { action in
+            if action == .removeFromContinueWatching, owner.playback.trackerWatchHistory.enabled {
+                return owner.playback.trackerWatchHistory.canDismiss(item)
+            }
             guard !owner.playback.trackerWatchHistory.enabled || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item)
             else { return false }
             return switch action {
@@ -182,6 +185,12 @@ struct MacContinueWatchingTarget {
                 case .markWatched, .markUnwatched:
                     try await owner.setPlayed(action == .markWatched, for: item)
                 case .removeFromContinueWatching:
+                    if owner.playback.trackerWatchHistory.enabled {
+                        try await owner.playback.trackerWatchHistory.dismiss(item)
+                        try validate()
+                        owner.revision = UUID()
+                        break
+                    }
                     guard let remover = owner.provider as? any ContinueWatchingRemovable else { throw AppError.accessRestricted }
                     if owner.provider.kind == .jellyfin {
                         guard await confirm(action, item) else { return }

@@ -340,6 +340,8 @@ final class PosterCardPresentationTests: XCTestCase {
     }
 
     func testFolderUsesDedicatedArtworkWithoutPlaybackChrome() {
+        let folder = MediaItem(id: "d:Classics", title: "Classics", kind: .folder)
+        XCTAssertEqual(MediaArtworkPlaceholder.Symbol(for: folder), .folder)
         XCTAssertTrue(PosterCardPresentation.usesFolderArtwork(for: .folder))
         XCTAssertFalse(PosterCardPresentation.showsWatchStatus(for: .folder))
         XCTAssertFalse(PosterCardPresentation.showsPlaybackIndicators(for: .folder))

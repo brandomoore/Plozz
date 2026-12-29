@@ -360,6 +360,72 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(fits.count, 4, "Missed live rail resize: \(fits)")
     }
 
+    func testRepeatedSidebarClicksWhenDetailLandsShortOfEstimatedWidth() async throws {
+        let sidebar = MacSidebarPresentation()
+        let navigation = List {
+            Label("Home", systemImage: "house")
+            Label("Search", systemImage: "magnifyingglass")
+        }.listStyle(.sidebar).padding(.top, MacSidebarHeader.height)
+        // Force a real difference between the window and the usable detail width.
+        let inset: CGFloat = 12
+        var cardWidth: CGFloat?
+        let splitView = MacSidebarSplit(presentation: sidebar, navigation: navigation) {
+            NavigationStack {
+                MacCardRail(title: Text("Movies"), customTitle: nil) { width in
+                    ForEach(0..<8, id: \.self) { index in
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(index.isMultiple(of: 2) ? Color.indigo : .teal)
+                            .frame(width: width, height: 180)
+                            .onChange(of: width, initial: true) { _, value in cardWidth = value }
+                    }
+                }
+            }
+            .environment(sidebar)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebar.layoutDetail($0) }
+            .padding(.trailing, inset)
+        }
+        let host = NSHostingView(rootView: splitView
+            .modifier(MacSidebarPeek(presentation: sidebar, sidebar: navigation, showsSearch: false,
+                                     search: MacSearchState(), prompt: "Search"))
+            .environment(\._accessibilityReduceMotion, false))
+        let window = sidebarWindow(host, size: .init(width: 1040, height: 540))
+        defer { window.close() }
+
+        func wait(_ message: String, until ready: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            repeat {
+                host.layoutSubtreeIfNeeded()
+                if ready() { return }
+                try await Task.sleep(for: .milliseconds(8))
+            } while ContinuousClock.now < deadline
+            XCTFail("\(message): measured \(String(describing: sidebar.detailWidth)), estimate \(String(describing: sidebar.fittingWidth))")
+            throw AppError.notFound
+        }
+        try await wait("Missing pinned sidebar") {
+            sidebar.windowWidth == host.bounds.width && sidebar.detailWidth != nil && cardWidth != nil
+                && self.find(NSTableView.self, in: host) != nil
+        }
+        let split = try XCTUnwrap(find(NSSplitView.self, in: host))
+        let column = try XCTUnwrap(split.arrangedSubviews.first)
+        let narrow = try XCTUnwrap(sidebar.detailWidth)
+        let wide = host.bounds.width - inset
+        XCTAssertLessThan(narrow, wide)
+        let toggle = NSPoint(x: 111, y: host.bounds.height - 26)
+        for (index, collapsed) in [true, false, true, false].enumerated() {
+            try queueClick(window, at: toggle)
+            let expected = collapsed ? wide : narrow
+            try await wait("Click \(index + 1) did not \(collapsed ? "collapse" : "reopen") the sidebar") {
+                split.isSubviewCollapsed(column) == collapsed && sidebar.detailWidth == expected
+                    && (column.layer?.animationKeys() ?? []).isEmpty && (split.layer?.animationKeys() ?? []).isEmpty
+            }
+            if index >= 2 {
+                let fitted = MacRailLayout(width: expected - MacRailLayout.inset, scale: 1).cardWidth
+                try await wait("Rail did not fit the actual detail width") { sidebar.fittingWidth == nil && cardWidth == fitted }
+                try captureControl(try renderedShelf(host), name: collapsed ? "Sidebar-Repeat-Hidden" : "Sidebar-Repeat-Pinned")
+            }
+        }
+    }
+
     func testLoadedHomeMovesWithSidebarAndFitsCardsOnceInBothDirections() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

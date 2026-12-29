@@ -7,6 +7,7 @@ package protocol TrackerSeriesRosterProviding: MediaProvider {
 }
 
 package protocol TrackerLibraryTitlesProviding: MediaProvider {
+    var requiresScopedTrackerListing: Bool { get }
     /// Returns only titles proven to be in this viewer's requested library.
     func trackerTitles(ids: [String], in libraryID: String) async throws -> [MediaItem]
 }
@@ -236,7 +237,9 @@ public actor TrackerHistoryFeed {
                 failures: [.init(section: .continueWatching, error: failure)]
             ))
         }
-        return Array(result.sorted(by: Self.recentFirst).prefix(limit))
+        let visible = await history.visibleEntries(result)
+        try await check()
+        return Array(visible.sorted(by: Self.recentFirst).prefix(limit))
     }
 
     private func noteRateLimit(_ error: AppError) {
@@ -385,7 +388,7 @@ public actor TrackerHistoryFeed {
         var unresolved = hints
         let scoped = provider as? any TrackerLibraryTitlesProviding
         let batch = provider as? any LibraryItemBatchProviding
-        if scoped != nil || batch != nil {
+        if scoped?.requiresScopedTrackerListing != true, scoped != nil || batch != nil {
             let ids = hints.sorted()
             for start in stride(from: 0, to: ids.count, by: 50) {
                 let requested = Set(ids[start..<min(start + 50, ids.count)])

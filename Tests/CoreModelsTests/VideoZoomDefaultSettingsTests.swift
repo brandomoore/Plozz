@@ -2,6 +2,39 @@ import XCTest
 @testable import CoreModels
 
 final class VideoZoomDefaultSettingsTests: XCTestCase {
+    func testTransferredTitleZoomOnlyAppliesToTheDeviceTypeThatChoseIt() throws {
+        let suite = "TitleZoom-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let source = SeriesTrackPreferenceStore(defaults: defaults)
+        func memory(_ store: SeriesTrackPreferenceStore, _ platform: VideoZoomDefaults.Platform) -> SeriesTrackMemory {
+            .init(store: store, accountFallbackID: "account", rememberAudio: true,
+                  rememberSubtitle: true, zoomPlatform: platform)
+        }
+        let tablet = memory(source, .tablet)
+        let movie = MediaItem(id: "film", title: "Film", kind: .movie)
+        let episode = MediaItem(id: "first", title: "First", kind: .episode, seriesID: "show")
+        let next = MediaItem(id: "next", title: "Next", kind: .episode, seriesID: "show")
+        source.setVideoZoom(.init(mode: .fill), forKey: try XCTUnwrap(tablet.localKey(for: movie)))
+        XCTAssertNil(tablet.rememberedVideoZoom(for: movie))
+        tablet.recordAudioSelection(language: "fr", for: movie)
+        let custom = VideoZoomPreference(mode: .custom, customPercent: 125)
+        tablet.recordVideoZoom(custom, for: movie)
+        tablet.recordVideoZoom(custom, for: episode)
+        let snapshot = ProfileSettingsTransfer.capture(namespace: nil, defaults: defaults)
+        ProfileSettingsTransfer.apply(snapshot, namespace: "restored", defaults: defaults)
+        let restored = SeriesTrackPreferenceStore(defaults: defaults, namespace: "restored")
+        let tv = memory(restored, .television)
+        XCTAssertEqual(tv.rememberedAudioLanguage(for: movie), "fr")
+        XCTAssertNil(tv.rememberedVideoZoom(for: movie))
+        XCTAssertNil(tv.rememberedVideoZoom(for: next))
+        tv.recordVideoZoom(.init(mode: .fit), for: movie)
+        XCTAssertEqual(tv.rememberedVideoZoom(for: movie)?.mode, .fit)
+        XCTAssertNil(memory(restored, .phone).rememberedVideoZoom(for: movie))
+        XCTAssertEqual(memory(restored, .tablet).rememberedVideoZoom(for: movie), custom)
+        XCTAssertEqual(memory(restored, .tablet).rememberedVideoZoom(for: next), custom)
+    }
+
     func testNewOlderAndPartialSettingsUseNormalDefaults() throws {
         for platform in VideoZoomDefaults.Platform.allCases {
             XCTAssertEqual(PlaybackSettings.default.videoZoom[platform].mode, .fit)

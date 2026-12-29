@@ -1285,7 +1285,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
 - **Container covers** — collection, playlist, and folder cards accept landscape
   and square primary covers on mobile and tvOS. Collection covers fill the shared
   card footprint proportionally, cropping excess artwork rather than leaving gaps.
-  Playlist and folder covers still fit the complete image. Media posters retain their portrait aspect guard;
+  Playlist and folder covers still fit the complete image. On mobile, tvOS and
+  Mac, folder cards round the fitted image itself without a duplicate background.
+  Media posters retain their portrait aspect guard;
   accepting curated container logos must not admit landscape episode stills as
   movie/series posters. Library-tile collages likewise accept wide container covers
   while retaining their aspect guard for ordinary media posters.

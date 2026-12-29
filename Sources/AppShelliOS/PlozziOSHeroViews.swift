@@ -2312,6 +2312,7 @@ struct PlozziOSHomeHeroForeground: View {
     let presentation: HeroPresentation
     let style: HeroArtworkStyle
     let onPlay: (MediaItem) -> Void
+    var movieUnavailable = false
     var heroRequest: PlozziOSHeroRequest?
     /// "New episode every Friday" for a returning series, from the shared
     /// `HeroScheduleLines` the tvOS hero already uses.
@@ -2488,7 +2489,7 @@ struct PlozziOSHomeHeroForeground: View {
     }
 
     private var hasPlayAction: Bool {
-        !DetailOpenEnvironment.isDiscovery(
+        !movieUnavailable && !DetailOpenEnvironment.isDiscovery(
             item,
             identitySources:
                 appModel.identityIndex.identitySourcesProvider

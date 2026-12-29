@@ -396,7 +396,7 @@ final class ShareProviderCapabilityTests: XCTestCase {
         XCTAssertTrue(filesPage.items.allSatisfy { $0.kind == .video && $0.id.hasPrefix("f:") })
     }
 
-    func testMediaAwareBrowserSortsFoldersAlongsideMoviesButRawBrowserKeepsFoldersFirst() async throws {
+    func testNameSortGroupsNavigableFoldersBeforeTitlesButRawBrowserKeepsEveryDirectory() async throws {
         let fixture = ShareCatalogSQLiteFixture()
         defer { fixture.cleanup() }
         let store = fixture.makeStore()
@@ -428,8 +428,10 @@ final class ShareProviderCapabilityTests: XCTestCase {
         )
         XCTAssertEqual(
             mediaPage.items.map(\.id),
-            ["movie:arrival-2016", "f:Movies/Beginning.mp4", "d:Movies/Unsorted"]
+            ["d:Movies/Unsorted", "movie:arrival-2016", "f:Movies/Beginning.mp4"]
         )
+        let children = try await provider.children(of: "d:Movies")
+        XCTAssertEqual(children.map(\.id), mediaPage.items.map(\.id))
         let descendingPage = try await provider.items(
             in: "d:Movies", kind: .folder,
             page: PageRequest(limit: 20, sort: .init(field: .name, direction: .descending))
@@ -664,7 +666,7 @@ final class ShareProviderCapabilityTests: XCTestCase {
             "f:A.mkv",
             "f:B.mkv",
         ]])
-        XCTAssertEqual(page.items.map(\.id), ["d:Folder"])
+        XCTAssertEqual(page.items.map(\.id), ["f:a.mkv"])
         XCTAssertEqual(page.totalCount, 3)
         let root = CinemaTrailerFolder.rootID(provider.fileBrowserLibrary, provider: provider)
         let raw = try await provider.items(in: root, kind: .folder, page: .init())

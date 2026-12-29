@@ -17,17 +17,36 @@ final class MacSidebarPresentation {
         didSet { if width != oldValue { finishResize() } }
     }
     private(set) var detailWidth: CGFloat?
-    @ObservationIgnored private(set) var fittingWidth: CGFloat?
+    private(set) var fittingWidth: CGFloat?
+    @ObservationIgnored private var resizeSettlement: Task<Void, Error>?
     @ObservationIgnored private var queuedReduceMotion: Bool?
 
     func layoutDetail(_ width: CGFloat) {
         detailWidth = width
-        if let fittingWidth, abs(width - fittingWidth) < 0.5 { finishResize() }
+        if fittingWidth != nil { settleAfterLayout(after: .milliseconds(50)) }
+    }
+
+    // AppKit animates the divider independently of the SwiftUI transaction.
+    // If the split is constrained or never moves, release the estimate once
+    // geometry stops changing instead of waiting forever for an exact match.
+    private func settleAfterLayout(after delay: Duration) {
+        resizeSettlement?.cancel()
+        resizeSettlement = Task { @MainActor [weak self] in
+            try await Task.sleep(for: delay)
+            try Task.checkCancellation()
+            self?.finishResize()
+        }
     }
 
     private func finishResize() {
+        resizeSettlement?.cancel()
+        resizeSettlement = nil
         fittingWidth = nil
-        guard let queuedReduceMotion else { return }
+        performQueuedToggle()
+    }
+
+    private func performQueuedToggle() {
+        guard !isPinning, fittingWidth == nil, let queuedReduceMotion else { return }
         self.queuedReduceMotion = nil
         Task { @MainActor in self.toggle(reduceMotion: queuedReduceMotion) }
     }
@@ -47,9 +66,8 @@ final class MacSidebarPresentation {
     @ObservationIgnored private var atEdge = false
 
     func toggle(reduceMotion: Bool = false) {
-        guard !isPinning else { return }
         // AppKit ignores a second column change before the divider settles.
-        if fittingWidth != nil {
+        if isPinning || fittingWidth != nil {
             queuedReduceMotion = queuedReduceMotion == nil ? reduceMotion : nil
             return
         }
@@ -58,7 +76,10 @@ final class MacSidebarPresentation {
         // intermediate divider position, and let any live resize take over.
         if !reduceMotion, let full = windowWidth, let detailWidth, full > width {
             let end = target == .all ? full - width : full
-            if abs(detailWidth - end) >= 0.5 { fittingWidth = end }
+            if abs(detailWidth - end) >= 0.5 {
+                fittingWidth = end
+                settleAfterLayout(after: .seconds(Self.duration))
+            }
         }
         if isPeeking && !reduceMotion {
             // Dock the visible panel while the split view makes room underneath it.
@@ -71,6 +92,7 @@ final class MacSidebarPresentation {
                 } completion: {
                     self.isPinning = false
                     self.isDocked = false
+                    self.performQueuedToggle()
                 }
             }
         }

@@ -49,12 +49,14 @@ public struct MetadataSourceAttribution: Sendable, Equatable, Identifiable {
 
     private static let orderedSources: [MetadataSource] = [
         .tvdb, .tmdb, .anilist, .mal, .tvmaze, .kitsu, .omdb,
-        .wikidata, .wikipedia, .musicbrainz, .deezer,
+        .wikidata, .wikipedia, .musicbrainz, .deezer, .fanart,
     ]
 
     private static let table: [MetadataSource: MetadataSourceAttribution] = {
         var map: [MetadataSource: MetadataSourceAttribution] = [:]
         func add(_ attribution: MetadataSourceAttribution) { map[attribution.source] = attribution }
+        add(.init(source: .fanart, name: "Fanart.tv", notice: "Artwork provided by Fanart.tv.",
+                  url: URL(string: "https://fanart.tv")))
         add(.init(
             source: .tvdb,
             name: "TheTVDB",

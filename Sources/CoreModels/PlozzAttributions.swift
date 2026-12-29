@@ -235,6 +235,11 @@ public enum PlozzAttributions {
             licenses: [.init("API", family: .api)]
         ),
         PlozzAttribution(
+            title: "Fanart.tv",
+            detail: "Artwork provided by https://fanart.tv.",
+            licenses: [.init("API", family: .api)]
+        ),
+        PlozzAttribution(
             title: "TheTVDB",
             detail:
                 "Metadata, artwork, and Discovery data are provided by TheTVDB. "

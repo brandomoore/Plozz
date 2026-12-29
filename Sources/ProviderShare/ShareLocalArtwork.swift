@@ -289,7 +289,7 @@ enum ShareArtworkAssociationPolicy {
         }
     }
 
-    private static func baseRank(_ candidate: LocalArtworkCandidate) -> Int {
+    static func baseRank(_ candidate: LocalArtworkCandidate) -> Int {
         let explicit: Int
         if candidate.facts.explicitMediaStem == nil {
             explicit = 20

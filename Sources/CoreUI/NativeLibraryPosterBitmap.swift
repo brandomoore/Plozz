@@ -908,7 +908,7 @@ enum NativePosterArtworkBitmap {
     static func composeOffMain(
         source: UIImage?, overlay: UIImage?, size: CGSize, scale: CGFloat,
         backgroundColor: UIColor?, clipsToArtwork: Bool, dimming: CGFloat = 0, gradient: CGGradient? = nil,
-        aspectFit: Bool = false, extended: Bool = false
+        aspectFit: Bool = false, extended: Bool = false, roundFittedCover: Bool = false
     ) async -> UIImage? {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
         return await withTaskCancellationHandler {
@@ -919,7 +919,8 @@ enum NativePosterArtworkBitmap {
                         compose(
                             source: source, overlay: overlay, size: size, scale: scale,
                             backgroundColor: backgroundColor, clipsToArtwork: clipsToArtwork,
-                            dimming: dimming, gradient: gradient, aspectFit: aspectFit, extended: extended
+                            dimming: dimming, gradient: gradient, aspectFit: aspectFit, extended: extended,
+                            roundFittedCover: roundFittedCover
                         )
                     }
                     continuation.resume(returning: cancelled.withLock { $0 } ? nil : image)
@@ -934,7 +935,8 @@ enum NativePosterArtworkBitmap {
     nonisolated static func compose(
         source: UIImage?, overlay: UIImage?, size: CGSize, scale: CGFloat,
         backgroundColor: UIColor?, clipsToArtwork: Bool, dimming: CGFloat = 0, gradient: CGGradient? = nil,
-        aspectFit: Bool = false, extended: Bool = false, drawOverlay: (CGContext) -> Void = { _ in }
+        aspectFit: Bool = false, extended: Bool = false, roundFittedCover: Bool = false,
+        drawOverlay: (CGContext) -> Void = { _ in }
     ) -> UIImage {
         #if DEBUG
         compositionCounter.withLock {
@@ -968,10 +970,16 @@ enum NativePosterArtworkBitmap {
                     ? min(size.width / source.size.width, size.height / source.size.height)
                     : max(size.width / source.size.width, size.height / source.size.height)
                 let target = CGSize(width: source.size.width * ratio, height: source.size.height * ratio)
-                source.draw(in: CGRect(
+                let rect = CGRect(
                     x: (size.width - target.width) / 2, y: (size.height - target.height) / 2,
                     width: target.width, height: target.height
-                ))
+                )
+                if roundFittedCover {
+                    context.cgContext.saveGState()
+                    UIBezierPath(roundedRect: rect, cornerRadius: PlozzTheme.Metrics.nativePosterArtworkCornerRadius).addClip()
+                }
+                source.draw(in: rect)
+                if roundFittedCover { context.cgContext.restoreGState() }
             }
             if dimming > 0 {
                 context.cgContext.setFillColor(UIColor.black.withAlphaComponent(dimming).cgColor)
@@ -1241,8 +1249,9 @@ enum NativeLibraryPosterBitmap {
         guard let overlay = indicatorLayer(source: source, key: key, environment: environment) else { return nil }
         let image = NativePosterArtworkBitmap.compose(
             source: source, overlay: overlay, size: key.size, scale: key.scale,
-            backgroundColor: .darkGray, clipsToArtwork: LegacyTVFocusShape.needsExplicitCorners,
-            aspectFit: key.presentation.preservesArtwork
+            backgroundColor: key.presentation.symbol == .folder ? nil : .darkGray,
+            clipsToArtwork: LegacyTVFocusShape.needsExplicitCorners,
+            aspectFit: key.presentation.preservesArtwork, roundFittedCover: key.presentation.symbol == .folder
         )
         NativePosterBitmapCache.store(image, source: source, key: key)
         return image
@@ -1260,8 +1269,9 @@ enum NativeLibraryPosterBitmap {
         // Awaited directly rather than detached, so a cell that scrolls away cancels the draw too.
         guard let image = await NativePosterArtworkBitmap.composeOffMain(
             source: source, overlay: overlay, size: key.size, scale: key.scale,
-            backgroundColor: .darkGray, clipsToArtwork: LegacyTVFocusShape.needsExplicitCorners,
-            aspectFit: key.presentation.preservesArtwork
+            backgroundColor: key.presentation.symbol == .folder ? nil : .darkGray,
+            clipsToArtwork: LegacyTVFocusShape.needsExplicitCorners,
+            aspectFit: key.presentation.preservesArtwork, roundFittedCover: key.presentation.symbol == .folder
         ),
               !Task.isCancelled else { return nil }
         if NativePosterBitmapCache.purges == purgesBefore {

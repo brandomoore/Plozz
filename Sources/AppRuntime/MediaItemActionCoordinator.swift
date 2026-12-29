@@ -25,6 +25,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     private let primaryAccountID: () -> String?
     private let crossServerWatchSyncEnabled: () -> Bool
     private let trackerOnlyWatchHistory: () -> Bool
+    private let trackerHistory: () -> TrackerWatchHistory?
     private let activeNamespace: () -> String?
     private let scopedHistoryOutbox: (String?) -> HistoryRemovalSyncHandling.Destination?
 
@@ -154,6 +155,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         primaryAccountID: @escaping () -> String?,
         crossServerWatchSyncEnabled: @escaping () -> Bool,
         trackerOnlyWatchHistory: @escaping () -> Bool = { false },
+        trackerHistory: @escaping () -> TrackerWatchHistory? = { nil },
         activeNamespace: @escaping () -> String? = { nil },
         scopedHistoryOutbox: @escaping (String?) -> HistoryRemovalSyncHandling.Destination? = { _ in nil },
         enqueueWatchMutation: @escaping (WatchMutation) -> Void,
@@ -194,6 +196,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         self.primaryAccountID = primaryAccountID
         self.crossServerWatchSyncEnabled = crossServerWatchSyncEnabled
         self.trackerOnlyWatchHistory = trackerOnlyWatchHistory
+        self.trackerHistory = trackerHistory
         self.activeNamespace = activeNamespace
         self.scopedHistoryOutbox = scopedHistoryOutbox
         self.enqueueWatchMutation = enqueueWatchMutation
@@ -291,10 +294,11 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
             )
             : capabilities(for: item)
         let universalEnabled = universalWatchlistEnabled()
+        let trackerOnly = trackerOnlyWatchHistory()
+        let history = trackerOnly && !isExternalDiscovery ? trackerHistory() : nil
         let actions = MediaItemActionCatalog.actions(
             for: item,
-            supportsWatchState: capabilities.supportsWatchState ||
-                (!isExternalDiscovery && trackerOnlyWatchHistory() && provider(for: item)?.trackerWatchHistory?.enabled == true),
+            supportsWatchState: capabilities.supportsWatchState || history?.enabled == true,
             supportsWatchlist: universalEnabled
                 ? false
                 : capabilities.supportsWatchlist,
@@ -305,7 +309,13 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
             downloadState: isExternalDiscovery ? nil : downloadState(item),
             context: context
         )
-        return trackerOnlyWatchHistory() ? actions.filter { MediaItemActionCatalog.supportsTrackerOnlyAction($0, item: item) } : actions
+        guard trackerOnly else { return actions }
+        return actions.filter { action in
+            if action == .removeFromContinueWatching {
+                return context.isWatchHistoryRow && history?.canDismiss(item) == true
+            }
+            return MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item)
+        }
     }
 
     public func watchlistAction(for item: MediaItem, context: MediaItemActionContext) -> MediaItemAction? {
@@ -322,6 +332,20 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     }
 
     public func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
+        if trackerOnlyWatchHistory(), action == .removeFromContinueWatching {
+            guard context.isWatchHistoryRow, actions(for: item, context: context).contains(action),
+                  let history = provider(for: item)?.trackerWatchHistory else { return }
+            Task {
+                guard self.trackerOnlyWatchHistory(), self.provider(for: item)?.trackerWatchHistory === history else { return }
+                do {
+                    try await history.dismiss(item)
+                } catch {
+                    PlozzLog.app.error("Could not remove tracker playback from Continue Watching")
+                    history.requestRefresh()
+                }
+            }
+            return
+        }
         guard !trackerOnlyWatchHistory() || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item) else { return }
         switch action {
         case .markWatched, .markUnwatched, .markWatchedUpToHere:

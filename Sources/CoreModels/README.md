@@ -652,7 +652,9 @@ the first-use mode choice.
 
 `SeriesTrackPreferenceStore` retains its existing profile-scoped storage key for
 compatibility, including profile transfer. It stores series audio/subtitles,
-movie audio, and explicit movie/series `VideoZoomPreference` choices. Zoom is a
+movie audio, and explicit movie/series `VideoZoomPreference` choices. Only zoom
+keys include the device type. Legacy unscoped zoom is ignored because its origin
+is unknown; audio and subtitle keys remain shared. Zoom is a
 typed mode plus a clamped Custom percentage, never a detected picture rectangle.
 Missing zoom fields in older records leave track memory intact; automatic defaults
 and temporary capability fallbacks are not saved. Invalid stored data is logged

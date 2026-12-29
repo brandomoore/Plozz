@@ -64,6 +64,22 @@ public struct ArtworkFillImage: View {
     }
 }
 
+/// Round the fitted image itself, not the empty space around it in the poster slot.
+package struct FolderCoverImage: View {
+    let image: Image
+    let cornerRadius: CGFloat
+
+    package init(_ image: Image, cornerRadius: CGFloat) {
+        self.image = image
+        self.cornerRadius = cornerRadius
+    }
+
+    package var body: some View {
+        image.resizable().scaledToFit()
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+}
+
 /// How a wide picture is laid into a slot that is **taller** than the picture.
 ///
 /// Continue Watching cards are taller than the 16:9 art they carry so their
