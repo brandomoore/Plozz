@@ -19,13 +19,19 @@ define the scope, not proof that each integration works.
   server stayed unchanged and verify the tracker write where supported.
 - **AniList, MyAnimeList:** Use a verified anime episode match. Check watched
   episodes and the next suggestion, not a made-up timestamp.
+- **Removal:** Dismiss a card and refresh. Check the row and the remote pause
+  separately. Distinguish a confirmed API limitation from missing Plozz support
+  or an untested operation. Local dismissal doesn't prove remote deletion.
 - **Combined:** A newer pause beats completion; completion wins a tie.
   Empty or failed tracker history must not bring back server progress.
   Turn the option off and check server history and the prior **Sync across
   servers** choice return without copying tracker-only plays to the server.
 
-**iPhone fixture:** `SettingsInteractionTests/testTrackerOnlySwitchPreservesTheHiddenCrossServerPreference`
+**Performance:** With the same library, compare time to a usable row, complete
+results and request counts with one tracker and several. Repeat with one slow
+tracker. Check that existing cards stay usable during refresh.
+See [history workloads](../../Tests/CoreModelsTests/TrackerHistoryPerformanceTests.swift).
 
-**Watch for:** The fixture checks the switch, not live playback. After removing
-a card, check the row and the remote pause separately. Local dismissal doesn't
-prove remote deletion. See [history feed tests](../../Tests/CoreModelsTests/TrackerHistoryFeedTests.swift).
+**iPhone fixture** (switch only, not live playback):
+`SettingsInteractionTests/testTrackerOnlySwitchPreservesTheHiddenCrossServerPreference`.
+See also [history feed tests](../../Tests/CoreModelsTests/TrackerHistoryFeedTests.swift).
