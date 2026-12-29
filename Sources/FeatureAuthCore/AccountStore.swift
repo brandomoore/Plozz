@@ -8,6 +8,8 @@ import ProviderIPTV
 public protocol AccountPersisting: Sendable {
     func deviceID() -> String
     func loadAccounts() -> [Account]
+    /// Recheck a running session against the current account generation.
+    func sessionAccounts() -> [Account]
     func activeAccountIDs() -> [String]
     func legacySourceSelection() throws -> (active: [String], playlists: Set<String>)
     func setActiveAccountIDs(_ ids: [String])
@@ -48,6 +50,7 @@ public struct AccountRegistration: Sendable {
 }
 
 public extension AccountPersisting {
+    func sessionAccounts() -> [Account] { loadAccounts() }
     func plexAccountToken(for accountID: String) -> String? { token(for: accountID) }
     func requiresEmbyConnectExchange(for account: Account) -> Bool { false }
     func embyConnectGrant(for expected: Account) throws -> EmbyConnectGrant? { nil }
@@ -185,7 +188,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
 
     /// Repeated checks inside an active session use the same generation as token(for:).
     /// Never retain a partial vault read or reuse a roster after a credential mutation.
-    package func sessionAccounts() -> [Account] {
+    public func sessionAccounts() -> [Account] {
         lock.withLock {
             synchronizeCredentialCacheGenerationLocked()
             return cachedVisibleAccounts ?? loadAccountsLocked()

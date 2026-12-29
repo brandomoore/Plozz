@@ -113,6 +113,30 @@ public struct PlozzCardFocus: DynamicProperty {
     }
 }
 
+struct PosterFocusReader<Content: View>: View {
+    let focus: PlozzCardFocus.Binding
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View { content(focus.isFocused) }
+}
+
+// Observe focus outside the card builder so native focus changes don't
+// re-host live artwork, captions and video.
+private struct CardFocusReporter: ViewModifier {
+    let focus: PlozzCardFocus.Binding
+    let onFocus: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: focus.isFocused) { _, value in onFocus(value) }
+    }
+}
+
+extension View {
+    package func onPlozzCardFocusChange(_ focus: PlozzCardFocus.Binding, perform: @escaping (Bool) -> Void) -> some View {
+        modifier(CardFocusReporter(focus: focus, onFocus: perform))
+    }
+}
+
 public extension View {
     func plozzCardFocusEffect() -> some View {
         modifier(CardFocusEffectAvailability())

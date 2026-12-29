@@ -104,6 +104,20 @@ public enum ArtworkSession {
     /// connections stay reserved for foreground hero/logo/still loads.
     public static let warmLimiter = ConcurrencyLimiter(limit: 4)
 
+    // A title can wait on metadata and logo processing as well as image I/O.
+    // Bound these across all Home windows before they enter the shared queue,
+    // leaving room for the posters in the direction the viewer is moving.
+    private static let titleWarmLimiter = ConcurrencyLimiter(limit: 2)
+
+    package static func warmTitle(_ prepare: @Sendable () async -> Void) async {
+        _ = await titleWarmLimiter.runUnlessCancelled {
+            _ = await warmLimiter.runUnlessCancelled {
+                guard !Task.isCancelled else { return }
+                await prepare()
+            }
+        }
+    }
+
     /// Global cap on *concurrent live metadata resolutions* for grid cards whose
     /// provider art is missing (no baked-in posterURL) — chiefly a large, not-yet-
     /// enriched SMB library, where every card would otherwise fire a live TMDb/

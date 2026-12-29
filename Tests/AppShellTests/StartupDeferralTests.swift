@@ -1,9 +1,11 @@
 import XCTest
 import CoreModels
 import CoreSecureStore
+import CoreTrackerAuth
 import CoreUI
 import FeatureAuth
 import FeatureHomeCore
+import MDBListService
 @testable import AppRuntime
 @testable import AppShell
 
@@ -183,6 +185,48 @@ final class StartupDeferralTests: XCTestCase {
 
         // The preloaded HomeViewModel must be reused under the exact same scope key.
         XCTAssertNotNil(homeBox.existingValue(forKey: appState.currentHomeScopeKey))
+    }
+
+    func testCatalogReadinessKeepsThePreloadedHomeAndItsInFlightShelves() async throws {
+        let started = expectation(description: "Home started fetching a shelf")
+        let (release, continuation) = AsyncStream<Void>.makeStream()
+        defer { continuation.finish() }
+        let itemID = UUID().uuidString
+        let (store, registry) = try makeSeededStore {
+            started.fulfill()
+            for await _ in release { break }
+            return [MediaItem(id: itemID, title: "First movie", kind: .movie)]
+        }
+        let defaults = makeDefaults()
+        let service = MDBListService(
+            config: .init(deviceClientID: "fixture"), tokenStore: InMemoryTrackerTokenStore(), defaults: defaults
+        )
+        let app = AppState(
+            accountStore: store, registry: registry,
+            profilesModel: ProfilesModel(store: ProfileStore(defaults: defaults)), mdbListService: service
+        )
+        app.bootstrap()
+        let box = LazyViewState<HomeViewModel>()
+        let load = try XCTUnwrap(HomeTabRuntime.preloadHomeIfAuthorized(appState: app, homeViewModelBox: box))
+        let model = try XCTUnwrap(box.existingValue(forKey: app.currentHomeScopeKey))
+        defer { model.invalidate() }
+        let initialKey = app.homeCatalogKey
+        XCTAssertNil(model.mdbListHome)
+        await fulfillment(of: [started], timeout: 5)
+        await app.ensureTrackersScopedToActiveProfile()
+        XCTAssertNotEqual(app.homeCatalogKey, initialKey)
+        app.updateHomeCatalog(model)
+        let reader = try XCTUnwrap(model.mdbListHome)
+        XCTAssertTrue(reader.isCurrent())
+        continuation.finish()
+        await load.value
+        XCTAssertTrue(model.state.value?.latest.contains { $0.id == itemID } == true)
+        let revisit = HomeTabRuntime.preloadHomeIfAuthorized(appState: app, homeViewModelBox: box)
+        await revisit?.value
+        XCTAssertTrue(box.existingValue(forKey: app.currentHomeScopeKey) === model)
+        app.profileFlow.requestProfileSelection()
+        XCTAssertFalse(reader.isCurrent())
+        XCTAssertNil(model.recommendationScope)
     }
 
     func testRevokedProfileCannotPublishInFlightHomeResponse() async throws {

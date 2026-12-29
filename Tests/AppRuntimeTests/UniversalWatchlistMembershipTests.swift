@@ -97,20 +97,23 @@ final class UniversalWatchlistMembershipTests: XCTestCase {
 
     func testNavigationWaitsForCurrentProfileHydrationAndTracksTheLastItem() async throws {
         let host = try await UniversalWatchlistHostDouble()
-        XCTAssertNil(host.navigationWatchlistHasItems)
+        XCTAssertNil(host.navigationWatchlistAvailability)
         host.universalWatchlistNativeViewLoaded = true
         host.universalWatchlistProfileID = "\(host.profiles.activeProfileID)#0#accounts"
-        XCTAssertEqual(host.navigationWatchlistHasItems, false)
+        XCTAssertEqual(host.navigationWatchlistAvailability?.hasItems, false)
+        XCTAssertEqual(host.navigationWatchlistAvailability?.hasTitles, false)
 
         let added = await host.performUniversalWatchlist(adding: true, item: promotedSeries)
         XCTAssertTrue(added)
-        XCTAssertEqual(host.navigationWatchlistHasItems, true)
+        XCTAssertEqual(host.navigationWatchlistAvailability?.hasItems, true)
+        XCTAssertEqual(host.navigationWatchlistAvailability?.hasTitles, true)
         let removed = await host.performUniversalWatchlist(adding: false, item: promotedSeries)
         XCTAssertTrue(removed)
-        XCTAssertEqual(host.navigationWatchlistHasItems, false)
+        XCTAssertEqual(host.navigationWatchlistAvailability?.hasItems, false)
+        XCTAssertEqual(host.navigationWatchlistAvailability?.hasTitles, false)
 
         host.universalWatchlistProfileID = "another-profile#0#accounts"
-        XCTAssertNil(host.navigationWatchlistHasItems)
+        XCTAssertNil(host.navigationWatchlistAvailability)
     }
 
     func testNavigationKeepsNativeWatchlistOnFailureButHonorsSuccessfulEmptyRefresh() async throws {
@@ -124,15 +127,16 @@ final class UniversalWatchlistMembershipTests: XCTestCase {
             entries: [NativeWatchlistEntry(aliasID: MediaAliasID(), kind: .movie, index: 0)!]
         )
         host.announceUniversalWatchlistDidChange()
-        XCTAssertEqual(host.navigationWatchlistHasItems, true)
+        XCTAssertEqual(host.navigationWatchlistAvailability?.hasItems, true)
+        XCTAssertEqual(host.navigationWatchlistAvailability?.hasTitles, false, "A bare alias cannot supply an Upcoming title.")
 
         host.universalWatchlistNativeView.applyFailure(destinationID: destination)
         host.announceUniversalWatchlistDidChange()
-        XCTAssertEqual(host.navigationWatchlistHasItems, true)
+        XCTAssertEqual(host.navigationWatchlistAvailability?.hasItems, true)
 
         host.universalWatchlistNativeView.applySuccess(destinationID: destination, entries: [])
         host.announceUniversalWatchlistDidChange()
-        XCTAssertEqual(host.navigationWatchlistHasItems, false)
+        XCTAssertEqual(host.navigationWatchlistAvailability?.hasItems, false)
     }
 
     func testEmptyNativeViewLoadStillNotifiesHomeThatCacheIsReady() async throws {

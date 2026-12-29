@@ -219,6 +219,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
                         placeholder
                     }
                 },
+                reportsOwnFocus: true,
                 rasterizesOverlay: false,
                 clipsOverlayToArtwork: false,
                 focus: control.focus, action: control.action

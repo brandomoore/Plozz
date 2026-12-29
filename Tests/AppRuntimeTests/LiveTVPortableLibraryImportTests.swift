@@ -394,6 +394,28 @@ final class LiveTVPortableLibraryImportTests: XCTestCase {
         XCTAssertEqual(cleared, 0)
     }
 
+    func testCachedRecordOwnersRespectCurrentScheduleParticipationWithoutDroppingPreferences() async throws {
+        let f = try fixture()
+        let worker = LiveTVPortableLibraryPreparation()
+        let id = f.profiles.activeProfileID
+        let category = DeviceSyncCategory.channelSchedules
+        let first = LiveTVPortableRecordKey(profileID: id, kind: .library, entityID: "library").recordName
+        let second = LiveTVPortableRecordKey(profileID: "other", kind: .snapshot, entityID: "part").recordName
+        let favorite = LiveTVPortableRecordKey(profileID: "other", kind: .channel, entityID: "favorite").recordName
+        let bytes = Data([1])
+        let records = [first: bytes, second: bytes, favorite: bytes]
+        let initial = category.participation(defaults: f.defaults)
+        let pending = await worker.partitionByProfile(records, selection: initial)
+        XCTAssertEqual(pending, ["other": [favorite: bytes]])
+
+        try category.finishJoin(profileID: id, revision: initial.revision, defaults: f.defaults)
+        let joined = await worker.partitionByProfile(records, selection: category.participation(defaults: f.defaults))
+        XCTAssertEqual(joined, [id: [first: bytes], "other": [favorite: bytes]])
+        category.setEnabled(false, defaults: f.defaults)
+        let disabled = await worker.partitionByProfile(records, selection: category.participation(defaults: f.defaults))
+        XCTAssertEqual(disabled, pending)
+    }
+
     func testCaptureReceiptDoesNotRetainAnUnchangedCollectionAbove64MiB() async throws {
         let worker = LiveTVPortableLibraryPreparation()
         let bytes = Data(repeating: 42, count: 51_280)

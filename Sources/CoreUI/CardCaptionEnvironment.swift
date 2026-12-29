@@ -90,12 +90,16 @@ public extension EnvironmentValues {
 }
 
 public struct PlozzRowTitlePosition: ViewModifier {
+    package nonisolated static let spring = Spring(duration: 0.4, bounce: 0)
+
     @Environment(\.plozzRowTitleOffset) private var offset
 
     public init() {}
 
     public func body(content: Content) -> some View {
-        content.offset(y: offset())
+        let lift = offset()
+        return content.offset(y: lift)
+            .animation(.interpolatingSpring(Self.spring), value: lift)
     }
 }
 

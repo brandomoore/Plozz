@@ -104,15 +104,17 @@ public struct MediaRowScroll<Content: View>: View {
     private let metrics: PlozzMetrics
     private let leadingInset: CGFloat
     private let trailingInset: CGFloat
+    private let windowed: Bool
     private let content: Content
 
     public init(
-        metrics: PlozzMetrics, leadingInset: CGFloat, trailingInset: CGFloat,
+        metrics: PlozzMetrics, leadingInset: CGFloat, trailingInset: CGFloat, windowed: Bool = false,
         @ViewBuilder content: () -> Content
     ) {
         self.metrics = metrics
         self.leadingInset = leadingInset
         self.trailingInset = trailingInset
+        self.windowed = windowed
         self.content = content()
     }
 
@@ -123,9 +125,7 @@ public struct MediaRowScroll<Content: View>: View {
         let spacing = metrics.cardSpacing
         #endif
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: spacing) {
-                content
-            }
+            stack(spacing: spacing)
             #if os(iOS)
             .scrollTargetLayout()
             #else
@@ -142,6 +142,17 @@ public struct MediaRowScroll<Content: View>: View {
         .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
         #endif
         .scrollClipDisabled()
+    }
+
+    @ViewBuilder
+    private func stack(spacing: CGFloat) -> some View {
+        // A bounded rail already owns its visible window. An outer lazy
+        // stack forces realization during UIKit's focus search.
+        if windowed {
+            HStack(spacing: spacing) { content }
+        } else {
+            LazyHStack(spacing: spacing) { content }
+        }
     }
 }
 

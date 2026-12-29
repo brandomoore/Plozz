@@ -3482,8 +3482,80 @@ The final AppRuntime run passed 516 tests with 25 tests skipped and no
 failures. Eight native Showcase remote controls passed, covering short rows
 under all three navigation styles, both focus appearances, pinned return,
 vertical reversals and delayed initial loading across background/foreground.
-The hosted adjacency/reordering regression also passed. These remain simulator
-results; the new changes have not yet been installed or verified on hardware.
+The hosted adjacency/reordering regression also passed. These simulator
+results do not measure the duration of the original physical hang.
+
+#### Showcase navigation on the first-generation Apple TV 4K
+
+The isolated, optimized FocusHost ran production Home against a real Plex
+library on AppleTV6,2 (tvOS 26.6.1, 60 Hz). Both builds used the same test
+host changes, provider rows, native sidebar and disabled trailers. The baseline
+was the app source at `0167122e6`, not an earlier optimized build. The candidate
+included the restored 24pt row fade and native poster lift.
+
+The first measured route used nine Down presses and nine Up presses at 450 ms
+intervals. The remaining five routes ran in opposite orders on two launches
+per build. Each route discarded one warmup per launch and retained five
+samples per launch. The focus log matched all 960 measured directions per
+build before the next press, and each sequence returned to its starting card.
+
+| Route | Before (ms hitched/s) | After (ms hitched/s) | Median reduction |
+| --- | ---: | ---: | ---: |
+| Nine down and back | 63.64 | 20.82 | 67.3% |
+| Fast mixed | 61.17 | 14.43 | 76.4% |
+| Natural mixed (700 ms) | 78.63 | 23.65 | 69.9% |
+| Bursts of three (260 ms, 650 ms extra between groups) | 54.69 | 17.03 | 68.9% |
+| Horizontal reversals | 76.95 | 14.45 | 81.2% |
+| Vertical reversals | 47.38 | 16.62 | 64.9% |
+
+These are median `XCTHitchMetric` time ratios, not dropped-frame counts.
+The unpaced vertical route (`DUUUDDDUUUDD`) ran at median press intervals
+of 233 ms before and 239 ms after. Its median fell from 42.34 to 17.69 ms/s
+when run early and from 51.12 to 15.55 ms/s when run late. All ten candidate
+samples (15.49–19.87 ms/s) beat the 23.69 ms/s target. Separately, time
+from issuing a remote command to the native focus notification fell from
+63.9 to 44.7 ms at the median and from 90.5 to 56.4 ms at p95 (120 presses
+per build). This does not measure when the poster finishes lifting.
+
+Samples started 66–550 seconds after host startup, not during cold entry.
+Thermal state stayed nominal. On the vertical route, median host CPU time
+fell from 2.26 to 0.53 s per sample and median peak physical memory from
+550 to 416 MB. Median system CPU load fell from 42% to 28%; this includes
+the host, and other processes were not isolated.
+
+In five separate runs, holding Down for 1.6 seconds and then Up for 1.6 seconds
+traversed nine shelves each way (median 16.57 ms/s). There was no matched hold baseline. The
+simulator's `testHeldVerticalNavigationAcrossStagedShelvesWithPendingArtwork`
+checks the exact shelf sequence while artwork is withheld; it is not a
+physical timing measurement.
+
+**Installed app, warm versus cold.** A separate AppleTV6,2 comparison
+used the same six-shelf fingerprint on builds `8281.1` and `8282.37`.
+Across six retained samples each of fast, burst, 500 ms and 700 ms mixed
+navigation, median hitch time fell from 148.30 to 26.82 ms/s (81.9%).
+Routes started 63–318 seconds after launch. The baseline stayed at serious
+thermal pressure; the candidate ranged from nominal to serious. Both were
+at serious pressure for the fast route (137.62 to 29.61 ms/s).
+
+That comparison does not measure the first presses after launch. In six
+complete `first-ready` bursts on `8282.66`, 20 of 66 commands took more
+than 250 ms to show movement (maximum 805 ms). Two other attempts lacked
+a complete trace. A separate `8282.67` burst recorded all 11 presses, but
+only three usable shelves during the six Down presses. Focus reached the
+third and the route could not complete. Do not count that as a successful
+traversal or extrapolate the warm reduction to the newer builds. See the
+[installed-app procedure](performance-debugging.md) for the separate clocks.
+
+Separately, two matched simulator comparisons on tvOS 26.2 with Xcode 27.1
+used the standard focus path and identical fixtures in opposite build orders.
+Over ten samples per build, `home-focus-discovery` dropped from 42 to 7 row
+scans and 4,476 to 200 container queries for the same 24 moves. Median CPU
+time fell from 63.39 to 38.73 ms; process resident memory rose from about
+379 to 400 MB. `home-artwork-layout` kept zero card rebuilds and its median
+CPU time changed from 21.18 to 21.66 ms. This measures simulator work, not
+frame pacing on newer hardware.
+
+#### Card activation and source selection
 
 For card-activation and menu stalls, `mobile-home-card-routing` updates 24 real
 mobile Home cards against a four-source identity index and counts source

@@ -22,6 +22,16 @@ fileprivate final class HeldHomeArtworkState {
     var completed = 0
 }
 
+// Observing these in ProductionHomeFixture would rebuild Home for every request.
+private struct HeldHomeArtworkCounts: View {
+    var body: some View {
+        Text(verbatim: "\(HeldHomeArtworkState.shared.started)")
+            .accessibilityIdentifier("home-held-artwork-started")
+        Text(verbatim: "\(HeldHomeArtworkState.shared.completed)")
+            .accessibilityIdentifier("home-held-artwork-completed")
+    }
+}
+
 private actor HeldHomeArtworkLoader: ArtworkNetworkFileLoading {
     func loadArtwork(_ reference: NetworkArtworkReference, maximumBytes: Int) async throws -> Data {
         await MainActor.run { HeldHomeArtworkState.shared.started += 1 }
@@ -422,10 +432,7 @@ struct ProductionHomeFixture: View {
                                 .accessibilityIdentifier("home-native-focus-history")
                         }
                         if ProcessInfo.processInfo.arguments.contains("--held-home-artwork") {
-                            Text(verbatim: "\(HeldHomeArtworkState.shared.started)")
-                                .accessibilityIdentifier("home-held-artwork-started")
-                            Text(verbatim: "\(HeldHomeArtworkState.shared.completed)")
-                                .accessibilityIdentifier("home-held-artwork-completed")
+                            HeldHomeArtworkCounts()
                         }
                         if ProcessInfo.processInfo.arguments.contains("--library-detail-sequence") {
                             Text(verbatim: "\(libraryPath.count)")
@@ -489,6 +496,7 @@ struct ProductionHomeFixture: View {
         }
         .task {
             guard fixture == nil else { return }
+            FocusTrailRecorder.shared.start()
             fixture = await ProductionHomeState.load()
         }
         .task {

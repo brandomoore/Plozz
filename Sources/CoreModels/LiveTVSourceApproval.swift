@@ -299,6 +299,17 @@ public protocol LiveTVPortableSourcesStoring: LiveTVSourcesStoring {
     func applySyncedConfiguration(_ configuration: LiveTVSourcesConfiguration) throws
 }
 
+package extension LiveTVSourcesStoring {
+    func configurationForSync() throws -> LiveTVSourcesConfiguration {
+        try (self as? any LiveTVPortableSourcesStoring)?.loadSyncConfiguration() ?? load()
+    }
+
+    @concurrent func readForSync() async throws -> LiveTVSourcesConfiguration {
+        try Task.checkCancellation()
+        return try configurationForSync()
+    }
+}
+
 public final class LiveTVApprovalAwareSourcesStore: LiveTVPortableSourcesStoring, @unchecked Sendable {
     private let underlying: any LiveTVSourcesStoring
     private let approvals: LiveTVSourceApprovalStore
