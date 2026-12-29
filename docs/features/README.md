@@ -28,12 +28,11 @@ history. See [tracker acceptance](../testing-policy.md#opt-in-tracker-acceptance
 
 ## Run a check
 
-Follow the page's route in the app. For automation, use the
-[platform controls and commands](../agent-device-debugging.md#warm-ui-sessions)
-and [test runners](../testing-policy.md). Mute playback. Check the action,
+Follow the page's route with [plozz-verification](../../.github/skills/plozz-verification/SKILL.md).
+Mute playback. Check the action,
 the visible result and any external change at its destination.
 
-Keep [evidence](../screenshots.md#feature-review) with the run. Record the
+Keep [evidence](../feature-review.md) with the run. Record the
 feature, platform, entry point, data source and observed result. Mark blocked
 or untested paths explicitly. A simulated check doesn't prove live delivery,
 and one platform's result doesn't verify another.

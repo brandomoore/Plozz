@@ -47,7 +47,7 @@ tests or author responsibility. See [agent guidance](../AGENTS.md).
 Complete the [PR template](pull_request_template.md): explain the outcome,
 affected sources/platforms, [verification](#tests), and review status. For UI
 changes, a screenshot or short recording is a helpful courtesy, not a PR
-requirement. See [visual review](../docs/screenshots.md#feature-review).
+requirement. See [visual review](../docs/feature-review.md).
 Keep evidence current and address CI failures before requesting merge.
 
 Keep defects from active, unreleased work in its current task or existing issue.
@@ -319,7 +319,7 @@ from hardware, and compilation from behavior. Docs-only changes need no app buil
 
 ### Screenshots
 
-For a visible fix or feature, the [visual review tools](../docs/screenshots.md#feature-review)
+For a visible fix or feature, the [visual review tools](../docs/feature-review.md)
 can capture a single view or compare affected platforms. Share only sanitized
 media you have permission to publish; ordinary manual screenshots are welcome too.
 

@@ -715,7 +715,7 @@ tone-mapping and encoder settings remain server-owned.
 
 The opt-in iOS `ServerLiveTranscodingTests` exercises real provider negotiation,
 decoded output, sustained native playback, and the presenting layer. See
-[live Emby checks](../../docs/testing-policy.md#live-emby-transcoding) for scope
+[live Emby checks](../../docs/live-checks.md#live-emby-transcoding) for scope
 and simulator limitations.
 
 ## Watch-state writes

@@ -1,0 +1,71 @@
+---
+name: plozz-verification
+description: Verify a Plozz user journey on iPhone, iPad, Apple TV or Mac, or check whether a feature-map entry still matches the running app.
+---
+
+# Verify Plozz
+
+Read one [feature](../../../docs/features/README.md). Name the claim, entry
+point, initial state and observable failure before running anything. Check
+the current implementation and available controls; old instructions and
+passing test names aren't specifications. Follow links only as needed.
+
+## Launch and check readiness
+
+Run from the repository root with [build prerequisites](../../../.github/CONTRIBUTING.md#building--running).
+For the [Continue Watching pilot](#continue-watching-pilot), use a fresh
+portrait iPhone on iOS 27 with the [direct probe prerequisites](../../../docs/agent-device-debugging.md#fast-commands).
+Run these blocks in one Bash shell. The exit trap owns only this new simulator.
+
+```bash
+set -eu
+sim=$(xcrun simctl create Plozz-Verify com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+trap 'xcrun simctl shutdown "$sim" || echo "Check simulator state" >&2; xcrun simctl delete "$sim"' EXIT
+python3 tools/run-bounded.py 120 boot -- xcrun simctl bootstatus "$sim" -b
+xcrun simctl list devices booted | grep -F "$sim"
+```
+
+For other journeys, choose the [platform driver](../../../docs/agent-device-debugging.md#warm-ui-sessions)
+or [hosted test](../../../docs/testing-policy.md#run-only-what-matters).
+Verify the target, build and expected starting control before input.
+Use a dedicated profile for [live checks](../../../docs/live-checks.md).
+Mute playback. Never drive a shared instance concurrently.
+
+## Continue Watching pilot
+
+Check **Include Next Up** in the actual Settings UI with an isolated library.
+The empty Settings host doesn't supply the needed Home rows. The probe builds
+and launches the presentation host, waits for Edit Home and checks each toggle.
+
+```bash
+tools/ui-probe.py start --sim-id "$sim" --fixture home-settings iphone \
+  'read settings-category-editHome' 'tap settings-category-editHome' \
+  'wait home-edit-home-continueWatching' 'tap home-edit-home-continueWatching' \
+  'wait home-merge-next-up' 'read home-merge-next-up' \
+  'toggle home-merge-next-up' 'read home-merge-next-up' \
+  'toggle home-merge-next-up' 'read home-merge-next-up'
+```
+
+Require `ready` on `settings-category-editHome`, the Continue Watching row,
+the **Include Next Up** switch reading `1 → 0 → 1` and final `passed: true`.
+This proves the control changes and returns to its default **in this sheet**.
+It doesn't prove persistence, Home contents, playback or tracker writes.
+The direct probe couldn't locate the sheet's Close button. Don't infer
+reopen behavior from a second read in the same sheet.
+For those, follow [the full journey](../../../docs/features/continue-watching.md)
+in a configured app and compare independent destination reads before and after.
+
+## Evidence and cleanup
+
+Keep the printed `.build/ui-probes/run-…/` directory private. Check `source.json`
+and numbered command replies after shell exit, plus any [visual evidence](../../../docs/feature-review.md).
+The batch quits automatically. Confirm the simulator is gone and evidence remains.
+For live runs restore disposable state and stop only owned sessions and brokers.
+Report platform, OS, source, steps, expected vs observed outcome and evidence
+location. Separate failed, blocked and untested paths from passed ones.
+
+If a step surprises you, stop and check readiness again before further input.
+Never blindly retry a write. Distinguish stale instructions from missing
+automation and a product regression. Correct and rerun broken recipes; don't
+change expectations to match a bug. For a map audit, check each requested
+feature live and report any entry points not exercised.

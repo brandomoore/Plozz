@@ -24,6 +24,10 @@ check that completion did not change.
 Settings → Edit Home → Continue Watching. These choices apply to Continue
 Watching cards, not every card on Home.
 
+- **Include Next Up:** [Drive the switch](../../.github/skills/plozz-verification/SKILL.md#continue-watching-pilot).
+  Separately, with a paused movie and an unstarted next episode, turn it off
+  and refresh Home. The suggestion should disappear, not the paused movie.
+  Turn it back on and check both return together.
 - **Artwork:** [Artwork + logo](artwork-and-logos.md) overlays the title logo
   on landscape art. **Thumbnail** uses an episode still or movie artwork.
   **Poster** shows the movie or series poster in portrait.

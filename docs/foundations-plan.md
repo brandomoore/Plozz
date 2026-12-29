@@ -3,9 +3,9 @@
 Make Plozz easier to understand, harder to implement incorrectly and easier
 to verify. Prefer observable evidence over assurances. Keep the process simple.
 
-**Next check-in:** Review the [pilot entries](features/README.md) and
-their evidence before expanding Phase 1. Defer new platforms until the final
-review.
+**Next check-in:** Review the [Continue Watching pilot](../.github/skills/plozz-verification/SKILL.md#continue-watching-pilot)
+before expanding Phase 1. The settings check alone doesn't establish row
+membership, resume or delivery. Defer new platforms until the final review.
 
 ## Working agreement
 

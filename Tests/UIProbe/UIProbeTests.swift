@@ -71,6 +71,9 @@ final class UIProbeTests: XCTestCase {
         case "settings":
             app.launchArguments = ["--settings-interaction-fixture"]
             ready = "settings-category-appearance"
+        case "home-settings":
+            app.launchArguments = ["--settings-interaction-fixture", "--libraries-in-more"]
+            ready = "settings-category-editHome"
         case "navigation":
             app.launchArguments = ["--navigation-interaction-fixture", "--navigation-scroll-fixture"]
             ready = "Search"

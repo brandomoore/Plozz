@@ -78,16 +78,14 @@ evidence requires it. Do not describe a focused run, skipped test, or missing
 result as a full pass.
 
 At each meaningful UI handoff (feature, fix or revision), run the
-[visual review workflow](docs/screenshots.md#feature-review) and **show the
+[visual review workflow](docs/feature-review.md) and **show the
 result inline**. Scope feedback rounds to what changed, include motion when
 it matters, and follow the small-change and reuse rules there. Never substitute
 another screen or present stale evidence as current.
 
-For observing real behaviour on a simulator or a physical device — log capture,
-frame recording, in-app presentation diagnostics, and which paths need a human —
-follow [agent device debugging](docs/agent-device-debugging.md). It records the
-constraints (locked devices, unavailable screen recording, ~2.4 s screenshots) and
-the rule that transient states are gated on data, never on timers.
+To verify a user journey, use [plozz-verification](.github/skills/plozz-verification/SKILL.md).
+Check instructions against the running product. Gate transient states on data,
+never on timers. Use [physical checks](docs/physical-device-checks.md) for hardware.
 
 For performance work, measure the real workload before and after under comparable
 conditions. Explain CPU, memory, I/O, and cancellation tradeoffs; a benchmark must

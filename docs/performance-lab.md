@@ -2312,7 +2312,7 @@ version, network condition, provider, or larger library.
 Explicitly select `channels-live-emby`, `channels-live-jellyfin`,
 `channels-live-plex`, `channels-live-mixed` (Emby and Plex together) or
 `channels-live-silo` with the
-[read-only Home broker](testing-policy.md#live-watch-state-verification).
+[read-only Home broker](live-checks.md#live-watch-state-verification).
 Use only accounts authorized for complete library scans. The first four
 scenarios run one warmup and five measured generations with new local stores,
 reusing authenticated providers. Counters separate catalog reads, grouping,
@@ -2364,7 +2364,7 @@ reload and projection took 214 ms after the change.
 
 #### Live server row filters
 
-The opt-in workload uses the [read-only Home broker](testing-policy.md#live-watch-state-verification).
+The opt-in workload uses the [read-only Home broker](live-checks.md#live-watch-state-verification).
 With `PLOZZ_LIVE_HOME_BROKER` set and an owned simulator:
 
 ```sh

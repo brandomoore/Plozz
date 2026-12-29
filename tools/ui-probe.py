@@ -27,7 +27,7 @@ RUNS = ROOT / ".build/ui-probes"
 PLATFORMS = {
     "tv": ("tvos", "PlozzTVProbeTests", ("navigation", "rails", "showcase", "detail", "appearance", "cards", "playback")),
     **dict.fromkeys(("iphone", "ipad", "duo"),
-                    ("ios", "PlozziOSProbeTests", ("settings", "navigation", "detail", "appearance", "cards", "playback"))),
+                    ("ios", "PlozziOSProbeTests", ("settings", "home-settings", "navigation", "detail", "appearance", "cards", "playback"))),
     "mac": ("macos", "PlozzMacOffscreenTests", ("controls",)),
 }
 TV_HOST = "com.thatcube.Plozz.FocusHost"

@@ -18,7 +18,7 @@ sources. Include shared and mixed-source effects, or explain why not applicable.
 <!-- Give exact commands and pass/fail/skip results, plus a short manual recipe:
 setup, actions, expected and actual behavior. Include regression coverage
 and any untested combinations. For UI changes, a sanitized screenshot or
-short clip is appreciated but optional (docs/screenshots.md#feature-review).
+short clip is appreciated but optional (docs/feature-review.md).
 Distinguish fixtures/live servers and simulators/physical devices. -->
 
 ## Review
