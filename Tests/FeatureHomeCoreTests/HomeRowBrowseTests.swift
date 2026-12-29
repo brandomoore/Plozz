@@ -206,6 +206,41 @@ final class HomeRowBrowseTests: XCTestCase {
         XCTAssertNil(refreshed.refreshedForHistoryChange())
     }
 
+    func testContinueWatchingReservesItsSlotAcrossLateSnapshotAndLibraryMatch() async throws {
+        for matches in [true, false] {
+            let history = TrackerWatchHistory(enabled: true)
+            history.preparingSnapshot = true
+            let gate = PageGate()
+            let movie = MediaItem(id: "film", title: "Film", kind: .movie, runtime: 1000,
+                                  providerIDs: ["Tmdb": matches ? "12" : "13"])
+            let provider = BrowseFactoryProvider([movie], trackerWatchHistory: history)
+            let account = ResolvedAccount(account: Account(id: "one", from: provider.session), provider: provider)
+            let home = HomeViewModel(accounts: [account], layoutStore: InMemoryHomeLayoutStore(), prepareVisibility: {
+                if !history.observations.isEmpty { _ = await gate.wait() }
+            })
+            defer { home.invalidate() }
+            await home.load()
+            XCTAssertTrue(home.hasCompletedLiveLoad)
+            XCTAssertTrue(home.loadingRows.contains(.continueWatching))
+            XCTAssertFalse(home.hasLiveContinueWatching)
+            let snapshot = try TrackerHistorySnapshot(trackerID: "trakt", connectionID: "viewer",
+                observations: [.init(recordID: "resume/1", kind: .movie, identities: [.external(source: "tmdb", value: "12")],
+                                     fact: .pausedProgress(30, at: Date()))], expectedCount: 1)
+            history.install(.init([snapshot]))
+            history.preparingSnapshot = false
+            XCTAssertTrue(home.loadingRows.contains(.continueWatching))
+            await gate.waitUntilStarted()
+            let rows = HomeRow.rows(for: try XCTUnwrap(home.state.value), isLibraryVisible: { _ in true },
+                                    loadingRows: home.loadingRows)
+            XCTAssertGreaterThan(rows.first { $0.kind == .continueWatching }?.loadingPlaceholderCount ?? 0, 0)
+            await gate.finish(.init(items: [], nextOffset: nil))
+            let deadline = ContinuousClock.now + .seconds(3)
+            while home.isRefreshing && ContinuousClock.now < deadline { await Task.yield() }
+            XCTAssertFalse(home.loadingRows.contains(.continueWatching))
+            XCTAssertEqual(home.state.value?.continueWatching.map(\.id), matches ? ["film"] : [])
+        }
+    }
+
     func testTrackerDismissalRetainsOtherHomeCardsUntilReloadAndClearsOnDisconnect() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let key = UUID().uuidString

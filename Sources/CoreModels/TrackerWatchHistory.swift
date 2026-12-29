@@ -34,6 +34,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     @MainActor public private(set) var refreshGeneration: UInt64 = 0
     @MainActor package private(set) var writeGeneration: UInt64?
     @MainActor public var refreshFailed = false
+    @MainActor package var preparingSnapshot = false
     @MainActor private var dismissalKey: String?
     @MainActor private var dismissed: [String: Date] = [:]
     @MainActor private var removePause: ((TrackerHistoryObservation?) async throws -> Void)?
@@ -48,7 +49,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         let restored = key.flatMap { UserDefaults.standard.dictionary(forKey: $0) as? [String: Date] } ?? [:]
         guard replacingConnection || restored != dismissed else { return }
         dismissed = restored
-        authorityRevision &+= 1
+        if replacingConnection { authorityRevision &+= 1 }
         revision &+= 1
     }
 
@@ -110,6 +111,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     @MainActor public func setEnabled(_ enabled: Bool) {
         guard self.enabled != enabled else { return }
         lock.withLock { index = enabled ? Index([]) : nil }
+        preparingSnapshot = false
         refreshFailed = false
         refreshGeneration &+= 1
         authorityRevision &+= 1

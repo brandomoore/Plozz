@@ -200,6 +200,10 @@ tracker connections until newer playback, including suggestions without a
 Trakt pause. A failed Trakt removal leaves the card available to retry.
 Home removes the dismissed title in place while refreshing the same viewer's
 history. A connection or history-mode change still withdraws the old rows.
+On tvOS, removing the card anchoring a long row keeps its neighbours rendered
+at the current scroll position.
+On launch, Continue Watching keeps its placeholder through the first tracker
+read and library match. An empty result before the tracker responds is provisional.
 Search and Discover update loaded cards as tracker history changes. After a
 series selection, the card shows completion only when tracker history confirms
 every eligible episode in that library selection, not just a matching count.

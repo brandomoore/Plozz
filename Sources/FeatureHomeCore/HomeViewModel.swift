@@ -284,6 +284,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     public private(set) var state: LoadState<Content> {
         get {
             guard historyVersion.authority == trackerWatchHistory?.authorityRevision else { return .idle }
+            if case .empty = loadedState, awaitingTrackerRows { return .loaded(Content()) }
             if !isHistoryCurrent, let content = loadedState.value {
                 return .loaded(filteringTrackerDismissals(content))
             }
@@ -311,6 +312,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     fileprivate final class LiveFeeds {
         var received: Set<HomeRowKind> = []
         var completed = false
+        var matchedTrackerAuthority: UInt64?
     }
 
     private let liveFeeds = LiveFeeds()
@@ -359,15 +361,29 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// that their complete live contents are still arriving.
     public private(set) var isRefreshing = false
     public private(set) var isRefreshingContinueWatching = false
-    public private(set) var loadingRows: Set<HomeRowKind> = []
+    private var pendingLoadRows: Set<HomeRowKind> = []
+    // An empty server pass can settle before the first tracker snapshot. Keep
+    // its slot through the subsequent library match, not just the network read.
+    private var awaitingTrackerRows: Bool {
+        guard let history = trackerWatchHistory, history.enabled, !accounts.isEmpty,
+              liveFeeds.matchedTrackerAuthority != history.authorityRevision,
+              loadedState.value?.continueWatching.isEmpty != false else { return false }
+        return history.preparingSnapshot || !history.observations.isEmpty
+    }
+
+    public var loadingRows: Set<HomeRowKind> {
+        awaitingTrackerRows ? pendingLoadRows.union([.continueWatching]) : pendingLoadRows
+    }
     /// Cached cards can remove a row placeholder before its live answer arrives.
     /// A provisional opener needs the real feed, including a confirmed empty history.
     public var pendingHeroFeeds: Set<HomeRowKind> {
-        hasCompletedHomeLoad ? [] : Set(HomeRowKind.allCases).subtracting(liveFeeds.received)
+        var pending = hasCompletedHomeLoad ? [] : Set(HomeRowKind.allCases).subtracting(liveFeeds.received)
+        if awaitingTrackerRows { pending.insert(.continueWatching) }
+        return pending
     }
     public private(set) var rowFailures: [HomeRowKind: AppError] = [:]
     public private(set) var continueWatchingDiagnostic: LibraryLoadDiagnostic?
-    public var hasLiveContinueWatching: Bool { hasReceivedLiveContent }
+    public var hasLiveContinueWatching: Bool { hasReceivedLiveContent && !awaitingTrackerRows }
     /// Diagnostic-only; a cold durable store is unknown until preparation finishes.
     public var hasPersistedSnapshot: Bool { cachedRows != nil }
     /// Whether a live aggregation has completed at least once in this session.
@@ -794,7 +810,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 self.state = .loaded(planningRows(in: cached))
                 self.isShowingCachedSnapshot = true
                 if !accounts.isEmpty {
-                    loadingRows = pendingRows(in: cached)
+                    pendingLoadRows = pendingRows(in: cached)
                 }
             }
         }
@@ -1107,7 +1123,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         if publishesProgress, !accounts.isEmpty {
             rowFailures = [:]
             continueWatchingDiagnostic = nil
-            loadingRows = pendingRows(in: previousContent ?? Content())
+            pendingLoadRows = pendingRows(in: previousContent ?? Content())
             state = .loaded(loadingPresentationContent)
         } else if showLoadingState, !isShowingCachedSnapshot {
             state = .loading
@@ -1300,7 +1316,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         } else {
             nextMDBListRefresh = nil
         }
-        loadingRows = []
+        pendingLoadRows = []
+        settleTrackerRows()
         rowFailures = loadFailures
         continueWatchingDiagnostic = loadContinueWatchingDiagnostic
         if content.isEmpty, accounts.isEmpty {
@@ -1447,6 +1464,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         planningRows(in: state.value ?? Content())
     }
 
+    private func settleTrackerRows() {
+        if let history = trackerWatchHistory, !history.observations.isEmpty {
+            liveFeeds.matchedTrackerAuthority = history.authorityRevision
+        }
+    }
+
     private func pendingRows(in content: Content) -> Set<HomeRowKind> {
         // Cached discovery can paint immediately; resume targets need live history.
         var pending = Set(HomeRowKind.allCases).subtracting(liveFeeds.received)
@@ -1538,6 +1561,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             }
             hasReceivedLiveContent = progress.failures[.continueWatching] == nil
                 || !progress.content.continueWatching.isEmpty
+            settleTrackerRows()
             isRefreshingContinueWatching = false
         }
         var content = state.value ?? Content()
@@ -1645,7 +1669,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 rowsAwaitingRetry.remove(kind)
             }
         }
-        if loadingRows != pendingRows { loadingRows = pendingRows }
+        if pendingLoadRows != pendingRows { pendingLoadRows = pendingRows }
         let publication = PerformanceDiagnostics.shared.begin(.homePublish)
         if state.value != content { state = .loaded(content) }
         publication?.finish(.succeeded)

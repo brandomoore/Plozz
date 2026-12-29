@@ -378,10 +378,13 @@ public struct MediaRowView: View {
 
     @Environment(\.plozzMetrics) private var metrics
     @State private var activity = MediaRowActivity()
-    @State private var resumeWindowAnchor: String?
+    @State private var resumeWindowAnchor: (id: String, index: Int)?
     private static let resumeWindowStep = 4
     private var resumeAnchorIndex: Int {
-        resumeWindowAnchor.flatMap { itemIndexByID[$0] } ?? 0
+        guard let anchor = resumeWindowAnchor else { return 0 }
+        // Removing the anchor leaves the scroll offset in place. Keep its
+        // neighbours mounted there instead of rendering only the first screen.
+        return itemIndexByID[anchor.id] ?? min(anchor.index, max(0, items.count - 1))
     }
     private var resumeWindowCenter: Int {
         let anchor = resumeAnchorIndex
@@ -1669,8 +1672,9 @@ public struct MediaRowView: View {
         // (focus actually left the row, up to the season bar).
         guard let newValue else { return }
         if usesResumeWindow, let index = itemIndexByID[newValue],
-           abs(index - resumeAnchorIndex) >= Self.resumeWindowStep {
-            resumeWindowAnchor = newValue
+           abs(index - resumeAnchorIndex) >= Self.resumeWindowStep
+            || resumeWindowAnchor.map({ itemIndexByID[$0.id] == nil }) == true {
+            resumeWindowAnchor = (newValue, index)
         }
         if !activity.hasBrowsedSinceTargetChange { activity.hasBrowsedSinceTargetChange = true }
         if let direction = stagedPosterShelf?.takeDirection(in: layoutDirection), let item = itemByID[newValue] {

@@ -1393,13 +1393,19 @@ private struct ProductionHomeContent: View {
 @MainActor
 private final class ProductionHomeActions: MediaItemActionHandling {
     private(set) var performed: [MediaItemAction] = []
+    weak var home: HomeViewModel?
 
     func actions(for item: MediaItem, context: MediaItemActionContext) -> [MediaItemAction] {
-        MediaItemActionCatalog.actions(for: item, supportsWatchState: true, supportsWatchlist: true, context: context)
+        let actions = MediaItemActionCatalog.actions(for: item, supportsWatchState: true, supportsWatchlist: true, context: context)
+        return ProcessInfo.processInfo.arguments.contains("--remove-only-menu")
+            ? actions.filter { $0 == .removeFromContinueWatching } : actions
     }
 
     func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
         performed.append(action)
+        if action == .removeFromContinueWatching {
+            home?.applyWatchedState(.init(itemIDs: [item.id], resumePosition: 0, item: item))
+        }
     }
 }
 
@@ -1549,6 +1555,7 @@ private final class ProductionHomeState {
                 return [:]
             }
         )
+        actions.home = model
         var settings = heroSettings.settings
         settings.isEnabled = !ProcessInfo.processInfo.arguments.contains("--hero-disabled-home")
         settings.sources = [.continueWatching, .recentlyAdded]

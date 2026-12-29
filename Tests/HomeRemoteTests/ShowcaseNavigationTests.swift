@@ -1506,7 +1506,7 @@ final class ShowcaseNavigationTests: XCTestCase {
             let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
             app.launchArguments = [
                 "--production-home-fixture", "--pinned-home", "--home-performance-fixture",
-                "--home-menu-control", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                "--home-menu-control", "--remove-only-menu", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                 "--continue-watching-action-probe", "--focus-trail", "--showcase-focus-trail",
                 "-PlozzHardwareTier", "standard"
             ] + layout
@@ -1542,7 +1542,21 @@ final class ShowcaseNavigationTests: XCTestCase {
                 waitForStableCard(in: app)
             }
             XCTAssertEqual(focusedCard(in: app).label, "Fixture movie 74")
-            let reversed = try hold(.left, from: 74, step: -1)
+            remote.press(.left)
+            remote.press(.left)
+            waitForStableCard(in: app)
+            XCTAssertEqual(focusedCard(in: app).label, "Fixture movie 72")
+            remote.press(.select, forDuration: 0.6)
+            let dismissal = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", "Remove from Continue Watching")).firstMatch
+            XCTAssertTrue(dismissal.waitForExistence(timeout: 5))
+            remote.press(.select)
+            waitForStableCard(in: app)
+            let remaining = focusedCard(in: app)
+            let index = try XCTUnwrap(Int(remaining.label.dropFirst("Fixture movie ".count)))
+            XCTAssertTrue((65...74).contains(index) && app.frame.contains(remaining.frame))
+            XCTAssertFalse(app.buttons["Fixture movie 72"].exists)
+            let reversed = try hold(.left, from: index, step: -1)
             remote.press(.select, forDuration: 0.6)
             let remove = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "label == %@", "Remove from Continue Watching")).firstMatch

@@ -63,9 +63,16 @@ package final class TrackerWatchHistoryLoader {
         let state = withObservationTracking { current() } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
-        guard let (next, history) = state, next != request else { return }
+        guard let (next, history) = state else {
+            load?.cancel()
+            owner?.preparingSnapshot = false
+            request = nil
+            return
+        }
+        guard next != request else { return }
         load?.cancel()
         if owner !== history {
+            owner?.preparingSnapshot = false
             owner?.replace(snapshots: [])
             owner = history
             cache.removeAll()
@@ -101,6 +108,7 @@ package final class TrackerWatchHistoryLoader {
             try validate()
         }
         if next.connections.isEmpty { history.refreshFailed = false }
+        history.preparingSnapshot = next.foreground && !next.connections.isEmpty && cache.isEmpty
         guard next.foreground, !next.connections.isEmpty else { return }
         load = Task(priority: .utility) { [weak self] in
             guard let self else { return }
@@ -167,6 +175,7 @@ package final class TrackerWatchHistoryLoader {
                 installedRevision = history.revision
             }
             history.refreshFailed = failed
+            history.preparingSnapshot = false
             guard needsMappings, let mappings = await mappingStore.mappings(), mappings !== animeMappings,
                   !Task.isCancelled, current()?.0 == next else { return }
             let enriched = await Self.index(Array(fresh.values), mappings: mappings)
