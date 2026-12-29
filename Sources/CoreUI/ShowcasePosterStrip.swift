@@ -226,7 +226,7 @@ struct ShowcasePosterStrip: UIViewRepresentable {
         private var select: ((MediaItem) -> Void)?
         private var environment = EnvironmentValues()
         private var title = NativePosterText.content("")
-        private var subtitle: String?
+        private var subtitle: String? // l10n:content — provider metadata and preformatted runtime
         private var indicators: NativePosterIndicators?
         private var artworkKey: String?
         private var artwork: UIImage?
