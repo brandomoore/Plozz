@@ -114,7 +114,6 @@ struct MacPageTransition: NSViewRepresentable {
     let depth: Int
     var sharesHomeHero = false
     var heroScroll: MacHeroScroll?
-    var sidebar: MacSidebarPresentation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     final class Anchor: NSView {
@@ -149,7 +148,6 @@ struct MacPageTransition: NSViewRepresentable {
     func makeNSView(context: Context) -> Anchor { Anchor() }
 
     func updateNSView(_ anchor: Anchor, context: Context) {
-        sidebar?.anchor = anchor
         defer { anchor.depth = depth; anchor.stack = stack; anchor.sharesHomeHero = sharesHomeHero }
         guard let previous = anchor.depth else { return }
         guard previous != depth || anchor.stack != stack || reduceMotion else { return }

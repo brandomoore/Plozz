@@ -360,7 +360,7 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(fits.count, 4, "Missed live rail resize: \(fits)")
     }
 
-    func testLoadedHomeFitsOnceWhileTheSidebarSlidesInBothDirections() async throws {
+    func testLoadedHomeMovesWithSidebarAndFitsCardsOnceInBothDirections() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -428,13 +428,11 @@ final class MacNavigationSettingsTests: XCTestCase {
         let full = host.bounds.width
         XCTAssertLessThan(pinned, full)
         for collapsed in [true, false] {
-            var pageWidths: Set<CGFloat> = []
+            var positions: Set<CGFloat> = []
             var railWidths: Set<CGFloat> = [document.bounds.width]
-            var sawSlide = false
             let deadline = ContinuousClock.now + .seconds(3)
             try queueClick(window, at: toggle)
             repeat {
-                if let width = sidebar.detailWidth { pageWidths.insert(width) }
                 railWidths.insert(document.bounds.width)
                 if let layer = document.layer?.presentation(), let parent = host.layer?.presentation() {
                     let x = layer.convert(layer.bounds, to: parent).minX
@@ -444,33 +442,31 @@ final class MacNavigationSettingsTests: XCTestCase {
                     XCTAssertEqual(square.width, 100, accuracy: 0.1)
                     XCTAssertEqual(square.height, 100, accuracy: 0.1)
                     XCTAssertNil(detail.layer?.animation(forKey: kCATransition))
-                    if let slide = column.layer?.animation(forKey: kCATransition) as? CATransition {
-                        XCTAssertEqual(slide.type, collapsed ? .reveal : .moveIn)
-                        sawSlide = true
-                    } else if sawSlide, abs(x - (collapsed ? first : last)) < 0.5,
+                    if x > first + 4, x < last - 4 { positions.insert(x.rounded()) }
+                    if sidebar.fittingWidth == nil, abs(x - (collapsed ? first : last)) < 0.5,
                        split.isSubviewCollapsed(column) == collapsed { break }
                 }
                 try await Task.sleep(for: .milliseconds(8))
             } while ContinuousClock.now < deadline
-            XCTAssertTrue(sawSlide)
+            XCTAssertGreaterThan(positions.count, 2, "The page snapped ahead of the sidebar")
             XCTAssertEqual(split.isSubviewCollapsed(column), collapsed)
             XCTAssertEqual(sidebar.detailWidth, collapsed ? full : pinned)
-            XCTAssertEqual(pageWidths, [pinned, full], "The divider laid out intermediate pages")
+            XCTAssertNil(sidebar.fittingWidth)
             XCTAssertEqual(railWidths.count, 2, "The rail reflowed during motion: \(railWidths)")
             XCTAssertTrue(rail.documentView === document && document.window === window)
         }
         sidebar.toggle()
         let deadline = ContinuousClock.now + .seconds(2)
-        while column.layer?.animation(forKey: kCATransition) == nil, ContinuousClock.now < deadline {
+        while sidebar.detailWidth == pinned, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(8))
         }
-        XCTAssertNotNil(column.layer?.animation(forKey: kCATransition))
+        XCTAssertNotEqual(sidebar.detailWidth, pinned)
         sidebar.toggle(reduceMotion: true)
         while sidebar.detailWidth != pinned, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(8))
         }
         XCTAssertEqual(sidebar.detailWidth, pinned)
-        XCTAssertNil(column.layer?.animation(forKey: kCATransition))
+        XCTAssertNil(sidebar.fittingWidth)
     }
 
     func testFloatingSidebarMotionKeepsDetailAtFullWidth() async throws {

@@ -10,24 +10,26 @@ final class MacSidebarPresentation {
     private static let hoverWidth: CGFloat = 8
     static let defaultWidth: CGFloat = 205
     private static let duration = 0.2
-    @ObservationIgnored weak var anchor: MacPageTransition.Anchor?
-    var width = defaultWidth
+    @ObservationIgnored var windowWidth: CGFloat? {
+        didSet { finishResize() }
+    }
+    var width = defaultWidth {
+        didSet { if width != oldValue { finishResize() } }
+    }
     private(set) var detailWidth: CGFloat?
-    @ObservationIgnored private var pendingToggle = false
+    @ObservationIgnored private(set) var fittingWidth: CGFloat?
+    @ObservationIgnored private var queuedReduceMotion: Bool?
 
     func layoutDetail(_ width: CGFloat) {
         detailWidth = width
-        guard pendingToggle else { return }
-        pendingToggle = false
-        guard width > 0, let split = anchor?.splitView,
-              let column = split.arrangedSubviews.first?.layer else { return }
-        let motion = CATransition()
-        motion.type = columns == .detailOnly ? .reveal : .moveIn
-        let leadingLeft = split.userInterfaceLayoutDirection == .leftToRight
-        motion.subtype = (columns == .detailOnly) == leadingLeft ? .fromRight : .fromLeft
-        motion.duration = Self.duration
-        motion.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        column.add(motion, forKey: kCATransition)
+        if let fittingWidth, abs(width - fittingWidth) < 0.5 { finishResize() }
+    }
+
+    private func finishResize() {
+        fittingWidth = nil
+        guard let queuedReduceMotion else { return }
+        self.queuedReduceMotion = nil
+        Task { @MainActor in self.toggle(reduceMotion: queuedReduceMotion) }
     }
 
     var columns: NavigationSplitViewVisibility = .automatic {
@@ -43,9 +45,18 @@ final class MacSidebarPresentation {
 
     func toggle(reduceMotion: Bool = false) {
         guard !isPinning else { return }
-        let split = anchor?.splitView
-        pendingToggle = !reduceMotion && !isPeeking && detailWidth != nil && split != nil
-        split?.arrangedSubviews.first?.layer?.removeAnimation(forKey: kCATransition)
+        // AppKit ignores a second column change before the divider settles.
+        if fittingWidth != nil {
+            queuedReduceMotion = queuedReduceMotion == nil ? reduceMotion : nil
+            return
+        }
+        let target: NavigationSplitViewVisibility = columns == .detailOnly ? .all : .detailOnly
+        // AppKit moves both columns together. Fit Home cards once, not at every
+        // intermediate divider position, and let any live resize take over.
+        if !reduceMotion, let full = windowWidth, let detailWidth, full > width {
+            let end = target == .all ? full - width : full
+            if abs(detailWidth - end) >= 0.5 { fittingWidth = end }
+        }
         if isPeeking && !reduceMotion {
             // Dock the visible panel while the split view makes room underneath it.
             withAnimation(.easeInOut(duration: Self.duration), completionCriteria: .removed) {
@@ -60,13 +71,9 @@ final class MacSidebarPresentation {
                 }
             }
         }
-        // Animating columnVisibility asks every scroll view, hero and grid to
-        // lay out again at each divider position. Commit only the final geometry.
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            columns = columns == .detailOnly ? .all : .detailOnly
-        }
+        var transaction = Transaction(animation: reduceMotion ? nil : .snappy(duration: Self.duration))
+        transaction.disablesAnimations = reduceMotion
+        withTransaction(transaction) { columns = target }
     }
 
     func hover(_ phase: HoverPhase) {
@@ -107,6 +114,7 @@ struct MacSidebarSplit<Sidebar: View, Detail: View>: View {
                 .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(min: 160, ideal: MacSidebarPresentation.defaultWidth, max: 300)
         } detail: { detail }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { presentation.windowWidth = $0 }
     }
 }
 

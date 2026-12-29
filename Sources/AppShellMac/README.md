@@ -685,8 +685,8 @@ Home resolves the preferred backdrop or its fallback before sliding and keeps
 the same image when the slide lands.
 Close, minimize and fullscreen stay in the top-left corner and show their
 colors on hover. Use **Toggle Sidebar** beside them or Control-Command-S
-to hide or pin the sidebar. The page fits the destination width once, then
-only the sidebar slides. Artwork and text stay unscaled, and rows do not reflow per frame.
+to hide or pin the sidebar. The native split view moves the page and sidebar
+together. Home rows fit their cards to the destination width once per toggle.
 Dragging the divider or resizing the window still uses the live width.
 When hidden, move the pointer to the left edge of the window to reveal
 the sidebar over the current page at its last pinned width. The rounded

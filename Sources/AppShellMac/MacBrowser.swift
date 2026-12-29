@@ -307,6 +307,7 @@ struct MacBrowser: View {
             .navigationBarBackButtonHidden(sidebar.peekMounted)
             .macContentScheme()
             .safeAreaPadding(.bottom, musicInset)
+            .environment(sidebar)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebar.layoutDetail($0) }
             .id(current)
             .id(activation)
@@ -316,7 +317,7 @@ struct MacBrowser: View {
         .background {
             MacPageBackground()
             MacPageTransition(stack: activation, depth: presentedDepth,
-                              sharesHomeHero: current == .home && sharesHomeHero, heroScroll: heroScroll, sidebar: sidebar)
+                              sharesHomeHero: current == .home && sharesHomeHero, heroScroll: heroScroll)
             Button("Toggle Sidebar") { sidebar.toggle(reduceMotion: reduceMotion) }
                 .keyboardShortcut("s", modifiers: [.control, .command])
                 .frame(width: 0, height: 0).clipped().accessibilityHidden(true).allowsHitTesting(false)
@@ -2951,6 +2952,7 @@ struct MacCardRail<Cards: View>: View {
     private var inset: CGFloat { editingHome ? MacPageLayout.spacing : MacRailLayout.inset }
     @Environment(\.macCardScale) private var scale
     @Environment(\.macHomeRailLayout) private var isHome
+    @Environment(MacSidebarPresentation.self) private var sidebar: MacSidebarPresentation?
     @Environment(\.macEditingHome) private var editingHome
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var leadingID: Subview.ID?
@@ -3029,7 +3031,9 @@ struct MacCardRail<Cards: View>: View {
             pendingPage = nil
             if phase == .idle { scroll(to: target) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width - inset } action: { width in
+        .onGeometryChange(for: CGFloat.self) { $0.size.width - inset } action: { measured in
+            let target = isHome && !editingHome ? sidebar?.fittingWidth : nil
+            let width = target.map { $0 - inset } ?? measured
             guard width != viewportWidth else { return }
             if viewportWidth == nil, let initialIndex, initialIndex > 0, !cells.isEmpty {
                 let fitted = MacRailLayout(width: width, preferredWidth: preferredWidth, scale: scale, home: isHome)
