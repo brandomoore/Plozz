@@ -477,7 +477,10 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   remains on the real navigation stack, removes its cover/input guard, and keeps
   its controls focusable. Older transition completions cannot finish a newer pop.
   On Apple TV, the resting movie hero fills the screen without a row heading
-  or artwork peeking in. Down reveals the same centered logo (or
+  or artwork peeking in. Initial focus on Play or Resume must not move the
+  page. A Down press during a native movie push transfers once to the first
+  available row when it is ready; reversing direction cancels the request.
+  Down reveals the same centered logo (or
   title) as a series. Extras, Cast & Crew or Related leads according to what
   is present. Short rows keep their natural height. Moving deeper scrolls
   normally; returning to the first row restores the logo above it.

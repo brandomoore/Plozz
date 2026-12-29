@@ -372,7 +372,6 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
         var isActive = false
         var reduceMotion = false
         private weak var scrollView: UIScrollView?
-        private var wasScrollEnabled: Bool?
         private var focusLeftBrowser = false
         private var pageReturnInFlight = false
         private var pageReturnGeneration: UInt = 0
@@ -402,8 +401,10 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
             if let scroll = enclosingScrollView {
                 if scrollView !== scroll {
                     restore()
+                    // The resting movie hero already owns the scroll lock.
+                    // Do not save that temporary state and reapply it over Cast.
+                    guard scroll.isScrollEnabled else { return }
                     scrollView = scroll
-                    wasScrollEnabled = scroll.isScrollEnabled
                 }
                 scroll.isScrollEnabled = false
             }
@@ -470,9 +471,8 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
         }
 
         func restore() {
-            if let wasScrollEnabled { scrollView?.isScrollEnabled = wasScrollEnabled }
+            scrollView?.isScrollEnabled = true
             scrollView = nil
-            wasScrollEnabled = nil
         }
 
         func stop() {

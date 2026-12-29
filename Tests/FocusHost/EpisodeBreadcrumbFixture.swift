@@ -23,7 +23,14 @@ struct EpisodeBreadcrumbFixture: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Button("Go to Episode") { path.append(model.provider.episode) }
+            Button(model.provider.movie ? "Go to Movie" : "Go to Episode") {
+                if model.provider.movie {
+                    let movie = model.provider.series
+                    withCinematicDetailNavigation(for: movie) { path.append(movie) }
+                } else {
+                    path.append(model.provider.episode)
+                }
+            }
                 .navigationDestination(for: MediaItem.self) { item in
                     ItemDetailView(
                         viewModel: item.kind == .episode ? model.episode : model.show,
@@ -38,6 +45,9 @@ struct EpisodeBreadcrumbFixture: View {
                     .mediaItemActionHandler(model.actions)
                     .environment(\.seasonRequestContextID, model.actions.contextID)
                     .overlay(alignment: .topTrailing) {
+                        if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
+                            MovieOpeningProbe().frame(width: 2, height: 2)
+                        }
                         if !model.provider.movie {
                             Text(verbatim: "\(item.id)|\(item.seasonID ?? "-")|\(item.sourceAccountID ?? "-")")
                                 .accessibilityIdentifier("breadcrumb-route")
@@ -74,7 +84,7 @@ struct EpisodeBreadcrumbFixture: View {
             episodeDescriptionsOnFocus: ProcessInfo.processInfo.arguments.contains("--descriptions-on-focus")
         ))
         .preferredColorScheme(.dark)
-        .detailNavigationZoom(isEnabled: true)
+        .detailNavigationZoom(isEnabled: !ProcessInfo.processInfo.arguments.contains("--manual-movie-entry"))
         .background {
             if ProcessInfo.processInfo.arguments.contains("--trace-menu-appearance") {
                 MenuAppearanceProbe()
@@ -87,6 +97,7 @@ struct EpisodeBreadcrumbFixture: View {
             entered = true
             if seriesNavigation {
                 await model.prepareRelated()
+                if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") { return }
                 DetailTransitionNavigation.prepare(for: model.provider.series)
                 path.append(model.provider.series)
                 return
@@ -131,6 +142,46 @@ struct EpisodeBreadcrumbFixture: View {
     }
 }
 
+private struct MovieOpeningProbe: UIViewRepresentable {
+    func makeUIView(context: Context) -> Probe { Probe() }
+    func updateUIView(_ view: Probe, context: Context) {}
+
+    final class Probe: UIView {
+        private var link: CADisplayLink?
+        private var maximum: CGFloat = 0
+        private weak var page: UIScrollView?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            link?.invalidate()
+            guard window != nil else { return }
+            isAccessibilityElement = true
+            accessibilityIdentifier = "movie-open-drift"
+            accessibilityTraits = .staticText
+            link = CADisplayLink(target: self, selector: #selector(sample))
+            link?.add(to: .main, forMode: .common)
+        }
+
+        @objc private func sample() {
+            guard let window else { return }
+            if page == nil {
+                var stack = [window as UIView]
+                while let view = stack.popLast() {
+                    if let scroll = view as? UIScrollView, scroll.bounds.height >= 900, scroll.contentSize.height > 1080 {
+                        page = scroll
+                        break
+                    }
+                    stack.append(contentsOf: view.subviews)
+                }
+            }
+            guard let page, let layer = page.layer.presentation() else { return }
+            // Keep the peak, not just the settled position after a correction.
+            maximum = max(maximum, abs(layer.bounds.minY + page.adjustedContentInset.top))
+            accessibilityValue = "\(Int(maximum.rounded()))"
+        }
+    }
+}
+
 @MainActor
 private final class EpisodeBreadcrumbModel {
     let provider: EpisodeBreadcrumbProvider
@@ -162,7 +213,12 @@ private final class EpisodeBreadcrumbModel {
             resolver: RelatedTitlesResolver(providers: []), store: relatedStore,
             search: { _, _ in related }
         )
-        show = Self.detail(provider.series, provider: provider, relatedTitlesLoader: loader)
+        var seed = provider.series
+        if arguments.contains("--manual-movie-entry") {
+            seed.people = []
+            seed.overview = nil
+        }
+        show = Self.detail(seed, provider: provider, relatedTitlesLoader: loader)
     }
 
     var hasLoadedEpisodes: Bool {
@@ -327,6 +383,10 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
         item.locallyValidatedPlayableSource = !isDiscovery
         if movie {
             item.backdropURL = Self.movieBackdrop
+            if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
+                item.runtime = 7200
+                item.resumePosition = 1800
+            }
             if trailer { item.logoURL = Self.movieLogo }
         }
         if hasBrowser {
@@ -363,6 +423,9 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
 
     func extras(for itemID: String) async throws -> [MediaExtra] {
         guard movie, trailer, itemID == "show" else { return [] }
+        if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
+            try await Task.sleep(for: .milliseconds(850))
+        }
         return [MediaExtra(item: MediaItem(id: "clip", title: "Official Trailer", kind: .video), kind: .trailer)]
     }
     var episode: MediaItem {
@@ -385,7 +448,12 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
     func libraries() async throws -> [MediaLibrary] { [] }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
-    func item(id: String) async throws -> MediaItem { id == "show" ? series : episode }
+    func item(id: String) async throws -> MediaItem {
+        if movie, ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        return id == "show" ? series : episode
+    }
     func children(of itemID: String) async throws -> [MediaItem] {
         guard hasBrowser, !movie else { return [] }
         if delaysChildren { try await Task.sleep(for: .seconds(8)) }

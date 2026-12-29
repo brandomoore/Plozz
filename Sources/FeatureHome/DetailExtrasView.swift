@@ -22,6 +22,8 @@ struct DetailExtrasView: View {
     /// above. Defaults to the standard screen padding.
     var leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding
     var movieReceded: Binding<Bool>?
+    var movieHeroReady = false
+    @State private var openingFocus: (row: Row, request: UUID)?
     var onMovieRowEntered: (() -> Void)?
     var seriesReceded: Binding<Bool>?
     /// A series with a definitively empty season/episode browser has no lower
@@ -119,6 +121,14 @@ struct DetailExtrasView: View {
 
     private enum Row { case extras, cast, related }
 
+    private var openingRowReady: Bool {
+        guard movieHeroReady, firstRow != nil else { return false }
+        switch extrasState {
+        case .idle, .loading: return false
+        case .loaded, .empty, .failed: return true
+        }
+    }
+
     private var firstRow: Row? {
         if showsExtras && !extrasState.isLoading { return .extras }
         if !item.detailCredits.isEmpty { return .cast }
@@ -133,6 +143,7 @@ struct DetailExtrasView: View {
             // Only the leading row returns the page to the logo. Deeper
             // sections keep native scrolling and their intrinsic heights.
             SeriesBrowserRevealScrollGuard(isActive: false)
+                .padding(.top, MovieDetailStage.headingInset)
         }
         #endif
     }
@@ -152,6 +163,7 @@ struct DetailExtrasView: View {
                     )
                     .environment(\.plozzMetrics, .standard)
                     .background { movieEntry(.extras) }
+                    .environment(\.firstCardFocusRequest, openingFocus?.row == .extras ? openingFocus?.request : nil)
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
                         suppressesFocus: suppressesFocus
@@ -174,6 +186,7 @@ struct DetailExtrasView: View {
                         .focusSection()
                         #endif
                         .background { movieEntry(.cast) }
+                        .environment(\.firstCardFocusRequest, openingFocus?.row == .cast ? openingFocus?.request : nil)
                         .modifier(SeriesCastRevealModifier(
                             revealed: seriesContentRevealed,
                             suppressesFocus: suppressesFocus
@@ -189,6 +202,7 @@ struct DetailExtrasView: View {
                     )
                     .environment(\.plozzMetrics, .standard)
                     .background { movieEntry(.related) }
+                    .environment(\.firstCardFocusRequest, openingFocus?.row == .related ? openingFocus?.request : nil)
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
                         suppressesFocus: suppressesFocus
@@ -209,7 +223,14 @@ struct DetailExtrasView: View {
                 ))
                 .id("detail-extras-info")
             }
-            .modifier(MovieDetailStage(item: item, receded: movieReceded, onEntry: onMovieRowEntered))
+            .modifier(MovieDetailStage(
+                item: item, receded: movieReceded, onEntry: onMovieRowEntered,
+                rowsReady: openingRowReady,
+                requestFirstRow: {
+                    if let firstRow { openingFocus = (firstRow, UUID()) }
+                }
+            ))
+            .onChange(of: movieReceded?.wrappedValue) { _, _ in openingFocus = nil }
         }
     }
 }
@@ -218,9 +239,13 @@ private struct MovieDetailStage: ViewModifier {
     // Keep the first row reachable by native focus. Mask the part above the
     // fold instead of moving the whole focus target offscreen.
     private static let restingDrop: CGFloat = 685
+    // The masked heading overlaps Resume, but the cards below it do not.
+    static let headingInset: CGFloat = 44
     let item: MediaItem
     let receded: Binding<Bool>?
     let onEntry: (() -> Void)?
+    let rowsReady: Bool
+    let requestFirstRow: () -> Void
     #if os(tvOS)
     @Environment(\.detailEntranceSession) private var entrance
     #endif
@@ -229,10 +254,15 @@ private struct MovieDetailStage: ViewModifier {
     func body(content: Content) -> some View {
         #if os(tvOS)
         if let receded, let onEntry {
+            let opening = entrance?.blocksNavigation == true && entrance?.isClosing != true
             content
-                .disabled(entrance?.blocksNavigation == true && entrance?.isClosing != true)
+                .disabled(opening)
                 .background {
-                    NativeFocusRegionObserver(ignoresPresentedFocus: true, onFocusEntered: onEntry)
+                    MovieBrowserInput(
+                        item: item, opening: opening, ready: rowsReady,
+                        onDown: onEntry, onOpeningDown: requestFirstRow
+                    )
+                    .padding(.top, Self.headingInset)
                 }
                 .background(alignment: .top) {
                     DetailRecededLogo(item: item, isReceded: receded)
@@ -253,6 +283,66 @@ private struct MovieDetailStage: ViewModifier {
         #endif
     }
 }
+
+#if os(tvOS)
+private struct MovieBrowserInput: UIViewRepresentable {
+    let item: MediaItem
+    let opening: Bool
+    let ready: Bool
+    let onDown: () -> Void
+    let onOpeningDown: () -> Void
+
+    func makeUIView(context: Context) -> Observer {
+        let view = Observer()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: Observer, context: Context) {
+        view.input = self
+        view.consumeOpeningDownIfReady()
+    }
+
+    final class Observer: UIView {
+        var input: MovieBrowserInput?
+
+        func consumeOpeningDownIfReady() {
+            guard let window, let input, !input.opening,
+                  let presses = MovieOpeningPress.matching(input.item, in: window) else { return }
+            guard input.ready else { return }
+            guard presses.pendingDown else { presses.stop(); return }
+            DispatchQueue.main.async { [weak self, weak presses] in
+                guard let self, let presses, presses.pendingDown, window === self.window,
+                      let input = self.input, !input.opening, input.ready,
+                      MovieOpeningPress.matching(input.item, in: window) === presses else { return }
+                presses.stop()
+                input.onDown()
+                input.onOpeningDown()
+            }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            guard window != nil else { return }
+            consumeOpeningDownIfReady()
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(focusChanged(_:)), name: UIFocusSystem.didUpdateNotification, object: nil
+            )
+        }
+
+        @objc private func focusChanged(_ notification: Notification) {
+            // Resume can overlap the masked row's heading. Layout and initial
+            // focus are not Down events, even when the button is inside it.
+            guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
+                  context.focusHeading.contains(.down),
+                  NativeFocusRegion.contains(context.nextFocusedItem, in: self) else { return }
+            if let window, let input { MovieOpeningPress.matching(input.item, in: window)?.stop() }
+            input?.onDown()
+        }
+    }
+}
+#endif
 
 private struct SeriesCastRevealModifier: ViewModifier {
     @Binding var revealed: Bool

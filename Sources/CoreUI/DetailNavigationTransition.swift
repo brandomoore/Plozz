@@ -593,6 +593,12 @@ public enum DetailTransitionNavigation {
         for item: MediaItem, artworkSnapshot: UIImage? = nil, preservingVideo: Bool = false
     ) {
         guard let window = activeWindow else { return }
+        for old in window.gestureRecognizers?.compactMap({ $0 as? MovieOpeningPress }) ?? [] {
+            old.stop()
+        }
+        if item.kind == .movie, !isZoomEnabled(in: window) {
+            MovieOpeningPress(item: item).install(in: window)
+        }
         prepare(for: item, in: window, source: nil, artworkSnapshot: artworkSnapshot, preservingVideo: preservingVideo)
     }
 
@@ -1770,6 +1776,53 @@ enum DetailTransitionSnapshot {
     static func crop(_ image: UIImage, to frame: CGRect) -> UIImage? {
         guard let source = image.cgImage, let cropped = source.cropping(to: frame) else { return nil }
         return UIImage(cgImage: cropped)
+    }
+}
+
+/// A native push can temporarily remove the destination from its window.
+/// Observe, never consume, a Down that would otherwise miss both pages.
+@MainActor
+package final class MovieOpeningPress: UIGestureRecognizer {
+    private let itemID: String
+    private let accountID: String?
+    package private(set) var pendingDown = false
+
+    init(item: MediaItem) {
+        itemID = item.id
+        accountID = item.sourceAccountID
+        super.init(target: nil, action: nil)
+        allowedTouchTypes = []
+        allowedPressTypes = [UIPress.PressType.downArrow, .upArrow, .leftArrow, .rightArrow, .select, .menu]
+            .map { NSNumber(value: $0.rawValue) }
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    func install(in window: UIWindow) {
+        window.addGestureRecognizer(self)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(stop), name: UIApplication.willResignActiveNotification, object: nil
+        )
+        // A cancelled navigation may never mount a destination to claim us.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.stop() }
+    }
+
+    package static func matching(_ item: MediaItem, in window: UIWindow) -> MovieOpeningPress? {
+        window.gestureRecognizers?.compactMap { $0 as? MovieOpeningPress }.first {
+            $0.itemID == item.id && ($0.accountID == nil || $0.accountID == item.sourceAccountID)
+        }
+    }
+
+    package override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        pendingDown = presses.allSatisfy { $0.type == .downArrow }
+        state = .failed
+    }
+
+    @objc package func stop() {
+        NotificationCenter.default.removeObserver(self, name: UIApplication.willResignActiveNotification, object: nil)
+        pendingDown = false
+        view?.removeGestureRecognizer(self)
     }
 }
 

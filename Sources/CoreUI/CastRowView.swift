@@ -19,6 +19,7 @@ public struct CastRowView: View {
     @Environment(\.plozzMetrics) private var metrics
     #if os(tvOS)
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.firstCardFocusRequest) private var firstCardFocusRequest
     @State private var castHasFocus = false
     @State private var lastFocusedCreditID: String?
 
@@ -67,6 +68,7 @@ public struct CastRowView: View {
                             }
                             #if os(tvOS)
                             .disabled(entryID != nil && entryID != credit.id)
+                            .environment(\.firstCardFocusRequest, credit.id == credits.first?.id ? firstCardFocusRequest : nil)
                             #endif
                         }
                     }

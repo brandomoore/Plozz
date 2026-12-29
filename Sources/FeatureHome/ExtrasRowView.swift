@@ -84,6 +84,8 @@ struct ExtrasRowView: View {
 }
 
 private struct ExtrasFailureRow: View {
+    @Environment(\.firstCardFocusRequest) private var firstCardFocusRequest
+    @FocusState private var retryFocused: Bool
     let message: LocalizedStringResource
     let leadingInset: CGFloat
     let onRetry: () -> Void
@@ -99,6 +101,10 @@ private struct ExtrasFailureRow: View {
             Text(message)
                 .foregroundStyle(.secondary)
             Button("Try Again", action: onRetry)
+                .focused($retryFocused)
+                .onChange(of: firstCardFocusRequest, initial: true) { _, request in
+                    if request != nil { retryFocused = true }
+                }
         }
         .padding(.leading, leadingInset)
         .frame(maxWidth: .infinity, alignment: .leading)

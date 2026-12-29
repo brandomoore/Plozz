@@ -3,6 +3,37 @@ import ObjectiveC.runtime
 
 @MainActor
 final class DetailReturnFocusRemoteTests: XCTestCase {
+    func testMovieOpeningWithAndWithoutImmediateDown() throws {
+        continueAfterFailure = false
+        for (row, options, presses) in [
+            ("Official Trailer", ["--movie-trailer"], [XCUIRemote.Button]()),
+            ("Official Trailer", ["--movie-trailer"], [.down]),
+            ("Character", ["--related-empty"], [.down]),
+            ("Related Show", ["--cast-empty"], [.down]),
+            ("Official Trailer", ["--movie-trailer"], [.down, .up])
+        ] {
+            let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+            app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser",
+                                   "--manual-movie-entry"] + options
+            app.launch()
+            defer { app.terminate() }
+            XCTAssertTrue(app.buttons["Go to Movie"].waitForExistence(timeout: 20))
+            try withImmediateRemoteInput {
+                XCUIRemote.shared.press(.select, forDuration: 0.03)
+                for button in presses { XCUIRemote.shared.press(button, forDuration: 0.03) }
+            }
+            Thread.sleep(forTimeInterval: 3.2)
+            if presses.last != .down {
+                XCTAssertTrue(app.buttons["detail-hero-play"].hasFocus)
+                XCTAssertEqual(app.staticTexts["movie-open-drift"].value as? String, "0")
+                XCUIRemote.shared.press(.down)
+                Thread.sleep(forTimeInterval: 1.2)
+            }
+            assertSeriesRowFocused(row, in: app)
+            assertSeriesFocusVisible(in: app)
+        }
+    }
+
     func testMovieBrowserStartsWithFirstAvailableRow() throws {
         continueAfterFailure = false
         for (row, arguments) in [

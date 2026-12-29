@@ -88,6 +88,7 @@ public struct ItemDetailView: View {
     /// it auto-scroll the page down on arrival. Mirrors `SeriesDetailView`.
     @FocusState private var playFocused: Bool
     @State private var movieReceded = false
+    @State private var movieHeroReady = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
@@ -866,6 +867,7 @@ public struct ItemDetailView: View {
                                 ?? MediaVersion.synthesized(from: detail.item),
                         leadingInset: PlozzTheme.Metrics.heroLeadingPadding,
                         movieReceded: stagesMovie ? $movieReceded : nil,
+                        movieHeroReady: movieHeroReady && isPageVisible && !hasChildOnTop && scenePhase == .active,
                         onMovieRowEntered: {
                             guard !hasChildOnTop, !movieReceded else { return }
                             #if os(tvOS)
@@ -897,6 +899,9 @@ public struct ItemDetailView: View {
                 .modifier(DetailForegroundWidth())
             }
             .mdbListDetailRatings(for: detail.item, spoilers: spoilerSettings)
+            // tvOS otherwise scrolls the bottom-aligned Resume button into
+            // its preferred focus area before the first directional press.
+            .scrollDisabled(stagesMovie && !movieReceded)
             // `.userInitiated` rather than the default `.automatic`: automatic is
             // only a hint, and tvOS otherwise takes the topmost focusable element
             // — which on an episode page is the show breadcrumb above the title,
@@ -929,6 +934,10 @@ public struct ItemDetailView: View {
         #if os(tvOS)
         guard !DetailTransitionNavigation.isRestoringSourcePage, !hasChildOnTop else { return }
         #endif
+        if stagesMovie {
+            movieHeroReady = true
+            guard movieReceded else { return }
+        }
         let animation = stagesMovie ? SeriesHeroRevealTransition.ambient : Animation.easeInOut(duration: 0.4)
         withAnimation(reduceMotion ? nil : animation) {
             movieReceded = false
