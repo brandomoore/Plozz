@@ -699,7 +699,8 @@ dismiss it without resizing the page, or pin it in place. The panel stays
 visible as the page moves aside, unless Reduce Motion skips the transition.
 The native Search field stays centered as the sidebar opens and closes.
 Back follows the pinned sidebar and sits beside Toggle Sidebar when collapsed.
-The floating sidebar hides Back until the panel has slid away.
+Back stays in place until the floating sidebar slides over it and returns
+when the panel has slid away.
 While browsing details, only the open page scrolls. Back restores the
 underlying page at its previous scroll position.
 The window buttons show their colors on hover. Use Filter to the right

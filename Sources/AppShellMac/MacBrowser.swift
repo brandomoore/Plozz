@@ -304,7 +304,7 @@ struct MacBrowser: View {
                 }
             }
             .environment(\.macBrowserPath, path)
-            .navigationBarBackButtonHidden(sidebar.peekMounted)
+            .navigationBarBackButtonHidden(sidebar.peekCoversBack)
             .macContentScheme()
             .safeAreaPadding(.bottom, musicInset)
             .environment(sidebar)

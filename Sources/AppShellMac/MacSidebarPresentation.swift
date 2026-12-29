@@ -40,7 +40,10 @@ final class MacSidebarPresentation {
     private(set) var isPeeking = false
     private(set) var isPinning = false
     private(set) var isDocked = false
-    fileprivate(set) var peekMounted = false
+    fileprivate(set) var peekMounted = false {
+        didSet { if !peekMounted { peekCoversBack = false } }
+    }
+    fileprivate(set) var peekCoversBack = false
     @ObservationIgnored private var atEdge = false
 
     func toggle(reduceMotion: Bool = false) {
@@ -437,7 +440,12 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22), completionCriteria: .removed) {
             revealed = visible
         } completion: {
-            if !presentation.isPeeking && !revealed { presentation.peekMounted = false }
+            guard visible == revealed, visible == presentation.isPeeking else { return }
+            if visible {
+                presentation.peekCoversBack = true
+            } else {
+                presentation.peekMounted = false
+            }
         }
     }
 }

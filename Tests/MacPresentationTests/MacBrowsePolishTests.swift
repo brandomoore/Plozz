@@ -1248,6 +1248,7 @@ final class MacBrowsePolishTests: XCTestCase {
         let presentation = MacSidebarPresentation()
         let host = NSHostingView(rootView: MacBrowser(library: library, sidebar: presentation).environment(session)
             .defaultAppStorage(defaults).macAppearance(session.viewer?.appearance).environment(\.appearsActive, true)
+            .environment(\._accessibilityReduceMotion, false)
             .environment(\._accessibilityReduceTransparency, opaque))
         host.sizingOptions = []
         window.contentView = host
@@ -1344,10 +1345,28 @@ final class MacBrowsePolishTests: XCTestCase {
         window.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
         presentation.hover(.ended)
         presentation.hover(.active(.init(x: 3, y: 200)))
-        try await waitFor("Missing floating sidebar") {
+        func floatingEdge() -> CGFloat? {
             var hit = host.hitTest(host.convert(.init(x: 45, y: host.bounds.height - 80), from: nil))
             while let view = hit, !(view is NSTableView) { hit = view.superview }
-            return hit != nil && hit !== sidebar
+            guard let hit, hit !== sidebar, let layer = hit.layer?.presentation(),
+                  let root = host.layer?.presentation() else { return nil }
+            return layer.convert(layer.bounds, to: root).maxX
+        }
+        try await waitFor("Missing approach to Back") {
+            guard let edge = floatingEdge(), edge > 0, edge < collapsed.minX else { return false }
+            XCTAssertEqual(backFrame(), collapsed)
+            return true
+        }
+        presentation.hover(.ended)
+        try await waitFor("Interrupted peek did not retract") {
+            XCTAssertEqual(backFrame(), collapsed)
+            return !presentation.peekMounted
+        }
+        presentation.hover(.active(.init(x: 3, y: 200)))
+        try await waitFor("Missing floating sidebar") {
+            guard let edge = floatingEdge() else { return false }
+            if edge < collapsed.maxX { XCTAssertEqual(backFrame(), collapsed) }
+            return edge >= collapsed.maxX
         }
         try await waitFor("Back floated above the sidebar") { backFrame() == nil }
         presentation.hover(.ended)
