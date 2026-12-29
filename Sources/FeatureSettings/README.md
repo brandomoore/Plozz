@@ -1483,8 +1483,9 @@ watch history and planning-list behavior are documented in
   **Center button action** on TV and **Tap action** on iPhone/iPad
   select **Play** or **Open detail page** for Home's movie/episode cards.
   Open detail page is the default when no action has been saved. Existing saved
-  choices remain unchanged. Episodes open their own detail page, not the parent
-  show's page. The choice uses the existing profile-scoped Home settings store
+  choices remain unchanged. For episode routing and stale cards, see
+  [Continue Watching](../../docs/features/continue-watching.md).
+  The choice uses the existing profile-scoped Home settings store
   and profile transfer; it does not change artwork or Live TV shortcuts.
   On Apple TV this setting controls the center button only; the remote's
   Play/Pause button always starts the focused Continue Watching movie or episode.

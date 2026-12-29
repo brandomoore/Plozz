@@ -3,9 +3,15 @@
 Make Plozz easier to understand, harder to implement incorrectly and easier
 to verify. Prefer observable evidence over assurances. Keep the process simple.
 
-**Next check-in:** Review the [Continue Watching pilot](../.github/skills/plozz-verification/SKILL.md#continue-watching-pilot)
-before expanding Phase 1. The settings check alone doesn't establish row
-membership, resume or delivery. Defer new platforms until the final review.
+**Phase 1 check-in:** Review the [map review procedure](features/README.md#review-a-map-entry)
+before expanding. A fresh reader found Continue Watching, a code-only review
+exposed omissions and a blind reviewer caught all three planted errors.
+The [Home menu](../.github/skills/plozz-verification/SKILL.md#home-card-menus)
+check passed after an XCTest connection failure and a fresh simulator retry.
+A new reader ran [Search](features/search.md) through detail and back.
+Neither journey proves live delivery or other platforms. Reading took roughly
+245–500 documentation lines per reader; keep reducing unnecessary detours.
+Defer new platforms until the final review.
 
 ## Working agreement
 

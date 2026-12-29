@@ -8,12 +8,33 @@ description: Verify a Plozz user journey on iPhone, iPad, Apple TV or Mac, or ch
 Read one [feature](../../../docs/features/README.md). Name the claim, entry
 point, initial state and observable failure before running anything. Check
 the current implementation and available controls; old instructions and
-passing test names aren't specifications. Follow links only as needed.
+passing test names aren't specifications. Record the checkout revision.
+Use the entry and the relevant procedure first, not whole module guides.
+Check claims against that revision, not a different branch or a later build.
+If they conflict, cite the decision in code and a distinguishing observation.
+Separate stale instructions, missing test setup and suspected product bugs.
 
 ## Launch and check readiness
 
 Run from the repository root with [build prerequisites](../../../.github/CONTRIBUTING.md#building--running).
-For the [Continue Watching pilot](#continue-watching-pilot), use a fresh
+Choose the [platform driver](../../../docs/agent-device-debugging.md#warm-ui-sessions)
+or [hosted test](../../../docs/testing-policy.md#run-only-what-matters).
+Verify the target, build and expected starting control before input.
+Use a dedicated profile for [live checks](../../../docs/live-checks.md).
+Mute playback. Never drive a shared instance concurrently.
+
+For hosted tests, check `xcodebuild -version` and `xcrun simctl list runtimes`.
+Prefer a supported stable Xcode over a beta. Set `DEVELOPER_DIR` for the
+whole run, including simulator creation. Booted doesn't mean XCTest connected:
+check that the selected test started and inspect its result. If the runner
+hangs **before** connecting, keep the log, check the toolchain and retry once
+on a fresh owned simulator. If still blocked, report no app verdict.
+
+Unless checking Continue Watching, skip to [evidence and cleanup](#evidence-and-cleanup).
+
+## Continue Watching pilot
+
+For the **Include Next Up** settings check, use a fresh
 portrait iPhone on iOS 27 with the [direct probe prerequisites](../../../docs/agent-device-debugging.md#fast-commands).
 Run these blocks in one Bash shell. The exit trap owns only this new simulator.
 
@@ -24,20 +45,6 @@ trap 'xcrun simctl shutdown "$sim" || echo "Check simulator state" >&2; xcrun si
 python3 tools/run-bounded.py 120 boot -- xcrun simctl bootstatus "$sim" -b
 xcrun simctl list devices booted | grep -F "$sim"
 ```
-
-For other journeys, choose the [platform driver](../../../docs/agent-device-debugging.md#warm-ui-sessions)
-or [hosted test](../../../docs/testing-policy.md#run-only-what-matters).
-Verify the target, build and expected starting control before input.
-Use a dedicated profile for [live checks](../../../docs/live-checks.md).
-Mute playback. Never drive a shared instance concurrently.
-
-For timing-sensitive gestures, capture input through first visible response
-and settling. Separate the system's hold threshold from app delay. A test
-that waits for a menu to exist can miss flicker, lag or the wrong target.
-Use [frame measurements](../../../docs/performance-debugging.md#presented-frame-hitch-measurements)
-for smoothness, not the probe's round-trip time.
-
-## Continue Watching pilot
 
 Check **Include Next Up** in the actual Settings UI with an isolated library.
 The empty Settings host doesn't supply the needed Home rows. The probe builds
@@ -80,14 +87,18 @@ original card retains focus or position and no ordinary tap or play fires.
 - **Mac:** Right-click the actual row and dismiss with Escape. Repeat on a
   different card. `MacContinueWatchingActionTests` checks actions, not clicks.
 
-For performance, record the build, device, row size and refresh state. Separate
+Capture the gesture through first visible response and settling. Separate
+the system hold threshold from app delay. Menu existence can't prove no flicker.
+For [frame measurements](../../../docs/performance-debugging.md#presented-frame-hitch-measurements),
+record the build, device, layout, row size and refresh state. Separate
 the first Down in a new process from repeated transitions and held reversals.
 Record the reached card and frame hitches separately. Compare like workloads;
 neither XCTest call duration nor a successful focus assertion measures latency.
 
 ## Evidence and cleanup
 
-Keep the printed `.build/ui-probes/run-…/` directory private. Check `source.json`
+For hosted tests, retain the printed `.xcresult` and check the selected cases
+actually ran. For probes, keep `.build/ui-probes/run-…/` private. Check `source.json`
 and numbered command replies after shell exit, plus any [visual evidence](../../../docs/feature-review.md).
 The batch quits automatically. Confirm the simulator is gone and evidence remains.
 For live runs restore disposable state and stop only owned sessions and brokers.

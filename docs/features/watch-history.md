@@ -20,12 +20,12 @@ a time, then combine them. Check each supported operation separately.
   episodes and the next suggestion, not a made-up timestamp.
 - **First launch:** Delay the first tracker response. Don't show a final empty
   row or server progress while history and playable matches are pending.
-- **Removal:** Check local dismissal and the remote pause separately. On
-  `main`, Plozz hides the movie or series on this device for the current
-  profile and tracker connections until newer playback. Only a matching
-  Trakt pause has a remote removal path. A failed removal should leave the
-  card available to retry. Don't infer another tracker's API limits from
-  what Plozz implements.
+- **Removal:** First check whether this build offers tracker-only dismissal.
+  If unavailable, report the missing action, not a tracker API limitation.
+  Where supported, check local hiding for this profile and tracker set
+  until newer playback. Verify remote removal separately: a matching Trakt
+  pause is not watched history or proof of support on other trackers.
+  Failed removal should leave the card available to retry.
 - **Combined:** A newer pause beats completion; completion wins a tie.
   Empty or failed tracker history must not bring back server progress.
   Turn the option off and check server history and the prior **Sync across
