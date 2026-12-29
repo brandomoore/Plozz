@@ -2221,6 +2221,7 @@ struct PlozziOSHomeHeroCarousel: View {
                         ),
                         style: style,
                         onPlay: onPlay,
+                        movieUnavailable: unavailableMovie != nil && preparation.heroInventoryTarget(for: playItem)?.id == unavailableMovie,
                         heroRequest: heroRequest(for: currentItem),
                         scheduleLine: scheduleLine,
                         scheduleLines: schedules
@@ -2452,7 +2453,7 @@ struct PlozziOSHomeHeroCarousel: View {
             async let play: Void = resolvePlayTarget(for: currentItem)
             _ = await (root, play)
         }
-        .heroPlaybackPreparation(for: preparedPlayItem)
+        .heroPlaybackPreparation(for: preparedPlayItem, unavailableMovie: $unavailableMovie)
         // Simplify-toward-upstream (testing step R1): upstream bffac44 keys the
         // neighbour warm on the fronted slide only and has no drag-start warm
         // task. Re-introduce the fork's set-keyed re-warm and drag warm
@@ -2517,6 +2518,9 @@ struct PlozziOSHomeHeroCarousel: View {
     @Environment(PlozziOSAppModel.self) private var appModel
 
     private var isActive: Bool { isFrontmost && scenePhase == .active }
+
+    @State private var unavailableMovie: DetailInventoryTarget.ID?
+    @Environment(\.detailPlaybackPreparation) private var preparation
 
     private var preparedPlayItem: MediaItem? {
         guard isActive, pullModel.isVisible, swipeTarget == nil, let currentItem,

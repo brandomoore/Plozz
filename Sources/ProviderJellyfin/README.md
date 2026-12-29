@@ -251,6 +251,10 @@ provider instance; there is no global ratings cache for this integration.
 
 Jellyfin season rails use the same authenticated `/Shows/{seriesId}/Episodes`
 route as Jellyfin Web, with the selected season ID and `IsMissing=false`.
+Recognized Remux catalogs omit that filter to receive dated previews. A future
+catalog episode stays out of playback, downloads and Next Up unless Remux
+verifies a source for the viewer. At the release boundary an exact series IMDb
+ID, season and episode match can supply a later date from the airing schedule.
 An empty season stays empty; it is not retried as a generic folder.
 Emby and loose episodes retain their existing container queries.
 Both providers' child lists omit episodes marked `LocationType: Virtual`.

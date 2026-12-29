@@ -6,6 +6,12 @@ Configured app-level metadata keys ship with maintainer builds; a user's own
 TMDB key is an optional override, not a prerequisite. No external provider is
 load-bearing.
 
+Fanart.tv is an on-demand fallback for movie and series logos, posters and
+backgrounds, not a library scan. It uses a TMDB or IMDb movie ID or the show's
+TVDB ID. Set `FANART_API_KEY` in `Config/Secrets.local.xcconfig` for the project.
+An optional personal key in Metadata Providers supplements the project key
+and is stored in the household Keychain. No key is sent to image hosts.
+
 A series lookup uses the show's premiere year when available. It does not use a
 season or episode's air year as the premiere year. For network shares, the series
 name can carry that year in the folder or before the episode number in the filename;

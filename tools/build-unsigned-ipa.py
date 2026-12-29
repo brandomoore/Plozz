@@ -28,7 +28,7 @@ EXTENSIONS = {
     "tvos": ("TopShelf", "com.apple.tv-top-shelf"),
 }
 EMPTY_INFO_KEYS = (
-    "OMDBAPIKey", "TMDBBearerToken", "TMDBProxyBaseURL", "TVDBAPIKey",
+    "OMDBAPIKey", "TMDBBearerToken", "TMDBProxyBaseURL", "TVDBAPIKey", "FanartAPIKey",
     "TraktClientID", "WetrakrClientID", "MALClientID", "SimklClientID",
     "AniListClientID", "AniListClientSecret", "LastFmAPIKey", "LastFmSharedSecret",
     "PlozzSentryDSN", "PlozzReleaseChannel", "PlozzReleaseID", "PlozzReleaseVersion",

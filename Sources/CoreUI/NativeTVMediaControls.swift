@@ -309,7 +309,7 @@ private struct NativeCardBackground: View {
 }
 
 enum NativePosterImageTreatment: Equatable {
-    case original, blurred, extended, fitted
+    case original, blurred, extended, fitted, folder
     case extendedPortrait(blurredReflection: Bool)
     case upcoming(Color)
 }
@@ -1179,6 +1179,8 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                     Image(uiImage: image).resizable().scaledToFill()
                         .plozzUpcomingEpisodeArtwork(true)
                         .background(background)
+                } else if treatment == .folder {
+                    FolderCoverImage(Image(uiImage: image), cornerRadius: PlozzTheme.Metrics.nativePosterArtworkCornerRadius)
                 } else if treatment == .fitted {
                     Image(uiImage: image).resizable().scaledToFit()
                 } else {
@@ -1187,7 +1189,7 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                 }
             }.frame(width: size.width, height: size.height).clipped())
             renderer.scale = scale
-            renderer.isOpaque = true
+            renderer.isOpaque = treatment != .folder
             prepared = renderer.uiImage.flatMap {
                 NativePosterArtworkBitmap.image(source: $0, size: size, scale: scale, clipsToArtwork: false)
             }

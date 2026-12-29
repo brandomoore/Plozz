@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import Observation
 import AppRuntime
+import MetadataKit
 import CoreModels
 import CoreNetworking
 import CoreSecureStore
@@ -433,6 +434,7 @@ public final class AppState {
                 self.profileSettings.playbackModel.settings.syncWatchAcrossServers
             },
             trackerOnlyWatchHistory: { [unowned self] in self.profileSettings.playbackModel.settings.trackerOnlyWatchHistory },
+            trackerHistory: { [unowned self] in self.accountsProviders.trackerWatchHistory },
             activeNamespace: { [unowned self] in self.profilesModel.activeNamespace },
             scopedHistoryOutbox: { [weak self] namespace in
                 guard let self, isActiveProfileAuthorized, accountsProviders.hasResolvedAccounts,
@@ -1608,7 +1610,8 @@ public final class AppState {
                 localMediaContext: context.localMediaContext, trackerWatchHistory: context.trackerWatchHistory,
                 durableStore: durableLocalStateStore,
                 interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
-                hybridEngineEnabled: HybridPlayback.enabled
+                hybridEngineEnabled: HybridPlayback.enabled,
+                catalogSchedule: SeriesScheduleResolver.catalogEpisodes
             )
         }
         ManagedProviderRegistry.registerEmby(

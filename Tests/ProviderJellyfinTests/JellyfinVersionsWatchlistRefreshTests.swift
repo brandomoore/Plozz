@@ -419,6 +419,24 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
         }
     }
 
+    func testHeroPreparationReportsUnavailableMoviePointersEvenWithoutARevision() async throws {
+        for revision in ["null", #""r1""#] {
+            let stub = StubHTTPClient()
+            stub.stubPresentation("i1", json: #"{"Id":"i1","Type":"Movie","Path":"/movie.strm","Etag":\#(revision)}"#)
+            stub.stub(pathSuffix: "/Items/i1/PlaybackInfo", json: """
+            {"MediaSources":[{"Id":"i1","Name":"No streams found","Path":"/videos/no-streams",
+              "Protocol":"File","Container":"mp4","Bitrate":100,"SupportsDirectPlay":true,
+              "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":640,"Height":360}]}]}
+            """)
+            let provider = JellyfinProvider(session: makeSession(), http: stub)
+            do {
+                _ = try await provider.preparePlaybackInventory(id: "i1", kind: .movie)
+                XCTFail("A placeholder must reach the hero as unavailable")
+            } catch StreamingQualityError.noStreams {}
+            XCTAssertEqual(stub.sentMethods, [.get, .get])
+        }
+    }
+
     func testNoStreamsClipIsNotOfferedAsAFile() async throws {
         for path in ["/videos/no-streams", "/remux/i1"] {
             let stub = StubHTTPClient()

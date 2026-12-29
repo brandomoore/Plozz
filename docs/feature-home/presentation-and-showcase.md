@@ -71,8 +71,8 @@ Shared typography and future app-wide scale composition are owned by
   per-profile display-size choices scale the result. Loaded cards and placeholders
   share `PlozziOSHomeRailLayout`, and their artwork starts on the heading keyline
   after subtracting each card style's internal inset. Smaller mobile artwork uses
-  proportionate corners and a 20pt minimum watched badge, without shrinking folder
-  navigation badges. Continue Watching geometry and library grid columns are unchanged.
+  proportionate corners and a 20pt minimum watched badge. Continue Watching geometry
+  and library grid columns are unchanged.
 
 ## Artwork lookahead
 
@@ -165,12 +165,17 @@ On legacy Apple TVs, Showcase waits for 800 ms without navigation before
 attaching distant shelves speculatively. A held arrow still counts as input
 between repeats. Nearby focus targets never wait for that idle period or for
 artwork, but a shelf still needs data or an enabled control to take focus.
-Eligible borderless poster rows use a window of native buttons in the existing
-horizontal scroll view. Continue Watching starts with at least one viewport
-and a target beyond it, then moves its window in four-card steps. Both windows
-preserve the full scroll width and keep the button where a hold began mounted
-until release so tvOS can continue sending repeats. VoiceOver keeps the full
-row tree. Focus and selection do not wait for the hero to update.
+Eligible borderless poster rows on these TVs use a window of native buttons
+in the existing horizontal scroll view.
+
+On every Apple TV, Classic and Showcase Home keep the full Continue Watching
+scroll width. The row starts with at least one viewport and a target beyond it,
+then moves its window in four-card steps as focus moves. This limits mounted
+cards, not how far back viewers can browse. Like the legacy poster window,
+it keeps the button where a Left or Right hold began mounted until release so
+tvOS continues sending repeats. VoiceOver keeps the full row tree. Focus and
+selection do not wait for the hero to update.
+
 On legacy hardware the hero waits for 280 ms of settled focus
 across media, Upcoming, library and live-channel cards. Rapid vertical moves
 can hold the title until 550 ms after the last row change. Detail

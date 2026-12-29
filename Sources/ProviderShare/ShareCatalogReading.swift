@@ -108,6 +108,11 @@ public protocol ShareCatalogReading: Sendable {
     /// identity. Promoted folders carry a separate raw file-browser route so
     /// content added since the last inventory remains reachable from details.
     func browseItems(_ items: [MediaItem]) async -> [MediaItem]
+
+    /// Gives each plain folder the cover picture stored inside it. Folders that a
+    /// scan has listed are answered from its inventory unless `usingInventory` is
+    /// false; the rest get a reference that is looked up when their tile loads it.
+    func foldersWithCovers(_ items: [MediaItem], usingInventory: Bool) async -> [MediaItem]
 }
 
 /// The concrete SQLite-backed store is the production witness. Its async reads
@@ -153,4 +158,5 @@ public extension ShareCatalogReading {
     func extra(fileID: String) async -> MediaExtra? { nil }
     func extraResumeBehavior(fileID: String) async -> Bool? { nil }
     func browseItems(_ items: [MediaItem]) async -> [MediaItem] { items }
+    func foldersWithCovers(_ items: [MediaItem], usingInventory: Bool) async -> [MediaItem] { items }
 }

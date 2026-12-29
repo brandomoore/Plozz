@@ -18,6 +18,23 @@ import CoreModels
 /// These tests pin both halves of that contract.
 final class WatchMutationFanoutTests: XCTestCase {
     @MainActor
+    func testTrackerRowMenuNeedsNoLiveProvider() {
+        let history = TrackerWatchHistory(enabled: true)
+        let coordinator = MediaItemActionCoordinator(
+            providerResolver: { _ in XCTFail("Menu preparation must not construct a provider"); return nil },
+            primaryAccountID: { "origin" }, crossServerWatchSyncEnabled: { false },
+            trackerOnlyWatchHistory: { true }, trackerHistory: { history }, enqueueWatchMutation: { _ in XCTFail() }
+        )
+        let item = MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 2,
+                             seriesID: "show", providerIDs: ["SeriesTvdb": "100"])
+        let row = MediaItemActionContext(isWatchHistoryRow: true)
+        XCTAssertTrue(coordinator.actions(for: item, context: row).contains(.markWatched))
+        history.configureDismissal(key: UUID().uuidString) { _ in XCTFail() }
+        XCTAssertTrue(coordinator.actions(for: item, context: row).contains(.removeFromContinueWatching))
+        XCTAssertFalse(coordinator.actions(for: item, context: .none).contains(.removeFromContinueWatching))
+    }
+
+    @MainActor
     func testTrackerOnlyActionsRejectSourceOnlyCommandsAndKeepWatchedTrackerIntent() throws {
         var queued: [WatchMutation] = []
         let coordinator = MediaItemActionCoordinator(

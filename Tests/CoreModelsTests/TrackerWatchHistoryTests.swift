@@ -3,6 +3,35 @@ import XCTest
 
 @MainActor
 final class TrackerWatchHistoryTests: XCTestCase {
+    func testDismissalTargetsOnlyTraktPauseAndHidesSuccessorUntilNewPlayback() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let key = UUID().uuidString
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        let date = Date(timeIntervalSince1970: 100)
+        let episode = MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 2,
+                                runtime: 1000, providerIDs: ["SeriesTvdb": "100"])
+        let pause = try TrackerHistoryObservation(
+            recordID: "resume/7", kind: .episode, identities: [.external(source: "series-tvdb:s1e2", value: "100")],
+            season: 1, episode: 2, requiresExactEpisodeIdentity: true, fact: .pausedProgress(30, at: date))
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "a", observations: [pause], expectedCount: 1)])
+        var deliveries: [TrackerHistoryObservation?] = []
+        history.configureDismissal(key: key) { deliveries.append($0) }
+        let projected = history.project(episode)
+        try await history.dismiss(projected)
+        XCTAssertEqual(deliveries, [pause])
+        XCTAssertTrue(history.visibleEntries([projected, episode]).isEmpty)
+        var newer = projected
+        newer.lastPlayedAt = Date().addingTimeInterval(60)
+        XCTAssertEqual(history.visibleEntries([newer]).count, 1)
+        history.configureDismissal(key: nil) { _ in XCTFail() }
+        XCTAssertFalse(history.canDismiss(episode))
+        XCTAssertEqual(history.visibleEntries([projected]).count, 1)
+        history.configureDismissal(key: key) { deliveries.append($0) }
+        XCTAssertTrue(history.visibleEntries([episode]).isEmpty)
+        try await history.dismiss(episode)
+        XCTAssertEqual(deliveries, [pause, nil])
+    }
+
     func testLegacyPreferenceSurvivesToggleAndIsScopedToProfile() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

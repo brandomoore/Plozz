@@ -1573,6 +1573,7 @@ final class MacArtworkCache {
             guard let owner = library.shares?.artwork.owner(for: file, in: library) else { throw AppError.accessRestricted }
             let bitmap = try await image(key: key, library: library) {
                 let loader = try library.shareArtworkLoader(for: file)
+                await loader.prepareArtwork(file)
                 let bitmap = try await self.slots.runUnlessCancelled {
                     try await Self.load(file, with: loader, maxPixels: maxPixels, blurred: blurred)
                 }

@@ -44,6 +44,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>FanartAPIKey</key>
+	<string>$(FANART_API_KEY)</string>
 	<key>GCSupportedGameControllers</key>
 	<array>
 		<dict>

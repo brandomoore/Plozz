@@ -8,6 +8,27 @@ import XCTest
 
 @MainActor
 final class ExtendedArtworkBitmapTests: XCTestCase {
+    func testSquareFolderCoverRoundsImageCornersWithoutPaintingThePosterGaps() throws {
+        let source = fixture(size: CGSize(width: 120, height: 120))
+        let renderer = ImageRenderer(content:
+            FolderCoverImage(Image(uiImage: source), cornerRadius: 12)
+                .frame(width: 120, height: 180)
+        )
+        renderer.scale = 1
+        let result = try pixels(XCTUnwrap(renderer.uiImage))
+        for y in [4, 175] {
+            XCTAssertEqual(result[(y * 120 + 60) * 4 + 3], 0)
+        }
+        for y in [30, 149] {
+            XCTAssertEqual(result[y * 120 * 4 + 3], 0)
+            XCTAssertEqual(result[(y * 120 + 60) * 4 + 3], 255)
+        }
+        let original = try pixels(source)
+        let inset = 30 * 120 * 4
+        let middle = (60 * 120 * 4)..<(61 * 120 * 4)
+        XCTAssertEqual(result[(inset + middle.lowerBound)..<(inset + middle.upperBound)], original[middle])
+    }
+
     func testContinueWatchingPreviewsCenterArtworkAndOptionalCaptions() throws {
         for style in ContinueWatchingArtworkStyle.allCases {
             for details in ContinueWatchingPlaybackDetails.allCases {

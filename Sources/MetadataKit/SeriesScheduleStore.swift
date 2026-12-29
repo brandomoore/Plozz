@@ -144,6 +144,7 @@ public actor SeriesScheduleStore {
     public static let shared = SeriesScheduleStore()
 
     private var records: [String: SeriesScheduleRecord] = [:]
+    private var catalogKeys: [String: String]?
     private let directory: URL?
     private let fileURL: URL?
     /// Safety cap so a pathological library can't grow the map without bound. Oldest
@@ -169,6 +170,27 @@ public actor SeriesScheduleStore {
         return records[key]
     }
 
+    /// Remux supplies only the show's IMDb ID. Index existing multi-ID keys without
+    /// duplicating records in Home or crossing language, calendar or episode scopes.
+    func catalogRecord(for query: MetadataQuery) -> SeriesScheduleRecord? {
+        loadIfNeeded()
+        let key = query.enrichmentCacheKey
+        guard query.kind == .series, query.providerIDs.providerID(.imdb) != nil else { return records[key] }
+        if catalogKeys == nil {
+            var index: [String: String] = [:]
+            for record in records.values {
+                let parts = record.seriesKey.split(separator: "|")
+                guard parts.count >= 4, parts[1] == MediaItemKind.series.rawValue,
+                      parts[3].hasPrefix("imdb:") else { continue }
+                let alias = parts.prefix(4).joined(separator: "|")
+                if let previous = index[alias], let old = records[previous], old.refreshedAt >= record.refreshedAt { continue }
+                index[alias] = record.seriesKey
+            }
+            catalogKeys = index
+        }
+        return records[catalogKeys?[key] ?? key]
+    }
+
     /// Every stored record (for Home rows). Cheap: the map is small and in-memory.
     public func allRecords() -> [SeriesScheduleRecord] {
         loadIfNeeded()
@@ -179,6 +201,7 @@ public actor SeriesScheduleStore {
     public func store(_ record: SeriesScheduleRecord) {
         loadIfNeeded()
         records[record.seriesKey] = record
+        catalogKeys = nil
         evictIfNeeded()
         persist()
     }
@@ -187,6 +210,7 @@ public actor SeriesScheduleStore {
     public func clear() {
         loadIfNeeded()
         records = [:]
+        catalogKeys = nil
         persist()
     }
 

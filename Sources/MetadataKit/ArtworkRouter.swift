@@ -1,5 +1,6 @@
 import Foundation
 import CoreModels
+import CoreSecureStore
 
 /// The single front door for resolving external artwork — the piece that makes the
 /// provider set *scalable and content-aware*.
@@ -288,6 +289,7 @@ public actor ArtworkRouter {
     ) async -> SourcedValue<URL>? {
         let providers = configuredProviders(for: query, kind: kind)
         guard !providers.isEmpty else { return nil }
+        let deferred = providers.last?.source == .fanart
         let cache = self.cache
         let credentialID = tmdbCredentialID
 
@@ -295,7 +297,7 @@ public actor ArtworkRouter {
             of: (Int, SourcedValue<URL>?).self,
             returning: [(Int, SourcedValue<URL>?)].self
         ) { group in
-            for (index, entry) in providers.enumerated() {
+            for (index, entry) in providers.dropLast(deferred ? 1 : 0).enumerated() {
                 group.addTask {
                     let saved = catalogCandidates.first(where: { $0.source == entry.source })
                     let key = Self.providerCacheKey(
@@ -320,7 +322,7 @@ public actor ArtworkRouter {
                     } else {
                         url = await entry.provider.artworkURL(kind, for: query)
                     }
-                    await cache.storeForLookup(url, for: key)
+                    if entry.source != .fanart { await cache.storeForLookup(url, for: key) }
                     return (
                         index,
                         url.map { SourcedValue(value: $0, source: entry.source) } ?? saved
@@ -348,7 +350,9 @@ public actor ArtworkRouter {
         guard !Task.isCancelled, credentialID == tmdbCredentialID,
               configuredProviders(for: query, kind: kind).map(\.source) == providers.map(\.source)
         else { return nil }
-        return answers.sorted { $0.0 < $1.0 }.compactMap(\.1).first
+        if let answer = answers.first?.1 { return answer }
+        guard deferred, !prefersLandscapeCard else { return nil }
+        return await fanartFallback(kind, query: query, cache: cache)
     }
 
     /// Ordered artwork candidates for `item`. See the ``MetadataQuery`` overload.
@@ -398,7 +402,9 @@ public actor ArtworkRouter {
         let catalogFingerprint = catalogCandidates.map {
             "\($0.source.rawValue):\(ArtworkReference.remote($0.value).privacySafeIdentity)"
         }.joined(separator: ",")
-        let key = "\(query.cacheKey(for: kind))|candidates|\(sourceFingerprint)|\(catalogFingerprint)"
+        let deferred = providers.last?.source == .fanart
+        let fanartScope = providers.contains { $0.source == .fanart } ? FanartKeys.cacheScope : ""
+        let key = "\(query.cacheKey(for: kind))|candidates|\(sourceFingerprint)|\(catalogFingerprint)|\(fanartScope)"
         if let hit = heroCandidates[key] { return hit }
         let cache = self.cache
         let credentialID = tmdbCredentialID
@@ -407,7 +413,7 @@ public actor ArtworkRouter {
             of: (Int, MetadataSource, [URL]).self,
             returning: [(Int, MetadataSource, [URL])].self
         ) { group in
-            for (index, entry) in providers.enumerated() {
+            for (index, entry) in providers.dropLast(deferred ? 1 : 0).enumerated() {
                 group.addTask {
                     let saved = catalogCandidates.filter { $0.source == entry.source }.map(\.value)
                     let cached = await cache.cached(Self.providerCacheKey(
@@ -452,6 +458,10 @@ public actor ArtworkRouter {
                 if found.count >= limit { break }
             }
             if found.count >= limit { break }
+        }
+        if found.isEmpty, deferred {
+            guard let answer = await fanartFallback(kind, query: query, cache: cache) else { return [] }
+            found.append(answer)
         }
         HeroArtDiagnostics.emit(
             "router candidates kind=\(kind) title=\(query.title) type=\(query.contentType) "
@@ -534,8 +544,23 @@ public actor ArtworkRouter {
         return "\(query.cacheKey(for: kind))\(variant)|provider:\(source.rawValue)\(credential)"
     }
 
+    private func fanartFallback(_ kind: ArtworkKind, query: MetadataQuery, cache: MetadataDiskCache) async -> SourcedValue<URL>? {
+        guard let path = FanartArtworkProvider.path(query), kind != .thumbnail else { return nil }
+        let key = "fanart|\(path)|\(kind.rawValue)|\(query.artworkLanguage)|\(FanartKeys.cacheScope)"
+        let url: URL?
+        if let cached = await cache.cached(key) {
+            url = cached
+        } else {
+            url = await FanartArtworkProvider.shared.artworkURL(kind, for: query)
+            if let url { await cache.storeForLookup(url, for: key) }
+        }
+        guard !Task.isCancelled, let url, configuredProviders(for: query, kind: kind).last?.source == .fanart else { return nil }
+        return SourcedValue(value: url, source: .fanart)
+    }
+
     private func provider(for source: MetadataSource) -> (any ArtworkProvider)? {
         switch source {
+        case .fanart: FanartKeys.project == nil ? nil : FanartArtworkProvider.shared
         case .anilist: anilist
         case .kitsu: kitsu
         case .tvmaze: tvmaze

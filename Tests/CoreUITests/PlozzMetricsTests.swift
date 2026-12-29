@@ -298,7 +298,6 @@ final class PlozzMetricsTests: XCTestCase {
         let touch = PlozzMetrics.touch(density: .standard)
         let tv = PlozzMetrics.standard
         XCTAssertEqual(touch.watchedBadgeSize, 21)
-        XCTAssertEqual(touch.folderNavigationBadgeSize, 36)
         XCTAssertEqual(tv.watchedBadgeSize, PlozzTheme.Metrics.watchedBadgeSize)
         XCTAssertEqual(tv.posterArtworkCornerRadius, PlozzTheme.Metrics.posterArtCornerRadius)
         for density in UIDensity.allCases {

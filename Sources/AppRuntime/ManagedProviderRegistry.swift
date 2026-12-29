@@ -4,6 +4,7 @@ import UIKit
 #endif
 import CoreNetworking
 import ProviderJellyfin
+import MetadataKit
 import ProviderPlex
 import ProviderSilo
 import ProviderSubsonic
@@ -57,7 +58,8 @@ public enum ManagedProviderRegistry {
                 localMediaContext: context.localMediaContext, trackerWatchHistory: context.trackerWatchHistory,
                 durableStore: durableStore,
                 interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
-                hybridEngineEnabled: hybridEngineEnabled
+                hybridEngineEnabled: hybridEngineEnabled,
+                catalogSchedule: SeriesScheduleResolver.catalogEpisodes
             )
         }
         registerEmby(into: registry, hybridEngineEnabled: hybridEngineEnabled)

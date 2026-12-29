@@ -144,6 +144,25 @@ struct TraktClient: Sendable {
         }
     }
 
+    func removePause(
+        _ pause: TrackerHistoryObservation, token: String, validate: @Sendable () async throws -> Void
+    ) async throws {
+        guard case .pausedPercentage = pause.fact else { throw TrackerHistoryError.invalidSelection }
+        // A playback ID can survive another device advancing the same title.
+        // Never delete a newer pause or substitute a catalog/history ID.
+        let records: [TraktHistoryRecord] = try await paginatedGET(
+            path: "/sync/playback", accessToken: token, requiresCompleteEvidence: true, validateScope: validate
+        )
+        guard let record = records.first(where: { "resume/\($0.id)" == pause.recordID }),
+              try record.observation(playback: true) == pause else { throw TrackerHistoryError.stalePreview }
+        var endpoint = Endpoint(method: .delete, path: "/sync/playback/\(record.id)",
+                                headers: headers(accessToken: token), redirectPolicy: .sameOrigin)
+        endpoint.redactsURLForLogging = true
+        try await validate()
+        let (data, response) = try await http.sendRaw(endpoint, baseURL: baseURL)
+        guard response.statusCode == 204 else { throw oauthError(data: data, response: response) }
+    }
+
     // MARK: - User
 
     /// `GET /users/settings` — the connected user's profile (for display).

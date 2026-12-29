@@ -1767,6 +1767,7 @@ struct MacHero: View {
     let detail: Bool
     var detailWidth: CGFloat = .infinity
     var libraryTarget: MediaItem?
+    var movieUnavailable = false
     var version: MediaVersion?
     var quality: StreamingQuality?
     var detailActions: MacDetailActions?
@@ -1882,7 +1883,7 @@ struct MacHero: View {
                                             from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings),
                                         backdrop: picture?.bitmap)
                         HStack(spacing: MacHeroButton.spacing) {
-                            if [.movie, .episode, .video, .series, .season].contains(target.kind),
+                            if !movieUnavailable, [.movie, .episode, .video, .series, .season].contains(target.kind),
                                target.heroCTA(seerConnected: false) == .play, !target.opensExternalSource, !target.isUpcomingUnaired {
                                 MacHeroPlay(item: target, detail: detail, version: version, quality: quality,
                                             versionPicker: detailActions?.versionPicker)

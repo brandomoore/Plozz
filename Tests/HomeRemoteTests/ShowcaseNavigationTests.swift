@@ -1500,6 +1500,81 @@ final class ShowcaseNavigationTests: XCTestCase {
         add(screenshot)
     }
 
+    func testStandardContinueWatchingHoldsAcrossClassicAndShowcase() throws {
+        continueAfterFailure = false
+        for layout in [[], ["--hero-showcase-home", "--continue-watching-posters"]] {
+            let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+            app.launchArguments = [
+                "--production-home-fixture", "--pinned-home", "--home-performance-fixture",
+                "--home-menu-control", "--remove-only-menu", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                "--continue-watching-action-probe", "--focus-trail", "--showcase-focus-trail",
+                "-PlozzHardwareTier", "standard"
+            ] + layout
+            app.launch()
+            defer { app.terminate() }
+            let hero = app.buttons["home-hero-action-row"]
+            XCTAssertTrue(hero.waitForExistence(timeout: 30))
+            XCTAssertTrue(hero.wait(for: \.hasFocus, toEqual: true, timeout: 10))
+            let remote = XCUIRemote.shared
+            remote.press(.down)
+            waitForStableCard(in: app)
+            XCTAssertEqual(focusedCard(in: app).label, "Fixture movie 0")
+
+            func hold(_ direction: XCUIRemote.Button, from start: Int, step: Int) throws -> Int {
+                remote.press(direction, forDuration: 4)
+                waitForStableCard(in: app)
+                let card = focusedCard(in: app)
+                let end = try XCTUnwrap(Int(card.label.dropFirst("Fixture movie ".count)))
+                XCTAssertTrue((0..<75).contains(end) && app.frame.contains(card.frame))
+                XCTAssertGreaterThan((end - start) * step, 20, "One hold must cross several viewports.")
+                let trail = app.staticTexts["focus-trail"].label
+                let visited = trail.split(separator: "#").last?.split(separator: "|")
+                    .compactMap { Int($0.prefix { $0 != ":" }) } ?? []
+                XCTAssertEqual(Array(visited.suffix(12)), Array(stride(from: end - 11 * step, through: end, by: step)),
+                               "Native focus must move one card at a time.")
+                return end
+            }
+
+            _ = try hold(.right, from: 0, step: 1)
+            for _ in 0..<3 {
+                if focusedCard(in: app).label == "Fixture movie 74" { break }
+                remote.press(.right, forDuration: 4)
+                waitForStableCard(in: app)
+            }
+            XCTAssertEqual(focusedCard(in: app).label, "Fixture movie 74")
+            remote.press(.left)
+            remote.press(.left)
+            waitForStableCard(in: app)
+            XCTAssertEqual(focusedCard(in: app).label, "Fixture movie 72")
+            remote.press(.select, forDuration: 0.6)
+            let dismissal = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", "Remove from Continue Watching")).firstMatch
+            XCTAssertTrue(dismissal.waitForExistence(timeout: 5))
+            remote.press(.select)
+            waitForStableCard(in: app)
+            let remaining = focusedCard(in: app)
+            let index = try XCTUnwrap(Int(remaining.label.dropFirst("Fixture movie ".count)))
+            XCTAssertTrue((65...74).contains(index) && app.frame.contains(remaining.frame))
+            XCTAssertFalse(app.buttons["Fixture movie 72"].exists)
+            let reversed = try hold(.left, from: index, step: -1)
+            remote.press(.select, forDuration: 0.6)
+            let remove = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", "Remove from Continue Watching")).firstMatch
+            XCTAssertTrue(remove.waitForExistence(timeout: 5))
+            let menu = XCTAttachment(screenshot: app.screenshot())
+            menu.name = "Continue Watching menu \(layout.isEmpty ? "Classic" : "Showcase")"
+            menu.lifetime = .keepAlways
+            add(menu)
+            remote.press(.menu)
+            waitForStableCard(in: app)
+            XCTAssertEqual(focusedCard(in: app).label, "Fixture movie \(reversed)")
+            remote.press(.playPause)
+            XCTAssertTrue(app.staticTexts["home-playback-probe"].wait(
+                for: \.label, toEqual: "1:home-movie-\(reversed)", timeout: 5
+            ))
+        }
+    }
+
     func testLegacyContinueWatchingReversesAcrossTheWindowBoundary() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")

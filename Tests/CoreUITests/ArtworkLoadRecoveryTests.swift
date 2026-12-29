@@ -119,6 +119,46 @@ final class ArtworkLoadRecoveryTests: XCTestCase {
         try await checkExpiredLoad(networkFile: true)
     }
 
+    func testStuckPreparationOnOneShareDoesNotDelayAnotherSharesPoster() async throws {
+        let loader = StuckPreparationLoader(stuckAccountID: "slow-share", data: try imageData(.red))
+        let deadlines = ManualArtworkDeadlines()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = ArtworkImageCache(
+            derivedCache: LocalArtworkDerivedCache(directory: directory),
+            loadDeadlineScheduler: deadlines.schedule
+        )
+        cache.configure(networkFileService: ArtworkNetworkFileService(loader: loader))
+        // More tiles than there are download permits.
+        let stuck = try (0..<4).map { index in
+            let reference = try networkReference(accountID: "slow-share", id: "folder-\(index)")
+            return Task { await cache.image(for: reference, variant: .posterCard) }
+        }
+        await loader.waitUntilStuck(2)
+
+        let poster = expectation(description: "The other share's poster loads")
+        let other = try networkReference(accountID: "fast-share", id: "poster")
+        let visible = Task {
+            let image = await cache.image(for: other, variant: .posterCard)
+            XCTAssertNotNil(image)
+            poster.fulfill()
+        }
+        await fulfillment(of: [poster], timeout: 5)
+        XCTAssertEqual(deadlines.count, 3, "Only two admitted folders and the independent poster start deadlines.")
+
+        stuck[0].cancel()
+        let abandoned = await stuck[0].value
+        XCTAssertNil(abandoned)
+        await loader.release()
+        await visible.value
+        for task in stuck.dropFirst() {
+            let image = await task.value
+            XCTAssertNotNil(image, "A slow answer still produces its picture")
+        }
+        let loaded = await loader.loadedIDs
+        XCTAssertFalse(loaded.contains("folder-0"), "A tile that scrolled away must not download")
+    }
+
     func testCancellingOneWaiterKeepsTheOtherWaiterAndDeadlineAlive() async throws {
         let data = try imageData(.red)
         let loader = ControlledArtworkLoader(first: data, subsequent: data)
@@ -196,17 +236,7 @@ final class ArtworkLoadRecoveryTests: XCTestCase {
         cache.configure(networkFileService: ArtworkNetworkFileService(loader: loader))
         let reference: ArtworkReference
         if networkFile {
-            reference = .networkFile(try NetworkArtworkReference(
-                accountID: UUID().uuidString,
-                credentialRevision: CredentialRevision(),
-                catalogArtworkID: "artwork",
-                representation: RemoteFileRepresentation(
-                    size: 1_024,
-                    identity: RemoteFileIdentity(kind: .modificationTime, modifiedAt: .distantPast),
-                    consistency: .changeDetecting
-                ),
-                sourceRevision: UUID().uuidString
-            ))
+            reference = try networkReference(accountID: UUID().uuidString, id: "artwork")
         } else {
             reference = .remote(URL(string: "https://artwork.example.test/\(UUID()).jpg")!)
         }
@@ -265,6 +295,20 @@ final class ArtworkLoadRecoveryTests: XCTestCase {
         XCTAssertEqual(count, 2, "A later screen must start fresh work instead of joining the retired request.")
     }
 
+    private func networkReference(accountID: String, id: String) throws -> ArtworkReference {
+        .networkFile(try NetworkArtworkReference(
+            accountID: accountID,
+            credentialRevision: CredentialRevision(),
+            catalogArtworkID: id,
+            representation: RemoteFileRepresentation(
+                size: 1_024,
+                identity: RemoteFileIdentity(kind: .modificationTime, modifiedAt: .distantPast),
+                consistency: .changeDetecting
+            ),
+            sourceRevision: UUID().uuidString
+        ))
+    }
+
     private func imageData(_ color: UIColor) throws -> Data {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).image {
             color.setFill()
@@ -305,6 +349,47 @@ private final class ManualArtworkDeadlines: @unchecked Sendable {
 
     func isCancelled(at index: Int) -> Bool {
         lock.withLock { entries.indices.contains(index) && entries[index].work.isCancelled }
+    }
+}
+
+/// Holds the preparation of one share's artwork until released.
+private actor StuckPreparationLoader: ArtworkNetworkFileLoading {
+    let stuckAccountID: String
+    let data: Data
+    private(set) var loadedIDs: Set<String> = []
+    private var isReleased = false
+    private var stuck: [CheckedContinuation<Void, Never>] = []
+    private var waiter: (count: Int, continuation: CheckedContinuation<Void, Never>)?
+
+    init(stuckAccountID: String, data: Data) {
+        self.stuckAccountID = stuckAccountID
+        self.data = data
+    }
+
+    func prepareArtwork(_ reference: NetworkArtworkReference) async {
+        guard reference.accountID == stuckAccountID, !isReleased else { return }
+        await withCheckedContinuation {
+            stuck.append($0)
+            guard let waiter, stuck.count >= waiter.count else { return }
+            waiter.continuation.resume()
+            self.waiter = nil
+        }
+    }
+
+    func loadArtwork(_ reference: NetworkArtworkReference, maximumBytes: Int) async throws -> Data {
+        loadedIDs.insert(reference.catalogArtworkID)
+        return data
+    }
+
+    func waitUntilStuck(_ count: Int) async {
+        guard stuck.count < count else { return }
+        await withCheckedContinuation { waiter = (count, $0) }
+    }
+
+    func release() {
+        isReleased = true
+        stuck.forEach { $0.resume() }
+        stuck.removeAll()
     }
 }
 

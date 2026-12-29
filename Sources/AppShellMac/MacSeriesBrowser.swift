@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import HomeBrowseKit
 import SeerService
 import SharedRendering
 import SwiftUI
@@ -11,6 +12,7 @@ final class MacSeriesEpisodes {
     private(set) var episodes: LoadState<[MediaItem]> = .idle
     private(set) var generation = UUID()
     private var loose: [MediaItem] = []
+    private var loosePreviews: [UpcomingEpisode] = []
     private var catalogRevision: UUID?
     private var episodesRevision: UUID?
 
@@ -32,7 +34,7 @@ final class MacSeriesEpisodes {
             guard isCurrent() else { throw AppError.accessRestricted }
             if let model, model.selectedID == season.id, model.episodesRevision == revision,
                let loaded = model.episodes.value {
-                items += loaded
+                items += loaded.filter(EpisodeSequence.isPlaybackCandidate)
             } else {
                 let rows = try await owner.provider.episodes(inSeason: season.id, ofSeries: series.id)
                 try Task.checkCancellation()
@@ -71,13 +73,14 @@ final class MacSeriesEpisodes {
             if catalogRevision != revision {
                 // Playback invalidates watch data, not the visible season or its scroll position.
                 if episodes.value == nil { episodes = .loading }
-                let children = try await library.provider.children(of: subject.id)
+                let listing = try await EpisodeChildListing.fetch(from: library.provider, containerID: subject.id)
                 try checkAccess()
                 let previous = selectedID
                 let keepLoose = previous == nil && hasLooseEpisodes
-                let items = Self.children(children, of: subject, season: subject.kind == .season ? subject : nil)
+                let items = Self.children(listing.items, of: subject, season: subject.kind == .season ? subject : nil)
                 seasons = items.filter { $0.kind == .season }
                 loose = items.filter { $0.kind == .episode }
+                loosePreviews = listing.upcoming
                 let resume = session.library?.continuing.first {
                     $0.sourceAccountID == accountID && $0.seriesID == subject.id
                         && SeasonEpisodeList.isLibraryEpisode($0, of: subject) && !$0.opensExternalSource
@@ -96,11 +99,18 @@ final class MacSeriesEpisodes {
 
             let rows: [MediaItem]
             if let season = selectedSeason {
-                let children = try await library.provider.episodes(inSeason: season.id, ofSeries: subject.id)
+                let listing = try await EpisodeChildListing.fetch(from: library.provider, containerID: season.id, seriesID: subject.id)
                 try checkAccess()
-                rows = Self.children(children, of: subject, season: season)
+                let owned = Self.children(listing.items, of: subject, season: season)
+                rows = owned + SeriesUpcoming.placeholders(
+                    for: season.seasonNumber, seriesID: subject.id, seriesTitle: subject.title,
+                    ownedEpisodes: owned, schedule: listing.upcoming, seriesArtwork: subject
+                )
             } else {
-                rows = loose
+                rows = loose + SeriesUpcoming.placeholders(
+                    for: subject.seasonNumber, seriesID: subject.seriesID, seriesTitle: subject.parentTitle,
+                    ownedEpisodes: loose, schedule: loosePreviews, seriesArtwork: subject
+                )
             }
             episodes = rows.isEmpty ? .empty : .loaded(EpisodeSequence.sorted(rows))
             episodesRevision = revision
@@ -272,6 +282,7 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                     Text("No episodes available.").foregroundStyle(.secondary)
                         .padding(.horizontal, MacDetail.pageInset)
                 case .loaded(let episodes):
+                    let siblings = episodes.filter(EpisodeSequence.isPlaybackCandidate)
                     let resume = session.library?.continuing.first {
                         $0.sourceAccountID == library.account.id && $0.seriesID == (subject.seriesID ?? subject.id)
                     }
@@ -282,16 +293,21 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                                 request.generation == model.generation && request.revision == session.library?.revision &&
                                     session.library?.source(episode.sourceAccountID) === library && session.profileID == library.profileID
                             }
-                            MacSeriesEpisodeCard(episode: episode, destination: route(episode),
-                                                 season: model.selectedSeason.map(route), spoilers: session.spoilers,
-                                                 siblings: episodes, isCurrent: isCurrent) { restart in
-                                guard isCurrent(), library.authorized else {
-                                    session.failure = AppError.accessRestricted.userMessage
-                                    return
+                            if let date = episode.scheduledAirDate {
+                                MacUpcomingEpisodeCard(episode: episode, date: date)
+                                    .frame(width: width, alignment: .leading)
+                            } else {
+                                MacSeriesEpisodeCard(episode: episode, destination: route(episode),
+                                                     season: model.selectedSeason.map(route), spoilers: session.spoilers,
+                                                     siblings: siblings, isCurrent: isCurrent) { restart in
+                                    guard isCurrent(), library.authorized else {
+                                        session.failure = AppError.accessRestricted.userMessage
+                                        return
+                                    }
+                                    session.play(episode, restart: restart)
                                 }
-                                session.play(episode, restart: restart)
+                                .frame(width: width, alignment: .leading)
                             }
-                            .frame(width: width, alignment: .leading)
                         }
                     }
                     .id(model.selectedID)
@@ -330,6 +346,34 @@ struct MacSeasonTabStyle: ButtonStyle {
             .background { if isSelected { MacSeasonCapsule() } }
             .contentShape(.capsule)
             .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+private struct MacUpcomingEpisodeCard: View {
+    @Environment(MacSession.self) private var session
+    let episode: MediaItem
+    let date: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Color.clear.aspectRatio(16 / 9, contentMode: .fit)
+                .background { MacPosterArtwork(candidates: episode.artworkReferences(for: .detailBackdrop)) }
+                .overlay { Color.black.opacity(0.5) }
+                .overlay {
+                    Label { Text(SeasonEpisodeAvailability.unaired.title) } icon: { Image(systemName: "calendar") }
+                        .font(.headline).foregroundStyle(.white)
+                }
+                .clipShape(CardGeometry.card)
+            VStack(alignment: .leading, spacing: 3) {
+                if let number = episode.episodeNumber {
+                    Text("Episode \(number)").font(.caption2.weight(.semibold)).textCase(.uppercase)
+                        .foregroundStyle(.secondary)
+                }
+                Text(date, style: .date).font(.headline)
+            }
+        }
+        .macCardPresentation(session.viewer?.cards.style ?? .default)
+        .accessibilityElement(children: .combine)
     }
 }
 
