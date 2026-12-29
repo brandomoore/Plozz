@@ -34,6 +34,9 @@ public protocol ArtworkNetworkFileLoading: Sendable {
     /// this reference and never the artwork of another source.
     func prepareArtwork(_ reference: NetworkArtworkReference) async
 
+    /// Identity of the selected file after preparation. Nil prevents persistent reuse.
+    func artworkCacheRevision(_ reference: NetworkArtworkReference) async -> String?
+
     /// Returns at most `maximumBytes` compressed bytes for `reference`.
     func loadArtwork(
         _ reference: NetworkArtworkReference,
@@ -43,6 +46,7 @@ public protocol ArtworkNetworkFileLoading: Sendable {
 
 public extension ArtworkNetworkFileLoading {
     func prepareArtwork(_ reference: NetworkArtworkReference) async {}
+    func artworkCacheRevision(_ reference: NetworkArtworkReference) async -> String? { reference.sourceRevision }
 }
 
 /// Receives terminal display-time failures for the exact local-artwork

@@ -113,11 +113,15 @@ actor ShareCatalogStore {
     /// references. The SQLite inventory never stores credentials, endpoints, or URLs.
     private var artworkReferenceContext: (accountID: String, credentialRevision: CredentialRevision)?
     /// Folder paths behind the cover references handed out for folders no scan has listed.
-    private var unlistedCoverFolders: [String: String] = [:]
+    private let unlistedCoverFolders: NSCache<NSString, NSString> = {
+        let paths = NSCache<NSString, NSString>()
+        paths.countLimit = 8_192
+        return paths
+    }()
     /// Part of every such reference, so that a tile asks again after a relaunch, when
     /// the paths above are gone, and once the answer it was given has aged.
     private var unlistedCoverCheck = (revision: UUID(), startedAt: Date())
-    static let unlistedCoverLifetime: TimeInterval = 60 * 60
+    static let unlistedCoverLifetime: TimeInterval = 5 * 60
     /// Persisted only as an opaque hash of account identity + credential revision.
     /// This avoids rematerializing every item after a process relaunch while never
     /// storing credentials or artwork paths in catalog metadata.
@@ -1490,19 +1494,20 @@ actor ShareCatalogStore {
         _ path: String,
         context: (accountID: String, credentialRevision: CredentialRevision)
     ) -> NetworkArtworkReference? {
-        let id = ShareFolderCoverPolicy.unlistedIDPrefix + opaqueArtworkRevision(accountID: context.accountID, path: path, fingerprint: "cover")
-        guard let identity = try? RemoteFileIdentity(kind: .snapshot, value: id),
+        let id = NetworkArtworkReference.folderCoverPrefix + opaqueArtworkRevision(accountID: context.accountID, path: path, fingerprint: "cover")
+        let revision = opaqueArtworkRevision(
+            accountID: context.accountID, path: path, fingerprint: unlistedCoverCheck.revision.uuidString
+        )
+        guard let identity = try? RemoteFileIdentity(kind: .snapshot, value: revision),
               let representation = try? RemoteFileRepresentation(
                 size: 0, identity: identity, consistency: .changeDetecting
               ),
               let reference = try? NetworkArtworkReference(
                 accountID: context.accountID, credentialRevision: context.credentialRevision,
                 catalogArtworkID: id, representation: representation,
-                sourceRevision: opaqueArtworkRevision(
-                    accountID: context.accountID, path: path, fingerprint: unlistedCoverCheck.revision.uuidString
-                )
+                sourceRevision: revision
               ) else { return nil }
-        unlistedCoverFolders[id] = path
+        unlistedCoverFolders.setObject(path as NSString, forKey: id as NSString)
         return reference
     }
 
@@ -1510,7 +1515,7 @@ actor ShareCatalogStore {
         guard let context = artworkReferenceContext,
               context.accountID == reference.accountID,
               context.credentialRevision == reference.credentialRevision else { return nil }
-        return unlistedCoverFolders[reference.catalogArtworkID]
+        return unlistedCoverFolders.object(forKey: reference.catalogArtworkID as NSString) as String?
     }
 
     private func placeholders(_ count: Int) -> String {
@@ -1601,7 +1606,7 @@ actor ShareCatalogStore {
         return try? ArtworkDimensions(width: width, height: height)
     }
 
-    private func opaqueArtworkRevision(accountID: String, path: String, fingerprint: String) -> String {
+    nonisolated func opaqueArtworkRevision(accountID: String, path: String, fingerprint: String) -> String {
         var hash: UInt64 = 0xcbf29ce484222325
         for byte in "\(accountID)|\(path)|\(fingerprint)|artwork-v1".utf8 {
             hash = (hash ^ UInt64(byte)) &* 0x100000001b3

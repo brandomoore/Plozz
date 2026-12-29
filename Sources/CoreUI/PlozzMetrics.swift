@@ -208,10 +208,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         result.watchedBadgeSize = min(watchedBadgeSize, max(18 * scale, PlozzTheme.Metrics.watchedBadgeSize * fraction))
         return result
     }
-    public var folderNavigationBadgeSize: CGFloat {
-        max((PlozzTheme.Metrics.watchedBadgeSize * scale * geometryScale).rounded(),
-            PlozzTheme.Metrics.watchedBadgeMinSize)
-    }
 
     // MARK: Media spacing (scaled)
 

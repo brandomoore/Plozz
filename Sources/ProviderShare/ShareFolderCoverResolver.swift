@@ -6,9 +6,6 @@ import MediaTransportCore
 /// Picks the picture that stands for a folder itself rather than for one of the
 /// titles or seasons inside it.
 enum ShareFolderCoverPolicy {
-    /// Marks the artwork ID of a folder no scan has listed.
-    static let unlistedIDPrefix = "folder-"
-
     static func covers(in candidates: [LocalArtworkCandidate]) -> [LocalArtworkCandidate] {
         let posters = candidates.filter {
             $0.facts.role == .poster && $0.facts.explicitMediaStem == nil && $0.facts.season == nil
@@ -25,9 +22,10 @@ enum ShareFolderCoverPolicy {
 actor ShareFolderCoverResolver {
     /// One version of a file. A locator lacks the change token, which can be all
     /// that differs after a repair.
-    private struct Version: Hashable {
-        let relPath: String
-        let fingerprint: String
+    private struct Cover {
+        let locator: NetworkFileLocator
+        let revision: String
+        let reusable: Bool
     }
 
     private struct Answer {
@@ -35,7 +33,7 @@ actor ShareFolderCoverResolver {
         var attempts = 0
         /// Every picture of the folder, best first, so that moving on needs no
         /// listing. Nil until a listing succeeded.
-        var covers: [(locator: NetworkFileLocator, version: Version)]?
+        var covers: [Cover]?
         var lastUse = 0
     }
 
@@ -49,12 +47,11 @@ actor ShareFolderCoverResolver {
     private var requests = 0
     private var isClosed = false
     /// By reference, not by folder: a tile saved before a relaunch has another
-    /// reference than the one that replaces it. A folder's reference changes every
-    /// hour, so only the answers used last are kept.
+    /// reference than the one that replaces it. Keep only the most recent answers.
     private var answers: [NetworkArtworkReference: Answer] = [:]
     private var uses = 0
     /// Files that turned out not to be pictures.
-    private var rejected: Set<Version> = []
+    private var rejected: Set<String> = []
 
     init(
         accountID: String,
@@ -76,9 +73,18 @@ actor ShareFolderCoverResolver {
     }
 
     /// The answer `prepare` found. Never lists.
-    func locator(for reference: NetworkArtworkReference) -> NetworkFileLocator? {
+    private func firstCover(for reference: NetworkArtworkReference) -> Cover? {
         markUsed(reference)
-        return answers[reference]?.covers?.first { !rejected.contains($0.version) }?.locator
+        return answers[reference]?.covers?.first { !rejected.contains($0.revision) }
+    }
+
+    func locator(for reference: NetworkArtworkReference) -> NetworkFileLocator? {
+        firstCover(for: reference)?.locator
+    }
+
+    func cacheRevision(for reference: NetworkArtworkReference) -> String? {
+        guard let cover = firstCover(for: reference), cover.reusable else { return nil }
+        return cover.revision
     }
 
     func prepare(_ reference: NetworkArtworkReference) async {
@@ -96,9 +102,13 @@ actor ShareFolderCoverResolver {
     }
 
     /// Passes over exactly the file that failed, however late the news comes.
-    func reject(_ locator: NetworkFileLocator, for reference: NetworkArtworkReference) {
+    func reject(_ locator: NetworkFileLocator, for reference: NetworkArtworkReference, permanent: Bool) {
         guard let cover = answers[reference]?.covers?.first(where: { $0.locator == locator }) else { return }
-        rejected.insert(cover.version)
+        if permanent {
+            if rejected.count >= answerLimit { rejected.removeAll(keepingCapacity: true) }
+            rejected.insert(cover.revision)
+        }
+        answers[reference]?.covers?.removeAll { $0.locator == locator }
     }
 
     private func settle(_ reference: NetworkArtworkReference, folder: String, attempt: Int) async {
@@ -122,16 +132,20 @@ actor ShareFolderCoverResolver {
         }
         let covers = ShareFolderCoverPolicy.covers(
             in: ShareArtworkInventoryPolicy.candidates(entries: entries, parentDir: folder)
-        ).compactMap { file -> (locator: NetworkFileLocator, version: Version)? in
+        ).compactMap { file -> Cover? in
             guard let locator = ShareLocalArtworkProbeWorker.makeLocator(
                 relPath: file.relPath, size: file.size, modifiedAt: file.modifiedAt,
                 stableFileID: file.stableFileID, strongETag: file.strongETag,
                 accountID: accountID, credentialRevision: credentialRevision
             ) else { return nil }
-            return (locator, Version(relPath: file.relPath, fingerprint: ShareSidecarFingerprintPolicy.evaluate(
+            let version = ShareSidecarFingerprintPolicy.evaluate(
                 strongETag: file.strongETag, changeToken: file.changeToken,
                 stableFileID: file.stableFileID, modifiedAt: file.modifiedAt, size: file.size
-            ).fingerprint))
+            )
+            let revision = store.opaqueArtworkRevision(
+                accountID: accountID, path: file.relPath, fingerprint: version.fingerprint
+            )
+            return Cover(locator: locator, revision: revision, reusable: !version.scanGenerationBound)
         }
         keep(Answer(attempts: attempt + 1, covers: covers), for: reference)
     }

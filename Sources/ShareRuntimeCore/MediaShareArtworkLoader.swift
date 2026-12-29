@@ -30,11 +30,16 @@ package struct MediaShareArtworkLoader: ArtworkNetworkFileLoading, ArtworkNetwor
         await catalogCoordinator.prepareArtwork(for: reference)
     }
 
+    package func artworkCacheRevision(_ reference: NetworkArtworkReference) async -> String? {
+        guard reference.isFolderCover else { return reference.sourceRevision }
+        return await catalogCoordinator.folderCoverRevision(for: reference)
+    }
+
     package func loadArtwork(
         _ reference: NetworkArtworkReference,
         maximumBytes: Int
     ) async throws -> Data {
-        guard catalogCoordinator.isUnlistedFolderCover(reference) else {
+        guard reference.isFolderCover else {
             return try await read(try await locator(for: reference), maximumBytes: maximumBytes)
         }
         // All pictures of such a folder share this reference, so callers cannot move
@@ -44,6 +49,11 @@ package struct MediaShareArtworkLoader: ArtworkNetworkFileLoading, ArtworkNetwor
             do {
                 let data = try await read(locator, maximumBytes: maximumBytes)
                 if ArtworkNetworkFileService.stillImageFailure(data) == nil { return data }
+            } catch MediaTransportError.permissionDenied, MediaTransportError.sourceChanged {
+                try Task.checkCancellation()
+                // Access and availability can change without changing the file itself.
+                await catalogCoordinator.rejectFolderCover(locator, for: reference, permanent: false)
+                continue
             } catch let error as ArtworkNetworkFileLoadError where error.failure == .tooLarge {}
             await catalogCoordinator.rejectFolderCover(locator, for: reference)
         }

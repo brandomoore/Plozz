@@ -206,9 +206,9 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertNil(found)
 
         await share.replace("Drama", with: [file("Drama/folder.jpg")])
-        found = try await locator(after: 0.5)
+        found = try await locator(after: 2.0 / 60)
         XCTAssertNil(found, "still within the answer's lifetime")
-        found = try await locator(after: 1.1)
+        found = try await locator(after: 6.0 / 60)
         let added = try XCTUnwrap(found)
 
         await share.replace("Drama", with: [file("Drama/folder.jpg", size: 2_000)])
@@ -293,7 +293,55 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(data, CoverShare.png, "the picture nobody tried is not blamed")
     }
 
+    func testUnreadableCoverFallsBackWithoutPermanentlyRejectingIt() async throws {
+        let share = CoverShare([
+            "": [dir("Drama")],
+            "Drama": [picture("Drama/folder.jpg"), picture("Drama/poster.jpg")],
+        ])
+        let fixture = makeFixture(share)
+        let loader = try await makeLoader(fixture)
+        let first = try await fixture.reference()
+        await share.denyRead(of: "Drama/folder.jpg")
+        await loader.prepareArtwork(first)
+        let data = try await loader.loadArtwork(first, maximumBytes: 32 << 20)
+        XCTAssertEqual(data, CoverShare.png)
+        let downloads = await share.downloads
+        XCTAssertEqual(downloads, ["Drama/folder.jpg", "Drama/poster.jpg"])
+        await share.denyRead(of: nil)
+        let next = try await fixture.reference(after: 0.1)
+        let recovered = await fixture.locator(for: next)
+        XCTAssertEqual(recovered?.relativePath, "Drama/folder.jpg")
+    }
+
     #if canImport(UIKit)
+    func testDiskReuseAcrossFolderRefreshDependsOnTheSelectedFile() async throws {
+        let share = CoverShare(["": [dir("Drama")], "Drama": [picture("Drama/folder.jpg")]])
+        let fixture = makeFixture(share)
+        let loader = try await makeLoader(fixture)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = LocalArtworkDerivedCache(directory: directory)
+        func cache() -> ArtworkImageCache {
+            let cache = ArtworkImageCache(derivedCache: disk)
+            cache.configure(networkFileService: .init(loader: loader, failureReporter: loader))
+            return cache
+        }
+        let original = cache()
+        let first = ArtworkReference.networkFile(try await fixture.reference())
+        let image = await original.image(for: first, variant: .posterCard)
+        XCTAssertNotNil(image)
+        let refreshed = ArtworkReference.networkFile(try await fixture.reference(after: 0.1))
+        XCTAssertNil(original.cachedImage(for: refreshed, variant: .posterCard))
+        let reused = await cache().image(for: refreshed, variant: .posterCard)
+        XCTAssertNotNil(reused)
+        await share.replace("Drama", with: [picture("Drama/poster.jpg")])
+        let replaced = ArtworkReference.networkFile(try await fixture.reference(after: 0.2))
+        let updated = await cache().image(for: replaced, variant: .posterCard)
+        XCTAssertNotNil(updated)
+        let downloads = await share.downloads
+        XCTAssertEqual(downloads, ["Drama/folder.jpg", "Drama/poster.jpg"])
+    }
+
     /// Both sizes of a tile load at once, so a damaged file fails twice.
     func testImageCacheShowsTheNextPictureAndLaterTheRepairedOne() async throws {
         let repaired = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 8, height: 4)).pngData { _ in })
@@ -419,7 +467,7 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(open, browsing)
     }
 
-    /// Every hour brings new references for the same folders.
+    /// Each refresh brings new references for the same folders.
     func testOnlyTheLatestAnswersAreKept() async throws {
         let names = ["A", "B", "C"]
         var tree = ["": names.map { dir($0) }]
@@ -764,8 +812,11 @@ private actor CoverShare {
     func sessionClosed() { openSessions -= 1 }
     func holdReads(of path: String) { heldPath = path }
     func setContents(_ data: Data, of path: String) { contents[path] = data }
-    func read(_ path: String) async -> Data? {
+    private var deniedPath: String?
+    func denyRead(of path: String?) { deniedPath = path }
+    func read(_ path: String) async throws -> Data? {
         downloads.append(path)
+        if path == deniedPath { throw MediaTransportError.permissionDenied }
         readWaiters.removeAll { waiter in
             guard downloads.count >= waiter.count else { return false }
             waiter.continuation.resume()
@@ -851,7 +902,7 @@ private final class CoverSource: MediaTransportByteSource {
     }
 
     func read(at offset: Int64, length: Int) async throws -> Data {
-        let contents = await share.read(path)
+        let contents = try await share.read(path)
         try Task.checkCancellation()
         let bytes = contents ?? (byteSize == Int64(CoverShare.png.count) ? CoverShare.png : Data(repeating: 0x61, count: Int(byteSize)))
         return bytes.subdata(in: Int(offset)..<min(bytes.count, Int(offset) + length))

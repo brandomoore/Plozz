@@ -570,12 +570,6 @@ struct NativeLibraryArtworkOverlay: View {
             }
             indicators
         }
-        .overlay(alignment: .topTrailing) {
-            if isFolder && hasArtwork {
-                FolderNavigationBadge(size: metrics.folderNavigationBadgeSize)
-                    .padding(8)
-            }
-        }
     }
 }
 

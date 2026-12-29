@@ -611,13 +611,16 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         let projected = libraryConfiguration?.contentType == .personalVideos
             ? entries
             : await catalog.browseItems(entries)
-        return await presented(projected)
+        return await presented(Self.sortedBrowseItems(projected, by: .default))
     }
 
     /// What a browse page still needs once its entries are known. Works on the
     /// page rather than the directory, so a large folder costs only what it shows.
     private func presented(_ items: [MediaItem]) async -> [MediaItem] {
-        await watchState.stamp(await catalogAccessor(false).foldersWithCovers(
+        guard items.contains(where: { ShareCatalogBrowseProjection.folderPath($0) != nil }) else {
+            return await watchState.stamp(items)
+        }
+        return await watchState.stamp(await catalogAccessor(false).foldersWithCovers(
             items, usingInventory: libraryConfiguration?.contentType != .personalVideos
         ))
     }
@@ -738,7 +741,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         }
         return sort.field == .dateAdded
             ? all
-            : Self.sortedBrowseItems(all, by: sort, foldersFirst: !containsCatalogTitles)
+            : Self.sortedBrowseItems(all, by: sort, foldersFirst: sort.field == .name || !containsCatalogTitles)
     }
 
     private static func sortedBrowseItems(
@@ -747,8 +750,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         foldersFirst: Bool = true
     ) -> [MediaItem] {
         items.sorted { lhs, rhs in
-            // Pure file browsing keeps folders first. A media-aware library grid
-            // must not bury recognized titles behind all the unresolved folders.
+            // Group only navigable folders. A directory promoted to a film sorts with films.
             if foldersFirst, (lhs.kind == .folder) != (rhs.kind == .folder) {
                 return lhs.kind == .folder
             }

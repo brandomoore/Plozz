@@ -72,7 +72,8 @@ attributes retain the scan-bound reread. The token is not a playback ETag.
 Browse Files shows the picture stored in a plain folder (`folder.jpg`,
 `poster.jpg` and the other poster names) on that folder's tile. Folders already
 recognized as a title or season keep that title's artwork, and the raw file
-browser stays without covers.
+browser stays without covers. Name sorting puts navigable folders first in
+either direction. A folder recognized as a film sorts with the films.
 
 A folder that a scan has listed is answered from its artwork inventory without a
 request, including the answer that it has no picture. A folder no scan has listed
@@ -81,11 +82,14 @@ a folder of extras, whose pictures a scan does not record, is listed when its
 tile loads its image, never when the folder around it opens. The listing happens
 before the image cache takes a download permit, so a slow share delays only its own
 folder tiles. Listings run one at a time on a session that closes with the last
-waiting tile. The answer is kept for an hour or until relaunch, and only for the
-1,000 folder tiles used last; a failed listing is not. A file that turns out not
-to be a picture is passed over for the rest of the launch unless it changes, and
-the same load tries the folder's next picture, once. As with other share artwork,
-a replaced picture shows once the old one has left memory.
+waiting tile. Only two loads per share start their deadlines at a time for
+these folders. The last 1,000 answers are kept in memory. Browsing again after
+five minutes or relaunching gets a fresh reference. Unchanged pictures with a
+reliable file fingerprint can reuse their resized image on disk.
+
+If a picture is invalid, inaccessible or has changed during the read, the load
+tries one more candidate. Access failures are retried on the next refresh;
+invalid file versions are skipped while in the bounded rejection cache.
 
 ## Device-wide scan budget
 

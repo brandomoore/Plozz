@@ -121,9 +121,13 @@ final class ArtworkLoadRecoveryTests: XCTestCase {
 
     func testStuckPreparationOnOneShareDoesNotDelayAnotherSharesPoster() async throws {
         let loader = StuckPreparationLoader(stuckAccountID: "slow-share", data: try imageData(.red))
+        let deadlines = ManualArtworkDeadlines()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let cache = ArtworkImageCache(derivedCache: LocalArtworkDerivedCache(directory: directory))
+        let cache = ArtworkImageCache(
+            derivedCache: LocalArtworkDerivedCache(directory: directory),
+            loadDeadlineScheduler: deadlines.schedule
+        )
         cache.configure(networkFileService: ArtworkNetworkFileService(loader: loader))
         // More tiles than there are download permits.
         let stuck = try (0..<4).map { index in
@@ -140,6 +144,7 @@ final class ArtworkLoadRecoveryTests: XCTestCase {
             poster.fulfill()
         }
         await fulfillment(of: [poster], timeout: 5)
+        XCTAssertEqual(deadlines.count, 3, "Only two admitted folders and the independent poster start deadlines.")
 
         stuck[0].cancel()
         let abandoned = await stuck[0].value

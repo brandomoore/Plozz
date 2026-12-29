@@ -50,10 +50,15 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
             case let .network(reference):
                 // This decoded-memory key contains no transport path. Source
                 // revision changes naturally invalidate the image.
-                return "\(variant.rawValue)|network|\(reference.accountID)|\(reference.credentialRevision.rawValue.uuidString)|\(reference.sourceRevision)" as NSString
+                return Self.networkKey(reference, variant, revision: reference.sourceRevision) as NSString
             }
         }
 
+        static func networkKey(
+            _ reference: NetworkArtworkReference, _ variant: ArtworkImageVariant, revision: String
+        ) -> String {
+            "\(variant.rawValue)|network|\(reference.accountID)|\(reference.credentialRevision.rawValue.uuidString)|\(revision)"
+        }
     }
 
     /// Identity of a piece of artwork that survives credential/source revisions.
@@ -362,6 +367,7 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
     private let loadDeadlineScheduler: LoadDeadlineScheduler
     private static let networkForegroundLimiter = ConcurrencyLimiter(limit: 2)
     private static let networkBackgroundLimiter = ConcurrencyLimiter(limit: 2)
+    private let folderQueues = NSMapTable<NSString, ConcurrencyLimiter>.strongToWeakObjects()
 
     init(
         derivedCache: LocalArtworkDerivedCache,
@@ -571,10 +577,37 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         background: Bool,
         expectedBackgroundGeneration: UInt64? = nil
     ) async -> UIImage? {
+        // Admit a preview/full pair per share before starting load deadlines. The
+        // remaining visible tiles should not all time out behind a slow listing.
+        if case .network(let file) = key.source, file.isFolderCover {
+            let queue = lock.withLock {
+                let account = file.accountID as NSString
+                if let existing = folderQueues.object(forKey: account) { return existing }
+                let queue = ConcurrencyLimiter(limit: 2)
+                folderQueues.setObject(queue, forKey: account)
+                return queue
+            }
+            do {
+                return try await queue.runUnlessCancelled {
+                    await self.admittedImage(for: key, background: background, generation: expectedBackgroundGeneration)
+                }
+            } catch is CancellationError {
+                return nil
+            } catch {
+                PlozzLog.networking.error("Folder artwork admission failed")
+                return nil
+            }
+        }
+        return await admittedImage(for: key, background: background, generation: expectedBackgroundGeneration)
+    }
+
+    private func admittedImage(
+        for key: CacheKey, background: Bool, generation: UInt64?
+    ) async -> UIImage? {
         guard let registration = registerWaiter(
             for: key,
             background: background,
-            expectedBackgroundGeneration: expectedBackgroundGeneration
+            expectedBackgroundGeneration: generation
         ) else { return nil }
         let waiter: ImageWaiter
         switch registration {
@@ -930,11 +963,16 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         }
         guard let background else { return nil }
         let data: Data?
+        let diskRevision: String?
         switch key.source {
         case let .url(url):
             data = await remoteDataLoader(key.variant.requestURL(for: url))
+            diskRevision = nil
         case let .network(reference):
-            data = await networkData(for: reference, variant: key.variant, background: background)
+            guard let result = await networkData(for: reference, variant: key.variant, background: background) else {
+                return nil
+            }
+            (data, diskRevision) = result
         }
         guard let data, !Task.isCancelled else { return nil }
         let image = await decodeImageOffPool(
@@ -952,13 +990,13 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
             return nil
         }
         guard store(image, for: key, load: load) else { return nil }
-        if case let .network(reference) = key.source, key.variant.maxPixelSize != nil {
+        if case let .network(reference) = key.source, key.variant.maxPixelSize != nil, let diskRevision {
             await derivedCache.store(
                 image,
-                key: key.cacheKey as String,
+                key: CacheKey.networkKey(reference, key.variant, revision: diskRevision),
                 accountID: reference.accountID,
                 credentialRevision: reference.credentialRevision.rawValue.uuidString,
-                sourceFingerprint: reference.sourceRevision,
+                sourceFingerprint: diskRevision,
                 variant: key.variant
             )
             guard networkLoadIsCurrent(load, for: key) else {
@@ -976,24 +1014,23 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         for reference: NetworkArtworkReference,
         variant: ArtworkImageVariant,
         background: Bool
-    ) async -> Data? {
+    ) async -> (Data, String?)? {
         guard !Task.isCancelled else { return nil }
-        let cacheKey = CacheKey(reference: reference, variant: variant)
         let service = lock.withLock { networkFileService }
         guard let service else { return nil }
-        let key = cacheKey.cacheKey as String
-        if let cached = await derivedCache.data(
-            for: key,
+        await service.loader.prepareArtwork(reference)
+        let revision = await service.loader.artworkCacheRevision(reference)
+        if let revision, let cached = await derivedCache.data(
+            for: CacheKey.networkKey(reference, variant, revision: revision),
             accountID: reference.accountID,
             credentialRevision: reference.credentialRevision.rawValue.uuidString,
-            sourceFingerprint: reference.sourceRevision,
+            sourceFingerprint: revision,
             markUsed: !background
         ) {
-            return cached
+            return (cached, nil)
         }
         let limiter = background ? Self.networkBackgroundLimiter : Self.networkForegroundLimiter
         do {
-            await service.loader.prepareArtwork(reference)
             let data = try await limiter.runUnlessCancelled {
                 try await service.loader.loadArtwork(reference, maximumBytes: ArtworkNetworkFileService.maximumBytes)
             }
@@ -1005,7 +1042,11 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
                 await service.failureReporter?.reportArtworkFailure(failure, for: reference)
                 return nil
             }
-            return data
+            // A retry can select another file. Never persist it under the failed file's identity.
+            if reference.isFolderCover, await service.loader.artworkCacheRevision(reference) != revision {
+                return (data, nil)
+            }
+            return (data, revision)
         } catch is CancellationError {
             await service.failureReporter?.reportArtworkFailure(.cancelled, for: reference)
             return nil

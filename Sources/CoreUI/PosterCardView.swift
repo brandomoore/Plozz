@@ -1152,10 +1152,6 @@ public struct PosterCardView: View {
         )
     }
 
-    private var folderBadgeInset: CGFloat {
-        cardStyle == .borderless ? borderlessBadgeInset : 8
-    }
-
     var realArtwork: some View {
         FallbackAsyncImage(
             references: artworkReferences,
@@ -1175,12 +1171,6 @@ public struct PosterCardView: View {
                 image.resizable()
                     .aspectRatio(contentMode: PosterCardPresentation.fitsArtwork(for: item) ? .fit : .fill)
                     .blur(radius: hideThumbnail && spoilerSettings.mode == .blur ? 28 : 0)
-                    .overlay(alignment: .topTrailing) {
-                        if PosterCardPresentation.usesFolderArtwork(for: item.kind) {
-                            FolderNavigationBadge(size: metrics.folderNavigationBadgeSize)
-                                .padding(folderBadgeInset)
-                        }
-                    }
             },
             placeholder: {
                 if PosterCardPresentation.usesFolderArtwork(for: item.kind) {
@@ -1190,6 +1180,7 @@ public struct PosterCardView: View {
                 }
             }
         )
+        .showingPlaceholderWhileLoading(item.kind == .folder)
         .revealingVisiblePoster()
     }
 
@@ -1758,27 +1749,6 @@ struct FolderPlaceholderArtwork: View {
             )
         }
         .accessibilityHidden(true)
-    }
-}
-
-/// Small navigation cue over recognized folder artwork. Its geometry mirrors the
-/// existing watched badge, but keeps a neutral scrim so it cannot be mistaken for
-/// playback state.
-struct FolderNavigationBadge: View {
-    let size: CGFloat
-
-    var body: some View {
-        Image(systemName: "folder.fill")
-            .font(.system(size: size * 0.48, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(.black.opacity(0.72), in: Circle())
-            .overlay {
-                Circle()
-                    .strokeBorder(.white.opacity(0.4), lineWidth: max(1.5, size * 0.04))
-            }
-            .shadow(color: .black.opacity(0.4), radius: size * 0.08, y: size * 0.026)
-            .accessibilityHidden(true)
     }
 }
 

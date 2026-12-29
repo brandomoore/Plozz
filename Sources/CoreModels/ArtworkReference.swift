@@ -59,6 +59,9 @@ public struct ArtworkDimensions: Codable, Hashable, Sendable {
 /// only prevents a reference created under retired credentials from opening a new
 /// transport session.
 public struct NetworkArtworkReference: Codable, Hashable, Sendable {
+    package static let folderCoverPrefix = "folder-"
+    package var isFolderCover: Bool { catalogArtworkID.hasPrefix(Self.folderCoverPrefix) }
+
     public let accountID: String
     public let credentialRevision: CredentialRevision
     public let catalogArtworkID: String

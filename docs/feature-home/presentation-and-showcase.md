@@ -71,8 +71,8 @@ Shared typography and future app-wide scale composition are owned by
   per-profile display-size choices scale the result. Loaded cards and placeholders
   share `PlozziOSHomeRailLayout`, and their artwork starts on the heading keyline
   after subtracting each card style's internal inset. Smaller mobile artwork uses
-  proportionate corners and a 20pt minimum watched badge, without shrinking folder
-  navigation badges. Continue Watching geometry and library grid columns are unchanged.
+  proportionate corners and a 20pt minimum watched badge. Continue Watching geometry
+  and library grid columns are unchanged.
 
 ## Artwork lookahead
 
