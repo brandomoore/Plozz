@@ -17,7 +17,7 @@ public enum AutomaticPlaybackRecovery {
         provider: any MediaProvider, profileID: String?, capabilities: MediaCapabilities,
         isCurrent: @MainActor () -> Bool, negotiate: @MainActor (String?) async throws -> PlaybackRequest
     ) async throws -> PlaybackRequest {
-        guard mode == .automatic, let item, !item.explicitVersionSelection,
+        guard mode == .automatic || mode == .serverOrder, let item, !item.explicitVersionSelection,
               !item.isExtra, !item.isTrailer, item.kind == .episode || item.kind == .movie,
               provider.kind == .jellyfin || provider.kind == .emby,
               let sourceID, sourceID == item.selectedVersionID,
@@ -44,12 +44,15 @@ public enum AutomaticPlaybackRecovery {
                     !$0.isExternalSource && ($0.sourceAccountID == nil || $0.sourceAccountID == item.sourceAccountID)
                         && ($0.sourceItemID == nil || $0.sourceItemID == item.id)
                 }
-                alternatives = DetailPlaybackSelection.episodeCandidates(for: item, in: owned, recovering: true)
+                alternatives = mode == .serverOrder ? owned
+                    : DetailPlaybackSelection.episodeCandidates(for: item, in: owned, recovering: true)
             }
-            let remaining = (alternatives ?? []).filter {
-                guard let id = $0.playbackMediaSourceID, !id.isEmpty else { return false }
-                return !tried.contains(id) && !coolingDown($0)
+            func available(_ version: MediaVersion) -> Bool {
+                guard let id = version.playbackMediaSourceID, !id.isEmpty else { return false }
+                return !tried.contains(id) && !coolingDown(version)
             }
+            if mode == .serverOrder { return alternatives?.first(where: available) }
+            let remaining = (alternatives ?? []).filter(available)
             return DetailPlaybackSelection.reliableCandidates(remaining)
                 .recommendedSelection(for: capabilities, preferProviderOrderOnTie: true)
         }
@@ -90,7 +93,7 @@ public enum AutomaticPlaybackRecovery {
                     failures[key] = .now.advanced(by: .seconds(120))
                 }
                 guard attempt < 3, let alternative = next() else { throw StreamingQualityError.sourceUnavailable }
-                PlozzLog.playback.info("Automatic playback rejected an unavailable file; trying another matching version.")
+                PlozzLog.playback.info("Playback rejected an unavailable file; trying the next eligible version.")
                 candidate = alternative
             }
         }

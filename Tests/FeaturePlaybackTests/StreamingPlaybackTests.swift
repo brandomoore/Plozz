@@ -13,12 +13,19 @@ import UIKit
 final class StreamingPlaybackTests: XCTestCase {
     private func recoveryPlayer(
         provider: QualityPlaybackProvider, mode: PlaybackVersionSelectionMode = .automatic,
-        explicit: Bool = false, profile: String = UUID().uuidString
+        explicit: Bool = false, profile: String = UUID().uuidString, episode: Bool = false
     ) -> (PlayerViewModel, QualityEngine) {
         var item = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 1_440)
         item.sourceAccountID = "test"
         item.versions = ["first", "second", "third", "fourth"].map {
             MediaVersion(id: $0, height: 1080, sizeBytes: 1_500_000_000, duration: 1_440, videoCodec: "h264")
+        }
+        if episode {
+            item.kind = .episode
+            item.seasonNumber = 1
+            item.episodeNumber = 2
+            item.versions[2].height = 2160
+            item.versions[2].fileName = "Series.S01E02.mkv"
         }
         item.selectedVersionID = "first"
         item.explicitVersionSelection = explicit
@@ -53,11 +60,28 @@ final class StreamingPlaybackTests: XCTestCase {
         XCTAssertFalse(reports.contains { $0.progress.playSessionID == "report-1" })
     }
 
-    func testRecoveryIsBoundedAndDoesNotReplaceExplicitOrServerOrderVersions() async {
+    func testServerOrderRecoversInProviderOrderEvenWithHigherQualityLabeledEpisodeLater() async {
+        let provider = QualityPlaybackProvider(kind: .jellyfin)
+        await provider.setPlaceholder("first")
+        let profile = UUID().uuidString
+        for _ in 0..<2 {
+            let (player, engine) = recoveryPlayer(provider: provider, mode: .serverOrder, profile: profile, episode: true)
+            await player.load()
+            XCTAssertEqual(engine.loadedRequests.map(\.item.selectedVersionID), ["second"])
+            await player.stop()
+        }
+        let calls = await provider.calls
+        XCTAssertEqual(calls.map(\.source), ["first", "second", "second"])
+    }
+
+    func testRecoveryIsBoundedAndDoesNotReplaceExplicitVersions() async {
         for (mode, explicit, failure, expected) in [
             (PlaybackVersionSelectionMode.automatic, false, StreamingQualityError.sourceUnavailable, ["first", "second", "third"]),
             (.automatic, true, .sourceUnavailable, ["first"]),
-            (.serverOrder, false, .sourceUnavailable, ["first"]),
+            (.serverOrder, false, .sourceUnavailable, ["first", "second", "third"]),
+            (.serverOrder, true, .sourceUnavailable, ["first"]),
+            (.askEveryTime, true, .sourceUnavailable, ["first"]),
+            (.serverOrder, false, .serverHTTP(429), ["first"]),
             (.automatic, false, .permissionDenied, ["first"]),
             (.automatic, false, .serverHTTP(429), ["first"])
         ] {
@@ -70,7 +94,6 @@ final class StreamingPlaybackTests: XCTestCase {
             XCTAssertTrue(engine.loadedRequests.isEmpty)
             await player.stop()
         }
-
     }
 
     func testAutomaticDoesNotRetryLegitimateShortSilentOrConvertedFiles() async {
