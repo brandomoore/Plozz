@@ -37,6 +37,26 @@ final class MacCloudSyncTests: XCTestCase {
         }
     }
 
+    func testFirstRunOffersDeviceSetupBelowProviderList() async throws {
+        let session = try makeSession()
+        let (window, host) = profileChooserWindow(session)
+        defer { session.setupInvitations.cancel(); window.close() }
+        let label = "Set up from another device"
+        _ = try await renderedPoint(label, in: host, capture: "Setup-compact")
+        window.setContentSize(MacRootView.defaultWindowSize)
+        let jellyfin = try await renderedPoint("Jellyfin", in: host)
+        let plex = try await renderedPoint("Plex", in: host)
+        XCTAssertGreaterThan(jellyfin.y, plex.y)
+        let action = try await renderedPoint(label, in: host, capture: "Setup-default")
+        try click(window, at: action)
+        try await waitForSheet(window, open: true)
+        let pairing = try XCTUnwrap(session.setupInvitations.active)
+        guard case .receive(nil) = pairing.mode else { return XCTFail("Expected full setup import") }
+        XCTAssertFalse(pairing.fromSettings)
+        XCTAssertFalse(session.cloud.enabled)
+        XCTAssertTrue(session.accounts.isEmpty)
+    }
+
     func testColdSetupInvitationWaitsForRestoreAndWarmLinkWaitsForModal() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -102,6 +102,8 @@ the animation. A locked profile opens directly to PIN entry at launch.
 The top-right X dismisses that prompt to the profile grid without unlocking.
 After choosing a profile from the grid, use the top-left Back button instead.
 Switching profiles from a menu still uses a separate sheet.
+On first run, choose a source, use **Set up from another device** to import
+a setup, or choose **Not Now**. Open local media with **File > Open File…** (⌘O).
 An existing profile without a local library shows **Sign In** beside each
 pending server for that profile, or **Add Source** if none are pending.
 **More** holds profile management, setup invitations and local file access.

@@ -463,8 +463,46 @@ private struct MacSourceGroup: View {
     }
 }
 
+private struct MacSetupSourceList: View {
+    let compact: Bool
+    let select: (ProviderKind) -> Void
+    @Environment(\.themePalette) private var palette
+    @Environment(\.macReduceTransparency) private var reduceTransparency
+    @State private var hovered: ProviderKind?
+
+    var body: some View {
+        let providers = MacProviderChoices.providers
+        VStack(spacing: 0) {
+            ForEach(providers, id: \.self) { kind in
+                if kind != providers.first {
+                    Divider().padding(.leading, compact ? 54 : 66)
+                }
+                Button { select(kind) } label: {
+                    MacSourceTileLabel(kind: kind, compact: compact)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, compact ? 2 : 5)
+                        .background(palette.primaryText.opacity(hovered == kind ? 0.07 : 0))
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in
+                    if inside { hovered = kind }
+                    else if hovered == kind { hovered = nil }
+                }
+                .accessibilityIdentifier("add-server-provider-\(kind.rawValue)")
+            }
+        }
+        .controlSize(.regular)
+        .frame(maxWidth: 460)
+        .background(reduceTransparency ? palette.cardOpaqueSurface : palette.cardSurface)
+        .clipShape(CardGeometry.card)
+        .overlay { CardGeometry.card.strokeBorder(palette.cardBorder).allowsHitTesting(false) }
+    }
+}
+
 private struct MacSourceTileLabel: View {
     let kind: ProviderKind
+    var compact = false
     @Environment(\.themePalette) private var palette
 
     private static let shareProtocols = MediaShareTransportCatalog.preferenceOrder
@@ -480,7 +518,7 @@ private struct MacSourceTileLabel: View {
         default: nil
         }
         HStack(spacing: 8) {
-            MacProviderMark(kind: kind).accessibilityHidden(true)
+            MacProviderMark(kind: kind, size: compact ? 30 : 40).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 switch kind {
                 case .mediaShare: Text("Add Share")
@@ -500,7 +538,7 @@ private struct MacSourceTileLabel: View {
             Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
                 .foregroundStyle(palette.secondaryText).accessibilityHidden(true)
         }
-        .frame(minHeight: 48)
+        .frame(minHeight: compact ? 34 : 48)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -508,6 +546,7 @@ private struct MacSourceTileLabel: View {
 
 struct MacProviderMark: View {
     let kind: ProviderKind
+    var size: CGFloat = 40
 
     var body: some View {
         let (name, tint): (String, Color) = switch kind {
@@ -519,13 +558,13 @@ struct MacProviderMark: View {
         case .iptv: ("antenna.radiowaves.left.and.right", .pink)
         case .mediaShare: ("externaldrive.connected.to.line.below.fill", .teal)
         }
-        return Circle().fill(tint.opacity(0.18)).frame(width: 40, height: 40)
+        return Circle().fill(tint.opacity(0.18)).frame(width: size, height: size)
             .overlay {
                 if kind == .iptv || kind == .mediaShare {
                     Image(systemName: name).font(.title3)
                 } else {
                     Image(name).renderingMode(kind == .silo ? .original : .template)
-                        .resizable().scaledToFit().padding(kind == .plex ? 7 : 9)
+                        .resizable().scaledToFit().padding(size * (kind == .plex ? 7 : 9) / 40)
                 }
             }.foregroundStyle(tint)
     }
@@ -748,7 +787,7 @@ struct MacFirstRun: View {
                         Label { Text(verbatim: library.sourceName) } icon: { Image(systemName: "checkmark.circle") }
                             .font(.headline)
                     }
-                    MacProviderChoices { provider in
+                    MacSetupSourceList(compact: compact) { provider in
                         session.initialProvider = provider
                         session.choosingServer = true
                     }
@@ -759,8 +798,14 @@ struct MacFirstRun: View {
                         if session.library != nil {
                             Button("Continue") { move(.libraries) }.macProviderPrimary()
                         } else {
-                            Button("Open File…", systemImage: "folder") { session.importing = true }
-                            Button("Not Now") { move(.theme) }
+                            if session.canManageSync, session.cloud.setup != nil {
+                                Button("Set up from another device", systemImage: "qrcode") {
+                                    session.setupInvitations.present(.receive(nil), in: session, fromSettings: false)
+                                }
+                                .macProviderPrimary(defaultAction: false)
+                                .disabled(!session.canPresentDeviceSetup || session.setupInvitations.hasInvitation)
+                            }
+                            Button("Not Now") { move(.theme) }.buttonStyle(.borderless)
                         }
                     }
                     .macPageControl()
