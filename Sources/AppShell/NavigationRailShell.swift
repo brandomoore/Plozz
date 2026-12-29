@@ -76,7 +76,7 @@ private struct NavigationRailShellContent<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var pinnedSidebarInteraction = PlozzPinnedSidebarInteraction()
+    @State private var pinnedSidebarInteraction = PlozzPinnedSidebarInteraction()
     /// Whether focus is inside the rail, reported up from it.
     @State private var railExpanded = false
     /// Bumped each time the catcher takes a Left press, so the rail claims focus.
@@ -137,9 +137,6 @@ private struct NavigationRailShellContent<Content: View>: View {
                         onFocusEntered: { contentEntry.wrappedValue = true }
                     )
                     .allowsHitTesting(false)
-                    .onChange(of: pinnedSidebarInteraction.searchResultsHaveFocus) { _, focused in
-                        if focused && presentation.shouldEnterSearchContent { contentEntry.wrappedValue = true }
-                    }
                     .accessibilityHidden(true)
                 }
                 // The rail makes room for itself by PUBLISHING an inset, never by
@@ -171,6 +168,13 @@ private struct NavigationRailShellContent<Content: View>: View {
                     in: focusScopeID
                 )
 
+            RailInput(
+                interaction: pinnedSidebarInteraction, presentation: presentation,
+                suppressesFocus: chrome.transitionSuppressesFocus,
+                onOpen: requestNavigationFocus, onLeave: returnFocusToPage,
+                onSearchEntry: { contentEntry.wrappedValue = true }
+            )
+
             if !hidden {
                 ZStack(alignment: .leading) {
                     if presentation.showsPageButton {
@@ -189,29 +193,6 @@ private struct NavigationRailShellContent<Content: View>: View {
                         .ignoresSafeArea(edges: .leading)
                     }
 
-                    // Left opens unresolved result/page edges; Right returns from
-                    // navigation. Hero controls and the Search keyboard own their input.
-                    NavigationRailEdgeCatcher(
-                        onOpenNavigation: requestNavigationFocus,
-                        onLeaveNavigation: returnFocusToPage,
-                        railHasFocus: railExpanded,
-                        isEnabled: presentation.isEdgeNavigationEnabled(
-                            searchResultsHaveFocus: pinnedSidebarInteraction.searchResultsHaveFocus
-                        ) && !pinnedSidebarInteraction.heroHasFocus && !chrome.transitionSuppressesFocus
-                    )
-                    .frame(width: 0, height: 0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-
-                    SearchBoundaryNavigationObserver(
-                        isEnabled: presentation.shouldEnterSearchContent
-                            && !pinnedSidebarInteraction.searchResultsHaveFocus
-                            && !chrome.transitionSuppressesFocus,
-                        onOpenNavigation: requestNavigationFocus
-                    )
-                    .frame(width: 0, height: 0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
                     NavigationRailView(
                         profile: profile,
                         entries: entries,
@@ -341,9 +322,6 @@ private struct NavigationRailShellContent<Content: View>: View {
                 railExpanded = false
             }
         }
-        .onChange(of: pinnedSidebarInteraction.openRequest) { _, _ in
-            requestNavigationFocus()
-        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active, railExpanded { returnFocusToPage() }
         }
@@ -353,6 +331,43 @@ private struct NavigationRailShellContent<Content: View>: View {
             destinationFocus.cancel()
             contentFocusRequest = nil
             contentReturnFocus.clear()
+        }
+    }
+
+    // Only the edge recognizers care when the viewer leaves the hero. Keep
+    // that observation out of the page and the full destination list.
+    private struct RailInput: View {
+        @ObservedObject var interaction: PlozzPinnedSidebarInteraction
+        let presentation: NavigationRailPresentation
+        let suppressesFocus: Bool
+        let onOpen: () -> Void
+        let onLeave: () -> Void
+        let onSearchEntry: () -> Void
+
+        var body: some View {
+            ZStack {
+                if !presentation.chromeHidden {
+                    NavigationRailEdgeCatcher(
+                        onOpenNavigation: onOpen, onLeaveNavigation: onLeave,
+                        railHasFocus: presentation.isExpanded,
+                        isEnabled: presentation.isEdgeNavigationEnabled(
+                            searchResultsHaveFocus: interaction.searchResultsHaveFocus
+                        ) && !interaction.heroHasFocus && !suppressesFocus
+                    )
+                    SearchBoundaryNavigationObserver(
+                        isEnabled: presentation.shouldEnterSearchContent
+                            && !interaction.searchResultsHaveFocus && !suppressesFocus,
+                        onOpenNavigation: onOpen
+                    )
+                }
+            }
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: interaction.searchResultsHaveFocus) { _, focused in
+                if focused && presentation.shouldEnterSearchContent { onSearchEntry() }
+            }
+            .onChange(of: interaction.openRequest) { _, _ in onOpen() }
         }
     }
 

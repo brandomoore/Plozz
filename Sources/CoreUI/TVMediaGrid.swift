@@ -17,7 +17,7 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
     private var needsFooterMeasurement = false
     private var measuredWidth: CGFloat = 0
     private var lastFocusedIndex: IndexPath?
-    private var pendingNavigation: MediaItem?
+    private let mediaMenu = TVMediaMenu()
     private var environment = EnvironmentValues()
     private var total = 0
     package var requestedFocusIndex: IndexPath?
@@ -137,7 +137,7 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
             self.total = total
             requestedFocusIndex = nil
             lastFocusedIndex = nil
-            pendingNavigation = nil
+            mediaMenu.cancel()
             reloadData()
             setContentOffset(CGPoint(x: 0, y: -contentInset.top), animated: false)
         } else if previous != total {
@@ -289,8 +289,29 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
     package func collectionView(
         _ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint
     ) -> UIContextMenuConfiguration? {
-        guard let path = indexPaths.first, let item = selectableCell(at: path)?.item,
-              let handler = environment.mediaItemActionHandler else { return nil }
+        guard let path = indexPaths.first, let item = selectableCell(at: path)?.item else { return nil }
+        return mediaMenu.configuration(for: item, environment: environment) { [weak self] in self?.environment }
+    }
+
+    package func collectionView(
+        _ collectionView: UICollectionView, willEndContextMenuInteraction configuration: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?
+    ) {
+        mediaMenu.finish(animator: animator)
+    }
+}
+
+/// Native surfaces resolve actions on long press, not when a card comes onscreen.
+@MainActor
+final class TVMediaMenu {
+    private var pendingNavigation: (() -> Void)?
+
+    func cancel() { pendingNavigation = nil }
+
+    func configuration(
+        for item: MediaItem, environment: EnvironmentValues, current: @escaping () -> EnvironmentValues?
+    ) -> UIContextMenuConfiguration? {
+        guard let handler = environment.mediaItemActionHandler else { return nil }
         let context = environment.mediaItemActionContext
         let navigator = environment.mediaItemNavigator
         let actions = handler.actions(for: item, context: context).filter { !$0.isNavigation || navigator != nil }
@@ -303,10 +324,15 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
                     image: UIImage(systemName: action.systemImage),
                     attributes: action.isDestructive ? .destructive : []
                 ) { [weak self] _ in
-                    guard let self, self.environment.isEnabled, self.environment.mediaItemActionHandler === handler,
-                          self.environment.mediaItemNavigator == navigator else { return }
+                    guard let self, let live = current(), live.isEnabled, live.mediaItemActionHandler === handler,
+                          live.mediaItemNavigator == navigator else { return }
                     if action.isNavigation {
-                        self.pendingNavigation = item.navigationTarget(for: action)
+                        guard let target = item.navigationTarget(for: action) else { return }
+                        self.pendingNavigation = {
+                            guard let live = current(), live.isEnabled, live.mediaItemActionHandler === handler,
+                                  live.mediaItemNavigator == navigator else { return }
+                            navigator?(target)
+                        }
                     } else {
                         handler.perform(action, on: item, context: context)
                     }
@@ -322,17 +348,13 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
         }
     }
 
-    package func collectionView(
-        _ collectionView: UICollectionView, willEndContextMenuInteraction configuration: UIContextMenuConfiguration,
-        animator: (any UIContextMenuInteractionAnimating)?
-    ) {
-        guard let target = pendingNavigation else { return }
+    func finish(animator: (any UIContextMenuInteractionAnimating)?) {
+        guard let navigate = pendingNavigation else { return }
         pendingNavigation = nil
-        let navigator = environment.mediaItemNavigator
         if let animator {
-            animator.addCompletion { navigator?(target) }
+            animator.addCompletion(navigate)
         } else {
-            navigator?(target)
+            navigate()
         }
     }
 }

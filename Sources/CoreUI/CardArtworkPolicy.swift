@@ -14,6 +14,13 @@ public enum CardArtworkPolicy: Hashable, Sendable {
         artworkFallback(for: item, style: .poster)
     }
 
+    func limitedArtworkFallback(
+        for item: MediaItem, style: PosterCardView.Style, policy: ArtworkPresentationPolicy
+    ) -> (@Sendable () async -> URL?)? {
+        guard let resolve = artworkFallback(for: item, style: style, policy: policy) else { return nil }
+        return { await ArtworkSession.resolveArtwork(background: false, resolve) }
+    }
+
     func artworkFallback(
         for item: MediaItem, style: PosterCardView.Style, router: ArtworkRouter = .shared,
         policy: ArtworkPresentationPolicy = .init(), prefersLandscapeKeyArt: Bool = true

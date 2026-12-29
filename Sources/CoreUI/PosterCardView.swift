@@ -432,7 +432,11 @@ public struct PosterCardView: View {
     }
 
     private var nativePosterCard: some View {
-        VStack(spacing: metrics.nativePosterCaptionSpacing) {
+        let title = nativePosterTitle
+        let subtitle = cardAccessibilityValue
+        let indicators = nativePlaybackIndicators
+        let hasBottomChrome = indicators.hasBottomChrome(showsProgressBars: showsProgressBars)
+        return VStack(spacing: metrics.nativePosterCaptionSpacing) {
             FallbackAsyncImage(
                 references: nativeArtworkReady ? nativePosterReferences : [],
                 prefersPrimaryReference: preferredSeriesArtwork != nil || prefersLandscapeKeyArtReference,
@@ -442,6 +446,7 @@ public struct PosterCardView: View {
                 artworkPolicy: cardArtworkPresentationPolicy,
                 asyncFallbackURL: nativeArtworkReady ? nativePosterFallback : nil,
                 onResolveReference: { reference in
+                    guard usesLogoArtwork else { return }
                     artworkAlreadyCarriesTitle = reference.map(titleBearingArtwork.contains) ?? false
                     resolvedLogoArtworkIdentity = reference == nil ? nil : seriesSource.identity
                 },
@@ -455,8 +460,6 @@ public struct PosterCardView: View {
             )
             .resolvedBitmap { image, identity in
                 let missing = unavailable(image, identity)
-                let indicators = nativePlaybackIndicators
-                let hasBottomChrome = indicators.hasBottomChrome(showsProgressBars: showsProgressBars)
                 let needsOverlay = !isShowcase || missing || usesLogoArtwork || showsResumeChip
                     || isPendingRemoval || statusCueText != nil || hasBottomChrome
                 NativeTVPoster(
@@ -466,9 +469,11 @@ public struct PosterCardView: View {
                     treatment: nativePosterTreatment,
                     aspectRatio: borderlessAspectRatio,
                     fallbackWidth: size.width,
-                    title: nativePosterTitle,
-                    subtitle: cardAccessibilityValue,
-                    overlay: nativePosterOverlay(hasArtwork: image != nil, unavailable: missing),
+                    title: title,
+                    subtitle: subtitle,
+                    // Keep the native control's type stable without building an
+                    // entire overlay tree for each plain poster and preview.
+                    overlay: needsOverlay ? AnyView(nativePosterOverlay(hasArtwork: image != nil, unavailable: missing)) : nil,
                     needsLiveOverlay: needsOverlay,
                     indicators: hidesPlaybackStatus ? nil : .media(indicators.statusOnly),
                     artworkBackground: NativePosterArtworkBackground(
@@ -487,7 +492,7 @@ public struct PosterCardView: View {
             if showsCaption {
                 PosterFocusReader(focus: $isFocused) { focused in
                     SystemPosterCaption(
-                        title: nativePosterTitle, subtitle: subtitleText,
+                        title: title, subtitle: subtitleText,
                         reservesSubtitleSpace: reservesSubtitleSpace, isFocused: focused
                     )
                 }
@@ -1230,19 +1235,9 @@ public struct PosterCardView: View {
     /// Shoko/AniDB usually ship no per-episode image, so TMDb supplies it.
     var asyncArtworkFallback: (@Sendable () async -> URL?)? {
         guard enablesAsyncArtworkFallback else { return nil }
-        guard let inner = artworkPolicy.artworkFallback(
+        return artworkPolicy.limitedArtworkFallback(
             for: item, style: style, policy: presentationArtworkPolicy
-        ) else { return nil }
-        // Bound concurrent grid-card resolutions so a large un-enriched library
-        // (SMB) can't flood the metadata network + ArtworkRouter actor while
-        // scrolling. Skip the network call entirely if this card scrolled away
-        // (its .task was cancelled) before a permit freed up.
-        return {
-            await ArtworkSession.artworkResolveLimiter.run {
-                if Task.isCancelled { return nil }
-                return await inner()
-            }
-        }
+        )
     }
 
     /// A lightweight *series-level* item synthesized from an episode, used only to

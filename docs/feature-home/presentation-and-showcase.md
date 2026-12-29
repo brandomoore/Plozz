@@ -145,8 +145,9 @@ the first row with a usable card or control, even while Continue Watching is
 still loading. If no row is usable, focus stays on the hero. Up from the first
 usable row restores the existing hero action and slide, without a separate
 arrow-button focus stop. A row loading above the focused card does not select it.
-For long featured pages, Home measures every row but attaches the first shelves
-and upcoming focus targets first. Once a featured action or usable shelf control
+For long featured pages, Home attaches the first shelves and upcoming focus
+targets first. Legacy TVs also defer measuring shelves beyond that window,
+keeping the real height of every intervening loading slot. Once a featured action or usable shelf control
 receives focus, more shelves join while Home remains active, even without scrolling.
 The loading skeleton can hold focus without starting that work. Only deferred
 shelves take an idle preparation slot. Preparing a shelf or moving focus
@@ -161,12 +162,16 @@ native horizontal move within the shelf starts directional poster prefetch;
 attaching the host or re-entering it vertically does not.
 
 On legacy Apple TVs, Showcase waits for 800 ms without navigation before
-attaching distant shelves speculatively. Nearby focus targets never wait for
-that idle period or for artwork. Continue Watching starts with up
-to 16 cards and moves a window of at most 32 cards in eight-card steps. This
-keeps adjacent focus targets mounted during reversals without loading the full
-history. VoiceOver keeps the native lazy row. Remote focus and selection are
-immediate. On legacy hardware the hero waits for 280 ms of settled focus
+attaching distant shelves speculatively. A held arrow still counts as input
+between repeats. Nearby focus targets never wait for that idle period or for
+artwork, but a shelf still needs data or an enabled control to take focus.
+Eligible borderless poster rows use a window of native buttons in the existing
+horizontal scroll view. Continue Watching starts with at least one viewport
+and a target beyond it, then moves its window in four-card steps. Both windows
+preserve the full scroll width and keep the button where a hold began mounted
+until release so tvOS can continue sending repeats. VoiceOver keeps the full
+row tree. Focus and selection do not wait for the hero to update.
+On legacy hardware the hero waits for 280 ms of settled focus
 across media, Upcoming, library and live-channel cards. Rapid vertical moves
 can hold the title until 550 ms after the last row change. Detail
 artwork warmup waits too. The displayed title, rather than each passing row,
@@ -181,9 +186,18 @@ The details column moves as a cached layer at display scale on these TVs.
 Other hardware retains the standard focus timing, live column and live mask.
 
 On these TVs, cached Upcoming results can display immediately. Home waits
-for the startup gate and 800 ms of quiet before fetching Upcoming. Remote
+for the startup gate and 800 ms of quiet before resolving the Watchlist
+for an Upcoming fetch. A fresh feed cache skips that lookup. Navigation
+checks for presentable movies or series without resolving playback sources
+or rebuilding artwork for the list. Remote
 watchlist changes also wait for 800 ms of quiet before refreshing hero
-membership. Local watchlist actions remain immediate.
+membership. When Home already has Watchlist cards, a background load keeps
+its latest inputs and waits for the same quiet period before resolving
+identities and restoring artwork URLs. First content and local watchlist
+actions remain immediate. When a matching cached hero is already available,
+Showcase coalesces startup changes to its live inputs over the same quiet
+period before requesting a replacement. A cold hero without a seed starts
+immediately.
 
 The featured row host releases its first-entry reservation when UIKit commits
 focus to a row. A second Down must not wait for the focus animation or a later
@@ -310,7 +324,7 @@ running through its settling duration.
 Foregrounds, artwork, navigation, and crossfade share those spring parameters
 and the transaction's commit time. Additive movement retains running springs
 through rapid reversals instead of restarting from rest. Ordinary Showcase rows
-and their headings use a shorter 0.28-second spring and keep the backdrop pinned.
+and their headings use the same 0.4-second spring and keep the backdrop pinned.
 The return chevron lives outside the moving hosts and stays stationary.
 The incoming image includes top overscan equal to its travel, keeping its upper
 edge offscreen throughout the transition. This adds a modest aspect-fill crop
@@ -387,10 +401,9 @@ by the viewport. Its native focus guides and measured row stops are reused when
 pinning a different row. Only the entering and leaving headings observe the lift.
 Posters use the profile's full normal poster dimensions. Showcase posters with
 no live chrome skip the overlay host; adding progress or a badge does not
-replace the focus target. On legacy TVs, the first move starts immediately.
-If another press arrives during the spring, focus moves immediately and the
-next display update targets the latest row. Only the arriving poster's visual
-lift waits for the previous spring to finish, not the destination's spring.
+replace the focus target. On legacy TVs, each vertical focus change pins the
+destination immediately. The next display update checks which poster still
+owns focus before applying its native lift, without waiting for the spring.
 Back cancels pending movement. A completed animation can remain registered
 on the layer, so elapsed layer time determines whether a step is still moving.
 Preview headings have a 16pt inter-row spacer above them and more room below

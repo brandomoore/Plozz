@@ -174,6 +174,7 @@ public final class PlozzPinnedSidebarInteraction: ObservableObject {
 
     @MainActor
     public func setHeroFocused(_ focused: Bool) {
+        guard heroHasFocus != focused else { return }
         heroHasFocus = focused
     }
 

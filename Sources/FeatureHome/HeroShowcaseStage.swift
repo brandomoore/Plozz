@@ -52,6 +52,11 @@ final class HeroShowcaseScrollMotion {
     private var reduceMotion = false
     private weak var navigationPosition: FocusHeroNativeScrollPosition.PositionView?
 
+    #if DEBUG
+    var presentedRowsOffset: CGFloat? { targets[.rows]?.view?.layer.presentation()?.transform.m42 }
+    var firstUsableRow: Int?
+    #endif
+
     func bindNavigation(_ position: FocusHeroNativeScrollPosition.PositionView) {
         guard navigationPosition !== position else { return }
         navigationPosition = position
@@ -396,6 +401,18 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
             hero: hosted(hero, context), showcase: hosted(showcase, context), rows: hosted(rowContent, context)
         )
         let firstUsable = rows.firstIndex(where: \.hasUsableContent)
+        controller.boundaryInput.navigation = context.environment.plozzPrefersFlatCompositing
+            ? model.motion.navigationActivity : nil
+        controller.firstShelf = nil
+        if context.environment.plozzPrefersFlatCompositing,
+           !context.environment.accessibilityVoiceOverEnabled, let firstUsable {
+            controller.firstShelf = { [weak motion = model.motion, id = rows[firstUsable].id] in
+                motion?.entryView(for: id)
+            }
+        }
+        #if DEBUG
+        state.motion.firstUsableRow = firstUsable
+        #endif
         controller.canReturn = { model.activeIndex(in: rows) <= (firstUsable ?? 0) }
         controller.canEnterRows = { firstUsable != nil }
         controller.updatePeek(firstRowHeight: model.scrollOrigin(in: rows))
@@ -415,6 +432,9 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
     private func hosted(_ content: AnyView, _ context: Context) -> AnyView {
         AnyView(content.transformEnvironment(\.self) { [isEnabled] target in
             target.copyHostedPresentation(from: context.environment, isEnabled: isEnabled)
+            #if DEBUG
+            target.focusHeroLayoutMeasurement = context.environment.focusHeroLayoutMeasurement
+            #endif
         }.environment(\.heroShowcaseMotion, state.motion))
     }
 
@@ -426,10 +446,11 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
         let rows: UIHostingController<AnyView>
         var canReturn: () -> Bool = { true }
         var canEnterRows: () -> Bool = { true }
+        var firstShelf: (() -> UIView?)?
         private weak var heroTarget: (any UIFocusItem)?
         private weak var rowTarget: (any UIFocusItem)?
         private var requestingFocus = false
-        private let boundaryInput = BoundaryInputObserver()
+        fileprivate let boundaryInput = BoundaryInputObserver()
         private var peek: CGFloat = 0
         var usesNativeSidebar: Bool {
             didSet { if oldValue && !usesNativeSidebar { finishNativeRows() } }
@@ -566,6 +587,10 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
             }
             if let rowTarget, rowTarget.canBecomeFocused, rows.view.window != nil,
                contains(rowTarget, in: rows) { return [rowTarget] }
+            if let shelf = firstShelf?(), shelf.window != nil, shelf.isUserInteractionEnabled,
+               shelf.isDescendant(of: rows.view) {
+                return [shelf, rows]
+            }
             return [rows]
         }
 
@@ -628,9 +653,15 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
             guard gestureRecognizer is BoundaryPressRecognizer,
                   press.type == .upArrow || press.type == .downArrow else { return false }
             let heading: UIFocusHeading = press.type == .upArrow ? .up : .down
-            return boundaryDestination(
+            let destination = boundaryDestination(
                 for: heading, from: UIFocusSystem.focusSystem(for: view)?.focusedItem
-            ) != nil
+            )
+            #if DEBUG
+            if state.isExpanded && heading == .down {
+                HeroFocusDiagnostics.emit("stage down ready=\(canEnterRows()) admitted=\(destination != nil)")
+            }
+            #endif
+            return destination != nil
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -731,7 +762,14 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
             }
             if focus {
                 recordBoundaryPhase("layout-begin")
-                view.layoutIfNeeded()
+                // The stage already sized its three hosts. Don't force the
+                // outgoing carousel and the details column through layout in
+                // order to focus an attached shelf.
+                if !expanded, let shelf = firstShelf?(), shelf.window != nil, !shelf.bounds.isEmpty {
+                    shelf.layoutIfNeeded()
+                } else {
+                    view.layoutIfNeeded()
+                }
                 recordBoundaryPhase("layout-end")
                 guard let system = UIFocusSystem.focusSystem(for: view) else {
                     PlozzLog.app.debug("Hero Showcase focus system is unavailable")
@@ -798,6 +836,10 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
     /// Observes input without recognizing it. A boundary swipe owns only its
     /// vertical direction, including momentum after lift, until fresh input.
     final class BoundaryInputObserver: UIGestureRecognizer {
+        weak var navigation: HomeNavigationActivity? {
+            willSet { if navigation !== newValue { endPress() } }
+        }
+        private var directions = Set<UIPress>()
         private var isTouchInput = false
         private var consumedHeading: UIFocusHeading?
         private(set) var cancellation: UInt64 = 0
@@ -822,6 +864,7 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
         }
 
         func invalidate() {
+            endPress()
             isTouchInput = false
             consumedHeading = nil
             cancellation &+= 1
@@ -842,7 +885,37 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
             isTouchInput = false
             consumedHeading = nil
+            guard let navigation else { state = .failed; return }
+            directions.formUnion(presses.filter {
+                $0.type == .downArrow || $0.type == .upArrow || $0.type == .leftArrow || $0.type == .rightArrow
+            })
+            guard !directions.isEmpty else { state = .failed; return }
+            // UIKit can spend longer than the idle grace finding the first
+            // repeat. The physical button is still down during that gap.
+            navigation.setPressingDirection(true)
+        }
+
+        override func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent) {}
+
+        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+            directions.subtract(presses)
+            guard directions.isEmpty else { return }
+            endPress()
             state = .failed
+        }
+
+        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+            pressesEnded(presses, with: event)
+        }
+
+        override func reset() {
+            super.reset()
+            endPress()
+        }
+
+        private func endPress() {
+            directions.removeAll()
+            navigation?.setPressingDirection(false)
         }
 
         override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }

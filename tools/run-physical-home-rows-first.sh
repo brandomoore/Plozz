@@ -29,7 +29,7 @@ if [[ ! "$REPEATS" =~ ^[1-3]$ ]]; then
   echo "PLOZZ_HOME_REPEATS must be 1, 2, or 3." >&2
   exit 2
 fi
-if [[ $# -ne 1 || ( "$MODE" != "--build-runner" && "$MODE" != "--build-grid-fixture" && "$MODE" != "--check-grid" && "$MODE" != "--measure-grid" && "$MODE" != "--wake" && "$MODE" != "--run" && "$MODE" != "--run-hero-off" && "$MODE" != "--run-vertical-only" && "$MODE" != "--run-horizontal-only" && "$MODE" != "--sweep-down" && "$MODE" != "--sweep-up" && "$MODE" != "--measure-right" && "$MODE" != "--measure-left" && "$MODE" != "--measure-down" && "$MODE" != "--measure-up" && "$MODE" != "--measure-hero-down" && "$MODE" != "--measure-hero-up" && "$MODE" != "--run-vertical-roundtrip" && "$MODE" != "--observe-home" && "$MODE" != "--measure-vertical-burst" && "$MODE" != "--run-showcase-mixed" && "$MODE" != "--measure-multirow-up" && "$MODE" != "--run-pinned-navigation" ) ]]; then
+if [[ $# -ne 1 || ( "$MODE" != "--build-runner" && "$MODE" != "--build-grid-fixture" && "$MODE" != "--check-grid" && "$MODE" != "--measure-grid" && "$MODE" != "--wake" && "$MODE" != "--run" && "$MODE" != "--run-hero-off" && "$MODE" != "--run-vertical-only" && "$MODE" != "--run-horizontal-only" && "$MODE" != "--sweep-down" && "$MODE" != "--sweep-up" && "$MODE" != "--measure-right" && "$MODE" != "--measure-left" && "$MODE" != "--measure-down" && "$MODE" != "--measure-up" && "$MODE" != "--measure-hero-down" && "$MODE" != "--measure-hero-up" && "$MODE" != "--run-vertical-roundtrip" && "$MODE" != "--observe-home" && "$MODE" != "--measure-vertical-burst" && "$MODE" != "--run-showcase-mixed" && "$MODE" != "--measure-showcase" && "$MODE" != "--measure-multirow-up" && "$MODE" != "--run-pinned-navigation" ) ]]; then
   echo "Usage: bash tools/run-physical-home-rows-first.sh --build-runner"
   echo "Isolated FocusHost: --build-grid-fixture, verify and install it, then --check-grid or --measure-grid with PLOZZ_GRID_ARM=control|swiftui|native|hold500|hold500k|showcase."
   echo "For an approved wake only: PLOZZ_APPROVED_WAKE_DEVICE=$DEVICE bash tools/run-physical-home-rows-first.sh --wake"
@@ -43,6 +43,14 @@ if [[ $# -ne 1 || ( "$MODE" != "--build-runner" && "$MODE" != "--build-grid-fixt
   echo "Use --measure-hero-down/up for native Hero/Continue Watching transitions without changing settings."
   echo "Use --measure-vertical-burst for warm adjacent media-row pairs, NOT Hero/CW or cold first Down."
   echo "Use --measure-multirow-up for four rapid Up presses returning to Continue Watching."
+  echo "Use --measure-showcase with PLOZZ_SHOWCASE_INSTALLED set to the hardware UDID for five Up presses or PLOZZ_SHOWCASE_ROUTE."
+  echo "PLOZZ_SHOWCASE_ROUTE=read only reads prior manual input from --measure-showcase-input."
+  echo "PLOZZ_SHOWCASE_ROUTE=first-pass checks the first five Down and Up moves without prewarming the shelves."
+  echo "PLOZZ_SHOWCASE_ROUTE=first-burst starts the same moves immediately after Down from the hero."
+  echo "PLOZZ_SHOWCASE_ROUTE=first-ready waits for an external foreground launch and hero focus before the burst."
+  echo "PLOZZ_SHOWCASE_ROUTE=first-hold starts the same way, holding Down then Up for 2.5 seconds each."
+  echo "PLOZZ_SHOWCASE_ROUTE=first-resume pauses for one second before the five Up presses."
+  echo "PLOZZ_SHOWCASE_ROUTE=poster-menu checks a second-row portrait poster's English watch state and Watchlist actions without selecting one."
   echo "Use --run-vertical-roundtrip for observed Hero/CW paging and available lower rows, then return."
   echo "Use --observe-home for AX evidence only, without directional input."
   echo "Use --run-pinned-navigation for verified sidebar roundtrips from Movies' Recommended control."
@@ -245,6 +253,29 @@ if [[ "$TEST_RUNNER_PLOZZ_HOME_APP_CONFIGURATION" != "Release" && "$TEST_RUNNER_
   exit 2
 fi
 export TEST_RUNNER_PLOZZ_HOME_APP_BUNDLE_ID="$APP_ID"
+if [[ "$MODE" == "--measure-showcase" ]]; then
+  if [[ "${PLOZZ_SHOWCASE_INSTALLED:-}" != "$DEVICE" || "$APP_ID" != com.thatcube.Plozz ]]; then
+    echo "Requires the installed Plozz app and PLOZZ_SHOWCASE_INSTALLED matching the target device." >&2
+    exit 2
+  fi
+  export TEST_RUNNER_PLOZZ_SHOWCASE_INSTALLED="$DEVICE"
+  export TEST_RUNNER_PLOZZ_SHOWCASE_ROUTE="${PLOZZ_SHOWCASE_ROUTE:-}"
+  if [[ -n "${PLOZZ_SHOWCASE_OFFSETS_MS:-}" ]]; then
+    export TEST_RUNNER_PLOZZ_SHOWCASE_OFFSETS_MS="$PLOZZ_SHOWCASE_OFFSETS_MS"
+  fi
+  python3 tools/run-bounded.py 245 "installed Showcase navigation" -- \
+    xcodebuild test-without-building -xctestrun "$RUN_FILE" \
+    -destination "platform=tvOS,id=$DEVICE" -destination-timeout 30 -parallel-testing-enabled NO \
+    -only-testing:PlozzHomeRemoteTests/LiveJellyfinHomeRemoteTests/testInstalledShowcaseNavigation \
+    -collect-test-diagnostics never -resultBundlePath "$OUT/RowsFirst.xcresult" 2>&1 | tee "$OUT/test.log"
+  xcrun xcresulttool get test-results summary --path "$OUT/RowsFirst.xcresult" > "$OUT/summary.json"
+  python3 tools/xcresult-summary.py verdict "$OUT/summary.json"
+  case "${PLOZZ_SHOWCASE_ROUTE:-}" in
+    read|first-pass|first-burst|first-ready|first-resume|first-hold|poster-menu) ;;
+    *) export_hitch_metrics "$OUT/RowsFirst.xcresult" ;;
+  esac
+  exit 0
+fi
 export TEST_RUNNER_PLOZZ_HOME_HERO_OFF=1
 export TEST_RUNNER_PLOZZ_HOME_HERO_ON=0
 export TEST_RUNNER_PLOZZ_HOME_VERTICAL_ROUNDTRIP=0

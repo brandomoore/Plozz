@@ -1,4 +1,5 @@
 import Foundation
+import HomeBrowseKit
 
 /// Coordinates non-critical post-launch background work so it does not compete
 /// with Home's initial live load on startup.
@@ -11,6 +12,7 @@ import Foundation
 @MainActor
 public final class StartupBackgroundWorkGate {
     public private(set) var isReleased: Bool
+    package weak var homeNavigation: HomeNavigationActivity?
     private let fallbackDelay: Duration
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private nonisolated(unsafe) var fallbackTask: Task<Void, Never>?
@@ -74,5 +76,13 @@ public final class StartupBackgroundWorkGate {
                 self?.waiters.removeValue(forKey: id)?.resume()
             }
         }
+    }
+
+    /// Optional work should not compete with a viewer already moving through
+    /// the first live rows. A sustained hold must not starve household sync.
+    package func waitForLaunchWindow() async throws {
+        await waitUntilReleased()
+        try Task.checkCancellation()
+        try await homeNavigation?.waitUntilSettled(deadline: .now + fallbackDelay)
     }
 }

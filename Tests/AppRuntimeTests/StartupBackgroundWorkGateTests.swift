@@ -1,5 +1,6 @@
 import XCTest
 @testable import AppRuntime
+import HomeBrowseKit
 
 @MainActor
 final class StartupBackgroundWorkGateTests: XCTestCase {
@@ -80,5 +81,23 @@ final class StartupBackgroundWorkGateTests: XCTestCase {
         XCTAssertTrue(gate.isReleased)
         await gate.waitUntilReleased()
         XCTAssertTrue(gate.isReleased)
+    }
+
+    func testNavigationHoldsOptionalLaunchWorkButCancellationAndDeadlineStillWin() async throws {
+        let activity = HomeNavigationActivity()
+        let gate = StartupBackgroundWorkGate(fallbackDelay: .milliseconds(100), initiallyReleased: true)
+        gate.homeNavigation = activity
+        activity.recordInteraction()
+        let started = ContinuousClock.now
+        let cancelled = Task { try await gate.waitForLaunchWindow() }
+        await Task.yield()
+        cancelled.cancel()
+        do {
+            try await cancelled.value
+            XCTFail("Cancelled work must not start.")
+        } catch is CancellationError {}
+        try await gate.waitForLaunchWindow()
+        XCTAssertGreaterThanOrEqual(started.duration(to: .now), .milliseconds(100))
+        XCTAssertFalse(activity.isIdle(for: HomeNavigationActivity.settleInterval))
     }
 }

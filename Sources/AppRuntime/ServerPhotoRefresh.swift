@@ -54,7 +54,7 @@ final class ServerPhotoRefresh {
                     guard !OfflineMode.shared.isEnabled, hub.localProviders == nil,
                           profiles.selectionGeneration == scope.generation,
                           hub.activeAccountIDs.contains(account.id),
-                          hub.accountStore.loadAccounts().contains(where: {
+                          hub.accountStore.sessionAccounts().contains(where: {
                               $0.id == account.id && $0.credentialRevision == account.credentialRevision &&
                               $0.userID == account.userID && $0.server.identityKey == account.server.identityKey
                           }) else { throw CancellationError() }

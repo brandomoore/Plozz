@@ -144,6 +144,46 @@ final class HomeEmptySectionPresentationTests: XCTestCase {
         XCTAssertEqual(feed.homeRowFallback, .hidden)
     }
 
+    func testUpcomingProgressAndCompletionCoalesceOnHomeOnlyDuringNavigation() async throws {
+        let feed = UpcomingFeedModel()
+        let date = Date()
+        func film(_ id: String) -> UpcomingRelease {
+            UpcomingRelease(
+                id: id, titleKey: id, item: .init(id: id, title: id, kind: .movie),
+                date: date, datePrecision: .dateOnly, kind: .digital, interests: [.watchlist]
+            )
+        }
+        let first = film("first"), interim = film("interim"), final = film("final")
+        await feed.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { .init(releases: [first]) }
+        feed.deferHomeUpdates(until: .now + .milliseconds(200))
+        await feed.refresh(scope: "viewer", namespace: nil, force: true, isCurrent: { true }) { progress in
+            await progress([interim])
+            await MainActor.run {
+                XCTAssertTrue(feed.visibleReleases.contains(interim))
+                XCTAssertEqual(feed.homeReleases(now: date).upcoming, [first])
+            }
+            return .init(releases: [final], failedSourceCount: 1)
+        }
+        XCTAssertEqual(feed.visibleReleases, [final])
+        XCTAssertEqual(feed.homeRowFallback, .empty)
+        XCTAssertEqual(feed.homeReleases(now: date).upcoming, [first])
+        let deadline = ContinuousClock.now + .milliseconds(400)
+        feed.deferHomeUpdates(until: deadline)
+        let timeout = deadline + .seconds(2)
+        while feed.homeRowFallback == .empty, ContinuousClock.now < timeout {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertGreaterThanOrEqual(ContinuousClock.now, deadline)
+        XCTAssertEqual(feed.homeReleases(now: date).upcoming, [final])
+        XCTAssertEqual(feed.homeRowFallback, .failed)
+
+        feed.deferHomeUpdates(until: .now + .seconds(5))
+        await feed.refresh(scope: "viewer", namespace: nil, force: true, isCurrent: { true }) { .init(releases: [first]) }
+        feed.invalidate()
+        XCTAssertTrue(feed.homeReleases(now: date).upcoming.isEmpty)
+        XCTAssertEqual(feed.homeRowFallback, .loading)
+    }
+
     func testCustomReleaseSourceWaitsForTheFeedEvenAfterHomeFinishes() throws {
         let section = CollectionSection(name: "Next releases", sources: [.init(home: .upcoming)])
         let settings = HomeLibraryVisibility(

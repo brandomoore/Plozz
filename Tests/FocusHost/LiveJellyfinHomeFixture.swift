@@ -68,6 +68,10 @@ private final class ShowcaseAudit: NSObject {
     var token: Int32 = 0
     private var updates: UIUpdateLink?
     private var commits: [(Double, Double, Double, Double)] = []
+    private let samplesMotion = ProcessInfo.processInfo.arguments.contains("--showcase-motion-audit")
+    private weak var viewport: UIScrollView?
+    private weak var rail: UIScrollView?
+    private var motion: [(Double, CGFloat, CGFloat, CGFloat, CGFloat)] = []
 
     func start() {
         if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
@@ -78,6 +82,7 @@ private final class ShowcaseAudit: NSObject {
             link.addAction(to: .beforeCATransactionCommit) { _, _ in commit = CACurrentMediaTime() }
             link.addAction(to: .afterCATransactionCommit) { [weak self] _, info in
                 self?.commits.append((start, commit, CACurrentMediaTime(), info.completionDeadlineTime))
+                if let self, samplesMotion { sampleMotion() }
             }
             link.isEnabled = true
             updates = link
@@ -91,11 +96,22 @@ private final class ShowcaseAudit: NSObject {
                     try self.log.joined(separator: "\n").write(to: URL.cachesDirectory.appendingPathComponent("\(run)-focus.txt"), atomically: true, encoding: .utf8)
                     let frames = self.commits.map { "\($0.0) \($0.1) \($0.2) \($0.3)" }
                     try frames.joined(separator: "\n").write(to: URL.cachesDirectory.appendingPathComponent("\(run)-frames.txt"), atomically: true, encoding: .utf8)
+                    if self.samplesMotion {
+                        let rows = self.motion.map { "\($0.0) \($0.1) \($0.2) \($0.3) \($0.4)" }
+                        try rows.joined(separator: "\n").write(to: URL.cachesDirectory.appendingPathComponent("\(run)-motion.txt"), atomically: true, encoding: .utf8)
+                    }
                 } catch { preconditionFailure("Audit write failed") }
             }
         }
         log.append("start \(CACurrentMediaTime()) \(getpid()) \(UIScreen.main.scale) \(UIScreen.main.maximumFramesPerSecond)")
     }
+
+    private func sampleMotion() {
+        guard let viewport, let presented = viewport.layer.presentation() else { return }
+        motion.append((CACurrentMediaTime(), viewport.contentOffset.y, presented.bounds.minY,
+                       rail?.contentOffset.x ?? .nan, rail?.layer.presentation()?.bounds.minX ?? .nan))
+    }
+
     @objc func updated(_ event: Notification) {
         guard let context = event.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext else { return }
         let heading: String = switch context.focusHeading {
@@ -106,6 +122,21 @@ private final class ShowcaseAudit: NSObject {
         default: "-"
         }
         log.append("\(heading) \(CACurrentMediaTime()) \(Int(context.nextFocusedItem?.frame.width ?? 0))")
+        guard samplesMotion else { return }
+        viewport = nil
+        rail = nil
+        var view = context.nextFocusedItem as? UIView
+        while let current = view {
+            if let scroll = current as? UIScrollView {
+                if !scroll.isScrollEnabled, scroll.contentSize.height > scroll.bounds.height {
+                    viewport = scroll
+                    break
+                }
+                if rail == nil { rail = scroll }
+            }
+            view = current.superview
+        }
+        sampleMotion()
     }
 }
 

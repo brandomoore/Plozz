@@ -2587,6 +2587,9 @@ cannot authorize an older preparation. Pending-source settings read descriptors
 without reconstructing library schedules, and revocations do not wait for that
 reconstruction.
 
+The bridge partitions incoming records off the main actor, applying current
+schedule participation even when it reuses parsed record IDs. Each profile's
+adapter prepares and captures only its own partition and still checks ownership.
 Portable journal reads and full record validation are prepared off the main
 actor, then reused for one bridge operation. Preparation does not hold the
 journal lock during decoding. Writes and resets invalidate other adapters'

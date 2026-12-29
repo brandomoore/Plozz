@@ -185,7 +185,10 @@ struct NavigationRailView: View {
     /// Whether focus is currently inside the rail.
     ///
     /// Drives which rows are focusable at all: see ``isRowFocusable(_:)``.
-    private var hasFocus: Bool { isFocusEnabled && focusedTarget != nil }
+    private var hasFocus: Bool { currentTarget != nil }
+    private var currentTarget: RailFocusTarget? {
+        isFocusEnabled && !isReleasingFocus ? focusedTarget : nil
+    }
 
     private var animatedRailWidth: CGFloat {
         NavigationRailMetrics.collapsedWidth
@@ -280,7 +283,7 @@ struct NavigationRailView: View {
                 pendingFocusTarget = nil
             }
         }
-        .onChange(of: focusedTarget) { _, target in
+        .onChange(of: currentTarget) { _, target in
             HeroFocusDiagnostics.emit("sidebar.rail target=\(String(describing: target))")
         }
         .onDisappear {
@@ -485,7 +488,7 @@ struct NavigationRailView: View {
                 railLabel(
                     Text(verbatim: profile.name),
                     color: foregroundColor(for: .profile, isSelected: false),
-                    isFocused: focusedTarget == .profile
+                    isFocused: currentTarget == .profile
                 )
                 .frame(width: NavigationRailMetrics.expandedLabelWidth, alignment: .leading)
                 .offset(x: NavigationRailMetrics.expandedLabelOffset)
@@ -556,7 +559,7 @@ struct NavigationRailView: View {
                             for: .destination(destination),
                             isSelected: selection == destination
                         ),
-                        isFocused: focusedTarget == .destination(destination)
+                        isFocused: currentTarget == .destination(destination)
                     )
                     if isOffline {
                         Text("Offline")
@@ -613,7 +616,7 @@ struct NavigationRailView: View {
         for target: RailFocusTarget,
         isSelected: Bool
     ) -> Color {
-        let focused = focusedTarget == target
+        let focused = currentTarget == target
         if focused {
             return colorScheme == .dark ? .black : .white
         }

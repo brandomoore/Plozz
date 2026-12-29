@@ -650,11 +650,17 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
                 }
                 return try view.subviews.flatMap { try frames(in: $0, loaded: loaded) }.sorted { $0.minX < $1.minX }
             }
-            try await Task.sleep(for: .milliseconds(500))
+            let loadingDeadline = ContinuousClock.now + .seconds(5)
+            while try frames(in: window, loaded: false).count < 7, ContinuousClock.now < loadingDeadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
             let loadingFrames = try frames(in: window, loaded: false)
             XCTAssertGreaterThanOrEqual(loadingFrames.count, 7)
             host.rootView = content(loading: false)
-            try await Task.sleep(for: .milliseconds(500))
+            let deadline = ContinuousClock.now + .seconds(5)
+            while try frames(in: window, loaded: true).count < 7, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
             let loadedFrames = try frames(in: window, loaded: true)
             XCTAssertGreaterThanOrEqual(loadedFrames.count, 7)
             for (loading, loaded) in zip(loadingFrames.prefix(7), loadedFrames.prefix(7)) {
@@ -1278,12 +1284,15 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             FocusHeroScrollingRows(rows: rows, model: model) { _, _ in
                 PinnedSidebarLeadingFade(isActive: true, inset: 64, verticalOverhang: 64) {
                     ScrollView(.horizontal) {
-                        Color.white.frame(width: 3200, height: 300)
+                        // Extend into the outgoing row's fade as well as the sidebar.
+                        Color.white.frame(width: 3200, height: 300).offset(y: -64)
                     }
                     .scrollClipDisabled()
                 }
                 .frame(height: 300)
             }
+            .environment(\.plozzPinnedSidebarActive, true)
+            .environment(\.plozzNavigationContentInset, 64)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea(.container, edges: [.vertical, .trailing])
         )
@@ -1335,6 +1344,14 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             XCTAssertEqual(Double(bytes[offset]), 255 * opacity, accuracy: 3,
                            "Keep the requested 48pt feather without moving its start at distance=\(distance).")
         }
+        let mask = try XCTUnwrap(model.motion.mask)
+        let top = Int(mask.frame.minY.rounded())
+        for dy in [0, 6, 12, 18, 24] {
+            let offset = (top + dy) * cg.bytesPerRow + cg.width / 2 * 4
+            let opacity = min(1, (Double(dy) + 0.5) / 24)
+            XCTAssertEqual(Double(bytes[offset]), 255 * opacity, accuracy: 8,
+                           "The pinned sidebar must preserve the 24pt fade above the heading.")
+        }
     }
 
     func testRapidCompositorMovesKeepRowsPaintedBetweenDestinations() async throws {
@@ -1372,11 +1389,17 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         let scroll = try XCTUnwrap(firstScrollView(in: window))
         var intermediateSamples = 0
-        var trailingDistances: [CGFloat] = []
+        let reference = Spring(duration: 0.4, bounce: 0)
+        var moves: [(time: CFTimeInterval, distance: CGFloat)] = []
+        var presentationErrors: [CGFloat] = []
+        let stops = model.heightStops(in: rows)
         var minimumPaintedPixels = 350
         var previousSpring: (key: String, beganAt: CFTimeInterval)?
         for index in Array(1...8) + Array((0...7).reversed()) {
+            let target = stops[index].offset
+            moves.append((CACurrentMediaTime(), target - scroll.contentOffset.y))
             model.activate(rows[index], in: rows)
+            XCTAssertEqual(scroll.contentOffset.y, target, accuracy: 0.5)
             try await Task.sleep(for: .milliseconds(90))
             if let previousSpring {
                 let retained = try XCTUnwrap(scroll.layer.animation(forKey: previousSpring.key))
@@ -1391,19 +1414,27 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             let newest = try XCTUnwrap(springs.max { $0.1.beginTime < $1.1.beginTime })
             previousSpring = (newest.0, newest.1.beginTime)
             let presentedY = try XCTUnwrap(scroll.layer.presentation()).bounds.minY
-            trailingDistances.append(abs(scroll.contentOffset.y - presentedY))
+            // A held remote adds a step before the original spring has settled.
+            // Compare with immediate input at the original speed, not a shorter spring.
+            let now = CACurrentMediaTime()
+            let expected = moves.reduce(CGFloat.zero) { sum, move in
+                sum + reference.value(target: move.distance, initialVelocity: 0, time: now - move.time)
+            }
+            presentationErrors.append(abs(expected - presentedY))
             if abs(scroll.contentOffset.y - presentedY) > 20 {
                 intermediateSamples += 1
                 minimumPaintedPixels = min(minimumPaintedPixels, try paintedRowPixels(in: window))
             }
         }
         XCTAssertGreaterThan(intermediateSamples, 8, "Exercise the slide, not only settled destinations.")
-        XCTAssertLessThan(trailingDistances.sorted()[trailingDistances.count / 2], 300,
-                          "At held-remote cadence the painted viewport must not fall a full row behind focus.")
+        let travelPerFrame = (stops[1].offset - stops[0].offset) / (0.09 * 60)
+        XCTAssertLessThan(presentationErrors.sorted()[presentationErrors.count / 2], travelPerFrame,
+                          "The painted viewport must track the original motion within a frame at held-remote cadence.")
         XCTAssertGreaterThan(minimumPaintedPixels, 150,
                              "Rows visible in the presentation viewport must not be recycled for the logical destination.")
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(scroll.contentOffset.y, 0, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(scroll.layer.presentation()).bounds.minY, 0, accuracy: 2)
         XCTAssertGreaterThan(try paintedRowPixels(in: window), 300)
     }
 
@@ -1476,30 +1507,22 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         XCTAssertEqual(scroll.contentOffset.y, 0)
         XCTAssertEqual(try XCTUnwrap(scroll.layer.presentation()).bounds.minY, 0, accuracy: 0.5)
         XCTAssertEqual(navigation.offset, 0)
-        let motion = FocusHeroRowMotion()
-        defer { withExtendedLifetime(motion) {} }
-        motion.heightStops = [0, 480, 960, 1440].map { .init(offset: CGFloat($0), height: 340) }
-        position.rowMotion = motion
-        position.rowIDs = ["first", "second", "third", "fourth"]
+        let model = FocusHeroModel()
+        let rows = (0...5).map { FocusHeroRow(id: "row-\($0)", itemIDs: [], leadItem: nil) }
+        model.motion.heightStops = rows.indices.map { .init(offset: CGFloat($0) * 480, height: 340) }
+        model.motion.position = position
+        position.rowMotion = model.motion
+        position.rowIDs = rows.map(\.id)
+        scroll.contentSize.height = 3100
         position.pacesRowMotion = true
         position.tracksNavigationFrames = false
-        position.pinFromFocus("second")
-        XCTAssertEqual(scroll.contentOffset.y, 480, "A settled spring must not delay the next move.")
-        XCTAssertFalse(position.isRetargeting, "The destination's own spring must not hold back its poster lift.")
-        position.pinFromFocus("third")
-        position.pinFromFocus("fourth")
-        XCTAssertEqual(position.pinnedID, "fourth")
-        XCTAssertTrue(position.isRetargeting, "Defer lift while the new destination is pending.")
-        XCTAssertEqual(scroll.contentOffset.y, 480, "An overlapping move must not interrupt the focus pass.")
-        let limit = ContinuousClock.now + .seconds(1)
-        while scroll.contentOffset.y != 1440, ContinuousClock.now < limit {
-            try await Task.sleep(for: .milliseconds(10))
+        // No intervening layout, display callback, or completed spring.
+        for index in Array(1...5) + Array((0...4).reversed()) + [1] {
+            model.activate(rows[index], in: rows, legacyTV: true)
+            XCTAssertEqual(scroll.contentOffset.y, CGFloat(index) * 480, "Focus must retarget the viewport synchronously.")
         }
-        XCTAssertEqual(scroll.contentOffset.y, 1440, "Only the last in-flight destination should commit.")
-        position.pinFromFocus("third")
         XCTAssertTrue(navigation.scrollToTop())
         XCTAssertTrue(returnedToTop)
-        XCTAssertFalse(position.isRetargeting, "Back must release the lift gate along with the queued move.")
         XCTAssertEqual(scroll.contentOffset.y, 0)
         try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(navigation.offset, 0, "The old compositor must not resume after Back.")

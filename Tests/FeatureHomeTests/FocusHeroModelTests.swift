@@ -352,7 +352,26 @@ final class FocusHeroModelTests: XCTestCase {
         let model = FocusHeroModel()
         model.record(height: 540, for: "watchlist")
         model.record(height: 540.3, for: "watchlist")
-        XCTAssertEqual(model.rowHeights["watchlist"], 540)
+        XCTAssertEqual(model.measuredHeight(for: "watchlist"), 540)
+    }
+
+    func testMeasuringAnotherShelfOnlyInvalidatesScrollStops() {
+        let model = FocusHeroModel()
+        let rows = [row("first", ["a"]), row("active", ["b"]), row("new", ["c"])]
+        model.activate(rows[1], in: rows)
+        let stops = expectation(description: "The viewport needs the new stop")
+        withObservationTracking {
+            _ = model.heightStops(in: rows)
+        } onChange: { stops.fulfill() }
+        withObservationTracking {
+            _ = model.scrollOrigin(in: rows)
+            _ = model.activeHeight(in: rows)
+        } onChange: {
+            XCTFail("Measuring a distant shelf must not rebuild the stage or the active details")
+        }
+        model.record(height: 440, for: "new")
+        wait(for: [stops], timeout: 1)
+        XCTAssertEqual(model.heightStops(in: rows).last?.height, 440)
     }
 
     func testNativeMotionTargetsDoNotInvalidateHeroContents() async {

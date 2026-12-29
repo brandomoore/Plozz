@@ -31,8 +31,10 @@ registry.
 
 Both roots expose MDBList to Settings, Home editors and media actions only for
 the authorized, non-Kids viewer once the tracker namespace matches. Offline mode
-on mobile hides the integration. A changed MDBList connection replaces the
-retained Home model, not the account scope used by Top Shelf or media links.
+on mobile hides the integration. Both roots update the catalog reader in place
+when tracker setup finishes. Only list requests wait for that reader. A changed
+grant retires its list cards without replacing Home or resetting shelf focus.
+Viewer, server and sign-in changes still invalidate the entire Home model.
 Home and previews use the same scoped list reader. An unverified or managed Plex
 Home mapping cannot opt into unavailable catalog titles.
 

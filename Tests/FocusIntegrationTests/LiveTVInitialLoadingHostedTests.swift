@@ -144,6 +144,26 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         }
     }
 
+    func testSelectingLiveTVBypassesPendingHomePreload() async throws {
+        let scene = try await foregroundScene()
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let state = RetainedLiveTVMountState()
+        let window = UIWindow(windowScene: scene)
+        let waiting = expectation(description: "Optional preload waiting for Home")
+        window.rootViewController = UIHostingController(rootView: RetainedLiveTVMountFixture(
+            state: state, preloads: true, waitForPreload: {
+                waiting.fulfill()
+                try await Task.sleep(for: .seconds(30))
+            }
+        ))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        await fulfillment(of: [waiting], timeout: 6)
+        XCTAssertEqual(state.mounts, 0)
+        state.isActive = true
+        try await waitForMounts(1, state: state)
+    }
+
     private func waitForMounts(_ expected: Int, state: RetainedLiveTVMountState) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while state.mounts != expected, ContinuousClock.now < deadline {
@@ -539,9 +559,10 @@ private final class RetainedLiveTVMountState {
 private struct RetainedLiveTVMountFixture: View {
     let state: RetainedLiveTVMountState
     let preloads: Bool
+    var waitForPreload: @MainActor () async throws -> Void = {}
 
     var body: some View {
-        RetainedLiveTVDestination(isActive: state.isActive, preloads: preloads) {
+        RetainedLiveTVDestination(isActive: state.isActive, preloads: preloads, waitForPreload: waitForPreload) {
             Color.black.onAppear { state.mounts += 1 }
         }
     }

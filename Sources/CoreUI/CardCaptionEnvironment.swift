@@ -90,7 +90,7 @@ public extension EnvironmentValues {
 }
 
 public struct PlozzRowTitlePosition: ViewModifier {
-    package nonisolated static let spring = Spring(duration: 0.28, bounce: 0)
+    package nonisolated static let spring = Spring(duration: 0.4, bounce: 0)
 
     @Environment(\.plozzRowTitleOffset) private var offset
 

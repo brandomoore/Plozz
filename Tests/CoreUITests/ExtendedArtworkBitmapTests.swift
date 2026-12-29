@@ -598,7 +598,7 @@ final class ExtendedArtworkBitmapTests: XCTestCase {
         XCTAssertEqual(try pixels(first), expected)
     }
 
-    func testBitmapMatchesTheExistingReflectionAndCrop() throws {
+    func testBitmapMatchesTheExistingReflectionAndCrop() async throws {
         for sourceSize in [CGSize(width: 640, height: 360), CGSize(width: 360, height: 640), CGSize(width: 640, height: 320)] {
             let source = fixture(size: sourceSize)
             for size in [CGSize(width: 320, height: 180), CGSize(width: 320, height: 230)] {
@@ -621,6 +621,35 @@ final class ExtendedArtworkBitmapTests: XCTestCase {
                         $0 + abs(Double($1.0) - Double($1.1))
                     } / Double(actualPixels.count)
                     XCTAssertLessThanOrEqual(error, 0.8, "source=\(sourceSize) target=\(size) scale=\(scale)")
+                    #if os(tvOS) && DEBUG
+                    let renderer = NativeTVPoster<EmptyView>.Presentation()
+                    var environment = EnvironmentValues()
+                    environment.displayScale = scale
+                    let before = NativePosterArtworkBitmap.compositionCounts.main
+                    var rendered: UIImage?
+                    _ = renderer.presentationImage(
+                        source, treatment: .extended, size: size, indicators: nil, artworkBackground: .init(),
+                        environment: environment, onReady: { rendered = $0 }
+                    )
+                    let deadline = ContinuousClock.now + .seconds(5)
+                    while rendered == nil, ContinuousClock.now < deadline {
+                        try await Task.sleep(for: .milliseconds(5))
+                    }
+                    renderer.cancelPresentation()
+                    if sourceSize == CGSize(width: 640, height: 360) {
+                        XCTAssertEqual(before, NativePosterArtworkBitmap.compositionCounts.main)
+                    }
+                    let nativePixels = try pixels(XCTUnwrap(rendered))
+                    let referencePixels = try pixels(XCTUnwrap(NativePosterArtworkBitmap.image(
+                        source: actual, size: size, scale: scale, backgroundColor: .darkGray,
+                        clipsToArtwork: LegacyTVFocusShape.needsExplicitCorners
+                    )))
+                    XCTAssertEqual(referencePixels.count, nativePixels.count)
+                    let difference = zip(nativePixels, referencePixels).reduce(0.0) {
+                        $0 + abs(Double($1.0) - Double($1.1))
+                    } / Double(nativePixels.count)
+                    XCTAssertLessThanOrEqual(difference, 0.8, "source=\(sourceSize) target=\(size) scale=\(scale)")
+                    #endif
                 }
             }
         }

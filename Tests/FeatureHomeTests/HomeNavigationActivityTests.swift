@@ -57,5 +57,16 @@ final class HomeNavigationActivityTests: XCTestCase {
         XCTAssertFalse(first.isIdle(for: .seconds(30), at: start + .seconds(30)))
         XCTAssertTrue(second.isIdle(for: .seconds(30), at: start + .seconds(30)))
     }
+
+    func testLongGapBetweenRepeatsDoesNotStartBackgroundWorkDuringAHold() {
+        let start = ContinuousClock.now
+        let activity = HomeNavigationActivity(now: start)
+        activity.setPressingDirection(true, at: start)
+        let release = start + .seconds(3)
+        XCTAssertFalse(activity.isIdle(for: .milliseconds(800), at: release))
+        activity.setPressingDirection(false, at: release)
+        XCTAssertFalse(activity.isIdle(for: .milliseconds(800), at: release + .milliseconds(799)))
+        XCTAssertTrue(activity.isIdle(for: .milliseconds(800), at: release + .milliseconds(800)))
+    }
 }
 #endif

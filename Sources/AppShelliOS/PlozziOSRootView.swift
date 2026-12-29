@@ -1630,12 +1630,9 @@ struct PlozziOSTabShell: View {
     }
 
     private func refreshWatchlistNavigation() {
-        if let hasItems = appModel.navigationWatchlistHasItems {
-            appModel.settings.navigation.hasWatchlistItems = hasItems
-            appModel.settings.navigation.hasWatchlistTitles =
-                appModel.resolvedUniversalWatchlistItems(candidates: []).contains {
-                    $0.kind == .movie || $0.kind == .series
-                }
+        if let availability = appModel.navigationWatchlistAvailability {
+            appModel.settings.navigation.hasWatchlistItems = availability.hasItems
+            appModel.settings.navigation.hasWatchlistTitles = availability.hasTitles
         }
     }
 

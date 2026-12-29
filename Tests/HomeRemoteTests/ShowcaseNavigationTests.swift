@@ -821,11 +821,19 @@ final class ShowcaseNavigationTests: XCTestCase {
     }
 
     func testFeaturedShowcaseDownEntersReadyRowBeforeResume() throws {
+        try checkReadyRowBeforeResume()
+    }
+
+    func testLegacyShowcaseDownEntersReadyRowBeforeResume() throws {
+        try checkReadyRowBeforeResume(extraArguments: ["-PlozzHardwareTier", "legacy"])
+    }
+
+    private func checkReadyRowBeforeResume(extraArguments: [String] = []) throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         let notification = "com.thatcube.Plozz.HomeFixtureRows.\(UUID().uuidString)"
         app.launchArguments = ["--production-home-fixture", "--pinned-home", "--progressive-home-load",
-                               "--hero-showcase-home", "--cached-home-hero"]
+                               "--hero-showcase-home", "--cached-home-hero"] + extraArguments
         app.launchEnvironment["PLOZZ_HOME_ROWS_RELEASE_NOTIFICATION"] = notification
         app.launch()
         defer {
@@ -854,20 +862,20 @@ final class ShowcaseNavigationTests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         XCUIRemote.shared.press(.right)
         let nextTitle = "Fixture movie \(first + 1)"
+        let next = app.buttons.matching(NSPredicate(format: "label == %@ AND hasFocus == true", nextTitle)).firstMatch
         var anchor = CGRect.null
         let focused = NSPredicate { _, _ in
-            guard let match = try? card.snapshot(), match.label == nextTitle else { return false }
-            defer { anchor = match.frame }
-            return match.frame == anchor
+            guard let frame = try? next.snapshot().frame else { return false }
+            defer { anchor = frame }
+            return !frame.isEmpty && frame == anchor
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: nil)],
-                                      timeout: 10), .completed)
+                                      timeout: 15), .completed, "Right must focus \(nextTitle) and settle before Resume is released.")
         XCTAssertEqual(resume.label, "pending")
         XCTAssertEqual(notify_post(notification), UInt32(NOTIFY_STATUS_OK))
         let loaded = NSPredicate { _, _ in
-            guard resume.label == "ready", let match = try? card.snapshot() else { return false }
-            return match.label == nextTitle && abs(match.frame.minX - anchor.minX) < 0.5
-                && abs(match.frame.minY - anchor.minY) < 0.5
+            guard resume.label == "ready", let frame = try? next.snapshot().frame else { return false }
+            return abs(frame.minX - anchor.minX) < 0.5 && abs(frame.minY - anchor.minY) < 0.5
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: nil)],
                                       timeout: 15), .completed, "Late resume data must preserve the card and its position.")
@@ -1415,6 +1423,26 @@ final class ShowcaseNavigationTests: XCTestCase {
         }
     }
 
+    func testHeldDownFromFeaturedKeepsMovingThroughTheReadyShelves() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = [
+            "--production-home-fixture", "--pinned-home", "--hero-showcase-home",
+            "--progressive-library-rows", "--populated-home-return", "--cached-home-hero",
+            "--held-home-artwork", "--focus-trail", "--showcase-focus-trail", "-PlozzHardwareTier", "legacy"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        let hero = app.buttons["home-hero-action-row"]
+        XCTAssertTrue(hero.wait(for: \.hasFocus, toEqual: true, timeout: 30))
+        XCTAssertTrue(app.staticTexts["Production Home ready"].waitForExistence(timeout: 20))
+        let trail = app.staticTexts["focus-trail"]
+        XCUIRemote.shared.press(.down, forDuration: 2.5)
+        let expected = ["0"] + (0..<8).map { String(24 + $0 * 20) } + ["L"]
+        assertShowcaseTrail(trail.label, after: 0, expected: expected)
+        XCTAssertEqual(app.staticTexts["home-held-artwork-completed"].label, "0")
+    }
+
     func testCarouselHeroGradientNavigationHitches() throws {
         guard #available(tvOS 26.0, *) else { throw XCTSkip("Presented-frame metrics require tvOS 26.") }
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
@@ -1456,7 +1484,7 @@ final class ShowcaseNavigationTests: XCTestCase {
         app.launchArguments = [
             "--production-home-fixture", "--pinned-home", "--hero-showcase-home",
             "--cached-home-hero", "--distinct-home-artwork", "--home-performance-fixture",
-            "--continue-watching-action-probe", "-PlozzHardwareTier", "legacy"
+            "--continue-watching-action-probe", "--focus-trail", "--showcase-focus-trail", "-PlozzHardwareTier", "legacy"
         ]
         app.launch()
         defer { app.terminate() }
@@ -1486,9 +1514,17 @@ final class ShowcaseNavigationTests: XCTestCase {
         XCTAssertTrue(playback.wait(for: \.label, toEqual: "1:home-movie-2", timeout: 5))
         remote.press(.playPause)
         XCTAssertTrue(playback.wait(for: \.label, toEqual: "2:home-movie-2", timeout: 5))
-        for _ in 0..<4 {
+        let trail = app.staticTexts["focus-trail"]
+        for attempt in 0..<4 {
             remote.press(.right, forDuration: 4)
             waitForStableCard(in: app)
+            if attempt == 0 {
+                let visited = trail.label.split(separator: "#").last?.split(separator: "|")
+                    .compactMap { Int($0.prefix { $0 != ":" }) } ?? []
+                let last = try XCTUnwrap(visited.last)
+                XCTAssertGreaterThan(last, 20, "A single hold must outlive the first rendered window.")
+                XCTAssertEqual(visited, Array((last - visited.count + 1)...last), "A hold must not skip cards.")
+            }
             if focusedCard(in: app).label == "Fixture movie 74" { break }
         }
         XCTAssertEqual(focusedCard(in: app).label, "Fixture movie 74")

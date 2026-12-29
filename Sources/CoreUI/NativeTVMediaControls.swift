@@ -367,24 +367,21 @@ extension EnvironmentValues {
 /// Keep image preparation out of the focus engine's input pass.
 @MainActor
 package final class ShowcasePosterFocus {
-    package var isRetargeting: (() -> Bool)?
     private var updates: UIUpdateLink?
     private weak var pending: NativePosterImageView?
-    private var verticalEntry = false
     private weak var arriving: NativePosterButton?
     private weak var departing: NativePosterButton?
 
     package init() {}
 
-    fileprivate func prepare(_ poster: NativePosterImageView, in scene: UIWindowScene, vertical: Bool) {
+    fileprivate func prepare(_ poster: NativePosterImageView, in scene: UIWindowScene) {
         pending = poster
-        verticalEntry = vertical
         schedule(in: scene)
         poster.setNeedsLayout()
     }
 
-    fileprivate func report(_ button: NativePosterButton, in scene: UIWindowScene) {
-        if button.isFocused { arriving = button } else { departing = button }
+    fileprivate func report(_ button: NativePosterButton, focused: Bool, in scene: UIWindowScene) {
+        if focused { arriving = button } else { departing = button }
         schedule(in: scene)
     }
 
@@ -398,22 +395,20 @@ package final class ShowcasePosterFocus {
                 self.pending = nil
                 self.arriving = nil
                 self.departing = nil
-                if let pending, pending.shelfFocus === self, pending.superview?.isFocused == true {
-                    if self.verticalEntry && self.isRetargeting?() == true {
-                        self.pending = pending
-                        link.isEnabled = true
-                    } else {
-                        pending.liftIfFocused()
-                    }
+                // Recheck reversals once at the window, not through each poster's
+                // nested hosting and scroll-view focus environments.
+                let window = pending?.window ?? arriving?.window ?? departing?.window
+                let focused = window.flatMap { UIFocusSystem.focusSystem(for: $0)?.focusedItem }
+                if let pending, pending.shelfFocus === self, let focused, pending.superview === focused {
+                    pending.lift()
                 }
-                if let departing, departing.artworkView.shelfFocus === self, !departing.isFocused {
+                if let departing, departing.artworkView.shelfFocus === self, departing !== focused {
                     departing.onFocus?(false)
                 }
-                if let arriving, arriving.artworkView.shelfFocus === self, arriving.isFocused {
+                if let arriving, arriving.artworkView.shelfFocus === self, arriving === focused {
                     arriving.onFocus?(true)
                 }
             }
-            // A compositor-only spring may finish without another layout pass.
             link.requiresContinuousUpdates = true
             updates = link
         }
@@ -519,17 +514,16 @@ final class NativePosterImageView: UIImageView {
         releaseFocusEffect()
     }
 
-    fileprivate func liftIfFocused() {
-        guard superview?.isFocused == true else { return }
+    fileprivate func lift() {
         artworkFocused = true
         layoutIndicator()
     }
 
-    func updateFocus(_ focused: Bool, coordinator: UIFocusAnimationCoordinator, heading: UIFocusHeading = []) {
+    func updateFocus(_ focused: Bool, coordinator: UIFocusAnimationCoordinator) {
         focusTransition &+= 1
         let transition = focusTransition
         if focused, !adjustsImageWhenAncestorFocused, let shelfFocus, let scene = window?.windowScene {
-            shelfFocus.prepare(self, in: scene, vertical: heading == .up || heading == .down)
+            shelfFocus.prepare(self, in: scene)
             return
         }
         artworkFocused = focused
@@ -661,15 +655,16 @@ final class NativePosterButton: UIButton {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         // Remote commands need the new card before the deferred visual update.
-        onRailFocus?(isFocused)
-        artworkView.updateFocus(isFocused, coordinator: coordinator, heading: context.focusHeading)
+        let focused = context.nextFocusedItem === self
+        onRailFocus?(focused)
+        artworkView.updateFocus(focused, coordinator: coordinator)
         // Let UIKit commit the vertical move before refreshing SwiftUI's
         // caption and artwork. Never deliver a stale focus state on reversal.
         if let shelf = artworkView.shelfFocus, let scene = window?.windowScene,
            context.focusHeading == .up || context.focusHeading == .down {
-            shelf.report(self, in: scene)
+            shelf.report(self, focused: focused, in: scene)
         } else {
-            onFocus?(isFocused)
+            onFocus?(focused)
         }
     }
 
@@ -938,9 +933,17 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
     let action: () -> Void
 
     @MainActor
-    final class Coordinator {
+    final class Coordinator: Presentation {
         let focus: NativeTVMediaCoordinator
         let menu = NativeMediaItemMenuCoordinator()
+
+        init(focus: PlozzCardFocus.Binding, action: @escaping () -> Void) {
+            self.focus = NativeTVMediaCoordinator(focus: focus, action: action)
+        }
+    }
+
+    @MainActor
+    class Presentation {
         var original: UIImage?
         var treatment = NativePosterImageTreatment.original
         var imageSize = CGSize.zero
@@ -956,10 +959,6 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
         private(set) var displayedOverlay: NativePosterOverlay?
         private var presentationTask: Task<Void, Never>?
         private var presentationGeneration = 0
-
-        init(focus: PlozzCardFocus.Binding, action: @escaping () -> Void) {
-            self.focus = NativeTVMediaCoordinator(focus: focus, action: action)
-        }
 
         deinit { presentationTask?.cancel() }
 
@@ -1050,7 +1049,12 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                 onReady?(cached)
                 return cached
             }
-            if treatment == .original {
+            // Nonstandard crops and blurred portrait reflections still need
+            // the full SwiftUI renderer. A 16:9 image needs only a mirror.
+            let mirror = treatment == .extended && image.map {
+                abs($0.size.width - $0.size.height * ContinueWatchingCardShape.artworkAspectRatio) * $0.scale <= 1
+            } == true
+            if treatment == .original || mirror {
                 original = nil
                 prepared = nil
             }
@@ -1074,7 +1078,7 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                     }
                 }
                 let purgesBefore = NativePosterBitmapCache.observePurges()
-                let source = treatment == .original
+                let source = treatment == .original || mirror
                     ? image : self?.prepare(image, treatment: treatment, size: size, scale: scale)
                 let overlay: UIImage?
                 if let indicatorKey = key.indicators {
@@ -1089,7 +1093,7 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                     source: source, overlay: overlay, size: size, scale: scale,
                     backgroundColor: backgroundColor,
                     clipsToArtwork: preservesTransparency || LegacyTVFocusShape.needsExplicitCorners,
-                    artworkBackground: artworkBackground
+                    artworkBackground: artworkBackground, extended: mirror
                 )
                 guard !Task.isCancelled, let self, self.presentationGeneration == generation else { return }
                 guard let result = renderedResult else {
@@ -1667,24 +1671,32 @@ struct NativePosterPlaceholder: UIViewRepresentable {
         poster.onAvailable = { [weak coordinator = context.coordinator, weak poster] in
             if let poster { coordinator?.requestFocusIfReady(in: poster) }
         }
-        let sheen = configuration(in: context).makeContentView()
-        poster.hostedOverlay = sheen
-        let container = poster.overlayView
-        container.addSubview(sheen)
-        sheen.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            sheen.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            sheen.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            sheen.topAnchor.constraint(equalTo: container.topAnchor),
-            sheen.bottomAnchor.constraint(equalTo: container.bottomAnchor)
-        ])
         return Container(poster: poster)
     }
 
     func updateUIView(_ container: Container, context: Context) {
         let poster = container.poster
         poster.updateImage(Self.blank(poster.contentSize, fill: fill))
-        poster.hostedOverlay?.configuration = configuration(in: context)
+        // Shimmer is applied to the entire card. Only the loading indicator
+        // needs a separate SwiftUI host on the native focus plane.
+        if !showsProgress {
+            poster.hostedOverlay?.removeFromSuperview()
+            poster.hostedOverlay = nil
+        } else if let overlay = poster.hostedOverlay {
+            overlay.configuration = configuration(in: context)
+        } else {
+            let overlay = configuration(in: context).makeContentView()
+            poster.hostedOverlay = overlay
+            let container = poster.overlayView
+            container.addSubview(overlay)
+            overlay.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                overlay.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                overlay.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                overlay.topAnchor.constraint(equalTo: container.topAnchor),
+                overlay.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+            ])
+        }
         poster.isEnabled = focus != nil && context.environment.isEnabled
         poster.isAccessibilityElement = focus != nil
         poster.accessibilityLabel = focus == nil

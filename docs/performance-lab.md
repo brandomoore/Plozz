@@ -3474,6 +3474,23 @@ simulator's `testHeldVerticalNavigationAcrossStagedShelvesWithPendingArtwork`
 checks the exact shelf sequence while artwork is withheld; it is not a
 physical timing measurement.
 
+**Installed app, warm versus cold.** A separate AppleTV6,2 comparison
+used the same six-shelf fingerprint on builds `8281.1` and `8282.37`.
+Across six retained samples each of fast, burst, 500 ms and 700 ms mixed
+navigation, median hitch time fell from 148.30 to 26.82 ms/s (81.9%).
+Routes started 63–318 seconds after launch. The baseline stayed at serious
+thermal pressure; the candidate ranged from nominal to serious. Both were
+at serious pressure for the fast route (137.62 to 29.61 ms/s).
+
+That comparison does not measure the first presses after launch. In six
+complete `first-ready` bursts on `8282.66`, 20 of 66 commands took more
+than 250 ms to show movement (maximum 805 ms). Two other attempts lacked
+a complete trace. A separate `8282.67` burst recorded all 11 presses, but
+only three usable shelves during the six Down presses. Focus reached the
+third and the route could not complete. Do not count that as a successful
+traversal or extrapolate the warm reduction to the newer builds. See the
+[installed-app procedure](performance-debugging.md) for the separate clocks.
+
 Separately, two matched simulator comparisons on tvOS 26.2 with Xcode 27.1
 used the standard focus path and identical fixtures in opposite build orders.
 Over ten samples per build, `home-focus-discovery` dropped from 42 to 7 row

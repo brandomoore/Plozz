@@ -795,6 +795,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     public func cancelPendingLoad() {
         historyRemovalTask?.cancel()
         loadGeneration &+= 1
+        cancelPendingWatchlistLoad()
         loadingVisibility = nil
         wantsReloadAfterCurrent = false
         retryCancelledPreparation = false
@@ -1087,21 +1088,6 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 publishesProgress: publishesProgress
             )
         }
-        // What the viewer is looking at right now. A just-played card lives here and
-        // nowhere else until the servers catch up, so it has to be offered to the
-        // reconciler — which decides, on evidence, whether it has earned its place.
-        // Watchlist policy: an explicit user save is dropped only when its
-        // library is **disabled** (off everywhere). A watchlisted title whose
-        // libraries are ALL disabled is dropped; items with no resolvable library
-        // stay (fail-open). Applied here so it also governs the hero (which seeds
-        // from the watchlist), not just the row.
-        let keepWatchlisted: (MediaItem) -> Bool = { item in
-            item.isVisibleOnHome(isLibraryVisible: { visibility.isEnabled($0) })
-        }
-
-        // Overlay the durable outbox's not-yet-confirmed plays onto the freshly
-        // fetched Continue Watching row so a reload doesn't revert it to stale
-        // pre-play order while the server catches up (r8-cw-outbox-patch).
         // Overlay the durable outbox's not-yet-confirmed plays onto the freshly
         // fetched Continue Watching row so a reload doesn't revert it to stale
         // pre-play order while the server catches up (r8-cw-outbox-patch).
@@ -1147,22 +1133,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             )
             noteUnconfirmed(reconciled: reconciledCW, fetched: merged.continueWatching)
             Self.logOverlay(fetched: merged.continueWatching, reconciled: reconciledCW, pending: pending)
-            let resolvedWatchlist = Self.resolvedWatchlist(
-                candidates:
-                    reconciledCW + merged.latest + merged.watchlist,
-                fetched: merged.watchlist,
-                lastKnown: onScreenWatchlist,
-                handler: mediaItemActionHandler
-            ).filter(keepWatchlisted)
             let durableWatchlist = watchlistForPublication(
-                authoritative: resolvedWatchlist,
-                current: onScreenWatchlist
-            )
-            watchlistLoadingPlaceholderCount = Self.watchlistPlaceholderCount(
-                fetched: merged.watchlist,
-                lastKnown: onScreenWatchlist,
-                visible: durableWatchlist,
-                handler: mediaItemActionHandler
+                continueWatching: reconciledCW, latest: merged.latest, fetched: merged.watchlist,
+                current: onScreenWatchlist, visibility: visibility
             )
             content = Content(
                 continueWatching: reconciledCW,
@@ -1206,22 +1179,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             )
             noteUnconfirmed(reconciled: reconciledCW, fetched: unmerged.continueWatching)
             Self.logOverlay(fetched: unmerged.continueWatching, reconciled: reconciledCW, pending: pending)
-            let resolvedWatchlist = Self.resolvedWatchlist(
-                candidates:
-                    reconciledCW + unmerged.latest + unmerged.watchlist,
-                fetched: unmerged.watchlist,
-                lastKnown: onScreenWatchlist,
-                handler: mediaItemActionHandler
-            ).filter(keepWatchlisted)
             let durableWatchlist = watchlistForPublication(
-                authoritative: resolvedWatchlist,
-                current: onScreenWatchlist
-            )
-            watchlistLoadingPlaceholderCount = Self.watchlistPlaceholderCount(
-                fetched: unmerged.watchlist,
-                lastKnown: onScreenWatchlist,
-                visible: durableWatchlist,
-                handler: mediaItemActionHandler
+                continueWatching: reconciledCW, latest: unmerged.latest, fetched: unmerged.watchlist,
+                current: onScreenWatchlist, visibility: visibility
             )
             content = Content(
                 continueWatching: reconciledCW,
@@ -1554,16 +1514,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
         if newlyReady.contains(.libraries) { content.libraries = progress.content.libraries }
         if newlyReady.contains(.watchlist) {
-            let resolved = Self.resolvedWatchlist(
-                candidates: content.continueWatching + content.latest + progress.content.watchlist,
-                fetched: progress.content.watchlist, lastKnown: content.watchlist,
-                handler: mediaItemActionHandler
-            ).filter { $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) }
-            let current = content.watchlist
-            content.watchlist = watchlistForPublication(authoritative: resolved, current: current)
-            watchlistLoadingPlaceholderCount = Self.watchlistPlaceholderCount(
-                fetched: progress.content.watchlist, lastKnown: current,
-                visible: content.watchlist, handler: mediaItemActionHandler
+            content.watchlist = watchlistForPublication(
+                continueWatching: content.continueWatching, latest: content.latest,
+                fetched: progress.content.watchlist, current: content.watchlist, visibility: visibility
             )
         }
         if visibility.usesIndividualHomeRows {
@@ -2048,9 +2001,26 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     @ObservationIgnored private var durableWatchlistSaveGeneration: UInt64 = 0
     private static var globalSnapshotSaveGeneration: UInt64 = 0
     @ObservationIgnored private var durableWatchlistRefreshTask: Task<Void, Never>?
-    @ObservationIgnored private var durableWatchlistRefreshPending = false
-    @ObservationIgnored private var lastNavigationInteraction: ContinuousClock.Instant?
-    @ObservationIgnored private var pendingAuthoritativeWatchlist: [MediaItem]?
+    @ObservationIgnored package let navigationActivity = HomeNavigationActivity()
+    @ObservationIgnored private var pendingWatchlistLoad: WatchlistLoad?
+
+    private struct WatchlistLoad {
+        let generation: UInt64
+        let visibility: HomeLibraryVisibility
+        let continueWatching: [MediaItem]
+        let latest: [MediaItem]
+        let fetched: [MediaItem]
+
+        @MainActor
+        func resolve(current: [MediaItem], handler: (any MediaItemActionHandling)?) -> [MediaItem] {
+            // An explicit save survives hiding a Home row, but not disabling
+            // every library that owns it. Apply the same rule to hero seeds.
+            HomeViewModel.resolvedWatchlist(
+                candidates: continueWatching + latest + fetched,
+                fetched: fetched, lastKnown: current, handler: handler
+            ).filter { $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) }
+        }
+    }
 
     /// Re-folds Home's watchlist row shortly after a change, rather than during it.
     ///
@@ -2064,40 +2034,53 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// Nothing here is urgent: it refreshes a row the viewer is not looking at,
     /// and the control they ARE looking at already answers from intent. Deferring
     /// lets the press paint first, and coalescing means a burst re-folds once.
-    /// Navigation input re-arms the same delay, so the O(row × identity) fold
-    /// cannot land during active horizontal or vertical browsing.
+    /// The notification debounce is shorter than a row animation. Check for
+    /// ongoing navigation before resolving identities, not just before publishing.
     public func scheduleDurableWatchlistRefresh() {
-        pendingAuthoritativeWatchlist = nil
-        durableWatchlistRefreshPending = true
+        pendingWatchlistLoad = nil
         armDurableWatchlistRefresh()
     }
 
     /// Keeps a pending durable fold off the scrolling hot path.
     public func noteHomeNavigationInteraction() {
-        lastNavigationInteraction = .now
+        navigationActivity.recordInteraction()
         // The viewer is already using the page; do not start a background refresh
         // underneath their tap.
         deferNavigationRefreshGeneration &+= 1
-        guard durableWatchlistRefreshPending
-                || pendingAuthoritativeWatchlist != nil
-        else { return }
-        armDurableWatchlistRefresh()
     }
 
     private func armDurableWatchlistRefresh() {
         durableWatchlistRefreshTask?.cancel()
         durableWatchlistRefreshTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.watchlistInteractionSettleInterval)
-            guard !Task.isCancelled, let self else { return }
-            self.durableWatchlistRefreshPending = false
-            if self.applyPendingAuthoritativeWatchlist() { return }
-            self.refreshDurableWatchlist()
+            do {
+                try await Task.sleep(for: Self.watchlistInteractionSettleInterval)
+                let refreshingLaunchCache = self?.isShowingCachedSnapshot == true && HardwarePerformanceTier.resolve().isLegacy
+                try await self?.waitForHomeNavigationToSettle(includeInitialDelay: refreshingLaunchCache)
+            } catch is CancellationError { return }
+            catch { assertionFailure("Unexpected Home navigation error: \(error)"); return }
+            guard !Task.isCancelled, let self, !self.isInvalidated else { return }
+            if let load = self.pendingWatchlistLoad {
+                self.pendingWatchlistLoad = nil
+                self.applyPendingWatchlistLoad(load)
+            } else {
+                self.refreshDurableWatchlist()
+            }
         }
     }
 
+    private func cancelPendingWatchlistLoad() {
+        guard pendingWatchlistLoad != nil else { return }
+        durableWatchlistRefreshTask?.cancel()
+        pendingWatchlistLoad = nil
+    }
+
     public func refreshDurableWatchlist() {
-        guard case var .loaded(content) = state,
+        guard !isInvalidated, case let .loaded(content) = state,
               let mediaItemActionHandler else { return }
+        guard !navigationActivity.isNavigating else {
+            scheduleDurableWatchlistRefresh()
+            return
+        }
         var candidates = content.watchlist
             + content.continueWatching
             + content.latest
@@ -2113,13 +2096,17 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             lastKnown: content.watchlist,
             handler: mediaItemActionHandler
         )
-        let next = watchlistForPublication(
-            authoritative: authoritative,
-            current: content.watchlist
+        cancelPendingWatchlistLoad()
+        publishWatchlist(authoritative, in: content)
+    }
+
+    private func publishWatchlist(_ authoritative: [MediaItem], in content: Content) {
+        var content = content
+        let changed = content.watchlist != authoritative
+        content.watchlist = authoritative
+        watchlistLoadingPlaceholderCount = Self.watchlistPlaceholderCount(
+            fetched: authoritative, lastKnown: authoritative, visible: authoritative, handler: mediaItemActionHandler
         )
-        refreshWatchlistLoadingProgress()
-        let changed = content.watchlist != next
-        content.watchlist = next
         if content.isEmpty && watchlistLoadingPlaceholderCount == 0 {
             state = .empty
         } else if changed {
@@ -2129,38 +2116,36 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     }
 
     private func watchlistForPublication(
-        authoritative: [MediaItem],
-        current: [MediaItem]
+        continueWatching: [MediaItem], latest: [MediaItem], fetched: [MediaItem],
+        current: [MediaItem], visibility: HomeLibraryVisibility
     ) -> [MediaItem] {
-        guard navigationInteractionDelay > .zero
-        else {
-            pendingAuthoritativeWatchlist = nil
-            return authoritative
+        let load = WatchlistLoad(
+            generation: loadGeneration, visibility: visibility,
+            continueWatching: continueWatching, latest: latest, fetched: fetched
+        )
+        // Keep the inputs, not a precomputed result: identity resolution and
+        // artwork rehydration are the expensive part. Never delay first content.
+        let visible: [MediaItem]
+        if navigationActivity.isNavigating || (isShowingCachedSnapshot && HardwarePerformanceTier.resolve().isLegacy),
+           current.contains(where: { $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) }) {
+            pendingWatchlistLoad = load
+            armDurableWatchlistRefresh()
+            visible = visibility.disabledKeys.isEmpty ? current
+                : current.filter { $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) }
+        } else {
+            cancelPendingWatchlistLoad()
+            visible = load.resolve(current: current, handler: mediaItemActionHandler)
         }
-        pendingAuthoritativeWatchlist = authoritative
-        durableWatchlistRefreshPending = true
-        armDurableWatchlistRefresh()
-        return current
+        watchlistLoadingPlaceholderCount = Self.watchlistPlaceholderCount(
+            fetched: fetched, lastKnown: current, visible: visible, handler: mediaItemActionHandler
+        )
+        return visible
     }
 
-    private func applyPendingAuthoritativeWatchlist() -> Bool {
-        guard let authoritative = pendingAuthoritativeWatchlist,
-              case var .loaded(content) = state
-        else {
-            pendingAuthoritativeWatchlist = nil
-            return false
-        }
-        pendingAuthoritativeWatchlist = nil
-        if content.watchlist != authoritative {
-            content.watchlist = authoritative
-            state = .loaded(content)
-        }
-        refreshWatchlistLoadingProgress()
-        if content.isEmpty && watchlistLoadingPlaceholderCount == 0 {
-            state = .empty
-        }
-        if !content.isEmpty { scheduleDurableWatchlistSave(content) }
-        return true
+    private func applyPendingWatchlistLoad(_ load: WatchlistLoad) {
+        guard canLoadContent, loadGeneration == load.generation, currentVisibility() == load.visibility,
+              case let .loaded(content) = state else { return }
+        publishWatchlist(load.resolve(current: content.watchlist, handler: mediaItemActionHandler), in: content)
     }
 
     public func refreshWatchlistLoadingProgress() {
@@ -2914,20 +2899,15 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
 
     /// Give the first focus handoff and the settled hero time to commit before
     /// background feeds compete with them. Each repeat extends the same wait.
-    public func waitForHomeNavigationToSettle() async throws {
-        let start = ContinuousClock.now
-        while true {
-            try Task.checkCancellation()
-            guard !isInvalidated else { throw CancellationError() }
-            let last = max(start, lastNavigationInteraction ?? start)
-            let deadline = last + .milliseconds(800)
-            guard deadline > .now else { return }
-            try await Task.sleep(until: deadline, clock: .continuous)
-        }
+    /// Refreshes of already loaded content only wait for actual input.
+    public func waitForHomeNavigationToSettle(includeInitialDelay: Bool = true) async throws {
+        guard !isInvalidated else { throw CancellationError() }
+        try await navigationActivity.waitUntilSettled(includeInitialDelay: includeInitialDelay)
+        guard !isInvalidated else { throw CancellationError() }
     }
 
     private var navigationInteractionDelay: Duration {
-        guard let lastNavigationInteraction else { return .zero }
+        guard let lastNavigationInteraction = navigationActivity.lastInteraction else { return .zero }
         return max(.zero, Self.watchlistInteractionSettleInterval - lastNavigationInteraction.duration(to: .now))
     }
 
@@ -3440,7 +3420,11 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         guard canLoadContent else { return }
         reenrichTask?.cancel()
         reenrichTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.reenrichDebounce)
+            do {
+                try await Task.sleep(for: Self.reenrichDebounce)
+                try await self?.waitForHomeNavigationToSettle(includeInitialDelay: false)
+            } catch is CancellationError { return }
+            catch { assertionFailure("Unexpected Home navigation error: \(error)"); return }
             guard !Task.isCancelled, let self else { return }
             await self.reenrich()
             guard !Task.isCancelled else { return }
