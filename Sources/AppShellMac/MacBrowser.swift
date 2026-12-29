@@ -3005,6 +3005,8 @@ struct MacCardRail<Cards: View>: View {
         let paging = MacRailPaging(first: first, total: cells.count, count: layout.count)
         let placeholders = loadingCard == nil ? 0 : layout.count + 1
         let boundary = loadMore != nil && viewportWidth != nil && visible && paging.nearEnd ? cells.count : nil
+        let target = editingHome ? nil : sidebar?.fittingWidth.map { $0 - inset }
+        let waitForLanding = !isHome && viewportWidth != nil
         return ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: layout.spacing) {
                 ForEach(cells) { $0 }
@@ -3032,15 +3034,15 @@ struct MacCardRail<Cards: View>: View {
             pendingPage = nil
             if phase == .idle { scroll(to: target) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width - inset } action: { measured in
-            let target = editingHome ? nil : sidebar?.fittingWidth.map { $0 - inset }
-            // Keep loaded episode and cast cards moving with the divider. Refitting
-            // them on click competes with the first frame of the native slide.
-            if !isHome, viewportWidth != nil, let target, abs(measured - target) >= 0.5 {
-                return
-            }
-            let width = target ?? measured
-            guard width != viewportWidth else { return }
+        .onGeometryChange(for: CGFloat?.self) { proxy in
+            let measured = proxy.size.width - inset
+            // Refit to the measured width when the estimate clears, even if the
+            // last geometry change arrived before the animation finished.
+            guard let target else { return measured }
+            if waitForLanding, abs(measured - target) >= 0.5 { return nil }
+            return target
+        } action: { width in
+            guard let width, width != viewportWidth else { return }
             if viewportWidth == nil, let initialIndex, initialIndex > 0, !cells.isEmpty {
                 let fitted = MacRailLayout(width: width, preferredWidth: preferredWidth, scale: scale, home: isHome)
                 leadingID = cells[min(initialIndex, max(0, cells.count - fitted.count))].id

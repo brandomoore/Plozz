@@ -46,7 +46,7 @@ final class SeriesTrackMemoryTests: XCTestCase {
     ) -> SeriesTrackMemory {
         SeriesTrackMemory(
             store: store, accountFallbackID: accountFallbackID,
-            rememberAudio: rememberAudio, rememberSubtitle: rememberSubtitle)
+            rememberAudio: rememberAudio, rememberSubtitle: rememberSubtitle, zoomPlatform: .tablet)
     }
 
     private func episode(
@@ -104,14 +104,20 @@ final class SeriesTrackMemoryTests: XCTestCase {
         let m = memory(store)
         let first = episode()
         let enriched = episode(providerIDs: ["SeriesTvdb": "123"])
-        store.setVideoZoom(.init(mode: .custom, customPercent: 125), forKey: "show:tvdb:123")
+        let otherServer = episode(seriesID: "other", providerIDs: ["SeriesTvdb": "123"])
+        m.recordVideoZoom(.init(mode: .custom, customPercent: 125), for: otherServer)
+        let tv = SeriesTrackMemory(store: store, accountFallbackID: "acct-a", rememberAudio: true,
+                                   rememberSubtitle: true, zoomPlatform: .television)
+        XCTAssertNil(tv.reconcile(item: enriched, viewerChangedAudio: false, viewerChangedSubtitle: false).importedVideoZoom)
+        tv.recordVideoZoom(.init(mode: .stretch), for: enriched)
         let imported = m.reconcile(item: enriched, viewerChangedAudio: false, viewerChangedSubtitle: false)
         XCTAssertEqual(imported.importedVideoZoom, .init(mode: .custom, customPercent: 125))
         m.recordVideoZoom(.init(mode: .fit), for: first)
         let manual = m.reconcile(item: enriched, viewerChangedAudio: false, viewerChangedSubtitle: false,
                                  viewerChangedVideoZoom: true)
         XCTAssertNil(manual.importedVideoZoom)
-        XCTAssertEqual(store.storage["show:tvdb:123"]?.videoZoom?.mode, .fit)
+        XCTAssertEqual(m.rememberedVideoZoom(for: otherServer)?.mode, .fit)
+        XCTAssertEqual(tv.rememberedVideoZoom(for: otherServer)?.mode, .stretch)
     }
 
     func testExtrasAndTrailersDoNotRememberTitleChoices() {

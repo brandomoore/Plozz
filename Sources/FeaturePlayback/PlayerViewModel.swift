@@ -955,11 +955,17 @@ public final class PlayerViewModel {
         let options = cinemaSession == nil ? streamingOptions : streamingOptions ?? .init(quality: .original)
         self.streamingQuality.options = provider is any StreamingQualityProviding ? options : nil
         self.spoilerSettings = spoilerSettings
+        #if canImport(UIKit)
+        let zoomPlatform = VideoZoomDefaults.Platform.current
+        #else
+        let zoomPlatform: VideoZoomDefaults.Platform? = nil
+        #endif
         self.seriesMemory = SeriesTrackMemory(
             store: cinemaSession == nil ? seriesTrackStore : nil,
             accountFallbackID: self.playbackSourceAccountID,
             rememberAudio: playbackSettings.rememberAudioTrackPerSeries,
-            rememberSubtitle: playbackSettings.rememberSubtitleTrackPerSeries
+            rememberSubtitle: playbackSettings.rememberSubtitleTrackPerSeries,
+            zoomPlatform: zoomPlatform
         )
         self.requestedStartPosition = startPosition
         self.scrobbler = scrobbler

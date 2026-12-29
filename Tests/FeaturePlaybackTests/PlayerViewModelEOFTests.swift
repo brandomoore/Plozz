@@ -695,9 +695,9 @@ final class PlayerViewModelEOFTests: XCTestCase {
                 model.selectAudioOption(id: 2)
                 model.controls.videoZoom.setCustomPercent(117)
                 let memory = SeriesTrackMemory(store: store, accountFallbackID: account,
-                                               rememberAudio: false, rememberSubtitle: false)
+                                               rememberAudio: false, rememberSubtitle: false, zoomPlatform: .current)
                 XCTAssertEqual(memory.rememberedAudioLanguage(for: item), "fr")
-                XCTAssertEqual(store.preference(forKey: try XCTUnwrap(memory.localKey(for: item)))?.videoZoom,
+                XCTAssertEqual(memory.rememberedVideoZoom(for: item),
                                .init(mode: .custom, customPercent: 117))
             }
             await model.stop()
@@ -774,7 +774,7 @@ final class PlayerViewModelEOFTests: XCTestCase {
                                      sourceAccountID: "account")
                 if visit.id == "old-title" {
                     let memory = SeriesTrackMemory(store: titles, accountFallbackID: "account",
-                                                   rememberAudio: false, rememberSubtitle: false)
+                                                   rememberAudio: false, rememberSubtitle: false, zoomPlatform: .current)
                     memory.recordVideoZoom(.init(mode: .picture), for: item)
                 }
                 let engine = SpyVideoEngine()
