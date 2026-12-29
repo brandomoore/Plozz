@@ -305,7 +305,13 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
             downloadState: isExternalDiscovery ? nil : downloadState(item),
             context: context
         )
-        return trackerOnlyWatchHistory() ? actions.filter { MediaItemActionCatalog.supportsTrackerOnlyAction($0, item: item) } : actions
+        guard trackerOnlyWatchHistory() else { return actions }
+        return actions.filter { action in
+            if action == .removeFromContinueWatching {
+                return context.isWatchHistoryRow && provider(for: item)?.trackerWatchHistory?.canDismiss(item) == true
+            }
+            return MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item)
+        }
     }
 
     public func watchlistAction(for item: MediaItem, context: MediaItemActionContext) -> MediaItemAction? {
@@ -322,6 +328,20 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     }
 
     public func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
+        if trackerOnlyWatchHistory(), action == .removeFromContinueWatching {
+            guard context.isWatchHistoryRow, actions(for: item, context: context).contains(action),
+                  let history = provider(for: item)?.trackerWatchHistory else { return }
+            Task {
+                guard self.trackerOnlyWatchHistory(), self.provider(for: item)?.trackerWatchHistory === history else { return }
+                do {
+                    try await history.dismiss(item)
+                } catch {
+                    PlozzLog.app.error("Could not remove tracker playback from Continue Watching")
+                    history.requestRefresh()
+                }
+            }
+            return
+        }
         guard !trackerOnlyWatchHistory() || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item) else { return }
         switch action {
         case .markWatched, .markUnwatched, .markWatchedUpToHere:

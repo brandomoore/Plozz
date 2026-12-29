@@ -191,7 +191,13 @@ With tracker-only history, **Mark as Watched** sends movies and episodes to
 the enabled trackers without changing server history. Season, series and
 **Mark Watched Up to Here** actions resolve library episodes first and skip
 episodes already watched in tracker history. They never send a container
-as a scrobble. Server resets and history removal stay unavailable in this mode.
+as a scrobble. Server resets and watched-history deletion stay unavailable.
+In Continue Watching and Next Up, **Remove from Continue Watching** clears
+the matching Trakt pause only after checking that its playback ID, title,
+timestamp and progress still match. It never removes watched episodes.
+Plozz hides the movie or series on this device for the current profile and
+tracker connections until newer playback, including suggestions without a
+Trakt pause. A failed Trakt removal leaves the card available to retry.
 Search and Discover update loaded cards as tracker history changes. After a
 series selection, the card shows completion only when tracker history confirms
 every eligible episode in that library selection, not just a matching count.

@@ -277,6 +277,11 @@ struct MacMetadataSettings: View {
             Form {
                 MacMetadataProviderEditor(access: access)
                 MacMetadataKeySection(access: access)
+                if FanartKeys.project != nil {
+                    MacSettingsSection(title: "Fanart.tv", systemImage: "key") {
+                        FanartKeyEditor { access.current }
+                    }
+                }
                 MacMetadataDiagnostics(access: access)
                 MacSettingsSection(title: SettingsCopy.attributions, systemImage: "doc.text") {
                     ForEach(MetadataSourceAttribution.all.filter(\.isRequired)) { credit in

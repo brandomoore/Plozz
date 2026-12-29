@@ -2,6 +2,7 @@
 import SwiftUI
 import CoreModels
 import CoreUI
+import SharedRendering
 
 /// Everything the metadata Settings surface needs, bundled so `SettingsView`'s init
 /// grows by a single parameter. The two `@Observable` models are app-wide (created
@@ -76,6 +77,12 @@ public struct MetadataSettingsDetailView: View {
                     .disabled(isReordering)
                 tmdbKeySection
                     .disabled(isReordering)
+                if FanartKeyEditor.available {
+                    SettingsPanel(title: "Fanart.tv", footer: nil, contentPadding: .settingsPanelRowContent) {
+                        VStack(alignment: .leading, spacing: 14) { FanartKeyEditor() }
+                    }
+                    .disabled(isReordering)
+                }
                 diagnosticsLink
                     .disabled(isReordering)
             }

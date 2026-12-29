@@ -18,6 +18,7 @@ public struct MetadataSource: RawRepresentable, Codable, Hashable, Sendable {
     public static let localArtwork = Self(rawValue: "localArtwork")
     public static let generated = Self(rawValue: "generated")
     public static let tvdb = Self(rawValue: "tvdb")
+    public static let fanart = Self(rawValue: "fanart")
     public static let tmdb = Self(rawValue: "tmdb")
     public static let anilist = Self(rawValue: "anilist")
     public static let tvmaze = Self(rawValue: "tvmaze")

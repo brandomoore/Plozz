@@ -237,7 +237,9 @@ public actor TrackerHistoryFeed {
                 failures: [.init(section: .continueWatching, error: failure)]
             ))
         }
-        return Array(result.sorted(by: Self.recentFirst).prefix(limit))
+        let visible = await history.visibleEntries(result)
+        try await check()
+        return Array(visible.sorted(by: Self.recentFirst).prefix(limit))
     }
 
     private func noteRateLimit(_ error: AppError) {

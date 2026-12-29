@@ -132,6 +132,7 @@ targets:
         LastFmSharedSecret: "$(LASTFM_SHARED_SECRET)"
         OMDBAPIKey: "$(OMDB_API_KEY)"
         TVDBAPIKey: "$(TVDB_API_KEY)"
+        FanartAPIKey: "$(FANART_API_KEY)"
         TMDBBearerToken: "$(TMDB_BEARER_TOKEN)"
         TMDBProxyBaseURL: "$(TMDB_PROXY_BASE_URL)"
         NSLocalNetworkUsageDescription: "Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup."
@@ -419,6 +420,7 @@ targets:
         # default (e.g. a contributor without the key), which disables the TVDB tier
         # and leaves the keyless providers powering enrichment. Attribution required.
         TVDBAPIKey: "$(TVDB_API_KEY)"
+        FanartAPIKey: "$(FANART_API_KEY)"
         OpenSubtitlesAPIKey: "$(OPENSUBTITLES_API_KEY)"
         # Public client ID for secretless PKCE/device-code OAuth.
         # Config/Secrets.local.xcconfig supplies the registration-specific value.
@@ -674,6 +676,7 @@ targets:
         # the Apple TV looked fine — roughly half of a mainstream library rendered
         # blank with no error anywhere.
         TVDBAPIKey: "$(TVDB_API_KEY)"
+        FanartAPIKey: "$(FANART_API_KEY)"
         OpenSubtitlesAPIKey: "$(OPENSUBTITLES_API_KEY)"
         LastFmAPIKey: "$(LASTFM_API_KEY)"
         LastFmSharedSecret: "$(LASTFM_SHARED_SECRET)"

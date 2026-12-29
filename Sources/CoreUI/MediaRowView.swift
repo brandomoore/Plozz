@@ -178,7 +178,7 @@ public struct MediaRowView: View {
     @Environment(\.plozzStagedPosterShelf) private var stagedShelf
     @Environment(\.layoutDirection) private var layoutDirection
     private var stagedPosterShelf: StagedPosterShelf? {
-        (presentation == .poster && !showsSeriesArtwork) || usesResumeWindow ? stagedShelf : nil
+        (presentation == .poster && !showsSeriesArtwork) || (isLegacyShowcase && usesResumeWindow) ? stagedShelf : nil
     }
     @Environment(\.plozzPrefersFlatCompositing) private var prefersFlatCompositing
     @Environment(\.plozzCardCaptionIsShowcase) private var isShowcase
@@ -199,7 +199,14 @@ public struct MediaRowView: View {
         onCardFocused != nil && isShowcase && prefersFlatCompositing
     }
     private var usesResumeWindow: Bool {
-        showsResumeChip && isLegacyShowcase && !voiceOver && !hasWidePersonalVideoSlots && defaultFocusID == nil
+        #if os(tvOS)
+        // Home opts into row browsing even without a See All card. On every
+        // hardware tier, recycling the button that began a hold ends native repeats.
+        showsResumeChip && (usesRowBrowsing || isLegacyShowcase)
+            && !voiceOver && !hasWidePersonalVideoSlots && defaultFocusID == nil
+        #else
+        false
+        #endif
     }
 
     public enum Presentation: Equatable, Sendable {
@@ -577,9 +584,9 @@ public struct MediaRowView: View {
     }
 
     /// Whether each card needs an individual focus binding installed — required
-    /// to drive initial/default focus and to report focus changes to the hero.
+    /// to move the resume window, drive initial/default focus or update the hero.
     private var tracksFocus: Bool {
-        tracksLoadingFocus || episodeEntry != nil || MediaRowFocusPolicy.observesFocus(
+        usesResumeWindow || tracksLoadingFocus || episodeEntry != nil || MediaRowFocusPolicy.observesFocus(
             initialFocusID: initialFocusID,
             defaultFocusID: defaultFocusID,
             hasOnFocusEntered: onFocusEntered != nil,
