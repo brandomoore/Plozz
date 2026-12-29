@@ -671,6 +671,7 @@ public struct PlozziOSRootView: View {
         )
         .environment(\.plozzShowsContentRatings, appModel.settings.contentRatings.showsRatings)
         .environment(\.discPlaybackDefault, appModel.settings.playback.settings.discPlayback)
+        .environment(\.useServerVersionFormatting, appModel.settings.playback.settings.useServerVersionFormatting)
         .environment(
             \.versionPickerAudioLanguage,
             appModel.settings.playback.settings.audioLanguagePreference.explicitLanguageCode

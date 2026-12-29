@@ -177,7 +177,7 @@ struct MacSettingsCatalog {
             add(.playback, ["resume-rewind", "autoplay-next-episode", "autoplay-next-playlist", "identify-songs", "remember-audio"])
             add(.playback, PlayerOptionalTab.allCases.map(\.macSearchID))
             if library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
-                add(.playback, ["version-selection", "remember-series-version"])
+                add(.playback, ["version-selection", "version-display", "remember-series-version"])
             }
             if !library.liveTVAccounts.isEmpty {
                 if canManage { add(.liveTV, ["live-buffer"] + MacLiveGuideControls.searchIDs(for: library)) }

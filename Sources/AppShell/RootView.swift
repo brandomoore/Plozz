@@ -1110,6 +1110,7 @@ public struct RootView: View {
             settings: appState.profileSettings.libraryPresentationModel,
             namespace: appState.profilesModel.activeNamespace
         ))
+        .environment(\.useServerVersionFormatting, appState.profileSettings.playbackModel.settings.useServerVersionFormatting)
         .environment(
             \.versionPickerAudioLanguage,
             appState.profileSettings.playbackModel.settings.audioLanguagePreference.explicitLanguageCode

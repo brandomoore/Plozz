@@ -3246,22 +3246,12 @@ struct MacVersionChoice: View {
                     }
                     ForEach(Array(prompt.versions.enumerated()), id: \.element.id) { index, version in
                         let facts = protected ? nil : MediaVersion.PickerPresentation(version, locale: locale)
-                        let details = facts?.supplementalFacts ?? [version.resolutionLabel, version.hdrLabel, version.bitrateLabel].compactMap { $0 }
                         Button {
                             session.versionChoice.chooseVersion(version.id, promptID: prompt.id)
                         } label: {
                             HStack {
-                                VStack(alignment: .leading) {
-                                    if let title = facts?.title {
-                                        Text(verbatim: title).font(.headline)
-                                    } else {
-                                        Text("Version \(index + 1)").font(.headline)
-                                    }
-                                    if !details.isEmpty {
-                                        Text(verbatim: details.joined(separator: " · "))
-                                            .foregroundStyle(.secondary).font(.subheadline)
-                                    }
-                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                versionLabel(facts, version: version, index: index)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 if prompt.selectedVersionID == version.id {
                                     Image(systemName: "checkmark").accessibilityHidden(true)
                                 }
@@ -3275,6 +3265,33 @@ struct MacVersionChoice: View {
                 if prompt.needsIntroduction { AutomaticVersionInfoButton() }
             }
             .tint(palette.primaryText)
+        }
+    }
+
+    @ViewBuilder
+    private func versionLabel(_ facts: MediaVersion.PickerPresentation?, version: MediaVersion, index: Int) -> some View {
+        if session.viewer?.playback.settings.useServerVersionFormatting == true, let text = facts?.serverDescription {
+            Text(verbatim: text).fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading) {
+                if let summary = facts?.summaryWithoutBadges {
+                    Text(verbatim: summary).font(.headline)
+                } else {
+                    Text("Version \(index + 1)").font(.headline)
+                }
+                if let facts {
+                    if let name = facts.releaseName {
+                        Text(verbatim: name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).help(name)
+                    }
+                    MacHeroBadges(ratings: [], familyGuidanceAge: nil, formats: facts.badges)
+                        .environment(\.versionBadgeColors, true)
+                } else {
+                    let details = [version.resolutionLabel, version.hdrLabel, version.bitrateLabel].compactMap { $0 }
+                    if !details.isEmpty {
+                        Text(verbatim: details.joined(separator: " · ")).foregroundStyle(.secondary).font(.subheadline)
+                    }
+                }
+            }
         }
     }
 }
@@ -4173,6 +4190,8 @@ private struct MacPlaybackSection: View {
                library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
                 MacSettingsSection(title: section.title, systemImage: "film.stack") {
                     PlaybackVersionPreferencePicker(model: playback).macSetting("version-selection")
+                    VersionDisplayPicker(useServerFormatting: $playback.settings.useServerVersionFormatting)
+                        .macSetting("version-display")
                     Toggle("Remember series version choices", isOn: $playback.settings.rememberVersionPerSeries)
                         .macSetting("remember-series-version")
                 }
