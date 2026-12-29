@@ -3,6 +3,7 @@ import AppKit
 import CoreModels
 import FeatureAuthCore
 import MediaDownloads
+import SharedRendering
 import SwiftUI
 import Synchronization
 import XCTest
@@ -386,6 +387,408 @@ final class MacPosterFadeTests: XCTestCase {
 
     func testReducedMotionSkipsIntermediateFrames() async throws {
         try await checkReveal(reduceMotion: true)
+    }
+
+    func testDetailRevealsLateArtworkAndItsReflectionWithoutBlankingHomeOrReplayingWarmArt() async throws {
+        for seeded in [false, true] {
+            for reduced in [false, true] {
+                try await checkDetailReveal(seeded: seeded, reduced: reduced)
+            }
+        }
+    }
+
+    private func checkDetailReveal(seeded: Bool, reduced: Bool) async throws {
+        let gate = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish() }
+        let requested = expectation(description: "Detail resolves independently of the Home image")
+        func landscape(_ color: Color) -> some View {
+            color.frame(width: 800, height: 450)
+                .overlay(alignment: .topLeading) { Color.white.frame(width: 150, height: 24) }
+        }
+        let sky = landscape(Color(.sRGB, red: 0, green: 0, blue: 1))
+        let blue = try XCTUnwrap(ImageRenderer(content: sky).nsImage?.tiffRepresentation)
+        let portrait = try XCTUnwrap(ImageRenderer(content: Color.red.frame(width: 60, height: 90)).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            if request.target == "/portrait" { return .init(headers: ["Content-Type": "image/tiff"], body: portrait) }
+            guard request.target == "/detail" else { return .json(#"{"Items":[]}"#) }
+            requested.fulfill()
+            for await _ in gate.stream { break }
+            return .init(headers: ["Content-Type": "image/tiff"], body: blue)
+        }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let session = try makeSession(base)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        var movie = MediaItem(id: "bay", title: "Bay", kind: .movie, backdropURL: base.appendingPathComponent("detail"))
+            .taggingSource(library.account.id)
+        if seeded {
+            let poster = base.appendingPathComponent("portrait")
+            _ = try await library.artwork.image(url: poster, maxPixels: 2560, library: library)
+            movie.artworkSelections = [.init(placement: .detailBackdrop, references: [.remote(poster)])]
+        }
+        let home = MacHeroPicture(ImageRenderer(content: landscape(Color(.sRGB, red: 0, green: 1, blue: 0))).cgImage,
+                                  .remote(base.appendingPathComponent("home")))
+        let opening = MacHeroOpening(home, item: movie, session: session, locale: .current)
+        let size = CGSize(width: 960, height: 640)
+        let window = offscreenWindow(size: size)
+        defer { window.close() }
+        let view = ScrollView {
+            MacHero(item: movie, detail: true, detailWidth: 800).padding(.leading, 160)
+        }.background(.black).environment(session)
+            .environment(\.macOpeningHero, seeded ? opening : nil)
+            .environment(\.locale, Locale.current)
+            .environment(\.macTransparencyPreference, .on)
+            .environment(\._accessibilityReduceMotion, reduced)
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        func samples(_ host: NSView) throws -> [NSColor] {
+            let frame = try capture(host)
+            let scale = frame.pixelsWide / Int(size.width)
+            let positions: [Int]
+            if #available(macOS 26, *) { positions = [80, 240] } else { positions = [240] }
+            return try [40, 12].flatMap { y in
+                try positions.map { try XCTUnwrap(frame.colorAt(x: $0 * scale, y: y * scale)?.usingColorSpace(.sRGB)) }
+            }
+        }
+        await fulfillment(of: [requested], timeout: 5)
+        let initial = try samples(host)
+        let locations = initial.count / 2
+        XCTAssertTrue(initial.allSatisfy { seeded ? $0.greenComponent > 0.4 : $0.brightnessComponent < 0.05 })
+        gate.continuation.finish()
+        let deadline = ContinuousClock.now + .seconds(5)
+        var frames = [[NSColor]]()
+        repeat {
+            let colors = try samples(host)
+            frames.append(colors)
+            if colors.prefix(locations).allSatisfy({ $0.blueComponent - $0.greenComponent > 0.55 }) { break }
+            guard ContinuousClock.now < deadline else { return XCTFail("Detail did not replace opening: \(initial) -> \(colors)") }
+            try await Task.sleep(for: .milliseconds(12))
+        } while true
+        let revisit = NSHostingView(rootView: view)
+        revisit.sizingOptions = []
+        window.contentView = revisit
+        let warm = try samples(revisit)
+        for i in 0..<locations {
+            let final = warm[i].blueComponent
+            XCTAssertGreaterThan(final, 0.45, "Warm detail must be ready on the first frame")
+            let intermediate = frames.contains {
+                $0[i].blueComponent > initial[i].blueComponent + 0.06 && $0[i].blueComponent < final - 0.06
+            }
+            XCTAssertEqual(intermediate, !reduced, "seeded: \(seeded), reduced: \(reduced), sample: \(i)")
+            if seeded {
+                let white = locations + i
+                let minimum = min(initial[white].brightnessComponent, warm[white].brightnessComponent)
+                let darkest = try XCTUnwrap(frames.map { $0[white].brightnessComponent }.min())
+                XCTAssertGreaterThan(darkest, minimum - 0.05, "The shared highlight dimmed during the dissolve")
+            }
+        }
+    }
+
+    func testClickingHomeArtworkOpensOneDetailBeforeMetadataWithTheSidebarCollapsed() async throws {
+        try await checkHomeArtworkOpening(.movie)
+    }
+
+    func testScrolledHomeHeroAlignsOnPushAndBackUnlessMotionIsReduced() async throws {
+        for reduced in [false, true] {
+            try await checkHomeArtworkOpening(.movie, homeOffset: 64, reduced: reduced)
+        }
+    }
+
+    func testSeasonHeroSkipsProvisionalArtworkAndRestoresHomeOnBack() async throws {
+        try await checkHomeArtworkOpening(.season)
+    }
+
+    func testEpisodeHeroKeepsTheDisplayedSeriesBackdropUntilSeriesDetailsLoad() async throws {
+        try await checkHomeArtworkOpening(.episode)
+    }
+
+    func testEpisodeStillDoesNotExposeACachedAlternateWhileOpeningItsSeries() async throws {
+        try await checkHomeArtworkOpening(.episode, episodeStill: true)
+    }
+
+    private func checkHomeArtworkOpening(_ kind: MediaItemKind, episodeStill: Bool = false,
+                                         homeOffset: CGFloat = 0, reduced: Bool = false) async throws {
+        let gate = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish() }
+        func landscape(_ color: Color) throws -> Data {
+            try XCTUnwrap(ImageRenderer(content: color.frame(width: 800, height: 450)).nsImage?.tiffRepresentation)
+        }
+        let home = try landscape(Color(.sRGB, red: 0, green: 1, blue: 0))
+        let stale = try landscape(Color(.sRGB, red: 1, green: 0, blue: 0))
+        let alternate = try landscape(Color(.sRGB, red: 0, green: 0, blue: 1))
+        let server = try LoopbackHTTPServer { request in
+            if request.target == "/home" { return .init(headers: ["Content-Type": "image/tiff"], body: home) }
+            if request.target == "/stale" { return .init(headers: ["Content-Type": "image/tiff"], body: stale) }
+            if request.target.hasPrefix("/Items/bay/Images/Backdrop") {
+                return .init(headers: ["Content-Type": "image/tiff"], body: alternate)
+            }
+            if request.target.contains("/LocalTrailers") || request.target.contains("/SpecialFeatures") { return .json("[]") }
+            if request.target.contains("Ids=bay") {
+                for await _ in gate.stream { break }
+                let type = kind == .episode ? "Series" : kind.rawValue.capitalized
+                return .json(#"{"Items":[{"Id":"bay","Name":"Bay","Type":"\#(type)","Overview":"The quiet coast.","BackdropImageTags":["new"]}]}"#)
+            }
+            return .json(#"{"Items":[]}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let session = try makeSession(base)
+        session.choosingServer = false
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        library.viewer.heroBackground.settings.trailerSources = .off
+        library.viewer.pageMotion = .glide
+        library.hero.settings.sources = kind == .season ? [.recentlyAdded] : [.continueWatching]
+        library.hero.settings.autoAdvance = false
+        library.loaded = true
+        let url = base.appendingPathComponent("home")
+        let provisional = base.appendingPathComponent("stale")
+        _ = try await library.artwork.image(url: url, maxPixels: 2560, library: library)
+        _ = try await library.artwork.image(url: provisional, maxPixels: 2560, library: library)
+        var title = MediaItem(id: kind == .episode ? "pilot" : "bay", title: "Bay", kind: kind,
+                              runtime: 5400, resumePosition: 600, backdropURL: url, sourceAccountID: library.account.id)
+        if kind == .episode {
+            // Home's image differs from the parent seed's first choice.
+            library.cards.artwork.applyPreset(.online)
+            title.seriesID = "bay"
+            title.parentTitle = "Bay"
+            title.backdropURL = nil
+            title.fallbackArtworkURL = provisional
+            if episodeStill { title.posterURL = url }
+            else { title.seriesPosterURL = url }
+            title.artworkSelections = [.init(placement: .homeHero, references: [.remote(url)])]
+        } else {
+            title.artworkSelections = [.init(placement: .detailBackdrop, references: [.remote(provisional)])]
+        }
+        if kind == .season { library.recent = [title] }
+        else { library.continuing = [title] }
+        let sidebar = MacSidebarPresentation()
+        sidebar.columns = .detailOnly
+        let window = keyboardFixtureWindow(size: .init(width: 960, height: 640))
+        defer { window.close() }
+        window.styleMask.insert(.fullSizeContentView)
+        window.toolbarStyle = .unified
+        let host = NSHostingView(rootView: MacBrowser(library: library, sidebar: sidebar)
+            .environment(session).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.macTransparencyPreference, .off).environment(\._accessibilityReduceMotion, reduced))
+        host.sizingOptions = []
+        window.contentView = host
+        if homeOffset > 0 { window.alphaValue = 1 }
+        window.orderBack(nil)
+        func picture() throws -> NSColor {
+            let frame = try capture(host)
+            return try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 2, y: frame.pixelsHigh / 5)?.usingColorSpace(.sRGB))
+        }
+        let heading = kind == .season ? "Bay" : "Continue Watching"
+        _ = try await renderedPoint(heading, in: host)
+        if homeOffset > 0 {
+            let root = try XCTUnwrap(heroScroll(in: host))
+            root.documentView?.scroll(.init(x: 0, y: homeOffset))
+            XCTAssertEqual(root.contentView.bounds.minY, homeOffset, accuracy: 1)
+        }
+        XCTAssertGreaterThan(try picture().greenComponent, 0.4)
+        try click(window, at: .init(x: 480, y: 480))
+        if homeOffset > 0 { try await checkAlignment(in: host, from: homeOffset, to: 0, reduced: reduced) }
+        let deadline = ContinuousClock.now + .seconds(4)
+        var requested = false
+        repeat {
+            guard ContinuousClock.now < deadline else { return XCTFail("Artwork did not open Details") }
+            try await Task.sleep(for: .milliseconds(16))
+            requested = await server.requests.contains { $0.target.contains("Ids=bay") }
+            let color = try picture()
+            if episodeStill {
+                XCTAssertLessThan(color.redComponent - max(color.greenComponent, color.blueComponent), 0.25,
+                                  "The parent seed flashed a provisional backdrop")
+            } else if color.greenComponent - max(color.redComponent, color.blueComponent) <= 0.25 {
+                return XCTFail("Home flashed the cached provisional backdrop or went blank: \(color)")
+            }
+        } while !requested || window.toolbar?.visibleItems?.contains(where: { $0.label == "Back" }) != true
+        gate.continuation.finish()
+        _ = try await renderedPoint("The quiet coast", in: host)
+        let resolved = ContinuousClock.now + .seconds(4)
+        while try picture().blueComponent < 0.55 {
+            guard ContinuousClock.now < resolved else { return XCTFail("Details never selected its own backdrop") }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        let back = try XCTUnwrap(window.toolbar?.visibleItems?.first { $0.label == "Back" }?.view)
+        let rect = back.convert(back.bounds, to: nil)
+        try queueClick(window, at: .init(x: rect.midX, y: rect.midY))
+        if homeOffset > 0 { try await checkAlignment(in: host, from: 0, to: homeOffset, reduced: reduced) }
+        let returning = ContinuousClock.now + .seconds(4)
+        while window.toolbar?.visibleItems?.contains(where: { $0.label == "Back" }) == true {
+            guard ContinuousClock.now < returning else { return XCTFail("Back did not return to Home") }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        _ = try await renderedPoint(heading, in: host)
+        XCTAssertEqual(sidebar.columns, .detailOnly)
+        XCTAssertGreaterThan(try picture().greenComponent, 0.4)
+        XCTAssertFalse(session.busy)
+        guard kind == .movie, homeOffset == 0 else { return }
+        defer { session.cancelPreparation() }
+        let heroBottom = host.bounds.height - DesktopHomeHero.height(in: host.bounds.height)
+        try click(window, at: .init(x: DesktopMediaRailLayout.pageInset + 48, y: heroBottom + 58))
+        XCTAssertTrue(session.busy, "The artwork must not intercept Resume")
+    }
+
+    private func heroScroll(in host: NSView) -> NSScrollView? {
+        var hit = host.hitTest(host.convert(.init(x: 480, y: 350), from: nil))
+        while let view = hit, !(view is NSScrollView) { hit = view.superview }
+        return hit as? NSScrollView
+    }
+
+    private func checkAlignment(in host: NSView, from source: CGFloat, to destination: CGFloat, reduced: Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(4)
+        var aligned = false
+        var moving = false
+        while ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(12))
+            guard let scroll = heroScroll(in: host), abs(scroll.contentView.bounds.minY - destination) < 1,
+                  let layer = scroll.documentView?.layer, let visible = layer.presentation() else { continue }
+            let shift = visible.position.y - layer.position.y
+            if reduced {
+                XCTAssertEqual(shift, 0, accuracy: 1)
+                return
+            }
+            let progress = shift / (destination - source)
+            if abs(shift - (destination - source)) < 1 { aligned = true }
+            if aligned, (0.05...0.95).contains(progress) { moving = true }
+            if moving, abs(shift) < 1 { return }
+        }
+        XCTFail("Hero never settled from \(source) to \(destination), aligned: \(aligned), moving: \(moving)")
+    }
+
+    func testSharedHeroAndReflectionScrollPointForPointWithHomeAndDetail() async throws {
+        let base = try XCTUnwrap(URL(string: "https://fixture.invalid"))
+        let session = try makeSession(base)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let movie = MediaItem(id: "coast", title: "Coast", kind: .movie).taggingSource(library.account.id)
+        let bands = VStack(spacing: 0) {
+            Color.green.frame(height: 152)
+            Color.blue
+        }.frame(width: 800, height: 450)
+        let picture = try XCTUnwrap(MacHeroPicture(ImageRenderer(content: bands).cgImage, .remote(base)))
+        let opening = MacHeroOpening(picture, item: movie, session: session, locale: .current)
+        for detail in [false, true] {
+            for reduced in [false, true] {
+                let window = offscreenWindow(size: .init(width: 960, height: 640))
+                defer { window.close() }
+                let host = NSHostingView(rootView: ScrollView {
+                    MacHero(item: movie, detail: detail, detailWidth: 800, preparedBackdrop: picture)
+                        .padding(.leading, 160)
+                    Color.red.frame(height: 700)
+                }.environment(session).environment(\.locale, Locale.current)
+                    .environment(\.macOpeningHero, detail ? opening : nil)
+                    .environment(\.macTransparencyPreference, .on)
+                    .environment(\._accessibilityReduceMotion, reduced))
+                host.sizingOptions = []
+                window.contentView = host
+                window.orderBack(nil)
+                host.layoutSubtreeIfNeeded()
+                let scroll = try XCTUnwrap(heroScroll(in: host))
+                let offset: CGFloat = detail ? 64 : 96
+                scroll.documentView?.scroll(.init(x: 0, y: offset))
+                await Task.yield()
+                let frame = try capture(host)
+                XCTAssertEqual(scroll.contentView.bounds.minY, offset, accuracy: 1)
+                let scale = frame.pixelsWide / 960
+                var positions = [240]
+                if #available(macOS 26, *), detail { positions.append(80) }
+                let boundary = Int(152 * DesktopHomeHero.height(in: 640) / 450 - offset)
+                for x in positions {
+                    for delta in [-3, 3] {
+                        let color = frame.colorAt(x: x * scale, y: (boundary + delta) * scale)
+                        let pixel = try XCTUnwrap(color?.usingColorSpace(.sRGB))
+                        let green = pixel.greenComponent - pixel.blueComponent
+                        XCTAssertGreaterThan(delta < 0 ? green : -green, 0.15, "detail: \(detail), reduced: \(reduced), x: \(x)")
+                    }
+                }
+                let row = try XCTUnwrap(frame.colorAt(x: 240 * scale, y: 500 * scale)?.usingColorSpace(.sRGB))
+                let below = try XCTUnwrap(frame.colorAt(x: 240 * scale, y: 600 * scale)?.usingColorSpace(.sRGB))
+                XCTAssertGreaterThan(row.redComponent - row.blueComponent, 0.5)
+                XCTAssertEqual(row.redComponent, below.redComponent, accuracy: 0.02, "The picture must not cover the next row")
+            }
+        }
+    }
+
+    func testHomeHandoffRejectsPortraitAndMismatchedSubjectPolicyOrSession() throws {
+        let base = try XCTUnwrap(URL(string: "https://fixture.invalid"))
+        let session = try makeSession(base)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let item = MediaItem(id: "coast", title: "Coast", kind: .movie, backdropURL: base).taggingSource(library.account.id)
+        let portrait = MacHeroPicture(ImageRenderer(content: Color.red.frame(width: 60, height: 90)).cgImage, .remote(base))
+        XCTAssertNil(MacHeroOpening(portrait, item: item, session: session, locale: .current).seed)
+        let image = try XCTUnwrap(ImageRenderer(content: Color.blue.frame(width: 160, height: 90)).cgImage)
+        let picture = MacHeroPicture(image, .remote(base))
+        let seed = try XCTUnwrap(MacHeroOpening(picture, item: item, session: session, locale: .current).seed)
+        XCTAssertTrue(seed.image(for: item, session: session, locale: .current)?.bitmap === image)
+        let scoped = try XCTUnwrap(MacHeroOpening(picture, item: item.taggingLibrary("movies"),
+                                                 session: session, locale: .current).seed)
+        XCTAssertNil(scoped.image(for: item.taggingLibrary("other"), session: session, locale: .current))
+        XCTAssertNil(seed.image(for: item.taggingSource("other"), session: session, locale: .current))
+        XCTAssertNil(seed.image(for: MediaItem(id: "other", title: "Coast", kind: .movie).taggingSource(library.account.id),
+                                session: session, locale: .current))
+        library.cards.artwork.setOverride(.library, for: .details)
+        XCTAssertNil(seed.image(for: item, session: session, locale: .current))
+        library.cards.artwork.applyPreset(.recommended)
+        let replacement = try makeSession(base)
+        defer { replacement.library?.deactivate() }
+        XCTAssertNil(seed.image(for: item, session: replacement, locale: .current))
+    }
+
+    func testEpisodeHeroHandsOnlyParentArtworkToItsOwnSeries() throws {
+        let base = try XCTUnwrap(URL(string: "https://fixture.invalid"))
+        let session = try makeSession(base)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let show = base.appendingPathComponent("show")
+        let still = base.appendingPathComponent("still")
+        let episode = MediaItem(id: "pilot", title: "Pilot", kind: .episode, seriesID: "coast",
+                                posterURL: still, fallbackArtworkURL: show).taggingSource(library.account.id)
+        let image = try XCTUnwrap(ImageRenderer(content: Color.blue.frame(width: 160, height: 90)).cgImage)
+        let series = MediaItem(id: "coast", title: "Coast", kind: .series).taggingSource(library.account.id)
+        let opening = MacHeroOpening(MacHeroPicture(image, .remote(show)), item: episode, session: session, locale: .current)
+        XCTAssertTrue(opening.seed?.image(for: series, session: session, locale: .current)?.bitmap === image)
+        XCTAssertNil(opening.seed?.image(for: series.taggingSource("other"), session: session, locale: .current))
+        XCTAssertNil(MacHeroOpening(MacHeroPicture(image, .remote(still)), item: episode, session: session, locale: .current).seed)
+        var unavailable = episode
+        unavailable.locallyValidatedPlayableSource = false
+        XCTAssertNil(MacHeroOpening(MacHeroPicture(image, .remote(show)), item: unavailable, session: session, locale: .current).seed)
+        library.viewer.spoilers.settings = .init(isEnabled: true, mode: .blur)
+        XCTAssertNil(MacHeroOpening(MacHeroPicture(image, .remote(show)), item: episode, session: session, locale: .current).seed)
+    }
+
+    func testPosterOnlyHeroReopensWithoutWaitingForAFailedBackdrop() async throws {
+        let bytes = try XCTUnwrap(ImageRenderer(content: Color.white.frame(width: 60, height: 90)).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            guard request.target == "/poster" else { return .init(status: 404) }
+            return .init(headers: ["Content-Type": "image/tiff"], body: bytes)
+        }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let session = try makeSession(base)
+        defer { session.library?.deactivate() }
+        let candidates = ["missing", "poster"].map { ArtworkReference.remote(base.appendingPathComponent($0)) }
+        let hero = MacArtwork(candidates: candidates, maxPixels: 2560, prefersLandscape: true) { image, _, _ in
+            if let image { Image(decorative: image, scale: 1).resizable() } else { Color.black }
+        }.environment(session)
+        let window = makeWindow()
+        defer { window.close() }
+        let host = NSHostingView(rootView: hero)
+        window.contentView = host
+        window.orderBack(nil)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while try synchronousPixel(host).brightnessComponent < 0.95 {
+            guard ContinuousClock.now < deadline else { return XCTFail("Hero never fell back to the only poster") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let revisit = NSHostingView(rootView: hero)
+        window.contentView = revisit
+        XCTAssertGreaterThan(try synchronousPixel(revisit).brightnessComponent, 0.95)
     }
 
     func testUnavailableBackdropFallsBackToTitledPosterWithoutReplayingOnRevisit() async throws {

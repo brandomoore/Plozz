@@ -46,6 +46,14 @@ final class SeekWithoutPausingSettingsTests: XCTestCase {
                       "Missing field must default to ON so upgrades keep current scrubbing")
     }
 
+    func testLegacyTouchOptOutIsDiscardedWithoutChangingPausePreference() throws {
+        let data = Data(#"{"preventAccidentalTouches":false,"seekWithoutPausing":false}"#.utf8)
+        let settings = try JSONDecoder().decode(PlaybackSettings.self, from: data)
+        XCTAssertFalse(settings.seekWithoutPausing)
+        let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any]
+        XCTAssertNil(try XCTUnwrap(saved)["preventAccidentalTouches"])
+    }
+
     func testPerProfileNamespacingIsIndependent() {
         let (defaults, _) = makeDefaults()
         let primary = PlaybackSettingsStore(defaults: defaults, namespace: nil)
@@ -55,7 +63,6 @@ final class SeekWithoutPausingSettingsTests: XCTestCase {
         var off = PlaybackSettings.default
         off.seekWithoutPausing = false
         guest.save(off)
-
         XCTAssertFalse(guest.load().seekWithoutPausing, "Guest profile is OFF")
         XCTAssertTrue(primary.load().seekWithoutPausing, "Primary profile is unaffected (still default ON)")
     }

@@ -1239,6 +1239,37 @@ final class TrackerHistoryImportTests: XCTestCase {
     }
 
     @MainActor
+    func testUnmatchedWatchImportsOnceWhenShareGainsTitle() async throws {
+        let share = ImportProvider(.mediaShare, item: item())
+        let evidence = ImportEvidence(try snapshot([observation()]))
+        let store = try DurableLocalStateStore(secureStore: HistorySyncSecureStore())
+        let before = IdentityIndexSnapshot(byIdentity: [
+            .external(source: "tmdb", value: "551"): [
+                .init(accountID: "account", itemID: "other", providerKind: .mediaShare, kind: .movie)
+            ]
+        ])
+        let sync = syncController(provider: share, evidence: evidence, store: store, indexSnapshot: before)
+        await enable(sync, evidence: evidence)
+        await sync.synchronize()
+        XCTAssertEqual(sync.grant?.lastCompletedResult?.libraries?.first?.counts, [.noMatch: 1])
+        await sync.synchronize()
+        let reads = await share.itemReads
+        XCTAssertTrue(reads.isEmpty)
+
+        let reopened = syncController(provider: share, evidence: evidence, store: store)
+        await reopened.synchronize(manual: false)
+        XCTAssertNil(reopened.error)
+        XCTAssertEqual(reopened.confirmedCount, 1)
+        XCTAssertEqual(reopened.grant?.reviewCount, 0)
+        await share.replace(item: item())
+        await reopened.synchronize()
+        let writes = await share.writes
+        XCTAssertEqual(writes, 1)
+        let current = try await share.item(id: "server-item")
+        XCTAssertFalse(current.isPlayed)
+    }
+
+    @MainActor
     func testExistingHistoryImportsWatchesAndPausedProgressOnlyOnSelectedShare() async throws {
         func record(_ id: String, _ tmdb: String, _ fact: TrackerHistoryObservation.Fact = .watched(at: nil)) throws -> TrackerHistoryObservation {
             try .init(recordID: id, kind: .movie, identities: [.external(source: "tmdb", value: tmdb)], fact: fact)

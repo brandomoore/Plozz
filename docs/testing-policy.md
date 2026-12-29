@@ -1892,11 +1892,12 @@ and the theme-aware panel-header button style for Done's focused contrast. Commo
 branding lives in the header, not a duplicate footer. iOS navigates from the
 overview into individual sections.
 
-Hero/header previews default to the Common Sense age plus two available review
+Hero/header previews default to the Common Sense age plus up to five available review
 scores. The age never consumes a review slot or replaces the official
-certification. Home and detail preferences persist independently per profile,
-including age visibility and review count; saved source order/selections survive
-upgrades, and global hiding/spoiler rules still apply. Full title information
+certification. Home and details share the profile's review limit, order and
+source choices but keep independent visibility switches. Verify priority after
+merging scores, sparse-title fallback only for default selections, Unlimited,
+and saved overrides across upgrades. Global hiding/spoiler rules still apply. Full title information
 retains all ratings. Existing hero detail enrichment carries basic guidance
 without fetching cloud reviews. Episode Home slides use their represented
 show's guidance, while the episode play target remains unchanged.

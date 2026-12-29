@@ -352,8 +352,8 @@ final class DetailHeaderMetadataRowTests: XCTestCase {
 
     func testThreeReviewsExcludeTheSeparateAgeRecommendationAndLeaveRoomForFormats() throws {
         let available: [ExternalRating] = [
-            .init(source: .rottenTomatoesAudience, value: 52, scale: .percent),
             .init(source: .rottenTomatoes, value: 57, scale: .percent),
+            .init(source: .rottenTomatoesAudience, value: 52, scale: .percent),
             .init(source: .imdb, value: 6.6, scale: .outOfTen),
             .init(source: .tmdb, value: 6.5, scale: .outOfTen)
         ]

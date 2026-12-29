@@ -899,9 +899,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   titles, and filmography carry the originating source into their destination.
   Card menus share that origin for Go to Show, Go to Episode, and Go to Movie,
   including direct-play posters and inline episode artwork. Menu navigation
-  waits for dismissal before opening the destination. Source-less menus,
-  deep links, folders, playback actions, and the Home hero retain their existing
-  behavior. iOS owns the gesture, cancellation, return animation, and Reduce
+  waits for dismissal before opening the destination. The Home hero shares one
+  `MediaArtworkZoomSource` between its full-width backdrop and separate button.
+  Source-less menus, deep links, folders, and playback actions retain their
+  existing behavior. iOS owns the gesture, cancellation, return animation, and Reduce
   Motion treatment; no drag recognizer or per-frame layout state is installed.
 - **Retained tvOS cinematic transition infrastructure** — the custom zoom implementation and
   its focused fixtures remain available for future work, but no production shell
@@ -973,11 +974,24 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   Width/height ceilings preserve aspect ratio and available screen space. The
   local `HeroLogoSizePreview` uses the same sizing math and shared illustrated
   scenery; adjustments do not change logo cache keys or prepare another bitmap.
-- **Rating marks** — Headers and detail tiles use `RatingSourceMark` with the
-  shared rating catalog. The [MDBList tracker icon](https://mdblist.com/static/android-chrome-512x512.png)
-  identifies the main score, not the separate MDBList Average. The circular
-  [Metacritic mark](https://www.metacritic.com/) sits beside the score so the
-  number appears only once. Both marks belong to their respective owners.
+- **Rating marks** — Headers, settings previews and detail tiles use
+  `RatingSourceMark` and `ExternalRating.displayValue`. Five- and ten-point
+  scores keep one decimal (`4.0`, `8.0`), hundred-point scores show a whole
+  number (`80`), and percentages keep the percent sign (`80%`).
+  `ExternalRating.icon` resolves service IDs and aliases,
+  never display names. The inline “Users” label distinguishes the Metacritic
+  and AlloCiné user scores from critics' scores without covering the logos.
+  Tiles use their existing captions instead. TVmaze uses a transparent
+  mark with a light frame on dark surfaces and a dark frame on light surfaces.
+  RogerEbert.com and WhatsOn use local monograms. Unknown services
+  keep their names beside a star or in the tile caption. Each score appears once.
+  The shared catalog reuses the [tracker icons](../FeatureSettings/README.md#tracker-icons)
+  and includes marks from [Metacritic](https://www.metacritic.com/),
+  [AlloCiné](https://assets.allocine.fr/apple-touch-icon/allocine.png),
+  [BetaSeries](https://www.betaseries.com/images/site/apple-touch-icon.png),
+  [SensCritique](https://www.senscritique.com/app-icons/apple-touch-icon-152x152.png)
+  and [TVmaze](https://static.tvmaze.com/images/favico/apple-touch-icon-144x144.png).
+  Marks belong to their respective owners. No artwork is fetched at runtime.
 - **Hero text size** — Home, Detail Page, and TV Showcase/Recommended scale text independently
   of artwork. `metadataTextScale` scales badge fonts, icons, borders, and spacing
   together without changing `mediaBadgeScale`'s existing compact-format styling.

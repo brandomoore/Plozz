@@ -56,6 +56,13 @@ Only an explicitly completed movie with an exact server identity can offer a
 watched flag, behind the shared per-server confirmation and source/server
 rechecks. Series aggregates never become individual episode writes.
 
+In tracker-only mode, the shared history loader maps MAL progress onto verified
+TMDb season ranges using AniBridge v3. Overlap with other trackers counts once;
+completing a cour does not complete a combined show. Refreshes still read the
+complete list. A 429 defers further automatic reads for that connection until
+Retry-After expires (one minute if unspecified), retaining its last complete
+snapshot.
+
 History uses the facade's existing token-refresh path. Its guarded save now
 propagates storage errors and rejects a replaced grant or profile before storing
 the result; a failed refresh does not proceed to history reads.

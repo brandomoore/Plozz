@@ -331,28 +331,26 @@ if [[ -d "$CT" ]]; then
 fi
 
 echo "▸ Installing $BUNDLE_ID → Apple TV (verified)…"
-# --force: we just built fresh code, so always (re)install rather than skip on a
-# matching build number (which the git-commit-count versioning can't distinguish
-# from changed-but-uncommitted code). --no-launch so we can apply the first-run
-# reset env on launch below.
-"$(dirname "$0")/install-verified.sh" "$DEVICE_ID" "$APP_PATH" --force --no-launch
-
-# Launch is best-effort and silent on failure — install is what matters; a launch
-# can fail for benign reasons (device asleep/locked) and isn't worth reporting.
-if [[ "${PLOZZ_SHOW_FIRST_RUN_RESET:-0}" == "1" ]]; then
-  export DEVICECTL_CHILD_PLOZZ_SHOW_FIRST_RUN_RESET=1
-fi
-if [[ -n "$PSEUDO" ]]; then
-  # Launch arguments, not a device setting: this affects only this launch, so the
-  # Apple TV's own language is left alone and the next ordinary launch is normal.
-  "${BOUNDED[@]}" 25 "Apple TV launch" -- \
-    xcrun devicectl device process launch --device "$DEVICE_ID" "$BUNDLE_ID" \
-    -- -AppleLanguages "($PSEUDO)" -AppleLocale "$PSEUDO" >/dev/null 2>&1 || true
-  echo "▸ Launched pseudolocalized ($PSEUDO)."
-else
-  "${BOUNDED[@]}" 25 "Apple TV launch" -- \
-    xcrun devicectl device process launch --device "$DEVICE_ID" "$BUNDLE_ID" \
-    >/dev/null 2>&1 || true
-fi
+# Hold the host-wide physical-device lock across install + launch so concurrent
+# agent sessions queue cleanly instead of interrupting each other on the TV.
+/usr/bin/python3 "$(dirname "$0")/lib/physical-device-lock.py" --owner "deploy-tv" "$DEVICE_ID" -- \
+  /bin/bash -euo pipefail -c '
+    DEVICE_ID="$1"; APP_PATH="$2"; BUNDLE_ID="$3"; PSEUDO="$4"; SHOW_RESET="$5"; SCRIPT_DIR="$6"
+    BOUNDED=(/usr/bin/python3 "$SCRIPT_DIR/run-bounded.py")
+    "$SCRIPT_DIR/install-verified.sh" "$DEVICE_ID" "$APP_PATH" --force --no-launch
+    if [[ "$SHOW_RESET" == "1" ]]; then
+      export DEVICECTL_CHILD_PLOZZ_SHOW_FIRST_RUN_RESET=1
+    fi
+    if [[ -n "$PSEUDO" ]]; then
+      "${BOUNDED[@]}" 25 "Apple TV launch" -- \
+        xcrun devicectl device process launch --device "$DEVICE_ID" "$BUNDLE_ID" \
+        -- -AppleLanguages "($PSEUDO)" -AppleLocale "$PSEUDO" >/dev/null 2>&1 || true
+      echo "▸ Launched pseudolocalized ($PSEUDO)."
+    else
+      "${BOUNDED[@]}" 25 "Apple TV launch" -- \
+        xcrun devicectl device process launch --device "$DEVICE_ID" "$BUNDLE_ID" \
+        >/dev/null 2>&1 || true
+    fi
+  ' _ "$DEVICE_ID" "$APP_PATH" "$BUNDLE_ID" "$PSEUDO" "${PLOZZ_SHOW_FIRST_RUN_RESET:-0}" "$(dirname "$0")"
 
 echo "✓ Deployed: $BUNDLE_ID"

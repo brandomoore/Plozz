@@ -302,6 +302,8 @@ public final class TrackerHistoryImportSession {
         }
     }
 
+    var libraryIndex: IdentityIndexSnapshot { index() }
+
     private func candidates(
         for snapshot: TrackerHistorySnapshot, recordIDs: Set<String>?, generation: UUID
     ) async throws -> [TrackerServerHistoryCandidate] {

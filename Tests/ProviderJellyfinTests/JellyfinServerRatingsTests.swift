@@ -45,6 +45,7 @@ final class JellyfinServerRatingsTests: XCTestCase {
         {"source":"imdb","value":8.7,"score":87,"votes":1234},
         {"source":"tomatoes","value":94,"score":94},
         {"source":"popcorn","value":88,"score":88},
+        {"source":"score_average","score":91},
         {"source":"letterboxd","value":4.1,"score":82},
         {"source":"tmdb","value":87,"score":87},
         {"source":"custom_service","value":9,"score":90}
@@ -55,7 +56,7 @@ final class JellyfinServerRatingsTests: XCTestCase {
 
         XCTAssertTrue(item.usesProviderRatings)
         XCTAssertEqual(item.ratings.map(\.id), ["imdb", "tomatoes", "popcorn", "letterboxd", "tmdb", "custom_service"])
-        XCTAssertEqual(item.ratings.map(\.displayValue), ["8.7", "94%", "88%", "4.1/5", "8.7", "90/100"])
+        XCTAssertEqual(item.ratings.map(\.displayValue), ["8.7", "94%", "88%", "4.1", "8.7", "90"])
         XCTAssertEqual(item.ratings.map(\.sortRank), Array(0..<6))
         XCTAssertEqual(item.ratings.map(\.displayName), ["IMDb", "Rotten Tomatoes", "RT Audience", "Letterboxd", "TMDB", "custom_service"])
         XCTAssertEqual(item.ratings.first?.ratingCount, 1234)
@@ -93,7 +94,7 @@ final class JellyfinServerRatingsTests: XCTestCase {
         """).utf8))
         let ratings = decoded.displayRatings()
         XCTAssertEqual(ratings.map(\.id), ["imdb", "tmdb", "metacriticuser"])
-        XCTAssertEqual(ratings.map(\.displayValue), ["8.5", "7.7", "70/100"])
+        XCTAssertEqual(ratings.map(\.displayValue), ["8.5", "7.7", "70"])
         XCTAssertEqual(ratings.map(\.sortRank), [0, 1, 2])
         XCTAssertEqual(ratings.first?.displayName, "IMDb (WhatsOn)")
     }
@@ -109,7 +110,7 @@ final class JellyfinServerRatingsTests: XCTestCase {
         """).utf8))
         let ratings = decoded.displayRatings()
         XCTAssertEqual(ratings.map(\.id), ["imdb", "tmdb", "tomatoes", "letterboxd"])
-        XCTAssertEqual(ratings.map(\.displayValue), ["8.0", "0.8", "8%", "4/5"])
+        XCTAssertEqual(ratings.map(\.displayValue), ["8.0", "0.8", "8%", "4.0"])
         XCTAssertEqual(ratings[1].displayName, "TMDB")
     }
 
@@ -123,7 +124,7 @@ final class JellyfinServerRatingsTests: XCTestCase {
         """).utf8))
         let ratings = decoded.displayRatings()
         XCTAssertEqual(ratings.map(\.id), ["metacritic", "other_service"])
-        XCTAssertEqual(ratings.map(\.displayValue), ["0/100", "45/100"])
+        XCTAssertEqual(ratings.map(\.displayValue), ["0", "45"])
         XCTAssertNil(ratings.first?.ratingCount)
     }
 
@@ -131,6 +132,7 @@ final class JellyfinServerRatingsTests: XCTestCase {
         for json in [
             #"{"hasCache":false}"#,
             response(""),
+            response(#"{"source":"score_average","score":89}"#),
             response(#"{"source":"imdb","score":101}"#)
         ] {
             let http = StubHTTPClient()

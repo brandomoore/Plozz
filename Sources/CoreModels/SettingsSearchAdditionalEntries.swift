@@ -40,6 +40,8 @@ extension SettingsSearchCatalog {
               keywords: "movie show details review scores trailer theme music"),
         .init("rating-source-enabled", page: .detailRatingSources, title: "Rating sources",
               keywords: "review scores ratings critics community priority order", platform: .mobile),
+        .init("rating-limit", page: .detailRatingSources, title: "Maximum ratings shown",
+              keywords: "review scores number limit count unlimited home details", platform: .mobile),
         .init("rating-source-order", page: .detailRatingSources, title: "Rating order",
               keywords: "review scores ratings critics community priority order", platform: .mobile),
         .init("music-style", page: .musicPlayer, title: "Music player",

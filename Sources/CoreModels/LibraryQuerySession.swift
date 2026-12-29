@@ -258,13 +258,17 @@ package actor LibraryQuerySession {
         _ source: any MediaLibraryQueryProviding, page: PageRequest,
         progress: @escaping @Sendable (Int, Int) async -> Void
     ) async throws {
+        // Corrected series totals answer Unwatched without scanning every episode.
+        // In Progress still needs individual resume positions, including rewatches.
+        let needsCompletion = page.filters.filter == .unwatched
+            && !source.libraryQueryCapabilities(in: containerID, kind: kind).usesRegularEpisodeCounts
         let key = Key(
             files: page.filters.filter.needsFileMetadata,
             sort: page.sort.field == .lastEpisodeDateAdded
                 ? .lastEpisodeDateAdded : source.libraryQueryInventorySortKey(page.sort.field),
             episodes: (kind == .series || kind == .mixedLibrary || kind == .unknown)
                 && (page.filters.filter.needsFileMetadata
-                    || [.inProgress, .unwatched].contains(page.filters.filter)
+                    || page.filters.filter == .inProgress || needsCompletion
                     || [.plays, .lastPlayed, .progress].contains(page.sort.field))
         )
         let generation = revision
@@ -426,6 +430,7 @@ package actor LibraryQuerySession {
             record.kind == .series && (episodes || (needsEpisodeDates && record.values?.lastEpisodeDateAdded == nil))
         }) {
             struct EpisodeState {
+                var special: Bool
                 var played: Bool
                 var inProgress: Bool
                 var lastPlayed: Date?
@@ -480,6 +485,7 @@ package actor LibraryQuerySession {
                         let old = episodeStates[parent]?[logical]
                         if old != nil { records[index].duplicates = true }
                         episodeStates[parent, default: [:]][logical] = EpisodeState(
+                            special: episode.seasonNumber == 0,
                             played: (old?.played ?? false) || episode.completed,
                             inProgress: (old?.inProgress ?? false) || episode.inProgress,
                             lastPlayed: [old?.lastPlayed, episode.lastPlayed].compactMap { $0 }
@@ -504,14 +510,17 @@ package actor LibraryQuerySession {
                 records[index].values?.playCount =
                     playCounts.isEmpty ? nil : playCounts.reduce(0, +)
                 if records[index].values?.episodeWatchRollup == true {
-                    let played = states.values.filter(\.played).count
-                    records[index].unwatchedEpisodeCount = states.count - played
-                    records[index].completed = played == states.count
+                    let hasRegularEpisodes = states.values.contains { !$0.special }
+                    let episodes = states.values.lazy.filter { !hasRegularEpisodes || !$0.special }
+                    let total = episodes.count
+                    let played = episodes.filter(\.played).count
+                    records[index].unwatchedEpisodeCount = total - played
+                    records[index].completed = played == total
                     records[index].progress =
-                        states.values.reduce(0) { $0 + $1.progress } / Double(states.count)
+                        episodes.reduce(0) { $0 + $1.progress } / Double(total)
                     records[index].inProgress =
                         (!records[index].completed && played > 0)
-                        || states.values.contains(where: \.inProgress)
+                        || episodes.contains(where: \.inProgress)
                     records[index].isPlayed = records[index].completed && !records[index].inProgress
                     records[index].lastPlayed =
                         ([records[index].lastPlayed]

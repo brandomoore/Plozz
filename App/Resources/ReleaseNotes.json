@@ -2,6 +2,45 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/082",
+      "version": "2026.12.27",
+      "marketingVersion": "2026.12.27",
+      "build": 82,
+      "releasedAt": "2026-12-27",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Drag the video to move the window. To resize freely, turn off Lock Window to Video Aspect Ratio in the View menu.", "platforms": ["macOS"]},
+            {"text": "See MDBList scores, rate titles and manage your MDBList Watchlist from title details.", "platforms": ["macOS"]},
+            {"text": "Household managers can share diagnostics and get a report code.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Edit rows directly on Home and drag to reorder items in Settings. Each profile can customize its sidebar.", "platforms": ["macOS"]},
+            {"text": "Choose which ratings appear on Home and title details, in what order and how many to show.", "platforms": ["macOS"]},
+            {"text": "Smoother page transitions, simpler music navigation and improved PIN entry.", "platforms": ["macOS"]},
+            {"text": "Improved local server discovery, Jellyfin file selection and Emby intro playback.", "platforms": ["macOS"]},
+            {"text": "Reconnect Plex Home accounts without removing the server.", "platforms": ["macOS"]},
+            {"text": "Find release notes, version details and privacy information in About.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Dragging the volume slider could move the player window.", "platforms": ["macOS"]},
+            {"text": "A crash when opening Plozz.", "platforms": ["macOS"]},
+            {"text": "Plex Home could get stuck when a user had no shared libraries.", "platforms": ["macOS"]},
+            {"text": "Unwatched specials could make a finished series look incomplete.", "platforms": ["macOS"]},
+            {"text": "Some Seerr requests showed Awaiting Approval after approval.", "platforms": ["macOS"]},
+            {"text": "Missing album artwork in Plex music results.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/081",
       "version": "2026.12.23",
       "marketingVersion": "2026.12.23",

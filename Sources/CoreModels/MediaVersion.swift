@@ -56,6 +56,9 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
     public var height: Int?
     /// Overall declared bitrate in bits/sec, when known.
     public var bitrate: Int?
+    /// A sparse inventory entry's headline rate is display evidence, not a
+    /// quality advantage over a measured stream at the same resolution.
+    package var hasProvisionalBitrate: Bool?
     /// File size in bytes, when known (drives the human-readable size in the label).
     public var sizeBytes: Int64?
     /// Runtime of this specific file in seconds, when known.
@@ -579,12 +582,15 @@ public extension Array where Element == MediaVersion {
     /// success, real-time software decoding, or a particular output format.
     func recommendedSelection(
         for capabilities: MediaCapabilities,
-        engine: PlaybackEngineKind = .plozzigen
+        engine: PlaybackEngineKind = .plozzigen,
+        preferProviderOrderOnTie: Bool = false
     ) -> MediaVersion? {
         guard !isEmpty else { return nil }
         let playable = filter { !$0.isExternalSource }
         if playable.count != count {
-            return playable.isEmpty ? first : playable.recommendedSelection(for: capabilities, engine: engine)
+            return playable.isEmpty ? first : playable.recommendedSelection(
+                for: capabilities, engine: engine, preferProviderOrderOnTie: preferProviderOrderOnTie
+            )
         }
         let assessed = map { (version: $0, assessment: $0.selectionAssessment(for: capabilities, engine: engine)) }
         func ranksBefore(
@@ -594,7 +600,7 @@ public extension Array where Element == MediaVersion {
             if lhs.assessment.qualityScore != rhs.assessment.qualityScore {
                 return lhs.assessment.qualityScore < rhs.assessment.qualityScore
             }
-            return lhs.version.id > rhs.version.id
+            return !preferProviderOrderOnTie && lhs.version.id > rhs.version.id
         }
         if let best = assessed.filter({ $0.assessment.hasSupportedInput }).max(by: ranksBefore) {
             return best.version

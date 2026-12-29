@@ -1,10 +1,26 @@
 import Foundation
 
-/// Pure, UI-independent ordering helpers for moving between episodes — used both
+/// UI-independent helpers for moving between episodes — used both
 /// for auto-advancing when one finishes and for jumping forward/back mid-playback.
-/// Kept free of any provider/SwiftUI dependency so it compiles and unit-tests on
-/// every platform.
 public enum EpisodeSequence {
+    public static func isPlaybackCandidate(_ item: MediaItem) -> Bool {
+        item.kind == .episode && !item.isUpcomingUnaired && !item.isMetadataOnlyEpisode
+    }
+
+    /// Generic folder listings can include future episodes as ordinary files.
+    /// Ask for the same season roster as detail before queuing a handoff.
+    public static func playbackNeighbors(
+        of current: MediaItem, from provider: any MediaProvider
+    ) async throws -> (previous: MediaItem?, next: MediaItem?) {
+        guard current.kind == .episode, let seasonID = current.seasonID else { return (nil, nil) }
+        let listing = try await EpisodeChildListing.fetch(
+            from: provider, containerID: seasonID, seriesID: current.seriesID
+        )
+        let pair = neighbors(of: current, in: listing.items)
+        guard let accountID = current.sourceAccountID else { return pair }
+        return (pair.previous?.taggingSource(accountID), pair.next?.taggingSource(accountID))
+    }
+
     /// The previous and next episode relative to `current` within `pool`, in true
     /// broadcast order. `pool` may arrive in any order and may mix seasons: it is
     /// sorted by `(seasonNumber, episodeNumber)` with stable id fallbacks so a
@@ -15,7 +31,7 @@ public enum EpisodeSequence {
         of current: MediaItem,
         in pool: [MediaItem]
     ) -> (previous: MediaItem?, next: MediaItem?) {
-        let ordered = sorted(pool)
+        let ordered = sorted(pool.filter(isPlaybackCandidate))
         guard let index = ordered.firstIndex(where: { $0.id == current.id }) else {
             return (nil, nil)
         }

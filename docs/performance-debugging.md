@@ -1889,19 +1889,22 @@ JS. Tap-through of several titles × several ids stacked dozens of JSContexts �
 JS heap ballooned to ~1.7 GB → the GC pinned three cores → freeze, then
 memory-pressure jetsam. The "no artwork" was collateral: every core was doing GC.
 
-**Fix (commit `7c06ee0`).**
+**Historical fix (commit `7c06ee0`).**
 - `ConcurrencyLimiter` gained a throwing `run` overload.
 - `YouTubeTrailerProvider.extractionGate = ConcurrencyLimiter(limit: 1)` — *all*
   YouTubeKit extraction funnels through it, so at most one JSContext heap is ever
   live. Memory went **flat** and the GC stopped thrashing.
-- `ItemDetailViewModel` gained an umbrella **0.8 s dwell** before any enrichment
-  fan-out and a further **1.7 s dwell** before trailer JS — both cancelled on
-  navigate-away. Fast browsing now starts **zero** speculative search/extraction;
-  only a page settled on for ~2.5 s pays for it. The optimistic trailer button (from
-  the server's own id) still appears instantly, so nothing the user sees is delayed.
+- `ItemDetailViewModel` delayed speculative enrichment by **0.8 s** and trailer
+  JS by a further **1.7 s**. Leaving cancelled both waits, avoiding extraction
+  on quick visits.
 
 **Confirmed by the tools.** Peak memory **1710 MB → 464 MB** (steady ~137 MB),
 `MAIN BLOCKED` events **many → ~1**, CPU **~300% pinned → ~110% steady**.
+
+**Current behavior.** The **0.8 s** delay still protects speculative cross-server
+discovery. The trailer action no longer runs JavaScript or waits **1.7 s**.
+It checks for files and metadata links during the [detail open](feature-home/hero-and-trailers.md#trailer-source-policy).
+Quick visits can start a request, but cancelling the open cancels the lookup.
 
 **Lesson.** The label on the bug ("artwork", "scroll") pointed at the wrong
 subsystem. Thread-level CPU aggregation named the real culprit (JSC GC) in one step,

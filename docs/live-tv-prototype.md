@@ -1813,6 +1813,34 @@ TV libraries on Plex, Jellyfin, Emby and native Silo. The automatic path does no
 channel names, library selections or scheduling rules. **Create custom channel**
 remains available separately for users who want a particular recipe.
 
+Automatic scans include both movies and episodes in Emby mixed-content libraries.
+The server-wide Collections shortcut Plozz creates when Jellyfin or Emby omits
+that view is for browsing only. It is not a library source for automatic scans
+or custom channels.
+
+Automatic scans can read two independent servers at once. Accounts on one
+origin and known aliases of one server take turns. Each server shares one
+request budget across its libraries and media types:
+
+| Server | Items per page | Concurrent pages |
+| --- | ---: | ---: |
+| Emby | 400 | 6 |
+| Jellyfin | 100 | 4 |
+| Plex | 250 | 6 |
+| Silo | 200 | 1 |
+
+Automatic scans and custom previews can overlap first pages, but wait for
+each query's total before requesting later offsets. Plozz processes pages in
+library, media type and offset order so episodes inherit metadata only from
+their own library's series. If a server shortens a page before the end, Plozz
+cancels speculative reads and resumes sequentially at the actual next item.
+A changed total rejects the scan rather than publishing a partial library.
+
+Plex skips stream tracks, cross-server identifiers and presentation fields
+during scheduling. Jellyfin and Emby omit artwork. Playback still checks the
+selected file against current server details. Refresh reads the catalog again;
+reopening a saved guide does not require another scan.
+
 Native Silo uses concrete file durations and its protocol-3 client-owned progress
 contract, not ordinary playback reporting or the downloads API. Owned transport
 sessions are heartbeated and released independently of watch history. Only
@@ -1825,15 +1853,20 @@ as missing movie or episode durations.
 The lineup is based on actual library metadata, not a fixed catalogue of empty
 presets. Broad movie and TV channels cover eligible content, with useful themed
 channels where enough matching content exists: genres, decades, animation,
-family-friendly ratings, studios/networks and directors. Animation alone is not
-evidence that a title is suitable for children. Missing metadata does not produce
-invented classifications or cause an otherwise playable title to disappear from
-the broad channels.
+family-friendly ratings, studios/networks and directors. Decades use year ranges
+such as **2020–2029** without changing channel IDs. When a production year is
+missing, an episode's air date takes precedence over its series year. Neither
+animation nor a genre called Kids or Family substitutes for a qualifying rating.
+Missing metadata does not produce invented classifications or cause an
+otherwise playable title to disappear from the broad channels.
 
 Automatic selection favors a compact, varied lineup: up to 24 themed channels
-alongside the broad channels, skipping duplicate lineups and themes with too
-little distinct content. Existing catalogue and snapshot limits still apply;
-an oversized broad catalogue reports a preparation error instead of silently
+alongside the broad channels, skipping duplicate names, identical lineups and
+themes with too little distinct content. A genre takes precedence over a studio
+or director with the same name. Animation includes Anime and Animated titles;
+an alias only gets its own channel when its lineup is distinct. Existing
+catalogue and snapshot limits still apply. An oversized broad catalogue
+reports a preparation error instead of silently
 omitting part of the library. Metadata-poor libraries may therefore have fewer
 themed channels, but do not require manual recipes.
 

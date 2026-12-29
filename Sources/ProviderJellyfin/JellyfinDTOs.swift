@@ -270,12 +270,15 @@ struct BaseItemDto: Decodable {
     let Genres: [String]?
     /// Number of children (e.g. albums for an artist, tracks for an album).
     let ChildCount: Int?
+    let RecursiveItemCount: Int?
     /// Online trailer links the server resolved from its own metadata provider
     /// (e.g. YouTube watch URLs). Present only when `RemoteTrailers` is requested
     /// in `Fields`. These let Plozz surface official trailers with no client-side
     /// metadata key — the key lives on the user's own server.
     let RemoteTrailers: [MediaUrlDto]?
     let LocalTrailerCount: Int?
+    /// Remux can expose generated trailer rows even when the parent reports zero.
+    var canSkipLocalTrailers: Bool { Remux == nil && LocalTrailerCount == 0 }
     let SpecialFeatureCount: Int?
 }
 

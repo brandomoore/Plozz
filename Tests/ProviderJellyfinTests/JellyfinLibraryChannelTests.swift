@@ -82,6 +82,9 @@ final class JellyfinLibraryChannelTests: XCTestCase {
         XCTAssertEqual(query["IncludeItemTypes"], "Episode")
         XCTAssertEqual(query["StartIndex"], "250")
         XCTAssertTrue(query["Fields"]?.contains("Genres") == true)
+        XCTAssertTrue(query["Fields"]?.contains("People") == true)
+        XCTAssertTrue(query["Fields"]?.contains("MediaSources") == true)
+        XCTAssertEqual(query["EnableImages"], "false")
         XCTAssertEqual(requests.count, 1)
     }
 
@@ -107,6 +110,36 @@ final class JellyfinLibraryChannelTests: XCTestCase {
             XCTAssertEqual(scheduled.sourceSizeBytes, 26_200_000_000)
             let request = try await provider.libraryChannelPlayback(for: scheduled)
             XCTAssertTrue(request.suppressOrdinaryWatchReporting)
+        }
+    }
+
+    func testChannelProjectionKeepsCreditsAndPrefersFileTimeWithItemFallback() async throws {
+        let items = """
+        {"Items":[{"Id":"a","Name":"Pilot","Type":"Episode","SeriesName":"Show","SeriesId":"show",
+          "ParentIndexNumber":2,"IndexNumber":3,"RunTimeTicks":610000000,"PremiereDate":"2021-04-12T00:00:00Z",
+          "Genres":["Comedy"],"Studios":[{"Id":1,"Name":"Studio"}],"OfficialRating":"TV-PG",
+          "People":[{"Id":"1","Type":"Actor","Name":"Cast"},{"Id":"2","Type":"Director","Name":"Director"}],
+          "MediaSources":[{"Id":"file","ETag":"revision","RunTimeTicks":600000000}]},
+          {"Id":"b","Name":"Second","Type":"Episode","RunTimeTicks":620000000,"MediaSources":[{"Id":"other"}]},
+          {"Id":"c","Name":"Third","Type":"Episode","RunTimeTicks":630000000}],"TotalRecordCount":3}
+        """
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let http = LibraryChannelHTTP(["/Users/user/Items": items])
+            let page = try await provider(kind: kind, http: http).libraryChannelItems(
+                in: "library", kind: .episode, page: .init(limit: 3))
+            XCTAssertEqual(page.items.map(\.runtime), [60, 62, 63])
+            let item = try XCTUnwrap(page.items.first)
+            XCTAssertEqual(item.selectedVersionID, "file")
+            XCTAssertEqual(item.versions.first?.sourceMetadata?.sourceRevision, "revision")
+            XCTAssertEqual(item.seriesID, "show")
+            XCTAssertEqual(item.parentTitle, "Show")
+            XCTAssertEqual(item.seasonNumber, 2)
+            XCTAssertEqual(item.episodeNumber, 3)
+            XCTAssertEqual(item.releaseDate, MediaItem.calendarDayReleaseDate(from: "2021-04-12"))
+            XCTAssertEqual(item.officialRating, "TV-PG")
+            XCTAssertEqual(item.genres, ["Comedy"])
+            XCTAssertEqual(item.studios, ["Studio"])
+            XCTAssertEqual(item.people.map(\.name), ["Director"])
         }
     }
 }

@@ -24,6 +24,21 @@ extension EnvironmentValues {
 }
 
 extension PlozziOSAppModel {
+    var homeHeroSetup: HomeHeroSetup? {
+        let generation = profiles.selectionGeneration
+        guard pendingFirstRunStep == .seerr || pendingFirstRunStep == .theme
+                || (profileOnboardingID == profiles.activeProfileID
+                    && [.seerr, .theme, .navigation, .lockOffer].contains(profileOnboardingStep)),
+              permitsSourceSetup(generation: generation), !isOfflineMode,
+              !requiresLaunchProfileSelection || didCompleteLaunchProfileSelection,
+              pendingIdentityAccount == nil, pendingLibrarySelection == nil,
+              plexHomeUsers.pendingPlexUserSelection == nil else { return nil }
+        return HomeHeroSetup(
+            scope: navigationLibrariesScopeKey, selection: generation, accounts: accountsProviders,
+            visibility: settings.homeVisibility, settings: settings.hero.effectiveSettings
+        )
+    }
+
     var activeMDBListService: MDBListService? {
         mdbListService.availableForPresentation(
             isAuthorized: allowsHomeContentAccess && !isOfflineMode && trackersAreScopedToActiveProfile,
@@ -94,6 +109,7 @@ extension PlozziOSAppModel: SiriVideoCatalogSource {
 
 public struct PlozziOSRootView: View {
     @Environment(\.colorScheme) private var systemColorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// The reader's text size. Feeds `PlozzMetrics` so the shared type/geometry
     /// table rebuilds when it changes (see where the metrics are injected below).
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -312,7 +328,8 @@ public struct PlozziOSRootView: View {
     }
 
     private var appDownloadContent: some View {
-        Group {
+        let setup = appModel.homeHeroSetup
+        return Group {
             if !appModel.canEnterApp {
                 PlozziOSOnboardingView(appModel: appModel)
             } else if showsLaunchProfilePicker || (showingProfileSwitcher && !appModel.allowsHomeContentAccess
@@ -349,6 +366,15 @@ public struct PlozziOSRootView: View {
                 .allowsHitTesting(!showingProfileSwitcher)
                 .accessibilityHidden(showingProfileSwitcher)
             }
+        }
+        .task(id: setup, priority: .utility) {
+            guard let setup else { return }
+            await setup.prepare(
+                accounts: appModel.accountsProviders, layout: appModel.settings.homeVisibility,
+                artwork: appModel.settings.cardStyle.artwork,
+                style: horizontalSizeClass == .compact ? .compactPortrait : .landscape,
+                isCurrent: { appModel.homeHeroSetup == setup }
+            )
         }
         .onChange(of: appModel.isOfflineMode) { _, _ in
             heroTrailerController.stop()
@@ -577,6 +603,11 @@ public struct PlozziOSRootView: View {
         }
         homeEntrance = .init(origin: origin, profileID: appModel.profiles.activeProfileID,
                              generation: appModel.profiles.selectionGeneration)
+        let model = homeViewModelBox.value(forKey: appModel.navigationLibrariesScopeKey, onDiscard: { $0.invalidate() }) {
+            PlozziOSTabShell.makeHomeViewModel(appModel: appModel)
+        }
+        let visibility = appModel.settings.homeVisibility.visibility
+        Task { await model.loadIfNeeded(for: visibility) }
     }
 
     // This is only a presentation delay, never another admission decision.

@@ -305,7 +305,7 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
             onTrackerHistoryChanged: { [weak self] in
                 Task { @MainActor in
                     guard let self, self.authorized else { return }
-                    self.trackerWatchHistory.requestRefresh()
+                    self.trackerWatchHistory.requestRefresh(afterWrite: true)
                 }
             },
             automaticRetryAllowed: { [weak self] in await self?.mayRetry == true }
@@ -330,7 +330,8 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         try await WatchMutationDeliveryAuthorization.check()
         let action: MediaItemAction = played ? .markWatched : .markUnwatched
         guard authorized, let id = item.sourceAccountID, provider(forAccountID: id) != nil,
-              !trackerWatchHistory.enabled || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item),
+              !trackerWatchHistory.enabled || ([.movie, .episode].contains(item.kind) &&
+                  MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item)),
               var mutation = WatchMutationFactory.playedToggle(
                 item: item, played: played, primaryAccountID: id,
                 additionalSources: identityIndex.identitySnapshot.sourceRefs(for: item),

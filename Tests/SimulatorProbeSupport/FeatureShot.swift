@@ -2,6 +2,7 @@
 import CoreModels
 import CoreUI
 import FeatureSettings
+import SeerService
 #endif
 import SwiftUI
 #if os(tvOS)
@@ -41,8 +42,15 @@ struct FeatureShot: View {
         case "view.music-sidebar": ready(MusicAlbumProbe(style: .sidebar))
         #endif
         #if !os(macOS)
+        case "view.emby-seerr":
+            ready(EmbySeerrFixture().environment(\.colorScheme, .dark))
+        case "view.rating-marks":
+            ready(RatingMarksFixture())
         case "view.rating-sources":
-            ready(RatingSourcesFixture())
+            ready(RatingSourcesFixture(online: [.tmdb]))
+        case "view.rating-limit":
+            ready(RatingSourcesFixture(online: [.rottenTomatoes, .rottenTomatoesAudience, .imdb,
+                                                .letterboxd, .metacritic, .tmdb]))
         case "view.music-artists":
             ready(MusicArtistGridFixture())
         case "view.music-search":
@@ -69,14 +77,37 @@ struct FeatureShot: View {
     }
 
     #if !os(macOS)
+    private struct EmbySeerrFixture: View {
+        private let profile = Profile(id: "viewer", name: "Alex")
+        @State private var service = SeerService(connectionStore: InMemorySeerConnectionStore())
+
+        var body: some View {
+            ProfileSeerrSetupView(seer: service, profile: profile, onSelect: { _ in }, onContinue: {})
+                .onAppear {
+                    service.configureProfiles(store: InMemorySeerAccountConnectionStore(), profiles: [profile], current: { profile })
+                    let server = MediaServer(id: "media", name: "Media", baseURL: URL(string: "https://media.example")!, provider: .emby)
+                    let user = UserSession(server: server, userID: "viewer", userName: "Alex", deviceID: "fixture", accessToken: "fixture")
+                    let account = Account(from: user)
+                    service.setupSources = { [.init(scopeID: account.connectionScopeKey, urls: [server.baseURL], mediaServerType: 3)] }
+                    service.suggestedAddresses = { [URL(string: "https://requests.example")!] }
+                    service.discoverServers = { _ in AsyncStream { $0.finish() } }
+                    service.discoveryMethods = { _ in
+                        try JSONDecoder().decode(SeerLoginMethods.self, from: Data(#"{"initialized":true,"mediaServerLogin":true,"mediaServerType":3}"#.utf8))
+                    }
+                    service.prepareEmbySignIn(user, password: "fixture", accounts: [account])
+                }
+        }
+    }
+
     private struct RatingSourcesFixture: View {
+        let online: Set<RatingSource>
         @State private var settings = DetailPageSettings.default
 
         var body: some View {
             NavigationStack {
                 RatingSourcesView(settings: $settings)
                     .environment(\.ratingDiscovery, RatingDiscovery(
-                        scope: "ratings-preview", accounts: [], disabledLibraries: [], online: [.tmdb]
+                        scope: "ratings-preview", accounts: [], disabledLibraries: [], online: online
                     ))
             }.preferredColorScheme(.dark)
         }
@@ -170,6 +201,42 @@ struct FeatureShot: View {
             WatchlistBrowseView(
                 viewModel: home, visibility: .default, spoilerSettings: SpoilerSettings(isEnabled: true), onSelect: { _ in }
             )
+        }
+    }
+    #endif
+
+    #if !os(macOS)
+    private struct RatingMarksFixture: View {
+        private let ratings: [ExternalRating] = [
+            ("mdblist", "MDBList", 79), ("rogerebert", "RogerEbert.com", 100), ("trakt", "Trakt", 80),
+            ("myanimelist", "MyAnimeList", 88),
+            ("metacriticuser", "Metacritic User", 81), ("simkl", "Simkl", 75), ("whatson", "WhatsOn", 79),
+            ("allocine_critics", "AlloCine Critics", 82), ("allocine_users", "AlloCine Users", 74),
+            ("betaseries", "BetaSeries", 77), ("senscritique", "SensCritique", 72), ("tvmaze", "TVmaze", 76),
+            ("publicmetadb.overall", "PublicMetaDB", 85), ("club", "Film Club", 83)
+        ].map { key, name, value in
+            ExternalRating(source: .provider, value: Double(value), scale: .outOfHundred,
+                           providerDisplay: .init(sourceID: key, name: name, value: "\(value)/100"))
+        }
+
+        var body: some View {
+            VStack(spacing: 32) {
+                RatingsBadgeRow(ratings: ratings).padding(.horizontal, 24)
+                ViewThatFits(in: .vertical) {
+                    tiles(count: 6)
+                    tiles(count: 3)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(ThemePalette.dark.backgroundBase.ignoresSafeArea())
+            .environment(\.themePalette, .dark)
+            .environment(\.colorScheme, .dark)
+        }
+
+        private func tiles(count: Int) -> some View {
+            DetailInformationSections(item: MediaItem(id: "film", title: "The Coast", kind: .movie), horizontalInset: 24)
+                .environment(\.detailInformationRatings, Array(ratings.prefix(count)))
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
     #endif

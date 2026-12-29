@@ -583,6 +583,7 @@ public struct HomeView: View {
                 disabledLibraryKeys: visibility.visibility.disabledKeys,
                 discoveryUsesWatchlist: heroDiscoveryProvider != nil,
                 awaitingLiveHome: awaitingHeroFeeds,
+                pendingHeroFeeds: viewModel.pendingHeroFeeds,
                 language: locale.identifier
             )
             let resolveHero = {
@@ -1166,20 +1167,15 @@ public struct HomeView: View {
         }
         let seedMatchesConfiguration = heroRuntime.cachedKey == key.configuration
             && heroRuntime.cachedDisabledLibraryKeys == key.disabledLibraryKeys
-        let replacesOpener = heroRuntime.completedKey.map {
-            $0.isResumeOpener && !$0.canRetainLineup(for: key)
-        } ?? false
-        if configured.sources.first == .continueWatching, !content.continueWatching.isEmpty,
-           heroRuntime.items.isEmpty || replacesOpener,
+        if heroRuntime.items.isEmpty || heroRuntime.completedKey?.canRetainLineup(for: key) == false,
            !seedMatchesConfiguration || heroRuntime.cachedItems.isEmpty,
            key.awaitingLiveHome || configured.sources.contains(where: {
                $0 == .randomFromLibrary || $0 == .featured || $0 == .collection
-           }) {
-            var opening = configured
-            opening.sources = [.continueWatching]
-            opening.maxItems = 1
+           }),
+           let source = key.availableOpener {
+            let opening = HomeHeroLaunchPolicy.openingSettings(configured, source: source)
             await curateHero(content: content, randomLibraries: randomLibraries, settings: opening,
-                             key: key.resumeOpenerKey, seedMatchesConfiguration: seedMatchesConfiguration)
+                             key: key.openingKey(for: source), seedMatchesConfiguration: seedMatchesConfiguration)
             guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
         }
         // A slow hero provider need not change any Home row. Continue in this task
@@ -1261,7 +1257,7 @@ public struct HomeView: View {
         PlozzLog.boot(
             "HomeHero.curate START max=\(settings.maxItems) sources=\(settings.sources.count)"
         )
-        if !key.isResumeOpener { heroRuntime.freshnessRefresh.beganCuration() }
+        if key.openingSource == nil { heroRuntime.freshnessRefresh.beganCuration() }
         let durableWatchMutations = await viewModel.pendingHeroWatchMutations()
         guard await canContinue() else { return }
         heroRuntime.durableWatchMutations = durableWatchMutations
@@ -1303,6 +1299,7 @@ public struct HomeView: View {
                 randomLibraries: randomLibraries,
                 watchMutations: durableWatchMutations + heroRuntime.watchMutations,
                 freshness: viewModel.heroFreshnessSnapshot(),
+                preparesCandidatePool: key.openingSource == nil,
                 sourceEligibility: initialEligibility,
                 featuredProvider: { limit in
                     let fresh: [MediaItem]
@@ -1388,7 +1385,7 @@ public struct HomeView: View {
             watchMutations: durableWatchMutations + heroRuntime.watchMutations,
             preservesLineup: settings.style == .followsFocus
         )
-        if key.isResumeOpener {
+        if key.openingSource != nil {
             // An empty opening pass cannot settle the slot or erase the launch cache.
             guard !stableItems.isEmpty else { return }
             heroRuntime.items = stableItems
@@ -2246,7 +2243,8 @@ struct HeroRecomputeKey: Equatable {
     let disabledLibraryKeys: Set<String>
     let discoverySeeds: [HeroDiscoveryRequest.SeedIdentity]
     let awaitingLiveHome: Bool
-    private(set) var isResumeOpener = false
+    let availableOpener: HeroSourceKind?
+    private(set) var openingSource: HeroSourceKind?
 
     func withFreshness(_ revision: Int) -> Self {
         var key = self
@@ -2254,9 +2252,9 @@ struct HeroRecomputeKey: Equatable {
         return key
     }
 
-    var resumeOpenerKey: Self {
+    func openingKey(for source: HeroSourceKind) -> Self {
         var key = self
-        key.isResumeOpener = true
+        key.openingSource = source
         return key
     }
 
@@ -2272,9 +2270,13 @@ struct HeroRecomputeKey: Equatable {
         disabledLibraryKeys: Set<String> = [],
         discoveryUsesWatchlist: Bool = false,
         awaitingLiveHome: Bool = false,
+        pendingHeroFeeds: Set<HomeRowKind> = [],
         language: String = "en"
     ) {
         let activeSources = settings?.isActive == true ? settings?.sources ?? [] : []
+        self.availableOpener = settings.flatMap {
+            HomeHeroLaunchPolicy.openingSource(for: $0, content: content, pending: pendingHeroFeeds)
+        }
         self.sources = activeSources
         self.maxItems = activeSources.isEmpty ? 0 : settings?.maxItems ?? 0
         self.hideWatched = activeSources.isEmpty ? false : settings?.hideWatched ?? false
@@ -2339,7 +2341,8 @@ struct HeroRecomputeKey: Equatable {
             && disabledLibraryKeys == other.disabledLibraryKeys
             && discoverySeeds == other.discoverySeeds
             && awaitingLiveHome == other.awaitingLiveHome
-            && isResumeOpener == other.isResumeOpener
+            && availableOpener == other.availableOpener
+            && openingSource == other.openingSource
     }
 
     /// Whether both keys describe the same hero *configuration* — see
@@ -2352,18 +2355,33 @@ struct HeroRecomputeKey: Equatable {
     struct Lineup: Equatable {
         let configuration: HeroConfigurationKey
         let disabledLibraryKeys: Set<String>
-        let opener: [HeroCandidateSignature]?
+        let opener: HeroSourceKind?
+        let candidates: [HeroCandidateSignature]
+        let watchlistMembershipRevision: Int
 
         func canRetain(for key: HeroRecomputeKey) -> Bool {
-            configuration == key.configuration && disabledLibraryKeys == key.disabledLibraryKeys
-                && (opener == nil || opener == key.continueWatching)
+            // A higher-priority feed may have become available since the opening slide.
+            if let opener, opener != key.availableOpener { return false }
+            return self == key.lineup(for: opener)
         }
     }
 
-    // A provisional opener also depends on the live resume positions.
-    var lineup: Lineup {
-        Lineup(configuration: configuration, disabledLibraryKeys: disabledLibraryKeys,
-               opener: isResumeOpener ? continueWatching : nil)
+    var lineup: Lineup { lineup(for: openingSource) }
+
+    // Only a provisional slide depends on its live feed. An unrelated refresh
+    // must not invalidate the displayed lineup or the shelves around it.
+    private func lineup(for opener: HeroSourceKind?) -> Lineup {
+        let candidates: [HeroCandidateSignature] = switch opener {
+        case .continueWatching: continueWatching
+        case .recentlyAdded: recentlyAdded
+        case .watchlist: watchlist
+        case .featured, .randomFromLibrary, .collection, nil: []
+        }
+        return Lineup(
+            configuration: configuration, disabledLibraryKeys: disabledLibraryKeys,
+            opener: opener, candidates: candidates,
+            watchlistMembershipRevision: opener == .watchlist ? watchlistMembershipRevision : 0
+        )
     }
 
     func canRetainLineup(for other: HeroRecomputeKey) -> Bool {

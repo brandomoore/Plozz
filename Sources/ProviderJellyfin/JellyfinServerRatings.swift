@@ -111,6 +111,7 @@ struct MdbListCachedRatings: Decodable, Sendable {
         var indices: [String: Int] = [:]
         for entry in ratings {
             let key = entry.source.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard key != RatingServiceSource.retiredAverageID else { continue }
             guard !key.isEmpty, key.count <= 64 else {
                 PlozzLog.networking.error("Server returned an invalid rating source.")
                 continue

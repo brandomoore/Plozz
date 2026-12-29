@@ -1,4 +1,11 @@
-#import "NavigationUpdateLink.h"
+#import "iOSHostCompatibility.h"
+#import <MediaPlayer/MediaPlayer.h>
+
+MPNowPlayingSession *PlozzMakeNowPlayingSession(AVPlayer *player) {
+    Class session = NSClassFromString(@"MPNowPlayingSession");
+    if (!session) return nil;
+    return [[session alloc] initWithPlayers:@[player]];
+}
 
 PlozzCancelNavigationUpdates PlozzObserveNavigationUpdates(UIView *view, void (^action)(void)) {
     // iOS-on-Mac can satisfy the iOS deployment target without exporting this

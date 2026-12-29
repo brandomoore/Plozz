@@ -301,8 +301,15 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         return layout.defaults == .matchServer && layout.resolvedDefaults == nil
     }
 
+    @Observable
+    fileprivate final class LiveFeeds {
+        var received: Set<HomeRowKind> = []
+        var completed = false
+    }
+
+    private let liveFeeds = LiveFeeds()
     @ObservationIgnored private var hasReceivedLiveContent = false
-    @ObservationIgnored private var hasCompletedHomeLoad = false
+    private var hasCompletedHomeLoad: Bool { liveFeeds.completed }
     @ObservationIgnored private var deferNavigationRefreshGeneration: UInt64 = 0
     /// Rows whose last publication reported a failure. They keep a retry footprint
     /// (a loading row with no cards) until a request actually settles.
@@ -347,6 +354,11 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     public private(set) var isRefreshing = false
     public private(set) var isRefreshingContinueWatching = false
     public private(set) var loadingRows: Set<HomeRowKind> = []
+    /// Cached cards can remove a row placeholder before its live answer arrives.
+    /// A provisional opener needs the real feed, including a confirmed empty history.
+    public var pendingHeroFeeds: Set<HomeRowKind> {
+        hasCompletedHomeLoad ? [] : Set(HomeRowKind.allCases).subtracting(liveFeeds.received)
+    }
     public private(set) var rowFailures: [HomeRowKind: AppError] = [:]
     public private(set) var continueWatchingDiagnostic: LibraryLoadDiagnostic?
     public var hasLiveContinueWatching: Bool { hasReceivedLiveContent }
@@ -363,7 +375,6 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     public var hasCompletedLiveLoad: Bool { hasCompletedHomeLoad }
     @ObservationIgnored private var loadGeneration: UInt64 = 0
     @ObservationIgnored private var publishedLoadRows: Set<HomeRowKind> = []
-    @ObservationIgnored private var receivedLiveRows: Set<HomeRowKind> = []
     @ObservationIgnored private var receivedLiveRowsVisibility: HomeLibraryVisibility?
     @ObservationIgnored private var mutationsDuringLoad: [MediaItemMutation] = []
     @ObservationIgnored private var loadFailures: [HomeRowKind: AppError] = [:]
@@ -660,10 +671,10 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 self.liveHistoryPreviews = [:]
                 self.serverConfirmedTargets = []
                 self.unconfirmedContinueWatchingIDs = []
-                self.receivedLiveRows = []
+                self.liveFeeds.received = []
                 self.publishedLoadRows = []
                 self.hasReceivedLiveContent = false
-                self.hasCompletedHomeLoad = false
+                self.liveFeeds.completed = false
                 self.isShowingCachedSnapshot = false
                 self.lastLoadedVisibility = nil
                 self.observeHistoryAuthority()
@@ -822,6 +833,17 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         topShelfPublishTask?.cancel()
         durableWatchlistRefreshTask?.cancel()
         deferNavigationRefreshGeneration &+= 1
+    }
+
+    /// The editor can discover a new layout after Home has settled, without
+    /// changing the viewer's intent. An active load already reconciles changes.
+    func refreshServerLayoutIfNeeded(for visibility: HomeLibraryVisibility) async {
+        guard !Task.isCancelled, !isRefreshing, let lastLoadedVisibility,
+              let layout = visibility.rowCustomization?.resolvedDefaults,
+              layout != lastLoadedVisibility.rowCustomization?.resolvedDefaults,
+              lastLoadedVisibility.intent == visibility.intent,
+              currentVisibility() == visibility else { return }
+        await loadIfNeeded(for: visibility)
     }
 
     /// Loads on first appearance and re-aggregates only when the visibility
@@ -1045,7 +1067,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         let visibility = currentVisibility()
         loadingVisibility = visibility
         if receivedLiveRowsVisibility?.intent != visibility.intent {
-            receivedLiveRows = []
+            liveFeeds.received = []
             receivedLiveRowsVisibility = visibility
         }
         let sectionDiagnosticGeneration = sectionDiagnostics?.begin(accounts: accounts, visibility: visibility)
@@ -1276,8 +1298,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             return
         }
         hasReceivedLiveContent = loadFailures[.continueWatching] == nil || !content.continueWatching.isEmpty
-        hasCompletedHomeLoad = true
-        receivedLiveRows = Self.retainedReadyRows(
+        liveFeeds.completed = true
+        liveFeeds.received = Self.retainedReadyRows(
             Set(HomeRowKind.allCases), content: content, failures: loadFailures, visibility: visibility
         )
         isShowingCachedSnapshot = false
@@ -1398,7 +1420,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
 
     private func pendingRows(in content: Content) -> Set<HomeRowKind> {
         // Cached discovery can paint immediately; resume targets need live history.
-        var pending = Set(HomeRowKind.allCases).subtracting(receivedLiveRows)
+        var pending = Set(HomeRowKind.allCases).subtracting(liveFeeds.received)
         let visibility = currentVisibility()
         if Self.hasVisibleLatest(in: content, visibility: visibility) { pending.remove(.recentlyAdded) }
         if !content.watchlist.isEmpty { pending.remove(.watchlist) }
@@ -1541,15 +1563,15 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
         content = applyingLoadMutations(to: content, pending: pending)
         publishedLoadRows.formUnion(ready)
-        receivedLiveRows = Self.retainedReadyRows(
-            receivedLiveRows.union(ready), content: content, failures: progress.failures, visibility: visibility
+        liveFeeds.received = Self.retainedReadyRows(
+            liveFeeds.received.union(ready), content: content, failures: progress.failures, visibility: visibility
         )
         // Publish failures with reconciled content, never across an await that
         // could replace a focused loading row before its usable cards arrive.
         rowFailures = progress.failures
         rowsAwaitingRetry.formUnion(progress.failures.keys)
         continueWatchingDiagnostic = progress.continueWatchingDiagnostic
-        var pendingRows = progress.loadingRows.subtracting(receivedLiveRows)
+        var pendingRows = progress.loadingRows.subtracting(liveFeeds.received)
         // A row holding published cards is never a placeholder. Progress is reported
         // per account, so a partly-loaded aggregate kept marking Continue Watching as
         // loading and replaced 48 rendered cards with placeholders for ~2.4s

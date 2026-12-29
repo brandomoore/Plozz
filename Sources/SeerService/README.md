@@ -88,8 +88,14 @@ the presentation and pauses while a request needs a decision.
   identity and saves it without a second confirmation in onboarding and Settings,
   including accounts explicitly selected from the existing-account chooser.
   Successful saves close the Settings account editor. Emby has no equivalent
-  session exchange: a single profile-scoped Emby username can be suggested,
-  but Continue opens an editable Emby username/password form. Local Seerr
+  session exchange. During initial setup, a direct Emby password sign-in can
+  offer **Continue as [name]** with the Emby logo for one authorized Emby account. Selecting it
+  sends the password to the displayed Seerr server without another prompt.
+  The one-use password stays in
+  memory for at most five minutes, never in the saved account or sync data.
+  Changing profiles or leaving the Seerr form clears it. Emby Connect, expired
+  setup and later sign-ins use the editable form with a single eligible
+  username suggested. Local Seerr
   credentials are separate and never inherit the Emby username.
   Explicit Plex browser sign-in opens directly on iPhone/iPad, with a button to
   reopen it if needed. Only Apple TV shows a QR code and asks the user to scan

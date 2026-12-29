@@ -33,6 +33,15 @@ including after a fresh inventory loads. Same-account editions keep their files
 together, with the opened item's list first. File size and automatic or remembered
 selections do not move a row. Locally grouped share files and synthesized
 single-file editions have no server version list and retain their stable fallback order.
+For a single episode, Automatic prefers files labeled with its series, season
+and episode, or a numbered filename matching the episode title, then matching
+season/episode numbers alone. A filename outranks a conflicting provider label.
+After remembered choices, prefer plausible file sizes and measured tracks
+over sparse estimates at the same resolution, then device quality and provider
+order for ties. Without a positive episode match, normal ranking still applies
+but Automatic will not guess another episode during recovery.
+First from Server bypasses this matching and follows provider order even
+when recovering from an unavailable file. Manual picks never switch files.
 On Apple TV, the detail and Play pickers open on the first row even when a
 different file is checked. Focus alone never changes the playback preference.
 In the Play list, Back cancels from any row. The bottom edge fades while more
@@ -220,10 +229,10 @@ On Apple TV, the Play menu builds disc and external-player actions in a separate
 view. Keep the selected item out of the inline menu's stored layout: duplicating
 it through the nested hero can exhaust the main stack before the page appears.
 
-During an iPhone swipe back, detail follows the finger while the Home hero and
-rows slide back into place together. With horizontal navigation bars, the system
-Back button fades in place; Home’s profile and audio controls still scroll away
-with its content. Only the
+During an interactive return, detail follows the finger. A hero or poster
+zoom returns to the tapped artwork at Home's current scroll position.
+With horizontal navigation bars, the system Back button fades in place;
+Home’s profile and audio controls still scroll away with its content. Only the
 page that owns the trailer displays video. Home does not restart its carousel
 or claim playback until the return finishes. Cancelling leaves the detail
 trailer playing and restores Back.
@@ -236,9 +245,12 @@ renders only real results, including short rows, without a speculative skeleton.
 Its request still starts during page entry, not when the row scrolls into view.
 
 Compact series pages reserve the facts, synopsis and badge rows when opened
-from a sparse episode card. The trailer slot participates in action fitting
-before lookup completes. On a portrait-to-landscape player presentation, the
-last portrait frame covers the page's layout change until presentation ends.
+from a sparse episode card. Reserve the trailer slot from first paint so a late
+trailer does not move Play. If no trailer is available, remove the slot from
+action fitting so the remaining buttons use normal spacing.
+
+On a portrait-to-landscape player presentation, the last portrait frame covers
+the page's layout change until presentation ends.
 Playback prepares during rotation. Reveal the player only once the scene and
 window agree on its orientation and geometry. The player owns a single Close
 button through loading and transport startup; the transport reserves its space
@@ -250,9 +262,9 @@ page until the bar edge and horizontal insets return. Never reuse the page
 across windows, profiles, or authorization changes. Check the entire slide:
 settled Home frames alone cannot detect a temporary change in card width.
 
-The native push is the mobile detail entrance. The title or ready logo, synopsis,
-badges, actions, and rows appear as soon as each is available, without an extra
-fade, slide, or stagger. The plain Play button fits its icon and
+The native zoom or push is the mobile detail entrance. The title or ready logo,
+synopsis, badges, actions, and rows appear as soon as each is available, without
+an extra fade, slide, or stagger. The plain Play button fits its icon and
 label; a progress bar or episode number takes space only when displayed.
 Cached metadata does not wait for live artwork-source resolution.
 Artwork handed off from Home or ready on the first frame displays immediately.
@@ -343,12 +355,16 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
 
 ## Version inventory
 
-- **Explicit version inventory** — Version is offered only with at least two
+- **Version inventory** — Version is offered only with at least two
   known choices on both platforms. A provider's ability to discover more files
-  is not itself another choice. Lazy file discovery still runs only after an
-  available version action is opened or Play requests its own inventory.
-  Home, detail dwell, returning to a page and passive
-  episode badge enrichment use presentation metadata, never playback inventory.
+  is not itself another choice. Home rows, rotating heroes and passive episode
+  badge enrichment use presentation metadata, never playback inventory.
+  After 750 ms on an active detail page, Jellyfin may start one read for the
+  unambiguous movie or resolved episode behind Play. It skips indexed single
+  files, records without a catalog revision and busy servers. Leaving the page,
+  changing targets or losing authorization cancels the reader. An admitted
+  server request retains its slot until completion, so Play can still join it.
+  Preparation alone never publishes choices, errors or a no-stream state.
   Publication is fenced by the current source and the picker task's cancellation;
   later sparse metadata cannot erase authoritative file choices. Same-account
   alternate files use the same sequential discovery as the Play gate.
@@ -368,6 +384,28 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   mobile actions continue to overflow before the primary label is squeezed.
 
 ## Playback preparation
+
+- **Version lists for Jellyfin** — A settled movie or episode asks its server for
+  the version list before Play, on detail pages and on the Home hero. This is one
+  item read plus `PlaybackInfo`; it opens no playback session, yields to an
+  in-flight or rate-limited server, and Play joins or reuses the result. Leaving
+  cancels it. Detail pages wait 250 ms and the hero 500 ms, so passing by costs
+  nothing. The hero uses the server copy Play would route to. Its first slide,
+  and any slide the viewer pages to or interacts with, qualifies. A slide the
+  carousel reached by itself doesn't, so an idle Home never costs a lookup per
+  slide (`HeroUntouchedSlide`). A series or season prepares only once its episode
+  is already known; preparation never walks seasons to find one.
+
+- **Start of the file for Jellyfin** — One second after that list arrives, the app
+  fetches the opening of the file Play would choose, up to 8 MB. Play then opens it
+  from memory, or takes over a download still running. `PlaybackVersionDecision` makes
+  the choice for both, and the address leaves out the playback session so the two
+  match. Nothing is fetched when Play could open something else: a quality limit or
+  forced conversion, another player, a download, a version the viewer still has to
+  pick, or another edition on the same server. iPhone and iPad also skip it on
+  cellular and in Low Data Mode. `PlaybackFileWarmer` owns the download, not the
+  page, because Play ends the page's work. It keeps only the latest title and drops
+  it when the profile or accounts change.
 
 - **Bounded detail playback preparation** — The visible, active detail page may
   prepare one already-known WebDAV file after a 750 ms dwell. Movies use the

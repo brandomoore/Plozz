@@ -151,6 +151,31 @@ final class TraktHistorySnapshotTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testStaleSecondPageRequiresIndependentFullCountAndFirstPageMembership() async throws {
+        let path = "/users/me/history"
+        let first = (1...250).map { watch($0).replacingOccurrences(of: date, with: "2000-01-01T00:00:00Z") }
+        let full = "[" + first.joined(separator: ",") + "]"
+        for replacement in [nil, 999] {
+            let http = RecordingHTTPClient()
+            http.stub(pathSuffix: "/sync/last_activities", json: activity())
+            http.stub(pathSuffix: path, json: full, headers: headers(count: 251, limit: 250))
+            http.stub(pathSuffix: path, json: "[]", headers: headers(page: 2, count: 250, limit: 250))
+            let verified = replacement.map { full.replacingOccurrences(of: #""id":1,"#, with: "\"id\":\($0),") } ?? full
+            http.stub(pathSuffix: path, json: verified, headers: headers(count: 250, limit: 250))
+            http.stub(pathSuffix: path, json: "[\(watch(251))]", headers: headers(count: 1, limit: 250))
+            http.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers())
+            let client = TraktClient(config: .init(clientID: "fixture"), http: http, historyRead: .init(cooldown: .init()))
+            do {
+                let result = try await client.historySnapshot(accessToken: "fixture", connectionID: "test", validateScope: {})
+                XCTAssertNil(replacement)
+                XCTAssertEqual(result.observations.count, 251)
+            } catch TrackerHistoryError.incompleteSnapshot {
+                XCTAssertNotNil(replacement)
+            }
+        }
+    }
+
     func testActivityChangesInvalidateTheWholeSnapshot() async {
         let http = http(history: "[\(watch())]", historyCount: 1)
         http.stub(pathSuffix: "/sync/last_activities", json: activity("2026-10-24T12:00:01.000Z"))
@@ -333,12 +358,40 @@ final class TraktHistorySnapshotTests: XCTestCase {
             transport.stub(pathSuffix: "/users/me/watched/shows", json: """
                 [{"show":{"ids":{"trakt":10}},"plays":101,"last_updated_at":"2026-10-10T12:00:00Z"},
                  {"show":{"ids":{"trakt":20}},"plays":1,"last_updated_at":"\(later)"}]
-                """)
+                """, headers: headers(count: 2))
             transport.stub(pathSuffix: path + "/shows/20", json: "[\(episode(102, show: 20))]", headers: headers(count: 1))
             let result = try await read(transport)
             XCTAssertEqual(result.observations.count, 102)
             XCTAssertEqual(result.observations.last?.recordID, "watched/102")
             XCTAssertEqual(transport.sentPaths, ["/sync/last_activities", "/users/me/watched/shows", path + "/shows/20", "/sync/last_activities"])
+    }
+
+    func testPartialTitleSummaryRequiresVerifiedHistoryBeforeReplacingCachedWatches() async throws {
+        let cache = TraktHistoryCache()
+        func read(_ transport: RecordingHTTPClient) async throws -> TrackerHistorySnapshot {
+            try await TraktClient(config: .init(clientID: "fixture"), http: transport).historySnapshot(
+                accessToken: "fixture", connectionID: "grant", cache: cache, cacheScope: "test", validateScope: {}
+            )
+        }
+        let old = watch(1, media: #""type":"movie","movie":{"ids":{"trakt":10}}"#)
+        let new = watch(2, media: #""type":"movie","movie":{"ids":{"trakt":20}}"#)
+        _ = try await read(http(history: "[\(old)]", historyCount: 1))
+        for complete in [false, true] {
+            let transport = RecordingHTTPClient()
+            transport.stub(pathSuffix: "/sync/last_activities", json: activity(movieWatch: "2026-10-25T12:00:00Z"))
+            transport.stub(pathSuffix: "/users/me/watched/movies", json: "[]", headers: headers(count: 101))
+            transport.stub(pathSuffix: "/users/me/history/movies", json: complete ? "[\(old),\(new)]" : "[]",
+                           headers: headers(count: 2))
+            do {
+                let result = try await read(transport)
+                XCTAssertTrue(complete)
+                XCTAssertEqual(Set(result.observations.map(\.recordID)), ["watched/1", "watched/2"])
+            } catch {
+                XCTAssertFalse(complete)
+                XCTAssertEqual(error as? TrackerHistoryError, .incompleteSnapshot)
+            }
+            XCTAssertTrue(transport.sentPaths.contains("/users/me/history/movies"))
+        }
     }
 
     @MainActor

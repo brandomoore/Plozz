@@ -13,6 +13,19 @@ final class DetailSelectionInteractionTests: XCTestCase {
     }
 
     #if os(iOS)
+    func testMovieWithoutATrailerClosesTheGapAfterPlay() {
+        let app = launch([])
+        defer { app.terminate() }
+        let play = app.buttons["detail-hero-play"]
+        let watchlist = app.buttons["Add to Watchlist"]
+        XCTAssertTrue(play.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(watchlist.waitForExistence(timeout: 10), app.debugDescription)
+        waitUntil {
+            let gap = watchlist.frame.minX - play.frame.maxX
+            return gap >= 0 && gap < watchlist.frame.width / 2
+        }
+    }
+
     func testDetailContextMenuIsOnActionsButNotSynopsis() {
         let app = launch([])
         defer { app.terminate() }

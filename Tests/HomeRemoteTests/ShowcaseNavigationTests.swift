@@ -691,10 +691,19 @@ final class ShowcaseNavigationTests: XCTestCase {
     }
 
     func testColdHeroShowsResumeWhileRandomLibraryRequestIsPending() {
+        checkColdHeroBeforeRandom(emptyHistory: false)
+    }
+
+    func testColdHeroShowsRecentMovieWithoutHistoryWhileRandomIsPending() {
+        checkColdHeroBeforeRandom(emptyHistory: true)
+    }
+
+    private func checkColdHeroBeforeRandom(emptyHistory: Bool) {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         let release = "com.thatcube.Plozz.HomeRandom.\(UUID().uuidString)"
         app.launchArguments = ["--production-home-fixture", "--pinned-home", "--hero-showcase-home", "--held-random-hero"]
+            + (emptyHistory ? ["--empty-home-resume"] : [])
         app.launchEnvironment["PLOZZ_HOME_RANDOM_RELEASE_NOTIFICATION"] = release
         app.launch()
         defer { notify_post(release); app.terminate() }
@@ -703,15 +712,28 @@ final class ShowcaseNavigationTests: XCTestCase {
         XCTAssertTrue(resume.waitForExistence(timeout: 20))
         XCTAssertEqual(resume.label, "ready")
         let hero = app.buttons["home-hero-action-row"]
-        XCTAssertTrue(hero.waitForExistence(timeout: 12), "The opening resume slide must not wait for Random.")
+        let started = ContinuousClock.now
+        let opened = hero.waitForExistence(timeout: 5)
+        let elapsed = started.duration(to: .now)
+        let first = opened ? hero.label : ""
         let count = app.staticTexts["home-fixture-hero-count"]
-        XCTAssertEqual(count.label, "1")
-        let first = hero.label
-        XCTAssertTrue(first.hasPrefix("Fixture movie 0,"))
+        let openingCount = count.label
+        if opened {
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = emptyHistory ? "Recently Added before Random" : "Continue Watching before Random"
+            image.lifetime = .keepAlways
+            add(image)
+        }
         XCTAssertEqual(notify_post(release), UInt32(NOTIFY_STATUS_OK))
-        let filled = NSPredicate { _, _ in (Int(count.label) ?? 0) > 1 && hero.label == first }
+        XCTAssertTrue(hero.waitForExistence(timeout: 12))
+        let filled = NSPredicate { _, _ in (Int(count.label) ?? 0) > 1 }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: filled, object: nil)],
                                       timeout: 20), .completed)
+        print("Hero before Random: \(opened), probe: \(elapsed), filled: \(count.label)")
+        XCTAssertTrue(opened, "The opening slide must not wait for Random.")
+        XCTAssertEqual(openingCount, "1")
+        XCTAssertEqual(hero.label, first)
+        XCTAssertTrue(first.hasPrefix(emptyHistory ? "Fixture movie 24," : "Fixture movie 0,"))
     }
 
     private func checkColdResumeHero(mixed: Bool) {

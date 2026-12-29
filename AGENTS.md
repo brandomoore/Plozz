@@ -112,11 +112,13 @@ before the required checks finish.
 - Do not work around a blocked build by deleting unrelated outputs, purging
   shared developer caches, or resetting shared services. Preserve release evidence
   and follow the [build-lease protocol](docs/apple-maintenance-windows.md).
-- A code change does not authorize device installation, credential/signing
-  changes, merging, or distribution. Obtain explicit authorization for those
-  actions. TestFlight/App Store delivery also requires approved notes for the
-  exact candidate; follow [release identity and delivery](docs/release-versioning.md)
-  and the existing release pipeline.
+- Unless standing local authorization applies (for example, a dedicated local
+  test device declared in private machine guidance), a code change does not
+  authorize device installation, credential/signing changes, merging, or
+  distribution. Obtain explicit authorization for those actions. TestFlight/App
+  Store delivery also requires approved notes for the exact candidate; follow
+  [release identity and delivery](docs/release-versioning.md) and the existing
+  release pipeline.
 
 ## Hand off clearly
 

@@ -298,6 +298,38 @@ final class PlexLibraryQueryTests: XCTestCase {
         XCTAssertFalse(query.contains { $0.name == "unwatched" || $0.value?.contains("viewOffset") == true })
     }
 
+    func testSeriesWatchFiltersExcludeShowsWithOnlyUnplayedSpecials() async throws {
+        let http = StubHTTPClient()
+        let series = """
+        {"MediaContainer":{"totalSize":1,"Metadata":[
+          {"ratingKey":"1","type":"show","title":"Show","leafCount":2,"viewedLeafCount":1}]}}
+        """
+        http.stub(pathSuffix: "/library/all", json: """
+        {"MediaContainer":{"totalSize":1,"Metadata":[
+          {"ratingKey":"11","type":"season","index":0,"parentRatingKey":"1"}]}}
+        """)
+        http.stub(pathSuffix: "/library/metadata/11", json: """
+        {"MediaContainer":{"Metadata":[
+          {"ratingKey":"11","type":"season","index":0,"parentRatingKey":"1","leafCount":1,"viewedLeafCount":0}]}}
+        """)
+        let episodes = """
+        {"MediaContainer":{"totalSize":2,"Metadata":[
+          {"ratingKey":"21","type":"episode","grandparentRatingKey":"1","parentIndex":1,"index":1,"viewCount":1},
+          {"ratingKey":"22","type":"episode","grandparentRatingKey":"1","parentIndex":0,"index":1,"viewCount":0}]}}
+        """
+        http.stubSequence(pathSuffix: "/library/sections/1/all", jsons: [series, series, episodes])
+        let source = provider(http)
+        for filter in [LibraryFilter.unwatched, .inProgress] {
+            let page = try await source.items(in: "1", kind: .series, page: .init(filters: .init(filter: filter)))
+            XCTAssertTrue(page.items.isEmpty)
+            XCTAssertEqual(page.totalCount, 0)
+            if filter == .unwatched {
+                XCTAssertFalse(http.sentQueryItems.joined().contains(.init(name: "type", value: "4")))
+            }
+        }
+        XCTAssertFalse(http.sentQueryItems.joined().contains { $0.name == "unwatched" || $0.name == "inProgress" })
+    }
+
     func testNativePredicatesUseProviderGenreIDsAndCacheTheirResolution() async throws {
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/library/sections/1/genre",

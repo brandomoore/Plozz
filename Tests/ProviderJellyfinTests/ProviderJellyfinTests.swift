@@ -260,6 +260,64 @@ final class JellyfinProviderMappingTests: XCTestCase {
         XCTAssertEqual(stub.sentPaths.count, 1, "Existing listing response must supply all counts")
     }
 
+    func testSeriesBadgesSubtractOnlyVerifiedSpecialsAndKeepSeasonCounts() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/Items", requiring: [
+            .init(name: "UserId", value: "u1"), .init(name: "IndexNumber", value: "0"),
+            .init(name: "IncludeItemTypes", value: "Season")
+        ], json: """
+        {"TotalRecordCount":4,"Items":[
+          {"Id":"a","Type":"Season","IndexNumber":0,"SeriesId":"done"},
+          {"Id":"b","Type":"Season","IndexNumber":0,"ParentId":"partial"},
+          {"Id":"c","Type":"Season","IndexNumber":0,"SeriesId":"only"},
+          {"Id":"d","Type":"Season","IndexNumber":0,"SeriesId":"stale"}]}
+        """)
+        stub.stub(pathSuffix: "/Users/u1/Items", requiring: [.init(name: "Ids", value: "a,b,c,d")], json: """
+        {"Items":[
+          {"Id":"a","Type":"Season","IndexNumber":0,"SeriesId":"done","RecursiveItemCount":3,"UserData":{"UnplayedItemCount":2}},
+          {"Id":"b","Type":"Season","IndexNumber":0,"ParentId":"partial","RecursiveItemCount":3,"UserData":{"UnplayedItemCount":2}},
+          {"Id":"c","Type":"Season","IndexNumber":0,"SeriesId":"only","RecursiveItemCount":3,"UserData":{"UnplayedItemCount":2}},
+          {"Id":"d","Type":"Season","IndexNumber":0,"SeriesId":"stale","RecursiveItemCount":3,"UserData":{"UnplayedItemCount":2}}]}
+        """)
+        stub.stub(pathSuffix: "/Users/u1/Items/Latest", json: """
+        [{"Id":"done","Type":"Series","RecursiveItemCount":13,"UserData":{"UnplayedItemCount":2}},
+         {"Id":"partial","Type":"Series","RecursiveItemCount":13,"UserData":{"UnplayedItemCount":6}},
+         {"Id":"only","Type":"Series","RecursiveItemCount":3,"UserData":{"UnplayedItemCount":2}},
+         {"Id":"stale","Type":"Series","RecursiveItemCount":13,"UserData":{"UnplayedItemCount":1}},
+         {"Id":"a","Type":"Season","IndexNumber":0,"UserData":{"UnplayedItemCount":2}}]
+        """)
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+        _ = try await HomeRecommendationScope.$isPreparingHero.withValue(true) {
+            try await provider.latest(limit: 5)
+        }
+        XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items/Latest"], "Artwork warming must not wait for badge reads.")
+        XCTAssertFalse(stub.sentQueryItems[0].contains { $0.name == "Fields" && $0.value?.contains("RecursiveItemCount") == true })
+        let items = try await provider.latest(limit: 5)
+        XCTAssertTrue(stub.sentQueryItems[1].contains { $0.name == "Fields" && $0.value?.contains("RecursiveItemCount") == true })
+        XCTAssertEqual(items.map(\.unwatchedEpisodeCount), [0, 4, 2, 1, 2])
+        XCTAssertEqual(items.map(\.isPlayed), [true, false, false, false, false])
+        XCTAssertEqual(items[1].playedPercentage, 0.6)
+        _ = try await provider.latest(limit: 5)
+        XCTAssertEqual(stub.sentPaths.filter { $0 == "/Items" }.count, 1)
+        XCTAssertEqual(stub.sentPaths.filter { $0 == "/Users/u1/Items" }.count, 2)
+    }
+
+    func testEmbyKeepsNativeRegularCountAndJellyfinPropagatesViewerDenial() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/Users/u1/Items/Latest", json: """
+        [{"Id":"show","Type":"Series","RecursiveItemCount":10,"UserData":{"UnplayedItemCount":1}}]
+        """)
+        stub.stub(pathSuffix: "/Items", json: "{}", status: 403)
+        let emby = JellyfinProvider(session: makeSession(provider: .emby), http: stub)
+        let items = try await emby.latest(limit: 1)
+        XCTAssertEqual(items.first?.unwatchedEpisodeCount, 1)
+        XCTAssertEqual(stub.sentPaths.count, 1)
+        do {
+            _ = try await JellyfinProvider(session: makeSession(), http: stub).latest(limit: 1)
+            XCTFail("A denied viewer must not receive a stale card")
+        } catch AppError.unauthorized {}
+    }
+
     private func makeSession(
         baseURL: URL = URL(string: "http://host:8096")!,
         token: String = "TOKEN",
@@ -1516,6 +1574,27 @@ final class JellyfinProviderMappingTests: XCTestCase {
         }
     }
 
+    func testPlaybackNeighborsUseTheSeasonRosterNotFutureFolderEntries() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/Users/u1/Items", json: """
+        {"Items":[{"Id":"two","Type":"Episode","IndexNumber":2},
+            {"Id":"three","Type":"Episode","IndexNumber":3,"LocationType":"FileSystem","PlayAccess":"Full"}]}
+        """)
+        stub.stub(pathSuffix: "/Shows/show/Episodes", requiring: [
+            .init(name: "SeasonId", value: "season"), .init(name: "IsMissing", value: "false")
+        ], json: """
+        {"Items":[{"Id":"one","Type":"Episode","IndexNumber":1},
+            {"Id":"two","Type":"Episode","IndexNumber":2}]}
+        """)
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+        let current = MediaItem(id: "two", title: "Two", kind: .episode, seriesID: "show", seasonID: "season")
+        let pair = try await EpisodeSequence.playbackNeighbors(of: current.taggingSource("account"), from: provider)
+        XCTAssertEqual(pair.previous?.id, "one")
+        XCTAssertEqual(pair.previous?.sourceAccountID, "account")
+        XCTAssertNil(pair.next)
+        XCTAssertEqual(stub.sentQueryItems.count, 1)
+    }
+
     func testSeasonChildrenOmitFiveVirtualEpisodesButKeepAllFiveLibraryIDs() async throws {
         let missing = (6...10).map { number in
             """
@@ -2280,6 +2359,17 @@ final class JellyfinRemoteTrailersTests: XCTestCase {
         let trailers = try await provider.trailers(for: "i1")
         XCTAssertEqual(trailers.count, 1)
         XCTAssertEqual(trailers.first?.youTubeTrailerVideoID, "dQw4w9WgXcQ")
+    }
+
+    func testRemuxExtrasUseLocalTrailerRowsEvenWithZeroCount() async throws {
+        let stub = StubHTTPClient()
+        stub.stubPresentation("i1", json: #"{"Id":"i1","Remux":{},"LocalTrailerCount":0,"SpecialFeatureCount":0}"#)
+        stub.stub(pathSuffix: "/Items/i1/LocalTrailers", json: #"[{"Id":"clip","Type":"Trailer","MediaType":"Video"}]"#)
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+
+        let extras = try await provider.extras(for: "i1")
+        XCTAssertEqual(extras.map(\.item.id), ["clip"])
+        XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items", "/Users/u1/Items/i1/LocalTrailers"])
     }
 
     func testTrailersEmptyWhenNoneAvailable() async throws {

@@ -289,29 +289,27 @@ private struct MacSelectedRowSources: View {
                 Text("In my libraries").tag(false)
             }
         }
-        ForEach(sources) { source in
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    source.macSourceTitle.lineLimit(2).help(source.macSourceTitle)
-                    if let subtitle = source.macSourceSubtitle(in: library, accounts: accounts) {
-                        subtitle.font(.caption).foregroundStyle(.secondary).lineLimit(2).help(subtitle)
+        let order = sources.map(\.id)
+        MacReorderRows(order: order, inSheet: true) { id, locale in
+            guard let source = sources.first(where: { $0.id == id }) else { return nil }
+            return source.localizedTitle?.macString(locale: locale) ?? source.title
+        } move: { offsets, destination in
+            guard library.active, sources.map(\.id) == order else { return }
+            sources.move(fromOffsets: offsets, toOffset: destination)
+        } content: { id in
+            if let source = sources.first(where: { $0.id == id }) {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        source.macSourceTitle.lineLimit(2).help(source.macSourceTitle)
+                        if let subtitle = source.macSourceSubtitle(in: library, accounts: accounts) {
+                            subtitle.font(.caption).foregroundStyle(.secondary).lineLimit(2).help(subtitle)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    MacSettingsIconButton(title: "Remove", systemImage: "minus") { sources.removeAll { $0.id == id } }
+                        .accessibilityHint(source.macSourceTitle)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Move Up", systemImage: "chevron.up") {
-                    sources = OrderedVisibilityList.moved(source, by: -1, in: sources)
-                }
-                .disabled(source.id == sources.first?.id)
-                .help("Move Up").accessibilityHint(source.macSourceTitle)
-                Button("Move Down", systemImage: "chevron.down") {
-                    sources = OrderedVisibilityList.moved(source, by: 1, in: sources)
-                }
-                .disabled(source.id == sources.last?.id)
-                .help("Move Down").accessibilityHint(source.macSourceTitle)
-                Button("Remove", systemImage: "minus") { sources.removeAll { $0.id == source.id } }
-                    .help("Remove").accessibilityHint(source.macSourceTitle)
             }
-            .labelStyle(.iconOnly)
         }
     }
 }

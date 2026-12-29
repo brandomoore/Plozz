@@ -68,6 +68,13 @@ elif [[ "$MODE" != "--build-runner" && "$MODE" != "--build-grid-fixture" && ( "$
   exit 2
 fi
 
+if [[ "$MODE" != "--build-runner" && "$MODE" != "--build-grid-fixture" && "${PLOZZ_PHYSICAL_HOME_LOCKED:-0}" != "1" ]]; then
+  export PLOZZ_PHYSICAL_HOME_LOCKED=1
+  exec /usr/bin/python3 "$PWD/tools/lib/physical-device-lock.py" \
+    --owner "physical-home-rows-first" "$DEVICE" -- \
+    /bin/bash "$PWD/tools/run-physical-home-rows-first.sh" "$@"
+fi
+
 source tools/lib/apple-build-lease.sh
 acquire_apple_build_lease shared physical-home-rows-first
 install_apple_build_lease_traps

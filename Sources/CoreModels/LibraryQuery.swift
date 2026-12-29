@@ -90,6 +90,7 @@ public struct LibraryQueryCapabilities: Equatable, Sendable {
     public var supportsYears: Bool
     public var nativeFacets: Bool
     public var isPersonalVideoLibrary: Bool
+    package private(set) var usesRegularEpisodeCounts = false
 
     public init(
         filters: [LibraryFilter] = [.all],
@@ -115,11 +116,13 @@ public struct LibraryQueryCapabilities: Equatable, Sendable {
             || (!nativeFacets && (page.filters.genre != nil || page.filters.year != nil))
     }
 
-    package func projected(using history: TrackerWatchHistory?) -> Self {
-        guard history?.enabled == true else { return self }
+    package func projected(using history: TrackerWatchHistory?, regularEpisodeCounts: Bool = false) -> Self {
+        let tracker = history?.enabled == true
+        guard tracker || regularEpisodeCounts else { return self }
         var result = self
         result.nativeFilters.subtract([.unwatched, .inProgress])
-        result.nativeSortFields.subtract([.progress, .plays, .lastPlayed])
+        result.usesRegularEpisodeCounts = regularEpisodeCounts && !tracker
+        if tracker { result.nativeSortFields.subtract([.progress, .plays, .lastPlayed]) }
         return result
     }
 }
@@ -184,10 +187,16 @@ public protocol MediaLibraryQueryProviding: MediaProvider, MediaSortFieldProvidi
 }
 
 extension MediaLibraryQueryProviding {
+    package func needsWatchProjection(in containerID: String, kind: MediaItemKind, page: PageRequest) -> Bool {
+        if trackerWatchHistory?.enabled == true { return page.usesWatchHistory }
+        return [.unwatched, .inProgress].contains(page.filters.filter)
+            && libraryQueryCapabilities(in: containerID, kind: kind).usesRegularEpisodeCounts
+    }
+
     /// Direct provider callers use the same bounded index as the library grid.
     /// Applying a server watch predicate before projection would lose eligible titles.
     package func projectedLibraryPage(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage? {
-        guard trackerWatchHistory?.enabled == true, page.usesWatchHistory else { return nil }
+        guard needsWatchProjection(in: containerID, kind: kind, page: page) else { return nil }
         return try await LibraryQuerySession(provider: self, containerID: containerID, kind: kind)
             .page(page) { _, _ in }
     }

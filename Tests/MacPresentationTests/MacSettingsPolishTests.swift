@@ -184,7 +184,7 @@ final class MacSettingsPolishTests: XCTestCase {
         viewer.hero.settings.showsRatings = true
         XCTAssertTrue(ids().isSuperset(of: ["hero-logo-size", "hero-text-size", "hero-rating-count",
                                             "detail-logo-size", "detail-text-size", "detail-rating-count",
-                                            "detail-rating-source-imdb", "mac-related"]))
+                                            "detail-rating-source-imdb", "rating-limit", "mac-related"]))
         XCTAssertFalse(ids().contains("hero-rating-source-imdb"))
         XCTAssertEqual(routes["detail-rating-source-imdb"], .ratingsAndSpoilers)
         viewer.detailPage.settings.showsHeaderRatings = false
@@ -1137,24 +1137,32 @@ final class MacSettingsPolishTests: XCTestCase {
         let disclosure = try await renderedPoint("Unavailable", in: host, capture: "Ratings-collapsed")
         let collapsedSpoilers = try await renderedPoint("Hide spoilers", in: host)
         // The red marks spread out for scores without leaving the disclosure's title line.
-        func redMark(in columns: Range<Int>) throws -> NSBitmapImageRep? {
-            let frame = try renderedShelf(host)
+        func firstRedMark(in frame: NSBitmapImageRep) throws -> Int? {
             let scale = CGFloat(frame.pixelsWide) / host.bounds.width
             let top = Int(host.bounds.height - disclosure.y)
-            for y in stride(from: top - 6, through: top + 6, by: 3) {
-                for x in stride(from: columns.lowerBound, to: columns.upperBound, by: 3) {
+            for x in stride(from: Int(disclosure.x) + 50, to: Int(host.bounds.width), by: 3) {
+                for y in stride(from: top - 6, through: top + 6, by: 3) {
                     let color = try XCTUnwrap(frame.colorAt(x: Int(CGFloat(x) * scale),
                                                             y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB))
-                    if color.redComponent - max(color.greenComponent, color.blueComponent) > 0.55 { return frame }
+                    if color.redComponent - max(color.greenComponent, color.blueComponent) > 0.55 { return x }
                 }
             }
             return nil
         }
-        XCTAssertNotNil(try redMark(in: 520..<640))
+        let defaultX = try XCTUnwrap(firstRedMark(in: renderedShelf(host)))
+        let limit = try await renderedPoint("Maximum ratings shown", in: host)
+        try await selectMenuItem("Unlimited", replacing: "5", in: window, at: .init(x: host.bounds.maxX - 44, y: limit.y),
+                                 choices: (1...10).map(String.init) + ["Unlimited"])
+        XCTAssertEqual(viewer.hero.effectiveSettings.ratingPreferences.headerRatingLimit, .unlimited)
+        XCTAssertEqual(MacViewer(profileID: viewer.profileID, defaults: defaults).detailPage.settings.headerRatingLimit,
+                       .unlimited)
+        let collapsedX = try XCTUnwrap(firstRedMark(in: renderedShelf(host)))
+        XCTAssertLessThan(collapsedX, defaultX, "Unlimited should reveal the sixth source.")
         try click(window, at: disclosure)
         let animationDeadline = ContinuousClock.now + .seconds(2)
         while true {
-            if let frame = try redMark(in: 450..<510) {
+            let frame = try renderedShelf(host)
+            if let x = try firstRedMark(in: frame), x < collapsedX - 20 {
                 try captureControl(frame, name: "Ratings-opening")
                 break
             }
@@ -1164,7 +1172,8 @@ final class MacSettingsPolishTests: XCTestCase {
         let lastSource = try await renderedPoint("Critics", in: host)
         let explanation = try await renderedPoint("connect a server or tracker", in: host)
         let imdb = try await renderedPoint("IMDb", in: host, capture: "Ratings-page")
-        XCTAssertNotNil(try redMark(in: 330..<430))
+        let expandedX = try XCTUnwrap(firstRedMark(in: renderedShelf(host)))
+        XCTAssertLessThan(expandedX, collapsedX - 80)
         XCTAssertGreaterThan(explanation.y, imdb.y, "Explain availability before the rating switches.")
         XCTAssertGreaterThan(imdb.y, lastSource.y)
         try click(window, at: .init(x: host.convert(CGPoint(x: host.bounds.maxX - 40, y: 0), to: nil).x, y: imdb.y))
@@ -1182,7 +1191,57 @@ final class MacSettingsPolishTests: XCTestCase {
         while abs(try await renderedPoint("Hide spoilers", in: host).y - collapsedSpoilers.y) > 1 {
             guard ContinuousClock.now < collapseDeadline else { return XCTFail("Rating switches didn't collapse") }
         }
-        try captureControl(renderedShelf(host), name: "Ratings-collapsed-after-edit")
+        let edited = try renderedShelf(host)
+        XCTAssertGreaterThan(try XCTUnwrap(firstRedMark(in: edited)), collapsedX + 15,
+                             "Turning off IMDb should shorten the collapsed icon strip.")
+        try captureControl(edited, name: "Ratings-collapsed-after-edit")
+    }
+
+    func testRatingDragChangesSharedPriorityWithoutMovingAnimeOnlySources() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let viewer = try XCTUnwrap(session.viewer)
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .ratingsAndSpoilers)
+            .environment(\.accessibilityEnabled, true)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 800, height: 900))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try click(window, at: await renderedPoint("Unavailable", in: host))
+        _ = try await renderedPoint("Critics", in: host)
+        let imdb = RatingProviderID(.imdb)
+        let tomato = RatingProviderID(.rottenTomatoes)
+        let audience = RatingProviderID(.rottenTomatoesAudience)
+        let original: [RatingProviderID] = [.init(.anilist), .myAnimeList, tomato, audience, imdb]
+        let before = viewer.detailPage.settings
+        let grip = try XCTUnwrap(reorderGrip(imdb, in: host))
+        XCTAssertTrue(grip.canBecomeKeyView)
+        let children = try XCTUnwrap(grip.enclosingScrollView?.accessibilityChildren())
+        XCTAssertTrue(children.contains { $0 as? NSView === grip })
+        XCTAssertEqual(grip.accessibilityRole(), .handle)
+        XCTAssertEqual(grip.accessibilityLabel(), "IMDb")
+        let count = children.compactMap { $0 as? MacReorderGrip<RatingProviderID>.Grip }.count
+        XCTAssertEqual(grip.accessibilityValue() as? String, "3 of \(count)")
+        XCTAssertEqual(grip.accessibilityCustomActions()?.map(\.name), ["Move Up", "Move Down"])
+        try await dragRow(imdb, to: tomato, in: host) { XCTAssertEqual(viewer.detailPage.settings, before) }
+        let expected: [RatingProviderID] = [.init(.anilist), .myAnimeList, imdb, tomato, audience]
+        XCTAssertEqual(viewer.hero.effectiveSettings.ratingPreferences.orderedProviders(original), expected)
+        let restored = MacViewer(profileID: viewer.profileID, defaults: defaults).detailPage.settings
+        XCTAssertEqual(restored.orderedProviders(original), expected)
+        XCTAssertEqual(restored.isEnabled(imdb, for: .movies), before.isEnabled(imdb, for: .movies))
+        let deadline = ContinuousClock.now + .seconds(2)
+        while grip.accessibilityCustomActions()?.count != 1, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(grip.accessibilityCustomActions()?.map(\.name), ["Move Down"])
+        XCTAssertEqual(grip.accessibilityValue() as? String, "1 of \(count)")
+        XCTAssertTrue(try XCTUnwrap(grip.accessibilityCustomActions()?.first?.handler)())
+        XCTAssertEqual(viewer.detailPage.settings.orderedProviders(original), [.init(.anilist), .myAnimeList, tomato, imdb, audience])
     }
 
     func testSettingsPagesFadeOnlyWhenMotionIsEnabled() async throws {

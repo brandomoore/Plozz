@@ -277,7 +277,7 @@ let package = Package(
         // 7.78.0 keeps Plozz's bounded native subtitle reads and gates MetalFX at tvOS 27.2.
         localASSEngine.map { .package(path: $0, traits: ["DolbyVisionFelCurves", "BitstreamMediaClock"]) } ?? .package(
             url: "https://github.com/brandomoore/AetherEngine",
-            revision: "9573780a1f778f9bf2de12c8b85cd6301db38235",
+            revision: "126859134c76cab3576ce8b29a596a19727be92f",
             traits: ["DolbyVisionFelCurves", "BitstreamMediaClock"]
         ),
         // NOTE: FFmpegBuild (FFmpeg n9.1 media libraries) and LibDovi (Dolby Vision
@@ -348,7 +348,7 @@ let package = Package(
             name: "AppShellMac",
             dependencies: [
                 "CoreModels", "CoreNetworking", "CrashReporting", "FeatureAuthCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
-                "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "DownloadRuntime", "CoreSecureStore",
+                "MediaTransportCore", "EngineTransport", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "DownloadRuntime", "CoreSecureStore",
                 "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
                 "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "FeatureSearchCore", "HeroKit", "MetadataKit",
                 "PlaybackSelectionKit", "HomeBrowseKit", "HomeWidgetRuntime", "FeatureMusicCore", "TrackerRuntime", "TrackerSettingsUI",
@@ -391,11 +391,11 @@ let package = Package(
             name: "CoreUI",
             dependencies: [
                 "CoreModels", "MetadataKit", "SharedRendering",
-                .target(name: "NavigationUpdateLink", condition: .when(platforms: [.iOS]))
+                .target(name: "iOSHostCompatibility", condition: .when(platforms: [.iOS]))
             ],
             resources: [.process("Resources")]
         ),
-        .target(name: "NavigationUpdateLink"),
+        .target(name: "iOSHostCompatibility"),
 
         // MARK: Scalable external metadata/artwork (content-type-routed providers)
         //
@@ -573,7 +573,7 @@ let package = Package(
         ),
         .target(
             name: "FeaturePlayback",
-            dependencies: ["CoreModels", "CoreNetworking", "CoreUI", "TraktService", "MetadataKit", "OpenSubtitlesService", "SongRecognitionKit"],
+            dependencies: ["CoreModels", "CoreNetworking", "CoreUI", "TraktService", "MetadataKit", "OpenSubtitlesService", "SongRecognitionKit", "PlaybackSelectionKit"],
             resources: [.process("Resources")],
             linkerSettings: [
                 // Force-link AVKit on tvOS so its `UIWindow (AVAdditions)`
@@ -1040,6 +1040,7 @@ let package = Package(
                 "CoreModels",
                 "CoreNetworking",
                 "CoreUI",
+                "EngineTransport",
                 "EnginePlozzigen",
                 "FeatureDiscovery",
                 "FeatureDiscoveryCore",
@@ -1094,6 +1095,7 @@ let package = Package(
                 "CoreNetworking",
                 "CoreUI",
                 "CrashReporting",
+                "EngineTransport",
                 "EnginePlozzigen",
                 "FeatureAuthCore",
                 "FeatureDiscoveryCore",

@@ -401,8 +401,9 @@ Unknown libraries are not invented. An eligible durable hero paints immediately
 even without a row snapshot; otherwise the configured hero reserves its normal placeholder.
 On mobile, only requests for MDBList rows wait for the profile's catalog reader.
 Attaching that reader does not restart the server requests or replace Home.
-Curation waits for preparation and its selected Home sources, not unrelated
-rows. A pending empty source is not a completed empty hero. Source readiness is
+Full curation waits for preparation and its selected Home sources, not unrelated
+rows. A [live opening slide](hero-and-trailers.md) can appear earlier.
+A pending empty source is not a completed empty hero. Source readiness is
 part of the curation task identity so a genuinely empty response still finishes
 curation and removes its placeholder. Existing profile, visibility, and
 resume-snapshot restrictions continue to govern cached heroes.
@@ -733,6 +734,9 @@ server addresses, credentials, media IDs/titles or response bodies.
   profile-synced arrangement intent. Effective credentials fence in-flight discovery
   without putting ephemeral revisions or tokens in the durable cache. A real
   refresh or opening the arranger can refresh them; there is no polling timer.
+  If the arranger recovers a server layout after Home has finished loading,
+  Home fetches the newly matched rows when visible, without a preset change
+  or relaunch. An in-flight load handles layout changes itself.
   Native content requests batch by account and library so several Plex rows
   reuse one promoted-hub response. Sharing lasts only for that refresh; it never
   leaves Next Up stale behind a cross-refresh item cache.

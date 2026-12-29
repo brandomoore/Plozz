@@ -49,12 +49,19 @@ Read requests do not retry or refresh credentials through another auth path.
 
 Only a completed entry explicitly identified as a movie can offer a watched-flag
 import, after an exact library identity match and the shared explicit approval.
-Series counts never become a list of watched episodes; planning, dropped and
+Series counts never become episode writes; planning, dropped and
 rewatching states do not clear or rewind server history. Fuzzy dates, rewatch
 counts and catalog durations do not become historical play timestamps or resume
 seconds. The shared import owner rechecks relevant tracker evidence and fresh
 server state before writing through the existing outbox, without scrobbling the
 import or expanding to unselected servers.
+
+In tracker-only mode, the shared history loader uses reciprocal AniBridge v3
+ranges to display progress on TMDb seasons. It uses AniList's own numbering,
+not the linked MAL entry's count. Overlapping watches count once. The mapping
+cache contains no account data; refreshes still read the complete list. A 429
+defers further automatic reads for that connection until Retry-After expires
+(one minute if unspecified), retaining its last complete snapshot.
 
 This is an on-demand paginated read, not an atomic remote snapshot or permission
 for ongoing imports. Source activity may change between requests; duplicate/order

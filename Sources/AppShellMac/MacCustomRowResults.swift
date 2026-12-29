@@ -34,6 +34,7 @@ struct MacCustomRowDestination: View {
 }
 
 struct MacCustomRowResults: View {
+    @Environment(\.macEditingHome) private var editingHome
     private enum Request { case next, retry }
 
     let library: MacLibrary
@@ -56,7 +57,7 @@ struct MacCustomRowResults: View {
     var body: some View {
         let title = section.localizedTitle.map(Text.init) ?? Text(verbatim: section.title)
         VStack(alignment: .leading, spacing: expanded ? MacPageLayout.spacing : DesktopMediaRailLayout.headingSpacing) {
-            if dismissed {
+            if dismissed && !editingHome {
                 EmptyView()
             } else if !expanded, items.isEmpty, request != nil {
                 MacCardRail(title: title, customTitle: nil, preferredWidth: section.cardStyle.macWidth,
@@ -74,7 +75,7 @@ struct MacCustomRowResults: View {
                         }
                     }
                 } else {
-                    title.macRailHeading().padding(.horizontal, MacPageLayout.inset)
+                    title.macRailHeading().lineLimit(editingHome ? 1 : nil).macHomeRailHeading(editing: editingHome)
                 }
                 if !items.isEmpty { MacGrid(items: items, library: library) }
                 else if request != nil { MacPosterGridLoading() }
@@ -89,7 +90,7 @@ struct MacCustomRowResults: View {
                     }
                 }
             }
-            if !dismissed, !items.isEmpty || request == nil { status.padding(.horizontal, MacPageLayout.inset) }
+            if !editingHome, !dismissed, !items.isEmpty || request == nil { status.padding(.horizontal, MacPageLayout.inset) }
         }
         .task(id: request) {
             guard library.active, let request else { return }

@@ -80,6 +80,17 @@ public actor SeerAuthentication {
             guard methods.mediaServerLogin == true,
                   methods.mediaServerType == 2 || methods.mediaServerType == 3 else { throw AppError.unauthorized }
         }
+        return try await submitPassword(username: username, password: password, local: local)
+    }
+
+    func emby(username: String, takePassword: @MainActor @Sendable () throws -> String) async throws -> SeerAuthenticatedAccount {
+        let methods = try await methods()
+        guard methods.mediaServerLogin == true, methods.mediaServerType == 3 else { throw AppError.unauthorized }
+        let password = try await takePassword()
+        return try await submitPassword(username: username, password: password, local: false)
+    }
+
+    private func submitPassword(username: String, password: String, local: Bool) async throws -> SeerAuthenticatedAccount {
         let body = local ? ["email": username, "password": password] : ["username": username, "password": password]
         _ = try await send(try Endpoint(method: .post, path: local ? "/api/v1/auth/local" : "/api/v1/auth/jellyfin").jsonBody(body))
         return try await authenticated()

@@ -145,7 +145,7 @@ public final class TrackerHistorySyncController {
         }, operation: body)
     }
 
-    private enum Receipt: String, Codable, Sendable { case pending, confirmed, matched, review }
+    private enum Receipt: String, Codable, Sendable { case pending, confirmed, matched, review, unmatched }
     private struct Bucket: DurableLocalStateValue {
         static let durableLocalStateSchemaID = "tracker-history-sync-ledger.v1"
         var baseline: Set<String> = []
@@ -596,13 +596,27 @@ public final class TrackerHistorySyncController {
         }
         guard let source = snapshot else { throw TrackerHistoryError.incompleteSnapshot }
         var eligible: Set<String> = []
+        let catalog = session.libraryIndex
         for (index, observation) in source.observations.enumerated() {
             if index.isMultiple(of: 128) { await Task.yield(); try requireCheck(initial, current); lastProgress = .now }
             guard let hash = hashes[observation.recordID],
                   initial.categories.contains(where: { $0.includes(observation.fact) }),
                   !Self.isEnrolled(hash, accountID, initial, buckets, observation: observation) else { continue }
             let receipt = Self.receiptKey(accountID, hash, initial)
-            if buckets[Self.bucket(receipt)].receipts[receipt] == nil { eligible.insert(observation.recordID) }
+            switch buckets[Self.bucket(receipt)].receipts[receipt] {
+            case nil:
+                eligible.insert(observation.recordID)
+            case .unmatched:
+                // A series may gain episodes without changing its own ID.
+                // Only a catalog hit merits another full, fresh comparison.
+                if (observation.identities + observation.seriesIdentities).contains(where: { id in
+                    catalog.candidates(forCatalogIdentity: id).contains { $0.accountID == accountID }
+                }) {
+                    eligible.insert(observation.recordID)
+                }
+            default:
+                break
+            }
         }
         guard !eligible.isEmpty else { return library }
         let considered = eligible
@@ -652,7 +666,6 @@ public final class TrackerHistorySyncController {
                 receipt = .matched
                 library.counts[.alreadyMatched, default: 0] += 1
             } else {
-                receipt = .review
                 let reason: TrackerHistorySyncResult.Outcome
                 switch row.comparison {
                 case _ where blocked: reason = .previousUnconfirmed
@@ -664,6 +677,7 @@ public final class TrackerHistorySyncController {
                 case .incompatibleRuntime: reason = .incompatibleRuntime
                 default: reason = .unsupported
                 }
+                receipt = reason == .noMatch ? .unmatched : .review
                 library.counts[reason, default: 0] += 1
             }
             try record(receipt, row: row, hashes: hashes, accountID: accountID, grant: initial, buckets: &buckets)
@@ -722,6 +736,7 @@ public final class TrackerHistorySyncController {
             guard let hash = hashes[recordID] else { throw TrackerHistoryError.incompleteSnapshot }
             let key = Self.receiptKey(accountID, hash, grant)
             let index = Self.bucket(key)
+            guard buckets[index].receipts[key] != value else { continue }
             buckets[index].receipts[key] = value
             dirtyPages.insert(index)
         }
@@ -984,7 +999,7 @@ public final class TrackerHistorySyncController {
 
     private static func reviewCount(_ buckets: [Bucket]) -> Int {
         let receipts = buckets.reduce(0) {
-            $0 + $1.receipts.values.filter { $0 == .pending || $0 == .review }.count
+            $0 + $1.receipts.values.filter { $0 == .pending || $0 == .review || $0 == .unmatched }.count
         }
         return max(receipts, buckets.reduce(0) { $0 + $1.blockedTargets.count })
     }

@@ -29,9 +29,15 @@ struct MacNavigationPlan {
 
     struct Shortcut: Identifiable {
         let id: String
-        let title: Text
+        let name: SettingsSearchLabel
         let symbol: String
         let rows: [Row]
+        var title: Text {
+            switch name {
+            case .localized(let title): Text(title)
+            case .verbatim(let title): Text(verbatim: title)
+            }
+        }
         var showsHeader: Bool { id == NavigationLibraryLayout.liveTVKey && rows.count > 1 }
         var tableRowCount: Int { rows.count + (showsHeader ? 1 : 0) }
     }
@@ -52,25 +58,28 @@ struct MacNavigationPlan {
         let navigation = library.viewer.navigation
         let layout = navigation.libraryLayout
         var items: [String: Shortcut] = [:]
-        func add(_ key: String, _ name: Text, _ symbol: String, _ rows: [Row]) {
+        func add(_ key: String, _ name: SettingsSearchLabel, _ symbol: String, _ rows: [Row]) {
             guard !rows.isEmpty else { return }
             let custom = layout.customName(for: key, homeVisibility: library.home.visibility)
-            items[key] = Shortcut(id: key, title: custom.map { Text(verbatim: $0) } ?? name, symbol: symbol, rows: rows)
+            items[key] = Shortcut(id: key, name: custom.map(SettingsSearchLabel.verbatim) ?? name, symbol: symbol, rows: rows)
+        }
+        func name(_ entry: AggregatedLibrary) -> SettingsSearchLabel {
+            entry.library.localizedTitle.map(SettingsSearchLabel.localized) ?? .verbatim(entry.library.title)
         }
         let hasVideoSource = owners.contains { $0.provider.kind != .subsonic }
         if hasVideoSource || music.isEmpty {
-            add(Key.homeKey, Text("Home"), "house", [.init(id: .home)])
+            add(Key.homeKey, .localized("Home"), "house", [.init(id: .home)])
         }
         if hasVideoSource {
-            add(Key.searchKey, Text("Search"), "magnifyingglass", [.init(id: .search)])
+            add(Key.searchKey, .localized("Search"), "magnifyingglass", [.init(id: .search)])
             if !library.downloadSources.isEmpty {
-                add(Key.downloadsKey, Text("Downloads"), "arrow.down.circle", [.init(id: .downloads)])
+                add(Key.downloadsKey, .localized("Downloads"), "arrow.down.circle", [.init(id: .downloads)])
             }
             if library.hasWatchlist {
-                add(Key.watchlistKey, Text(HomeGlobalRow.watchlist.title), "bookmark", [.init(id: .watchlist)])
+                add(Key.watchlistKey, .localized(HomeGlobalRow.watchlist.title), "bookmark", [.init(id: .watchlist)])
             }
             let live = library.liveTVAccounts
-            add(Key.liveTVKey, Text("Live TV"), "antenna.radiowaves.left.and.right", live.map { owner in
+            add(Key.liveTVKey, .localized("Live TV"), "antenna.radiowaves.left.and.right", live.map { owner in
                 Row(id: .live(owner.account.id), title: live.count > 1
                     ? Text(verbatim: owner.sourceLabel) : nil)
             })
@@ -80,15 +89,15 @@ struct MacNavigationPlan {
             Row(id: .library(entry.accountID, entry.library.id), title: title,
                 source: showLibrarySource ? "\(entry.serverName) · \(entry.accountName)" : nil)
         }
-        let musicTitle = music.count == 1 ? music[0].library.displayName : Text("Music")
+        let musicTitle = music.count == 1 ? name(music[0]) : .localized("Music")
         add(Key.musicKey, musicTitle, "music.note", music.map {
             row($0, title: music.count > 1 ? $0.library.displayName : nil)
         })
         if video.count > 1 {
-            add(Key.allLibrariesKey, Text(AllLibrariesBrowse.title), "square.stack.3d.up", [.init(id: .allLibraries)])
+            add(Key.allLibrariesKey, .localized(AllLibrariesBrowse.title), "square.stack.3d.up", [.init(id: .allLibraries)])
         }
         for entry in video {
-            add(entry.key, entry.library.displayName, entry.library.navigationSymbolName, [row(entry)])
+            add(entry.key, name(entry), entry.library.navigationSymbolName, [row(entry)])
         }
 
         // Keep the Mac's existing Watchlist, Live TV and trailing music libraries.
@@ -174,6 +183,15 @@ struct MacNavigationSettings: View {
                     .macSetting("discover-in-search")
             }
             if Self.canEdit(session), let library = session.library {
+                if Bundle.main.bundleIdentifier == "com.thatcube.Plozz.Mac" {
+                    @Bindable var viewer = library.viewer
+                    Picker("Page Motion", selection: $viewer.pageMotion) {
+                        Text("A · Dissolve").tag(MacPageMotion.dissolve)
+                        Text("B · Lift").tag(MacPageMotion.lift)
+                        Text("C · Glide").tag(MacPageMotion.glide)
+                    }
+                    .pickerStyle(.menu)
+                }
                 MacNavigationEditor(session: session, library: library, plan: MacNavigationPlan(library: library))
                     .id(ObjectIdentifier(library.viewer.navigation))
             }
@@ -185,7 +203,6 @@ private struct MacNavigationEditor: View {
     let session: MacSession
     let library: MacLibrary
     let plan: MacNavigationPlan
-    @State private var reorder = MacNavigationReorder()
     @State private var renaming: MacNavigationPlan.Shortcut?
     @State private var name = ""
     @State private var resetting = false
@@ -193,22 +210,17 @@ private struct MacNavigationEditor: View {
     var body: some View {
         Group {
             MacSettingsSection(title: "Show in Sidebar", systemImage: "sidebar.left") {
-                VStack(spacing: 0) {
-                    ForEach(reorder.displayed(plan.visible)) { item in
-                        row(item, enabled: true)
-                            .padding(.vertical, 7)
-                            .opacity(reorder.lift?.key == item.id ? 0 : 1)
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                                reorder.settingsFrames[item.id] = $0
-                            }
-                            .overlay(alignment: .bottom) {
-                                if item.id != plan.visible.last?.id && reorder.lift == nil { Divider() }
-                            }
-                    }
+                MacReorderRows(order: plan.sections.enabled) { key, locale in
+                    guard let item = plan.shortcuts[key] else { return nil }
+                    let title = item.name.resolved(locale: locale)
+                    if item.rows.count == 1, let source = item.rows.first?.source { return "\(title) · \(source)" }
+                    return title
+                } move: { offsets, destination in
+                    guard isCurrent, MacNavigationPlan(library: library).sections == plan.sections else { return }
+                    plan.move(from: offsets, to: destination)
+                } content: { key in
+                    if let item = plan.shortcuts[key] { row(item, enabled: true) }
                 }
-                .modifier(MacNavigationLift(reorder: reorder, plan: plan) { item in
-                    row(item, enabled: true)
-                })
             }
             .macSetting("navigation-order")
             if !plan.sections.disabled.isEmpty {
@@ -250,30 +262,11 @@ private struct MacNavigationEditor: View {
 
     private func row(_ item: MacNavigationPlan.Shortcut, enabled: Bool) -> some View {
         let key = item.id
-        let first = plan.sections.enabled.first == key
-        let last = plan.sections.enabled.last == key
         func move(_ action: OrderedVisibilityList.Action) {
             guard isCurrent else { return }
             MacNavigationPlan(library: library).apply(action, to: key)
         }
-        @ViewBuilder func reorderActions() -> some View {
-            if enabled && !first { Button("Move Up") { move(.moveUp) } }
-            if enabled && !last { Button("Move Down") { move(.moveDown) } }
-        }
         return HStack(spacing: 10) {
-            if enabled && plan.sections.enabled.count > 1 {
-                Image(systemName: "line.3.horizontal")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24)
-                    .contentShape(.rect)
-                    .overlay {
-                        MacNavigationGrip(reorder: reorder, key: key, plan: plan) { target in
-                            plan.move(key, to: target, session: session, library: library)
-                        }
-                    }
-                    .help("Drag to reorder")
-                    .accessibilityHidden(true)
-            }
             Toggle(isOn: Binding(get: { enabled }, set: { move($0 ? .show : .hide) })) {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
@@ -287,15 +280,12 @@ private struct MacNavigationEditor: View {
             }
             .disabled(enabled && plan.sections.enabled.count == 1)
             .accessibilityIdentifier("navigation-visible-\(key)")
-            .accessibilityActions { reorderActions() }
-            Button("Rename", systemImage: "pencil") {
+            MacSettingsIconButton(title: "Rename", systemImage: "pencil") {
                 name = plan.navigation.libraryLayout.customName(for: key, homeVisibility: library.home.visibility) ?? ""
                 renaming = item
             }
-            .labelStyle(.iconOnly).help("Rename").accessibilityHint(item.title)
+            .accessibilityHint(item.title)
         }
-        .contentShape(.rect)
-        .contextMenu { reorderActions() }
     }
 }
 #endif

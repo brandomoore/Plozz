@@ -25,6 +25,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     private let primaryAccountID: () -> String?
     private let crossServerWatchSyncEnabled: () -> Bool
     private let trackerOnlyWatchHistory: () -> Bool
+    private let activeNamespace: () -> String?
     private let scopedHistoryOutbox: (String?) -> HistoryRemovalSyncHandling.Destination?
 
     public func historyRemovalDestination(namespace: String?) -> HistoryRemovalSyncHandling.Destination? {
@@ -153,6 +154,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         primaryAccountID: @escaping () -> String?,
         crossServerWatchSyncEnabled: @escaping () -> Bool,
         trackerOnlyWatchHistory: @escaping () -> Bool = { false },
+        activeNamespace: @escaping () -> String? = { nil },
         scopedHistoryOutbox: @escaping (String?) -> HistoryRemovalSyncHandling.Destination? = { _ in nil },
         enqueueWatchMutation: @escaping (WatchMutation) -> Void,
         trackerHistoryEdit: @escaping (MediaItem, Bool, Date) -> TrackerHistoryEdit? = { _, _, _ in nil },
@@ -192,6 +194,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         self.primaryAccountID = primaryAccountID
         self.crossServerWatchSyncEnabled = crossServerWatchSyncEnabled
         self.trackerOnlyWatchHistory = trackerOnlyWatchHistory
+        self.activeNamespace = activeNamespace
         self.scopedHistoryOutbox = scopedHistoryOutbox
         self.enqueueWatchMutation = enqueueWatchMutation
         self.trackerHistoryEdit = trackerHistoryEdit
@@ -290,7 +293,8 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         let universalEnabled = universalWatchlistEnabled()
         let actions = MediaItemActionCatalog.actions(
             for: item,
-            supportsWatchState: capabilities.supportsWatchState,
+            supportsWatchState: capabilities.supportsWatchState ||
+                (!isExternalDiscovery && trackerOnlyWatchHistory() && provider(for: item)?.trackerWatchHistory?.enabled == true),
             supportsWatchlist: universalEnabled
                 ? false
                 : capabilities.supportsWatchlist,
@@ -339,6 +343,38 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     // MARK: - Watched state
 
     private func performWatchState(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
+        if trackerOnlyWatchHistory(), action == .markWatchedUpToHere || item.kind == .season || item.kind == .series {
+            guard let account = item.sourceAccountID ?? primaryAccountID(),
+                  let destination = scopedHistoryOutbox(activeNamespace()),
+                  let provider = providerResolver(account) else {
+                PlozzLog.app.error("Tracker episode selection unavailable")
+                return
+            }
+            let confirm = makeActionConfirmation()
+            Task {
+                do {
+                    let validate = {
+                        try Task.checkCancellation()
+                        guard self.trackerOnlyWatchHistory(), let current = self.scopedHistoryOutbox(self.activeNamespace()),
+                              current.scope == destination.scope, current.outbox === destination.outbox,
+                              self.providerResolver(account)?.session == provider.session else {
+                            throw AppError.accessRestricted
+                        }
+                    }
+                    try await WatchMutationFactory.markTrackerEpisodes(
+                        item: item, context: context, accountID: account, provider: provider,
+                        destination: destination, trackerEdit: trackerHistoryEdit, validate: validate
+                    )
+                    try validate()
+                    confirm()
+                } catch is CancellationError {
+                    return
+                } catch {
+                    PlozzLog.app.error("Could not mark tracker episodes watched")
+                }
+            }
+            return
+        }
         switch action {
         case .markWatched, .markUnwatched:
             performPlayedToggle(played: action == .markWatched, on: item, action: action)

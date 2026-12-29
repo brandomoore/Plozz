@@ -32,8 +32,8 @@ struct MacHeaderControls: View {
         if homeRatings == nil {
             Toggle("Show ratings", isOn: $ratings.showsHeaderRatings).macSetting("detail-ratings")
         }
-        if homeRatings ?? ratings.showsHeaderRatings {
-            Button { open?(.ratingsAndSpoilers) } label: {
+        if let open, homeRatings ?? ratings.showsHeaderRatings {
+            Button { open(.ratingsAndSpoilers) } label: {
                 HStack {
                     Text("Rating sources")
                     Spacer()
@@ -112,6 +112,9 @@ private struct MacRatingSources: View {
         let available = ids.filter { sample.found($0, category: category, online: online) }
         let unseen = ids.filter { !sample.found($0, category: category, online: online) }
         let settled = checked || !canSample
+        HeaderRatingLimitPicker(selection: $settings.headerRatingLimit)
+            .toggleStyle(.automatic)
+            .macSetting("rating-limit")
         Picker("Show for", selection: $category) {
             Text("Movies").tag(RatingCategory.movies)
             Text("TV Shows").tag(RatingCategory.shows)
@@ -143,7 +146,7 @@ private struct MacRatingSources: View {
         }
         if settled && !unseen.isEmpty {
             let expanded = expandedOverride ?? unseen.contains { target == "\(prefix)-rating-source-\($0.key)" }
-            let shown = unseen.filter { !expanded || settings.isEnabled($0, for: category) }
+            let shown = settings.ratingPreview(unseen, for: category, names: sample.names)
             DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { expandedOverride = $0 })) {
                 Group {
                     Text(RatingAvailability.unavailableExplanation)
@@ -153,7 +156,7 @@ private struct MacRatingSources: View {
                 }
                 .transition(UnavailableRatingSourcesLabel.reveal)
             } label: {
-                UnavailableRatingSourcesLabel(ratings: RatingAvailability.preview(shown, names: sample.names),
+                UnavailableRatingSourcesLabel(ratings: shown,
                                               assets: .main, expanded: expanded)
                     .ratingDisclosureMotion(assets: .main)
             }
@@ -164,13 +167,13 @@ private struct MacRatingSources: View {
 
     @ViewBuilder
     private func preview(_ ids: [RatingProviderID], sample: RatingAvailability) -> some View {
-        let selected = ids.filter { settings.isEnabled($0, for: category) }
+        let selected = settings.ratingPreview(ids, for: category, names: sample.names)
         if selected.isEmpty {
             Text("No ratings selected").foregroundStyle(.secondary)
         } else {
             ScrollView(.horizontal) {
                 HStack(spacing: 12) {
-                    ForEach(RatingAvailability.preview(selected, names: sample.names)) {
+                    ForEach(selected) {
                         MacHeroScore(score: $0, scale: 1)
                     }
                 }
@@ -179,42 +182,36 @@ private struct MacRatingSources: View {
     }
 
     private func switches(_ ids: [RatingProviderID], sample: RatingAvailability) -> some View {
-        ForEach(ids, id: \.self) { id in
+        MacReorderRows(order: ids, settingID: { "\(prefix)-rating-source-\($0.key)" }) { id, locale in
+            if let name = sample.names[id], id.source == .provider { return name }
+            return id.source.macSettingsLabel.resolved(locale: locale)
+        } move: { offsets, destination in
+            guard library?.active != false, settings.orderedProviders(ids) == ids else { return }
+            var reordered = ids
+            reordered.move(fromOffsets: offsets, toOffset: destination)
+            let all = sample.providers(for: .anime, settings: settings)
+            settings.setProviderOrder(OrderedVisibilityList.mergingOrder(reordered, into: all, available: ids))
+        } content: { id in
             let count = sample.coverage[category]?[id]?.count ?? 0
             let total = sample.servers[category]?.count ?? 0
-            HStack {
-                if prefix == "detail", let index = ids.firstIndex(of: id) {
-                    Button("Move Up", systemImage: "chevron.up") { move(ids, index, -1, sample) }
-                        .labelStyle(.iconOnly).help("Move Up").disabled(index == 0)
-                    Button("Move Down", systemImage: "chevron.down") { move(ids, index, 1, sample) }
-                        .labelStyle(.iconOnly).help("Move Down").disabled(index == ids.count - 1)
-                }
-                Toggle(isOn: Binding(get: { settings.isEnabled(id, for: category) },
-                                     set: { settings.setEnabled($0, provider: id, for: category) })) {
-                    HStack {
-                        if let name = sample.names[id], id.source == .provider { Text(verbatim: name) }
-                        else {
-                            switch id.source.macSettingsLabel {
-                            case .localized(let title): Text(title)
-                            case .verbatim(let title): Text(verbatim: title)
-                            }
-                        }
-                        Spacer()
-                        if count > 0 && count < total && !online.contains(id.source) && !sample.onlineProviders.contains(id) {
-                            Text("\(count) of \(total)").foregroundStyle(.secondary)
+            Toggle(isOn: Binding(get: { settings.isEnabled(id, for: category) },
+                                 set: { settings.setEnabled($0, provider: id, for: category) })) {
+                HStack {
+                    if let name = sample.names[id], id.source == .provider { Text(verbatim: name) }
+                    else {
+                        switch id.source.macSettingsLabel {
+                        case .localized(let title): Text(title)
+                        case .verbatim(let title): Text(verbatim: title)
                         }
                     }
+                    Spacer()
+                    if count > 0 && count < total && !online.contains(id.source) && !sample.onlineProviders.contains(id) {
+                        Text("\(count) of \(total)").foregroundStyle(.secondary)
+                    }
                 }
-                .macSetting("\(prefix)-rating-source-\(id.key)")
             }
         }
-    }
-
-    private func move(_ ids: [RatingProviderID], _ index: Int, _ step: Int, _ sample: RatingAvailability) {
-        var order = sample.providers(for: .anime, settings: settings)
-        guard let from = order.firstIndex(of: ids[index]), let to = order.firstIndex(of: ids[index + step]) else { return }
-        order.swapAt(from, to)
-        settings.setProviderOrder(order)
+        .id(category)
     }
 }
 #endif

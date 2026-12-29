@@ -240,7 +240,7 @@ public struct SeasonWatchStateMenu<MenuLabel: View>: View {
         let handler = handler
         let actions = MediaItemActionCatalog.seasonWatchActions(
             for: season,
-            availableActions: handler?.actions(for: season, context: .none) ?? []
+            availableActions: { handler?.actions(for: $0, context: .none) ?? [] }
         )
         if actions.isEmpty {
             Button(action: action) { label }

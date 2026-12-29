@@ -1,6 +1,8 @@
 import importlib.util
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+import json
+import os
 import sys
 import tempfile
 import unittest
@@ -157,7 +159,8 @@ class FeatureShotsTests(unittest.TestCase):
                       "supportedDeviceTypes": [{"identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo"}]}]
         unrelated = {"identifier": "other", "version": "99.0", "isAvailable": True, "supportedDeviceTypes": []}
         devices = {"devices": {runtime: [{"udid": identifier, "state": "Booted"}]}}
-        with patch.object(shots, "simctl", side_effect=[identifier, "", shots.json.dumps(devices), "", ""]) as simctl, \
+        with patch.dict(os.environ, {"PLOZZ_SIM_POOL": "0"}), \
+                patch.object(shots, "simctl", side_effect=[identifier, "", shots.json.dumps(devices), "", ""]) as simctl, \
                 ThreadPoolExecutor(max_workers=1) as pool:
             with self.assertRaisesRegex(RuntimeError, "interrupted"):
                 with shots.owned("duo", [unrelated, *inventory], pool) as (_, boot):
@@ -203,3 +206,55 @@ class FeatureShotsTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         shots.live_capture(root, key, ["appearance", "wait Cards"], run.name, {"head": "new"})
                 send.assert_not_called()
+
+    def test_warm_pool_reuses_existing_simulator_and_terminates_host_without_deleting(self):
+        identifier = "22222222-3333-4444-5555-666666666666"
+        runtime = "com.apple.CoreSimulator.SimRuntime.tvOS-27-0"
+        kind = "com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-4K"
+        inventory = [{"identifier": runtime, "version": "27.0", "isAvailable": True,
+                      "supportedDeviceTypes": [{"identifier": kind}]}]
+        devices = {"devices": {runtime: [{
+            "udid": identifier,
+            "name": "Plozz-Pool-tv-0",
+            "deviceTypeIdentifier": kind,
+            "isAvailable": True,
+            "state": "Booted",
+        }]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            clean_env = {k: v for k, v in os.environ.items() if k not in ("CI", "GITHUB_ACTIONS", "PLOZZ_SIM_POOL")}
+            clean_env["PLOZZ_SIM_POOL_DIR"] = tmp
+            with patch.dict(os.environ, clean_env, clear=True), \
+                    patch.object(shots, "simctl", side_effect=[json.dumps(devices), ""]) as simctl, \
+                    patch.object(shots.subprocess, "run") as sub_run, \
+                    ThreadPoolExecutor(max_workers=1) as pool:
+                with shots.owned("tv", inventory, pool) as (dev, boot):
+                    self.assertEqual(dev, identifier)
+                    boot.result()
+            calls = [call.args for call in simctl.call_args_list]
+            self.assertEqual(calls, [("list", "devices", "-j"), ("bootstatus", identifier, "-b")])
+            sub_run.assert_called_once_with(
+                ["xcrun", "simctl", "terminate", identifier, shots.probe.TV_HOST],
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )
+
+    def test_warm_pool_opt_out_uses_ephemeral_create_and_delete(self):
+        identifier = "33333333-4444-5555-6666-777777777777"
+        runtime = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+        kind = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
+        inventory = [{"identifier": runtime, "version": "27.0", "isAvailable": True,
+                      "supportedDeviceTypes": [{"identifier": kind}]}]
+        devices = {"devices": {runtime: [{"udid": identifier, "state": "Booted"}]}}
+        for override in ({"PLOZZ_SIM_POOL": "0"}, {"CI": "true"}):
+            with self.subTest(override=override):
+                clean_env = {k: v for k, v in os.environ.items() if k not in ("CI", "GITHUB_ACTIONS", "PLOZZ_SIM_POOL")}
+                clean_env.update(override)
+                with patch.dict(os.environ, clean_env, clear=True), \
+                        patch.object(shots, "simctl", side_effect=[identifier, "", json.dumps(devices), "", ""]) as simctl, \
+                        ThreadPoolExecutor(max_workers=1) as pool:
+                    with shots.owned("iphone", inventory, pool) as (dev, boot):
+                        self.assertEqual(dev, identifier)
+                        boot.result()
+                verbs = [call.args[0] for call in simctl.call_args_list]
+                self.assertEqual(verbs, ["create", "bootstatus", "list", "shutdown", "delete"])

@@ -39,11 +39,28 @@ Paused percentages strictly between 0% and 100% may be applied to the measured
 duration of the matched media-share file, never a managed server.
 
 Completed movies are watched-state observations, not individual play counts.
-Only originally recorded episode rows become episode observations; imports need
+Only originally recorded episode rows become episode observations. For display
+in tracker-only mode, a single numbered episode with only parent IDs can match
+by show identity and season/episode coordinates, as with Trakt. Imports need
 matching, distinct episode and parent IDs plus matching coordinates. Bulk show
 completion and anime counters remain aggregate observations. The unknown-watch
 date sentinel (`1970-01-01T00:00:01Z`) stays unknown. No rewatches or episode order
 are invented, and PRO/VIP rewatch-session reads are not requested.
+
+Tracker-only display also looks up regular AniDB episodes in the public
+[AniBridge v3 mappings](https://github.com/anibridge/anibridge-mappings).
+Plozz downloads the catalog without sending history or account IDs, caches it
+for a week and can reuse a stale copy offline. Only unambiguous, reciprocal
+one-to-one ranges add TMDb season coordinates. A regular episode can match a
+TMDb special only when a direct mapping agrees with a reciprocal range through
+a regular TVDB season. Nonoverlapping absolute numbers
+within a season can match the same watch without increasing the series count.
+These aliases never enter Simkl snapshots or authorize sync writes.
+
+When mappings are cached, the tracker-only loader publishes the mapped history
+in one revision. A first download does not block the initial history. Unchanged
+reads reuse the installed index while the same connections and revision remain
+active. A mapping refresh can still update badges without new Simkl activity.
 
 The current detailed playback documentation uses `paused_at`; some published
 schemas still use `watched_at`. Both shapes can retain percentage observations,

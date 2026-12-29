@@ -384,8 +384,19 @@ batches of at most 50 IDs, using the same authenticated client. Only watch state
 is applied; membership order, artwork and identity remain from the collection
 response. Complementary aggregate fields retain the collection's known counts;
 unresolved or invalid totals fail the page rather than publishing guessed watch
-state. Complete aggregates require no extra request. Failed or missing metadata
+state. Complete aggregates skip member hydration. Failed or missing metadata
 also fails the page rather than publishing a false unwatched state.
+
+For series cards, the provider shares a short-lived Season 0 ID index from
+`/library/all?type=3&season.index=0` across rows. Current viewer leaf counts
+come from batched season metadata, never one request per poster. Only valid
+regular-episode totals replace the series count, progress and watched state.
+Season cards and specials-only shows use their own totals. Discover IDs are
+not local library keys and never participate in these lookups.
+Series and mixed libraries filter Unwatched and In Progress locally before
+pagination. Unwatched uses corrected series totals, while In Progress also
+checks episode resume positions.
+
 Both platforms browse members in the existing vertical library grid, fetching
 bounded pages on demand rather than loading a whole collection before first paint.
 Failures remain separate from empty results and expose retry.
