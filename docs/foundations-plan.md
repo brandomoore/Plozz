@@ -1,7 +1,11 @@
 # Plozz foundations (temporary plan)
 
-**Next check-in:** Confirm the phases before starting the Continue Watching
-pilot. No implementation has started. Defer new platforms until the final review.
+Make Plozz easier to understand, harder to implement incorrectly and easier
+to verify. Prefer observable evidence over assurances. Keep the process simple.
+
+**Next check-in:** Review the Continue Watching map entry and its evidence
+before expanding Phase 1. The pilot has not started. Defer new platforms until
+the final review.
 
 ## Working agreement
 
@@ -13,32 +17,40 @@ Adapt the tools as needed; these are principles, not permanent agent rules.
 
 ## Phases
 
-1. **Map.** Describe what users can do, how to reach it, what proves it works,
-   and which shared behavior it relies on. Mark unknowns rather than inferring
-   support from code or tests alone.
-2. **Simplify.** Check comments, documentation and workarounds against current
-   behavior. Remove misleading guidance and preserve non-obvious reasons.
-3. **Consolidate.** Give shared decisions one owner. Keep platform presentation
-   and provider capabilities distinct. Prefer existing modules and enforceable
-   boundaries over new packages or prose.
-4. **Verify.** Connect the map to repeatable user journeys, regression tests
-   and visual evidence. Model complex transitions where useful. Distinguish
-   observed results from untested combinations.
-5. **Sustain.** Make it easy to rerun affected journeys and detect stale map
-   entries. Keep only checks that help maintainers catch meaningful drift.
+1. **Map.** Start with user goals. Record prerequisites, entry points, repeatable
+   steps or commands, expected outcomes and shared dependencies. Run a real
+   journey now. Separate intended behavior, observations and untested paths.
+2. **Simplify.** Check comments, documentation and workarounds against intent
+   and evidence. Preserve non-obvious reasons. Flag possible regressions rather
+   than rewriting expectations to match the app.
+3. **Strengthen.** Give shared decisions one owner while respecting platform
+   presentation and provider capabilities. Prevent recurring mistakes through
+   existing APIs, types or automated checks before adding instructions.
+4. **Verify.** Expand coverage across entry points and failure cases. Capture
+   the action, visible result and relevant side effects. Show that a known
+   failure trips the check. Model complex transitions where useful.
+5. **Sustain.** Update affected entries alongside behavior changes. Automate
+   targeted reruns and periodically exercise the map against the running app.
+   Keep checks that catch meaningful drift.
 
 ## First pilot: Continue Watching
 
 Trace the user journey from Home, details and the player. Identify who decides
 which items appear, where playback resumes and what removal means. Compare
 platforms, profiles, media providers and trackers, including conflicting or
-missing progress. Separate intended differences from unexplained ones. Review
-one map entry and its evidence before mapping the rest of Plozz.
+missing progress. For example, resume a paused item, stop at a new position,
+then check the row and the expected server or tracker update on a test account.
+Report which paths ran, which were blocked and what remains untested.
 
-Reference: Lauren Tan's [feature map approach](https://youtu.be/O_zcc6Xl12g?t=613)
-and pstack's [creation](https://github.com/cursor/plugins/tree/main/pstack/skills/create-verification-skill)
-and [maintenance](https://github.com/cursor/plugins/tree/main/pstack/skills/maintain-verification-skill)
-skills.
+Use Lauren Tan's [feature map approach](https://youtu.be/O_zcc6Xl12g?t=613)
+and pstack skills for [creating verification journeys][create],
+[preventing repeat mistakes][structure] and [maintaining the map][maintain].
+Use Plozz's existing [device tools](agent-device-debugging.md) and
+[test runners](testing-policy.md) in place of Cursor-specific steps.
 
 **Cleanup:** At the final review, keep the living feature map, useful checks
 and verified guidance in their normal homes. Delete this plan and any links to it.
+
+[create]: https://github.com/cursor/plugins/blob/af458a9b16b38f5777f6961c27cd628910380dfa/pstack/skills/create-verification-skill/SKILL.md
+[structure]: https://github.com/cursor/plugins/blob/af458a9b16b38f5777f6961c27cd628910380dfa/pstack/skills/principle-encode-lessons-in-structure/SKILL.md
+[maintain]: https://github.com/cursor/plugins/blob/af458a9b16b38f5777f6961c27cd628910380dfa/pstack/skills/maintain-verification-skill/SKILL.md
