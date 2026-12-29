@@ -164,24 +164,35 @@ final class MacSeriesTests: XCTestCase {
             return try XCTUnwrap(pageScroll(hit))
         }
         let scroll = try detailScroll()
+        func episodeDocument(in view: NSView) -> NSView? {
+            if let row = view as? NSScrollView, row.bounds.height > 100,
+               let document = row.documentView, document.bounds.width > host.bounds.width {
+                return document
+            }
+            return view.subviews.lazy.compactMap { episodeDocument(in: $0) }.first
+        }
         let initial = scroll.contentView.bounds.origin
         scroll.documentView?.scroll(.init(x: 0, y: initial.y + 120))
         await Task.yield()
         XCTAssertGreaterThan(scroll.contentView.bounds.minY, initial.y + 20)
         for pinned in [false, true] {
+            var widths = Set([try XCTUnwrap(episodeDocument(in: scroll)).bounds.width])
             sidebar.toggle()
             let column = try XCTUnwrap(split.arrangedSubviews.first)
             let deadline = ContinuousClock.now + .seconds(3)
             func settled() -> Bool {
                 host.layoutSubtreeIfNeeded()
                 let edge = (column.layer?.presentation() ?? column.layer)?.frame.maxX ?? column.frame.maxX
-                return split.isSubviewCollapsed(column) != pinned && (!pinned || edge >= sidebar.width - 1) &&
+                return sidebar.fittingWidth == nil && split.isSubviewCollapsed(column) != pinned && (!pinned || edge >= sidebar.width - 1) &&
                     (column.layer?.animationKeys() ?? []).isEmpty && (split.layer?.animationKeys() ?? []).isEmpty
             }
             while !settled(), ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(16))
+                if let episodes = episodeDocument(in: scroll) { widths.insert(episodes.bounds.width) }
+                try await Task.sleep(for: .milliseconds(8))
             }
             XCTAssertTrue(settled())
+            widths.insert(try XCTUnwrap(episodeDocument(in: scroll)).bounds.width)
+            XCTAssertEqual(widths.count, 2, "Episodes should fit only the starting and landing widths: \(widths)")
             let current = try detailScroll()
             XCTAssertTrue(current === scroll)
             let offset = current.contentView.bounds.origin

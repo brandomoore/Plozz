@@ -495,6 +495,7 @@ struct MacBrowser: View {
                     .id(item.stablePresentationID)
             } else {
                 MacSourceDetail(root: library, owner: owner, item: item, opensSeries: route.opensSeries)
+                    .environment(sidebar)
                     .environment(\.macOpeningHero, route.homeOpening)
                     .environment(\.macHeroScroll, route.homeOpening == nil ? nil : heroScroll)
                     .environment(\.macBrowserPath, path)
@@ -3032,8 +3033,13 @@ struct MacCardRail<Cards: View>: View {
             if phase == .idle { scroll(to: target) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width - inset } action: { measured in
-            let target = isHome && !editingHome ? sidebar?.fittingWidth : nil
-            let width = target.map { $0 - inset } ?? measured
+            let target = editingHome ? nil : sidebar?.fittingWidth.map { $0 - inset }
+            // Keep loaded episode and cast cards moving with the divider. Refitting
+            // them on click competes with the first frame of the native slide.
+            if !isHome, viewportWidth != nil, let target, abs(measured - target) >= 0.5 {
+                return
+            }
+            let width = target ?? measured
             guard width != viewportWidth else { return }
             if viewportWidth == nil, let initialIndex, initialIndex > 0, !cells.isEmpty {
                 let fitted = MacRailLayout(width: width, preferredWidth: preferredWidth, scale: scale, home: isHome)
