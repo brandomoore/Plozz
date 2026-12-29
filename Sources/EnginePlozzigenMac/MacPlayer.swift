@@ -312,7 +312,10 @@ package final class MacPlayer {
         return Self.videoSize(for: selected, metadata: video.sourceMetadata)
     }
 
-    package var awaitingWindowFit = false
+    package var awaitingWindowFit: Bool {
+        get { timeline.awaitingWindowFit }
+        set { timeline.awaitingWindowFit = newValue }
+    }
 
     package var videoPresentationSizes: AnyPublisher<(display: CGSize, probe: CGSize, ready: Bool), Never> {
         let native = engine.$currentAVPlayerItem.map { item -> AnyPublisher<CGSize, Never> in
@@ -514,6 +517,7 @@ package final class MacPlayer {
     }
 
     private struct TimelineInteraction {
+        var awaitingWindowFit = false
         var preparingDiscResume = false
         var scrubbing = false
         var expanded = false
