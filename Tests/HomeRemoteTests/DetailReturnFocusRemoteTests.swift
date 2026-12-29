@@ -87,8 +87,17 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.2)
             assertSeriesRowFocused(row, in: app)
             XCTAssertEqual(first.frame.midY, position, accuracy: 2)
-            XCUIRemote.shared.press(.up)
+            try withImmediateRemoteInput {
+                XCUIRemote.shared.press(.up)
+                if row == "Official Trailer" {
+                    // A settled screenshot misses the mask slicing through the thumbnail.
+                    Thread.sleep(forTimeInterval: 0.2)
+                    capture("return in motion")
+                }
+            }
+            Thread.sleep(forTimeInterval: 1)
             XCTAssertTrue(play.hasFocus)
+            capture("returned hero")
         }
     }
 

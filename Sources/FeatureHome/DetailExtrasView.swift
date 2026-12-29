@@ -236,8 +236,7 @@ struct DetailExtrasView: View {
 }
 
 private struct MovieDetailStage: ViewModifier {
-    // Keep the first row reachable by native focus. Mask the part above the
-    // fold instead of moving the whole focus target offscreen.
+    // Keep the first row reachable by native focus even while the hero is up.
     private static let restingDrop: CGFloat = 685
     // The masked heading overlaps Resume, but the cards below it do not.
     static let headingInset: CGFloat = 44
@@ -255,6 +254,7 @@ private struct MovieDetailStage: ViewModifier {
         #if os(tvOS)
         if let receded, let onEntry {
             let opening = entrance?.blocksNavigation == true && entrance?.isClosing != true
+            let revealed = receded.wrappedValue
             content
                 .disabled(opening)
                 .background {
@@ -267,11 +267,17 @@ private struct MovieDetailStage: ViewModifier {
                 .background(alignment: .top) {
                     DetailRecededLogo(item: item, isReceded: receded)
                 }
+                // Fade the visible column as a unit. Keep the offscreen part
+                // opaque for native focus, with its edge fixed below the fold.
                 .mask {
-                    Rectangle()
-                        .padding(.horizontal, -600)
-                        .padding(.bottom, -600)
-                        .padding(.top, receded.wrappedValue ? -600 : 144)
+                    let drop = revealed ? 0 : Self.restingDrop
+                    ZStack {
+                        Rectangle().padding(-600).opacity(revealed ? 1 : 0)
+                        Rectangle()
+                            .padding(.horizontal, -600)
+                            .padding(.bottom, -600)
+                            .padding(.top, SeriesEpisodeBrowserLayout.heroOverlap - drop)
+                    }
                 }
                 .padding(.top, -SeriesEpisodeBrowserLayout.heroOverlap)
                 .modifier(SeriesRecedeOffset(isReceded: receded, restingOffset: Self.restingDrop))
