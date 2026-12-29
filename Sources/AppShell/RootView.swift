@@ -1269,7 +1269,8 @@ public struct RootView: View {
                 }
                 guard !Task.isCancelled else { return }
                 guard namespace == appState.profilesModel.activeNamespace else { continue }
-                if case .launching = appState.state { appState.bootstrap() }
+                await appState.bootstrapForLaunch()
+                guard !Task.isCancelled else { return }
             }
             appState.topShelfPublication.start()
             ScreenshotSeed.applyIfRequested(to: appState)

@@ -11,6 +11,31 @@ import MDBListService
 
 @MainActor
 final class StartupDeferralTests: XCTestCase {
+    private final class LaunchStore: SecureStore, @unchecked Sendable {
+        private let base = InMemorySecureStore()
+        private let lock = NSLock()
+        private var firstRosterReadOnMain: Bool?
+
+        func beginLaunch() { lock.withLock { firstRosterReadOnMain = nil } }
+        var launchedOnMain: Bool? { lock.withLock { firstRosterReadOnMain } }
+
+        func readString(for key: String) throws -> String? {
+            if key == "com.plozz.accounts.v2" {
+                lock.withLock {
+                    if firstRosterReadOnMain == nil { firstRosterReadOnMain = Thread.isMainThread }
+                }
+            }
+            return try base.readString(for: key)
+        }
+
+        func string(for key: String) -> String? { base.string(for: key) }
+        func setString(_ value: String, for key: String) throws { try base.setString(value, for: key) }
+        func insertStringIfAbsent(_ value: String, for key: String) throws -> Bool {
+            try base.insertStringIfAbsent(value, for: key)
+        }
+        func removeValue(for key: String) throws { try base.removeValue(for: key) }
+    }
+
     private final class StubHomeProvider: MediaProvider, @unchecked Sendable {
         let kind: ProviderKind = .jellyfin
         let session: UserSession
@@ -46,10 +71,11 @@ final class StartupDeferralTests: XCTestCase {
     }
 
     private func makeSeededStore(
+        secureStore: any SecureStore = InMemorySecureStore(),
         resume: [MediaItem] = [],
         latestItems: @escaping @Sendable () async -> [MediaItem] = { [] }
     ) throws -> (AccountStore, ProviderRegistry) {
-        let store = AccountStore(secureStore: InMemorySecureStore())
+        let store = AccountStore(secureStore: secureStore)
         let server = MediaServer(
             id: "srv-1",
             name: "Stub JF",
@@ -161,7 +187,8 @@ final class StartupDeferralTests: XCTestCase {
 
     func testHomePreloadRespectsAuthorizationAndReleasesStartupGateWhenLiveLoadSettles() async throws {
         let defaults = makeDefaults()
-        let (store, registry) = try makeSeededStore()
+        let secureStore = LaunchStore()
+        let (store, registry) = try makeSeededStore(secureStore: secureStore)
         let gate = StartupBackgroundWorkGate(fallbackDelay: .seconds(30))
         let appState = AppState(
             accountStore: store,
@@ -169,7 +196,9 @@ final class StartupDeferralTests: XCTestCase {
             profilesModel: ProfilesModel(store: ProfileStore(defaults: defaults)),
             startupBackgroundWorkGate: gate
         )
-        appState.bootstrap()
+        secureStore.beginLaunch()
+        await appState.bootstrapForLaunch()
+        XCTAssertEqual(secureStore.launchedOnMain, false)
         XCTAssertTrue(appState.isActiveProfileAuthorized)
         XCTAssertFalse(gate.isReleased, "Bootstrap must keep background work gated until Home settles")
 

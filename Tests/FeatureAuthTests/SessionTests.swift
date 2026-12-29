@@ -314,6 +314,8 @@ final class AccountStoreTests: XCTestCase {
         private let base = InMemorySecureStore()
         private let lock = NSLock()
         private var tokenReads = 0
+        private var shareReads = 0
+        var shareReadCount: Int { lock.withLock { shareReads } }
         private var tokenReadsFail = false
         private var metadataReadsFail = false
 
@@ -352,6 +354,9 @@ final class AccountStoreTests: XCTestCase {
         }
 
         func readString(for key: String) throws -> String? {
+            if key.hasPrefix("com.plozz.media-credential.v1.") {
+                lock.withLock { shareReads += 1 }
+            }
             if key.hasPrefix("com.plozz.account.token.") {
                 let shouldFail = lock.withLock {
                     tokenReads += 1
@@ -969,6 +974,33 @@ final class AccountStoreTests: XCTestCase {
             ).authentication,
             .password(username: "alice", password: "PASSWORD")
         )
+    }
+
+    func testLaunchAndPhotoRefreshReadEachShareCredentialOnce() throws {
+        let secure = CountingSecureStore()
+        let vault = MediaCredentialVault(secureStore: secure)
+        let journal = try CredentialMutationJournal(store: DurableLocalStateStore(secureStore: InMemorySecureStore()))
+        let store = AccountStore(secureStore: secure, mediaCredentialVault: vault, credentialJournal: journal)
+        let share = shareAccount()
+        let owner = account("owner")
+        try store.add(share, token: "fixture")
+        try store.add(owner, token: "server")
+        let peer = AccountStore(secureStore: secure, mediaCredentialVault: vault, credentialJournal: journal)
+        _ = peer.loadAccounts()
+        let before = secure.shareReadCount
+        var current = try XCTUnwrap(store.loadAccounts().first { $0.id == owner.id })
+        XCTAssertEqual(store.token(for: share.id), "fixture")
+        for id in ["one", "two", "three"] {
+            let url = try XCTUnwrap(URL(string: "https://fixture.invalid/\(id)"))
+            try store.updateAvatar(expected: current, url: url, homeUserID: id)
+            current.setPhoto(url, homeUserID: id)
+            XCTAssertTrue(store.sessionAccounts().contains(current))
+        }
+        XCTAssertEqual(secure.shareReadCount - before, 1)
+        XCTAssertTrue(peer.sessionAccounts().contains(current))
+        try peer.remove(id: share.id)
+        XCTAssertFalse(store.sessionAccounts().contains { $0.id == share.id })
+        XCTAssertNil(store.token(for: share.id))
     }
 
     func testSMBGuestCredentialRoundTripsAsAnonymous() throws {

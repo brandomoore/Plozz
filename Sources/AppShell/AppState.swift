@@ -1635,8 +1635,37 @@ public final class AppState {
         return registry
     }
 
-    /// Restores stored accounts and applies this device's startup sign-in policy.
+    @concurrent
+    private static func prepareAccounts(_ store: any AccountPersisting) async {
+        recoverAccounts(store)
+        guard !Task.isCancelled else { return }
+        _ = store.loadAccounts()
+    }
+
+    private nonisolated static func recoverAccounts(_ store: any AccountPersisting) {
+        do {
+            try store.recoverCredentialMutations()
+        } catch {
+            PlozzLog.auth.error("Credential recovery failed; incomplete shares remain hidden")
+        }
+    }
+
+    func bootstrapForLaunch() async {
+        guard case .launching = state, !Task.isCancelled else { return }
+        let namespace = profilesModel.activeNamespace
+        await Self.prepareAccounts(accountsProviders.accountStore)
+        guard case .launching = state, !Task.isCancelled,
+              namespace == profilesModel.activeNamespace else { return }
+        // Consume the generation-checked cache, not a roster captured across the await.
+        finishBootstrap(usePreparedSession: true)
+    }
+
     public func bootstrap() {
+        Self.recoverAccounts(accountsProviders.accountStore)
+        finishBootstrap(usePreparedSession: false)
+    }
+
+    private func finishBootstrap(usePreparedSession: Bool) {
         // Dev-only: start the main-thread responsiveness probe (no-op unless
         // PLZXMEM=1) so we can measure whether background share scans stall the UI.
         if perfHitchProbeTask == nil {
@@ -1645,13 +1674,8 @@ public final class AppState {
         if perfMemorySamplerTask == nil {
             perfMemorySamplerTask = BrowseDiagnostics.startSampler(label: "app")
         }
-        do {
-            try accountsProviders.accountStore.recoverCredentialMutations()
-        } catch {
-            PlozzLog.auth.error("Credential recovery failed; incomplete shares remain hidden")
-        }
         isBootstrapping = true
-        accountsProviders.reloadAccounts()
+        accountsProviders.reloadAccounts(usePreparedSession: usePreparedSession)
         isBootstrapping = false
         deferredBootstrapTasks.forEach { $0.cancel() }
         deferredBootstrapTasks.removeAll()

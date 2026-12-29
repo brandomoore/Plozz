@@ -232,14 +232,6 @@ final class UIKitGuideStationButton: UIButton {
         #endif
         accessibilityIdentifier = "live-tv-channel-\(snapshot.section.rawValue)-\(channel.number)"
         accessibilityLabel = channel.name
-        accessibilityValue = UIKitGuideLocalization.resolve("Channel \(channel.number)", locale: environment.locale)
-        if let selectionAction = snapshot.selectionAction {
-            accessibilityHint = UIKitGuideLocalization.resolve(selectionAction, locale: environment.locale)
-        } else if actions.selectForPreview != nil {
-            accessibilityHint = UIKitGuideLocalization.resolve("Play channel", locale: environment.locale)
-        } else {
-            accessibilityHint = UIKitGuideLocalization.resolve("Channel actions", locale: environment.locale)
-        }
         var traits: UIAccessibilityTraits = [.button]
         if snapshot.playing || snapshot.selectionMarked {
             traits.insert(.selected)
@@ -248,6 +240,24 @@ final class UIKitGuideStationButton: UIButton {
 
         applyVisualState(isFocusedNow: isFocused)
         setNeedsLayout()
+    }
+
+    // Resolve spoken copy on demand, not for every tile during a guide refresh.
+    override var accessibilityValue: String? {
+        get {
+            guard let snapshot, let environment else { return super.accessibilityValue }
+            return UIKitGuideLocalization.resolve("Channel \(snapshot.channel.number)", locale: environment.locale)
+        }
+        set { super.accessibilityValue = newValue }
+    }
+
+    override var accessibilityHint: String? {
+        get {
+            guard let snapshot, let environment else { return super.accessibilityHint }
+            let hint: LocalizedStringResource = actions?.selectForPreview != nil ? "Play channel" : "Channel actions"
+            return UIKitGuideLocalization.resolve(snapshot.selectionAction ?? hint, locale: environment.locale)
+        }
+        set { super.accessibilityHint = newValue }
     }
 
     private func configureRemoteLogo(url: URL?, prefersLight: Bool) {
@@ -519,6 +529,35 @@ final class UIKitGuideTileButton: UIButton {
         return formatter
     }()
 
+    override var accessibilityValue: String? {
+        get {
+            guard let snapshot, let environment else { return super.accessibilityValue }
+            switch kind {
+            case .program(let program):
+                let formatter = Self.accessibilityTimeFormatter
+                formatter.locale = environment.locale
+                formatter.calendar = environment.calendar
+                formatter.timeZone = environment.timeZone
+                let startStr = formatter.string(from: program.start)
+                let endStr = formatter.string(from: program.end)
+                return UIKitGuideLocalization.resolve("\(startStr) to \(endStr)", locale: environment.locale)
+            case .gap:
+                let gap = snapshot.gapState
+                if gap == .loading || gap == .unrequested || gap == .failed { return "" }
+                return UIKitGuideLocalization.resolve(gap.title, locale: environment.locale)
+            }
+        }
+        set { super.accessibilityValue = newValue }
+    }
+
+    override var accessibilityHint: String? {
+        get {
+            guard case .gap = kind, let snapshot, let environment else { return nil }
+            return UIKitGuideLocalization.resolve(snapshot.selectionAction ?? "Play channel", locale: environment.locale)
+        }
+        set { super.accessibilityHint = newValue }
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
@@ -643,13 +682,6 @@ final class UIKitGuideTileButton: UIButton {
             titleLabelView.numberOfLines = 1
             accessibilityIdentifier = "live-tv-program-\(snapshot.section.rawValue)-\(snapshot.channel.number)-\(program.id)"
             accessibilityLabel = program.title
-            Self.accessibilityTimeFormatter.locale = environment.locale
-            Self.accessibilityTimeFormatter.calendar = environment.calendar
-            Self.accessibilityTimeFormatter.timeZone = environment.timeZone
-            let startStr = Self.accessibilityTimeFormatter.string(from: program.start)
-            let endStr = Self.accessibilityTimeFormatter.string(from: program.end)
-            accessibilityValue = UIKitGuideLocalization.resolve("\(startStr) to \(endStr)", locale: environment.locale)
-            accessibilityHint = nil
 
         case .gap(let slotID, _):
             cornerRadius = metrics.rowRadius
@@ -657,13 +689,6 @@ final class UIKitGuideTileButton: UIButton {
             titleLabelView.numberOfLines = 2
             accessibilityIdentifier = "live-tv-channel-content-\(snapshot.section.rawValue)-\(snapshot.channel.number)-\(slotID ?? "whole")"
             accessibilityLabel = snapshot.channel.name
-            let gap = snapshot.gapState
-            if gap == .loading || gap == .unrequested || gap == .failed {
-                accessibilityValue = ""
-            } else {
-                accessibilityValue = UIKitGuideLocalization.resolve(gap.title, locale: environment.locale)
-            }
-            accessibilityHint = UIKitGuideLocalization.resolve(snapshot.selectionAction ?? "Play channel", locale: environment.locale)
         }
 
         layer.cornerRadius = continuesBeforeStart ? 0 : cornerRadius

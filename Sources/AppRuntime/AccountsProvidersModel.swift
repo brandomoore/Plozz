@@ -713,18 +713,20 @@ public final class AccountsProvidersModel {
     /// active profile. Reconciles the provider cache first, then fires
     /// `onActiveAccountsChanged` so the media-share runtime can update its
     /// preferred-account keys.
-    public func reloadAccounts(updatingServerAddressesFor addressAccountID: String? = nil) {
+    public func reloadAccounts(updatingServerAddressesFor addressAccountID: String? = nil, usePreparedSession: Bool = false) {
         try? prepareSourceRegistration()
         profilesModel.retryUnconfirmedAccountSelections()
         liveTVAuthorizationCache = [:]
         let removed = removedAccountIDs()
-        for account in accountStore.loadAccounts() where removed.contains(account.id) {
+        let roster = usePreparedSession ? accountStore.sessionAccounts() : accountStore.loadAccounts()
+        let revoked = roster.filter { removed.contains($0.id) }
+        for account in revoked {
             do { try accountStore.remove(id: account.id) }
             catch { PlozzLog.auth.error("Household account removal is pending local credential storage recovery") }
         }
         // Receipt of a household revocation denies use even if Keychain deletion
         // must be retried on a later reload.
-        let updated = accountStore.loadAccounts().filter { !removed.contains($0.id) }
+        let updated = revoked.isEmpty ? roster : accountStore.loadAccounts().filter { !removed.contains($0.id) }
         let viewer = AutomaticSignInStore.Session.ProfileAccess(profilesModel.activeProfile)
         let selectedIDs = Set(profilesModel.storedActiveAccountIDs(for: viewer.id) ?? [])
         if let addressAccountID,

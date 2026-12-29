@@ -196,7 +196,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
     }
 
     private func loadAccountsLocked() -> [Account] {
-        let result = visibleAccountsResultLocked()
+        let result = visibleAccountsResultLocked(primeShares: true)
         let accounts = result.accounts
         lastVisibleAccountIDs = Set(accounts.map(\.id))
         cachedVisibleAccounts = result.complete ? accounts : nil
@@ -313,7 +313,10 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
             return CachedToken(value: credential?.token ?? raw, isConfirmed: true, hasEmbyGrant: credential != nil)
         }
 
-        let credential = try mediaShareCredentialLocked(for: account)
+        return try shareToken(mediaShareCredentialLocked(for: account))
+    }
+
+    private func shareToken(_ credential: MediaShareCredentialEnvelope) -> CachedToken {
         let value: String?
         switch credential.authentication {
         case .anonymous, .noCredentials:
@@ -418,7 +421,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         if let cachedVisibleAccounts {
             accounts = cachedVisibleAccounts
         } else {
-            let result = visibleAccountsResultLocked()
+            let result = visibleAccountsResultLocked(primeShares: true)
             accounts = result.accounts
             lastVisibleAccountIDs = Set(accounts.map(\.id))
             self.cachedVisibleAccounts = result.complete ? accounts : nil
@@ -708,12 +711,21 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         defer { Self.processMutationLock.unlock() }
         lock.lock()
         defer { lock.unlock() }
+        synchronizeCredentialCacheGenerationLocked()
         var accounts = try persistedAccountsLockedThrowing()
         guard let index = accounts.firstIndex(where: { $0.id == expected.id }),
               accounts[index] == expected else { throw AppError.conflict }
+        let canReuseSession = cachedVisibleAccounts == accounts
         accounts[index].setPhoto(url, homeUserID: homeUserID)
         try saveAccountsLocked(accounts)
-        invalidateCredentialCacheAfterMutationLocked()
+        // Only the photo changed. Other stores must refresh their metadata, but
+        // the next photo in this batch need not reopen every share in the vault.
+        if canReuseSession {
+            cachedVisibleAccounts = accounts
+            observedCredentialCacheGeneration = Self.advanceCredentialCacheGeneration()
+        } else {
+            invalidateCredentialCacheAfterMutationLocked()
+        }
     }
 
     public func credential(accountID: String, revision: CredentialRevision) throws -> String {
@@ -1511,7 +1523,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         visibleAccountsResultLocked().accounts
     }
 
-    private func visibleAccountsResultLocked() -> (
+    private func visibleAccountsResultLocked(primeShares: Bool = false) -> (
         accounts: [Account],
         complete: Bool
     ) {
@@ -1528,9 +1540,11 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         let visible = persisted.filter { account in
             guard account.server.provider == .mediaShare else { return true }
             do {
-                _ = try mediaShareCredentialLocked(for: account)
+                let credential = try mediaShareCredentialLocked(for: account)
+                if primeShares { cachedTokens[account.id] = shareToken(credential) }
                 return true
             } catch {
+                if primeShares { cachedTokens.removeValue(forKey: account.id) }
                 complete = false
                 return false
             }
