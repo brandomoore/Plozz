@@ -475,6 +475,8 @@ public enum SettingsSearchCatalog {
               keywords: "show controls on tap touch surface touchpad transport overlay click", platform: .television),
         .init("version-selection", page: .playback, title: "Version selection",
               keywords: "choose select version edition video file quality ask automatically multiple versions"),
+        .init("version-display", page: .playback, title: "Version display",
+              keywords: "server formatting filename file name standard badges versions"),
         .init("remember-series-version", page: .playback, title: "Remember series version choices",
               keywords: "remember edition file choice episodes"),
         .init("autoplay-next-episode", page: .playback, title: "Autoplay next episode",

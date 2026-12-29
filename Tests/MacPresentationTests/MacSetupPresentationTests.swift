@@ -119,7 +119,8 @@ extension XCTestCase {
         }
     }
 
-    func renderedPoint(_ label: String, in host: NSView, capture name: String? = nil, wordOnly: Bool = false) async throws -> CGPoint {
+    func renderedPoint(_ label: String, in host: NSView, capture name: String? = nil, wordOnly: Bool = false,
+                       ready: @escaping (CGPoint) -> Bool = { _ in true }) async throws -> CGPoint {
         var labels: [String] = []
         let deadline = ContinuousClock.now + .seconds(4)
         repeat {
@@ -129,14 +130,17 @@ extension XCTestCase {
             labels = rows.compactMap { $0.topCandidates(1).first?.string }
             let exact = rows.last { $0.topCandidates(1).first?.string == label }
             if let row = exact ?? rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
-                if let name { try captureControl(bitmap, name: name) }
                 var box = row.boundingBox
                 if wordOnly, let text = row.topCandidates(1).first, let range = text.string.range(of: label) {
                     box = try XCTUnwrap(text.boundingBox(for: range)).boundingBox
                 }
                 let point = CGPoint(x: box.midX * host.bounds.width,
                                     y: (host.isFlipped ? 1 - box.midY : box.midY) * host.bounds.height)
-                return host.convert(point, to: nil)
+                let location = host.convert(point, to: nil)
+                if ready(location) {
+                    if let name { try captureControl(bitmap, name: name) }
+                    return location
+                }
             }
             // Let the sheet's main-actor work progress between full-window OCR passes.
             try await Task.sleep(for: .milliseconds(30))
@@ -492,7 +496,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 try click(window, at: .init(x: name.x, y: name.y + 68))
                 try await waitFor("Locked avatar bypassed the PIN prompt") { session.unlockRequest?.profile.id == locked.id }
                 XCTAssertNil(session.viewer)
-                _ = try await renderedPoint("Unlock", in: host, capture: "Chooser-PIN")
+                _ = try await renderedPoint("4-digit PIN", in: host, capture: "Chooser-PIN")
             }
         }
     }
@@ -533,7 +537,7 @@ final class MacSetupPresentationTests: XCTestCase {
             try await waitFor("The chooser dropped the first digit") {
                 firstView(NSSecureTextField.self, in: host)?.currentEditor()?.string.count == 1
             }
-            _ = try await renderedPoint("Unlock", in: host)
+            _ = try await renderedPoint("4-digit PIN", in: host)
             let centered = try await renderedPoint(locked.name, in: host, capture: "Inline-PIN-reduced-\(reduced)")
             XCTAssertEqual(centered.x, host.bounds.midX, accuracy: 16)
             XCTAssertNil(session.viewer)
@@ -542,17 +546,24 @@ final class MacSetupPresentationTests: XCTestCase {
                 !session.switchingProfile && firstView(NSSecureTextField.self, in: host) == nil
             }
             XCTAssertNil(session.viewer)
-            let restored = try await renderedPoint(locked.name, in: host)
+            let restored = try await renderedPoint(locked.name, in: host) {
+                reduced || (abs($0.x - start.x) <= 3 && abs($0.y - start.y) <= 3)
+            }
             XCTAssertEqual(restored.x, start.x, accuracy: 3)
             XCTAssertEqual(restored.y, start.y, accuracy: 3)
             try click(window, at: restored)
             try await waitForPINFocus(in: window, host: host)
             let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
             XCTAssertTrue(editor.string.isEmpty)
-            editor.insertText("0123", replacementRange: editor.selectedRange())
-            try await waitFor("PIN entry did not accept all four digits") { editor.string.count == 4 }
-            try sendPINKey("\r", code: 36, to: window)
-            try await waitFor("Return should open the selected profile") { session.viewer?.profileID == locked.id }
+            editor.insertText("0124", replacementRange: editor.selectedRange())
+            _ = try await renderedPoint("unlock this profile", in: host)
+            XCTAssertNil(session.viewer)
+            try await waitForPINFocus(in: window, host: host)
+            let retry = try XCTUnwrap(window.firstResponder as? NSTextView)
+            XCTAssertTrue(retry.string.isEmpty)
+            retry.insertText("012", replacementRange: retry.selectedRange())
+            try sendPINKey("3", code: 20, to: window)
+            try await waitFor("The fourth digit should open the selected profile") { session.viewer?.profileID == locked.id }
 
             session.select(profile: owner.id)
             session.select(profile: locked.id)
@@ -586,7 +597,6 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(session.unlockRequest).parental)
         let first = try XCTUnwrap(window.firstResponder as? NSTextView)
         first.insertText("2345", replacementRange: first.selectedRange())
-        try sendPINKey("\r", code: 36, to: window)
         try await waitFor("Expected the destination profile lock") { session.unlockRequest?.parental == false }
         try await waitForPINFocus(in: window, host: host)
         XCTAssertNil(window.attachedSheet)
@@ -753,6 +763,10 @@ final class MacSetupPresentationTests: XCTestCase {
             firstView(NSSecureTextField.self, in: host)?.currentEditor()?.string.count == 1
         }
         try attach(renderedShelf(host), name: "Plex-Unlock-Typing")
+        XCTAssertFalse(http.sentPaths.contains { $0.hasSuffix("/switch") })
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        editor.insertText("123", replacementRange: editor.selectedRange())
+        try await waitFor("Plex should check the completed PIN") { http.sentPaths.contains { $0.hasSuffix("/switch") } }
     }
 
     func testPlexChooserShowsTheHomeUsersOwnPhotoAndSelectsTheRightIdentity() async throws {

@@ -46,6 +46,10 @@ public struct ResolvedLogoTone: Equatable, Sendable {
         return coverage < 0.85 && chroma < 0.10 && (luminance < 0.22 || luminance > 0.85)
     }
 
+    package func needsHeroHalo(on background: HeroBackgroundSample) -> Bool {
+        abs(luminance - background.luminance) < 0.26 && perceptualDistance(to: background) < 0.40
+    }
+
     /// Weighted ("redmean") RGB distance, from zero (identical) to about three.
     package func perceptualDistance(to background: HeroBackgroundSample) -> Double {
         let rMean = (red + background.red) / 2

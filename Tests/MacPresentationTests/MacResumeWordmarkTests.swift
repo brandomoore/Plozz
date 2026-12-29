@@ -30,15 +30,17 @@ final class MacResumeWordmarkTests: XCTestCase {
 
     func testMatchingArtworkDeepensDimAndLiftsInkOnFirstWarmPaint() async throws {
         let bronze = Color(red: 0.52, green: 0.30, blue: 0.12)
-        let mark = try bitmap(bronze)
+        let mark = try bitmap(bronze.frame(width: 80, height: 50).clipShape(Capsule()))
         let matching = try bitmap(bronze)
         let night = try bitmap(Color.white.overlay { Color.black.frame(width: 80, height: 60) })
-        await MacResumeWordmark.logos.sample(for: mark)?.resolve()
+        let sample = try XCTUnwrap(MacPreparedLogo.samples.sample(for: mark))
+        await sample.resolve()
+        let prepared = try XCTUnwrap(sample.value)
         await MacResumeWordmark.backdrops.sample(for: matching)?.resolve()
         await MacResumeWordmark.backdrops.sample(for: night)?.resolve()
 
         func render(_ backdrop: CGImage) throws -> NSBitmapImageRep {
-            let view = MacResumeWordmark(logo: mark, title: "", pending: false, backdropPixels: backdrop)
+            let view = MacResumeWordmark(logo: prepared, title: "", pending: false, backdropPixels: backdrop)
                 .frame(width: 300, height: 225)
                 .background(.white)
             return NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: view).cgImage))
@@ -59,9 +61,9 @@ final class MacResumeWordmarkTests: XCTestCase {
             Color.white.frame(width: 10)
             Color.black.frame(width: 30)
         }.frame(height: 20))
-        let sample = try XCTUnwrap(MacResumeWordmark.logos.sample(for: logo))
+        let sample = try XCTUnwrap(MacPreparedLogo.samples.sample(for: logo))
         await sample.resolve()
-        let tone = try XCTUnwrap(sample.value)
+        let tone = try XCTUnwrap(sample.value?.tone)
         XCTAssertEqual(tone.brightInk, 0.25, accuracy: 0.01)
         XCTAssertEqual(tone.luminance, 0.25, accuracy: 0.01)
         XCTAssertEqual(tone.coverage, 1, accuracy: 0.01)

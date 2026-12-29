@@ -31,6 +31,7 @@ public enum ProfileSettingsTransfer {
     /// Deliberately EXCLUDED:
     ///  - `com.plozz.uiDensity` (touch vs. TV density — platform-specific)
     ///  - `com.plozz.nightShift` (each profile configures Circadian Mode per device)
+    ///  - `com.plozz.seasonPickerStyle` (season navigation varies by device)
     ///  - `navigationStyle` (tab bar vs. sidebar — platform-specific)
     ///  - `preventsAccidentalExit` (tvOS remote behavior — platform-specific)
     ///  - `detailZoomEnabled` (retired title-transition preference)
@@ -133,6 +134,10 @@ public enum ProfileSettingsTransfer {
     /// unchanged: native collections use lossless sorted XML during capture,
     /// while a non-JSON `Data` blob is left as its (stable) bytes.
     static func canonicalize(_ value: Any, baseKey: String? = nil) -> Any {
+        if baseKey == DetailPageSettingsStore.baseKey, var detail = value as? [String: Any] {
+            detail.removeValue(forKey: "seasonPickerStyle")
+            return detail
+        }
         guard let data = value as? Data else { return value }
         guard var object = try? JSONSerialization.jsonObject(
             with: data, options: [.fragmentsAllowed]) else { return value }
@@ -160,10 +165,7 @@ public enum ProfileSettingsTransfer {
     ) {
         for base in transferableBaseKeys {
             guard let data = entries[base] else { continue }
-            guard let unwrapped = try? PropertyListSerialization.propertyList(
-                from: data, options: [], format: nil
-            ) as? [Any], let value = unwrapped.first else { continue }
-            defaults.set(canonicalize(value, baseKey: base), forKey: SettingsKey.scoped(base, namespace: namespace))
+            applyOne(baseKey: base, blob: data, namespace: namespace, defaults: defaults)
         }
     }
 
@@ -176,6 +178,9 @@ public enum ProfileSettingsTransfer {
         guard transferableBaseKeys.contains(baseKey) else { return }
         guard let unwrapped = try? PropertyListSerialization.propertyList(
             from: blob, options: [], format: nil) as? [Any], let value = unwrapped.first else { return }
+        if baseKey == DetailPageSettingsStore.baseKey {
+            DetailPageSettingsStore(defaults: defaults, namespace: namespace).preserveLegacyPicker()
+        }
         defaults.set(canonicalize(value, baseKey: baseKey), forKey: SettingsKey.scoped(baseKey, namespace: namespace))
     }
 
@@ -186,6 +191,9 @@ public enum ProfileSettingsTransfer {
     ) {
         guard transferableBaseKeys.contains(baseKey) else { return }
         let key = SettingsKey.scoped(baseKey, namespace: namespace)
+        if baseKey == DetailPageSettingsStore.baseKey {
+            DetailPageSettingsStore(defaults: defaults, namespace: namespace).preserveLegacyPicker()
+        }
         if baseKey == ArtworkSettingsStore.storageKey || baseKey == CardCaptionSettingsStore.storageKey {
             // An inactive profile may never have loaded these stores. A synced
             // reset is authoritative, not permission to import legacy settings again.

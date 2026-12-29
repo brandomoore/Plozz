@@ -927,7 +927,9 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 return projectingWatchHistory(item)
             }
         }
-        if kind == .jellyfin, dto.isIndexedSingleVideoFile {
+        if kind == .jellyfin, item.kind == .movie, dto.Path?.lowercased().hasSuffix(".strm") == true {
+            item.filePresentationEvidence = .streamPointer(filePresentationRevision(dto))
+        } else if kind == .jellyfin, dto.isIndexedSingleVideoFile {
             do {
                 let streams = try await client.primaryFileStreams(userID: session.userID, item: dto)
                 if !streams.isEmpty {
@@ -2616,6 +2618,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 isInterlaced: v.IsInterlaced,
                 width: v.Width,
                 height: v.Height,
+                displayAspectRatio: v.AspectRatio?.value,
                 bitDepth: v.BitDepth,
                 bitrate: v.BitRate,
                 frameRate: v.RealFrameRate ?? v.AverageFrameRate,

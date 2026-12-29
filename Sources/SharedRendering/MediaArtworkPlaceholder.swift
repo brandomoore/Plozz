@@ -90,6 +90,13 @@ public struct MediaArtworkPlaceholder: View {
     }
 }
 
+public extension View {
+    func missingLibraryArtwork() -> some View {
+        MediaArtworkPlaceholder(symbol: .media).opacity(0.92)
+            .background { saturation(0).opacity(0.25) }
+    }
+}
+
 package struct ArtworkPlaceholderContent<Symbol: View>: View {
     let title: Text?
     let foreground: Color

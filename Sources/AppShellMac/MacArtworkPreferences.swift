@@ -68,7 +68,7 @@ extension MacMetadataRuntime {
     }
 
     func onlineArtwork(for item: MediaItem, placements: [ArtworkPlacement], language: String,
-                       session: MacSession, area: ArtworkArea? = nil) async -> URL? {
+                       session: MacSession, area: ArtworkArea? = nil, prefersPortraitHero: Bool = false) async -> URL? {
         guard item.supportsExternalArtworkLookup, let root = session.library,
               let owner = root.source(item.sourceAccountID) else { return nil }
         let revision = credentialRevision
@@ -84,7 +84,9 @@ extension MacMetadataRuntime {
         guard authorized() else { return nil }
         let policy = providers.settings.artworkPolicyIdentity
         let url: URL?
-        if let placement = placements.first, placements.count == 1,
+        if prefersPortraitHero {
+            url = await artwork.portraitHeroArtworkURL(for: item, language: language)
+        } else if let placement = placements.first, placements.count == 1,
            (area == .home && placement == .homeHero) || (area == .details && placement == .detailBackdrop) {
             url = await artwork.heroArtworkURL(for: item, placement: placement, language: language)
         } else {
@@ -234,6 +236,7 @@ struct MacArtworkLookup: Equatable {
     let account: String?
     let owner: String?
     let placements: [ArtworkPlacement]
+    let prefersPortraitHero: Bool
     let policy: MetadataProviderSettings
     let revision: Int
     let locale: String
@@ -242,18 +245,23 @@ struct MacArtworkLookup: Equatable {
     let title: String // l10n:content — provider title used for artwork matching
     let year: Int?
     let kind: MediaItemKind
+    let seriesID: String?
+    let parentTitle: String?
 
     @MainActor static func lookup(_ item: MediaItem, area: ArtworkArea, placements: [ArtworkPlacement],
-                                  local: [ArtworkReference], session: MacSession, locale: Locale) -> Self? {
+                                  local: [ArtworkReference], session: MacSession, locale: Locale,
+                                  prefersPortraitHero: Bool = false) -> Self? {
         let runtime = session.metadata
         let preferences = session.viewer?.cards.artwork ?? .default
-        guard preferences.prefersOnlineArtwork(in: area, placement: placements.first) || local.isEmpty,
+        // A library logo can decode successfully but contain no usable ink.
+        guard placements == [.logo] || preferences.prefersOnlineArtwork(in: area, placement: placements.first) || local.isEmpty,
               !session.spoilers.shouldHideThumbnail(for: item), item.supportsExternalArtworkLookup,
               runtime.mayResolveArtwork(item, in: session) else { return nil }
         return Self(item: item.stablePresentationID, account: item.sourceAccountID, owner: session.library?.contextID,
-                    placements: placements, policy: runtime.providers.settings,
+                    placements: placements, prefersPortraitHero: prefersPortraitHero, policy: runtime.providers.settings,
                     revision: runtime.credentialRevision, locale: locale.identifier, area: area,
-                    identifiers: item.providerIDs, title: item.title, year: item.productionYear, kind: item.kind)
+                    identifiers: item.providerIDs, title: item.title, year: item.productionYear, kind: item.kind,
+                    seriesID: item.seriesID, parentTitle: item.parentTitle)
     }
 }
 
@@ -268,6 +276,7 @@ struct MacPreferredArtwork<Content: View>: View {
     let area: ArtworkArea
     let placements: [ArtworkPlacement]
     let local: [ArtworkReference]
+    var prefersPortraitHero = false
     var loading: MacPreferredArtworkLoading = .showLibraryWhilePending
     @ViewBuilder let content: ([ArtworkReference]) -> Content
     @Environment(MacSession.self) private var session
@@ -277,7 +286,8 @@ struct MacPreferredArtwork<Content: View>: View {
     var body: some View {
         let runtime = session.metadata
         let scope = loading == .skipLookup ? nil : MacArtworkLookup.lookup(
-            item, area: area, placements: placements, local: local, session: session, locale: locale
+            item, area: area, placements: placements, local: local, session: session, locale: locale,
+            prefersPortraitHero: prefersPortraitHero
         )
         let supplemental = resolved.flatMap { $0.0 == scope ? $0.1 : nil }
         let pending = scope != nil && resolved?.0 != scope
@@ -287,7 +297,8 @@ struct MacPreferredArtwork<Content: View>: View {
             .task(id: scope) {
                 guard let scope else { resolved = nil; return }
                 let url = await runtime.onlineArtwork(for: item, placements: placements,
-                                                      language: scope.locale, session: session, area: area)
+                                                      language: scope.locale, session: session, area: area,
+                                                      prefersPortraitHero: scope.prefersPortraitHero)
                 guard !Task.isCancelled else { return }
                 resolved = (scope, url)
             }

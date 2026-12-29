@@ -1070,6 +1070,28 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertEqual(MacViewer(profileID: "Guest", defaults: defaults).detailPage.settings.seasonPickerStyle, .tabs)
     }
 
+    func testSeasonPickerStaysOnDeviceWhenDetailSettingsSync() throws {
+        let macSuite = UUID().uuidString
+        let phoneSuite = UUID().uuidString
+        let mac = try XCTUnwrap(UserDefaults(suiteName: macSuite))
+        let phone = try XCTUnwrap(UserDefaults(suiteName: phoneSuite))
+        defer {
+            mac.removePersistentDomain(forName: macSuite)
+            phone.removePersistentDomain(forName: phoneSuite)
+        }
+        let local = DetailPageSettingsModel(store: DetailPageSettingsStore(defaults: mac, namespace: "viewer"))
+        local.settings.seasonPickerStyle = .adaptive
+        XCTAssertNil(ProfileSettingsTransfer.capture(namespace: "viewer", defaults: mac)[DetailPageSettingsStore.baseKey])
+        let remote = DetailPageSettingsStore(defaults: phone, namespace: "viewer")
+        remote.save(.init(showsHeaderRatings: false, seasonPickerStyle: .menu))
+        let snapshot = ProfileSettingsTransfer.capture(namespace: "viewer", defaults: phone)
+        ProfileSettingsTransfer.apply(snapshot, namespace: "viewer", defaults: mac)
+        let restored = DetailPageSettingsStore(defaults: mac, namespace: "viewer").load()
+        XCTAssertEqual(restored.seasonPickerStyle, .adaptive)
+        XCTAssertFalse(restored.showsHeaderRatings)
+        XCTAssertEqual(remote.load().seasonPickerStyle, .menu)
+    }
+
     func testDetailHeaderControlsPersistWithoutChangingHomeOrAnotherProfile() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

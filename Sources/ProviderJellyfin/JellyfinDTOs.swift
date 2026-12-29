@@ -1,3 +1,4 @@
+import CoreModels
 import Foundation
 
 // MARK: - Jellyfin API DTOs
@@ -454,6 +455,7 @@ struct MediaStreamDto: Decodable {
     // Video facts
     let Width: Int?
     let Height: Int?
+    let AspectRatio: VideoRatio?
     let BitDepth: Int?
     let BitRate: Int?
     let RealFrameRate: Double?

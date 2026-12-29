@@ -53,7 +53,16 @@ public struct SeriesSeasonPicker<Style: ButtonStyle, ContextActions: View>: View
         case .tabs:
             tabs
         case .menu:
-            menu.padding(.horizontal, horizontalInset)
+            if seasons.count == 1, let season = seasons.first {
+                SeasonMenuLabel(title: season.title, showsIndicator: false)
+                    .accessibilityAddTraits(.isHeader)
+                    #if os(macOS)
+                    .contextMenu { contextActions(season.id) }
+                    #endif
+                    .padding(.horizontal, horizontalInset)
+            } else if !seasons.isEmpty {
+                menu.padding(.horizontal, horizontalInset)
+            }
         case .adaptive where seasons.count > 1:
             ViewThatFits(in: .horizontal) {
                 tabsFootprint
@@ -116,7 +125,7 @@ public struct SeriesSeasonPicker<Style: ButtonStyle, ContextActions: View>: View
                 }
             }
         } label: {
-            SeasonMenuLabel(title: currentTitle)
+            SeasonMenuLabel(title: currentTitle, showsIndicator: true)
         }
         #if os(macOS)
         .menuStyle(.button)
@@ -142,6 +151,7 @@ public struct SeriesSeasonPicker<Style: ButtonStyle, ContextActions: View>: View
 private struct SeasonMenuLabel: View {
     @Environment(\.themePalette) private var palette
     let title: Text
+    let showsIndicator: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -151,10 +161,12 @@ private struct SeasonMenuLabel: View {
                 #endif
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(palette.secondaryText)
-                .accessibilityHidden(true)
+            if showsIndicator {
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(palette.secondaryText)
+                    .accessibilityHidden(true)
+            }
         }
         .foregroundStyle(palette.primaryText)
         #if os(macOS)

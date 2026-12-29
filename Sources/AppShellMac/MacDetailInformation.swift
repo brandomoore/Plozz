@@ -46,25 +46,19 @@ struct MacDetailInformation: View {
                     }
                     if !scores.isEmpty || guidance != nil {
                         section("Ratings") {
-                            if !scores.isEmpty {
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 112 * scale), spacing: 10,
-                                                            alignment: .topLeading)], spacing: 10) {
-                                    ForEach(scores) { score in
-                                        VStack(alignment: .leading, spacing: 8) {
-                                            Text(verbatim: score.displayName).font(.subheadline).foregroundStyle(.secondary)
-                                            MacHeroScore(score: score, scale: scale, showsProviderName: false).font(.headline)
-                                        }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(12)
-                                        .background(.quaternary, in: CardGeometry.card)
-                                        .accessibilityElement(children: .ignore)
-                                        .accessibilityLabel("\(score.displayName) rating \(score.displayValue)")
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 136 * scale), spacing: 10,
+                                                        alignment: .topLeading)], spacing: 10) {
+                                ForEach(scores) { score in
+                                    MacRatingTile(name: score.displayName, scale: scale) {
+                                        MacHeroScore(score: score, scale: scale, showsProviderName: false)
                                     }
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel("\(score.displayName) rating \(score.displayValue)")
                                 }
-                            }
-                            if let guidance {
-                                MacFamilyGuidanceTile(item: guidanceItem, summary: guidance)
-                                    .id(item.stablePresentationID)
+                                if let guidance {
+                                    MacFamilyGuidanceTile(item: guidanceItem, summary: guidance, scale: scale)
+                                        .id(item.stablePresentationID)
+                                }
                             }
                         }
                     }
@@ -111,6 +105,23 @@ struct MacDetailInformation: View {
                 .accessibilityElement(children: .combine)
             }
         }
+    }
+}
+
+struct MacRatingTile<Value: View>: View {
+    let name: String
+    let scale: CGFloat
+    @ViewBuilder let value: Value
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: name).font(.subheadline).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.85)
+            value.font(.headline).frame(minHeight: RatingSourceMetrics.regularSize * scale)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.quaternary, in: CardGeometry.card)
     }
 }
 #endif

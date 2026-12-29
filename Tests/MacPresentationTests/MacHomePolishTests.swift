@@ -24,7 +24,7 @@ final class MacHomePolishTests: XCTestCase {
         let protected = MacHeroCopy(item: episode, detail: true, spoilers: .init(isEnabled: true))
         XCTAssertEqual(protected.title, "Ocean currents")
         XCTAssertNil(protected.summary)
-        XCTAssertNil(protected.logoURL)
+        XCTAssertTrue(protected.logoReferences.isEmpty)
         episode.seriesSynopsis = MediaSeriesSynopsis(series: series.taggingSource("second"))
         XCTAssertNil(MacHeroCopy(item: episode, detail: false, spoilers: .default).summary)
     }

@@ -1,12 +1,14 @@
-import CoreModels
-import FeatureHomeCore
+@testable import CoreModels
 import Observation
+import XCTest
+@testable import TrackerRuntime
+#if SWIFT_PACKAGE
+import FeatureHomeCore
 import ProviderJellyfin
 import TraktService
-import XCTest
 @testable import AppRuntime
 @testable import TestSupportNetworking
-@testable import TrackerRuntime
+#endif
 
 @MainActor
 final class TrackerWatchHistoryLoaderTests: XCTestCase {
@@ -62,6 +64,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
 
     private enum WaitError: Error { case timedOut }
 
+    #if SWIFT_PACKAGE
     func testJellyfinRailMarkWatchedSurvivesChangingTraktTotalsAndReopening() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let library = RecordingHTTPClient(), detail = RecordingHTTPClient()
@@ -174,6 +177,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         XCTAssertEqual(reopened.episodes(for: "s")?.first?.isPlayed, true)
         XCTAssertFalse((library.sentPaths + detail.sentPaths).contains { $0.contains("PlayedItems") })
     }
+    #endif
 
     func testSimklAnimeDisplayMapsOnlyExplicitSeasonRangesAndOffsets() throws {
         let mappings = try AnimeEpisodeMappings(data: Data("""

@@ -6,12 +6,16 @@ import Observation
 @Observable
 final class DetailPlaybackInventoryState {
     var noStreamItemIDs: Set<String> = []
+    var failedMovieCheckID: String?
+    var movieRelease: ExternalTitleAvailability?
     var authoritativeSourceIDs: Set<String> = []
     var retryingItemIDs: Set<String> = []
     var retryError: LocalizedStringResource?
 
     func reset() {
         noStreamItemIDs.removeAll()
+        failedMovieCheckID = nil
+        movieRelease = nil
         authoritativeSourceIDs.removeAll()
         retryingItemIDs.removeAll()
         retryError = nil

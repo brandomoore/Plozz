@@ -573,7 +573,10 @@ joining another file's channel count to the winning codec. Companion text omits 
 facts, retaining edition/source quality, size, bit depth and bitrate/runtime.
 The smaller badges sit below the release filename and wrap for narrow widths
 and Dynamic Type. The dialog uses native rounded rectangle buttons rather than
-capsules. Every version picker shares `CoreUI.MediaVersionChoiceButton`.
+capsules. TV and mobile version cards share `CoreUI.MediaVersionChoiceButton`.
+`PickerPresentation.serverDescription` keeps usable provider text separate from
+the filename. The profile's `useServerVersionFormatting` preference only affects
+display; a missing or unsafe description leaves the standard card intact.
 Audio-language chips list reported languages, not an assertion that no other
 languages exist. Providers can supplement stream language codes with explicitly
 named source-description languages via `MediaSourceDisplayName.declaredAudioLanguages`.

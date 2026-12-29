@@ -46,6 +46,8 @@ struct DetailHeroView: View, Equatable {
             && lhs.spoilerSettings == rhs.spoilerSettings
             && lhs.playTitle == rhs.playTitle
             && lhs.showsPlayPlaceholder == rhs.showsPlayPlaceholder
+            && lhs.movieStreamCheck == rhs.movieStreamCheck
+            && lhs.movieRelease == rhs.movieRelease
             && lhs.isRetryingPlaybackInventory == rhs.isRetryingPlaybackInventory
             && lhs.allowsDeferredActivation == rhs.allowsDeferredActivation
             && lhs.deferredActionOwner == rhs.deferredActionOwner
@@ -151,6 +153,8 @@ struct DetailHeroView: View, Equatable {
     var onPlayDisc: ((DiscPlaybackBehavior) -> Void)? = nil
     var onPlayExternal: ((ExternalPlayer) -> Void)? = nil
     var showsPlayPlaceholder: Bool = false
+    var movieStreamCheck: ItemDetailViewModel.MovieStreamCheck?
+    var movieRelease: ExternalTitleAvailability?
     var onRetryPlaybackInventory: (() -> Void)?
     var isRetryingPlaybackInventory = false
     /// The parent cancels deferred input when covered or when episode browsing changes the target.
@@ -962,11 +966,12 @@ struct DetailHeroView: View, Equatable {
                 .detailEntranceStage(.metadata)
             }
             .padding(.trailing, showsCreditColumn ? Self.creditColumnWidth + 60 : 0)
+            let release = movieRelease?.primaryLine()
             if isDiscoveryItem
                 ? (showsRequestPill
                     || onPlayTrailer != nil
                     || heroWatchlistAction != nil || personalRatingMenu != nil)
-                : ((playTitle != nil && onPlay != nil) || showsPlayPlaceholder || onPlayTrailer != nil || hasHeroActionButtons) {
+                : ((playTitle != nil && onPlay != nil) || showsPlayPlaceholder || release != nil || onPlayTrailer != nil || hasHeroActionButtons) {
                 HStack(spacing: 24) {
                     if isDiscoveryItem {
                         // Discovery keeps library-only actions suppressed but a
@@ -992,6 +997,8 @@ struct DetailHeroView: View, Equatable {
                     } else {
                     if (playTitle != nil && onPlay != nil) || showsPlayPlaceholder {
                         playButton(title: playTitle ?? "Play", action: onPlay)
+                    } else if let release {
+                        movieReleaseLabel(release)
                     }
                     if onPlayTrailer != nil {
                         Button { trailerFullscreenButtonRequest &+= 1 } label: {
@@ -1254,6 +1261,24 @@ struct DetailHeroView: View, Equatable {
 
     }
 
+    private func movieReleaseLabel(_ title: LocalizedStringResource) -> some View {
+        let today = Calendar.current.startOfDay(for: Date())
+        let dated = movieRelease?.releaseEvents.contains { $0.date >= today } == true
+        return HStack(spacing: 12) {
+            if dated { Image(systemName: "calendar").accessibilityHidden(true) }
+            Text(title)
+        }
+        .font(.callout.weight(.medium))
+        .foregroundStyle(Color.primary.opacity(0.8))
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .padding(.horizontal, 28)
+        .frame(minHeight: 68)
+        .background(Color.primary.opacity(0.09), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.11)))
+        .accessibilityIdentifier("detail-movie-release")
+    }
+
     private var primaryActionScope: PrimaryActionScope {
         let root = backdropItem ?? item
         return PrimaryActionScope(
@@ -1297,6 +1322,7 @@ struct DetailHeroView: View, Equatable {
         }
         switch pending.kind {
         case .play:
+            guard movieStreamCheck == nil else { cancelPendingPrimaryAction(); return }
             if let onRetryPlaybackInventory, !isRetryingPlaybackInventory {
                 preparePrimaryAction()
                 onRetryPlaybackInventory()
@@ -1424,7 +1450,7 @@ struct DetailHeroView: View, Equatable {
         let liveResumeText = opensMenu ? nil : resumeText
         let sizingText = reservedResumeText ?? liveResumeText
         let button = Button {
-            guard !isRetryingPlaybackInventory, pendingPrimaryAction == nil else { return }
+            guard movieStreamCheck != .checking, !isRetryingPlaybackInventory, pendingPrimaryAction == nil else { return }
             if let onRetryPlaybackInventory {
                 preparePrimaryAction()
                 onRetryPlaybackInventory()
@@ -1440,7 +1466,9 @@ struct DetailHeroView: View, Equatable {
                 if let sizingText, !opensMenu, onRetryPlaybackInventory == nil {
                     playResumeSizer(remaining: sizingText).hidden()
                 }
-                if onRetryPlaybackInventory != nil {
+                if movieStreamCheck == .failed {
+                    Label("Try Again", systemImage: "arrow.clockwise")
+                } else if onRetryPlaybackInventory != nil {
                     NoStreamsButtonLabel(
                         isLoading: isRetryingPlaybackInventory,
                         onLight: playButtonHasFocus || colorScheme == .light

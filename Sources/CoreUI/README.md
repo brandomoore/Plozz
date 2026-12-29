@@ -637,9 +637,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   ownership. `MediaVersionPicker` supplies the sheet used by mobile playback
   and hero context-menu actions; context menus link to it rather than rendering
   a second text-only version list.
-  The full filename is visible directly above the badges, wrapping without a line
-  cap. Preserve its separators, technical suffix, release group and extension;
-  no abbreviated title or extra File menu is needed.
+  Plozz Standard keeps the filename on one line above the badges. On TV, long
+  filenames scroll on focus with player timing, or wrap with Reduce Motion.
+  On touch screens, swipe horizontally to read the remainder. Only version
+  cards tint dynamic range and audio formats; hero badges stay neutral.
   On iOS/iPadOS, version sheets use an inline centered navigation title and a
   leading native X close action, with no bottom Cancel button. The pre-play X
   cancels the pending playback choice; tvOS retains its existing dialog controls.
@@ -653,10 +654,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   than the oversized native TV title.
   Edition/size, source quality, bitrate and runtime share one naturally wrapping
   summary instead of separate size-only or runtime-only rows on either platform.
-  Release filenames preserve their original script and wrap to their full height,
-  including at accessibility text sizes; they have no two-line truncation cap.
-  Display-only break opportunities after dots/underscores prevent an orphaned
-  `Spider-` prefix. Stored filenames and accessibility labels remain unchanged.
+  Server Formatting replaces all three rows with the server's original display
+  text when available, preserving line breaks. Selection and focus are unchanged.
   Language chips prioritize the profile's explicit audio language, or the device
   language when no explicit preference is set. Only reported matches move first;
   otherwise the source order stays unchanged. The additional-language count stays
@@ -760,6 +759,12 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   Detail pages on iOS/iPadOS and tvOS keep that text invisible during the initial
   logo lookup and decoding, rather than flashing it before the logo arrives.
   Titles with no logo sources show text immediately; cached logos also paint immediately.
+
+  `SharedRendering.LogoResolver` selects the first usable prepared logo on
+  Mac, iPhone, iPad and Apple TV. Both lookup APIs use the same localized
+  series subject for episodes. Native adapters own authorized image access
+  and bitmap caches; a denied request stops rather than trying another source.
+  The tvOS Showcase highlight-preserving lift stays specific to that surface.
 
   `ArtworkPresentationPolicy` and `MediaArtworkSource` own source ordering;
   `MediaArtworkSource.heroFallback` supplies the same placement-aware online

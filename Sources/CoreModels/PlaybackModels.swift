@@ -137,6 +137,26 @@ public struct MediaTrack: Hashable, Identifiable, Sendable {
     }
 }
 
+/// Providers send ratios as numbers, decimal strings or pairs such as 16:9.
+package struct VideoRatio: Decodable, Sendable {
+    package let value: Double?
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let number = try? container.decode(Double.self) {
+            value = number.isFinite && number > 0 ? number : nil
+            return
+        }
+        let text = (try? container.decode(String.self)) ?? ""
+        let parts = text.components(separatedBy: CharacterSet(charactersIn: ":/"))
+        let numbers = parts.compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count <= 2, numbers.count == parts.count,
+              numbers.allSatisfy({ $0.isFinite && $0 > 0 }) else { value = nil; return }
+        let ratio = numbers.count == 2 ? numbers[0] / numbers[1] : numbers[0]
+        value = ratio.isFinite && ratio > 0 ? ratio : nil
+    }
+}
+
 /// Source-of-truth media facts a provider knows about the *original* file,
 /// independent of how it ends up being streamed (direct vs transcode).
 ///
@@ -160,6 +180,8 @@ public struct MediaSourceMetadata: Hashable, Sendable, Codable {
         public var isInterlaced: Bool?
         public var width: Int?
         public var height: Int?
+        /// Display geometry, independent of encoded pixels and resolution badges.
+        public var displayAspectRatio: Double?
         /// Bits per luma sample, e.g. `8`, `10`, `12`. AVPlayer cannot decode
         /// 10-bit **H.264** (High 10), so this drives an on-device engine fallback.
         public var bitDepth: Int?
@@ -185,6 +207,7 @@ public struct MediaSourceMetadata: Hashable, Sendable, Codable {
             isInterlaced: Bool? = nil,
             width: Int? = nil,
             height: Int? = nil,
+            displayAspectRatio: Double? = nil,
             bitDepth: Int? = nil,
             bitrate: Int? = nil,
             frameRate: Double? = nil,
@@ -199,6 +222,7 @@ public struct MediaSourceMetadata: Hashable, Sendable, Codable {
             self.isInterlaced = isInterlaced
             self.width = width
             self.height = height
+            self.displayAspectRatio = displayAspectRatio
             self.bitDepth = bitDepth
             self.bitrate = bitrate
             self.frameRate = frameRate

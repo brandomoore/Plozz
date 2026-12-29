@@ -70,6 +70,18 @@ func activeHeroCapture(_ window: NSPanel) async throws -> NSBitmapImageRep {
     return image
 }
 
+@MainActor
+func heroControlFrame(_ id: String, in host: NSView, screenY: CGFloat) -> CGRect? {
+    guard let window = host.window else { return nil }
+    host.layoutSubtreeIfNeeded()
+    // Scroll views may expose only their AppKit children, not SwiftUI's virtual buttons.
+    for x in stride(from: window.frame.minX, to: window.frame.maxX, by: MacPageLayout.headerHeight / 2) {
+        let element = host.accessibilityHitTest(.init(x: x, y: screenY)) as AnyObject
+        if element.accessibilityIdentifier?() == id { return element.accessibilityFrame?() }
+    }
+    return nil
+}
+
 final class MacHeroBadgeTests: XCTestCase {
     @MainActor
     func testHeroMenuAndWatchActionsUseMatchingNativeCircles() async throws {
@@ -93,7 +105,7 @@ final class MacHeroBadgeTests: XCTestCase {
         window.appearance = NSAppearance(named: .darkAqua)
         defer { window.close() }
         for glass in [true, false] {
-            let host = NSHostingView(rootView: HStack(spacing: 12) {
+            let host = NSHostingView(rootView: HStack(spacing: MacHeroButton.spacing) {
                 MacHeroPlay(item: movie, detail: true, version: nil, quality: .original)
                 actions
             }
@@ -107,7 +119,7 @@ final class MacHeroBadgeTests: XCTestCase {
             let image = try await activeHeroCapture(window)
             try captureControl(image, name: glass ? "Hero-glass" : "Hero-opaque")
             let scale = CGFloat(image.pixelsWide) / host.bounds.width
-            let y = image.pixelsHigh - Int((host.bounds.midY + 10) * scale)
+            let y = image.pixelsHigh - Int(host.bounds.midY * scale)
             let background = try XCTUnwrap(image.colorAt(x: image.pixelsWide / 8, y: y)?.usingColorSpace(.sRGB))
             let surfaces = IndexSet(try (0..<image.pixelsWide).filter { x in
                 let color = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
@@ -115,6 +127,11 @@ final class MacHeroBadgeTests: XCTestCase {
             })
             let circles = Array(surfaces.rangeView.filter { CGFloat($0.count) > 20 * scale }.suffix(3))
             XCTAssertEqual(circles.count, 3)
+            for (left, right) in zip(circles, circles.dropFirst()) {
+                let gap = CGFloat(right.lowerBound - left.upperBound) / scale
+                XCTAssertGreaterThan(gap, 0)
+                XCTAssertLessThanOrEqual(gap, 10)
+            }
             let more = try XCTUnwrap(circles.last)
             XCTAssertEqual(CGFloat(more.count), CGFloat(try XCTUnwrap(circles.first).count), accuracy: 3 * scale)
             let center = CGFloat(more.lowerBound + more.upperBound) / (2 * scale)
@@ -122,6 +139,168 @@ final class MacHeroBadgeTests: XCTestCase {
                 try click(window, at: .init(x: center + 10, y: host.bounds.midY))
             }
         }
+    }
+
+    @MainActor
+    func testHeroMoreOpensTheCompleteSynopsisOnlyWhenClipped() async throws {
+        let summary = "A lighthouse keeper follows a forgotten route across the bay. The last ferry has sailed."
+        let window = offscreenWindow(size: .init(width: 620, height: 400))
+        defer { window.close() }
+        func preview(width: CGFloat) -> some View {
+            MacHeroOverview(title: "Across the Bay", summary: summary, font: .body, lines: 2)
+                .frame(width: width).environment(\.locale, Locale(identifier: "en_US"))
+        }
+        let host = NSHostingView(rootView: preview(width: 180))
+        window.contentView = host
+        window.orderBack(nil)
+        try click(window, at: await renderedPoint("More", in: host, wordOnly: true))
+        try await waitForSheet(window, open: true)
+        _ = try await renderedPoint("last ferry", in: XCTUnwrap(window.attachedSheet?.contentView))
+        window.attachedSheet?.cancelOperation(nil)
+        try await waitForSheet(window, open: false)
+        host.rootView = preview(width: 500)
+        _ = try await renderedPoint("last ferry", in: host)
+    }
+
+    private struct VersionRow: View {
+        let library: MacLibrary
+        let movie: MediaItem
+        let changed: (String?) -> Void
+        @State var selected: String? = "one"
+
+        var body: some View {
+            let versions = [MediaVersion(id: "one"), MediaVersion(id: "two")]
+            let version = versions.first { $0.id == selected }
+            let actions = MacDetailActions(library: library, item: movie, downloadVersion: version, trailer: nil,
+                                           versions: versions, checkedVersions: true, versionID: $selected,
+                                           quality: .constant(.original), loadingVersions: .constant(false)) { _, _ in }
+            HStack(spacing: MacHeroButton.spacing) {
+                MacHeroPlay(item: movie, detail: true, version: version, quality: .original, versionPicker: actions.versionPicker)
+                actions
+            }.onChange(of: selected) { _, value in changed(value) }
+        }
+    }
+
+    @MainActor
+    func testVersionArrowPreservesPlayAndResumeGlassAndLabelWidth() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let movie = MediaItem(id: "bay", title: "Across the Bay", kind: .movie, runtime: 6240, sourceAccountID: library.account.id)
+        var resumed = movie
+        resumed.resumePosition = 420
+        let window = heroActionPanel(size: .init(width: 480, height: 136))
+        defer { window.close() }
+        for scheme in [ColorScheme.dark, .light] {
+            let palette = ThemePalette.palette(for: .system, systemColorScheme: scheme)
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            var sizes: [CGSize] = Array(repeating: .zero, count: 4)
+            window.contentView = NSHostingView(rootView: VStack(spacing: 0) {
+                ForEach(0..<2) { row in
+                    let item = row == 0 ? movie : resumed
+                    let picker = MacHeroVersionPicker(library: library, item: item,
+                        versions: [MediaVersion(id: "one"), MediaVersion(id: "two")], versionID: .constant(nil))
+                    HStack(spacing: 0) {
+                        ForEach(0..<2) { column in
+                            MacHeroPlay(item: item, detail: true, version: nil, quality: .original,
+                                        versionPicker: column == 0 ? nil : picker)
+                                .fixedSize()
+                                .onGeometryChange(for: CGSize.self) { $0.size } action: { sizes[row * 2 + column] = $0 }
+                                .frame(width: 240, height: 68)
+                        }
+                    }
+                }
+            }
+            .background(palette.backgroundBase)
+            .environment(session).environment(\.macHeroControlSize, .extraLarge)
+            .environment(\.macTransparencyPreference, .on)
+            .environment(\.themePalette, palette).environment(\.colorScheme, scheme)
+            .environment(\.locale, Locale(identifier: "en_US")))
+            let image = try await activeHeroCapture(window)
+            try captureControl(image, name: "Version-glass-\(scheme)")
+            let scale = window.backingScaleFactor
+            for row in 0..<2 {
+                let plain = sizes[row * 2], split = sizes[row * 2 + 1]
+                XCTAssertEqual(split.height, plain.height, accuracy: 1)
+                XCTAssertEqual(split.width - plain.width, 36, accuracy: 1)
+                func brightness(_ center: CGFloat, _ width: CGFloat, _ dx: CGFloat, _ dy: CGFloat) throws -> CGFloat {
+                    let x = Int((center - width / 2 + dx) * scale)
+                    let y = image.pixelsHigh - Int((CGFloat(102 - row * 68) - dy) * scale)
+                    return try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).brightnessComponent
+                }
+                // Compare the original glyphs, progress and fill, excluding the rounded ends.
+                var differences: [CGFloat] = []
+                for dx in stride(from: CGFloat(12), to: plain.width - 12, by: 1) {
+                    for dy in -8...8 {
+                        let original = try brightness(120, plain.width, dx, CGFloat(dy))
+                        let extended = try brightness(360, split.width, dx, CGFloat(dy))
+                        differences.append(abs(original - extended))
+                    }
+                }
+                XCTAssertLessThan(differences.reduce(0, +) / CGFloat(differences.count), 0.03)
+            }
+        }
+    }
+
+    @MainActor
+    func testVersionSelectionStaysOnPlayWhenTheRowNarrows() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let movie = MediaItem(id: "bay", title: "Across the Bay", kind: .movie, sourceAccountID: library.account.id)
+        let second = expectation(description: "Selected second version")
+        let first = expectation(description: "Restored first version")
+        let panel = backgroundFixturePanel(size: .init(width: 480, height: 100))
+        defer { panel.close() }
+        let host = NSHostingView(rootView: VersionRow(library: library, movie: movie) { id in
+            if id == "two" { second.fulfill() }
+            if id == "one" { first.fulfill() }
+        }
+            .environment(session).environment(\.macHeroControlSize, .extraLarge)
+            .environment(\.macTransparencyPreference, .off).environment(\.appearsActive, true)
+            .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).background(Color(white: 0.1)))
+        host.sizingOptions = []
+        panel.contentView = host
+        panel.makeKeyAndOrderFront(nil)
+        func indicator() throws -> CGPoint {
+            let point = panel.convertPoint(toScreen: .init(x: 32, y: host.bounds.midY))
+            let primary = host.accessibilityHitTest(point) as AnyObject
+            let frame = try XCTUnwrap(primary.accessibilityFrame?())
+            let arrow = CGPoint(x: frame.maxX + 12, y: frame.midY)
+            let menu = host.accessibilityHitTest(arrow) as AnyObject
+            XCTAssertEqual(menu.accessibilityRole?(), .menuButton)
+            XCTAssertEqual(try XCTUnwrap(menu.accessibilityFrame?()).minX, frame.maxX, accuracy: 1)
+            return panel.convertPoint(fromScreen: arrow)
+        }
+        try captureControl(renderedShelf(host), name: "Versions-wide")
+        try await selectMenuItem("Version 2", replacing: "Version 1", in: panel, at: indicator())
+        await fulfillment(of: [second], timeout: 3)
+        panel.setContentSize(.init(width: 230, height: 100))
+        try captureControl(renderedShelf(host), name: "Versions-compact")
+        try await selectMenuItem("Version 1", replacing: "Version 2", in: panel, at: indicator())
+        await fulfillment(of: [first], timeout: 3)
+        XCTAssertFalse(session.busy)
+        try click(panel, at: .init(x: 32, y: host.bounds.midY))
+        XCTAssertTrue(session.busy)
+        session.cancelPreparation()
     }
 
     @MainActor
@@ -171,12 +350,18 @@ final class MacHeroBadgeTests: XCTestCase {
             .frame(width: 1600, height: 900)
         try XCTUnwrap(ImageRenderer(content: sky).nsImage?.tiffRepresentation).write(to: url)
         _ = try await library.artwork.image(url: url, maxPixels: 2560, library: library)
+        let logo = url.deletingPathExtension().appendingPathExtension("logo.tiff")
+        defer { try? FileManager.default.removeItem(at: logo) }
+        let wordmark = Text(verbatim: "ACROSS THE BAY").font(.system(size: 62, weight: .bold, design: .serif))
+            .tracking(5).foregroundStyle(.black).padding(32).background(.white)
+        try XCTUnwrap(ImageRenderer(content: wordmark).nsImage?.tiffRepresentation).write(to: logo)
         var movie = MediaItem(id: "bay", title: "Across the Bay", kind: .movie,
-                              overview: "A lighthouse keeper follows a forgotten route across the bay.",
+                              overview: "A lighthouse keeper follows a forgotten route across the bay. A storm closes the harbor just as a light appears on the far shore. With the last ferry gone, the keeper sets out alone to find who is sending the signal.",
                               productionYear: 2025, officialRating: "PG-13", genres: ["Adventure", "Drama"],
                               runtime: 5_400, backdropURL: url)
         let thumb = ArtworkReference.remote(try XCTUnwrap(URL(string: "https://example.invalid/Images/Thumb")))
-        movie.artworkSelections = [.init(placement: .landscapeCard, references: [thumb]),
+        movie.artworkSelections = [.init(placement: .logo, references: [.remote(logo)]),
+                                   .init(placement: .landscapeCard, references: [thumb]),
                                    .init(placement: .detailBackdrop, references: [thumb, .remote(url)])]
         XCTAssertEqual(MacEpisodeArtwork(hero: movie, session: session, detail: true).candidates.first, .remote(url))
         movie.mediaInfo = .init(video: .init(width: 3840, videoRangeType: "DOVIWithHDR10"),
@@ -261,6 +446,7 @@ final class MacHeroBadgeTests: XCTestCase {
             }
             XCTAssertGreaterThanOrEqual(height, size.height * 0.78)
             XCTAssertLessThan(height, size.height)
+            _ = try await renderedPoint("ACROSS THE BAY", in: host)
             let bitmap = try await settledHero(in: host, scheme: scheme, playOrigin: .init(x: MacDetail.pageInset, y: height - 24 - 36))
             let scale = bitmap.pixelsWide / Int(size.width)
             for x in [8, Int(size.width / 2), Int(size.width) - 8] {
@@ -359,7 +545,11 @@ final class MacHeroBadgeTests: XCTestCase {
         http.stubSequence(pathSuffix: "/commonsensemedia", jsons: ["not-json", """
         {"MediaContainer":{"CommonSenseMedia":[{
           "AgeRating":[{"type":"official","age":13},{"type":"adult","rating":4,"age":12.5},{"type":"child","rating":3}],
-          "ParentalAdvisoryTopic":[{"id":"language","label":"Language","rating":2,"tag":"A few harsh words."}],
+          "ParentalAdvisoryTopic":[
+            {"id":"language","label":"Language","rating":2,"tag":"A few harsh words."},
+            {"id":"drinking","label":"Drinking, Drugs & Smoking","rating":2,"tag":"A toast at dinner."},
+            {"id":"diversity","label":"Diverse Representations","rating":3,"tag":"A diverse crew."}
+          ],
           "parentsNeedToKnow":"The crew sails into a storm.","anyGood":"A thoughtful story of friendship.",
           "TalkingPoint":[{"tag":"What would you have done?"},{"tag":"Who helped the crew?"}]
         }]}}
@@ -382,6 +572,11 @@ final class MacHeroBadgeTests: XCTestCase {
         } catch { XCTAssertEqual(error as? AppError, .accessRestricted) }
         viewer.spoilers.settings = .default
         let host = NSHostingView(rootView: MacDetailInformation(item: item, version: nil, spoilers: .default)
+            .environment(\.detailInformationRatings, [
+                .init(source: .rottenTomatoes, value: 91, scale: .percent),
+                .init(source: .imdb, value: 8.2, scale: .outOfTen),
+                .init(source: .tmdb, value: 8, scale: .outOfTen)
+            ])
             .frame(width: 760, height: 480, alignment: .topLeading)
             .background { MacPageBackground() }
             .environment(\.locale, Locale(identifier: "en_US"))
@@ -416,23 +611,30 @@ final class MacHeroBadgeTests: XCTestCase {
             try VNImageRequestHandler(cgImage: image).perform([request])
             return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
         }
-        try capture(host, "Ratings")
+        let critic = try await renderedPoint("Rotten Tomatoes", in: host, capture: "Guidance-Ratings", wordOnly: true)
+        let guidance = try await renderedPoint("Common Sense", in: host, wordOnly: true)
+        XCTAssertEqual(critic.y, guidance.y, accuracy: 3)
+        XCTAssertGreaterThan(guidance.x, critic.x)
         XCTAssertTrue(http.sentPaths.isEmpty)
-        try click(window, at: .init(x: 120, y: 480 - 76))
+        try click(window, at: guidance)
         try await wait("Ratings did not open guidance") { window.attachedSheet?.contentView != nil }
         let sheet = try XCTUnwrap(window.attachedSheet)
         let content = try XCTUnwrap(sheet.contentView)
         try await wait("Missing guidance retry") { try renderedText(content).contains("Retry") }
         try capture(content, "Retry")
-        try click(sheet, at: .init(x: 310, y: content.bounds.height - 222))
-        try await wait("Retry did not load guidance") { table(content)?.numberOfRows == 4 }
+        try click(sheet, at: try await renderedPoint("Retry", in: content, wordOnly: true))
+        try await wait("Retry did not load guidance") { table(content)?.numberOfRows == 6 }
         XCTAssertEqual(http.sentPaths, Array(repeating: "/library/metadata/0123456789abcdef01234567/commonsensemedia", count: 2))
         let list = try XCTUnwrap(table(content))
         let pages = [("Overview", "sails into a storm"), ("Language", "harsh words"),
+                     ("Drinking", "toast at dinner"), ("Diversity", "diverse crew"),
                      ("Reviews", "story of friendship"), ("Discussion", "helped the crew")]
         try await wait("Missing initial overview") {
             guard list.selectedRow == 0 else { return false }
             return try renderedText(content).localizedCaseInsensitiveContains(pages[0].1)
+        }
+        for index in 2...3 {
+            XCTAssertEqual(list.rect(ofRow: index).height, list.rect(ofRow: 1).height, accuracy: 1)
         }
         for index in pages.indices.dropFirst() + [0] {
             let (name, text) = pages[index]

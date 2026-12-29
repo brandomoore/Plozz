@@ -168,10 +168,21 @@ final class MacHeroPlaybackTests: XCTestCase {
         let theme = session.ambient.theme
         theme.player.isMuted = true
         let item = MediaItem(id: "film", title: "Film", kind: .movie, sourceAccountID: library.account.id)
-        let window = offscreenWindow(size: .init(width: 760, height: 480))
-        let host = NSHostingView(rootView: ScrollView {
-            MacHero(item: item, detail: true, ambientEnabled: true)
+        let window = keyboardFixtureWindow(size: .init(width: 760, height: 480))
+        window.styleMask.insert(.fullSizeContentView)
+        window.toolbarStyle = .unified
+        window.alphaValue = 1
+        let host = NSHostingView(rootView: NavigationSplitView {
+            Color.clear.toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(180)
+        } detail: {
+            NavigationStack(path: .constant([1])) {
+                Color.clear.navigationDestination(for: Int.self) { _ in
+                    ScrollView { MacHero(item: item, detail: true, ambientEnabled: true) }
+                }
+            }
         }.modifier(MacAmbientScope(session: session, library: library))
+            .environment(\.locale, Locale(identifier: "en_US"))
             .environment(session).environment(\.appearsActive, true).environment(\.scenePhase, .active))
         host.sizingOptions = []
         window.contentView = host
@@ -185,6 +196,20 @@ final class MacHeroPlaybackTests: XCTestCase {
         XCTAssertGreaterThan(theme.player.currentTime().seconds, 0)
         XCTAssertTrue(theme.player.isMuted)
         XCTAssertNil(session.ambient.trailer.player.currentItem)
+        let toolbar = try XCTUnwrap(window.toolbar)
+        while toolbar.visibleItems?.contains(where: { $0.label.contains("theme music") }) != true,
+              ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let items = try XCTUnwrap(toolbar.visibleItems)
+        let back = try XCTUnwrap(items.first { $0.label == "Back" }?.view)
+        let mute = try XCTUnwrap(items.first { $0.label.contains("theme music") }?.view, "\(items.map(\.label))")
+        let backFrame = back.convert(back.bounds, to: nil)
+        let muteFrame = mute.convert(mute.bounds, to: nil)
+        XCTAssertEqual(backFrame.midY, muteFrame.midY, accuracy: 1)
+        XCTAssertEqual(backFrame.height, muteFrame.height, accuracy: 2)
+        XCTAssertGreaterThan(muteFrame.midX, window.frame.width - 44)
+        try captureControl(await compositedFixture(window), name: "Detail-Audio-Toolbar")
         session.busy = true
         let teardown = ContinuousClock.now + .seconds(2)
         while theme.player.currentItem != nil && ContinuousClock.now < teardown { await Task.yield() }

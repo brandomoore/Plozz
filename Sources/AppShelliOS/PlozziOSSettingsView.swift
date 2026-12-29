@@ -2519,11 +2519,14 @@ struct PlozziOSPlaybackSettingsView: View {
                 } description: {
                     Text("Ask each time, let Plozz choose, or use the server's first version.")
                 }
+                VersionDisplayPicker(useServerFormatting: $model.settings.useServerVersionFormatting)
+                    .settingsMenuPicker(inset: false)
+                    .settingsSearchAnchor("version-display")
                 Toggle("Remember series version choices", isOn: $model.settings.rememberVersionPerSeries)
                     .accessibilityIdentifier("playback-remember-series-version")
                     .settingsSearchAnchor("remember-series-version")
             }
-            .settingsSearchGroup(["version-selection", "remember-series-version"])
+            .settingsSearchGroup(["version-selection", "version-display", "remember-series-version"])
         case .resuming:
             SettingsSectionGroup(section.title) {
                 Toggle("Ask to resume or start over", isOn: $model.settings.askBeforeResuming)

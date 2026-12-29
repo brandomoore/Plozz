@@ -214,7 +214,7 @@ struct MacUpcomingCard: View {
     }
 }
 
-private struct MacReleaseArtwork: View {
+struct MacReleaseArtwork: View {
     let release: UpcomingRelease
     @Environment(MacSession.self) private var session
     @Environment(\.macReduceTransparency) private var reduceTransparency
@@ -247,13 +247,10 @@ private struct MacReleaseArtwork: View {
                         }.frame(width: size.width, height: size.height)
                         FeaturedArtwork.scrim(height: size.height).opacity(ContinueWatchingCardShape.scrimDepth)
                         ReleaseCardCaption(width: size.width, cue: release.cardCue, fontSize: fontSize, inset: 12 * scale) {
-                            let logos = spoilers.shouldHideText(for: item) ? [] : item.artworkReferences(for: .logo)
-                            MacArtwork(candidates: logos, fadeIn: true) { logo, _, _ in
+                            MacLogoArtwork(item: item, area: .homeRows, local: item.artworkReferences(for: .logo)) { logo, pending in
                                 if let logo {
-                                    Image(decorative: logo, scale: 1).resizable().scaledToFit()
-                                        .frame(maxWidth: size.width * 0.55, maxHeight: size.height * 0.26, alignment: .bottomLeading)
-                                        .shadow(color: .black.opacity(0.5), radius: 3)
-                                } else {
+                                    MacWordmarkImage(logo: logo, bounds: CGSize(width: size.width * 0.55, height: size.height * 0.26))
+                                } else if !pending {
                                     Text(verbatim: spoilers.title(for: item)).font(.system(size: fontSize, weight: .bold))
                                         .lineLimit(2)
                                 }

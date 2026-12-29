@@ -126,6 +126,7 @@ public struct PlozzMarqueeText: View {
     private let color: Color
     private let inset: CGFloat
     private let fadeWidth: CGFloat
+    private let playerTiming: Bool
     private let isFocused: Bool
 
     /// Intrinsic width of the line. Changes when the text does, not when the card
@@ -141,6 +142,7 @@ public struct PlozzMarqueeText: View {
         inset: CGFloat,
         fadeWidth: CGFloat? = nil,
         isFocused: Bool,
+        playerTiming: Bool = false,
         compactText: CompactCardSubtitle? = nil
     ) {
         self.text = text
@@ -149,6 +151,7 @@ public struct PlozzMarqueeText: View {
         self.color = color
         self.inset = inset
         self.fadeWidth = fadeWidth ?? inset * PlozzTheme.Metrics.marqueeFadeRatio
+        self.playerTiming = playerTiming
         self.isFocused = isFocused
     }
 
@@ -226,7 +229,7 @@ public struct PlozzMarqueeText: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .leading) {
                 FocusedMarqueeMotion(text: text, distance: needsFade ? overflow : 0,
-                                     isFocused: isFocused, style: .caption) { progress in
+                                     isFocused: isFocused, style: playerTiming ? .player : .caption) { progress in
                     line.offset(x: lead - overflow * progress)
                 }
             }

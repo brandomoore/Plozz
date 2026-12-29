@@ -331,6 +331,144 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertFalse(window.isVisible)
     }
 
+    func testRailsTrackLiveWindowResize() async throws {
+        var fits: [CGFloat] = []
+        let host = NSHostingView(rootView: MacCardRail(title: Text("Films"), customTitle: nil) { width in
+            Color.clear.frame(width: width, height: 80)
+                .onChange(of: width, initial: true) { _, value in fits.append(value) }
+        }.environment(\._accessibilityReduceMotion, false))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 800, height: 120))
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+
+        func resize(_ width: CGFloat) async throws {
+            window.setContentSize(.init(width: width, height: 120))
+            let expected = MacRailLayout(width: width - MacRailLayout.inset, scale: 1).cardWidth
+            let deadline = ContinuousClock.now + .seconds(2)
+            repeat {
+                await Task.yield()
+                host.layoutSubtreeIfNeeded()
+                if fits.last == expected { return }
+            } while ContinuousClock.now < deadline
+            XCTFail("Rail did not fit \(width): \(fits)")
+        }
+        try await resize(800)
+        fits.removeAll()
+        for width: CGFloat in [850, 920, 880, 800] { try await resize(width) }
+        XCTAssertEqual(fits.count, 4, "Missed live rail resize: \(fits)")
+    }
+
+    func testLoadedHomeMovesWithSidebarAndFitsCardsOnceInBothDirections() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let images = try [Color.teal, .indigo, .pink, .orange, .purple].map { color in
+            let art = LinearGradient(colors: [color, .indigo, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .frame(width: 960, height: 540)
+                .overlay { Circle().stroke(.white, lineWidth: 6).frame(width: 160, height: 160) }
+            return try XCTUnwrap(ImageRenderer(content: art).nsImage?.tiffRepresentation)
+        }
+        let server = try LoopbackHTTPServer { request in
+            if let index = Int(request.target.dropFirst()), images.indices.contains(index) {
+                return .init(headers: ["Content-Type": "image/tiff"], body: images[index])
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let source = MediaServer(id: "cinema", name: "Cinema", baseURL: address, provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: source, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = false
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.loaded = true
+        root.hero.settings.isEnabled = true
+        root.hero.settings.autoAdvance = false
+        root.libraries = (1...10).map { .init(id: "\($0)", title: "Cinema \($0)", kind: .movie) }
+        for entry in root.accountLibraries { MacNavigationPlan(library: root).apply(.show, to: entry.key) }
+        func titles(_ offset: Int) -> [MediaItem] {
+            (0..<30).map { index in
+                let url = address.appendingPathComponent(String(index % images.count))
+                return MediaItem(id: "\(index + offset)", title: "Coastline \(index + offset)", kind: .movie,
+                                 overview: "A journey from the mountains to the ocean.", productionYear: 2026,
+                                 officialRating: "PG", genres: ["Adventure", "Drama"], runtime: 7200,
+                                 resumePosition: offset == 0 ? 2400 : nil, posterURL: url, backdropURL: url,
+                                 allowsTitleBasedMetadataMatching: false, sourceAccountID: root.account.id)
+            }
+        }
+        root.continuing = titles(0)
+        root.recent = titles(30)
+        let choices = MacHome.choices(for: root)
+        let enabled: [HomeRowID] = [.global(.continueWatching), .global(.recentlyAdded), .libraries]
+        root.home.applyRows(.init(enabled: enabled, disabled: choices.map(\.id).filter { !enabled.contains($0) }), choices: choices)
+        root.viewer.appearance.theme = .dark
+        let sidebar = MacSidebarPresentation()
+        let host = NSHostingView(rootView: MacBrowser(library: root, sidebar: sidebar)
+            .environment(session).defaultAppStorage(defaults).macAppearance(root.viewer.appearance)
+            .environment(\.macTransparencyPreference, .default)
+            .environment(\._accessibilityReduceMotion, false))
+        let window = sidebarWindow(host, size: .init(width: 1920, height: 1080))
+        window.setContentSize(.init(width: 1920, height: 1080))
+        defer { window.close() }
+
+        _ = try await renderedPoint("Coastline", in: host)
+        let split = try XCTUnwrap(find(NSSplitView.self, in: host))
+        let column = try XCTUnwrap(split.arrangedSubviews.first)
+        let detail = try XCTUnwrap(split.arrangedSubviews.last)
+        let page = try XCTUnwrap(find(NSScrollView.self, in: detail))
+        let rail = try XCTUnwrap(find(NSScrollView.self, in: try XCTUnwrap(page.documentView)))
+        let document = try XCTUnwrap(rail.documentView)
+        let toggle = NSPoint(x: 111, y: host.bounds.height - 26)
+        let pinned = try XCTUnwrap(sidebar.detailWidth)
+        let full = host.bounds.width
+        XCTAssertLessThan(pinned, full)
+        for collapsed in [true, false] {
+            var positions: Set<CGFloat> = []
+            var railWidths: Set<CGFloat> = [document.bounds.width]
+            let deadline = ContinuousClock.now + .seconds(3)
+            try queueClick(window, at: toggle)
+            repeat {
+                railWidths.insert(document.bounds.width)
+                if let layer = document.layer?.presentation(), let parent = host.layer?.presentation() {
+                    let x = layer.convert(layer.bounds, to: parent).minX
+                    let first = MacRailLayout.inset
+                    let last = first + full - pinned
+                    let square = layer.convert(CGRect(x: 0, y: 0, width: 100, height: 100), to: parent)
+                    XCTAssertEqual(square.width, 100, accuracy: 0.1)
+                    XCTAssertEqual(square.height, 100, accuracy: 0.1)
+                    XCTAssertNil(detail.layer?.animation(forKey: kCATransition))
+                    if x > first + 4, x < last - 4 { positions.insert(x.rounded()) }
+                    if sidebar.fittingWidth == nil, abs(x - (collapsed ? first : last)) < 0.5,
+                       split.isSubviewCollapsed(column) == collapsed { break }
+                }
+                try await Task.sleep(for: .milliseconds(8))
+            } while ContinuousClock.now < deadline
+            XCTAssertGreaterThan(positions.count, 2, "The page snapped ahead of the sidebar")
+            XCTAssertEqual(split.isSubviewCollapsed(column), collapsed)
+            XCTAssertEqual(sidebar.detailWidth, collapsed ? full : pinned)
+            XCTAssertNil(sidebar.fittingWidth)
+            XCTAssertEqual(railWidths.count, 2, "The rail reflowed during motion: \(railWidths)")
+            XCTAssertTrue(rail.documentView === document && document.window === window)
+        }
+        sidebar.toggle()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while sidebar.detailWidth == pinned, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        XCTAssertNotEqual(sidebar.detailWidth, pinned)
+        sidebar.toggle(reduceMotion: true)
+        while sidebar.detailWidth != pinned, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        XCTAssertEqual(sidebar.detailWidth, pinned)
+        XCTAssertNil(sidebar.fittingWidth)
+    }
+
     func testFloatingSidebarMotionKeepsDetailAtFullWidth() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -356,29 +494,9 @@ final class MacNavigationSettingsTests: XCTestCase {
             .environment(session).defaultAppStorage(defaults).macAppearance(root.viewer.appearance)
             .environment(\.macTransparencyPreference, .default)
             .environment(\._accessibilityReduceMotion, false))
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1040, height: 680),
-                              styleMask: [.titled, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.isReleasedWhenClosed = false
-        window.ignoresMouseEvents = true
-        window.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
-        host.sizingOptions = []
-        window.contentView = host
-        window.orderBack(nil)
-        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            window.standardWindowButton(kind)?.isHidden = true
-        }
+        let window = sidebarWindow(host, size: .init(width: 1040, height: 680))
         defer { window.close() }
 
-        func find<T: NSView>(_ type: T.Type, in view: NSView, excluding excluded: NSView? = nil) -> T? {
-            if view === excluded { return nil }
-            if let match = view as? T { return match }
-            for child in view.subviews {
-                if let match = find(type, in: child, excluding: excluded) { return match }
-            }
-            return nil
-        }
         func waitForLayout(_ ready: () -> Bool) async throws {
             let deadline = ContinuousClock.now + .seconds(4)
             repeat {
@@ -404,21 +522,21 @@ final class MacNavigationSettingsTests: XCTestCase {
             return host.bounds.width - layer.convert(layer.bounds, to: parent).minX
         }
         let narrow = pageWidth()
-        var expanding: [CGFloat] = []
+        let toggle = NSPoint(x: 111, y: host.bounds.height - 26)
+        let column = try XCTUnwrap(split.arrangedSubviews.first)
         var frames: [NSBitmapImageRep] = []
         func sample() async throws {
             let start = ContinuousClock.now
             repeat {
-                expanding.append(pageWidth())
                 frames.append(try renderedShelf(host))
                 try await Task.sleep(for: .milliseconds(24))
             } while ContinuousClock.now - start < .milliseconds(360)
         }
-        sidebar.toggle()
+        try queueClick(window, at: toggle)
         try await sample()
         let full = try await renderedPoint("The Crossing", in: host)
         let wide = pageWidth()
-        XCTAssertTrue(expanding.contains { $0 > narrow + 5 && $0 < wide - 5 }, "Page snapped open: \(narrow) \(expanding) \(wide)")
+        XCTAssertGreaterThan(wide, narrow)
         XCTAssertLessThan(full.x, pinned.x - 50)
         let firstFullFrame = frames.count
         frames.append(try renderedShelf(host))
@@ -483,14 +601,11 @@ final class MacNavigationSettingsTests: XCTestCase {
         }
         let panel = try XCTUnwrap(find(NSTableView.self, in: host, excluding: split))
         try captureControl(try await compositedFixture(window), name: "Sidebar-BeforeDock")
-        let toggle = NSPoint(x: 111, y: host.bounds.height - 26)
         try queueClick(window, at: toggle)
-        let column = try XCTUnwrap(split.arrangedSubviews.first)
         var docking: [CGFloat] = []
-        var shrinking: [CGFloat] = []
         let deadline = ContinuousClock.now + .milliseconds(550)
         repeat {
-            shrinking.append(pageWidth())
+            XCTAssertNil(column.layer?.animation(forKey: kCATransition))
             if let layer = panel.layer?.presentation(), let parent = host.layer?.presentation(), panel.window != nil {
                 docking.append(layer.convert(layer.bounds, to: parent).minX)
             }
@@ -498,7 +613,7 @@ final class MacNavigationSettingsTests: XCTestCase {
         } while ContinuousClock.now < deadline
         XCTAssertTrue(docking.contains { $0 > 0.5 && $0 < MacSidebarPresentation.inset - 0.5 }, "No docking motion: \(docking)")
         XCTAssertTrue(docking.allSatisfy { $0 >= -1 }, "Sidebar slid offscreen: \(docking)")
-        XCTAssertTrue(shrinking.contains { $0 > narrow + 5 && $0 < wide - 5 }, "Page snapped shut: \(shrinking)")
+        XCTAssertEqual(pageWidth(), narrow, accuracy: 1)
         try await waitForLayout { sidebar.columns == .all && !sidebar.isPinning && !split.isSubviewCollapsed(column) }
         XCTAssertNil(find(NSTableView.self, in: host, excluding: split))
         let layer = try XCTUnwrap(column.layer)
@@ -546,29 +661,30 @@ final class MacNavigationSettingsTests: XCTestCase {
         try await waitForLayout { sidebar.columns == .all && !split.isSubviewCollapsed(column) }
     }
 
-    func testPreviewMotionMenuChangesTheActiveViewerAndRestoresTheChoice() async throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let session = try connectedSession(defaults: defaults)
-        let root = try XCTUnwrap(session.library)
-        defer { root.deactivate() }
-        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .navigation)
-            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US")))
+    private func sidebarWindow<Content>(_ host: NSHostingView<Content>, size: CGSize) -> NSWindow {
+        let window = NSWindow(contentRect: .init(origin: .zero, size: size),
+                              styleMask: [.titled, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
         host.sizingOptions = []
-        let window = backgroundFixturePanel(size: .init(width: 760, height: 580))
         window.contentView = host
         window.orderBack(nil)
-        defer { window.close() }
-        let point = try await renderedPoint("Glide", in: host, capture: "Page-Motion")
-        try await choose("B · Lift", inspect: { menu in
-            XCTAssertTrue(menu.item(withTitle: "A · Dissolve")?.isEnabled == true)
-            XCTAssertEqual(menu.item(withTitle: "C · Glide")?.state, .on)
-        }) { try queueClick(window, at: point) }
-        _ = try await renderedPoint("Lift", in: host)
-        XCTAssertEqual(root.viewer.pageMotion, .lift)
-        XCTAssertEqual(MacViewer(profileID: root.viewer.profileID, defaults: defaults).pageMotion, .lift)
-        XCTAssertEqual(MacViewer(profileID: "guest", defaults: defaults).pageMotion, .glide)
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(kind)?.isHidden = true
+        }
+        return window
+    }
+
+    private func find<T: NSView>(_ type: T.Type, in view: NSView, excluding excluded: NSView? = nil) -> T? {
+        if view === excluded { return nil }
+        if let match = view as? T { return match }
+        for child in view.subviews {
+            if let match = find(type, in: child, excluding: excluded) { return match }
+        }
+        return nil
     }
 
     func testMainWindowAcceptsFirstSidebarDragForKidsProfile() async throws {
@@ -601,6 +717,15 @@ final class MacNavigationSettingsTests: XCTestCase {
         window.ignoresMouseEvents = false
         window.alphaValue = 1
         window.makeKeyAndOrderFront(nil)
+        // The scene can restore a hidden sidebar from the last app session.
+        while find(NSSplitView.self, in: host)?.arrangedSubviews.count != 2, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let split = try XCTUnwrap(find(NSSplitView.self, in: host))
+        let column = try XCTUnwrap(split.arrangedSubviews.first)
+        if split.isSubviewCollapsed(column) {
+            try queueClick(window, at: NSPoint(x: 111, y: host.bounds.height - 26))
+        }
         while reorderGrip(Key.searchKey, in: host) == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }

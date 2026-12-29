@@ -23,6 +23,11 @@ public struct SeriesDownloadSeason: Identifiable, Equatable, Sendable {
         !hasLibraryContent && requestState?.isRequestable == true
     }
 
+    public var showsMissingArtwork: Bool {
+        let coverage = requestState?.coverageStatus
+        return !hasLibraryContent && coverage != .available && coverage != .partiallyAvailable
+    }
+
     public var title: SeriesDownloadSeasonTitle {
         if let title = librarySeasons.first?.title ?? requestState?.title {
             return .content(title)
