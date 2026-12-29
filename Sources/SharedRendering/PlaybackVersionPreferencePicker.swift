@@ -2,6 +2,22 @@
 import CoreModels
 import SwiftUI
 
+public struct VersionDisplayPicker: View {
+    @Binding private var useServerFormatting: Bool
+
+    public init(useServerFormatting: Binding<Bool>) {
+        _useServerFormatting = useServerFormatting
+    }
+
+    public var body: some View {
+        Picker("Version display", selection: $useServerFormatting) {
+            Text("Plozz Standard").tag(false)
+            Text("Server Formatting").tag(true)
+        }
+        .accessibilityIdentifier("playback-version-display")
+    }
+}
+
 public struct PlaybackVersionPreferencePicker<PickerModifier: ViewModifier>: View {
     @Bindable private var model: PlaybackSettingsModel
     private let pickerModifier: PickerModifier

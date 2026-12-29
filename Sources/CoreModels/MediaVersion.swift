@@ -378,6 +378,7 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
         public let title: String? // l10n:content — provider edition/name and technical facts
         public let supplementalFacts: [String]
         public let releaseName: String? // l10n:content — provider release name or file basename
+        public let serverDescription: String?
         public let formatBadges: [MediaBadge]
         public let audioLanguages: [String]
         public let supplementalFactsWithoutBadges: [String]
@@ -411,6 +412,7 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
         }
 
         public init(_ version: MediaVersion, locale: Locale = .current) {
+            serverDescription = version.isExternalSource ? nil : MediaSourceDisplayName.serverDescription(from: version.name)
             if version.isExternalSource {
                 title = version.displayLabel
                 supplementalFacts = []

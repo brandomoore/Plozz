@@ -409,6 +409,10 @@ Version selection offers Ask every time, Choose automatically, and Use first fro
 on both platforms and at first use. Use first from server uses the selected server's first
 version and ignores remembered choices; a manual file selection still wins.
 
+Version display in Playback > Versions defaults to Plozz Standard. Server Formatting
+shows only the provider description, falling back to Standard per version. This
+profile setting does not change selection or remembered choices.
+
 Version selection is one native menu row showing its label and current value,
 not an expanded list. Unconfigured profiles show Choose on first play without
 changing the saved preference; the three choices are inside the menu.
