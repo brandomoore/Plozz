@@ -338,7 +338,7 @@ struct MacWelcome: View {
                         Text("No libraries available.").font(.title2.bold())
                         addSource.macProviderPrimary()
                     } else {
-                        Text("Sign in on this Mac").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                        Text("Saved Servers").font(.title.bold()).accessibilityAddTraits(.isHeader)
                         ForEach(pending) { server in
                             HStack(spacing: 12) {
                                 MacProviderMark(kind: server.provider).accessibilityHidden(true)
