@@ -74,6 +74,25 @@ final class HeroWatchlistDisplayEligibilityTests: XCTestCase {
         XCTAssertTrue(original.matchesConfiguration(removal))
     }
 
+    func testWatchlistOpeningSlideSurvivesFreshnessButNotChangedMembership() {
+        let content = HomeViewModel.Content(watchlist: [item("a")])
+        let original = HeroRecomputeKey(content: content, settings: settings, randomLibraries: [])
+        let runtime = HomeHeroRuntimeState()
+        runtime.items = content.watchlist
+        runtime.completedKey = original.openingKey(for: .watchlist)
+        func displayed(_ key: HeroRecomputeKey) -> [String] {
+            HomeHeroDisplayResolver.resolve(
+                runtime: runtime, key: key, settings: settings, continueWatching: [],
+                watchlist: content.watchlist, curator: HeroCurator()
+            ).map(\.id)
+        }
+        XCTAssertEqual(displayed(original.withFreshness(1)), ["a"])
+        let changed = HeroRecomputeKey(
+            content: content, settings: settings, randomLibraries: [], watchlistMembershipRevision: 1
+        )
+        XCTAssertTrue(displayed(changed).isEmpty)
+    }
+
     func testWatchlistNotificationsDoNotInvalidateHeroesWithoutWatchlistSource() {
         var config = settings
         config.sources = [.randomFromLibrary]

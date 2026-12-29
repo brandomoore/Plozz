@@ -552,14 +552,20 @@ public enum MediaProviderURLIdentity {
     /// trims whitespace, drops IPv6 brackets and lowercases, so hosts that
     /// still differ ignoring case and brackets never share an origin.
     static func hostsMayMatch(_ lhs: String, _ rhs: String) -> Bool {
+        if lhs == rhs { return true }
         func bare(_ host: String) -> Substring {
             host.hasPrefix("[") && host.hasSuffix("]") && host.count >= 2
                 ? host.dropFirst().dropLast()
                 : host[...]
         }
         if bare(lhs).lowercased() == bare(rhs).lowercased() { return true }
-        // Whitespace is trimmed before comparison; leave those to the full check.
-        return lhs.contains(where: \.isWhitespace) || rhs.contains(where: \.isWhitespace)
+        // Only edge whitespace can be trimmed. Don't walk both hostnames for
+        // every unrelated connection of every poster in a Watchlist refresh.
+        func mayTrim(_ host: String) -> Bool {
+            host.unicodeScalars.first?.properties.isWhitespace == true
+                || host.unicodeScalars.last?.properties.isWhitespace == true
+        }
+        return mayTrim(lhs) || mayTrim(rhs)
     }
 
     public static func isPlexArtworkResourcePath(_ path: String) -> Bool {

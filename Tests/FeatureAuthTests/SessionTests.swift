@@ -501,16 +501,17 @@ final class AccountStoreTests: XCTestCase {
         let second = AccountStore(secureStore: secure)
         try first.add(account("a1"), token: "OLD")
         let original = try XCTUnwrap(first.loadAccounts().first)
+        let session: any AccountPersisting = first
         secure.setMetadataReadFailure(true)
-        XCTAssertEqual(first.sessionAccounts(), [original])
+        XCTAssertEqual(session.sessionAccounts(), [original])
         XCTAssertTrue(first.loadAccounts().isEmpty)
-        XCTAssertTrue(first.sessionAccounts().isEmpty)
+        XCTAssertTrue(session.sessionAccounts().isEmpty)
         secure.setMetadataReadFailure(false)
-        XCTAssertEqual(first.sessionAccounts(), [original])
+        XCTAssertEqual(session.sessionAccounts(), [original])
         try second.replaceAuthenticatedSession(account("a1").session(token: "NEW"), expected: original)
-        XCTAssertNotEqual(try XCTUnwrap(first.sessionAccounts().first).credentialRevision, original.credentialRevision)
+        XCTAssertNotEqual(try XCTUnwrap(session.sessionAccounts().first).credentialRevision, original.credentialRevision)
         try second.remove(id: original.id)
-        XCTAssertTrue(first.sessionAccounts().isEmpty)
+        XCTAssertTrue(session.sessionAccounts().isEmpty)
     }
 
     func testAnotherStoreMutationInvalidatesCachedToken() throws {

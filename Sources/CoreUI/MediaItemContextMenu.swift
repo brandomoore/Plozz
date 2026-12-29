@@ -278,6 +278,9 @@ public struct MediaItemContextMenu: ViewModifier {
     @Environment(\.mediaItemActionHandler) private var handler
     @Environment(\.mediaItemActionContext) private var context
     @Environment(\.mediaItemNavigator) private var navigator
+    #if os(tvOS)
+    @Environment(\.plozzStagedPosterShelf) private var stagedShelf
+    #endif
     /// Navigation must wait for the native context menu's rollback animation.
     /// tvOS keeps a snapshot of the lifted card alive for roughly 300 ms after an
     /// action is chosen; replacing the screen during that window orphans the poster
@@ -295,6 +298,22 @@ public struct MediaItemContextMenu: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
+        #if os(tvOS)
+        if stagedShelf != nil, !nativeControl, handler != nil {
+            content.contextMenu {
+                ShowcaseMenuContent { menuItems(availableActions()) }
+            }
+            .mediaItemMenuNavigation(target: $pendingNavigationTarget)
+        } else {
+            resolvedMenu(content: content)
+        }
+        #else
+        resolvedMenu(content: content)
+        #endif
+    }
+
+    @ViewBuilder
+    private func resolvedMenu(content: Content) -> some View {
         let actions = availableActions()
         if !actions.isEmpty {
             #if os(tvOS)
@@ -319,21 +338,24 @@ public struct MediaItemContextMenu: ViewModifier {
     }
 
     private func swiftUIMenu(content: Content, actions: [MediaItemAction]) -> some View {
+        content.contextMenu { menuItems(actions) }
+            .mediaItemMenuNavigation(target: $pendingNavigationTarget)
+    }
+
+    @ViewBuilder
+    private func menuItems(_ actions: [MediaItemAction]) -> some View {
         let setApart = actions.filter(\.isSetApartInMenu)
         let main = actions.filter { !$0.isSetApartInMenu }
-        return content.contextMenu {
-            menuButtons(for: main)
-            #if os(iOS)
-            if let url = item.metadataProvenance.wetrakrWatchlistURL {
-                WetrakrWatchlistLink(url: url)
-            }
-            #endif
-            // Platforms that draw menu separators keep these actions apart.
-            if !setApart.isEmpty {
-                Section { menuButtons(for: setApart) }
-            }
+        menuButtons(for: main)
+        #if os(iOS)
+        if let url = item.metadataProvenance.wetrakrWatchlistURL {
+            WetrakrWatchlistLink(url: url)
         }
-        .mediaItemMenuNavigation(target: $pendingNavigationTarget)
+        #endif
+        // Platforms that draw menu separators keep these actions apart.
+        if !setApart.isEmpty {
+            Section { menuButtons(for: setApart) }
+        }
     }
 
     @ViewBuilder
@@ -375,6 +397,13 @@ public struct MediaItemContextMenu: ViewModifier {
 }
 
 #if os(tvOS)
+// Keep provider and watchlist lookups in the menu's view graph, not the
+// poster's. Scrolling through a shelf should not resolve every long press.
+private struct ShowcaseMenuContent<Items: View>: View {
+    let items: () -> Items
+    var body: some View { items() }
+}
+
 struct NativeMediaItemMenu {
     let item: MediaItem
     let actions: [MediaItemAction]

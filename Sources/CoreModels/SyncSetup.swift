@@ -48,7 +48,7 @@ public struct SyncSetupFeatureFlag: Sendable {
     }
 
     public var allowsAutomaticSync: Bool { isEnabled && !isManualSetupPending }
-    var participationEpoch: String { defaults.string(forKey: Self.participationEpochKey) ?? "initial" }
+    package var participationEpoch: String { defaults.string(forKey: Self.participationEpochKey) ?? "initial" }
 
     public var needsLaunchPreparation: Bool {
         defaults.object(forKey: Self.storageKey) == nil

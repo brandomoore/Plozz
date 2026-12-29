@@ -2,6 +2,7 @@
 import AppRuntime
 import CoreUI
 import CoreModels
+import CoreNetworking
 import FeatureHomeCore
 import Foundation
 import MetadataKit
@@ -23,22 +24,21 @@ import TopShelfKit
 /// entirely.
 struct HomeTabRuntime {
     /// Holds the Home view model across tab re-hosting, rebuilt only when
-    /// ``modelKey`` changes.
+    /// ``scopeKey`` changes.
     let homeViewModel: LazyViewState<HomeViewModel>
     /// Identity of the account/profile scope the view model belongs to.
     let scopeKey: String
-    let modelKey: String
-    let makeMDBListHome: @MainActor () -> MDBListHomeContext?
+    let updateHomeCatalog: @MainActor (HomeViewModel) -> Void
     let allowsHomeAccess: @MainActor (String) -> Bool
     let topShelf: TopShelfPublication
     var trackerWatchHistory: TrackerWatchHistory? = nil
     /// Home's Continue Watching row as shown, for the player (#388).
     @MainActor var continueWatchingRow: [MediaItem] {
-        homeViewModel.existingValue(forKey: modelKey)?.state.value?.continueWatching ?? []
+        homeViewModel.existingValue(forKey: scopeKey)?.state.value?.continueWatching ?? []
     }
 
     @MainActor var continueWatchingForDetail: [MediaItem] {
-        homeViewModel.existingValue(forKey: modelKey)?.continueWatchingForDetail ?? []
+        homeViewModel.existingValue(forKey: scopeKey)?.continueWatchingForDetail ?? []
     }
     /// A Top Shelf deep link awaiting routing. Carried by reference so no view
     /// in the tab tree becomes a subscriber of it.
@@ -53,6 +53,15 @@ struct HomeTabRuntime {
     /// Defers non-critical startup work until Home's initial live rows settle.
     var startupWorkGate: StartupBackgroundWorkGate = .immediatelyReleased
 
+    @MainActor
+    func waitForBackgroundWork() async throws {
+        await startupWorkGate.waitUntilReleased()
+        try Task.checkCancellation()
+        if HardwarePerformanceTier.resolve().isLegacy, let home = homeViewModel.existingValue(forKey: scopeKey) {
+            try await home.waitForHomeNavigationToSettle()
+        }
+    }
+
     /// The one `HomeViewModel` builder shared by `RootView` (which overlaps
     /// Home's first aggregation with the startup logo animation) and `HomeTab`,
     /// so both resolve the same instance from `box` for a scope.
@@ -60,8 +69,7 @@ struct HomeTabRuntime {
     static func resolveHomeViewModel(
         box: LazyViewState<HomeViewModel>,
         scopeKey: String,
-        modelKey: String,
-        makeMDBListHome: @MainActor () -> MDBListHomeContext?,
+        updateHomeCatalog: @MainActor (HomeViewModel) -> Void,
         accounts: [ResolvedAccount],
         profileNamespace: String?,
         trackerWatchHistory: TrackerWatchHistory? = nil,
@@ -77,12 +85,11 @@ struct HomeTabRuntime {
         startupWorkGate: StartupBackgroundWorkGate,
         locale: Locale
     ) -> HomeViewModel {
-        box.value(forKey: modelKey, onDiscard: { $0.invalidate() }) {
-            HomeViewModel(
+        box.value(forKey: scopeKey, onDiscard: { $0.invalidate() }) {
+            let model = HomeViewModel(
                 accounts: accounts,
                 profileNamespace: profileNamespace,
                 trackerWatchHistory: trackerWatchHistory,
-                mdbListHome: makeMDBListHome(),
                 layoutStore: homeLayoutStore,
                 contentStore: homeContentStore,
                 identitySources: identitySources,
@@ -95,20 +102,21 @@ struct HomeTabRuntime {
                         homeLoad: homeLoad,
                         refreshCachedInBackground: true,
                         onBackgroundUpdate: {
-                            guard let existing = box?.existingValue(forKey: modelKey) else { return }
+                            guard let existing = box?.existingValue(forKey: scopeKey) else { return }
                             Task { await existing.load(showLoadingState: false) }
                         }
                     )
                 },
-                isLoadingAllowed: { allowsHomeAccess(modelKey) },
+                isLoadingAllowed: { allowsHomeAccess(scopeKey) },
                 sectionDiagnostics: homeVisibility.sectionDiagnostics,
                 pendingWatchMutations: pendingWatchMutations,
                 recentlyAppliedRecency: appliedWatchRecency,
                 mediaItemActionHandler: mediaItemActionHandler,
                 contentPublisher: { continueWatching, latest in
                     // Top Shelf export waits until Home's initial rows settle.
-                    await startupWorkGate.waitUntilReleased()
-                    guard !Task.isCancelled else { return }
+                    do { try await startupWorkGate.waitForLaunchWindow() }
+                    catch is CancellationError { return }
+                    catch { PlozzLog.app.error("Top Shelf scheduling failed"); return }
                     let policy = ArtworkPresentationPolicy(
                         area: .topShelf,
                         settings: ArtworkSettingsStore(namespace: profileNamespace).load(),
@@ -149,6 +157,11 @@ struct HomeTabRuntime {
                 },
                 onInitialLiveLoadSettled: { startupWorkGate.release() }
             )
+            if HardwarePerformanceTier.resolve().isLegacy {
+                startupWorkGate.homeNavigation = model.navigationActivity
+            }
+            updateHomeCatalog(model)
+            return model
         }
     }
 
@@ -167,8 +180,7 @@ struct HomeTabRuntime {
         let viewModel = resolveHomeViewModel(
             box: homeViewModelBox,
             scopeKey: appState.currentHomeScopeKey,
-            modelKey: appState.currentHomeModelKey,
-            makeMDBListHome: appState.makeMDBListHome,
+            updateHomeCatalog: appState.updateHomeCatalog,
             accounts: appState.accountsProviders.homeAccounts,
             profileNamespace: namespace,
             trackerWatchHistory: appState.accountsProviders.trackerWatchHistory,

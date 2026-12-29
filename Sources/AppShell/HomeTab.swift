@@ -321,7 +321,7 @@ struct HomeTab: View {
         let scope = upcomingScopeKey
         let profileID = profilesModel?.activeProfileID
         let accounts = upcomingAccounts()
-        let saved = upcomingWatchlist()
+        let watchlist = upcomingWatchlist
         let region = Locale.current.region?.identifier
         let language = locale.identifier
         let identity = activeSeerrIdentity
@@ -343,7 +343,11 @@ struct HomeTab: View {
             if let gate {
                 await gate.waitUntilReleased()
                 try await home.waitForHomeNavigationToSettle()
-                guard await home.upcoming.refreshRevision == revision, await isCurrent() else { throw CancellationError() }
+            }
+            let saved = try await MainActor.run {
+                try Task.checkCancellation()
+                guard home.upcoming.refreshRevision == revision, isCurrent() else { throw CancellationError() }
+                return watchlist()
             }
             return try await UpcomingFeedLoader.load(
                 accounts: accounts, watchlist: saved, regionCode: region,
@@ -360,8 +364,7 @@ struct HomeTab: View {
         HomeTabRuntime.resolveHomeViewModel(
             box: runtime.homeViewModel,
             scopeKey: runtime.scopeKey,
-            modelKey: runtime.modelKey,
-            makeMDBListHome: runtime.makeMDBListHome,
+            updateHomeCatalog: runtime.updateHomeCatalog,
             accounts: accounts,
             profileNamespace: libraryPreferencesNamespace,
             trackerWatchHistory: runtime.trackerWatchHistory,
@@ -483,7 +486,7 @@ struct HomeTab: View {
                 configuredServerCount: configuredServerCount,
                 enabledServerCount: accounts.count
             )
-            .id(runtime.modelKey)
+            .id(runtime.scopeKey)
             .externalMediaOpeningFailures(externalOpening)
             .alert(
                 heroRequestConfirmation == nil ? Text("Request Failed") : Text(verbatim: "Seerr"),

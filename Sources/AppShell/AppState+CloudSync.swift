@@ -209,11 +209,16 @@ extension AppState {
     /// another device appears promptly (tvOS push is unreliable).
     public func syncCloudOnForeground() {
         guard SyncSetupFeatureFlag().allowsAutomaticSync else { return }
+        // The first active scene can arrive before bootstrap. Activation already
+        // stages local edits and fetches; don't run a second capture alongside it.
+        if case .launching = state, HardwarePerformanceTier.resolve().isLegacy { return }
         accountsProviders.reloadAccounts()
-        let config = cloudSync
-        Task {
-            await config?.fetchNow()
-            providerCredentialSync.reconcile()
+        if launchCloudTask == nil {
+            let config = cloudSync
+            Task {
+                await config?.fetchNow()
+                providerCredentialSync.reconcile()
+            }
         }
         heartbeatHouseholdPresence()
         checkForSyncSetupOffer()
@@ -404,6 +409,9 @@ extension AppState {
     /// capture(apply) == record (no clobber).
     public func applySyncRecords(_ changes: SyncLocalChanges) {
         let outgoingProfile = profilesModel.activeProfile
+        let outgoingNamespace = profilesModel.activeNamespace
+        let outgoingMembership = profilesModel.storedActiveAccountIDs(for: outgoingProfile.id)
+        let outgoingAccounts = accountsProviders.accounts
         let applied = HouseholdSyncRecords(profiles: profilesModel).apply(
             changes, currentAccounts: { accountsProviders.accounts },
             removeAccount: { id in
@@ -416,7 +424,15 @@ extension AppState {
         // 4. Descriptors → pending "needs sign-in" servers.
         if applied.descriptorsTouched { refreshPendingSyncedServers() }
 
-        rebuildSettingsModels()
+        // Replacing the settings objects refits every visible Home shelf, even
+        // when the only change was another viewer's preference.
+        if outgoingProfile != profilesModel.activeProfile
+            || outgoingNamespace != profilesModel.activeNamespace
+            || outgoingMembership != profilesModel.storedActiveAccountIDs(for: profilesModel.activeProfileID)
+            || outgoingAccounts != accountsProviders.accounts
+            || applied.settings.contains(profilesModel.activeProfileID) {
+            rebuildSettingsModels()
+        }
         // A remote change can make a DIFFERENT profile active — a peer deleting
         // the one we were on falls back to `profiles.first` — and it can also
         // deliver a lock onto the profile we're already sitting in. Re-check the
@@ -502,7 +518,7 @@ extension AppState {
     // MARK: Lifecycle + change observation
 
     /// Activate the engine (if enabled) and start observing local config changes.
-    func startCloudSyncIfEnabled() {
+    func startCloudSyncIfEnabled(deferForHome: Bool = false) {
         TraktSharedRefreshBootstrap.install(containerIdentifier: Self.cloudContainerIdentifier)
         guard SyncSetupFeatureFlag().allowsAutomaticSync else { return }
         // Never start a real CloudKit engine inside a unit-test host. xctest runs
@@ -516,13 +532,26 @@ extension AppState {
             restoreInitialICloudSetup()
             return
         }
-        guard cloudSync != nil else {
+        guard let config = cloudSync else {
             PlozzLog.sync.error("CloudSync: no writable state dir — sync unavailable")
             return
         }
-        let config = cloudSync
-        Task {
-            await config?.activate()
+        if deferForHome {
+            launchCloudTask?.cancel()
+            let epoch = SyncSetupFeatureFlag().participationEpoch
+            launchCloudTask = Task(priority: .utility) { [weak self, startupBackgroundWorkGate] in
+                defer { if !Task.isCancelled { self?.launchCloudTask = nil } }
+                do { try await startupBackgroundWorkGate.waitForLaunchWindow() }
+                catch is CancellationError { return }
+                catch { PlozzLog.sync.error("CloudSync: launch scheduling failed"); return }
+                let flag = SyncSetupFeatureFlag()
+                guard self != nil, !Task.isCancelled, flag.allowsAutomaticSync, flag.participationEpoch == epoch else { return }
+                await config.activate()
+                guard !Task.isCancelled, flag.allowsAutomaticSync, flag.participationEpoch == epoch else { return }
+                self?.providerCredentialSync.reconcile()
+            }
+        } else {
+            Task { await config.activate() }
         }
         armCloudConfigObservation()
         heartbeatHouseholdPresence()
@@ -655,7 +684,11 @@ extension AppState {
         let isInitialSetup = on && syncSetup.needsOnboardingChoice
         syncSetup.setEnabled(on)
         if isInitialSetup { restoreInitialICloudSetup() }
-        if !on { initialSetupRestoration.cancel() }
+        if !on {
+            launchCloudTask?.cancel()
+            launchCloudTask = nil
+            initialSetupRestoration.cancel()
+        }
         let config = cloudSync
         guard let config else { return }
         if on {
@@ -684,13 +717,27 @@ extension AppState {
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                try await self.mediaAliasLedger.loadProfiles(
-                    self.profilesModel.profiles.map(\.id)
-                )
+                // Tracker selection does not depend on alias hydration. Start it
+                // before the first row traversal, not in the middle of it.
+                let ids = profilesModel.profiles.map(\.id)
+                async let aliases: Void = mediaAliasLedger.loadProfiles(ids)
+                if HardwarePerformanceTier.resolve().isLegacy && isActiveProfileAuthorized
+                    && runtimeFeatureFlags.isEnabled(.universalWatchlist) {
+                    await ensureTrackersScopedToActiveProfile()
+                }
+                try await aliases
                 try await self.mediaAliasLedger.activate(
                     profileID: self.profilesModel.activeProfileID
                 )
+                // Loading the native lists also republishes navigation destinations.
+                // Don't rebuild the shell mid-move, or delay first content on an idle Home.
+                if runtimeFeatureFlags.isEnabled(.universalWatchlist),
+                   startupBackgroundWorkGate.homeNavigation?.isNavigating == true {
+                    try await startupBackgroundWorkGate.waitForLaunchWindow()
+                }
                 await self.prepareUniversalWatchlist()
+            } catch is CancellationError where Task.isCancelled {
+                return
             } catch {
                 PlozzLog.sync.error(
                     "Media aliases: local ledger preparation failed: \(error.localizedDescription)"

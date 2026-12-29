@@ -6,6 +6,64 @@ import XCTest
 
 @MainActor
 final class LiveTVSourceSyncBridgeTests: XCTestCase {
+    func testRevokingSyncDuringBlockedSourceReadPreventsPublication() async throws {
+        let fixture = try Fixture()
+        let storage = BlockingPublicationStore()
+        let store = LiveTVSourcesStore(secureStore: storage)
+        let bridge = LiveTVSourceSyncBridge(
+            profiles: fixture.profiles, defaults: fixture.defaults, store: { _ in store }, cache: { _ in fixture.cache }
+        )
+        let source = LiveTVPlaylistSource(name: "Incoming", playlistURL: URL(string: "https://example.test/live")!)
+        let key = LiveTVPortableRecordKey(profileID: fixture.profileID, kind: .source, entityID: source.id)
+        let snapshot = fixture.snapshot([key.recordName: try LiveTVSourceSyncManifest(source: source).canonicalData()])
+        let started = expectation(description: "Source read started")
+        storage.pauseRead { started.fulfill() }
+        defer { storage.release() }
+        let applying = Task { await bridge.apply(snapshot) }
+        await fulfillment(of: [started], timeout: 2)
+        XCTAssertFalse(storage.readOnMain)
+        SyncSetupFeatureFlag(defaults: fixture.defaults).isEnabled = false
+        SyncSetupFeatureFlag(defaults: fixture.defaults).isEnabled = true
+        storage.release()
+        await applying.value
+        XCTAssertEqual(try store.load(), .empty)
+        XCTAssertNil(bridge.statuses[fixture.profileID])
+    }
+
+    func testSettledSourceAndPortableCapturesDoNotReadSecureStorageOnMain() async throws {
+        let fixture = try Fixture()
+        let source = LiveTVPlaylistSource(name: "Fixture", playlistURL: URL(string: "https://example.test/live")!)
+        try fixture.store.save(.init(playlists: [source]))
+        let records = try await fixture.bridge.capture(fixture.snapshot([:]))
+        var ledger = SyncLedger()
+        _ = ledger.reconcileLocal(desired: records, now: 1)
+        let receipts = ledger.entries.compactMapValues(\.localCaptureDigest)
+        await fixture.bridge.apply(fixture.snapshot(records, receipts: receipts))
+        let revision = UUID()
+        let portable = LiveTVPortableSyncBridge(
+            profiles: fixture.profiles, directory: fixture.folder, defaults: fixture.defaults,
+            followsMainSync: true, sourceStore: { _ in fixture.store },
+            captureIdentityRevision: { _ in revision }
+        )
+        DeviceSyncCategory.channelSchedules.setEnabled(false, defaults: fixture.defaults)
+        let initial = await portable.capture(fallback: [:])
+        let warm = await portable.capture(fallback: initial)
+        XCTAssertEqual(portable.statuses[fixture.profileID], .ready)
+
+        fixture.secrets.beginTrackingReads()
+        await fixture.bridge.apply(fixture.snapshot(records, receipts: receipts))
+        let captured = try await fixture.bridge.capture(fixture.snapshot(records, receipts: receipts))
+        XCTAssertEqual(captured, records)
+        XCTAssertGreaterThan(fixture.secrets.reads.count, 0)
+        XCTAssertFalse(fixture.secrets.reads.contains(true))
+        fixture.secrets.beginTrackingReads()
+        let repeated = await portable.capture(fallback: warm)
+        XCTAssertEqual(repeated, warm)
+        XCTAssertEqual(portable.statuses[fixture.profileID], .ready)
+        XCTAssertGreaterThan(fixture.secrets.reads.count, 0)
+        XCTAssertFalse(fixture.secrets.reads.contains(true))
+    }
+
     func testAddressesGuideIdentitiesEditsAndDeletionRoundTripWithoutRepublishing() async throws {
         let sender = try Fixture()
         let receiver = try Fixture()
@@ -399,6 +457,9 @@ private final class SourceSyncTestSecrets: SecureStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: String] = [:]
     private var failWrites = false
+    private var mainThreadReads: [Bool] = []
+    var reads: [Bool] { lock.withLock { mainThreadReads } }
+    func beginTrackingReads() { lock.withLock { mainThreadReads.removeAll() } }
     func setWriteFailure(_ enabled: Bool) { lock.withLock { failWrites = enabled } }
     func setString(_ value: String, for key: String) throws {
         try lock.withLock {
@@ -407,6 +468,11 @@ private final class SourceSyncTestSecrets: SecureStoring, @unchecked Sendable {
         }
     }
     func string(for key: String) -> String? { lock.withLock { values[key] } }
-    func readString(for key: String) throws -> String? { string(for: key) }
+    func readString(for key: String) throws -> String? {
+        lock.withLock {
+            mainThreadReads.append(Thread.isMainThread)
+            return values[key]
+        }
+    }
     func removeValue(for key: String) throws { _ = lock.withLock { values.removeValue(forKey: key) } }
 }

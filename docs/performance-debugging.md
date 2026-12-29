@@ -652,6 +652,46 @@ This exercises accumulated upward motion into the shorter row, unlike alternatin
 between the top two rows. Actual remote-call timestamps remain authoritative;
 XCTest's press cadence is not the same as a fast physical remote gesture.
 
+For Showcase on the installed app, use `--measure-showcase` with
+`PLOZZ_SHOWCASE_INSTALLED` equal to the hardware UDID, in addition to the
+existing-app confirmations above. With no route it measures five Up presses
+after preflighting six shelves. `PLOZZ_SHOWCASE_ROUTE=260:DDDDDRRLLUUUUU:6:groups`
+measures six mixed bursts with a gap after every three inputs. Compare the
+same shelf fingerprint, launch age, actual cadence, CPU load and thermal state.
+For a matched replay of a mixed route, pass `PLOZZ_SHOWCASE_OFFSETS_MS` as
+a JSON array of the baseline's `SHOWCASE sample` time arrays, including
+the warmup first. Each array starts at zero and has one increasing millisecond
+offset per press, up to 30 seconds. Keep the route and sample count unchanged.
+These are deadlines, not delivery guarantees: compare the actual logged offsets
+on both builds. A slower `XCUIRemote.press` can overrun a deadline.
+
+For first traversal, start an optimized Debug app with `--measure-showcase-input`
+on the featured hero. `PLOZZ_SHOWCASE_ROUTE=first-burst` sends Down into the
+shelves, then five Down and five Up without intervening accessibility queries.
+For `first-ready`, start the unbound runner with Plozz offscreen. After
+`SHOWCASE waiting for foreground`, launch the verified build externally with
+`--measure-showcase-input`. The runner waits for the focused hero, then sends
+the same burst. Compare the first command with the actual hero focus time:
+the initial accessibility query can still lag focus on a busy device.
+`first-hold` uses the same launch, then holds Down and Up for 2.5 seconds
+each. Check the ordered focus trail and visible progress in both directions.
+Each `SHOWCASE shelves` pair records the usable and attached row bitmasks
+at press receipt (bit zero is the first row, up to 16 rows). A mounted
+loading slot is not necessarily a destination. Report incomplete routes
+separately, never as zero-latency samples.
+`first-resume` adds a one-second pause before Up to exercise the point when
+background refreshes can resume. `first-pass` instead inspects the initial
+handoff before traversing. `read` retrieves an existing manual recording.
+Compare command time, the press timestamp, app receipt, focus, commit and
+first observed presentation movement separately. The first Down moves the
+stage, later presses move the shelf viewport. These diagnostics are not
+`XCTHitchMetric` samples or a measurement of physical display latency.
+
+`poster-menu` is a separate functional check for an English Home with a
+second-row portrait poster offering watch-state and Watchlist actions.
+It opens and dismisses the menu without selecting an action, checks that
+focus returns to the same card, then moves back to the first shelf.
+
 The driver exports `native-metrics.json` from the result bundle and requires
 finite native hitch measurements, not just successful focus assertions. Keep the
 reported duration, count, and time-ratio units. A passing XCTest run means the

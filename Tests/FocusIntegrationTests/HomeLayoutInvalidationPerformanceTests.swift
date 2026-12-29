@@ -2,6 +2,7 @@
 import CoreModels
 @testable import CoreUI
 @testable import FeatureHome
+import FeatureHomeCore
 @testable import HeroUI
 import Observation
 import SwiftUI
@@ -10,7 +11,265 @@ import XCTest
 
 @MainActor
 final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
+    @MainActor
+    private final class HeroMetadata {
+        var revision = 0
+        var onEnrich: (() -> Void)?
+        var artworkRequests: [(id: String, time: ContinuousClock.Instant)] = []
+
+        func artwork(for item: MediaItem) -> URL {
+            artworkRequests.append((item.id, .now))
+            return Bundle.main.bundleURL.appendingPathComponent("hero.jpg")
+        }
+
+        func enrich(_ items: [MediaItem]) -> [MediaItem] {
+            onEnrich?()
+            return items.map {
+                var item = $0
+                item.overview = "Overview \(revision)"
+                return item
+            }
+        }
+    }
+
+    func testShowcaseHeroRefreshDoesNotRefitShelvesButRowChangesStillReachHosts() async throws {
+        try await checkHeroRefresh(duringNavigation: false)
+    }
+
+    func testShowcaseNavigationTakesPriorityOverStartingAndPublishingHeroRefresh() async throws {
+        try await checkHeroRefresh(duringNavigation: true)
+    }
+
+    func testWatchlistRevisionDoesNotRecurateLoadedHeroDuringNavigation() async throws {
+        try await checkHeroRefresh(duringNavigation: true, membershipChanged: true)
+    }
+
+    func testLegacyShowcaseCoalescesLiveRevisionsWhileDisplayingTheLaunchHero() async throws {
+        try await checkHeroRefresh(duringNavigation: false, membershipChanged: true, cachedLaunch: true)
+    }
+
+    private func checkHeroRefresh(
+        duringNavigation: Bool, membershipChanged: Bool = false, cachedLaunch: Bool = false
+    ) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
+        visibility.setGlobalRowEnabled(true, for: .recentlyAdded)
+        let item = MediaItem(id: "recent", title: "Recent movie", kind: .movie, allowsTitleBasedMetadataMatching: false)
+        let second = MediaItem(id: "second", title: "Second movie", kind: .movie, allowsTitleBasedMetadataMatching: false)
+        let metadata = HeroMetadata()
+        var settings = HeroSettings.default
+        settings.style = .heroShowcase
+        settings.sources = membershipChanged ? [.recentlyAdded, .watchlist] : [.recentlyAdded]
+        settings.autoAdvance = false
+        let store = InMemoryHomeContentStore(.init(latest: [item, second]))
+        if cachedLaunch { store.saveHero([item], for: .init(settings: settings)) }
+        let model = HomeViewModel(
+            accounts: [], profileNamespace: suite, layoutStore: InMemoryHomeLayoutStore(),
+            contentStore: store,
+            currentVisibility: { visibility.visibility }, isLoadingAllowed: { false },
+            isSnapshotAccessAllowed: { true }, accountsAreResolved: false
+        )
+        let runtime = HomeHeroRuntimeState()
+        let measurement = FocusHeroLayoutMeasurement()
+        var updates = 0, fits = 0
+        measurement.onShelfUpdate = { _ in updates += 1 }
+        measurement.onMeasure = { if $0.surface == .row { fits += 1 } }
+        let heroSettings = HeroSettingsModel(store: InMemoryHeroSettingsStore(settings))
+        let background = HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore())
+        let trailer = HeroTrailerController()
+        var selections: [Int] = []
+        func home(revision: Int) -> AnyView {
+            AnyView(HomeView(
+                viewModel: model, visibility: visibility,
+                heroSettings: heroSettings, heroBackground: background,
+                heroTrailerController: trailer, heroIsFrontmost: true, heroRuntime: runtime,
+                heroArtworkProvider: { await metadata.artwork(for: $0) },
+                heroArtworkValidator: HeroArtworkValidator.presence,
+                heroMetadataEnricher: { await metadata.enrich($0) },
+                onSelectItem: { _ in selections.append(revision) },
+                onPlayItem: { _ in }, onSelectLibrary: { _ in }, onBrowse: { _ in }
+            ).environment(\.focusHeroLayoutMeasurement, measurement)
+                .environment(\.plozzHardwareTier, cachedLaunch ? .legacy : .standard)
+                .environment(\.plozzCardFocusStyle, .system))
+        }
+        let host = HomeRowsFocusHost(rootView: home(revision: 0))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        if cachedLaunch {
+            try await Fixture.waitUntil {
+                window.layoutIfNeeded()
+                return runtime.pinnedItemIDs.contains(item.id) && updates > 0
+            }
+            XCTAssertEqual(runtime.cachedItems.first?.id, item.id)
+            XCTAssertNil(runtime.completedKey)
+            let revision = ContinuousClock.now
+            NotificationCenter.default.post(name: .watchlistIntentDidChange, object: nil)
+            try await Fixture.waitUntil { runtime.completedKey?.watchlistMembershipRevision == 1 }
+            // Neighbor prefetch also enriches metadata, but only curation asks for hero artwork.
+            XCTAssertEqual(metadata.artworkRequests.map(\.id).sorted(), [item.id, second.id].sorted())
+            let firstRequest = try XCTUnwrap(metadata.artworkRequests.first)
+            XCTAssertGreaterThanOrEqual(revision.duration(to: firstRequest.time), .milliseconds(800))
+            XCTAssertTrue(runtime.pinnedItemIDs.contains(item.id))
+            return
+        }
+        try await Fixture.waitUntil {
+            window.layoutIfNeeded()
+            return runtime.completedKey != nil && runtime.pinnedItemIDs.contains(item.id) && fits > 0 && updates > 0
+        }
+        let clock = runtime.freshnessRefresh
+        func requestRefresh() {
+            clock.beganCuration(at: Date().addingTimeInterval(-HeroFreshnessRefreshDriver.interval))
+            XCTAssertTrue(clock.requestIfDue())
+        }
+        func posters(_ view: UIView) -> [NativePosterButton] {
+            (view as? NativePosterButton).map { [$0] } ?? view.subviews.flatMap(posters)
+        }
+        if duringNavigation {
+            let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+            let firstCard = try XCTUnwrap(posters(window).first { $0.accessibilityLabel == item.title })
+            let secondCard = try XCTUnwrap(posters(window).first { $0.accessibilityLabel == second.title })
+            func focus(_ card: NativePosterButton) {
+                model.noteHomeNavigationInteraction()
+                host.target = card
+                system.requestFocusUpdate(to: host)
+                system.updateFocusIfNeeded()
+                XCTAssertTrue(system.focusedItem === card)
+            }
+            focus(firstCard)
+            let started = ContinuousClock.now
+            var enriched: ContinuousClock.Instant?
+            metadata.onEnrich = {
+                enriched = .now
+                model.noteHomeNavigationInteraction()
+            }
+            metadata.revision = 1
+            let initialKey = try XCTUnwrap(runtime.completedKey)
+            if membershipChanged {
+                NotificationCenter.default.post(name: .watchlistIntentDidChange, object: nil)
+            } else {
+                requestRefresh()
+            }
+            focus(secondCard)
+            focus(firstCard)
+            try await Fixture.waitUntil { enriched != nil }
+            let fetched = try XCTUnwrap(enriched)
+            XCTAssertGreaterThanOrEqual(started.duration(to: fetched), .milliseconds(800))
+            XCTAssertEqual(runtime.completedKey, initialKey)
+            focus(secondCard)
+            let baseline = (updates, fits)
+            try await Fixture.waitUntil {
+                window.layoutIfNeeded()
+                return runtime.completedKey != initialKey && runtime.items.contains { $0.overview == "Overview 1" }
+            }
+            XCTAssertGreaterThanOrEqual(fetched.duration(to: .now), .milliseconds(800))
+            XCTAssertTrue(system.focusedItem === secondCard)
+            XCTAssertTrue(runtime.items.contains { $0.overview == "Overview 1" })
+            XCTAssertEqual(updates, baseline.0)
+            XCTAssertEqual(fits, baseline.1)
+            return
+        }
+        for revision in 1...4 {
+            metadata.revision = revision
+            let baseline = (updates, fits)
+            requestRefresh()
+            try await Fixture.waitUntil {
+                window.layoutIfNeeded()
+                return runtime.completedKey?.freshnessRevision == clock.revision
+            }
+            XCTAssertTrue(runtime.items.contains { $0.overview == "Overview \(revision)" })
+            await Task.yield()
+            window.layoutIfNeeded()
+            XCTAssertEqual(updates, baseline.0)
+            XCTAssertEqual(fits, baseline.1)
+        }
+        let card = try XCTUnwrap(posters(window).first { $0.accessibilityLabel == item.title })
+        let beforeRehost = fits
+        for revision in 1...3 {
+            host.rootView = home(revision: revision)
+            host.view.layoutIfNeeded()
+            XCTAssertTrue(card.window === window)
+            card.sendActions(for: .primaryActionTriggered)
+        }
+        XCTAssertEqual(selections, [1, 2, 3], "A retained card must route through the latest Home callbacks.")
+        // Replacing the outer host forwards its environment even to identical shelves.
+        XCTAssertEqual(fits, beforeRehost, "Shell updates must not remeasure unchanged shelves.")
+        let beforeEdit = updates
+        visibility.setHomeRowName("New titles", for: .global(.recentlyAdded))
+        try await Fixture.waitUntil { window.layoutIfNeeded(); return updates > beforeEdit }
+    }
+
+    func testShowcaseFitsPostersAtTheirFinalHeightOnFirstLayout() async throws {
+        let fixture = try await Fixture.make()
+        defer { fixture.close() }
+        try await fixture.prepareFocus()
+        let first = try XCTUnwrap(fixture.probe.firstPosterHeight)
+        let settled = try XCTUnwrap(fixture.probe.rowSizes["row-1"])
+        XCTAssertEqual(first, settled.height, accuracy: 0.5,
+                       "A width correction after mounting moves every later scroll destination.")
+    }
+
+    func testShowcaseRebuildsOnlyChangedShelfAndForwardsCurrentActionsAndEnvironment() async throws {
+        let fixture = try await Fixture.make(presentForFocus: true)
+        defer { fixture.close() }
+        fixture.state.handler = ShelfHandler()
+        try await fixture.prepareFocus()
+        let first = try fixture.poster(named: "Layout 0-0")
+        let second = try fixture.poster(named: "Layout 1-0")
+        // The rows-only layout first releases its entry reservation on focus.
+        try await Fixture.waitUntil { second.isEnabled && second.canBecomeFocused }
+        // UIKit may forward the environment to every host. Count the actual
+        // content builders and action discovery, not representable callbacks.
+        fixture.probe.builtRows.removeAll()
+        fixture.state.handler?.items.removeAll()
+        var row = fixture.state.rows[1]
+        var items = row.items
+        items[0].title = "Changed movie"
+        items[0].posterURL = items[0].backdropURL
+        row = FocusHeroRow(id: row.id, itemIDs: row.itemIDs, leadItem: items.first, items: items)
+        fixture.state.rows[1] = row
+        try await Fixture.waitUntil { second.accessibilityLabel == "Changed movie" }
+        XCTAssertEqual(fixture.probe.builtRows, ["row-1"])
+        XCTAssertEqual(fixture.state.handler?.items, ["layout-1-0"])
+        XCTAssertTrue(fixture.focusSystem.focusedItem === first)
+        fixture.probe.builtRows.removeAll()
+        items.swapAt(1, 2)
+        fixture.state.rows[1] = FocusHeroRow(
+            id: row.id, itemIDs: items.map(\.stablePresentationID), leadItem: items.first, items: items
+        )
+        try await Fixture.waitUntil {
+            guard let left = try? fixture.poster(named: "Layout 1-2"),
+                  let right = try? fixture.poster(named: "Layout 1-1") else { return false }
+            return left.convert(left.bounds, to: fixture.window).minX < right.convert(right.bounds, to: fixture.window).minX
+        }
+        XCTAssertEqual(fixture.probe.builtRows, ["row-1"])
+        let replacement = ShelfHandler()
+        fixture.state.handler = replacement
+        try await Fixture.waitUntil { replacement.items.isSuperset(of: ["layout-0-0", "layout-1-0"]) }
+        XCTAssertTrue(fixture.focusSystem.focusedItem === first)
+        fixture.state.colorScheme = .light
+        fixture.state.dynamicType = .xxLarge
+        try await Fixture.waitUntil {
+            let environment = fixture.probe.environments["row-0"]
+            return environment?.dynamicType == .xxLarge && environment?.palette == .light
+        }
+    }
+
     func testStagedShowcaseDoesNotRebuildUnchangedRowsWhilePreparingNeighbors() async throws {
+        try await checkStagedShowcase(tier: .standard)
+    }
+
+    func testLegacyShowcasePreparesDistantShelvesWhileIdleWithoutRebuildingVisibleRows() async throws {
+        try await checkStagedShowcase(tier: .legacy)
+    }
+
+    private func checkStagedShowcase(tier: HardwarePerformanceTier) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -29,12 +288,17 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
                 builds[row.id, default: 0] += 1
                 return Text(verbatim: row.id).frame(height: 180)
             }, onBackToTop: {}, stagesRowViews: true, allowsIdlePreparation: true
-        ).environment(\.focusHeroLayoutMeasurement, measurement))
+        ).environment(\.focusHeroLayoutMeasurement, measurement)
+            .environment(\.plozzHardwareTier, tier))
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
         try await Fixture.waitUntil { window.layoutIfNeeded(); return model.motion.isRowAttached("row-3") }
         XCTAssertFalse(model.motion.isRowAttached("row-7"))
+        if tier == .legacy {
+            XCTAssertEqual(Set(builds.keys), ["row-0", "row-1", "row-2", "row-3"])
+            XCTAssertNil(model.measuredHeight(for: "row-7"), "A detached host still pays for fitting every card.")
+        }
         model.activate(rows[0], in: rows)
         try await Fixture.waitUntil { window.layoutIfNeeded(); return model.motion.isRowAttached("row-4") }
         let beforeIdle = builds["row-0", default: 0]
@@ -42,11 +306,13 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         XCTAssertGreaterThan(beforeIdle, 0)
         XCTAssertGreaterThan(firstHostUpdates, 0)
         try await Fixture.waitUntil { window.layoutIfNeeded(); return model.motion.isRowAttached("row-7") }
+        try await Fixture.waitUntil { model.measuredHeight(for: "row-7") != nil }
         XCTAssertEqual(builds["row-0"], beforeIdle, "Preparing distant shelves should not rebuild the first shelf.")
         XCTAssertEqual(updates["row-0"], firstHostUpdates)
         let beforeMove = builds["row-7", default: 0]
         let lastHostUpdates = updates["row-7", default: 0]
         XCTAssertEqual(model.motion.rowOffsets["row-0"], 0)
+        let prepared = model.preparedShelves
         model.activate(rows[1], in: rows)
         try await Fixture.waitUntil {
             window.layoutIfNeeded()
@@ -54,6 +320,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         }
         XCTAssertEqual(builds["row-7"], beforeMove, "Changing the active row should not rebuild a distant shelf.")
         XCTAssertEqual(updates["row-7"], lastHostUpdates)
+        XCTAssertEqual(model.preparedShelves, prepared, "A move onto an idle-prepared shelf must not restart preparation.")
     }
 
     func testShowcaseFocusDiscoveryFollowsAdjacentRowsAfterReorder() async throws {
@@ -73,7 +340,19 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             scannedRows.removeAll()
             NotificationCenter.default.post(name: UIFocusSystem.didUpdateNotification, object: fixture.focusSystem)
             XCTAssertEqual(scannedRows, expected, "Unrelated rows must not query UIKit's focus hierarchy.")
+            let sibling = try fixture.poster(named: "Layout \(row)-2")
+            scannedRows.removeAll()
+            fixture.host.target = sibling
+            fixture.focusSystem.requestFocusUpdate(to: fixture.host)
+            fixture.focusSystem.updateFocusIfNeeded()
+            XCTAssertTrue(fixture.focusSystem.focusedItem === sibling)
+            XCTAssertTrue(scannedRows.isEmpty, "Moving within a row must not rediscover adjacent gutters.")
+            fixture.host.target = card
+            fixture.focusSystem.requestFocusUpdate(to: fixture.host)
+            fixture.focusSystem.updateFocusIfNeeded()
+            XCTAssertTrue(fixture.focusSystem.focusedItem === card)
         }
+        fixture.probe.builtRows.removeAll()
         fixture.state.rows.swapAt(1, 4)
         try await Fixture.waitUntil {
             fixture.window.layoutIfNeeded()
@@ -82,6 +361,8 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             return scannedRows == ["row-4"]
         }
         XCTAssertEqual((fixture.focusSystem.focusedItem as? UIView)?.accessibilityLabel, "Layout 0-1")
+        XCTAssertFalse(fixture.probe.builtRows.contains("row-6"), "Reordering neighbors must not rebuild distant shelves.")
+        fixture.probe.builtRows.removeAll()
         let loaded = fixture.state.rows[1]
         fixture.state.rows[1] = FocusHeroRow(id: loaded.id, itemIDs: [], leadItem: nil, isPlaceholder: true)
         try await Fixture.waitUntil {
@@ -100,6 +381,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             NotificationCenter.default.post(name: UIFocusSystem.didUpdateNotification, object: fixture.focusSystem)
             return scannedRows == ["row-4"]
         }
+        XCTAssertFalse(fixture.probe.builtRows.contains("row-6"), "A loading neighbor must not rebuild distant shelves.")
         XCTAssertEqual((fixture.focusSystem.focusedItem as? UIView)?.accessibilityLabel, "Layout 0-1")
     }
 
@@ -276,6 +558,8 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         var counts = Counts()
         var fitting = FittingCounts()
         let measurement = FocusHeroLayoutMeasurement()
+        var builtRows = Set<String>()
+        var firstPosterHeight: CGFloat?
         var rowSizes: [String: CGSize] = [:]
         var environments: [String: RowEnvironment] = [:]
         var artwork: HeroArtworkDisplayState?
@@ -294,9 +578,19 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         let leadingInset: CGFloat
     }
 
+    fileprivate final class ShelfHandler: MediaItemActionHandling {
+        var items = Set<String>()
+        func actions(for item: MediaItem, context: MediaItemActionContext) -> [MediaItemAction] {
+            items.insert(item.id)
+            return [.markWatched]
+        }
+        func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {}
+    }
+
     @MainActor @Observable
     fileprivate final class ContentState {
         var rows: [FocusHeroRow]
+        var handler: ShelfHandler?
         var density = UIDensity.standard
         var colorScheme = ColorScheme.dark
         var dynamicType = DynamicTypeSize.large
@@ -320,12 +614,22 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
     private struct Home: View {
         let state: ContentState
         let probe: Probe
-
         var body: some View {
+            let firstID = state.rows.first?.id
+            let handler = state.handler
+            let rows = state.rows.map { row in
+                var shelf = row
+                shelf.homeInput = .init(
+                    owner: ObjectIdentifier(state), source: .discover(row.items, isLoading: row.isPlaceholder),
+                    artwork: .init(), actionHandler: handler.map(ObjectIdentifier.init)
+                )
+                return shelf
+            }
             FocusHeroHomeView(
-                rows: state.rows, settings: .default, spoilerSettings: .default,
+                rows: rows, settings: .default, spoilerSettings: .default,
                 navigationStyle: .rail, isFrontmost: true
             ) { row, reporter in
+                let _ = probe.builtRows.insert(row.id)
                 MeasuredRow(probe: probe, id: row.id) {
                     MediaRowView(
                         title: Text(verbatim: row.id), items: row.items,
@@ -335,7 +639,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
                         onCardFocused: reporter.cardFocused,
                         statusCue: { _ in probe.counts.cardInputs += 1; return nil },
                         loadingPlaceholderCount: row.isPlaceholder ? 5 : 0,
-                        reservesLoadingFocus: row.id == state.rows.first?.id,
+                        reservesLoadingFocus: row.id == firstID,
                         onSelect: { _ in }
                     )
                     .background(EnvironmentCapture(probe: probe, rowID: row.id))
@@ -345,6 +649,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             .artworkGradientBackground(scope: ObjectIdentifier(state), isVisible: true)
             .background { AppBackground(palette: state.colorScheme == .dark ? .dark : .light) }
             .environment(\.plozzCardStyle, .borderless)
+            .environment(\.mediaItemActionHandler, handler)
             .environment(\.plozzCardFocusStyle, .system)
             .environment(\.plozzMetrics, PlozzMetrics(density: state.density, dynamicTypeSize: state.dynamicType))
             .environment(\.plozzNavigationContentInset, state.leadingInset)
@@ -372,6 +677,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
             MainActor.assumeIsolated {
                 probe.counts.placements += 1
+                if id == "row-1", probe.firstPosterHeight == nil { probe.firstPosterHeight = bounds.height }
                 probe.rowSizes[id] = bounds.size
             }
             subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))

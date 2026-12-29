@@ -242,7 +242,7 @@ final class UniversalWatchlistHomeTests: XCTestCase {
         XCTAssertEqual(stable.map(\.id), ["refreshed"])
     }
 
-    func testAuthoritativeRefreshWaitsForNavigationToSettle() async {
+    func testAuthoritativeRefreshWaitsForNavigationToSettle() async throws {
         let first = MediaItem(
             id: "first",
             title: "First",
@@ -265,15 +265,17 @@ final class UniversalWatchlistHomeTests: XCTestCase {
         )
 
         handler.items = [second, first]
+        let initialCalls = handler.resolveCallCount
         model.noteHomeNavigationInteraction()
         model.refreshDurableWatchlist()
+        XCTAssertEqual(handler.resolveCallCount, initialCalls)
 
         guard case .loaded(let browsing) = model.state else {
             return XCTFail("Expected loaded content")
         }
         XCTAssertEqual(browsing.watchlist.map(\.id), ["first", "second"])
 
-        try? await Task.sleep(for: .milliseconds(450))
+        try await waitForFold(handler, after: initialCalls)
 
         guard case .loaded(let settled) = model.state else {
             return XCTFail("Expected loaded content")
@@ -281,7 +283,50 @@ final class UniversalWatchlistHomeTests: XCTestCase {
         XCTAssertEqual(settled.watchlist.map(\.id), ["second", "first"])
     }
 
-    func testNewDurableChangeInvalidatesDeferredAuthoritativeSnapshot() async {
+    func testHomeLoadDefersWatchlistResolutionAndArtworkUntilNavigationSettles() async throws {
+        let old = MediaItem(id: "old", title: "Old", kind: .movie, watchlistAliasID: MediaAliasID())
+        let new = MediaItem(id: "new", title: "New", kind: .movie, watchlistAliasID: MediaAliasID())
+        let disabled = MediaItem(id: "disabled", title: "Disabled", kind: .movie,
+                                 sourceAccountID: "account", libraryID: "hidden")
+        for merged in [true, false] {
+            let handler = UniversalWatchlistHomeHandler(items: [old])
+            let model = HomeViewModel(
+                accounts: [], layoutStore: InMemoryHomeLayoutStore(),
+                contentStore: UniversalWatchlistHomeStore(content: .init(watchlist: [old])),
+                currentVisibility: { .init(mergeLibrariesOnHome: merged, disabledKeys: ["account:hidden"]) },
+                mediaItemActionHandler: handler
+            )
+            var batches: [[String]] = []
+            handler.rehydrate = { items in
+                batches.append(items.map(\.id))
+                return items
+            }
+            let before = handler.resolveCallCount
+            model.noteHomeNavigationInteraction()
+            await model.load(showLoadingState: false)
+            XCTAssertEqual(handler.resolveCallCount, before)
+            XCTAssertTrue(batches.isEmpty)
+            XCTAssertEqual(model.state.value?.watchlist.map(\.id), ["old"])
+
+            handler.items = [new, disabled]
+            try await waitForFold(handler, after: before)
+            XCTAssertEqual(batches, [["new", "disabled"]])
+            XCTAssertEqual(model.state.value?.watchlist.map(\.id), ["new"])
+        }
+    }
+
+    func testFirstWatchlistContentDoesNotWaitForNavigation() async {
+        let first = MediaItem(id: "first", title: "First", kind: .movie, watchlistAliasID: MediaAliasID())
+        let handler = UniversalWatchlistHomeHandler(items: [first])
+        let model = HomeViewModel(
+            accounts: [], layoutStore: InMemoryHomeLayoutStore(), mediaItemActionHandler: handler
+        )
+        model.noteHomeNavigationInteraction()
+        await model.load(showLoadingState: false)
+        XCTAssertEqual(model.state.value?.watchlist.map(\.id), ["first"])
+    }
+
+    func testNewDurableChangeInvalidatesDeferredAuthoritativeSnapshot() async throws {
         let first = MediaItem(
             id: "first",
             title: "First",
@@ -303,11 +348,13 @@ final class UniversalWatchlistHomeTests: XCTestCase {
             mediaItemActionHandler: handler
         )
 
+        let initialCalls = handler.resolveCallCount
         model.noteHomeNavigationInteraction()
-        model.refreshDurableWatchlist()
+        await model.load(showLoadingState: false)
+        XCTAssertEqual(handler.resolveCallCount, initialCalls)
         handler.items = [first]
         model.scheduleDurableWatchlistRefresh()
-        try? await Task.sleep(for: .milliseconds(450))
+        try await waitForFold(handler, after: initialCalls)
 
         guard case .loaded(let settled) = model.state else {
             return XCTFail("Expected loaded content")
@@ -507,15 +554,11 @@ final class UniversalWatchlistHomeTests: XCTestCase {
             XCTAssertEqual(handler.resolveCallCount, initialCalls)
             XCTAssertEqual(model.state.value?.watchlist.map(\.id), ["old"])
         }
-        let deadline = ContinuousClock.now + .seconds(2)
-        while handler.resolveCallCount == initialCalls, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        XCTAssertEqual(handler.resolveCallCount, initialCalls + 1)
+        try await waitForFold(handler, after: initialCalls)
         XCTAssertEqual(model.state.value?.watchlist.map(\.id), ["new", "old"])
     }
 
-    func testNavigationDefersPendingWatchlistFoldUntilInputSettles() async {
+    func testNavigationDefersPendingWatchlistFoldUntilInputSettles() async throws {
         let item = MediaItem(
             id: "one",
             title: "One",
@@ -533,13 +576,22 @@ final class UniversalWatchlistHomeTests: XCTestCase {
         let initialCalls = handler.resolveCallCount
 
         model.scheduleDurableWatchlistRefresh()
-        try? await Task.sleep(for: .milliseconds(150))
+        try await Task.sleep(for: .milliseconds(150))
         model.noteHomeNavigationInteraction()
-        try? await Task.sleep(for: .milliseconds(250))
+        try await Task.sleep(for: .milliseconds(450))
 
         XCTAssertEqual(handler.resolveCallCount, initialCalls)
+        model.noteHomeNavigationInteraction()
+        let lastPress = ContinuousClock.now
+        try await waitForFold(handler, after: initialCalls)
+        XCTAssertGreaterThanOrEqual(lastPress.duration(to: .now), .milliseconds(800))
+    }
 
-        try? await Task.sleep(for: .milliseconds(150))
+    private func waitForFold(_ handler: UniversalWatchlistHomeHandler, after initialCalls: Int) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while handler.resolveCallCount == initialCalls, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         XCTAssertEqual(handler.resolveCallCount, initialCalls + 1)
     }
 }

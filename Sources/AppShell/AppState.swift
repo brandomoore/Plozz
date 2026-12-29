@@ -1005,6 +1005,9 @@ public final class AppState {
     @ObservationIgnored
     var cloudPublishTask: Task<Void, Never>?
 
+    @ObservationIgnored
+    var launchCloudTask: Task<Void, Never>?
+
     /// Suppresses automatic offers while the user owns a device-setup flow.
     @ObservationIgnored
     var isPresentingSyncSetup = false
@@ -1658,8 +1661,9 @@ public final class AppState {
         // initial live rows settle (or the fallback timer fires).
         deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self] in
             guard let self else { return }
-            await self.startupBackgroundWorkGate.waitUntilReleased()
-            guard !Task.isCancelled else { return }
+            do { try await self.startupBackgroundWorkGate.waitForLaunchWindow() }
+            catch is CancellationError { return }
+            catch { PlozzLog.app.error("Server name refresh scheduling failed"); return }
             self.accountsProviders.refreshServerNames()
         })
         accountsProviders.refreshProfilePhotos()
@@ -1689,8 +1693,9 @@ public final class AppState {
         // (or the startup fallback expires) so it does not compete with Home.
         deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self, seerService] in
             guard let self else { return }
-            await self.startupBackgroundWorkGate.waitUntilReleased()
-            guard !Task.isCancelled else { return }
+            do { try await self.startupBackgroundWorkGate.waitForLaunchWindow() }
+            catch is CancellationError { return }
+            catch { PlozzLog.app.error("Server status refresh scheduling failed"); return }
             await seerService.refreshStatus()
         })
 
@@ -1750,7 +1755,7 @@ public final class AppState {
             )
         }
         prepareMediaAliasLedger()
-        startCloudSyncIfEnabled()
+        startCloudSyncIfEnabled(deferForHome: HardwarePerformanceTier.resolve().isLegacy && isActiveProfileAuthorized)
     }
 
     /// Whether the environment permits remembering the selected profile for the
@@ -3232,6 +3237,7 @@ public final class AppState {
         // unconditionally below; it is only the index flush that is gated.
         let indexScope = "\(ns ?? "")#\(plexHomeUsers.plexIdentityGeneration)"
         let viewerChanged = indexScopeKey != indexScope
+        let firstScope = indexScopeKey == nil
         if viewerChanged {
             indexScopeKey = indexScope
             // Emptying the index is only half of it. `reset()` is deliberately
@@ -3256,7 +3262,22 @@ public final class AppState {
         // scoped to this viewer. Last, not inline with the reset: an index warmed
         // before the re-scope finished would be built for whoever was watching a
         // moment ago.
-        if viewerChanged { identityIndex.warmIdentityIndex(force: true) }
+        if viewerChanged {
+            if firstScope && HardwarePerformanceTier.resolve().isLegacy {
+                // MainTabView can already be waiting to warm this viewer.
+                // Join that work rather than restarting the index on first input.
+                deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self, startupBackgroundWorkGate] in
+                    do { try await startupBackgroundWorkGate.waitForLaunchWindow() }
+                    catch is CancellationError { return }
+                    catch { PlozzLog.app.error("Library index scheduling failed"); return }
+                    guard let self, indexScopeKey == indexScope, trackersAreScopedToActiveProfile,
+                          isActiveProfileAuthorized else { return }
+                    identityIndex.warmIdentityIndex()
+                })
+            } else {
+                identityIndex.warmIdentityIndex(force: true)
+            }
+        }
     }
 
     /// Re-reads everything scoped to the Plex identity after "watching as"
