@@ -1007,7 +1007,7 @@ let package = Package(
         .target(
             name: "ShareRuntimeCore",
             dependencies: [
-                "CoreModels", "FeatureAuthCore", "ProviderShare", "MediaTransportCore",
+                "CoreModels", "FeatureAuthCore", "ProviderShare", "SharedRendering", "MediaTransportCore",
                 "MediaTransportFTP", "MediaTransportHTTP", "MediaTransportNFS",
                 "MediaTransportSFTP", "MediaTransportSMB", "MediaTransportWebDAV"
             ]
@@ -1329,7 +1329,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ProviderShareTests",
-            dependencies: ["ProviderShare", "ShareRuntimeCore", "CoreModels", "MediaTransportCore", "TestSupportPerformance"]
+            dependencies: ["ProviderShare", "ShareRuntimeCore", "CoreModels", "CoreUI", "MediaTransportCore", "TestSupportPerformance"]
         ),
         .testTarget(
             name: "FeatureSettingsTests",

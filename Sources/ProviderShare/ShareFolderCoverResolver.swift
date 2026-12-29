@@ -23,6 +23,13 @@ enum ShareFolderCoverPolicy {
 /// Finds the cover of a folder no scan has listed. The listing happens when a
 /// tile loads its image, so opening a folder never lists the folders inside it.
 actor ShareFolderCoverResolver {
+    /// One version of a file. A locator lacks the change token, which can be all
+    /// that differs after a repair.
+    private struct Version: Hashable {
+        let relPath: String
+        let fingerprint: String
+    }
+
     private let accountID: String
     private let credentialRevision: CredentialRevision
     private let store: ShareCatalogStore
@@ -31,11 +38,13 @@ actor ShareFolderCoverResolver {
     private var browser: ShareTransportBrowser?
     private var requests = 0
     private var isClosed = false
-    /// How often each folder's listing ran to an answer or an error.
-    private var attempts: [String: Int] = [:]
-    private var settled: [String: (sourceRevision: String, locator: NetworkFileLocator?)] = [:]
-    /// Files that turned out not to be pictures. A changed file has another locator.
-    private var rejected: Set<NetworkFileLocator> = []
+    /// How often each reference's listing ran to an answer or an error. A tile saved
+    /// before a relaunch has another reference than the one that replaces it.
+    private var attempts: [NetworkArtworkReference: Int] = [:]
+    /// Every picture of a folder, best first, so that moving on needs no listing.
+    private var settled: [NetworkArtworkReference: [(locator: NetworkFileLocator, version: Version)]] = [:]
+    /// Files that turned out not to be pictures.
+    private var rejected: Set<Version> = []
 
     init(
         accountID: String,
@@ -56,13 +65,14 @@ actor ShareFolderCoverResolver {
 
     /// The answer `prepare` found. Never lists.
     func locator(for reference: NetworkArtworkReference) -> NetworkFileLocator? {
-        isSettled(reference) ? settled[reference.catalogArtworkID]?.locator : nil
+        settled[reference]?.first { !rejected.contains($0.version) }?.locator
     }
 
     func prepare(_ reference: NetworkArtworkReference) async {
-        guard !isSettled(reference),
+        // Read before the wait below, in which another request may finish the listing.
+        let attempt = attempts[reference, default: 0]
+        guard settled[reference] == nil,
               let folder = await store.unlistedCoverFolder(for: reference) else { return }
-        let attempt = attempts[reference.catalogArtworkID, default: 0]
         requests += 1
         _ = await listing.runUnlessCancelled {
             await self.settle(reference, folder: folder, attempt: attempt)
@@ -71,22 +81,16 @@ actor ShareFolderCoverResolver {
         if requests == 0 { await closeSession() }
     }
 
-    func reject(_ reference: NetworkArtworkReference) {
-        guard let locator = locator(for: reference) else { return }
-        rejected.insert(locator)
-        settled[reference.catalogArtworkID] = nil
-    }
-
-    private func isSettled(_ reference: NetworkArtworkReference) -> Bool {
-        reference.credentialRevision == credentialRevision
-            && settled[reference.catalogArtworkID]?.sourceRevision == reference.sourceRevision
+    /// Passes over exactly the file that failed, however late the news comes.
+    func reject(_ locator: NetworkFileLocator, for reference: NetworkArtworkReference) {
+        guard let cover = settled[reference]?.first(where: { $0.locator == locator }) else { return }
+        rejected.insert(cover.version)
     }
 
     private func settle(_ reference: NetworkArtworkReference, folder: String, attempt: Int) async {
-        let id = reference.catalogArtworkID
         // A tile asks for its preview and its full size. The one that waited takes
         // the other's outcome, so a share that times out does so once per folder.
-        guard !isClosed, attempts[id, default: 0] == attempt else { return }
+        guard !isClosed, attempts[reference, default: 0] == attempt else { return }
         let browser = browser ?? ShareTransportBrowser(role: .metadata, sessionFactory: sessionFactory)
         self.browser = browser
         let entries: [RemoteFileEntry]
@@ -95,23 +99,26 @@ actor ShareFolderCoverResolver {
         } catch {
             // An abandoned listing says nothing about the folder: leave it open.
             guard !Task.isCancelled else { return }
-            attempts[id] = attempt + 1
+            attempts[reference] = attempt + 1
             PlozzLog.networking.error(
                 "share.folder-cover listing unavailable: \(SharePlaybackSourceService.diagnosticErrorCode(error))"
             )
             return
         }
-        attempts[id] = attempt + 1
-        let locator = ShareFolderCoverPolicy.covers(
+        attempts[reference] = attempt + 1
+        settled[reference] = ShareFolderCoverPolicy.covers(
             in: ShareArtworkInventoryPolicy.candidates(entries: entries, parentDir: folder)
-        ).lazy.compactMap { [accountID, credentialRevision] in
-            ShareLocalArtworkProbeWorker.makeLocator(
-                relPath: $0.relPath, size: $0.size, modifiedAt: $0.modifiedAt,
-                stableFileID: $0.stableFileID, strongETag: $0.strongETag,
+        ).compactMap { file -> (locator: NetworkFileLocator, version: Version)? in
+            guard let locator = ShareLocalArtworkProbeWorker.makeLocator(
+                relPath: file.relPath, size: file.size, modifiedAt: file.modifiedAt,
+                stableFileID: file.stableFileID, strongETag: file.strongETag,
                 accountID: accountID, credentialRevision: credentialRevision
-            )
-        }.first { !self.rejected.contains($0) }
-        settled[id] = (reference.sourceRevision, locator)
+            ) else { return nil }
+            return (locator, Version(relPath: file.relPath, fingerprint: ShareSidecarFingerprintPolicy.evaluate(
+                strongETag: file.strongETag, changeToken: file.changeToken,
+                stableFileID: file.stableFileID, modifiedAt: file.modifiedAt, size: file.size
+            ).fingerprint))
+        }
     }
 
     private func closeSession() async {

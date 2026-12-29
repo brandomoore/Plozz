@@ -635,18 +635,26 @@ public actor ShareCatalogCoordinator: ShareCatalogCoordinating {
         reference: NetworkArtworkReference
     ) async {
         guard reference.accountID == accountKey,
-              let runtime = runtimes[accountKey] else { return }
-        let folderCovers = runtime.folderCovers
-        await runtime.store.rejectArtworkReference(reference)
-        await folderCovers?.reject(reference)
+              let store = runtimes[accountKey]?.store else { return }
+        await store.rejectArtworkReference(reference)
     }
 
     /// Lists the folder behind a cover reference when no scan has, so that
     /// `artworkLocator` can answer without a request.
     public nonisolated func prepareArtwork(for reference: NetworkArtworkReference) async {
         // Every other picture is ready to load and should not wait for this actor.
-        guard reference.catalogArtworkID.hasPrefix(ShareFolderCoverPolicy.unlistedIDPrefix) else { return }
+        guard isUnlistedFolderCover(reference) else { return }
         await folderCovers(for: reference)?.prepare(reference)
+    }
+
+    /// Whether `reference` stands for every picture of a folder no scan has listed.
+    package nonisolated func isUnlistedFolderCover(_ reference: NetworkArtworkReference) -> Bool {
+        reference.catalogArtworkID.hasPrefix(ShareFolderCoverPolicy.unlistedIDPrefix)
+    }
+
+    /// `rejectArtwork` cannot tell which of the folder's pictures failed.
+    package func rejectFolderCover(_ locator: NetworkFileLocator, for reference: NetworkArtworkReference) async {
+        await folderCovers(for: reference)?.reject(locator, for: reference)
     }
 
     private func folderCovers(for reference: NetworkArtworkReference) -> ShareFolderCoverResolver? {

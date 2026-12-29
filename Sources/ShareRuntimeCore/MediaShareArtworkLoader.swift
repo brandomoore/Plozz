@@ -2,6 +2,7 @@ import CoreModels
 import Foundation
 import MediaTransportCore
 import ProviderShare
+import SharedRendering
 
 /// Credential-safe AppShell adapter from CoreModels' artwork boundary to the
 /// existing direct-file resolver. It is deliberately display-time only: no path,
@@ -33,11 +34,32 @@ package struct MediaShareArtworkLoader: ArtworkNetworkFileLoading, ArtworkNetwor
         _ reference: NetworkArtworkReference,
         maximumBytes: Int
     ) async throws -> Data {
+        guard catalogCoordinator.isUnlistedFolderCover(reference) else {
+            return try await read(try await locator(for: reference), maximumBytes: maximumBytes)
+        }
+        // All pictures of such a folder share this reference, so callers cannot move
+        // on to the next one. One retry bounds the time a download permit is held.
+        for _ in 0..<2 {
+            let locator = try await locator(for: reference)
+            do {
+                let data = try await read(locator, maximumBytes: maximumBytes)
+                if ArtworkNetworkFileService.stillImageFailure(data) == nil { return data }
+            } catch let error as ArtworkNetworkFileLoadError where error.failure == .tooLarge {}
+            await catalogCoordinator.rejectFolderCover(locator, for: reference)
+        }
+        throw ArtworkNetworkFileLoadError(.unavailable)
+    }
+
+    private func locator(for reference: NetworkArtworkReference) async throws -> NetworkFileLocator {
         try Task.checkCancellation()
         guard let locator = await catalogCoordinator.artworkLocator(for: reference) else {
             throw ArtworkNetworkFileLoadError(.unavailable)
         }
         try Task.checkCancellation()
+        return locator
+    }
+
+    private func read(_ locator: NetworkFileLocator, maximumBytes: Int) async throws -> Data {
         guard locator.representation.size <= Int64(maximumBytes) else {
             throw ArtworkNetworkFileLoadError(.tooLarge)
         }

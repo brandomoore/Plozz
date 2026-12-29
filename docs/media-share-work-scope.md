@@ -82,8 +82,9 @@ before the image cache takes a download permit, so a slow share delays only its 
 folder tiles. Listings run one at a time on a session that closes with the last
 waiting tile. The answer is kept for an hour or until relaunch; a failed
 listing is not. A file that turns out not to be a picture is passed over for the
-rest of the launch unless it changes. As with other share artwork, a
-replaced picture shows once the old one has left memory.
+rest of the launch unless it changes, and the same load tries the folder's next
+picture, once. As with other share artwork, a replaced picture shows once the old
+one has left memory.
 
 ## Device-wide scan budget
 
