@@ -1,8 +1,8 @@
 # Artwork & Logos
 
 **Goal:** Prefer library or online artwork for a particular view without
-changing other views. The [shared logo resolver](../../Sources/SharedRendering/LogoResolver.swift)
-tries the preferred source first, then the alternative if available.
+changing other views. Logos use the preferred source first, then the
+alternative if available.
 
 **Route:** Settings → Appearance → Artwork → Customize by view →
 **Continue Watching rows**. Choose the source here; choose **Artwork + logo** in
@@ -14,5 +14,5 @@ the detail page still follows its own preference. With the preferred logo
 missing or blank, check that the other source supplies the correct title's
 logo. For episodes, look for the series logo.
 
-**iPhone fixture** (settings menus only, not rendered logos):
-`SettingsInteractionTests/testArtworkMenusShowOnlySupportedChoicesAndPreserveOtherRows`
+**Watch for:** Changing a menu selection alone doesn't prove the logo changed.
+Compare the visible artwork before and after.

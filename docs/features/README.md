@@ -1,21 +1,22 @@
 # Plozz feature map
 
-Pick a user goal. Each page gives a route, an expected result and repeatable
-iPhone checks. These are recipes, not a claim of platform parity.
+Pick a user goal. Each page describes how to reach it and what to observe.
+Share one entry across iPhone, iPad, Apple TV and Mac. Note differences where
+they change the route or expected result. These are recipes, not test results.
 Keep related settings with the goal they serve. When a rule affects several
 features, explain it once and link to it from the other journeys.
 
-| Feature | What the interaction test checks |
+| Feature | User goal |
 | --- | --- |
-| [Continue Watching](continue-watching.md) | Movie and episode details, artwork choices and independent row controls |
-| [Card Appearance](card-appearance.md) | Shared label overrides and independent progress bars |
-| [Artwork & Logos](artwork-and-logos.md) | Artwork menus offer supported choices and preserve other views |
-| [Watch History](watch-history.md) | Tracker-only mode hides and restores the cross-server sync preference |
-| [Search](search.md) | Studio credit → movie → back to the same query |
-| [Live TV](live-tv.md) | Find channels and programs, then restore the guide category |
-| [Profiles](profiles.md) | Cancel a Plex PIN prompt without entering the profile |
-| [Subtitles](subtitles.md) | Available sync controls retain their values on reopening |
-| [Watchlist](watchlist.md) | The hero acknowledges a tap and reports a failed save |
+| [Continue Watching](continue-watching.md) | Resume or dismiss a title and customize the row |
+| [Card Appearance](card-appearance.md) | Choose labels and watch indicators |
+| [Artwork & Logos](artwork-and-logos.md) | Choose artwork sources and check logo fallback |
+| [Watch History](watch-history.md) | Choose which history supplies progress and Next Up |
+| [Search](search.md) | Find a movie by studio and return to the same query |
+| [Live TV](live-tv.md) | Find channels and programs without losing the guide position |
+| [Profiles](profiles.md) | Switch viewers without exposing a locked profile |
+| [Subtitles](subtitles.md) | Select, adjust and turn off subtitles |
+| [Watchlist](watchlist.md) | Save or remove a title and confirm list membership |
 
 ## Live test setup
 
@@ -27,18 +28,12 @@ history. See [tracker acceptance](../testing-policy.md#opt-in-tracker-acceptance
 
 ## Run a check
 
-From the repository root, set `PLOZZ_SIM_ID` to an available iPhone simulator
-UUID you control. Copy the page's `Class/testMethod` into `check`:
+Follow the page's route in the app. For automation, use the
+[platform controls and commands](../agent-device-debugging.md#warm-ui-sessions)
+and [test runners](../testing-policy.md). Mute playback. Check the action,
+the visible result and any external change at its destination.
 
-```sh
-check=SearchKeyboardInteractionTests/testStudioOpensCreditedMovieWithoutTitleMatchAndKeepsQueryOnReturn
-tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
-  -only-testing:PlozziOSInteractionTests/"$check"
-```
-
-These [native touch tests](../testing-policy.md) use a presentation host.
-Check that the named test ran, not just that the build succeeded. Keep the
-reported `.xcresult` with the run, not in Git. For live checks mute playback
-and verify external changes at the destination.
-Record the device, source, observed result and any blocked or untested paths
-separately. A fixture cannot prove server delivery or playback quality.
+Keep [evidence](../screenshots.md#feature-review) with the run. Record the
+feature, platform, entry point, data source and observed result. Mark blocked
+or untested paths explicitly. A simulated check doesn't prove live delivery,
+and one platform's result doesn't verify another.

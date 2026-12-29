@@ -13,8 +13,3 @@ their own settings. Restore the original choice.
 **Indicators:** Toggle **Show progress bars** and reopen Cards. The choice
 should persist without changing **Show unwatched episode count**. Compare a
 partially watched movie and a series with unwatched episodes.
-
-**iPhone fixtures:**
-
-- `SettingsInteractionTests/testScreenCardLabelControlsShareCentralOverrides`
-- `SettingsInteractionTests/testProgressBarsUseNativeIndependentToggleAndSurviveNavigation`

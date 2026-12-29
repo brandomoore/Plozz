@@ -9,7 +9,8 @@ which progress and watched episodes feed this row.
 
 **Route:** Home → Continue Watching → a partially watched title. **Open details**
 is the default card action; for an episode it opens the series with that
-episode selected. **Play** on the TV remote skips details. Choose **Resume** if prompted.
+episode selected. Choosing **Play** as the card action skips details. On Apple
+TV, the remote's Play/Pause button also skips details. Choose **Resume** if prompted.
 In the player's Continue Watching panel, choosing another title should save
 the current position and resume that title in place.
 
@@ -37,14 +38,5 @@ Watching cards, not every card on Home.
 player panel where available. Changing styles should preserve the title,
 resume point and tap action. Check that ordinary rows keep their own layout.
 
-## iPhone fixtures
-
-- Movies: `ContinueWatchingDetailsInteractionTests/testDefaultContinueWatchingOpensMovieDetails`
-- TV shows: `ContinueWatchingDetailsInteractionTests/testDefaultContinueWatchingOpensSeriesWithCurrentResumeForBothProvidersAndLayouts`
-- Styles: `SettingsInteractionTests/testContinueWatchingOffersThreeStablePresentationChoices`
-- Labels: `SettingsInteractionTests/testContinueWatchingLabelsShareTheAppearanceOverride`
-- Independent controls: `SettingsInteractionTests/testContinueWatchingGroupedControlsKeepSelectionsIndependent`
-
 **Watch for:** Jellyfin Next Up dismissal can be local. See
-[shared row policy](../../Sources/CoreModels/ContinueWatchingPolicy.swift)
-and [watch actions](../feature-home/refresh-and-watch-state.md#continue-watching-watch-actions).
+[watch actions](../feature-home/refresh-and-watch-state.md#continue-watching-watch-actions).

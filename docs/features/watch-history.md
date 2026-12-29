@@ -10,8 +10,7 @@ Libraries still supply playable matches. Plozz doesn't send playback progress
 to media servers in this mode.
 
 **Check:** Use [test accounts](README.md#live-test-setup) with one tracker at
-a time, then combine them. The [registered readers](../../Sources/TrackerRuntime/TrackerServices.swift)
-define the scope, not proof that each integration works.
+a time, then combine them. Check each supported operation separately.
 
 - **Trakt, Simkl, WeTrakr, MDBList, PublicMetaDB:** Give a playable title
   different server and tracker positions. Enable tracker-only history and
@@ -30,8 +29,3 @@ define the scope, not proof that each integration works.
 **Performance:** With the same library, compare time to a usable row, complete
 results and request counts with one tracker and several. Repeat with one slow
 tracker. Check that existing cards stay usable during refresh.
-See [history workloads](../../Tests/CoreModelsTests/TrackerHistoryPerformanceTests.swift).
-
-**iPhone fixture** (switch only, not live playback):
-`SettingsInteractionTests/testTrackerOnlySwitchPreservesTheHiddenCrossServerPreference`.
-See also [history feed tests](../../Tests/CoreModelsTests/TrackerHistoryFeedTests.swift).
