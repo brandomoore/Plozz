@@ -889,8 +889,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/126859134c76cab3576ce8b29a596a19727be92f)
-at commit `126859134c76cab3576ce8b29a596a19727be92f`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/dfa4c1515e0fb8be94850f44c22195a9489400a6)
+at commit `dfa4c1515e0fb8be94850f44c22195a9489400a6`, integrating upstream
 **7.84.0** (`da31ca6ab0286ae2363c6a53b728f7379e81bd76`) and the HDMI
 passthrough changes through `8d0c3245ad55eb5d09149d535dd8d7c0db0b496e`,
 plus the [TrueHD timing and audio-session fixes](https://github.com/superuser404notfound/AetherEngine/pull/1371)
@@ -1647,10 +1647,13 @@ bridging is needed. Volume Boost and song identification do not process HDMI
 bursts. A receiver may take several seconds to lock after opening, seeking or
 resuming. A successful load does not establish what the receiver decoded.
 
-This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/126859134c76cab3576ce8b29a596a19727be92f/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
+This is not a native compressed HDMI handoff. The [engine](https://github.com/brandomoore/AetherEngine/blob/dfa4c1515e0fb8be94850f44c22195a9489400a6/Sources/AetherEngine/Audio/RemoteIOBurstOutput.swift)
 sends IEC 61937 bursts as linear PCM through Remote IO. The sample-buffer
 renderer keeps time without playing the bursts. Stereo transport checks the
 HDMI clock and can use a short silent clip to restore it before sending audio.
+On tvOS, channel-count and sample-rate negotiation runs off the main actor.
+The engine orders those requests with session activation and teardown so a
+slow audio-server reply cannot overwrite a newer load's configuration.
 If the clock cannot be confirmed, playback falls back to decoding. Only
 eight-channel transports use the `BitstreamMediaClock` trait and undocumented
 Audio Unit property `2024`. This remains a compatibility and App Review risk,

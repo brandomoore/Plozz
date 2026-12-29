@@ -28,6 +28,11 @@ and Watchlist destinations for all three shells. Settings and search use
 `SettingsSearchPage.trackerPages` for availability and order. Keep platform
 browser callbacks separate from service capability and credential policy.
 
+On Apple TV, iPhone and iPad, each Settings search builds its localized index
+off the main actor and reuses it across keystrokes. Changes to locale, platform,
+profile restrictions or available features invalidate it. Only results for
+the current query and scope can appear; empty searches show suggestions directly.
+
 Tracker QR codes and device-flow browser buttons carry the displayed user
 code, never the polling credential. `TrackerPairingLink` uses `user_code` for
 Trakt, `code` for WeTrakr and `/pin/<code>` for Simkl. MDBList supplies its
