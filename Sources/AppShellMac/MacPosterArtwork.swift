@@ -16,7 +16,7 @@ struct MacPosterArtwork: View {
         MacArtwork(candidates: candidates, maxPixels: maxPixels, blurred: blurred, fadeIn: true) { image, _, unavailable in
             if let image {
                 if symbol == .folder {
-                    Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    FolderCoverImage(Image(decorative: image, scale: 1))
                 } else {
                     ArtworkFillImage(Image(decorative: image, scale: 1))
                 }

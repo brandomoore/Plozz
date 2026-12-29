@@ -64,6 +64,22 @@ public struct ArtworkFillImage: View {
     }
 }
 
+/// Keep labels at the edges of custom covers visible inside a full poster frame.
+package struct FolderCoverImage: View {
+    let image: Image
+
+    package init(_ image: Image) { self.image = image }
+
+    package var body: some View {
+        image.resizable().scaledToFit()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                image.resizable().blur(radius: 24, opaque: true)
+            }
+            .clipped()
+    }
+}
+
 /// How a wide picture is laid into a slot that is **taller** than the picture.
 ///
 /// Continue Watching cards are taller than the 16:9 art they carry so their

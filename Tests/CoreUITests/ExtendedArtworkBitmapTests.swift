@@ -8,6 +8,26 @@ import XCTest
 
 @MainActor
 final class ExtendedArtworkBitmapTests: XCTestCase {
+    func testSquareFolderCoverKeepsTheWholeImageInsideAFullHeightPoster() throws {
+        let source = fixture(size: CGSize(width: 120, height: 120))
+        let renderer = ImageRenderer(content:
+            FolderCoverImage(Image(uiImage: source))
+                .frame(width: 120, height: 180)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+        )
+        renderer.scale = 1
+        let result = try pixels(XCTUnwrap(renderer.uiImage))
+        XCTAssertEqual(result[3], 0)
+        for y in [4, 175] {
+            XCTAssertEqual(result[(y * 120 + 60) * 4 + 3], 255)
+        }
+        let original = try pixels(source)
+        let inset = 30 * 120 * 4
+        let center = result[inset..<(inset + original.count)]
+        let error = zip(center, original).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) }
+        XCTAssertLessThan(error / Double(original.count), 1)
+    }
+
     func testContinueWatchingPreviewsCenterArtworkAndOptionalCaptions() throws {
         for style in ContinueWatchingArtworkStyle.allCases {
             for details in ContinueWatchingPlaybackDetails.allCases {

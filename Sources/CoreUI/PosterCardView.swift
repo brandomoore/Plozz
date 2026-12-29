@@ -1168,9 +1168,15 @@ public struct PosterCardView: View {
             // inherits whichever fallback image resolved first.
             pinIdentity: artworkPolicy.pinIdentity(for: item),
             content: { image in
-                image.resizable()
-                    .aspectRatio(contentMode: PosterCardPresentation.fitsArtwork(for: item) ? .fit : .fill)
-                    .blur(radius: hideThumbnail && spoilerSettings.mode == .blur ? 28 : 0)
+                Group {
+                    if item.kind == .folder {
+                        FolderCoverImage(image)
+                    } else {
+                        image.resizable()
+                            .aspectRatio(contentMode: PosterCardPresentation.fitsArtwork(for: item) ? .fit : .fill)
+                    }
+                }
+                .blur(radius: hideThumbnail && spoilerSettings.mode == .blur ? 28 : 0)
             },
             placeholder: {
                 if PosterCardPresentation.usesFolderArtwork(for: item.kind) {
