@@ -18,8 +18,13 @@ public struct MediaArtworkPlaceholder: View {
     public enum Symbol: String, Sendable {
         case playback = "play.rectangle"
         case media = "rectangle.dashed"
+        case folder = "folder.fill"
 
         public init(for item: MediaItem) {
+            if item.kind == .folder {
+                self = .folder
+                return
+            }
             self = item.scheduledAirDate != nil || TitleClassifier.isNotOwnedForBadge(item)
                 ? .media : .playback
         }

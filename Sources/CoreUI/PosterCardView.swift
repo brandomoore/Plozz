@@ -1738,7 +1738,7 @@ struct FolderPlaceholderArtwork: View {
             ArtworkPlaceholderContent(
                 title: title, foreground: foreground,
                 titleFont: .system(size: metrics.cardTitleFontSize, weight: .semibold),
-                symbol: Image(systemName: "folder.fill")
+                symbol: Image(systemName: MediaArtworkPlaceholder.Symbol.folder.rawValue)
                     .symbolRenderingMode(.hierarchical)
                     .font(.system(size: iconSize, weight: .medium))
                     .foregroundStyle(

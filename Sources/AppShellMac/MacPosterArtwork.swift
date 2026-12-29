@@ -15,7 +15,11 @@ struct MacPosterArtwork: View {
     var body: some View {
         MacArtwork(candidates: candidates, maxPixels: maxPixels, blurred: blurred, fadeIn: true) { image, _, unavailable in
             if let image {
-                ArtworkFillImage(Image(decorative: image, scale: 1))
+                if symbol == .folder {
+                    Image(decorative: image, scale: 1).resizable().scaledToFit()
+                } else {
+                    ArtworkFillImage(Image(decorative: image, scale: 1))
+                }
             } else if unavailable {
                 MediaArtworkPlaceholder(glyphSize: glyphSize, symbol: symbol, cornerRadius: cornerRadius, title: title)
             } else {
