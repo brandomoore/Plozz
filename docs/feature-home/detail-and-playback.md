@@ -378,7 +378,8 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   version therefore remembers the episode/series preference, not a container file.
   Apple TV checks a Jellyfin movie's `.strm` pointer on the active detail page
   before offering Play. A catalog entry with full access is not a stream. The
-  primary button holds focus during lookup and offers retry on a network failure.
+  shared Play placeholder holds focus but ignores presses during lookup.
+  A network failure offers retry.
   When Jellyfin confirms there is no video, Apple TV hides the movie's Play
   and version controls, leaving trailers, Watchlist and other servers available.
   Regional release information, when known, appears in a nonfocusable capsule

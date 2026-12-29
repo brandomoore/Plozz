@@ -34,6 +34,8 @@ struct FeatureShot: View {
             ready(PlaybackFailureFixture(versions: Self.recoveryVersions()))
         case "view.movie-no-streams":
             ready(DetailSelectionFixture(noStreams: true))
+        case "view.movie-checking":
+            ready(DetailSelectionFixture(noStreams: true).environment(\.detailPlaybackPreparationAllowed, false))
         case "view.movie-theaters", "view.movie-upcoming":
             ready(DetailSelectionFixture(noStreams: true, theatricalOffset: name == "view.movie-theaters" ? -10 : 30))
         case "view.media-list", "view.media-list-rtl", "view.row-list", "view.watchlist-list",

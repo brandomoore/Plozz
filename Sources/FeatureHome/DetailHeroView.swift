@@ -1264,10 +1264,9 @@ struct DetailHeroView: View, Equatable {
     private func movieReleaseLabel(_ title: LocalizedStringResource) -> some View {
         let today = Calendar.current.startOfDay(for: Date())
         let dated = movieRelease?.releaseEvents.contains { $0.date >= today } == true
-        return Label {
+        return HStack(spacing: 12) {
+            if dated { Image(systemName: "calendar").accessibilityHidden(true) }
             Text(title)
-        } icon: {
-            Image(systemName: dated ? "calendar" : "film")
         }
         .font(.callout.weight(.medium))
         .foregroundStyle(Color.primary.opacity(0.8))
@@ -1467,11 +1466,7 @@ struct DetailHeroView: View, Equatable {
                 if let sizingText, !opensMenu, onRetryPlaybackInventory == nil {
                     playResumeSizer(remaining: sizingText).hidden()
                 }
-                if movieStreamCheck == .checking {
-                    ProgressView().controlSize(.small)
-                        .tint(playButtonHasFocus || colorScheme == .light ? .black : .white)
-                        .accessibilityLabel("Loading")
-                } else if movieStreamCheck == .failed {
+                if movieStreamCheck == .failed {
                     Label("Try Again", systemImage: "arrow.clockwise")
                 } else if onRetryPlaybackInventory != nil {
                     NoStreamsButtonLabel(
