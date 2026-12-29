@@ -71,7 +71,8 @@ enum SeriesHeroRevealTransition {
     static let pageScrollDuration: TimeInterval = 0.6
     static var ambient: Animation { .timingCurve(0.4, 0, 0.2, 1, duration: duration) }
     // Mirror both control points in time and position for the return trip.
-    static var movieReturn: Animation { .timingCurve(0.8, 0, 0.6, 1, duration: duration) }
+    private static let movieReturnSpeed = 2.0
+    static var movieReturn: Animation { .timingCurve(0.8, 0, 0.6, 1, duration: duration / movieReturnSpeed) }
 
     /// The one deliberate exception: the receded logo leaves faster than it
     /// arrives, so it is out of the way before the hero lands rather than
@@ -105,7 +106,10 @@ enum SeriesHeroRevealTransition {
     /// front-loaded one reads as an instant cut.
     private static let fadeDuration: TimeInterval = 0.4
     static var heroContentFadeExit: Animation { .easeInOut(duration: fadeDuration) }
-    static var movieContentReturn: Animation { heroContentFadeExit.delay(duration - fadeDuration) }
+    static var movieContentReturn: Animation {
+        .easeInOut(duration: fadeDuration / movieReturnSpeed)
+            .delay((duration - fadeDuration) / movieReturnSpeed)
+    }
 
 }
 
