@@ -611,7 +611,15 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         let projected = libraryConfiguration?.contentType == .personalVideos
             ? entries
             : await catalog.browseItems(entries)
-        return await watchState.stamp(projected)
+        return await presented(projected)
+    }
+
+    /// What a browse page still needs once its entries are known. Works on the
+    /// page rather than the directory, so a large folder costs only what it shows.
+    private func presented(_ items: [MediaItem]) async -> [MediaItem] {
+        await watchState.stamp(await catalogAccessor(false).foldersWithCovers(
+            items, usingInventory: libraryConfiguration?.contentType != .personalVideos
+        ))
     }
 
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
@@ -685,7 +693,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         let ordered = try await directoryInventory(in: containerID, sort: page.sort)
         let start = min(page.startIndex, ordered.count)
         let end = min(start + page.limit, ordered.count)
-        let slice = await watchState.stamp(Array(ordered[start..<end]))
+        let slice = await presented(Array(ordered[start..<end]))
         return MediaPage(items: slice, startIndex: start, totalCount: ordered.count)
     }
 
@@ -704,7 +712,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         }
         return {
             let items = try await directoryInventory(in: library, sort: sort)
-            return HomeRowInventory(items) { await watchState.stamp($0) }
+            return HomeRowInventory(items) { await presented($0) }
         }
     }
 

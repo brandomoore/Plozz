@@ -635,8 +635,29 @@ public actor ShareCatalogCoordinator: ShareCatalogCoordinating {
         reference: NetworkArtworkReference
     ) async {
         guard reference.accountID == accountKey,
-              let store = runtimes[accountKey]?.store else { return }
-        await store.rejectArtworkReference(reference)
+              let runtime = runtimes[accountKey] else { return }
+        let folderCovers = runtime.folderCovers
+        await runtime.store.rejectArtworkReference(reference)
+        await folderCovers?.reject(reference)
+    }
+
+    /// Lists the folder behind a cover reference when no scan has, so that
+    /// `artworkLocator` can answer without a request.
+    public nonisolated func prepareArtwork(for reference: NetworkArtworkReference) async {
+        // Every other picture is ready to load and should not wait for this actor.
+        guard reference.catalogArtworkID.hasPrefix(ShareFolderCoverPolicy.unlistedIDPrefix) else { return }
+        await folderCovers(for: reference)?.prepare(reference)
+    }
+
+    private func folderCovers(for reference: NetworkArtworkReference) -> ShareFolderCoverResolver? {
+        activeRuntime(for: reference)?.folderCovers
+    }
+
+    private func activeRuntime(for reference: NetworkArtworkReference) -> ShareCatalogRuntime? {
+        guard let runtime = runtimes[reference.accountID],
+              runtime.isActive,
+              runtime.invalidationTask == nil else { return nil }
+        return runtime
     }
 
     /// Resolves a portable opaque artwork identity through the live account-local
@@ -644,10 +665,10 @@ public actor ShareCatalogCoordinator: ShareCatalogCoordinating {
     public func artworkLocator(
         for reference: NetworkArtworkReference
     ) async -> NetworkFileLocator? {
-        guard let runtime = runtimes[reference.accountID],
-              runtime.isActive,
-              runtime.invalidationTask == nil else { return nil }
-        return await runtime.store.artworkLocator(for: reference)
+        guard let runtime = activeRuntime(for: reference) else { return nil }
+        let folderCovers = runtime.folderCovers
+        if let locator = await runtime.store.artworkLocator(for: reference) { return locator }
+        return await folderCovers?.locator(for: reference)
     }
 
     /// Public capability seam: vends the read-only catalog for a share without
@@ -833,6 +854,10 @@ public actor ShareCatalogCoordinator: ShareCatalogCoordinating {
                 )
                 runtime.scannerID = UUID()
                 runtime.scannerRevision = credentialRevision
+                runtime.folderCovers = ShareFolderCoverResolver(
+                    accountID: accountKey, credentialRevision: credentialRevision,
+                    store: store, sessionFactory: sessionFactory
+                )
                 _ = await runtime.scanner?.setBackgroundWorkAllowed(
                     backgroundWorkAllowed,
                     revision: backgroundWorkRevision
@@ -1487,6 +1512,7 @@ public actor ShareCatalogCoordinator: ShareCatalogCoordinating {
         // runtime active (same store/arbiter identity, new scanner/enricher generation).
         if releaseRuntimeState { runtime.beginInvalidating() }
         let scanner = runtime.scanner
+        let folderCovers = runtime.folderCovers
         runtime.resetGeneration()
         let activeTasks = runtime.takeActiveScanTasks()
         let drainingTasks = runtime.takeDrainingScanTasks()
@@ -1507,6 +1533,7 @@ public actor ShareCatalogCoordinator: ShareCatalogCoordinating {
         let invalidationID = UUID()
         let invalidationTask = Task { [weak self] in
             await scanner?.invalidate()
+            await folderCovers?.close()
             _ = await store.invalidateScanGeneration(
                 revision: lifecycleRevision
             )

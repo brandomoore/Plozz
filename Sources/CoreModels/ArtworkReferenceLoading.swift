@@ -29,11 +29,20 @@ public struct ArtworkNetworkFileLoadError: Error, Sendable, Equatable {
 /// references deliberately do not go through this interface; they remain owned by
 /// `ArtworkSession` and its HTTP cache.
 public protocol ArtworkNetworkFileLoading: Sendable {
+    /// Finishes whatever `loadArtwork` needs to know about `reference` first. Callers
+    /// await this before taking a download permit, so slow work here delays only
+    /// this reference and never the artwork of another source.
+    func prepareArtwork(_ reference: NetworkArtworkReference) async
+
     /// Returns at most `maximumBytes` compressed bytes for `reference`.
     func loadArtwork(
         _ reference: NetworkArtworkReference,
         maximumBytes: Int
     ) async throws -> Data
+}
+
+public extension ArtworkNetworkFileLoading {
+    func prepareArtwork(_ reference: NetworkArtworkReference) async {}
 }
 
 /// Receives terminal display-time failures for the exact local-artwork

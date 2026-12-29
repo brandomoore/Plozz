@@ -993,6 +993,7 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         }
         let limiter = background ? Self.networkBackgroundLimiter : Self.networkForegroundLimiter
         do {
+            await service.loader.prepareArtwork(reference)
             let data = try await limiter.runUnlessCancelled {
                 try await service.loader.loadArtwork(reference, maximumBytes: ArtworkNetworkFileService.maximumBytes)
             }

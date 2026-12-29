@@ -25,6 +25,10 @@ package struct MediaShareArtworkLoader: ArtworkNetworkFileLoading, ArtworkNetwor
         }
     }
 
+    package func prepareArtwork(_ reference: NetworkArtworkReference) async {
+        await catalogCoordinator.prepareArtwork(for: reference)
+    }
+
     package func loadArtwork(
         _ reference: NetworkArtworkReference,
         maximumBytes: Int

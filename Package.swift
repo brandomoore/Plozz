@@ -1329,7 +1329,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ProviderShareTests",
-            dependencies: ["ProviderShare", "CoreModels", "MediaTransportCore", "TestSupportPerformance"]
+            dependencies: ["ProviderShare", "ShareRuntimeCore", "CoreModels", "MediaTransportCore", "TestSupportPerformance"]
         ),
         .testTarget(
             name: "FeatureSettingsTests",

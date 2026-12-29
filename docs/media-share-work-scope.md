@@ -67,6 +67,24 @@ An unchanged scan can keep a parsed NFO's identity available during foreground
 history comparison. A changed token invalidates that evidence; missing usable
 attributes retain the scan-bound reread. The token is not a playback ETag.
 
+## Folder covers
+
+Browse Files shows the picture stored in a plain folder (`folder.jpg`,
+`poster.jpg` and the other poster names) on that folder's tile. Folders already
+recognized as a title or season keep that title's artwork, and the raw file
+browser stays without covers.
+
+A folder that a scan has listed is answered from its artwork inventory without a
+request, including the answer that it has no picture. A folder no scan has listed
+(raw browsing alone, Personal Videos, or before the first scan) is listed when its
+tile loads its image, never when the folder around it opens. The listing happens
+before the image cache takes a download permit, so a slow share delays only its own
+folder tiles. Listings run one at a time on a session that closes with the last
+waiting tile. The answer is kept for an hour or until relaunch; a failed
+listing is not. A file that turns out not to be a picture is passed over for the
+rest of the launch unless it changes. As with other share artwork, a
+replaced picture shows once the old one has left memory.
+
 ## Device-wide scan budget
 
 The app's catalog coordinator admits at most two directory scans at once across
