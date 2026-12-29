@@ -1,22 +1,20 @@
 # Card Appearance
 
-**Goal:** Choose which labels and playback indicators appear on cards without
-changing watch history.
+**Goal:** Set shared defaults for card labels and watch indicators. Individual
+features own their card layouts, such as [Continue Watching cards](continue-watching.md#continue-watching-cards).
 
-**Route:** Settings → Appearance → Cards. Open **Customize labels** and find
-[Continue Watching](continue-watching.md). **Use default** inherits the label
-setting; **On** or **Off** overrides it for that row.
+**Route:** Settings → Appearance → Cards → Customize labels. **Use default**
+inherits the label setting; **On** or **Off** overrides it for a specific view.
 
-**Check:** Turn labels off, then open Edit Home → Continue Watching. Confirm
-Labels is Off there too. Switch from Poster to Artwork + logo; labels should
-stay hidden. Turn them back on here and check the same choice in Cards.
+**Check:** Change labels for Episodes. Open Movie & show details → Customize
+labels and confirm the same choice. Check that Related and Extras retain
+their own settings. Restore the original choice.
 
-**Progress:** On a paused title, choose **Progress only** in Continue Watching.
-Turn **Show progress bars** off in Cards. Expect neither the detailed overlay
-nor a bar. Turn bars back on and confirm the bar returns without changing
-labels or the unwatched episode count setting.
+**Indicators:** Toggle **Show progress bars** and reopen Cards. The choice
+should persist without changing **Show unwatched episode count**. Compare a
+partially watched movie and a series with unwatched episodes.
 
 **iPhone fixtures:**
 
-- `SettingsInteractionTests/testContinueWatchingLabelsShareTheAppearanceOverride`
+- `SettingsInteractionTests/testScreenCardLabelControlsShareCentralOverrides`
 - `SettingsInteractionTests/testProgressBarsUseNativeIndependentToggleAndSurviveNavigation`
