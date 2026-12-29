@@ -484,8 +484,8 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   title) as a series. Extras, Cast & Crew or Related leads according to what
   is present. Short rows keep their natural height. Moving deeper scrolls
   normally; returning to the first row restores the logo above it.
-  On Up to the hero, the row fades as a unit. The mask edge stays at the
-  screen bottom instead of sweeping through the trailer thumbnail.
+  Up reverses the opening motion. The row stays opaque and travels below
+  the screen without a moving mask or a crossfade over the hero.
   Extras prefer the clip's own images, then try the current library title's
   landscape art, backdrop and poster without changing the playback item.
   Returning to a retained page restores its cached artwork palette without a

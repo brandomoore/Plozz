@@ -175,6 +175,7 @@ struct DetailExtrasView: View {
                         title: item.detailCredits.contains { !$0.crewRoles.isEmpty } ? "Cast & Crew" : "Cast",
                         people: item.people,
                         leadingInset: leadingInset,
+                        topFocusClearance: movieReceded != nil && firstRow == .cast ? MovieDetailStage.castClearance : 0,
                         onFocusEntered: onCastFocusEntered
                     )
                         // Detail pages use a fixed composition; profile display
@@ -236,9 +237,10 @@ struct DetailExtrasView: View {
 }
 
 private struct MovieDetailStage: ViewModifier {
-    // Keep the first row reachable by native focus even while the hero is up.
-    private static let restingDrop: CGFloat = 685
-    // The masked heading overlaps Resume, but the cards below it do not.
+    // Match the normal detail spacing below the full-height hero. Keep the
+    // Cast scroll viewport reachable without exposing the heading or cards.
+    private static let gap: CGFloat = 32
+    static let castClearance = gap + headingInset
     static let headingInset: CGFloat = 44
     let item: MediaItem
     let receded: Binding<Bool>?
@@ -254,7 +256,6 @@ private struct MovieDetailStage: ViewModifier {
         #if os(tvOS)
         if let receded, let onEntry {
             let opening = entrance?.blocksNavigation == true && entrance?.isClosing != true
-            let revealed = receded.wrappedValue
             content
                 .disabled(opening)
                 .background {
@@ -267,20 +268,10 @@ private struct MovieDetailStage: ViewModifier {
                 .background(alignment: .top) {
                     DetailRecededLogo(item: item, isReceded: receded)
                 }
-                // Fade the visible column as a unit. Keep the offscreen part
-                // opaque for native focus, with its edge fixed below the fold.
-                .mask {
-                    let drop = revealed ? 0 : Self.restingDrop
-                    ZStack {
-                        Rectangle().padding(-600).opacity(revealed ? 1 : 0)
-                        Rectangle()
-                            .padding(.horizontal, -600)
-                            .padding(.bottom, -600)
-                            .padding(.top, SeriesEpisodeBrowserLayout.heroOverlap - drop)
-                    }
-                }
                 .padding(.top, -SeriesEpisodeBrowserLayout.heroOverlap)
-                .modifier(SeriesRecedeOffset(isReceded: receded, restingOffset: Self.restingDrop))
+                .modifier(SeriesRecedeOffset(
+                    isReceded: receded, restingOffset: SeriesEpisodeBrowserLayout.heroOverlap + Self.gap
+                ))
         } else {
             content
         }
@@ -338,8 +329,7 @@ private struct MovieBrowserInput: UIViewRepresentable {
         }
 
         @objc private func focusChanged(_ notification: Notification) {
-            // Resume can overlap the masked row's heading. Layout and initial
-            // focus are not Down events, even when the button is inside it.
+            // Geometry alone is not a user request to leave the hero.
             guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
                   context.focusHeading.contains(.down),
                   NativeFocusRegion.contains(context.nextFocusedItem, in: self) else { return }

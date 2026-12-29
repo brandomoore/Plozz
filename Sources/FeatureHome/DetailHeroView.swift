@@ -820,6 +820,9 @@ struct DetailHeroView: View, Equatable {
         // Movies retain their original full-screen action baseline. Series
         // leave room below the actions for the episode preview.
         let restingDrop = item.kind == .movie ? bottomInset - baseBottomInset : SeriesEpisodeBrowserLayout.heroContentRestDrop
+        let contentLift = DetailHeroContentLiftModifier(
+            browserReceded: browserReceded, restingDrop: restingDrop, isMovie: item.kind == .movie
+        )
         // The leading-aligned content column. It is the ONLY thing that sizes the
         // hero, so the hero always reports the safe viewport width — never the
         // full panel — keeping its title/logo/Play on-screen and focusable.
@@ -1093,7 +1096,7 @@ struct DetailHeroView: View, Equatable {
             height: browserReceded == nil ? nil : heroHeight,
             alignment: .bottomLeading
         )
-        .modifier(DetailHeroContentLiftModifier(browserReceded: browserReceded, restingDrop: restingDrop))
+        .modifier(contentLift)
         .modifier(DetailHeroContentReveal(isVisible: heroVisible || hasStagedEntrance, reduceMotion: reduceMotion))
         // The full-bleed backdrop lives in a `.background`, which by definition is
         // sized to the host and does NOT contribute to the host's measured size.
@@ -1159,7 +1162,7 @@ struct DetailHeroView: View, Equatable {
                 .padding(.bottom, bottomInset)
                 .contentTransition(.opacity)
                 .allowsHitTesting(false)
-                .modifier(DetailHeroContentLiftModifier(browserReceded: browserReceded, restingDrop: restingDrop))
+                .modifier(contentLift)
                 .modifier(DetailHeroContentReveal(isVisible: heroVisible || hasStagedEntrance, reduceMotion: reduceMotion))
                 .detailEntranceStage(.metadata)
             }
@@ -1417,6 +1420,7 @@ struct DetailHeroView: View, Equatable {
             height: Self.screenHeight * heroHeightFraction,
             scrimTone: scrimTone,
             receded: browserReceded ?? .constant(false),
+            isMovie: item.kind == .movie,
             trailerController: heroTrailerController,
             showsTrailer: heroBackground.settings.detailTrailerEnabled
                 && heroTrailerController.isShowing((backdropItem ?? item).id)
@@ -2221,10 +2225,12 @@ final class HeroPresentationCache {
 private struct DetailHeroContentLiftModifier: ViewModifier {
     @Binding var receded: Bool
     let restingDrop: CGFloat
+    let returnFade: Animation
 
-    init(browserReceded: Binding<Bool>?, restingDrop: CGFloat) {
+    init(browserReceded: Binding<Bool>?, restingDrop: CGFloat, isMovie: Bool) {
         _receded = browserReceded ?? .constant(false)
         self.restingDrop = browserReceded == nil ? 0 : restingDrop
+        returnFade = isMovie ? SeriesHeroRevealTransition.movieContentReturn : SeriesHeroRevealTransition.ambient
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2260,11 +2266,7 @@ private struct DetailHeroContentLiftModifier: ViewModifier {
                     // content's travel still runs on the ambient clock with the
                     // rest of the transition.
                     .animation(
-                        reduceMotion
-                            ? nil
-                            : (receded
-                                ? SeriesHeroRevealTransition.heroContentFadeExit
-                                : SeriesHeroRevealTransition.ambient),
+                        reduceMotion ? nil : (receded ? SeriesHeroRevealTransition.heroContentFadeExit : returnFade),
                         value: receded
                     )
             }
@@ -2288,6 +2290,7 @@ private struct SeriesDetailHeroBackdrop: View {
     let height: CGFloat
     let scrimTone: Color
     @Binding var receded: Bool
+    let isMovie: Bool
     let trailerController: HeroTrailerController
     let showsTrailer: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2337,7 +2340,10 @@ private struct SeriesDetailHeroBackdrop: View {
         // Keep parallax on the browser's clock and transform the completed layer
         // so its mask/artwork do not re-render on every animation frame.
         .offset(y: receded ? -SeriesEpisodeBrowserLayout.heroBackdropRecedeLift : 0)
-        .animation(reduceMotion ? nil : SeriesHeroRevealTransition.ambient, value: receded)
+        .animation(
+            reduceMotion ? nil : (isMovie && !receded ? SeriesHeroRevealTransition.movieReturn : SeriesHeroRevealTransition.ambient),
+            value: receded
+        )
     }
 }
 #endif

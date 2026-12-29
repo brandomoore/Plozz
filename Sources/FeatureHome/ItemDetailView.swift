@@ -938,7 +938,7 @@ public struct ItemDetailView: View {
             movieHeroReady = true
             guard movieReceded else { return }
         }
-        let animation = stagesMovie ? SeriesHeroRevealTransition.ambient : Animation.easeInOut(duration: 0.4)
+        let animation = stagesMovie ? SeriesHeroRevealTransition.movieReturn : Animation.easeInOut(duration: 0.4)
         withAnimation(reduceMotion ? nil : animation) {
             movieReceded = false
             proxy.scrollTo(Self.topAnchorID, anchor: .top)

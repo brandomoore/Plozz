@@ -14,6 +14,7 @@ public struct CastRowView: View {
     /// Leading inset for the title and first headshot. Detail pages pass the
     /// hero leading padding so the cast row aligns with the hero text above.
     private let leadingInset: CGFloat
+    private let topFocusClearance: CGFloat
     private let onFocusEntered: (() -> Void)?
 
     @Environment(\.plozzMetrics) private var metrics
@@ -36,11 +37,13 @@ public struct CastRowView: View {
         title: LocalizedStringResource? = "Cast",
         people: [MediaPerson],
         leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding,
+        topFocusClearance: CGFloat = 0,
         onFocusEntered: (() -> Void)? = nil
     ) {
         self.title = title
         self.credits = MediaPersonCredit.ordered(people)
         self.leadingInset = leadingInset
+        self.topFocusClearance = topFocusClearance
         self.onFocusEntered = onFocusEntered
     }
 
@@ -79,6 +82,7 @@ public struct CastRowView: View {
                     // negative outer padding restores the original 12/24 insets, so
                     // the row's height is unchanged — only the clip grows.
                     .padding(.vertical, metrics.railShadowClearance)
+                    .padding(.top, topFocusClearance)
                 }
                 .contentMargins(.leading, leadingInset, for: .scrollContent)
                 .contentMargins(.trailing, trailingInset, for: .scrollContent)
@@ -95,7 +99,7 @@ public struct CastRowView: View {
                                            horizontalContentMargins: leadingInset + trailingInset)
                 .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
                 .accessibilityIdentifier("detail-cast-rail")
-                .padding(.top, metrics.railClearanceOffset(for: PlozzTheme.Spacing.small))
+                .padding(.top, metrics.railClearanceOffset(for: PlozzTheme.Spacing.small) - topFocusClearance)
                 .padding(.bottom, metrics.railClearanceOffset(for: PlozzTheme.Spacing.large))
             }
         }

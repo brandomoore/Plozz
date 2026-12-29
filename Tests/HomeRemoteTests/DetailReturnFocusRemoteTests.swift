@@ -98,6 +98,10 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
             Thread.sleep(forTimeInterval: 1)
             XCTAssertTrue(play.hasFocus)
             capture("returned hero")
+            XCTAssertGreaterThanOrEqual(
+                app.staticTexts[heading].frame.minY, app.frame.maxY,
+                "The whole row must travel offscreen, not fade or clip in place."
+            )
         }
     }
 
