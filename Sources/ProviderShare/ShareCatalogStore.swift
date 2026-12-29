@@ -1445,12 +1445,14 @@ actor ShareCatalogStore {
     }
 
     /// Covers of the folders a scan has listed. A listed folder without a picture
-    /// maps to an empty list; a folder no scan has listed is absent.
+    /// maps to an empty list; a folder no scan has listed is absent. So is one named
+    /// like a folder of extras, where a scan records videos but no artwork.
     private func inventoriedFolderCovers(
         _ paths: [String],
         context: (accountID: String, credentialRevision: CredentialRevision)
     ) -> [String: [NetworkArtworkReference]] {
         var covers: [String: [NetworkArtworkReference]] = [:]
+        let paths = paths.filter { ShareExtraDiscoveryPolicy.folderKind(($0 as NSString).lastPathComponent) == nil }
         for start in stride(from: 0, to: paths.count, by: 150) {
             let chunk = Array(paths[start..<min(start + 150, paths.count)])
             query("SELECT rel_path FROM dir_state WHERE rel_path IN (\(placeholders(chunk.count)));", bind: { stmt in

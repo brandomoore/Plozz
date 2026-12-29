@@ -1329,7 +1329,11 @@ let package = Package(
         ),
         .testTarget(
             name: "ProviderShareTests",
-            dependencies: ["ProviderShare", "ShareRuntimeCore", "CoreModels", "CoreUI", "MediaTransportCore", "TestSupportPerformance"]
+            dependencies: [
+                "ProviderShare", "ShareRuntimeCore", "CoreModels",
+                .target(name: "CoreUI", condition: .when(platforms: [.iOS, .tvOS])),
+                "MediaTransportCore", "TestSupportPerformance"
+            ]
         ),
         .testTarget(
             name: "FeatureSettingsTests",

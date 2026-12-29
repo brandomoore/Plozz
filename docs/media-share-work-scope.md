@@ -76,15 +76,16 @@ browser stays without covers.
 
 A folder that a scan has listed is answered from its artwork inventory without a
 request, including the answer that it has no picture. A folder no scan has listed
-(raw browsing alone, Personal Videos, or before the first scan) is listed when its
+(raw browsing alone, Personal Videos, or before the first scan), or one named like
+a folder of extras, whose pictures a scan does not record, is listed when its
 tile loads its image, never when the folder around it opens. The listing happens
 before the image cache takes a download permit, so a slow share delays only its own
 folder tiles. Listings run one at a time on a session that closes with the last
-waiting tile. The answer is kept for an hour or until relaunch; a failed
-listing is not. A file that turns out not to be a picture is passed over for the
-rest of the launch unless it changes, and the same load tries the folder's next
-picture, once. As with other share artwork, a replaced picture shows once the old
-one has left memory.
+waiting tile. The answer is kept for an hour or until relaunch, and only for the
+1,000 folder tiles used last; a failed listing is not. A file that turns out not
+to be a picture is passed over for the rest of the launch unless it changes, and
+the same load tries the folder's next picture, once. As with other share artwork,
+a replaced picture shows once the old one has left memory.
 
 ## Device-wide scan budget
 

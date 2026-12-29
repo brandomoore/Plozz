@@ -30,19 +30,29 @@ actor ShareFolderCoverResolver {
         let fingerprint: String
     }
 
+    private struct Answer {
+        /// How often the listing ran to an answer or an error.
+        var attempts = 0
+        /// Every picture of the folder, best first, so that moving on needs no
+        /// listing. Nil until a listing succeeded.
+        var covers: [(locator: NetworkFileLocator, version: Version)]?
+        var lastUse = 0
+    }
+
     private let accountID: String
     private let credentialRevision: CredentialRevision
     private let store: ShareCatalogStore
     private let sessionFactory: ShareTransportSessionFactory
+    private let answerLimit: Int
     private let listing = ConcurrencyLimiter(limit: 1)
     private var browser: ShareTransportBrowser?
     private var requests = 0
     private var isClosed = false
-    /// How often each reference's listing ran to an answer or an error. A tile saved
-    /// before a relaunch has another reference than the one that replaces it.
-    private var attempts: [NetworkArtworkReference: Int] = [:]
-    /// Every picture of a folder, best first, so that moving on needs no listing.
-    private var settled: [NetworkArtworkReference: [(locator: NetworkFileLocator, version: Version)]] = [:]
+    /// By reference, not by folder: a tile saved before a relaunch has another
+    /// reference than the one that replaces it. A folder's reference changes every
+    /// hour, so only the answers used last are kept.
+    private var answers: [NetworkArtworkReference: Answer] = [:]
+    private var uses = 0
     /// Files that turned out not to be pictures.
     private var rejected: Set<Version> = []
 
@@ -50,12 +60,14 @@ actor ShareFolderCoverResolver {
         accountID: String,
         credentialRevision: CredentialRevision,
         store: ShareCatalogStore,
-        sessionFactory: @escaping ShareTransportSessionFactory
+        sessionFactory: @escaping ShareTransportSessionFactory,
+        answerLimit: Int = 1_000
     ) {
         self.accountID = accountID
         self.credentialRevision = credentialRevision
         self.store = store
         self.sessionFactory = sessionFactory
+        self.answerLimit = answerLimit
     }
 
     func close() async {
@@ -65,13 +77,15 @@ actor ShareFolderCoverResolver {
 
     /// The answer `prepare` found. Never lists.
     func locator(for reference: NetworkArtworkReference) -> NetworkFileLocator? {
-        settled[reference]?.first { !rejected.contains($0.version) }?.locator
+        markUsed(reference)
+        return answers[reference]?.covers?.first { !rejected.contains($0.version) }?.locator
     }
 
     func prepare(_ reference: NetworkArtworkReference) async {
         // Read before the wait below, in which another request may finish the listing.
-        let attempt = attempts[reference, default: 0]
-        guard settled[reference] == nil,
+        let attempt = answers[reference]?.attempts ?? 0
+        markUsed(reference)
+        guard answers[reference]?.covers == nil,
               let folder = await store.unlistedCoverFolder(for: reference) else { return }
         requests += 1
         _ = await listing.runUnlessCancelled {
@@ -83,14 +97,15 @@ actor ShareFolderCoverResolver {
 
     /// Passes over exactly the file that failed, however late the news comes.
     func reject(_ locator: NetworkFileLocator, for reference: NetworkArtworkReference) {
-        guard let cover = settled[reference]?.first(where: { $0.locator == locator }) else { return }
+        guard let cover = answers[reference]?.covers?.first(where: { $0.locator == locator }) else { return }
         rejected.insert(cover.version)
     }
 
     private func settle(_ reference: NetworkArtworkReference, folder: String, attempt: Int) async {
         // A tile asks for its preview and its full size. The one that waited takes
         // the other's outcome, so a share that times out does so once per folder.
-        guard !isClosed, attempts[reference, default: 0] == attempt else { return }
+        guard !isClosed, answers[reference]?.covers == nil,
+              answers[reference]?.attempts ?? 0 == attempt else { return }
         let browser = browser ?? ShareTransportBrowser(role: .metadata, sessionFactory: sessionFactory)
         self.browser = browser
         let entries: [RemoteFileEntry]
@@ -99,14 +114,13 @@ actor ShareFolderCoverResolver {
         } catch {
             // An abandoned listing says nothing about the folder: leave it open.
             guard !Task.isCancelled else { return }
-            attempts[reference] = attempt + 1
+            keep(Answer(attempts: attempt + 1), for: reference)
             PlozzLog.networking.error(
                 "share.folder-cover listing unavailable: \(SharePlaybackSourceService.diagnosticErrorCode(error))"
             )
             return
         }
-        attempts[reference] = attempt + 1
-        settled[reference] = ShareFolderCoverPolicy.covers(
+        let covers = ShareFolderCoverPolicy.covers(
             in: ShareArtworkInventoryPolicy.candidates(entries: entries, parentDir: folder)
         ).compactMap { file -> (locator: NetworkFileLocator, version: Version)? in
             guard let locator = ShareLocalArtworkProbeWorker.makeLocator(
@@ -119,6 +133,21 @@ actor ShareFolderCoverResolver {
                 stableFileID: file.stableFileID, modifiedAt: file.modifiedAt, size: file.size
             ).fingerprint))
         }
+        keep(Answer(attempts: attempt + 1, covers: covers), for: reference)
+    }
+
+    private func keep(_ answer: Answer, for reference: NetworkArtworkReference) {
+        answers[reference] = answer
+        markUsed(reference)
+        while answers.count > answerLimit,
+              let oldest = answers.min(by: { $0.value.lastUse < $1.value.lastUse })?.key {
+            answers[oldest] = nil
+        }
+    }
+
+    private func markUsed(_ reference: NetworkArtworkReference) {
+        uses += 1
+        answers[reference]?.lastUse = uses
     }
 
     private func closeSession() async {

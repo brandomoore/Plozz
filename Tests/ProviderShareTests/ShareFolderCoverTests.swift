@@ -2,10 +2,12 @@ import CoreModels
 import Foundation
 import MediaTransportCore
 @testable import ProviderShare
-@testable import CoreUI
 import ShareRuntimeCore
-import UIKit
 import XCTest
+#if canImport(UIKit)
+@testable import CoreUI
+import UIKit
+#endif
 
 /// Covers for the plain folders of Browse Files: a scan's own inventory answers
 /// first, and a folder no scan has listed is only listed when its tile asks.
@@ -38,6 +40,32 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertNil(networkReference(folders.first { $0.id == "d:Films/Empty" }))
         let listed = await share.listed
         XCTAssertEqual(listed, ["Films"], "the scan already knows both answers")
+    }
+
+    /// A scan walks these folders for videos alone, so it cannot say that one has no picture.
+    func testScannedExtrasFoldersStillShowTheirCovers() async throws {
+        let share = CoverShare([
+            "": [dir("Films")],
+            "Films": [dir("Films/Extras"), dir("Films/Shorts")],
+            "Films/Extras": [
+                file("Films/Extras/folder.jpg"), file("Films/Extras/Premiere.mkv"), dir("Films/Extras/Trailers"),
+            ],
+            "Films/Extras/Trailers": [file("Films/Extras/Trailers/poster.jpg"), file("Films/Extras/Trailers/One.mkv")],
+            "Films/Shorts": [file("Films/Shorts/cover.jpg"), file("Films/Shorts/Paperman.mkv")],
+        ])
+        let fixture = makeFixture(share)
+        await fixture.scan()
+        let store = await fixture.store()
+        for (folder, picture) in [
+            "Films/Extras": "folder.jpg", "Films/Extras/Trailers": "poster.jpg", "Films/Shorts": "cover.jpg",
+        ] {
+            let shown = await store.foldersWithCovers(
+                [MediaItem(id: "d:\(folder)", title: folder, kind: .folder)], usingInventory: true
+            )
+            let cover = try XCTUnwrap(networkReference(shown.first), folder)
+            let locator = await fixture.locator(for: cover)
+            XCTAssertEqual(locator?.relativePath, "\(folder)/\(picture)")
+        }
     }
 
     func testRecognizedTitlesKeepTheirPresentArtwork() async throws {
@@ -265,6 +293,7 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(data, CoverShare.png, "the picture nobody tried is not blamed")
     }
 
+    #if canImport(UIKit)
     /// Both sizes of a tile load at once, so a damaged file fails twice.
     func testImageCacheShowsTheNextPictureAndLaterTheRepairedOne() async throws {
         let repaired = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 8, height: 4)).pngData { _ in })
@@ -304,6 +333,7 @@ final class ShareFolderCoverTests: XCTestCase {
         let shown = await cache.image(for: refreshed, variant: .posterCard)
         XCTAssertEqual(shown?.cgImage?.width, Int(8 * UIGraphicsImageRendererFormat.default().scale))
     }
+    #endif
 
     func testInterruptedDownloadDoesNotRejectThePicture() async throws {
         let share = CoverShare([
@@ -387,6 +417,41 @@ final class ShareFolderCoverTests: XCTestCase {
         for tile in tiles { _ = await tile.value }
         open = await share.openSessions
         XCTAssertEqual(open, browsing)
+    }
+
+    /// Every hour brings new references for the same folders.
+    func testOnlyTheLatestAnswersAreKept() async throws {
+        let names = ["A", "B", "C"]
+        var tree = ["": names.map { dir($0) }]
+        for name in names { tree[name] = [file("\(name)/folder.jpg")] }
+        let share = CoverShare(tree)
+        let fixture = makeFixture(share)
+        let covers = try await fixture.provider.children(of: "share:root").compactMap(networkReference)
+        XCTAssertEqual(covers.count, 3)
+        let resolver = ShareFolderCoverResolver(
+            accountID: fixture.accountID, credentialRevision: revision, store: await fixture.store(),
+            sessionFactory: { _ in CoverSession(share) }, answerLimit: 2
+        )
+        await share.forgetListings()
+        await resolver.prepare(covers[0])
+        await resolver.prepare(covers[1])
+        // The first tile is still loading, so the second answer is the oldest.
+        var found = await resolver.locator(for: covers[0])
+        XCTAssertEqual(found?.relativePath, "A/folder.jpg")
+        await resolver.prepare(covers[2])
+
+        found = await resolver.locator(for: covers[0])
+        XCTAssertEqual(found?.relativePath, "A/folder.jpg")
+        found = await resolver.locator(for: covers[2])
+        XCTAssertEqual(found?.relativePath, "C/folder.jpg")
+        found = await resolver.locator(for: covers[1])
+        XCTAssertNil(found)
+        await resolver.prepare(covers[1])
+        found = await resolver.locator(for: covers[1])
+        XCTAssertEqual(found?.relativePath, "B/folder.jpg", "a dropped answer is found again")
+        let listed = await share.listed
+        XCTAssertEqual(listed, ["A", "B", "C", "B"])
+        await resolver.close()
     }
 
     func testFailedListingIsAskedAgain() async throws {

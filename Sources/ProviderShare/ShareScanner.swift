@@ -1251,6 +1251,8 @@ actor ShareScanner {
         )
     }
 
+    /// Records no artwork: `ShareCatalogStore.inventoriedFolderCovers` leaves folders
+    /// with these names to be listed for their cover.
     private static func processExtraDirectory(
         _ dir: String,
         traversal: ShareExtraTraversal,
