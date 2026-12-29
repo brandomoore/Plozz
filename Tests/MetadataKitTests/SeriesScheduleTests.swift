@@ -256,6 +256,27 @@ final class SeriesScheduleTests: XCTestCase {
 
     // MARK: Resolver (cache-first via the real pipeline)
 
+    func testCatalogReadsMultiIDScheduleWithoutCrossingSeriesOrLanguage() async {
+        let store = SeriesScheduleStore(directory: nil)
+        let spy = SpyScheduleProvider(upcoming: nil)
+        let resolver = SeriesScheduleResolver(pipeline: MetadataEnrichmentPipeline(providers: [spy]), store: store)
+        let catalog = seriesQuery(.tvShow, ids: ["Imdb": "tt1234567"]).forMetadataLanguage("en")
+        let full = catalog.mergingProviderIDs(["Tvdb": "42", "Tmdb": "123"])
+        let initial = await resolver.catalogRecord(for: catalog, refresh: false)
+        XCTAssertNil(initial)
+        let record = await resolver.refresh(full, tier: .idleBacklog)
+        let cached = await resolver.catalogRecord(for: catalog, refresh: false)
+        XCTAssertEqual(cached, record)
+        let opened = await resolver.catalogRecord(for: catalog, refresh: true)
+        XCTAssertEqual(opened, record)
+        let other = seriesQuery(.tvShow, ids: ["Imdb": "tt12345678"]).forMetadataLanguage("en")
+        let unrelated = await resolver.catalogRecord(for: other, refresh: false)
+        let translated = await resolver.catalogRecord(for: catalog.forMetadataLanguage("fr"), refresh: false)
+        XCTAssertNil(unrelated)
+        XCTAssertNil(translated)
+        XCTAssertEqual(spy.calls, 1)
+    }
+
     func testResolverCachesAndSkipsNetworkWhenFresh() async {
         let store = tempStore()
         let upcoming = UpcomingEpisode(

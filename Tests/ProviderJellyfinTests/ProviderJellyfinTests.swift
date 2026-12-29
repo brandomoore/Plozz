@@ -1595,6 +1595,30 @@ final class JellyfinProviderMappingTests: XCTestCase {
         XCTAssertEqual(stub.sentQueryItems.count, 1)
     }
 
+    func testPlayerDoesNotOfferEarlyDatedFinaleUntilVerified() async throws {
+        let now = Date()
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: now))
+        let day = yesterday.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        let current = MediaItem(id: "nine", title: "Nine", kind: .episode, seriesID: "show", seasonID: "season")
+        for verified in [false, true] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/Shows/show/Episodes", json: """
+            {"Items":[{"Id":"nine","Type":"Episode","ParentIndexNumber":2,"IndexNumber":9},
+                {"Id":"ten","Type":"Episode","SeriesId":"show","ParentIndexNumber":2,"IndexNumber":10,
+                 "LocationType":"FileSystem","PlayAccess":"Full","PremiereDate":"\(day)T00:00:00Z",
+                 "Remux":{"StremioId":"tt1234567:2:10","HasVerifiedSource":\(verified)}}]}
+            """)
+            let provider = JellyfinProvider(session: makeSession(), http: stub, catalogSchedule: { _, refresh in
+                XCTAssertTrue(refresh)
+                return [UpcomingEpisode(seriesIdentity: .external(source: "imdb", value: "tt1234567"),
+                                        seasonNumber: 2, episodeNumber: 10, airDate: now.addingTimeInterval(3600),
+                                        datePrecision: .dateAndTime, source: .tvmaze, refreshedAt: now)]
+            })
+            let pair = try await EpisodeSequence.playbackNeighbors(of: current, from: provider)
+            XCTAssertEqual(pair.next?.id, verified ? "ten" : nil)
+        }
+    }
+
     func testCatalogOnlyEpisodesUseScheduleButVerifiedEarlyCopiesRemainPlayable() async throws {
         let stub = StubHTTPClient()
         let day = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())

@@ -1292,11 +1292,14 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         var result: [String: UpcomingEpisode] = [:]
         var schedules: [String: [UpcomingEpisode]] = [:]
         let now = Date()
-        let today = Calendar.current.startOfDay(for: now)
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        // Yesterday's catalog date can still mean a timed premiere later today.
+        let boundary = calendar.date(byAdding: .day, value: -1, to: today) ?? today
         for dto in records {
             guard dto.Type == "Episode", let remux = dto.Remux, remux.HasVerifiedSource != true,
                   let seriesID = dto.SeriesId, let season = dto.ParentIndexNumber, let number = dto.IndexNumber,
-                  let day = dto.catalogReleaseDay, day >= today else { continue }
+                  let day = dto.catalogReleaseDay, day >= boundary else { continue }
             if day > now {
                 result[dto.Id] = UpcomingEpisode(
                     seriesIdentity: .sameItemID(seriesID), seasonNumber: season, episodeNumber: number,

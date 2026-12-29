@@ -23,11 +23,15 @@ public actor SeriesScheduleResolver {
     /// Background feeds only consult the cache. A season open can fill a missing schedule.
     public static func catalogEpisodes(for series: MediaItem, refresh: Bool) async -> [UpcomingEpisode] {
         let query = MetadataQuery(series)
-        let record = refresh
-            ? await shared.refresh(query, tier: .foregroundFill)
-            : await shared.cachedRecord(for: query)
+        let record = await shared.catalogRecord(for: query, refresh: refresh)
         guard let record else { return [] }
         return record.upcomingEpisodes.isEmpty ? record.upcomingEpisode.map { [$0] } ?? [] : record.upcomingEpisodes
+    }
+
+    func catalogRecord(for query: MetadataQuery, refresh: Bool) async -> SeriesScheduleRecord? {
+        let cached = await store.catalogRecord(for: query)
+        guard refresh, cached?.isRefreshDue(now: now()) != false else { return cached }
+        return await self.refresh(query, tier: .foregroundFill)
     }
 
     private let pipeline: MetadataEnrichmentPipeline
