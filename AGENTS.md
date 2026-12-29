@@ -112,13 +112,21 @@ before the required checks finish.
 - Do not work around a blocked build by deleting unrelated outputs, purging
   shared developer caches, or resetting shared services. Preserve release evidence
   and follow the [build-lease protocol](docs/apple-maintenance-windows.md).
+- Passive read-only diagnostics (such as `devicectl device info` / `copy from`,
+  reading app-container logs/caches, and inspecting local or tracker/server
+  watch-history state to diagnose a user-reported bug) do not require
+  permission prompts; inspect directly without reducing local findings to
+  redacted aggregate counts (keep personal media titles and account identifiers
+  out of **committed repository files and public GitHub posts** only).
 - Unless standing local authorization applies (for example, a dedicated local
-  test device declared in private machine guidance), a code change does not
-  authorize device installation, credential/signing changes, merging, or
-  distribution. Obtain explicit authorization for those actions. TestFlight/App
-  Store delivery also requires approved notes for the exact candidate; follow
-  [release identity and delivery](docs/release-versioning.md) and the existing
-  release pipeline.
+  test device or app declared in private machine guidance, or a device the user
+  asked you to deploy to or debug in the current session — which covers the full
+  diagnose, diagnostic-relaunch, and fix-redeploy loop without step-by-step
+  prompts), a code change alone does not authorize device installation,
+  credential/signing changes, merging, or distribution. TestFlight/App Store
+  delivery always requires explicit authorization and approved notes for the
+  exact candidate; follow [release identity and delivery](docs/release-versioning.md)
+  and the existing release pipeline.
 
 ## Hand off clearly
 

@@ -12,11 +12,18 @@ covers observation and capture only.
 
 ## Rules that apply everywhere
 
-- **Ask before installing, signing, or delivering (unless standing local
-  test-device authorization applies).** Without standing local authorization,
-  a code change does not authorize device installation, credential/signing
-  changes, merging or distribution. Serialize concurrent physical-device runs
-  through `tools/lib/physical-device-lock.py`. See `AGENTS.md`.
+- **Never prompt for passive read-only diagnostics, and don't ask step-by-step
+  once a device is targeted.** Reading installed-app info, container logs/caches
+  (`devicectl device info`, `devicectl device copy from`), and local or tracker
+  watch-history state is passive observation and never requires permission
+  prompts (keep personal media titles and account details out of committed repo
+  files and public GitHub posts, not out of local debugging with the device
+  owner). Unprompted device installation, credential/signing changes, merging,
+  or distribution still require standing local test-device authorization or the
+  user targeting that device in the session (once targeted, complete the full
+  diagnose, diagnostic-relaunch, and fix-redeploy loop without step-by-step
+  prompts). Serialize concurrent physical-device runs through
+  `tools/lib/physical-device-lock.py`. See `AGENTS.md`.
 - **Keep the phone unlocked and awake.** `devicectl` refuses launches while the
   device is locked (`FBSOpenApplicationErrorDomain error 7`, "Locked"), and every
   capture then silently records nothing. Set **Settings → Display & Brightness →
