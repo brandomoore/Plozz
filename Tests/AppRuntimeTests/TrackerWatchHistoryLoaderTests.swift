@@ -152,7 +152,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         })
         let handler = MediaItemActionCoordinator(
             providerResolver: { _ in provider }, primaryAccountID: { "a" }, crossServerWatchSyncEnabled: { true },
-            trackerOnlyWatchHistory: { true }, enqueueWatchMutation: { mutation in
+            trackerOnlyWatchHistory: { true }, trackerHistory: { history }, enqueueWatchMutation: { mutation in
                 XCTAssertTrue(mutation.targets.isEmpty)
                 Task { await queue.enqueue(mutation); await queue.drain() }
             }

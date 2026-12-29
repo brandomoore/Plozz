@@ -1506,6 +1506,7 @@ final class ShowcaseNavigationTests: XCTestCase {
             let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
             app.launchArguments = [
                 "--production-home-fixture", "--pinned-home", "--home-performance-fixture",
+                "--home-menu-control", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                 "--continue-watching-action-probe", "--focus-trail", "--showcase-focus-trail",
                 "-PlozzHardwareTier", "standard"
             ] + layout
@@ -1542,6 +1543,17 @@ final class ShowcaseNavigationTests: XCTestCase {
             }
             XCTAssertEqual(focusedCard(in: app).label, "Fixture movie 74")
             let reversed = try hold(.left, from: 74, step: -1)
+            remote.press(.select, forDuration: 0.6)
+            let remove = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", "Remove from Continue Watching")).firstMatch
+            XCTAssertTrue(remove.waitForExistence(timeout: 5))
+            let menu = XCTAttachment(screenshot: app.screenshot())
+            menu.name = "Continue Watching menu \(layout.isEmpty ? "Classic" : "Showcase")"
+            menu.lifetime = .keepAlways
+            add(menu)
+            remote.press(.menu)
+            waitForStableCard(in: app)
+            XCTAssertEqual(focusedCard(in: app).label, "Fixture movie \(reversed)")
             remote.press(.playPause)
             XCTAssertTrue(app.staticTexts["home-playback-probe"].wait(
                 for: \.label, toEqual: "1:home-movie-\(reversed)", timeout: 5

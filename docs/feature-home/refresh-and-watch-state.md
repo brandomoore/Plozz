@@ -198,6 +198,8 @@ timestamp and progress still match. It never removes watched episodes.
 Plozz hides the movie or series on this device for the current profile and
 tracker connections until newer playback, including suggestions without a
 Trakt pause. A failed Trakt removal leaves the card available to retry.
+Home removes the dismissed title in place while refreshing the same viewer's
+history. A connection or history-mode change still withdraws the old rows.
 Search and Discover update loaded cards as tracker history changes. After a
 series selection, the card shows completion only when tracker history confirms
 every eligible episode in that library selection, not just a matching count.

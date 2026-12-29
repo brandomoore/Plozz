@@ -282,7 +282,13 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
 
     private var loadedState: LoadState<Content> = .idle
     public private(set) var state: LoadState<Content> {
-        get { isHistoryCurrent ? loadedState : .idle }
+        get {
+            guard historyVersion.authority == trackerWatchHistory?.authorityRevision else { return .idle }
+            if !isHistoryCurrent, let content = loadedState.value {
+                return .loaded(filteringTrackerDismissals(content))
+            }
+            return loadedState
+        }
         set { loadedState = newValue; stateRevision &+= 1 }
     }
     @ObservationIgnored private var stateRevision: UInt64 = 0
@@ -395,8 +401,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
 
     private let accounts: [ResolvedAccount]
     private let trackerWatchHistory: TrackerWatchHistory?
-    private var historyRevision: UInt64?
-    private var isHistoryCurrent: Bool { historyRevision == trackerWatchHistory?.revision }
+    private var historyVersion: (authority: UInt64?, revision: UInt64?)
+    private var isHistoryCurrent: Bool { historyVersion.revision == trackerWatchHistory?.revision }
     private var trackerOnly: Bool { trackerWatchHistory?.enabled == true }
     private let aggregator: HomeAggregator
     private let layoutStore: HomeLayoutStoring
@@ -585,7 +591,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         recommendationContext = mdbListHome.map { HomeRecommendationScope(sharingLifetimeOf: owner, mdbListHome: $0) } ?? owner
         let history = trackerWatchHistory ?? accounts.lazy.compactMap { $0.provider.trackerWatchHistory }.first
         self.trackerWatchHistory = history
-        self.historyRevision = history?.revision
+        self.historyVersion = (history?.authorityRevision, history?.revision)
         self.profileNamespace = profileNamespace
         watchlistBrowse = WatchlistBrowseModel(
             store: WatchlistBrowsePreferencesStore(namespace: profileNamespace)
@@ -648,6 +654,26 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         observeHistoryAuthority()
     }
 
+    private func filteringTrackerDismissals(_ content: Content) -> Content {
+        guard let history = trackerWatchHistory, history.enabled else { return content }
+        var content = content
+        content.continueWatching = history.visibleEntries(content.continueWatching)
+        for i in content.serverRows.indices where content.serverRows[i].definition.section.kind.isWatchHistory {
+            content.serverRows[i].items = history.visibleEntries(content.serverRows[i].items)
+        }
+        for i in content.librarySections.indices {
+            for j in content.librarySections[i].sections.indices where content.librarySections[i].sections[j].isWatchHistory {
+                let items = content.librarySections[i].sections[j].items
+                content.librarySections[i].sections[j].items = history.visibleEntries(items)
+            }
+        }
+        for i in content.collectionRows.indices where content.collectionRows[i].definition.sources.allSatisfy(\.isHistoryFeed)
+            && !content.collectionRows[i].definition.sources.isEmpty {
+            content.collectionRows[i].items = history.visibleEntries(content.collectionRows[i].items)
+        }
+        return content
+    }
+
     private func observeHistoryAuthority() {
         guard let trackerWatchHistory, !isInvalidated else { return }
         withObservationTracking {
@@ -655,15 +681,16 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, !self.isInvalidated else { return }
-                let needsReload = self.isLoading || self.hasCompletedHomeLoad || self.isShowingCachedSnapshot
+                let retained = self.state.value
+                let needsReload = self.isLoading || self.hasCompletedHomeLoad || self.isShowingCachedSnapshot || retained != nil
                 self.cancelPendingLoad()
                 self.topShelfPublishTask?.cancel()
                 self.durableWatchlistSaveTask?.cancel()
                 self.heroPersistenceTask?.cancel()
                 self.cachedHeroSelections.removeAll()
                 self.mutationsDuringLoad = []
-                self.historyRevision = trackerWatchHistory.revision
-                self.state = .idle
+                self.historyVersion = (trackerWatchHistory.authorityRevision, trackerWatchHistory.revision)
+                self.state = retained.map { .loaded($0) } ?? .idle
                 self.upcoming.invalidate()
                 self.upcoming.refreshRevision += 1
                 self.detailResumeByAccount = [:]
@@ -671,14 +698,16 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 self.liveHistoryPreviews = [:]
                 self.serverConfirmedTargets = []
                 self.unconfirmedContinueWatchingIDs = []
-                self.liveFeeds.received = []
-                self.publishedLoadRows = []
-                self.hasReceivedLiveContent = false
-                self.liveFeeds.completed = false
+                if retained == nil {
+                    self.liveFeeds.received = []
+                    self.publishedLoadRows = []
+                    self.hasReceivedLiveContent = false
+                    self.liveFeeds.completed = false
+                }
                 self.isShowingCachedSnapshot = false
                 self.lastLoadedVisibility = nil
                 self.observeHistoryAuthority()
-                if needsReload { await self.load(showLoadingState: true) }
+                if needsReload { await self.load(showLoadingState: retained == nil) }
             }
         }
     }

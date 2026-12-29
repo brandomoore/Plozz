@@ -30,6 +30,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     @ObservationIgnored @MainActor public weak var libraryIndex: IdentityIndexSnapshotStore?
     @ObservationIgnored let feedIndexHints = TrackerFeedIndexHints()
     @MainActor public private(set) var revision: UInt64 = 0
+    @MainActor package private(set) var authorityRevision: UInt64 = 0
     @MainActor public private(set) var refreshGeneration: UInt64 = 0
     @MainActor package private(set) var writeGeneration: UInt64?
     @MainActor public var refreshFailed = false
@@ -42,10 +43,12 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     ) {
         removePause = remove
         guard key != dismissalKey else { return }
+        let replacingConnection = dismissalKey != nil
         dismissalKey = key
         let restored = key.flatMap { UserDefaults.standard.dictionary(forKey: $0) as? [String: Date] } ?? [:]
-        guard restored != dismissed else { return }
+        guard replacingConnection || restored != dismissed else { return }
         dismissed = restored
+        authorityRevision &+= 1
         revision &+= 1
     }
 
@@ -77,7 +80,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         if pause != nil { requestRefresh(afterWrite: true) }
     }
 
-    @MainActor func visibleEntries(_ items: [MediaItem]) -> [MediaItem] {
+    @MainActor package func visibleEntries(_ items: [MediaItem]) -> [MediaItem] {
         guard !dismissed.isEmpty else { return items }
         return items.filter { item in
             guard let id = Self.dismissalID(item), let date = dismissed[id] else { return true }
@@ -109,6 +112,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         lock.withLock { index = enabled ? Index([]) : nil }
         refreshFailed = false
         refreshGeneration &+= 1
+        authorityRevision &+= 1
         revision &+= 1
     }
 
@@ -119,10 +123,10 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     }
 
     @MainActor public func replace(snapshots: [TrackerHistorySnapshot]) {
-        install(Index(snapshots))
+        install(Index(snapshots), replacingAuthority: true)
     }
 
-    @MainActor package func install(_ replacement: Index) {
+    @MainActor package func install(_ replacement: Index, replacingAuthority: Bool = false) {
         guard enabled else { return }
         let previous = lock.withLock { index }
         guard previous?.numberedEpisodeRecords != replacement.numberedEpisodeRecords
@@ -131,6 +135,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 || previous?.observations.count != replacement.observations.count
                 || previous?.animeRanges != replacement.animeRanges else { return }
         lock.withLock { index = replacement }
+        if replacingAuthority { authorityRevision &+= 1 }
         revision &+= 1
     }
 
