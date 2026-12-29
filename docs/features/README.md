@@ -15,6 +15,14 @@ features, explain it once and link to it from the other journeys.
 | [Subtitles](subtitles.md) | Available sync controls retain their values on reopening |
 | [Watchlist](watchlist.md) | The hero acknowledges a tap and reports a failed save |
 
+## Live test setup
+
+Use the private test-account registry to select a dedicated profile, media
+source and, when needed, a tracker authorized for the intended read or write.
+Keep account details, credentials and private results out of Git. If a required
+account is missing, report that path as blocked. Never substitute personal
+history. See [tracker acceptance](../testing-policy.md#opt-in-tracker-acceptance).
+
 ## Run a check
 
 From the repository root, set `PLOZZ_SIM_ID` to an available iPhone simulator
@@ -28,7 +36,7 @@ tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
 
 These [native touch tests](../testing-policy.md) use a presentation host.
 Check that the named test ran, not just that the build succeeded. Keep the
-reported `.xcresult` with the run, not in Git. For live checks use dedicated
-test accounts, mute playback and verify external changes at the destination.
+reported `.xcresult` with the run, not in Git. For live checks mute playback
+and verify external changes at the destination.
 Record the device, source, observed result and any blocked or untested paths
 separately. A fixture cannot prove server delivery or playback quality.

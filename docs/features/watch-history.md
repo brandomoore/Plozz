@@ -1,23 +1,31 @@
 # Watch History
 
-**Goal:** Choose where a [profile](profiles.md) gets watched status and
-resume positions for [Continue Watching](continue-watching.md) and Next Up.
+**Goal:** Every enabled video tracker should contribute the history it supports
+to the same [Continue Watching](continue-watching.md) row and Next Up. Equivalent
+progress should produce the same result regardless of tracker.
 
 **Route:** Settings → Trackers → **Use only trackers for watch history**.
-Normally, servers supply history. With this option on, enabled trackers such
-as Trakt and Simkl supply it instead. Libraries still supply playable matches.
-Plozz doesn't send playback progress to media servers in this mode.
+With this option on, trackers replace server history for the active [profile](profiles.md).
+Libraries still supply playable matches. Plozz doesn't send playback progress
+to media servers in this mode.
 
-**Check:** With a test account, pause the same movie at different positions
-on the server and a tracker that supports pauses. Enable tracker-only history
-and refresh Home. Resume from the tracker's position, advance and exit.
-Verify the tracker updated and the server position didn't. Turn the option
-off: server history and the previous **Sync across servers** choice should
-return without copying tracker-only plays to the server.
+**Check:** Use [test accounts](README.md#live-test-setup) with one tracker at
+a time, then combine them. The [registered readers](../../Sources/TrackerRuntime/TrackerServices.swift)
+define the scope, not proof that each integration works.
+
+- **Trakt, Simkl, WeTrakr, MDBList, PublicMetaDB:** Give a playable title
+  different server and tracker positions. Enable tracker-only history and
+  refresh Home. Resume at the tracker position. Advance and exit; check the
+  server stayed unchanged and verify the tracker write where supported.
+- **AniList, MyAnimeList:** Use a verified anime episode match. Check watched
+  episodes and the next suggestion, not a made-up timestamp.
+- **Combined:** A newer pause beats completion; completion wins a tie.
+  Empty or failed tracker history must not bring back server progress.
+  Turn the option off and check server history and the prior **Sync across
+  servers** choice return without copying tracker-only plays to the server.
 
 **iPhone fixture:** `SettingsInteractionTests/testTrackerOnlySwitchPreservesTheHiddenCrossServerPreference`
 
-**Watch for:** Empty or failed tracker history never falls back to server
-progress. Across trackers, a newer pause beats completion; completion wins
-a tie. Trackers without pause positions can still inform Next Up through
-watched episodes. See [history feed tests](../../Tests/CoreModelsTests/TrackerHistoryFeedTests.swift).
+**Watch for:** The fixture checks the switch, not live playback. After removing
+a card, check the row and the remote pause separately. Local dismissal doesn't
+prove remote deletion. See [history feed tests](../../Tests/CoreModelsTests/TrackerHistoryFeedTests.swift).
