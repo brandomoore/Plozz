@@ -95,18 +95,9 @@ public struct HDMIAudioPassthrough: RawRepresentable, Hashable, Sendable {
     public static let standard = Self(formats: [.ac3, .eac3, .dts])
     public static let includeLossless = Self(formats: Set(HDMIAudioFormat.allCases))
     public var formats: Set<HDMIAudioFormat> {
-        didSet {
-            if !formats.contains(.dtsHD) { usesEightChannelDTSHD = false }
-            if !supportsDialnorm { ignoresDialnorm = false }
-        }
+        didSet { if !formats.contains(.dtsHD) { usesEightChannelDTSHD = false } }
     }
     public private(set) var usesEightChannelDTSHD = false
-    public private(set) var ignoresDialnorm = false
-    public var supportsDialnorm: Bool { formats.contains(.ac3) || formats.contains(.eac3) }
-
-    public mutating func setIgnoresDialnorm(_ enabled: Bool) {
-        ignoresDialnorm = enabled && supportsDialnorm
-    }
 
     public mutating func setEightChannelDTSHD(_ enabled: Bool) {
         usesEightChannelDTSHD = enabled && formats.contains(.dtsHD)
@@ -135,26 +126,21 @@ public struct HDMIAudioPassthrough: RawRepresentable, Hashable, Sendable {
         case "standard": self = .standard
         case "includeLossless": self = .includeLossless
         default:
-            var names = rawValue.components(separatedBy: ",")
-            let override = names.last == "ignore-dialnorm"
-            if override { names.removeLast() }
+            let names = rawValue.components(separatedBy: ",")
             let formats = Set(names.compactMap { $0 == "DTS-HD-HBR" ? .dtsHD : HDMIAudioFormat(rawValue: $0) })
             guard !formats.isEmpty, formats.count == names.count else { return nil }
             self.init(formats: formats)
             setEightChannelDTSHD(names.contains("DTS-HD-HBR"))
-            guard !override || supportsDialnorm else { return nil }
-            setIgnoresDialnorm(override)
         }
     }
 
     public var rawValue: String {
         if formats.isEmpty { return "off" }
-        if !ignoresDialnorm, formats == Self.standard.formats { return "standard" }
-        if !ignoresDialnorm, formats == Self.includeLossless.formats && !usesEightChannelDTSHD { return "includeLossless" }
-        let names = HDMIAudioFormat.allCases.filter(formats.contains).map {
+        if formats == Self.standard.formats { return "standard" }
+        if formats == Self.includeLossless.formats && !usesEightChannelDTSHD { return "includeLossless" }
+        return HDMIAudioFormat.allCases.filter(formats.contains).map {
             $0 == .dtsHD && usesEightChannelDTSHD ? "DTS-HD-HBR" : $0.rawValue
         }.joined(separator: ",")
-        return ignoresDialnorm ? names + ",ignore-dialnorm" : names
     }
 
     public static func load(defaults: UserDefaults = .standard) -> Self {

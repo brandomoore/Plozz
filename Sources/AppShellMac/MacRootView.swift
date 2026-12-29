@@ -8,6 +8,7 @@ import CoreSecureStore
 import CrashReporting
 import DownloadRuntime
 import EnginePlozzigenMac
+import EngineTransport
 import FeatureAuthCore
 import FeatureLiveTVCore
 import FeatureMusicCore
@@ -876,7 +877,9 @@ public final class MacSession {
         let local = Set(visible.map(\.id)).subtracting(removed)
         return Set(ids).intersection(local) == Set(accounts.map(\.id))
     }
-    private(set) var library: MacLibrary?
+    private(set) var library: MacLibrary? {
+        didSet { if library !== oldValue { PlaybackFileWarmer.shared.discard() } }
+    }
     private(set) var player: MacPlayer?
     fileprivate var windowVideo: MacPlayer? {
         guard livePlayback?.coordinator.isEnabled != true,
@@ -2656,6 +2659,7 @@ public final class MacSession {
                     return
                 }
                 try mediaLinks.checkPreparation(in: self, source: library)
+                if case .video = request { PlaybackFileWarmer.shared.playbackWillOpen(url) }
                 let player = try MacPlayer(url: url, title: title, request: request, provider: library.provider,
                                            settings: library.playback.settings, subtitles: library.subtitles,
                                            previousMusicReports: previousReports) { [weak owner = library] locator in

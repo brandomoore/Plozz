@@ -800,9 +800,6 @@ Match the soundtrack:
 Dolby Digital Plus (E-AC-3) and Dolby TrueHD can carry Dolby Atmos; DTS-HD can
 carry DTS:X. All switches are independent. With both DTS options on, Plozz
 prefers DTS-HD for compatible tracks and can fall back to the DTS core.
-**Ignore dialogue normalization** is off by default. It requires AC-3 or E-AC-3
-and separate confirmation. Turning off both formats clears it. Speaker tests
-use the original metadata regardless of the setting.
 The DTS-HD switch and its Test button both present Standard and High bitrate
 together. Testing either mode leaves the saved choice alone until confirmation.
 Turning DTS-HD off clears the high-bitrate choice. With DTS-HD enabled, detected

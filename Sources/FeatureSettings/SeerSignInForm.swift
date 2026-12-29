@@ -342,7 +342,6 @@ struct SeerSignInForm: View {
 
     private var existingAccountTitle: LocalizedStringResource {
         if availableAccounts.count == 1, let account = availableAccounts.first {
-            if account.mediaServerType == 3 { return "Sign in with Emby as \(account.name)" }
             return "Continue as \(account.name)"
         }
         return "Choose existing account"

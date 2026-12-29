@@ -33,6 +33,15 @@ final class EpisodeSequenceTests: XCTestCase {
         XCTAssertNil(n.next)
     }
 
+    func testScheduledAndMetadataOnlyEpisodesAreNotPlaybackNeighbors() {
+        let current = ep("two", s: 1, e: 2)
+        var virtual = ep("three", s: 1, e: 3)
+        virtual.locallyValidatedPlayableSource = false
+        var scheduled = ep("four", s: 1, e: 4)
+        scheduled.scheduledAirDate = .distantFuture
+        XCTAssertNil(EpisodeSequence.neighbors(of: current, in: [current, virtual, scheduled]).next)
+    }
+
     func testUnsortedInputAndMissing() {
         let pool = [ep("e3", s: 1, e: 3), ep("e1", s: 1, e: 1), ep("e2", s: 1, e: 2)]
         XCTAssertEqual(EpisodeSequence.neighbors(of: pool[0], in: pool).previous?.id, "e2")

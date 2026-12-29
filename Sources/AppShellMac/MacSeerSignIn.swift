@@ -115,7 +115,13 @@ struct MacSeerSignIn: View {
                 if methods.mediaServerType == 3, discovery.root?.viewer.step == .libraries,
                    let url = SeerConfig.normalizedBaseURL(from: address),
                    let option = seer.embySetupOption(for: url) {
-                    Button("Sign in with Emby as \(option.name)") { start(.existing(option)) }
+                    Button { start(.existing(option)) } label: {
+                        HStack {
+                            MacProviderMark(kind: .emby)
+                                .accessibilityLabel(Text(verbatim: ProviderKind.emby.displayName))
+                            Text("Continue as \(option.name)")
+                        }
+                    }
                 }
                 if methods.jellyfinQuickConnect != false {
                     ForEach(seer.loginOptions().filter { $0.mediaServerType == methods.mediaServerType }) { option in

@@ -6,7 +6,25 @@ import Network
 import SwiftUI
 
 enum PlozziOSStreamingNetwork {
+    typealias Path = (network: StreamingNetwork, isConstrained: Bool)
+
+    static func current() async -> Path? {
+        for await path in paths() { return path }
+        return nil
+    }
+
     static func updates() -> AsyncStream<StreamingNetwork> {
+        let paths = paths()
+        return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let task = Task {
+                for await path in paths { continuation.yield(path.network) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private static func paths() -> AsyncStream<Path> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let monitor = NWPathMonitor()
             monitor.pathUpdateHandler = { path in
@@ -32,7 +50,7 @@ enum PlozziOSStreamingNetwork {
                         + "preference=\(interfacePreference) "
                         + "expensive=\(path.isExpensive) constrained=\(path.isConstrained)"
                 )
-                continuation.yield(network)
+                continuation.yield((network, path.isConstrained))
             }
             continuation.onTermination = { _ in
                 monitor.cancel()

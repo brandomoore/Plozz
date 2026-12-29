@@ -4103,7 +4103,7 @@ struct MacDetail: View {
                 else if resolved == nil { ProgressView().frame(maxWidth: .infinity) }
             }.padding(.bottom, 28)
         }
-        .detailInventoryPreparation {
+        .detailInventoryPreparation(prepareFile: session.preparePlaybackFile) {
             guard let subject, !session.switchingProfile, !session.offlineMode, !session.busy,
                   session.player == nil, !loadingVersions, inventory == nil,
                   session.library?.source(subject.sourceAccountID) === library,

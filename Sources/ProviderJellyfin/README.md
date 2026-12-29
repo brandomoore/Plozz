@@ -573,7 +573,9 @@ presentation while leaving browsing available. Cancellation still propagates.
 An explicitly remote source whose ID is the item ID and whose description starts
 with the bridge's `No streams · ` marker is a negative lookup, not a file. It is
 excluded from both inventory and playback negotiation, even when the bridge
-supplies invented tracks and direct-play support. Default Play uses the first
+supplies invented tracks and direct-play support. So is a source with the item's ID,
+the exact name `No streams found` and one of the server's stand-in paths
+(`/videos/no-streams` or `/remux/…`), which leads to a short clip. Default Play uses the first
 remaining source in server order; an explicit version never switches files.
 Ordinary file names and local files are not classified by loose keyword matching.
 An all-placeholder inventory throws `StreamingQualityError.noStreams`, distinct

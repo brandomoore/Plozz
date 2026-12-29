@@ -3703,6 +3703,7 @@ public final class ItemDetailViewModel {
             if let series, series.kind == .series, item.kind == .episode,
                item.seriesID == nil || item.seriesID == series.id {
                 item.providerIDs.mergeSeriesProviderIDs(from: series.providerIDs)
+                if item.episodeOrdering == nil { item.episodeOrdering = series.episodeOrdering }
             }
             return history.project(item)
         }

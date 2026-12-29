@@ -7,21 +7,6 @@ import XCTest
 @MainActor
 final class LosslessAudioPreferenceTests: XCTestCase {
     #if os(tvOS)
-    func testDialnormOverrideDoesNotFollowPlaybackIntoSharedOutputOrPreviews() throws {
-        let engine = try PlozzigenVideoEngine()
-        defer { engine.stop() }
-        var movie = request
-        movie.hdmiAudioPassthrough = .standard
-        XCTAssertFalse(engine.onDemandLoadOptions(for: movie).audioBitstreamIgnoresDialnorm)
-        movie.hdmiAudioPassthrough.setIgnoresDialnorm(true)
-        var options = engine.onDemandLoadOptions(for: movie)
-        XCTAssertTrue(options.audioBitstreamIgnoresDialnorm)
-        PlozzigenVideoEngine.applyLiveOutputPolicy(.init(sharesAudioSession: true), to: &options)
-        XCTAssertFalse(options.audioBitstreamIgnoresDialnorm)
-        movie.item.isTrailer = true
-        XCTAssertFalse(engine.onDemandLoadOptions(for: movie).audioBitstreamIgnoresDialnorm)
-    }
-
     func testDTSHDTrialsRejectTheOtherCarrierAndDecodedFallback() {
         let wide = HDMIAudioSample.dtsHDHighBitRate
         let standard = HDMIAudioSample.encoded(.dtsHD)

@@ -89,7 +89,7 @@ the presentation and pauses while a request needs a decision.
   including accounts explicitly selected from the existing-account chooser.
   Successful saves close the Settings account editor. Emby has no equivalent
   session exchange. During initial setup, a direct Emby password sign-in can
-  offer **Sign in with Emby** for one authorized Emby account. Selecting it
+  offer **Continue as [name]** with the Emby logo for one authorized Emby account. Selecting it
   sends the password to the displayed Seerr server without another prompt.
   The one-use password stays in
   memory for at most five minutes, never in the saved account or sync data.

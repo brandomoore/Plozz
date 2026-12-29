@@ -22,6 +22,7 @@ import argparse
 import json
 import queue
 import re
+import runpy
 import statistics
 import subprocess
 import sys
@@ -32,6 +33,9 @@ from pathlib import Path
 
 PRODUCTION_BUNDLE = "com.thatcube.Plozz"
 SELF_BUILD_BUNDLE = "com.thatcube.Plozz.selfbuild"
+physical_device_lock = runpy.run_path(
+    str(Path(__file__).resolve().parent / "lib/physical-device-lock.py")
+)["physical_device_lock"]
 
 LAUNCH_START = re.compile(
     r"PLZBOOT HomeVM\.load START .*accounts=(?P<accounts>\d+) "
@@ -392,62 +396,63 @@ def main(argv: list[str] | None = None) -> int:
     if args.runs < 1:
         parser.error("--runs must be at least 1")
 
-    apps = installed_apps(args.device)
-    if not apps:
-        print("device-timing-diff: no installed apps returned by devicectl", file=sys.stderr)
-        return 1
+    with physical_device_lock(args.device, owner="device-timing-diff"):
+        apps = installed_apps(args.device)
+        if not apps:
+            print("device-timing-diff: no installed apps returned by devicectl", file=sys.stderr)
+            return 1
 
-    bundles = [args.production_bundle, args.self_build_bundle]
-    missing = [bundle for bundle in bundles if bundle not in apps]
-    if missing:
-        print(
-            "device-timing-diff: app(s) not installed: " + ", ".join(missing),
-            file=sys.stderr,
-        )
-        return 1
-
-    samples: dict[str, list[dict]] = {bundle: [] for bundle in bundles}
-    raw: dict = {"capturedAt": datetime.now(timezone.utc).isoformat(), "runs": []}
-    for index in range(args.runs):
-        for bundle in bundles:
-            print(f"[{index + 1}/{args.runs}] {apps[bundle]['name']} …", flush=True)
-            lines, started, finished = launch_and_collect(args.device, bundle, args.timeout)
-            boot_lines = [line for _, line in lines if "PLZBOOT " in line]
-            parsed = parse_boot_lines(boot_lines)
-
-            def wall_for(token: str) -> float | None:
-                for elapsed_ms, line in lines:
-                    if token in line:
-                        return elapsed_ms
-                return None
-
-            first_boot = next(
-                (elapsed_ms for elapsed_ms, line in lines if "PLZBOOT " in line), None
-            )
-            sample = {
-                "bundle": bundle,
-                "run": index + 1,
-                **parsed,
-                "first_boot_wall_ms": first_boot,
-                "home_start_wall_ms": wall_for("HomeVM.load START"),
-                "home_done_wall_ms": wall_for("HomeVM.load DONE"),
-                "aggregate_ms": parsed["aggregate"],
-                "complete": parsed["aggregate"] is not None,
-            }
-            for row in ROW_NAMES:
-                sample[f"row_{row}_ms"] = parsed["rows"].get(row)
-            sample["state"] = (parsed["start"] or {}).get("state")
-            sample["silent"] = (parsed["start"] or {}).get("silent")
-            sample["accounts"] = (parsed["start"] or {}).get("accounts")
-            samples[bundle].append(sample)
-            raw["runs"].append({"sample": sample, "lines": lines})
+        bundles = [args.production_bundle, args.self_build_bundle]
+        missing = [bundle for bundle in bundles if bundle not in apps]
+        if missing:
             print(
-                "    "
-                + f"first={format_ms(sample['first_boot_wall_ms'])}, "
-                + f"aggregate={format_ms(sample['aggregate_ms'])}, "
-                + f"done={format_ms(sample['home_done_wall_ms'])}",
-                flush=True,
+                "device-timing-diff: app(s) not installed: " + ", ".join(missing),
+                file=sys.stderr,
             )
+            return 1
+
+        samples: dict[str, list[dict]] = {bundle: [] for bundle in bundles}
+        raw: dict = {"capturedAt": datetime.now(timezone.utc).isoformat(), "runs": []}
+        for index in range(args.runs):
+            for bundle in bundles:
+                print(f"[{index + 1}/{args.runs}] {apps[bundle]['name']} …", flush=True)
+                lines, started, finished = launch_and_collect(args.device, bundle, args.timeout)
+                boot_lines = [line for _, line in lines if "PLZBOOT " in line]
+                parsed = parse_boot_lines(boot_lines)
+
+                def wall_for(token: str) -> float | None:
+                    for elapsed_ms, line in lines:
+                        if token in line:
+                            return elapsed_ms
+                    return None
+
+                first_boot = next(
+                    (elapsed_ms for elapsed_ms, line in lines if "PLZBOOT " in line), None
+                )
+                sample = {
+                    "bundle": bundle,
+                    "run": index + 1,
+                    **parsed,
+                    "first_boot_wall_ms": first_boot,
+                    "home_start_wall_ms": wall_for("HomeVM.load START"),
+                    "home_done_wall_ms": wall_for("HomeVM.load DONE"),
+                    "aggregate_ms": parsed["aggregate"],
+                    "complete": parsed["aggregate"] is not None,
+                }
+                for row in ROW_NAMES:
+                    sample[f"row_{row}_ms"] = parsed["rows"].get(row)
+                sample["state"] = (parsed["start"] or {}).get("state")
+                sample["silent"] = (parsed["start"] or {}).get("silent")
+                sample["accounts"] = (parsed["start"] or {}).get("accounts")
+                samples[bundle].append(sample)
+                raw["runs"].append({"sample": sample, "lines": lines})
+                print(
+                    "    "
+                    + f"first={format_ms(sample['first_boot_wall_ms'])}, "
+                    + f"aggregate={format_ms(sample['aggregate_ms'])}, "
+                    + f"done={format_ms(sample['home_done_wall_ms'])}",
+                    flush=True,
+                )
 
     report = build_report(
         args.device_label, apps, samples, args.runs, args.self_build_configuration,

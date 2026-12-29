@@ -12,9 +12,11 @@ covers observation and capture only.
 
 ## Rules that apply everywhere
 
-- **Ask before installing, signing, or delivering.** A code change does not
-  authorize device installation, credential/signing changes, merging or
-  distribution. See `AGENTS.md`.
+- **Ask before installing, signing, or delivering (unless standing local
+  test-device authorization applies).** Without standing local authorization,
+  a code change does not authorize device installation, credential/signing
+  changes, merging or distribution. Serialize concurrent physical-device runs
+  through `tools/lib/physical-device-lock.py`. See `AGENTS.md`.
 - **Keep the phone unlocked and awake.** `devicectl` refuses launches while the
   device is locked (`FBSOpenApplicationErrorDomain error 7`, "Locked"), and every
   capture then silently records nothing. Set **Settings → Display & Brightness →

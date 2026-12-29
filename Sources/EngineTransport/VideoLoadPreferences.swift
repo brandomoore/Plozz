@@ -33,9 +33,21 @@ package extension LoadOptions {
         // Aether bounds only a resumed open, not subsequent range requests.
         boundsResumedHeadFetch = true
         // Only Automatic scales its segment count to preserve the buffer duration.
-        if forwardBufferSegments == nil, let bitrate = video.bitrate, bitrate >= 16_000_000 {
+        let hasLargeSegments = if let bitrate = video.bitrate {
+            bitrate >= 16_000_000
+        } else {
+            Self.averagesHighBitrate(bytes: metadata.fileSizeBytes, runtime: request.item.runtime)
+        }
+        if forwardBufferSegments == nil, hasLargeSegments {
             vodSegmentDuration = 1
         }
+    }
+
+    /// Stands in for a missing video bitrate. The average includes audio, and
+    /// shorter cuts slowed a 28 Mbps file slightly, so it needs a higher bar.
+    private static func averagesHighBitrate(bytes: Int64?, runtime: TimeInterval?) -> Bool {
+        guard let bytes, let runtime, runtime.isFinite, runtime > 0 else { return false }
+        return Double(bytes) * 8 / runtime >= 40_000_000
     }
 
     mutating func applyUpscaling(_ selection: PlaybackVideoUpscaling) {

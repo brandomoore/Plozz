@@ -960,7 +960,11 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                             "authenticated HTTP resolver"
                         )
                     }
-                    resolvedURL = try await authenticatedHTTPResolver.resolve(locator)
+                    let url = try await authenticatedHTTPResolver.resolve(locator)
+                    if locator.purpose == .mediaStream, !request.item.isTrailer {
+                        PlaybackFileWarmer.shared.playbackWillOpen(url)
+                    }
+                    resolvedURL = url
                 } else {
                     resolvedURL = request.streamURL
                         ?? source?.publicURL

@@ -42,6 +42,7 @@ public final class PlayerEpisodeBrowser {
     public private(set) var nextSeasonIndex: Int?
 
     private let provider: any MediaProvider
+    private var playingSeriesID: String?
     private var initialSeasonID: String?
     private let initialEpisodeID: String
     private let accountID: String?
@@ -125,11 +126,12 @@ public final class PlayerEpisodeBrowser {
                 throw AppError.notFound
             }
             initialSeasonID = playing.seasonID
+            playingSeriesID = seriesID
             let all = try await provider.children(of: seriesID)
             try Task.checkCancellation()
             seasons = all.filter { $0.kind == .season }
             if seasons.isEmpty {
-                episodes = all.filter { $0.kind == .episode }.map {
+                episodes = all.filter(EpisodeSequence.isPlaybackCandidate).map {
                     entry(for: $0, season: nil)
                 }
             } else {
@@ -228,9 +230,11 @@ public final class PlayerEpisodeBrowser {
 
     private func entries(in index: Int) async throws -> [PlayerEpisodeEntry] {
         let season = seasons[index]
-        let members = try await provider.children(of: season.id)
+        let members = try await EpisodeChildListing.fetch(
+            from: provider, containerID: season.id, seriesID: playingSeriesID
+        ).items
         try Task.checkCancellation()
-        return members.filter { $0.kind == .episode }.map {
+        return members.filter(EpisodeSequence.isPlaybackCandidate).map {
             entry(for: $0, season: season)
         }
     }

@@ -34,6 +34,53 @@ final class DetailPlaybackPreparationTests: XCTestCase {
         XCTAssertNil(target())
     }
 
+    func testHeroPreparesTheServerPlayRoutesTo() throws {
+        func provider(_ account: String) throws -> JellyfinProvider {
+            JellyfinProvider(session: UserSession(
+                server: MediaServer(id: account, name: "Home", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin),
+                userID: "viewer", userName: "Viewer", deviceID: "device", accessToken: "fixture"
+            ), accountID: account)
+        }
+        let providers = ["account": try provider("account"), "faster": try provider("faster")]
+        var routed = movie()
+        routed.id = "copy"
+        routed.sourceAccountID = "faster"
+        routed.sources = [
+            MediaSourceRef(accountID: "account", itemID: "movie"),
+            MediaSourceRef(accountID: "faster", itemID: "copy")
+        ]
+        var routings = 0
+        let environment = DetailPlaybackPreparationEnvironment(
+            inventoryProfileID: { "profile" },
+            playbackItem: { _ in routings += 1; return routed },
+            scope: { _ in nil }, provider: { providers[$0] },
+            reserve: { _, _ in throw CancellationError() }
+        )
+        var copy = routed
+        copy.sources = []
+        let expected = try XCTUnwrap(DetailInventoryTarget(
+            copy, provider: try XCTUnwrap(providers["faster"]), profileID: "profile"
+        ))
+        XCTAssertEqual(environment.heroInventoryTarget(for: movie())?.id, expected.id)
+
+        var series = movie()
+        series.kind = .series
+        XCTAssertNil(environment.heroInventoryTarget(for: series))
+        XCTAssertEqual(routings, 1, "A series is ruled out before its servers are ranked")
+    }
+
+    func testIdleCarouselSlidesWaitForTheViewer() {
+        var slide = HeroUntouchedSlide()
+        XCTAssertTrue(slide.allowsPreparation(of: "first"))
+        slide.arrive(at: "second", automatically: true)
+        XCTAssertFalse(slide.allowsPreparation(of: "second"))
+        slide.viewerActed()
+        XCTAssertTrue(slide.allowsPreparation(of: "second"))
+        slide.arrive(at: "third", automatically: true)
+        slide.arrive(at: "fourth", automatically: false)
+        XCTAssertTrue(slide.allowsPreparation(of: "fourth"))
+    }
+
     func testCandidateRequiresKnownExactFileAndUnambiguousOwnership() throws {
         var item = movie()
         item.versions = []

@@ -3,23 +3,6 @@ import XCTest
 
 final class LosslessAudioSettingsTests: XCTestCase {
     #if os(tvOS)
-    func testDialnormRequiresConsentAndClearsWithLastEligibleFormat() throws {
-        for preset in ["standard", "includeLossless", "AC-3,DTS-HD-HBR"] {
-            var choice = try XCTUnwrap(HDMIAudioPassthrough(rawValue: preset))
-            XCTAssertFalse(choice.ignoresDialnorm)
-            choice.setIgnoresDialnorm(true)
-            XCTAssertTrue(choice.ignoresDialnorm)
-            XCTAssertEqual(HDMIAudioPassthrough(rawValue: choice.rawValue), choice)
-            choice.formats.remove(.ac3)
-            XCTAssertEqual(choice.ignoresDialnorm, choice.formats.contains(.eac3))
-            choice.formats.remove(.eac3)
-            choice.setIgnoresDialnorm(true)
-            choice.formats.insert(.ac3)
-            XCTAssertFalse(choice.ignoresDialnorm)
-        }
-        XCTAssertNil(HDMIAudioPassthrough(rawValue: "TrueHD,ignore-dialnorm"))
-    }
-
     func testDTSHDTestReviewChangesOnlyTheChosenMode() {
         var choice = HDMIAudioPassthrough.standard
         choice.applyTestChoice(.dtsHDHighBitRate, enabled: true)
