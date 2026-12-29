@@ -226,19 +226,30 @@ public protocol DetailPageSettingsStoring: Sendable {
     func save(_ settings: DetailPageSettings)
 }
 
-/// Property-list values use the same per-profile key and transfer path as other settings.
+/// The season picker belongs to this device; the rest of the profile's detail settings travel.
 public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecked Sendable {
     public static let baseKey = "com.plozz.detailPageSettings"
     private let defaults: UserDefaults
     private let key: String
+    private let pickerKey: String
 
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.key = SettingsKey.scoped(Self.baseKey, namespace: namespace)
+        self.pickerKey = SettingsKey.scoped("com.plozz.seasonPickerStyle", namespace: namespace)
+    }
+
+    func preserveLegacyPicker() {
+        guard defaults.object(forKey: pickerKey) == nil,
+              let raw = defaults.dictionary(forKey: key)?["seasonPickerStyle"] as? String,
+              let style = SeasonPickerStyle(rawValue: raw) else { return }
+        defaults.set(style.rawValue, forKey: pickerKey)
     }
 
     public func load() -> DetailPageSettings {
-        guard let values = defaults.dictionary(forKey: key) else { return .default }
+        preserveLegacyPicker()
+        let picker = defaults.string(forKey: pickerKey).flatMap(SeasonPickerStyle.init(rawValue:)) ?? .tabs
+        guard let values = defaults.dictionary(forKey: key) else { return DetailPageSettings(seasonPickerStyle: picker) }
         var settings = DetailPageSettings(
             showsHeaderRatings: values["showsHeaderRatings"] as? Bool ?? true,
             showsHeaderFamilyGuidance: values["showsHeaderFamilyGuidance"] as? Bool ?? true,
@@ -249,7 +260,7 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
                 .map { Set($0.compactMap(RatingSource.init(rawValue:))) },
             logoSize: HeroLogoSize(rawValue: values["logoSize"] as? Int ?? 0),
             textSize: HeroTextSize(rawValue: values["textSize"] as? Int ?? 0),
-            seasonPickerStyle: (values["seasonPickerStyle"] as? String).flatMap(SeasonPickerStyle.init(rawValue:)) ?? .tabs
+            seasonPickerStyle: picker
         )
         settings.providerOrder = values["providerOrder"] as? [String] ?? []
         settings.restoreChoices(values["ratingChoices"] as? [String: [String: Bool]] ?? [:],
@@ -258,6 +269,11 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
     }
 
     public func save(_ settings: DetailPageSettings) {
+        if defaults.string(forKey: pickerKey) != settings.seasonPickerStyle.rawValue {
+            defaults.set(settings.seasonPickerStyle.rawValue, forKey: pickerKey)
+            // A picker-only change must not publish a new record of default ratings.
+            if load() == settings { return }
+        }
         defaults.set([
             "showsHeaderRatings": settings.showsHeaderRatings,
             "showsHeaderFamilyGuidance": settings.showsHeaderFamilyGuidance,
@@ -267,8 +283,7 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
             "ratingSourceOrder": settings.orderedSources.map(\.rawValue),
             "enabledRatingSources": settings.enabledRatingSources.map(\.rawValue).sorted(),
             "logoSize": settings.logoSize.rawValue,
-            "textSize": settings.textSize.rawValue,
-            "seasonPickerStyle": settings.seasonPickerStyle.rawValue
+            "textSize": settings.textSize.rawValue
         ], forKey: key)
     }
 }

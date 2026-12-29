@@ -180,6 +180,7 @@ scores, but **Hide ratings until watched** does.
 For movies and series with Common Sense guidance, select **Common Sense**
 alongside the other scores in **Ratings**. The sheet shows the recommended age and summary, then loads
 available topics, review scores and discussion prompts for the viewing account.
+The wider topic column keeps common labels on one line and aligns longer labels to the leading edge.
 Detailed guidance may require Plex Pass. The age recommendation is independent
 of the quality score and the movie or series classification.
 Select a tag to browse matching movies and shows across enabled libraries.
@@ -793,7 +794,8 @@ keeps the selected season and row position while watch progress refreshes.
 Right-click a season tab to download that season without switching tabs.
 For eligible movies and episodes, right-click a card to start, pause,
 resume or remove the selected download.
-In **Movie & show details > Season picker**, **Tabs**
+**Movie & show details > Season picker** is saved per profile on this Mac
+without changing other devices. **Tabs**
 scroll across the page by default. **Menu** lists all seasons, and **Adaptive**
 switches to the menu when the tabs don't fit. With only one choice, **Menu**
 shows a plain season heading. Right-click it for season actions.

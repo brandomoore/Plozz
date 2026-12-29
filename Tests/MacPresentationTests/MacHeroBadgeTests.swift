@@ -475,7 +475,11 @@ final class MacHeroBadgeTests: XCTestCase {
         http.stubSequence(pathSuffix: "/commonsensemedia", jsons: ["not-json", """
         {"MediaContainer":{"CommonSenseMedia":[{
           "AgeRating":[{"type":"official","age":13},{"type":"adult","rating":4,"age":12.5},{"type":"child","rating":3}],
-          "ParentalAdvisoryTopic":[{"id":"language","label":"Language","rating":2,"tag":"A few harsh words."}],
+          "ParentalAdvisoryTopic":[
+            {"id":"language","label":"Language","rating":2,"tag":"A few harsh words."},
+            {"id":"drinking","label":"Drinking, Drugs & Smoking","rating":2,"tag":"A toast at dinner."},
+            {"id":"diversity","label":"Diverse Representations","rating":3,"tag":"A diverse crew."}
+          ],
           "parentsNeedToKnow":"The crew sails into a storm.","anyGood":"A thoughtful story of friendship.",
           "TalkingPoint":[{"tag":"What would you have done?"},{"tag":"Who helped the crew?"}]
         }]}}
@@ -548,15 +552,19 @@ final class MacHeroBadgeTests: XCTestCase {
         let content = try XCTUnwrap(sheet.contentView)
         try await wait("Missing guidance retry") { try renderedText(content).contains("Retry") }
         try capture(content, "Retry")
-        try click(sheet, at: .init(x: 310, y: content.bounds.height - 222))
-        try await wait("Retry did not load guidance") { table(content)?.numberOfRows == 4 }
+        try click(sheet, at: try await renderedPoint("Retry", in: content, wordOnly: true))
+        try await wait("Retry did not load guidance") { table(content)?.numberOfRows == 6 }
         XCTAssertEqual(http.sentPaths, Array(repeating: "/library/metadata/0123456789abcdef01234567/commonsensemedia", count: 2))
         let list = try XCTUnwrap(table(content))
         let pages = [("Overview", "sails into a storm"), ("Language", "harsh words"),
+                     ("Drinking", "toast at dinner"), ("Diversity", "diverse crew"),
                      ("Reviews", "story of friendship"), ("Discussion", "helped the crew")]
         try await wait("Missing initial overview") {
             guard list.selectedRow == 0 else { return false }
             return try renderedText(content).localizedCaseInsensitiveContains(pages[0].1)
+        }
+        for index in 2...3 {
+            XCTAssertEqual(list.rect(ofRow: index).height, list.rect(ofRow: 1).height, accuracy: 1)
         }
         for index in pages.indices.dropFirst() + [0] {
             let (name, text) = pages[index]

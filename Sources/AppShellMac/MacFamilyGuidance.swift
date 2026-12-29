@@ -36,7 +36,7 @@ struct MacFamilyGuidanceTile: View {
             FamilyGuidanceReader(item: item, summary: summary, authorizationID: request.authorizationID) { summary, state, retry in
                 MacFamilyGuidanceSheet(title: item.title, summary: summary, state: state, retry: retry)
             }
-            .frame(width: 700, height: 440)
+            .frame(width: 780, height: 440)
         }
     }
 }
@@ -88,6 +88,7 @@ private struct MacFamilyGuidanceSheet: View {
                 List(pages, id: \.self, selection: $selection) { entry in
                     Button { selection = entry } label: {
                         FamilyGuidanceMenuLabel(page: entry, guidance: state.guidance)
+                            .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 5)
                             .contentShape(.rect)
@@ -101,7 +102,7 @@ private struct MacFamilyGuidanceSheet: View {
                 // A full review can insert topics before the selected summary row.
                 // Replace the menu as a unit rather than reentering AppKit's selection delegate.
                 .id(pages)
-                .frame(width: 260)
+                .frame(width: 340)
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
