@@ -207,9 +207,18 @@ final class UpcomingNavigationTests: XCTestCase {
         assertFocused(app.buttons["The Simpsons"].firstMatch, in: app)
         attach(app, name: "Upcoming portrait agenda")
         let row = app.buttons["The Simpsons"].firstMatch.frame
-        let calendarEdge = app.buttons["Next"].frame.maxX
-        XCTAssertEqual(row.minX - calendarEdge, app.frame.maxX - row.maxX, accuracy: 4)
-        for _ in 0..<3 { remote.press(.down) }
+        let heading = app.staticTexts["This week"].firstMatch
+        XCTAssertTrue(heading.exists)
+        XCTAssertGreaterThan(row.minX, heading.frame.minX, "The date column must stay outside release focus.")
+        remote.press(.down)
+        assertFocused(app.buttons["Severance"], in: app)
+        let firstOfDay = app.buttons["Severance"].frame
+        remote.press(.down)
+        assertFocused(app.buttons["Silo"], in: app)
+        let sameDay = app.buttons["Silo"].frame
+        XCTAssertEqual(sameDay.minX, firstOfDay.minX, accuracy: 4)
+        XCTAssertEqual(sameDay.maxX, firstOfDay.maxX, accuracy: 4)
+        remote.press(.down)
         assertFocused(app.buttons["A saved movie"], in: app)
         for offset in 3...12 {
             remote.press(.down)

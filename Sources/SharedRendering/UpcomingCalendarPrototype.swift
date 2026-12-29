@@ -193,7 +193,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         GeometryReader { geometry in
             let gutter = max(UpcomingCalendarSpacing.detail, geometry.safeAreaInsets.trailing)
             HStack(alignment: .top, spacing: gutter) {
-                VStack(spacing: gap) {
+                VStack(spacing: 24) {
                     UpcomingPeriodHeader(period: period, selected: $selected)
                     grid(groups: groups)
                 }
@@ -436,12 +436,11 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         .accessibilityHidden(true)
     }
 
-    private func dayNumber(_ day: Date, inRow: Bool = false) -> some View {
+    private func dayNumber(_ day: Date) -> some View {
         let today = calendar.isDateInToday(day)
-        let ink = inRow ? AnyShapeStyle(.primary) : AnyShapeStyle(palette.primaryText)
         return Text(day, format: .dateTime.day())
             .font(.subheadline.weight(.semibold)).monospacedDigit()
-            .foregroundStyle(today ? AnyShapeStyle(palette.onAccent) : ink)
+            .foregroundStyle(today ? palette.onAccent : palette.primaryText)
             .frame(width: dayCircle, height: dayCircle)
             .background { if today { Circle().fill(palette.accent) } }
     }
@@ -463,8 +462,8 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                                 Spacer(minLength: 0)
                                 if index == 0 { filters() }
                             }
-                            .padding(.top, index == 0 ? 0 : gap)
-                            .padding(.bottom, gap)
+                            .padding(.top, index == 0 ? 0 : 32)
+                            .padding(.bottom, 24)
                             .focusSection()
                         }
                         if items.isEmpty, !releases.isEmpty {
@@ -476,29 +475,35 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                             .id(day)
                         }
                         ForEach(items) { release in
-                            Button { navigate(release.item) } label: {
-                                HStack(spacing: UpcomingCalendarSpacing.column) {
-                                    VStack(spacing: 0) {
-                                        Text(day, format: .dateTime.weekday(.abbreviated)).font(.caption)
-                                        dayNumber(day, inRow: true)
-                                    }
-                                    .frame(width: dayCircle * 1.5)
-                                    .opacity(release.id == items.first?.id ? 1 : 0)
-                                    artwork(release).frame(width: dayCircle * 2, height: dayCircle * 3)
-                                    caption(release)
-                                    Spacer(minLength: 0)
+                            let startsDay = release.id == items.first?.id
+                            HStack(spacing: 52) {
+                                VStack(spacing: 0) {
+                                    Text(day, format: .dateTime.weekday(.abbreviated))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                    dayNumber(day)
                                 }
-                                .foregroundStyle(focusedDay == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(palette.primaryText))
-                                .contentShape(Rectangle())
+                                .frame(width: dayCircle * 1.25)
+                                .opacity(startsDay ? 1 : 0)
+                                .accessibilityHidden(true)
+
+                                Button { navigate(release.item) } label: {
+                                    HStack(spacing: 24) {
+                                        artwork(release).frame(width: 80 * textScale, height: 120 * textScale)
+                                        caption(release)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .foregroundStyle(focusedDay == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(palette.primaryText))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .buttonBorderShape(.roundedRectangle(radius: 16))
+                                .focused($focusedRelease, equals: release.id)
+                                .disabled(focusedDay != nil && release.id != first)
+                                .accessibilityLabel(Text(verbatim: release.item.title))
+                                .accessibilityValue(Text("\(day, format: .dateTime.weekday().month().day()) \(Text(release.cardCue))"))
+                                .contextMenu { releaseMenu(release) }
                             }
-                            .buttonStyle(.plain)
-                            .buttonBorderShape(.roundedRectangle(radius: 16))
-                            .focused($focusedRelease, equals: release.id)
-                            .disabled(focusedDay != nil && release.id != first)
-                            .accessibilityLabel(Text(verbatim: release.item.title))
-                            .accessibilityValue(Text("\(day, format: .dateTime.weekday().month().day()) \(Text(release.cardCue))"))
-                            .contextMenu { releaseMenu(release) }
-                            .padding(.top, !startsWeek && release.id == items.first?.id ? gap : 0)
+                            .padding(.top, startsDay ? (startsWeek ? 0 : 32) : 20)
                             .id(release.id)
                         }
                     }
