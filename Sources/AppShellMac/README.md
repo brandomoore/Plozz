@@ -610,6 +610,8 @@ back any hidden row or the hero.
 
 Click a row to rename it or preview Posters, Landscape (with optional logo)
 or Featured using loaded items. Save applies the draft to this profile.
+Featured cards share the mobile and TV hero artwork selection. They overlay
+the title on a backdrop or online portrait rather than a titled landscape thumbnail.
 Clear the name and choose Default to restore the original presentation.
 Libraries uses landscape-width tiles by default, with the same 5:3 artwork
 shape as iPad.

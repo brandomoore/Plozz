@@ -9,6 +9,67 @@ import XCTest
 
 @MainActor
 final class MacMetadataSettingsTests: XCTestCase {
+    func testFeaturedCardsUseHeroArtInsteadOfTitledLandscapeThumbnails() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cache = MetadataDiskCache(directory: nil)
+        let runtime = MacMetadataRuntime(defaults: defaults, diskCache: cache,
+            baseline: .init(order: [.tvdb], priority: .init(rules: [])), acceptsOnlineLookups: true)
+        let session = MacSession(defaults: defaults, initialVolume: 0, metadata: runtime)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(.init(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func picture(_ name: String, _ color: Color) async throws -> URL {
+            let file = folder.appendingPathComponent(name + ".tiff")
+            let image = color.frame(width: 560, height: 315)
+            try XCTUnwrap(ImageRenderer(content: image).nsImage?.tiffRepresentation).write(to: file)
+            _ = try await library.artwork.image(url: file, maxPixels: 560, library: library)
+            return file
+        }
+        let thumbnail = try await picture("thumbnail", .red)
+        let backdrop = try await picture("backdrop", .blue)
+        let portrait = try await picture("portrait", .green)
+        var item = MediaItem(id: "coast", title: "Coast", kind: .series, backdropURL: backdrop,
+                             providerIDs: ["Tvdb": "42"]).taggingSource(library.account.id)
+        item.artworkSelections = [.init(placement: .landscapeCard, references: [.remote(thumbnail)])]
+        let query = MetadataQuery(item)
+        await cache.store(backdrop, for: ArtworkRouter.providerCacheKey(query: query, kind: .hero, source: .tvdb))
+        await cache.store(thumbnail, for: ArtworkRouter.providerCacheKey(query: query, kind: .hero, source: .tvdb,
+                                                                         prefersLandscapeCard: true))
+        await cache.store(portrait, for: ArtworkRouter.providerCacheKey(query: query, kind: .hero, source: .tvdb,
+                                                                        prefersPortraitHero: true))
+        await cache.store(nil, for: ArtworkRouter.providerCacheKey(query: query, kind: .logo, source: .tvdb))
+        library.cards.artwork.applyPreset(.library)
+        let host = NSHostingView(rootView: MacCardFace(item: item, style: .featured, titleLogo: .on)
+            .frame(width: 280).environment(session))
+        let window = offscreenWindow(size: .init(width: 280, height: 350))
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        func background() throws -> NSColor {
+            let frame = try renderedShelf(host)
+            return try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 2, y: frame.pixelsHigh / 5)?.usingColorSpace(.sRGB))
+        }
+        let local = try background()
+        XCTAssertGreaterThan(local.blueComponent - local.redComponent, 0.4)
+        library.cards.artwork.setOverride(.online, for: .homeRows)
+        let deadline = ContinuousClock.now + .seconds(4)
+        while ContinuousClock.now < deadline {
+            let color = try background()
+            if color.greenComponent - color.blueComponent > 0.3 { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("Featured card did not switch to the portrait hero")
+    }
+
     func testCardLogosRespectAreaOverridesAndSkipUnusableArtwork() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

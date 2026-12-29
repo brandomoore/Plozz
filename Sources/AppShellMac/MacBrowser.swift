@@ -3276,6 +3276,9 @@ struct MacCardFace: View {
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
 
     private var candidates: [ArtworkReference] {
+        if style == .featured {
+            return item.featuredArtworkReferences(spoilers: session.spoilers)
+        }
         if style == .poster {
             if item.artworkSelections.isEmpty {
                 return (item.posterURL ?? item.backdropURL).map { [.remote($0)] } ?? []
@@ -3297,13 +3300,20 @@ struct MacCardFace: View {
     var body: some View {
         let spoilers = session.spoilers
         let artwork = MacEpisodeArtwork(item, candidates: candidates, spoilers: spoilers, portrait: style == .poster)
+        let placements: [ArtworkPlacement] = switch style {
+        case .poster: [.poster]
+        case .landscape: [.landscapeCard, .detailBackdrop]
+        case .featured: [.homeHero]
+        }
         let needsTitle = !showsCaption && style != .featured && !(style == .landscape && titleLogo == .on)
         let face = Color.clear.aspectRatio(style.macAspect, contentMode: .fit)
             .fixedSize(horizontal: false, vertical: true)
             .overlay {
-                MacPreferredArtwork(item: item, area: area, placements: style == .poster ? [.poster] : [.landscapeCard, .detailBackdrop],
-                                    local: artwork.candidates) { candidates in
-                    MacPosterArtwork(candidates: candidates, blurred: artwork.blurred, symbol: .init(for: item),
+                MacPreferredArtwork(item: item, area: area, placements: placements,
+                                    local: artwork.candidates, prefersPortraitHero: style == .featured) { candidates in
+                    let posterFallback = style == .featured && !spoilers.shouldHideThumbnail(for: item)
+                        ? item.artworkReferences(for: .poster) : []
+                    MacPosterArtwork(candidates: candidates + posterFallback, blurred: artwork.blurred, symbol: .init(for: item),
                                      title: needsTitle ? Text(verbatim: spoilers.title(for: item)) : nil,
                                      cornerRadius: cornerRadius)
                 }
