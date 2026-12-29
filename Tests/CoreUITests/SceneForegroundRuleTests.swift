@@ -37,6 +37,9 @@ struct SceneForegroundRuleTests {
         rule.focusChanged(hasFocus: true)
         rule.enteredBackground()
         #expect(!rule.looksInFrontUnannounced)
+        rule.enteredForeground()
+        #expect(!rule.looksInFrontUnannounced, "the last foreground's focus is not evidence for this one")
+        rule.enteredBackground()
         rule.focusChanged(hasFocus: true)
         #expect(!rule.looksInFrontUnannounced, "focus alone says nothing in the background")
     }
@@ -84,9 +87,12 @@ struct SceneForegroundRuleTests {
             #expect(foreground.isInFrontUnannounced == expected)
         }
         var announced = 0
-        let token = NotificationCenter.default.addObserver(
+        let token = center.addObserver(
             forName: SceneForeground.cameToFrontUnannounced, object: nil, queue: .main) { _ in announced += 1 }
-        defer { NotificationCenter.default.removeObserver(token) }
+        var suspended = 0
+        let loss = center.addObserver(
+            forName: SceneForeground.lostUnannouncedFocus, object: nil, queue: .main) { _ in suspended += 1 }
+        defer { center.removeObserver(token); center.removeObserver(loss) }
 
         center.post(name: UIScene.willEnterForegroundNotification, object: nil)
         try await Task.sleep(for: .milliseconds(100))
@@ -97,9 +103,21 @@ struct SceneForegroundRuleTests {
         #expect(announced == 1)
         center.post(name: UIScene.didActivateNotification, object: nil)
         #expect(!foreground.isInFrontUnannounced)
+        #expect(suspended == 0)
         center.post(name: UIScene.willDeactivateNotification, object: nil)
         try await waits(until: true)
+        focused = false
+        center.post(name: UIFocusSystem.didUpdateNotification, object: nil)
+        try await waits(until: false)
+        #expect(suspended == 1)
+        focused = true
+        center.post(name: UIFocusSystem.didUpdateNotification, object: nil)
+        try await waits(until: true)
         center.post(name: UIScene.didEnterBackgroundNotification, object: nil)
+        #expect(!foreground.isInFrontUnannounced)
+        focused = false
+        center.post(name: UIScene.willEnterForegroundNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(100))
         #expect(!foreground.isInFrontUnannounced)
     }
 

@@ -25,7 +25,10 @@ struct SceneForegroundRule: Equatable {
     mutating func enteredForeground() { awaitsActivation = true }
     mutating func deactivated() { awaitsActivation = true }
     mutating func activated() { awaitsActivation = false }
-    mutating func enteredBackground() { awaitsActivation = false }
+    mutating func enteredBackground() {
+        awaitsActivation = false
+        hasFocus = false
+    }
     mutating func focusChanged(hasFocus: Bool) { self.hasFocus = hasFocus }
 }
 
@@ -48,6 +51,7 @@ public final class SceneForeground {
     public static let shared = SceneForeground()
     /// For UIKit code that otherwise waits for `UIApplication.didBecomeActiveNotification`.
     public static let cameToFrontUnannounced = Notification.Name("SceneForeground.cameToFrontUnannounced")
+    public static let lostUnannouncedFocus = Notification.Name("SceneForeground.lostUnannouncedFocus")
 
     public private(set) var isInFrontUnannounced = false
     @ObservationIgnored private var rule = SceneForegroundRule()
@@ -73,9 +77,15 @@ public final class SceneForeground {
     /// Starts with the app, before its scene connects.
     public func start() {
         guard observers.isEmpty else { return }
-        observe(UIScene.willEnterForegroundNotification) { $0.enteredForeground() }
+        observe(UIScene.willEnterForegroundNotification) { [sceneHasFocus] in
+            $0.enteredForeground()
+            $0.focusChanged(hasFocus: sceneHasFocus())
+        }
         observe(UIScene.didActivateNotification) { $0.activated() }
-        observe(UIScene.willDeactivateNotification) { $0.deactivated() }
+        observe(UIScene.willDeactivateNotification) { [sceneHasFocus] in
+            $0.deactivated()
+            $0.focusChanged(hasFocus: sceneHasFocus())
+        }
         observe(UIScene.didEnterBackgroundNotification) { $0.enteredBackground() }
         observe(UIFocusSystem.didUpdateNotification) { [sceneHasFocus] in $0.focusChanged(hasFocus: sceneHasFocus()) }
     }
@@ -106,7 +116,7 @@ public final class SceneForeground {
             guard let self, !Task.isCancelled else { return }
             self.pending = nil
             self.isInFrontUnannounced = target
-            if target { NotificationCenter.default.post(name: Self.cameToFrontUnannounced, object: nil) }
+            self.notifications.post(name: target ? Self.cameToFrontUnannounced : Self.lostUnannouncedFocus, object: nil)
             PlozzLog.boot("scene never activated by the system, in front: \(target)")
         }
     }

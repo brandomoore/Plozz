@@ -1595,6 +1595,74 @@ final class JellyfinProviderMappingTests: XCTestCase {
         XCTAssertEqual(stub.sentQueryItems.count, 1)
     }
 
+    func testPlayerDoesNotOfferEarlyDatedFinaleUntilVerified() async throws {
+        let now = Date()
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: now))
+        let day = yesterday.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        let current = MediaItem(id: "nine", title: "Nine", kind: .episode, seriesID: "show", seasonID: "season")
+        for verified in [false, true] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/Shows/show/Episodes", json: """
+            {"Items":[{"Id":"nine","Type":"Episode","ParentIndexNumber":2,"IndexNumber":9},
+                {"Id":"ten","Type":"Episode","SeriesId":"show","ParentIndexNumber":2,"IndexNumber":10,
+                 "LocationType":"FileSystem","PlayAccess":"Full","PremiereDate":"\(day)T00:00:00Z",
+                 "Remux":{"StremioId":"tt1234567:2:10","HasVerifiedSource":\(verified)}}]}
+            """)
+            let provider = JellyfinProvider(session: makeSession(), http: stub, catalogSchedule: { _, refresh in
+                XCTAssertTrue(refresh)
+                return [UpcomingEpisode(seriesIdentity: .external(source: "imdb", value: "tt1234567"),
+                                        seasonNumber: 2, episodeNumber: 10, airDate: now.addingTimeInterval(3600),
+                                        datePrecision: .dateAndTime, source: .tvmaze, refreshedAt: now)]
+            })
+            let pair = try await EpisodeSequence.playbackNeighbors(of: current, from: provider)
+            XCTAssertEqual(pair.next?.id, verified ? "ten" : nil)
+        }
+    }
+
+    func testCatalogOnlyEpisodesUseScheduleButVerifiedEarlyCopiesRemainPlayable() async throws {
+        let stub = StubHTTPClient()
+        let day = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        let future = Date.now.addingTimeInterval(3600)
+        let listing = """
+        {"Items":[
+            {"Id":"ordinary","Type":"Episode","IndexNumber":1,"LocationType":"FileSystem","PremiereDate":"2099-01-01T00:00:00Z"},
+            {"Id":"early","Type":"Episode","SeriesId":"show","ParentIndexNumber":2,"IndexNumber":2,
+             "Remux":{"HasVerifiedSource":true,"StremioId":"tt1234567:2:2"},"PremiereDate":"2099-01-01T00:00:00Z"},
+            {"Id":"boundary","Type":"Episode","SeriesId":"show","ParentIndexNumber":2,"IndexNumber":3,
+             "LocationType":"FileSystem","PlayAccess":"Full","Remux":{"StremioId":"tt1234567:2:3"},"PremiereDate":"\(day)T00:00:00Z"},
+            {"Id":"future","Type":"Episode","SeriesId":"show","ParentIndexNumber":2,"IndexNumber":4,
+             "LocationType":"Virtual","IsPlaceHolder":true,"PlayAccess":"None","Remux":{"HasVerifiedSource":false},"PremiereDate":"2099-01-02T00:00:00Z"},
+            {"Id":"released","Type":"Episode","SeriesId":"show","ParentIndexNumber":2,"IndexNumber":5,
+             "Remux":{"HasVerifiedSource":false},"PremiereDate":"2020-01-01T00:00:00Z"}
+        ]}
+        """
+        stub.stub(pathSuffix: "/Shows/show/Episodes", json: listing)
+        stub.stub(pathSuffix: "/Users/u1/Items/Resume", json: #"{"Items":[]}"#)
+        stub.stub(pathSuffix: "/Shows/NextUp", json: listing)
+        let provider = JellyfinProvider(session: makeSession(), http: stub, catalogSchedule: { series, _ in
+            XCTAssertEqual(series.providerID(.imdb), "tt1234567")
+            return [2, 3].map {
+                UpcomingEpisode(seriesIdentity: .external(source: "imdb", value: "tt1234567"),
+                                seasonNumber: 2, episodeNumber: $0, airDate: future,
+                                datePrecision: .dateAndTime, source: .tvmaze, refreshedAt: .now)
+            }
+        })
+        stub.stub(pathSuffix: "/Views", json: #"{"Items":[{"Id":"tv","CollectionType":"tvshows","Remux":{}}]}"#)
+        stub.stub(pathSuffix: "/Items", json: #"{"Items":[],"TotalRecordCount":0}"#)
+        _ = try await provider.libraries()
+        let rows = try await provider.episodeListing(containerID: "s2", seriesID: "show")
+        XCTAssertFalse(try XCTUnwrap(stub.sentQueryItems.last).contains { $0.name == "IsMissing" })
+        XCTAssertEqual(rows.items.map(\.id), ["ordinary", "early", "released"])
+        XCTAssertEqual(rows.upcoming.compactMap(\.episodeNumber), [3, 4])
+        XCTAssertEqual(rows.upcoming.first?.airDate, future)
+        XCTAssertEqual(rows.upcoming.last?.datePrecision, .dateOnly)
+        let history = try await provider.continueWatching(limit: 10, includeSeriesRecency: false)
+        XCTAssertEqual(Set(history.map(\.id)), ["ordinary", "early", "released"])
+        let next = try await provider.homeNextUp(libraryID: "tv", limit: 10)
+        XCTAssertFalse(next.contains { $0.id == "boundary" || $0.id == "future" })
+        XCTAssertTrue(next.contains { $0.id == "early" })
+    }
+
     func testSeasonChildrenOmitFiveVirtualEpisodesButKeepAllFiveLibraryIDs() async throws {
         let missing = (6...10).map { number in
             """

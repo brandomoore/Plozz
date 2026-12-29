@@ -462,7 +462,8 @@ final class MacLibrary {
                                           profileNamespace: namespace, serverUserID: account.userID)
             provider = JellyfinProvider(session: session, accountID: account.id,
                                         credentialRevision: account.credentialRevision, localMediaContext: local,
-                                        trackerWatchHistory: history, durableStore: localState, http: http, hybridEngineEnabled: true)
+                                        trackerWatchHistory: history, durableStore: localState, http: http, hybridEngineEnabled: true,
+                                        catalogSchedule: SeriesScheduleResolver.catalogEpisodes)
         case .plex:
             provider = PlexProvider(session: session, accountID: account.id,
                                     credentialRevision: account.credentialRevision, trackerWatchHistory: history,

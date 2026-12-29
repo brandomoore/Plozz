@@ -146,8 +146,21 @@ struct ChapterInfoDto: Decodable {
 }
 
 struct BaseItemDto: Decodable {
-    struct RemuxMetadata: Decodable {}
+    struct RemuxMetadata: Decodable {
+        let HasVerifiedSource: Bool?
+        let StremioId: String?
+    }
     let Remux: RemuxMetadata?
+    var catalogReleaseDay: Date? {
+        guard let day = MediaItem.calendarDayReleaseDate(from: PremiereDate) else { return nil }
+        return SeasonEpisodeAvailability.localReleaseDay(day)
+    }
+
+    var isUnavailableCatalogEpisode: Bool {
+        guard Type == "Episode", let Remux else { return false }
+        if IsPlaceHolder == true || PlayAccess == "None" { return true }
+        return Remux.HasVerifiedSource != true && (catalogReleaseDay.map { $0 > Date() } ?? false)
+    }
     let Id: String
     let Name: String?
     /// The original-language title (Jellyfin's `OriginalTitle`), present when it
