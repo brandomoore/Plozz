@@ -182,6 +182,75 @@ final class MacHeroBadgeTests: XCTestCase {
     }
 
     @MainActor
+    func testVersionArrowPreservesPlayAndResumeGlassAndLabelWidth() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let movie = MediaItem(id: "bay", title: "Across the Bay", kind: .movie, runtime: 6240, sourceAccountID: library.account.id)
+        var resumed = movie
+        resumed.resumePosition = 420
+        let window = heroActionPanel(size: .init(width: 480, height: 136))
+        defer { window.close() }
+        for scheme in [ColorScheme.dark, .light] {
+            let palette = ThemePalette.palette(for: .system, systemColorScheme: scheme)
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            var sizes: [CGSize] = Array(repeating: .zero, count: 4)
+            window.contentView = NSHostingView(rootView: VStack(spacing: 0) {
+                ForEach(0..<2) { row in
+                    let item = row == 0 ? movie : resumed
+                    let picker = MacHeroVersionPicker(library: library, item: item,
+                        versions: [MediaVersion(id: "one"), MediaVersion(id: "two")], versionID: .constant(nil))
+                    HStack(spacing: 0) {
+                        ForEach(0..<2) { column in
+                            MacHeroPlay(item: item, detail: true, version: nil, quality: .original,
+                                        versionPicker: column == 0 ? nil : picker)
+                                .fixedSize()
+                                .onGeometryChange(for: CGSize.self) { $0.size } action: { sizes[row * 2 + column] = $0 }
+                                .frame(width: 240, height: 68)
+                        }
+                    }
+                }
+            }
+            .background(palette.backgroundBase)
+            .environment(session).environment(\.macHeroControlSize, .extraLarge)
+            .environment(\.macTransparencyPreference, .on)
+            .environment(\.themePalette, palette).environment(\.colorScheme, scheme)
+            .environment(\.locale, Locale(identifier: "en_US")))
+            let image = try await activeHeroCapture(window)
+            try captureControl(image, name: "Version-glass-\(scheme)")
+            let scale = window.backingScaleFactor
+            for row in 0..<2 {
+                let plain = sizes[row * 2], split = sizes[row * 2 + 1]
+                XCTAssertEqual(split.height, plain.height, accuracy: 1)
+                XCTAssertEqual(split.width - plain.width, 36, accuracy: 1)
+                func brightness(_ center: CGFloat, _ width: CGFloat, _ dx: CGFloat, _ dy: CGFloat) throws -> CGFloat {
+                    let x = Int((center - width / 2 + dx) * scale)
+                    let y = image.pixelsHigh - Int((CGFloat(102 - row * 68) - dy) * scale)
+                    return try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).brightnessComponent
+                }
+                // Compare the original glyphs, progress and fill, excluding the rounded ends.
+                var differences: [CGFloat] = []
+                for dx in stride(from: CGFloat(12), to: plain.width - 12, by: 1) {
+                    for dy in -8...8 {
+                        let original = try brightness(120, plain.width, dx, CGFloat(dy))
+                        let extended = try brightness(360, split.width, dx, CGFloat(dy))
+                        differences.append(abs(original - extended))
+                    }
+                }
+                XCTAssertLessThan(differences.reduce(0, +) / CGFloat(differences.count), 0.03)
+            }
+        }
+    }
+
+    @MainActor
     func testVersionSelectionStaysOnPlayWhenTheRowNarrows() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -218,6 +287,7 @@ final class MacHeroBadgeTests: XCTestCase {
             let arrow = CGPoint(x: frame.maxX + 12, y: frame.midY)
             let menu = host.accessibilityHitTest(arrow) as AnyObject
             XCTAssertEqual(menu.accessibilityRole?(), .menuButton)
+            XCTAssertEqual(try XCTUnwrap(menu.accessibilityFrame?()).minX, frame.maxX, accuracy: 1)
             return panel.convertPoint(fromScreen: arrow)
         }
         try captureControl(renderedShelf(host), name: "Versions-wide")

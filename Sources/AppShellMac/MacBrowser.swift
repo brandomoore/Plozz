@@ -2422,6 +2422,8 @@ struct MacHeroPlay: View {
     let quality: StreamingQuality?
     var versionPicker: MacHeroVersionPicker?
     @Environment(MacSession.self) private var session
+    @Environment(\.themePalette) private var palette
+    @Environment(\.appearsActive) private var active
     @Environment(\.macPlaylistOrigin) private var playlistOrigin
     @Environment(\.macDownloadOrigin) private var downloadOrigin
     @State private var resolver = MacHeroPlayback()
@@ -2430,36 +2432,49 @@ struct MacHeroPlay: View {
     var body: some View {
         let container = item.kind.needsPlaybackTargetResolution
         let target = container ? MacHeroPlayback.knownTarget(for: item, session: session) ?? item : item
-        let label = MacHeroPlayLabel(item: target)
-            .padding(.horizontal, 6)
-            .opacity(requested ? 0 : 1)
-            .overlay { if requested { ProgressView().controlSize(.small) } }
-        Group {
+        let extensionWidth = versionPicker == nil ? 0 : MacHeroButtonMetrics.height
+        HStack(spacing: 0) {
+            // Extend only the native button's bezel under the separate menu target.
+            Button(action: play) {
+                MacHeroPlayLabel(item: target, lightButton: lightButton)
+                    .padding(.horizontal, 6)
+                    .opacity(requested ? 0 : 1)
+                    .overlay { if requested { ProgressView().controlSize(.small) } }
+                    .padding(.trailing, extensionWidth)
+            }
+            .modifier(MacHeroButton(.play))
+            .padding(.trailing, -extensionWidth)
+            .contentShape([.interaction, .accessibility], .rect)
+            .accessibilityIdentifier(detail ? "detail-hero-play" : "home-hero-play")
             if let versionPicker {
                 Menu {
                     versionPicker
                 } label: {
-                    label
-                } primaryAction: {
-                    play()
+                    Image(systemName: "chevron.down")
+                        .font(.caption.bold())
+                        .frame(width: MacHeroButtonMetrics.height, height: MacHeroButtonMetrics.height)
+                        .overlay(alignment: .leading) {
+                            Rectangle().opacity(0.3).frame(width: 1, height: 18)
+                        }
+                        .contentShape(.rect)
                 }
-                .menuStyle(.button)
-                .menuIndicator(.visible)
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .foregroundStyle(lightButton ? Color.black : Color.white)
+                .accessibilityLabel("Version")
                 // AppKit otherwise reuses the split menu's previous checkmark.
                 .id(version?.id)
-            } else {
-                Button(action: play) { label }
             }
         }
-        .modifier(MacHeroButton(.play))
+        .layoutPriority(versionPicker == nil ? 0 : 1)
         .disabled(requested)
-        .accessibilityIdentifier(detail ? "detail-hero-play" : "home-hero-play")
         .task(id: requested) {
             guard requested else { return }
             defer { requested = false }
             await resolver.play(item, session: session, quality: quality, detail: detail)
         }
     }
+
+    private var lightButton: Bool { active ? !palette.isLight : palette.isLight }
 
     private func play() {
         if let origin = downloadOrigin, origin.matches(item, version: version) {
@@ -2474,11 +2489,9 @@ struct MacHeroPlay: View {
 
 private struct MacHeroPlayLabel: View {
     let item: MediaItem
-    @Environment(\.themePalette) private var palette
-    @Environment(\.appearsActive) private var active
+    let lightButton: Bool
 
     var body: some View {
-        let lightButton = active ? !palette.isLight : palette.isLight
         HStack {
             Image(systemName: "play.fill")
             if let progress = item.resumeProgressFraction, let remaining = item.resumeRemainingText {

@@ -211,8 +211,9 @@ without moving the hero controls.
 Wide detail heroes place cast and director credits beside the actions, with
 studio and source information for anime. Narrow windows keep the actions and
 let badges wrap rather than shrinking them. Detail actions sit beside Play.
-When multiple versions are available, the arrow on **Play** or **Resume**
-opens the version picker, even in narrow windows. The main button plays as
+When multiple versions are available, the native **Play** or **Resume**
+button extends to the right for a version picker without changing the label
+or glass style. The arrow stays available in narrow windows. The main button plays as
 usual. **More actions** contains personal ratings, **Check Versions** when
 needed, and secondary actions that no longer fit. For titles on multiple
 servers, choose **More actions > Server** beside Play to switch copies
