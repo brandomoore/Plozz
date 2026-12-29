@@ -1,11 +1,11 @@
 # Plozz feature map
 
-Pick a user goal. Each page gives a route, an expected result and one
-repeatable iPhone check. These are recipes, not a claim of platform parity.
+Pick a user goal. Each page gives a route, an expected result and repeatable
+iPhone checks. These are recipes, not a claim of platform parity.
 
 | Feature | What the interaction test checks |
 | --- | --- |
-| [Continue Watching](continue-watching.md) | A movie card opens the right details |
+| [Continue Watching](continue-watching.md) | Movie cards open movie details; TV episodes open the series |
 | [Search](search.md) | Studio credit → movie → back to the same query |
 | [Live TV](live-tv.md) | Find channels and programs, then restore the guide category |
 | [Profiles](profiles.md) | Cancel a Plex PIN prompt without entering the profile |
