@@ -119,9 +119,9 @@ private struct MacWelcomeHeader: View {
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        VStack {
+        VStack(spacing: compact ? 10 : 14) {
             MacLogo(brand: brand)
-                .frame(width: compact ? 156 : 212, height: compact ? 72 : 100)
+                .frame(width: compact ? 112 : 148, height: compact ? 53 : 70)
                 .accessibilityAddTraits(.isHeader)
             Text("Free forever and open source.").font(.body).foregroundStyle(palette.secondaryText)
         }
@@ -475,12 +475,12 @@ private struct MacSetupSourceList: View {
         VStack(spacing: 0) {
             ForEach(providers, id: \.self) { kind in
                 if kind != providers.first {
-                    Divider().padding(.leading, compact ? 54 : 66)
+                    Divider().padding(.leading, compact ? 58 : 68)
                 }
                 Button { select(kind) } label: {
-                    MacSourceTileLabel(kind: kind, compact: compact)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, compact ? 2 : 5)
+                    MacSourceTileLabel(kind: kind, compact: compact, spacing: 12)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, compact ? 3 : 6)
                         .background(palette.primaryText.opacity(hovered == kind ? 0.07 : 0))
                         .contentShape(.rect)
                 }
@@ -493,7 +493,7 @@ private struct MacSetupSourceList: View {
             }
         }
         .controlSize(.regular)
-        .frame(maxWidth: 460)
+        .frame(maxWidth: 510)
         .background(reduceTransparency ? palette.cardOpaqueSurface : palette.cardSurface)
         .clipShape(CardGeometry.card)
         .overlay { CardGeometry.card.strokeBorder(palette.cardBorder).allowsHitTesting(false) }
@@ -503,6 +503,7 @@ private struct MacSetupSourceList: View {
 private struct MacSourceTileLabel: View {
     let kind: ProviderKind
     var compact = false
+    var spacing: CGFloat = 8
     @Environment(\.themePalette) private var palette
 
     private static let shareProtocols = MediaShareTransportCatalog.preferenceOrder
@@ -517,7 +518,7 @@ private struct MacSourceTileLabel: View {
         case .subsonic: "Subsonic"
         default: nil
         }
-        HStack(spacing: 8) {
+        HStack(spacing: spacing) {
             MacProviderMark(kind: kind, size: compact ? 30 : 40).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 switch kind {
@@ -791,6 +792,7 @@ struct MacFirstRun: View {
                         session.initialProvider = provider
                         session.choosingServer = true
                     }
+                    .padding(.vertical, compact ? 2 : 10)
                     HStack(spacing: 16) {
                         if profile.id != ProfileStore.defaultProfileID {
                             Button("Back") { move(.details) }.keyboardShortcut("[")
