@@ -257,6 +257,17 @@ final class VideoPresentationView: UIView {
                 }
             }
         ]
+        #if os(tvOS)
+        pictureObservers.append(NotificationCenter.default.addObserver(
+            forName: SceneForeground.cameToFrontUnannounced, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.pictureSuspended = false
+                self?.updatePictureSampling()
+                self?.updateAmbientLighting()
+            }
+        })
+        #endif
         #if os(iOS)
         addSubview(reflection)
         reflection.onMirrorActivityChange = { [weak self] in self?.updateColorSampling() }
@@ -454,7 +465,7 @@ final class VideoPresentationView: UIView {
     }
 
     private var permitsAmbientMode: Bool {
-        guard ambientMode, !pictureSuspended, window?.windowScene?.activationState == .foregroundActive,
+        guard ambientMode, !pictureSuspended, window?.windowScene?.isInFront == true,
               !UIAccessibility.isReduceTransparencyEnabled, let engine, surface?.superview === surfaceHost,
               engine.nowPlayingPlayer?.isExternalPlaybackActive != true else { return false }
         #if os(iOS)

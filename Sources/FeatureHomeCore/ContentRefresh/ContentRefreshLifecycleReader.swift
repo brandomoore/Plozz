@@ -1,6 +1,7 @@
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 import UIKit
+import CoreUI
 
 /// Zero-size app-lifecycle adapter. UIKit's activation notification is used
 /// instead of relying on a coalesced SwiftUI `scenePhase` change across
@@ -18,9 +19,7 @@ public struct ContentRefreshLifecycleReader: View {
             .accessibilityHidden(true)
             .allowsHitTesting(false)
             .onAppear {
-                if UIApplication.shared.applicationState != .active {
-                    coordinator.applicationWillResignActive()
-                }
+                if !isInFront { coordinator.applicationWillResignActive() }
             }
             .onReceive(
                 NotificationCenter.default.publisher(
@@ -36,6 +35,24 @@ public struct ContentRefreshLifecycleReader: View {
             ) { _ in
                 coordinator.applicationDidBecomeActive()
             }
+            #if os(tvOS)
+            .onChange(of: SceneForeground.shared.isInFrontUnannounced) { _, _ in
+                if isInFront {
+                    coordinator.applicationDidBecomeActive()
+                } else {
+                    coordinator.applicationWillResignActive()
+                }
+            }
+            #endif
+    }
+
+    private var isInFront: Bool {
+        if UIApplication.shared.applicationState == .active { return true }
+        #if os(tvOS)
+        return SceneForeground.shared.isInFrontUnannounced
+        #else
+        return false
+        #endif
     }
 }
 #endif
