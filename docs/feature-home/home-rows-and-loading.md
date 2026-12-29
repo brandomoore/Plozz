@@ -210,7 +210,9 @@ heading. The shipping agenda remains available in the TV test fixture with
 Mobile and Mac remember Timeline (the default), Week or Month per profile.
 Mobile uses a leading toolbar menu and Mac uses a segmented picker. Month lists
 every release as a compact portrait row with its title, release cue and known air
-time. Week columns never enlarge posters beyond the current card size.
+time. On iPad, portrait windows put the full-width month above the selected
+day's releases. Wide landscape windows show them side by side. Week columns
+never enlarge posters beyond the current card size.
 Calendar dates use translucent fills over the page's normal gradient or flat
 background on all platforms. All layouts use
 the same filtered feed. On TV and mobile, calendar artwork follows the Home rows

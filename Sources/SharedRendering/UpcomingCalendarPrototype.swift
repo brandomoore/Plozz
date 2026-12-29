@@ -231,26 +231,29 @@ package struct UpcomingCalendarPrototype<Artwork: View, Card: View, Status: View
         }
         #else
         Group {
-            if period.month && wide {
-                HStack(alignment: .top, spacing: UpcomingCalendarSpacing.detail) {
-                    VStack(spacing: gap) {
-                        UpcomingPeriodHeader(period: period, selected: $selected)
-                        grid(groups: groups)
+            if period.month {
+                #if os(iOS)
+                GeometryReader { geometry in
+                    if wide && geometry.size.width > geometry.size.height {
+                        splitMonth(groups)
+                    } else {
+                        VStack(spacing: gap) {
+                            UpcomingPeriodHeader(period: period, selected: $selected)
+                            ScrollView {
+                                grid(groups: groups, idealRowHeight: wide ? min(geometry.size.width / 7, 104) : 60)
+                                detail(groups).padding(.top)
+                            }
+                        }
                     }
-                    ScrollView { detail(groups).padding(.horizontal, 12) }
-                        .id(selected)
-                        .containerRelativeFrame(.horizontal) { width, _ in width * 0.32 }
                 }
+                #else
+                splitMonth(groups)
+                #endif
             } else {
                 VStack(spacing: gap) {
                     UpcomingPeriodHeader(period: period, selected: $selected)
-                    if !period.month && releases.isEmpty {
+                    if releases.isEmpty {
                         status().frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else if period.month {
-                        ScrollView {
-                            grid(groups: groups)
-                            detail(groups).padding(.top)
-                        }
                     } else if wide {
                         ScrollView { weekColumns(groups: groups) }
                     } else {
@@ -286,6 +289,18 @@ package struct UpcomingCalendarPrototype<Artwork: View, Card: View, Status: View
     }
 
     #if !os(tvOS)
+    private func splitMonth(_ groups: [Date: [UpcomingRelease]]) -> some View {
+        HStack(alignment: .top, spacing: UpcomingCalendarSpacing.detail) {
+            VStack(spacing: gap) {
+                UpcomingPeriodHeader(period: period, selected: $selected)
+                grid(groups: groups)
+            }
+            ScrollView { detail(groups).padding(.horizontal, 12) }
+                .id(selected)
+                .containerRelativeFrame(.horizontal) { width, _ in width * 0.32 }
+        }
+    }
+
     private func weekColumns(groups: [Date: [UpcomingRelease]]) -> some View {
         let columnGap = UpcomingCalendarSpacing.column
         let width = min(maximumCardWidth, max(0, (weekWidth - 6 * columnGap) / 7))
@@ -340,7 +355,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Card: View, Status: View
 
     #endif
 
-    private func grid(groups: [Date: [UpcomingRelease]]) -> some View {
+    private func grid(groups: [Date: [UpcomingRelease]], idealRowHeight: CGFloat = 60) -> some View {
         let rows = (period.leading + period.days.count + 6) / 7
         let start = calendar.dateInterval(of: .weekOfYear, for: period.days[0])!.start
         let weekdays = (0..<7).map { calendar.date(byAdding: .day, value: $0, to: start)! }
@@ -374,7 +389,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Card: View, Status: View
             }
             #else
             .frame(minHeight: CGFloat(rows) * 44 + CGFloat(rows - 1) * gap,
-                   idealHeight: CGFloat(rows) * 60, maxHeight: wide ? .infinity : CGFloat(rows) * 60)
+                   idealHeight: CGFloat(rows) * idealRowHeight, maxHeight: wide ? .infinity : CGFloat(rows) * idealRowHeight)
             #endif
         }
     }

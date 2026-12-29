@@ -4471,22 +4471,23 @@ final class HomeRowArrangementHostedTests: XCTestCase {
     }
 
     #if DEBUG
-    func testMonthResolvesReleaseLogoWithHomeRowArtworkSettings() async throws {
+    func testMonthPlacesHomeRowPosterBelowPortraitCalendarAndBesideLandscapeCalendar() async throws {
         let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
-        let url = try XCTUnwrap(URL(string: "https://release-preview.invalid/\(UUID())/logo.png"))
-        let logo = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 80)).image { _ in
-            ("ORBIT" as NSString).draw(at: .zero, withAttributes: [
-                .font: UIFont.boldSystemFont(ofSize: 54), .foregroundColor: UIColor.white
-            ])
+        let url = try XCTUnwrap(URL(string: "https://release-preview.invalid/\(UUID())/poster.png"))
+        let poster = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 180)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 120, height: 180))
         }
-        try seedArtwork(logo, at: url, in: cache)
+        try seedArtwork(poster, at: url, in: cache)
         defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
-        let item = MediaItem(id: UUID().uuidString, title: "Fallback", kind: .movie,
-                             logoURL: url, allowsTitleBasedMetadataMatching: false)
+        let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
+        XCTAssertNotNil(decoded)
+        let item = MediaItem(id: UUID().uuidString, title: "Orbit", kind: .movie,
+                             posterURL: url, allowsTitleBasedMetadataMatching: false)
         let today = Calendar.current.startOfDay(for: .now)
         let release = UpcomingRelease(id: item.id, titleKey: item.id, item: item, date: today,
                                       datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
-        let suite = "UpcomingLogo.\(UUID())"
+        let suite = "UpcomingMonth.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = UpcomingFeedModel(defaults: defaults)
@@ -4495,22 +4496,30 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
         model.layout = .month
         let settings = ArtworkSettings(overrides: [.homeRows: .library])
-        let policy = ArtworkPresentationPolicy(area: .homeRows, settings: settings, placement: .logo,
-                                               logoLanguage: Self.windowLocale.identifier)
-        let source = ContinueWatchingArtworkSource(item: item, style: .landscape, policy: policy)
-        let key = HeroLogoMemo.key(
-            for: source.logoReferences, fallback: source.logoFallback()?.localized(to: policy.logoLanguage),
-            prefersOnlineArtwork: policy.prefersOnlineArtwork, providerPolicyIdentity: policy.identity
-        )
-        try await withWindow {
-            UpcomingView(model: model, interval: UpcomingFeedLoader.window())
-                .environment(\.plozzArtworkSettings, settings)
-                .environment(\.plozzArtworkArea, .browse)
-        } inspect: { _ in
-            let resolved = XCTNSPredicateExpectation(
-                predicate: NSPredicate { _, _ in HeroLogoMemo.value(for: key) != nil }, object: nil
-            )
-            await self.fulfillment(of: [resolved], timeout: 5)
+        #if os(iOS)
+        let sizes = [CGSize(width: 834, height: 1194), CGSize(width: 1194, height: 834)]
+        #else
+        let sizes = [CGSize(width: 1920, height: 1080)]
+        #endif
+        for size in sizes {
+            try await withWindow(size: size) {
+                UpcomingView(model: model, interval: UpcomingFeedLoader.window())
+                    #if os(iOS)
+                    .environment(\.horizontalSizeClass, .regular)
+                    #endif
+                    .environment(\.plozzArtworkSettings, settings)
+                    .environment(\.plozzArtworkArea, .browse)
+            } inspect: { window in
+                let image = try await self.snapshot(window, name: "Upcoming Month \(size.width)")
+                let bounds = try self.coloredArtworkBounds(in: XCTUnwrap(image.cgImage))
+                XCTAssertEqual(bounds.width / bounds.height, 2.0 / 3, accuracy: 0.05)
+                if size.width < size.height {
+                    XCTAssertLessThan(bounds.midX, size.width / 4)
+                    XCTAssertGreaterThan(bounds.minY, size.height / 3)
+                } else {
+                    XCTAssertGreaterThan(bounds.minX, size.width / 2)
+                }
+            }
         }
     }
     #endif
