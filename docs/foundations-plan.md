@@ -40,7 +40,10 @@ Start with [Continue Watching](features/continue-watching.md) and its shared
 Live TV, Profiles, Subtitles and Watchlist to check whether the same short
 format works for different journeys. Map current behavior, not proposed rewrites.
 
-Trace the user journey from Home, details and the player. Identify who decides
+For each entry, check related settings and other screens that use the feature
+before choosing a representative test. A single test is not the feature scope.
+
+Trace Continue Watching from Home, details and the player. Identify who decides
 which items appear, where playback resumes and what removal means. Compare
 platforms, profiles, media providers and trackers, including conflicting or
 missing progress. For example, resume a paused item, stop at a new position,

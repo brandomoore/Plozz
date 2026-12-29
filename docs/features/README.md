@@ -7,7 +7,9 @@ features, explain it once and link to it from the other journeys.
 
 | Feature | What the interaction test checks |
 | --- | --- |
-| [Continue Watching](continue-watching.md) | Movie cards open movie details; TV episodes open the series |
+| [Continue Watching](continue-watching.md) | Movie and episode details, artwork choices and independent row controls |
+| [Card Appearance](card-appearance.md) | Shared label overrides and independent progress bars |
+| [Artwork & Logos](artwork-and-logos.md) | Artwork menus offer supported choices and preserve other views |
 | [Watch History](watch-history.md) | Tracker-only mode hides and restores the cross-server sync preference |
 | [Search](search.md) | Studio credit → movie → back to the same query |
 | [Live TV](live-tv.md) | Find channels and programs, then restore the guide category |
