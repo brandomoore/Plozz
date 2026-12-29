@@ -35,13 +35,14 @@ struct DetailSelectionFixture: View {
     @State private var sidebar = PlozziOSSidebarGeometryModel()
     #endif
 
-    init() {
+    init(noStreams: Bool = false, theatricalOffset: Int? = nil) {
         let probe = DetailSelectionProbe()
         _probe = State(initialValue: probe)
         let series = ProcessInfo.processInfo.arguments.contains("--selection-series")
         let single = ProcessInfo.processInfo.arguments.contains("--selection-single")
-        let providers = (single ? [ProviderKind.plex] : [.plex, .jellyfin]).map {
-            DetailSelectionProvider(kind: $0, series: series, probe: probe)
+        let kinds: [ProviderKind] = noStreams ? [.jellyfin] : (single ? [.plex] : [.plex, .jellyfin])
+        let providers = kinds.map {
+            DetailSelectionProvider(kind: $0, series: series, probe: probe, noStreams: noStreams)
         }
         self.providers = providers
         let primary = providers[0]
@@ -63,6 +64,13 @@ struct DetailSelectionFixture: View {
         #if os(tvOS)
         _detail = State(initialValue: ItemDetailViewModel(
             provider: primary, itemID: seed.id, initialItem: seed,
+            movieAvailabilityResolver: { _, region in
+                let events = theatricalOffset.map {
+                    [TitleReleaseEvent(kind: .theatrical, date: Date().addingTimeInterval(Double($0) * 86400),
+                                       regionCode: region)]
+                } ?? []
+                return ExternalTitleAvailability(regionCode: region, releaseEvents: events)
+            },
             sourceAccountID: primary.accountID, onlineTrailerResolver: { _ in [] },
             initialSources: seed.sources,
             alternateProviderResolver: { id in providers.first { $0.accountID == id } }
@@ -107,6 +115,7 @@ struct DetailSelectionFixture: View {
                 probe.record(account: item.sourceAccountID, item: item.id,
                              version: item.selectedVersionID, position: item.resumePosition)
             }, onSelectChild: { _ in }, linkedPlaybackItem: linkedItem, versionPreferences: preferences)
+            .mediaItemActionHandler(providers[0].playbackInventoryRequiresEnrichment ? probe : nil)
             #else
             PlozziOSItemDetailView(appModel: app, provider: providers[0], item: seed, linkedItem: linkedItem)
                 .environment(app)
@@ -114,8 +123,10 @@ struct DetailSelectionFixture: View {
             #endif
         }
         .overlay(alignment: .topTrailing) {
-            Text(verbatim: probe.receipt).accessibilityIdentifier("selection-receipt")
-                .allowsHitTesting(false)
+            if !providers[0].playbackInventoryRequiresEnrichment {
+                Text(verbatim: probe.receipt).accessibilityIdentifier("selection-receipt")
+                    .allowsHitTesting(false)
+            }
         }
         .environment(coordinator)
         .environment(trailer)
@@ -137,7 +148,15 @@ struct DetailSelectionFixture: View {
 }
 
 @MainActor @Observable
-private final class DetailSelectionProbe {
+private final class DetailSelectionProbe: MediaItemActionHandling {
+    var saved = false
+    func actions(for item: MediaItem, context: MediaItemActionContext) -> [MediaItemAction] {
+        [saved ? .removeFromWatchlist : .addToWatchlist]
+    }
+    func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
+        saved = action == .addToWatchlist
+    }
+
     var receipt = "No handoff"
     func record(account: String?, item: String, version: String?, position: TimeInterval?) {
         receipt = "\(account ?? "nil")|\(item)|\(version ?? "nil")|\(Int(position ?? 0))"
@@ -153,7 +172,10 @@ private final class DetailSelectionProvider: MediaProvider, SeriesResumeProvidin
     private var progress = false
     var accountID: String { kind.rawValue }
 
-    init(kind: ProviderKind, series: Bool, probe: DetailSelectionProbe) {
+    let playbackInventoryRequiresEnrichment: Bool
+
+    init(kind: ProviderKind, series: Bool, probe: DetailSelectionProbe, noStreams: Bool) {
+        playbackInventoryRequiresEnrichment = noStreams
         self.kind = kind
         self.series = series
         self.probe = probe
@@ -182,7 +204,7 @@ private final class DetailSelectionProvider: MediaProvider, SeriesResumeProvidin
             resumePosition: playable && advanced ? 900 : nil,
             playedPercentage: playable && advanced ? 0.5 : nil,
             allowsTitleBasedMetadataMatching: false, sourceAccountID: accountID,
-            versions: playable ? [
+            versions: playable && !playbackInventoryRequiresEnrichment ? [
                 MediaVersion(id: "file-small", height: 720, videoCodec: "h264"),
                 MediaVersion(id: "file-large", height: 1080, videoCodec: "h264")
             ] : []
@@ -197,7 +219,13 @@ private final class DetailSelectionProvider: MediaProvider, SeriesResumeProvidin
         guard let key = ["movie", "series", "season", "episode"].first(where: {
             id == "\(accountID)-\($0)"
         }) else { throw AppError.notFound }
-        return media(key)
+        var item = media(key)
+        if playbackInventoryRequiresEnrichment { item.filePresentationEvidence = .streamPointer("fixture") }
+        return item
+    }
+    func playbackItem(id: String) async throws -> MediaItem {
+        if playbackInventoryRequiresEnrichment { throw StreamingQualityError.noStreams }
+        return try await item(id: id)
     }
     func children(of itemID: String) async throws -> [MediaItem] {
         itemID == "\(accountID)-series" ? [media("season")]

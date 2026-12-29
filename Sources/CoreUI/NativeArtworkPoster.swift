@@ -75,16 +75,20 @@ public struct NativeArtworkPoster<Artwork: View, Overlay: View>: View {
                     }
                     overlay
                 },
+                needsLiveOverlay: resolution.image == nil || Overlay.self != EmptyView.self,
+                reportsOwnFocus: true,
                 focus: focus, action: action
             )
             .focused(focus.focusState)
             .frame(width: width)
             if showsCaption {
-                SystemPosterCaption(
-                    title: title, subtitle: subtitle,
-                    reservesSubtitleSpace: true, isFocused: focus.observation.isFocused,
-                    providerKind: providerKind, mediaShareTransport: mediaShareTransport
-                )
+                PosterFocusReader(focus: focus) { focused in
+                    SystemPosterCaption(
+                        title: title, subtitle: subtitle,
+                        reservesSubtitleSpace: true, isFocused: focused,
+                        providerKind: providerKind, mediaShareTransport: mediaShareTransport
+                    )
+                }
                 .frame(width: width)
                 .accessibilityHidden(true)
             }

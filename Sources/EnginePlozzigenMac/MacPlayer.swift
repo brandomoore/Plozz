@@ -291,9 +291,16 @@ package final class MacPlayer {
         return false
     }
     package static func videoSize(for version: MediaVersion?, metadata: MediaSourceMetadata? = nil) -> CGSize? {
-        if let stream = metadata?.video ?? version?.sourceMetadata?.video,
-           let width = stream.width, let height = stream.height, width > 0, height > 0 {
-            return CGSize(width: width, height: height)
+        let streams = [metadata?.video, version?.sourceMetadata?.video].compactMap { $0 }
+        for stream in streams {
+            if let ratio = stream.displayAspectRatio, ratio.isFinite, ratio > 0 {
+                return CGSize(width: ratio, height: 1)
+            }
+        }
+        for stream in streams {
+            if let width = stream.width, let height = stream.height, width > 0, height > 0 {
+                return CGSize(width: width, height: height)
+            }
         }
         guard let width = version?.width, let height = version?.height, width > 0, height > 0 else { return nil }
         return CGSize(width: width, height: height)
@@ -305,15 +312,25 @@ package final class MacPlayer {
         return Self.videoSize(for: selected, metadata: video.sourceMetadata)
     }
 
-    package var videoPresentationSizes: AnyPublisher<CGSize, Never> {
+    package var awaitingWindowFit: Bool {
+        get { timeline.awaitingWindowFit }
+        set { timeline.awaitingWindowFit = newValue }
+    }
+
+    package var videoPresentationSizes: AnyPublisher<(display: CGSize, probe: CGSize, ready: Bool), Never> {
         let native = engine.$currentAVPlayerItem.map { item -> AnyPublisher<CGSize, Never> in
             guard let item else { return Just(.zero).eraseToAnyPublisher() }
             return item.publisher(for: \.presentationSize).eraseToAnyPublisher()
         }.switchToLatest()
-        return engine.$softwareDisplaySize.combineLatest(native)
-            .map { software, native in software ?? native }
-            .removeDuplicates()
+        // Read the completed probe on the next main turn: pixel aspect is assigned after height.
+        return engine.$softwareDisplaySize.combineLatest(native, engine.$sourceVideoHeight, engine.$hasFirstFrameReadyForDisplay)
             .receive(on: DispatchQueue.main)
+            .compactMap { [weak engine] software, native, _, ready in
+                guard let engine else { return nil }
+                let probe = CGSize(width: Double(engine.sourceVideoWidth) * engine.sourceVideoPixelAspectRatio,
+                                   height: Double(engine.sourceVideoHeight))
+                return (display: software ?? native, probe: probe, ready: ready)
+            }
             .eraseToAnyPublisher()
     }
     package var musicPaused: Bool { isMusic && state == .paused }
@@ -500,6 +517,7 @@ package final class MacPlayer {
     }
 
     private struct TimelineInteraction {
+        var awaitingWindowFit = false
         var preparingDiscResume = false
         var scrubbing = false
         var expanded = false
@@ -1266,7 +1284,9 @@ package struct MacPlayerView: View {
             Color.black
             AetherPlayerSurface(engine: player.engine)
                 .allowsHitTesting(false)
-            if player.preparingDiscResume { Color.black.allowsHitTesting(false) }
+            if player.preparingDiscResume || (!tiled && player.awaitingWindowFit) {
+                Color.black.allowsHitTesting(false)
+            }
             if !tiled {
                 VideoWindowSurface(player: player)
                 MacVideoChrome(player: player, visible: player.showsVideoControls, close: close, multiview: multiview)

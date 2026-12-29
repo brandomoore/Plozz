@@ -716,6 +716,11 @@ final class MacDiscoveryTests: XCTestCase {
     }
 
     private func controlFrame(_ id: String, in node: Any, depth: Int = 0) -> CGRect? {
+        if depth == 0, id.hasPrefix("detail-"), let host = node as? NSView, let window = host.window {
+            let hero = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
+            let y = window.frame.maxY - hero + 24 + MacPageLayout.headerHeight / 2
+            return heroControlFrame(id, in: host, screenY: y)
+        }
         guard depth < 24 else { return nil }
         let element = node as AnyObject
         if element.accessibilityIdentifier?() == id { return element.accessibilityFrame?() }
@@ -755,16 +760,6 @@ final class MacDiscoveryTests: XCTestCase {
         window.setContentSize(.init(width: 880, height: 820))
         window.makeKeyAndOrderFront(nil)
         return window
-    }
-
-    private func toolbarFrame(_ id: String, in window: NSWindow) -> CGRect? {
-        guard let toolbar = window.toolbar, toolbar.isVisible else { return nil }
-        for item in toolbar.visibleItems ?? [] {
-            if let view = item.view, let frame = controlFrame(id, in: view), !frame.isEmpty { return frame }
-        }
-        // An AppKit-native toolbar button doesn't have a custom item view.
-        guard let frame = controlFrame(id, in: window), !frame.isEmpty, frame.midY > window.frame.maxY - 60 else { return nil }
-        return frame
     }
 
     private func captureRequestSheet(_ sheet: NSWindow, name: String, minimumArtworkHeight: Int) async throws {
@@ -809,11 +804,11 @@ final class MacDiscoveryTests: XCTestCase {
         defer { window.close() }
         let host = try XCTUnwrap(window.contentView)
         _ = try await renderedPoint("Hidden Bay", in: host)
-        try await wait("Missing Downloads in toolbar") { toolbarFrame("detail-season-download", in: window) != nil }
+        try await wait("Missing Downloads beside Play") { controlFrame("detail-season-download", in: host) != nil }
         if provider == .jellyfin {
-            XCTAssertNil(toolbarFrame("detail-season-requests", in: window), "The source has no request identity")
+            XCTAssertNil(controlFrame("detail-season-requests", in: host), "The source has no request identity")
         }
-        let button = try XCTUnwrap(toolbarFrame("detail-season-download", in: window))
+        let button = try XCTUnwrap(controlFrame("detail-season-download", in: host))
         try queueClick(window, at: window.convertPoint(fromScreen: .init(x: button.midX, y: button.midY)))
         try await waitForSheet(window, open: true)
         let sheet = try XCTUnwrap(window.attachedSheet)
@@ -875,15 +870,14 @@ final class MacDiscoveryTests: XCTestCase {
         let host = try XCTUnwrap(window.contentView)
         let tab = try await renderedPoint("Season 1", in: host)
         _ = try await renderedPoint("Hidden Bay", in: host)
-        try await wait("Missing Season Requests in toolbar") { toolbarFrame("detail-season-requests", in: window) != nil }
-        let frame = try XCTUnwrap(toolbarFrame("detail-season-requests", in: window))
-        let download = try XCTUnwrap(toolbarFrame("detail-season-download", in: window))
-        XCTAssertGreaterThan(frame.midX, window.frame.maxX - 145)
-        XCTAssertGreaterThan(frame.midY, window.frame.maxY - 60)
-        XCTAssertLessThanOrEqual(frame.maxX, download.minX + 1)
+        try await wait("Missing Season Requests beside Play") { controlFrame("detail-season-requests", in: host) != nil }
+        let frame = try XCTUnwrap(controlFrame("detail-season-requests", in: host))
+        let download = try XCTUnwrap(controlFrame("detail-season-download", in: host))
+        let play = try XCTUnwrap(controlFrame("detail-hero-play", in: host))
+        XCTAssertEqual(play.midY, download.midY, accuracy: 2)
+        XCTAssertLessThanOrEqual(play.maxX, download.minX + 1)
+        XCTAssertLessThanOrEqual(download.maxX, frame.minX + 1)
         XCTAssertEqual(frame.midY, download.midY, accuracy: 2)
-        XCTAssertNil(controlFrame("detail-season-download", in: host))
-        XCTAssertNil(controlFrame("detail-season-requests", in: host))
         let button = window.convertPoint(fromScreen: .init(x: frame.midX, y: frame.midY))
         XCTAssertGreaterThan(button.y, tab.y)
         let deadline = ContinuousClock.now + .seconds(4)
@@ -900,7 +894,7 @@ final class MacDiscoveryTests: XCTestCase {
             image = try await compositedFixture(window)
         }
         XCTAssertTrue(try hasEpisodeArt(image))
-        try captureControl(image, name: "Mac-Series-Toolbar")
+        try captureControl(image, name: "Mac-Series-Hero")
         XCTAssertNil(http.lastSent(pathSuffix: "/request"))
         try queueClick(window, at: button)
         try await waitForSheet(window, open: true)
@@ -914,7 +908,11 @@ final class MacDiscoveryTests: XCTestCase {
         XCTAssertLessThanOrEqual(requestButton.y, third.y)
         XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/tv/42") }.count, 1)
         XCTAssertNil(http.lastSent(pathSuffix: "/tv/42/season/1"))
-        try await captureRequestSheet(sheet, name: "Mac-Series-Requests", minimumArtworkHeight: 165)
+        try await captureRequestSheet(sheet, name: "Mac-Series-Requests", minimumArtworkHeight: 110)
+        let poster = try await compositedFixture(sheet)
+        let missing = try XCTUnwrap(poster.colorAt(x: Int(42 * sheet.backingScaleFactor),
+            y: Int((sheet.frame.height - third.y) * sheet.backingScaleFactor))?.usingColorSpace(.sRGB))
+        XCTAssertEqual(missing.redComponent, missing.blueComponent, accuracy: 0.05)
 
         try click(sheet, at: await renderedPoint("Season 1", in: content))
         _ = try await renderedPoint("2 of 3 episodes in library", in: content)
@@ -939,8 +937,10 @@ final class MacDiscoveryTests: XCTestCase {
         _ = try await renderedPoint("Available on Server", in: content)
         try await clickRequestControl("sheet-close", in: sheet)
         try await waitForSheet(window, open: false)
-        try await wait("Complete series kept an empty request sheet trigger") { toolbarFrame("detail-season-requests", in: window) == nil }
-        XCTAssertEqual(try XCTUnwrap(toolbarFrame("detail-season-download", in: window)).midX, download.midX, accuracy: 1)
+        try await wait("Complete series kept an empty request sheet trigger") { controlFrame("detail-season-requests", in: host) == nil }
+        XCTAssertEqual(try XCTUnwrap(controlFrame("detail-season-download", in: host)).midX, download.midX, accuracy: 1)
+        let watchlist = try XCTUnwrap(controlFrame("detail-watchlist", in: host))
+        XCTAssertEqual(watchlist.minX - download.maxX, download.minX - play.maxX, accuracy: 2)
         try captureControl(await compositedFixture(window), name: "Mac-Series-Download-Only")
     }
 
@@ -952,10 +952,11 @@ final class MacDiscoveryTests: XCTestCase {
         http.stub(pathSuffix: "/tv/42", json: #"{"mediaInfo":{"status":2}}"#)
         let window = try seriesWindow(session)
         defer { window.close() }
-        try await wait("Missing request status without local downloads") { toolbarFrame("detail-season-requests", in: window) != nil }
-        XCTAssertNil(toolbarFrame("detail-season-download", in: window))
+        let host = try XCTUnwrap(window.contentView)
+        try await wait("Missing request status without local downloads") { controlFrame("detail-season-requests", in: host) != nil }
+        XCTAssertNil(controlFrame("detail-season-download", in: host))
         root.home.setEnabled(false, for: "\(root.account.id):shows")
-        try await wait("Hidden library kept its request control") { toolbarFrame("detail-season-requests", in: window) == nil }
+        try await wait("Hidden library kept its request control") { controlFrame("detail-season-requests", in: host) == nil }
         XCTAssertNil(http.lastSent(pathSuffix: "/request"))
     }
 

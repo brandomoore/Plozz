@@ -116,6 +116,9 @@ static void require(BOOL valid, NSString *reason) {
             @"navigation":@[@"--navigation-interaction-fixture", @"--navigation-scroll-fixture"],
             @"detail":@[@"--detail-selection-fixture"]}
         : @{@"navigation":@[@"--navigation-handoff-fixture", @"--navigation-card-row"],
+            @"showcase":@[@"--production-home-fixture", @"--native-sidebar-home", @"--short-showcase-rows",
+                          @"--hero-showcase-home", @"--distinct-home-artwork", @"--focus-style=system",
+                          @"-PlozzHardwareTier", @"legacy"],
             @"playback":@[@"--read-ahead-settings-fixture", @"--playback-settings-workspace", @"--probe-playback-fixture"],
             @"appearance":@[@"--probe-appearance-fixture"], @"cards":@[@"--probe-cards-fixture"],
             @"rails":@[@"--focus-navigation-fixture"], @"detail":@[@"--detail-selection-fixture"]};

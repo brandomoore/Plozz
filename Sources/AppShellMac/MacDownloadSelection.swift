@@ -187,7 +187,6 @@ struct MacDownloadAction: View {
     let version: MediaVersion?
     var seriesModel: MacSeriesEpisodes?
     var alternatives: [MediaItem]?
-    var inToolbar = false
     @State private var request: MacDownloadRequest?
     @State private var showingSeries = false
     @Environment(MacSession.self) private var session
@@ -229,13 +228,7 @@ struct MacDownloadAction: View {
                 Button("Download", systemImage: "arrow.down.circle", action: prepare)
             }
         }
-        Group {
-            if inToolbar {
-                action
-            } else {
-                action.modifier(MacHeroButton(existing == nil ? .icon : .menu))
-            }
-        }
+        action.modifier(MacHeroButton(existing == nil ? .icon : .menu))
         .labelStyle(.iconOnly)
         .help(item.kind == .series ? "Downloads" : "Download").disabled(request != nil)
         .macDownloadPresentation($request, showsProgress: true)
@@ -827,7 +820,8 @@ struct MacDownloadSheetArtwork: View {
         let artwork = MacEpisodeArtwork(item, candidates: candidates, spoilers: session.spoilers, portrait: !landscape)
         MacPreferredArtwork(item: item, area: .downloads, placements: [placement], local: artwork.candidates) { candidates in
             MacPosterArtwork(candidates: candidates, maxPixels: 320, blurred: artwork.blurred,
-                             symbol: .init(for: item), cornerRadius: 6, glyphSize: 18)
+                             symbol: .init(for: item), cornerRadius: 6, glyphSize: 18,
+                             missingFromLibrary: season?.showsMissingArtwork == true)
         }
         .frame(width: landscape ? 88 : 44, height: landscape ? 50 : 66)
         .clipShape(.rect(cornerRadius: 6))

@@ -1,8 +1,505 @@
+import CryptoKit
 import Foundation
+import UIKit
 import XCTest
 import notify
 
 final class LiveJellyfinHomeRemoteTests: XCTestCase {
+    @MainActor
+    func testInstalledShowcaseNavigation() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard #available(tvOS 26, *), let device = environment["PLOZZ_HOME_TARGET_DEVICE"], !device.isEmpty,
+              environment["PLOZZ_SHOWCASE_INSTALLED"] == device else {
+            throw XCTSkip("Requires the existing foreground app on the explicitly selected Apple TV.")
+        }
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz")
+        let route = environment["PLOZZ_SHOWCASE_ROUTE"]
+        let firstHold = route == "first-hold"
+        let firstReady = route == "first-ready" || firstHold
+        if firstReady {
+            // Start the unbound runner before the parent launches Plozz. Runner
+            // startup can otherwise hide the entire first interactive refresh.
+            XCTAssertNotEqual(app.state, .runningForeground)
+            print("SHOWCASE waiting for foreground")
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+        } else {
+            XCTAssertEqual(app.state, .runningForeground)
+        }
+        let timings = app.descendants(matching: .any).matching(identifier: "showcase-input-diagnostics").firstMatch
+        func readTimings() -> (moves: [Substring], inputs: Substring) {
+            guard let value = timings.value as? String,
+                  let separator = value.firstIndex(of: "|") else {
+                XCTFail("Missing Showcase timing data")
+                return ([], "")
+            }
+            let details = value[value.index(after: separator)...].split(
+                separator: "|", maxSplits: 1, omittingEmptySubsequences: false
+            )
+            if details.count == 2 { print("SHOWCASE shelves=\(details[1])") }
+            return (value[..<separator].split(separator: ";"), details[0])
+        }
+        func dumpTimings() {
+            let trace = readTimings()
+            print("SHOWCASE inputs=\(trace.inputs)")
+            print("SHOWCASE focus=\(trace.moves.joined(separator: ";"))")
+        }
+        if route == "read" {
+            XCTAssertTrue(timings.exists, "Launch with --measure-showcase-input before navigating.")
+            dumpTimings()
+            return
+        }
+        let viewport = app.scrollViews["showcase-rows"]
+        let hero = app.buttons["home-hero-action-row"]
+        let resumeAfterPause = route == "first-resume"
+        let immediate = firstReady || route == "first-burst" || resumeAfterPause
+        let firstPass = immediate || route == "first-pass"
+        var commands = [TimeInterval]()
+        func traverse() {
+            let ticks = processorTicks()
+            for direction in [XCUIRemote.Button.down, .up] {
+                // Resume just as deferred Home refreshes become eligible. Do not
+                // poll for quiescence: that would miss presses queued behind them.
+                if resumeAfterPause && direction == .up { Thread.sleep(forTimeInterval: 1) }
+                for _ in 0..<5 {
+                    commands.append(ProcessInfo.processInfo.systemUptime)
+                    XCUIRemote.shared.press(direction)
+                }
+            }
+            let after = processorTicks()
+            let busy = 1 - Double(after.idle - ticks.idle) / Double(after.total - ticks.total)
+            print("SHOWCASE first-pass times=\(commands)")
+            print("SHOWCASE busy=\(busy) thermal=\(ProcessInfo.processInfo.thermalState.rawValue)")
+        }
+        var entryCommand: TimeInterval?
+        let focused = NSPredicate(format: "hasFocus == true")
+        let onHero = app.buttons.matching(identifier: "home-hero-action-row").matching(focused).firstMatch
+        if firstHold {
+            XCTAssertTrue(onHero.waitForExistence(timeout: 15))
+            let start = ProcessInfo.processInfo.systemUptime
+            let ticks = processorTicks()
+            XCUIRemote.shared.press(.down, forDuration: 2.5)
+            let reversal = ProcessInfo.processInfo.systemUptime
+            XCUIRemote.shared.press(.up, forDuration: 2.5)
+            let after = processorTicks()
+            let busy = 1 - Double(after.idle - ticks.idle) / Double(after.total - ticks.total)
+            print("SHOWCASE cold hold start=\(start) reversal=\(reversal) busy=\(busy) thermal=\(ProcessInfo.processInfo.thermalState.rawValue)")
+            let trace = readTimings()
+            print("SHOWCASE inputs=\(trace.inputs)")
+            print("SHOWCASE focus=\(trace.moves.joined(separator: ";"))")
+            let moves = trace.moves.map { $0.split(separator: " ") }
+            let entry = try XCTUnwrap(moves.first)
+            XCTAssertEqual(entry.count, 10, "The hold must enter a shelf directly from Featured")
+            let firstIndex = try XCTUnwrap(Int(entry[9]))
+            XCTAssertEqual(Int(entry[3]), firstIndex)
+            var row = firstIndex
+            var down = 0, up = 0
+            for move in moves.dropFirst() {
+                XCTAssertEqual(move.count, 9)
+                switch try XCTUnwrap(UInt(move[1])) {
+                case UIFocusHeading.down.rawValue:
+                    XCTAssertEqual(up, 0, "Down focus arrived after reversal")
+                    row += 1
+                    down += 1
+                case UIFocusHeading.up.rawValue:
+                    row -= 1
+                    up += 1
+                default: return XCTFail("Unexpected non-vertical move during the hold")
+                }
+                XCTAssertEqual(Int(move[3]), row, "The hold skipped a shelf")
+            }
+            XCTAssertGreaterThanOrEqual(down, 5)
+            XCTAssertGreaterThanOrEqual(up, 5)
+            for move in moves {
+                let focus = try XCTUnwrap(Double(move[0]))
+                let commit = try XCTUnwrap(Double(move[2]))
+                XCTAssertGreaterThanOrEqual(focus, start)
+                XCTAssertGreaterThanOrEqual(commit, focus)
+                XCTAssertGreaterThanOrEqual(try XCTUnwrap(Double(move[6])), commit,
+                                            "The next repeat arrived before visible progress")
+            }
+            return
+        }
+        if firstReady ? onHero.waitForExistence(timeout: 15) : hero.exists && hero.hasFocus {
+            entryCommand = ProcessInfo.processInfo.systemUptime
+            XCUIRemote.shared.press(.down)
+            // AX reads take seconds on a busy TV. Keep them out of the first
+            // burst so presses can arrive during the hero-to-shelf handoff.
+            if immediate { traverse() }
+        }
+        guard viewport.waitForExistence(timeout: 15) else {
+            if firstPass, timings.exists {
+                if let entryCommand { print("SHOWCASE entry command=\(entryCommand)") }
+                dumpTimings()
+            }
+            return XCTFail("Showcase rows not visible after entering the shelves")
+        }
+        let rows = viewport.scrollViews
+        let first = firstPass ? viewport.buttons.matching(focused).firstMatch
+            : rows.element(boundBy: 0).buttons.matching(focused).firstMatch
+        let last = rows.element(boundBy: 5).buttons.matching(focused).firstMatch
+        guard first.waitForExistence(timeout: 6) else {
+            if firstPass, timings.exists {
+                if let entryCommand { print("SHOWCASE entry command=\(entryCommand)") }
+                dumpTimings()
+            }
+            return XCTFail("No focused media card in the Showcase viewport")
+        }
+        if route == "poster-menu" {
+            XCUIRemote.shared.press(.down)
+            let poster = rows.element(boundBy: 1).buttons.matching(focused).firstMatch
+            XCTAssertTrue(poster.waitForExistence(timeout: 6))
+            let card = try poster.snapshot()
+            XCTAssertTrue(card.hasFocus && !card.label.isEmpty && card.frame.height > card.frame.width)
+            XCUIRemote.shared.press(.select, forDuration: 1.2)
+            let actions = app.descendants(matching: .any)
+            let watched = actions.matching(NSPredicate(
+                format: "label IN %@", ["Mark as Watched", "Mark as Unwatched"]
+            )).firstMatch
+            XCTAssertTrue(watched.waitForExistence(timeout: 6))
+            XCTAssertTrue(actions.matching(NSPredicate(
+                format: "label IN %@", ["Add to Watchlist", "Remove from Watchlist"]
+            )).firstMatch.exists)
+            XCUIRemote.shared.press(.menu)
+            XCTAssertTrue(poster.waitForExistence(timeout: 6))
+            XCTAssertTrue(poster.label == card.label, "Closing the menu changed the focused poster")
+            XCUIRemote.shared.press(.up)
+            XCTAssertTrue(first.waitForExistence(timeout: 6))
+            return
+        }
+        if firstPass {
+            let origin = immediate ? nil : first.label
+            XCTAssertTrue(timings.exists, "First traversal needs --measure-showcase-input.")
+            let entryCommand = try XCTUnwrap(entryCommand, "First traversal must start on the featured hero")
+            let handoffTrace = readTimings()
+            print("SHOWCASE handoff=\(handoffTrace.moves.joined(separator: ";")) inputs=\(handoffTrace.inputs)")
+            let handoff = handoffTrace.moves.map { $0.split(separator: " ") }.first { fields in
+                guard fields.count == 10, let time = Double(fields[0]), time >= entryCommand else { return false }
+                return fields[1] == "0"
+            }
+            let entry = try XCTUnwrap(handoff, "No native hero-to-shelf handoff after Down")
+            // A loading Continue Watching slot may precede the first usable shelf.
+            let firstRow = try XCTUnwrap(Int(entry[9]))
+            XCTAssertEqual(Int(entry[3]), firstRow, "Down missed the first usable shelf at focus time")
+            let focus = try XCTUnwrap(Double(entry[0]))
+            let commit = try XCTUnwrap(Double(entry[2]))
+            let moved = try XCTUnwrap(Double(entry[6]))
+            XCTAssertGreaterThanOrEqual(commit, focus)
+            XCTAssertGreaterThanOrEqual(moved, commit, "No presentation progress after entering the shelves")
+            print("SHOWCASE entry command=\(entryCommand) focus=\(focus - entryCommand) movement=\(moved - entryCommand)")
+            if !immediate { traverse() }
+            let returned = first.waitForExistence(timeout: 6)
+            dumpTimings()
+            XCTAssertTrue(returned)
+            if let origin { XCTAssertEqual(first.label, origin) }
+            let trace = readTimings()
+            let inputs = trace.inputs.split(separator: ";").map { $0.split(separator: " ") }.filter {
+                guard $0.count == 3, let time = Double($0[0]) else { return false }
+                return time >= commands[0]
+            }
+            XCTAssertEqual(inputs.compactMap { UInt($0[1]) },
+                           Array(repeating: UIFocusHeading.down.rawValue, count: 5)
+                           + Array(repeating: UIFocusHeading.up.rawValue, count: 5))
+            let moves = trace.moves.map { $0.split(separator: " ") }.filter {
+                guard $0.count == 9, let time = Double($0[0]) else { return false }
+                return time >= commands[0]
+            }
+            let expected = [1, 2, 3, 4, 5, 4, 3, 2, 1, 0].map { firstRow + $0 }
+            XCTAssertEqual(moves.compactMap { Int($0[3]) }, expected)
+            for (command, move) in zip(commands, moves) {
+                let start = try XCTUnwrap(Double(move[6]))
+                XCTAssertGreaterThanOrEqual(start, command, "Missing presentation progress for a row move")
+            }
+            return
+        }
+        // Offscreen shelves may not have accessible buttons until visited.
+        // Verify the same warm path on both builds, outside the measured burst.
+        let origin = first.label
+        var rowHeads = [String]()
+        for index in 0...5 {
+            if index > 0 { XCUIRemote.shared.press(.down) }
+            let buttons = rows.element(boundBy: index).buttons
+            XCTAssertTrue(buttons.matching(focused).firstMatch.waitForExistence(timeout: 4),
+                          "Preflight did not reach shelf \(index)")
+            let label = buttons.firstMatch.label
+            XCTAssertFalse(label.isEmpty, "Missing first card on shelf \(index)")
+            rowHeads.append(label)
+        }
+        for _ in 0..<5 { XCUIRemote.shared.press(.up) }
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
+        XCTAssertEqual(first.label, origin)
+        let fingerprint = SHA256.hash(data: Data(rowHeads.joined(separator: "\n").utf8))
+            .prefix(8).map { String(format: "%02x", $0) }.joined()
+        let recordsInput = timings.exists
+        print("SHOWCASE timingProbe=\(recordsInput)")
+        let before = processorTicks()
+        Thread.sleep(forTimeInterval: 2)
+        let after = processorTicks()
+        let idle = Double(after.idle - before.idle) / Double(after.total - before.total)
+        print("SHOWCASE rows=\(fingerprint) preflightBusy=\(1 - idle)")
+        defer { if recordsInput { dumpTimings() } }
+        if let route = environment["PLOZZ_SHOWCASE_ROUTE"], !route.isEmpty {
+            if route.hasSuffix(":hold") {
+                XCTAssertTrue(recordsInput, "Held input needs --measure-showcase-input to verify repeats.")
+                XCTAssertEqual(route.split(separator: ":").dropFirst().first, "DU")
+            }
+            measureShowcaseRoute(route, app: app, card: first, first: origin, verifyHold: { start, end in
+                let events = readTimings().moves.compactMap { event -> (UInt, Int)? in
+                    let fields = event.split(separator: " ")
+                    guard fields.count == 9, let time = Double(fields[0]), start <= time, time < end,
+                          let heading = UInt(fields[1]), let commit = Double(fields[2]), commit >= time,
+                          let row = Int(fields[3]) else { return nil }
+                    return (heading, row)
+                }
+                let down = events.prefix { $0.0 == UIFocusHeading.down.rawValue }.count
+                let up = events.dropFirst(down)
+                print("SHOWCASE held down=\(down) up=\(up.count)")
+                XCTAssertGreaterThan(down, 1)
+                XCTAssertGreaterThan(up.count, 1)
+                XCTAssertTrue(up.allSatisfy { $0.0 == UIFocusHeading.up.rawValue })
+                var expectedRow = 0
+                for (heading, row) in events {
+                    expectedRow += heading == UIFocusHeading.down.rawValue ? 1 : -1
+                    XCTAssertEqual(row, expectedRow, "Hold skipped or repeated a shelf")
+                }
+
+                // The OS accelerates holds. Verify both directions, then restore
+                // the starting row outside the sample, not by assuming symmetry.
+                if hero.exists && hero.hasFocus {
+                    XCTAssertEqual(expectedRow, 0)
+                    XCUIRemote.shared.press(.down)
+                } else {
+                    XCTAssertTrue(rows.element(boundBy: expectedRow).buttons.matching(focused).firstMatch.exists)
+                }
+                for _ in 0..<expectedRow {
+                    XCUIRemote.shared.press(.up)
+                }
+            }) {}
+            return
+        }
+        let options = XCTMeasureOptions()
+        options.iterationCount = 8
+        options.invocationOptions = [.manuallyStart, .manuallyStop]
+        var iteration = 0
+        measure(metrics: [XCTClockMetric(), XCTHitchMetric(application: app), XCTCPUMetric(application: app),
+                          XCTMemoryMetric(application: app)], options: options) {
+            iteration += 1
+            let thermal = ProcessInfo.processInfo.thermalState.rawValue
+            let ticks = processorTicks()
+            for down in [true, false] {
+                XCTAssertEqual(app.state, .runningForeground)
+                var times = [Double]()
+                if !down { self.startMeasuring() }
+                for _ in 0..<5 {
+                    times.append(ProcessInfo.processInfo.systemUptime)
+                    XCUIRemote.shared.press(down ? .down : .up)
+                }
+                let returned = ProcessInfo.processInfo.systemUptime
+                // No AX work between presses or while measuring the return animation.
+                Thread.sleep(forTimeInterval: 0.7)
+                if !down { self.stopMeasuring() }
+                let target = down ? last : first
+                // Read focus and identity from the same frame, not two AX
+                // queries separated by metrics teardown or a Home refresh.
+                guard let snapshot = try? target.snapshot() else {
+                    XCTFail("No focused card at the end of burst \(iteration), down=\(down)")
+                    return
+                }
+                let reached = snapshot.hasFocus
+                let checked = ProcessInfo.processInfo.systemUptime
+                print("SHOWCASE burst=\(iteration) down=\(down) times=\(times) returned=\(returned) checked=\(checked) reached=\(reached)")
+                XCTAssertTrue(reached, "Five presses must move exactly five rows.")
+                if !down { XCTAssertEqual(snapshot.label, origin) }
+                if recordsInput {
+                    let moves = readTimings().moves.map { $0.split(separator: " ") }.filter {
+                        guard let time = $0.first.flatMap({ Double($0) }) else { return false }
+                        return time >= times[0] && time < returned + 0.7
+                    }
+                    let expected = down ? [1, 2, 3, 4, 5] : [4, 3, 2, 1, 0]
+                    XCTAssertEqual(moves.compactMap { $0.count == 9 ? Int($0[3]) : nil }, expected)
+                    for (press, move) in zip(times, moves) {
+                        guard move.count == 9, let started = Double(move[6]), started > 0,
+                              let pause = Double(move[8]) else {
+                            XCTFail("Missing presentation progress for a row move")
+                            return
+                        }
+                        print("SHOWCASE progress delay=\(started - press) pause=\(pause)")
+                    }
+                    if let final = moves.last, final.count == 9, let arrival = Double(final[7]) {
+                        XCTAssertGreaterThan(arrival, times[4], "The final row did not arrive before inspection.")
+                        print("SHOWCASE arrival=\(arrival - times[4])")
+                    } else {
+                        XCTFail("Missing final presentation measurement")
+                    }
+                }
+            }
+            let after = processorTicks()
+            print("SHOWCASE busy=\(1 - Double(after.idle - ticks.idle) / Double(after.total - ticks.total)) thermal=\(thermal)")
+        }
+    }
+
+    private func processorTicks() -> (total: UInt64, idle: UInt64) {
+        var info = host_cpu_load_info_data_t()
+        var size = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.stride)
+        let capacity = Int(size)
+        let port = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, port) }
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: capacity) {
+                host_statistics(port, HOST_CPU_LOAD_INFO, $0, &size)
+            }
+        }
+        precondition(result == KERN_SUCCESS)
+        let (user, system, idle, nice) = info.cpu_ticks
+        return (UInt64(user) + UInt64(system) + UInt64(idle) + UInt64(nice), UInt64(idle))
+    }
+
+    @MainActor
+    func testPhysicalShowcaseRoute() throws {
+        guard #available(tvOS 26, *),
+              let route = ProcessInfo.processInfo.environment["PLOZZ_SHOWCASE_ROUTE"],
+              let run = ProcessInfo.processInfo.environment["PLOZZ_SHOWCASE_RUN"],
+              UUID(uuidString: run) != nil else { throw XCTSkip("Physical Showcase opt-in only") }
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        let ready = expectation(description: "Confirmed live host")
+        var token: Int32 = 0
+        XCTAssertEqual(notify_register_dispatch("com.thatcube.Plozz.probe.\(run)", &token, .main) { _ in ready.fulfill() }, UInt32(NOTIFY_STATUS_OK))
+        defer {
+            notify_cancel(token)
+            notify_post("com.thatcube.Plozz.audit.\(run)")
+        }
+        print("SHOWCASE waiting")
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 60), .completed)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        func snapshot(_ name: String) {
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "\(name)-AX"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+        }
+        let hero = app.buttons["home-hero-action-row"]
+        let viewport = app.scrollViews["showcase-rows"]
+        let focused = app.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        let rows = viewport.scrollViews
+        func position(_ tag: String) {
+            print("SHOWCASE \(tag) hero=\(hero.exists && hero.hasFocus) viewport=\(viewport.exists) focus=\(focused.exists ? focused.frame : .zero)")
+            for (index,row) in rows.allElementsBoundByIndex.prefix(7).enumerated() {
+                let cards = row.buttons
+                let hasFocus = cards.matching(NSPredicate(format: "hasFocus == true")).count
+                print("SHOWCASE row=\(index) cards=\(cards.count) focused=\(hasFocus) y=\(row.frame.minY)")
+            }
+        }
+        if route.hasPrefix("probe") {
+            position("before")
+            snapshot("before")
+            for key in route.dropFirst(5) {
+                XCUIRemote.shared.press(["R": .right, "L": .left, "U": .up, "D": .down][key]!)
+                position("after-\(key)")
+                snapshot("after-\(key)")
+            }
+            return
+        }
+        XCTAssertTrue(viewport.waitForExistence(timeout: 15))
+        if hero.exists && hero.hasFocus { XCUIRemote.shared.press(.down) }
+        position("ready")
+        let card = viewport.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 6))
+        let first = card.label
+        if let notBefore = ProcessInfo.processInfo.environment["PLOZZ_SHOWCASE_NOT_BEFORE"].flatMap(Double.init) {
+            let wait = notBefore - ProcessInfo.processInfo.systemUptime
+            if wait > 0 { Thread.sleep(forTimeInterval: min(wait, 90)) }
+            XCTAssertTrue(card.exists && card.hasFocus && card.label == first)
+        }
+        measureShowcaseRoute(route, app: app, card: card, first: first, audit: {
+            notify_post("com.thatcube.Plozz.audit.\(run)")
+        }, onFailure: { snapshot("failed-route") })
+        position("complete")
+    }
+
+    @available(tvOS 26, *)
+    @MainActor
+    private func measureShowcaseRoute(
+        _ route: String, app: XCUIApplication, card: XCUIElement, first: String,
+        audit: @escaping () -> Void = {}, verifyHold: ((TimeInterval, TimeInterval) -> Void)? = nil,
+        onFailure: @escaping () -> Void
+    ) {
+        let paths = route.split(separator: ":")
+        let keys: [Character: XCUIRemote.Button] = ["R": .right, "L": .left, "U": .up, "D": .down]
+        guard (3...4).contains(paths.count), let milliseconds = Int(paths[0]), (0...2500).contains(milliseconds),
+              !paths[1].isEmpty, paths[1].allSatisfy({ keys[$0] != nil }),
+              let count = Int(paths[2]), (1...10).contains(count),
+              paths.count == 3 || paths[3] == "groups" || paths[3] == "hold" else {
+            return XCTFail("Expected milliseconds:directions:iterations[:groups|hold]")
+        }
+        let holds = paths.count == 4 && paths[3] == "hold"
+        let buttons = paths[1].compactMap { keys[$0] }
+        let interval = Double(milliseconds) / 1000
+        // XCUIRemote.press is synchronous. A stalled app can slow down the
+        // driver itself, so replay measured offsets rather than a nominal rate.
+        let replay: [[Int]]?
+        if let raw = ProcessInfo.processInfo.environment["PLOZZ_SHOWCASE_OFFSETS_MS"] {
+            guard !holds, let offsets = try? JSONDecoder().decode([[Int]].self, from: Data(raw.utf8)),
+                  offsets.count == count + 1, offsets.allSatisfy({ sample in
+                      sample.count == buttons.count && sample.first == 0
+                          && (sample.last ?? 0) <= 30_000 && zip(sample, sample.dropFirst()).allSatisfy(<)
+                  }) else {
+                return XCTFail("Expected ascending millisecond offsets from zero for each press, including warmup")
+            }
+            replay = offsets
+        } else {
+            replay = nil
+        }
+        let options = XCTMeasureOptions()
+        options.iterationCount = count
+        options.invocationOptions = [.manuallyStart, .manuallyStop]
+        var iteration = 0
+        measure(metrics: [XCTClockMetric(), XCTHitchMetric(application: app), XCTCPUMetric(application: app), XCTMemoryMetric(application: app)], options: options) {
+            var times = [Int]()
+            iteration += 1
+            if let replay, iteration > replay.count {
+                XCTFail("More measurement iterations than recorded input samples")
+                return
+            }
+            let offsets = replay?[iteration - 1]
+            let thermal = ProcessInfo.processInfo.thermalState.rawValue
+            let ticks = processorTicks()
+            let begin = ProcessInfo.processInfo.systemUptime
+            self.startMeasuring()
+            let origin = ProcessInfo.processInfo.systemUptime
+            for (index,button) in buttons.enumerated() {
+                let pause = paths.count == 4 && !holds ? Double(index / 3) * 0.65 : 0
+                let offset = offsets.map { Double($0[index]) / 1000 } ?? (interval * Double(index) + pause)
+                let wait = origin + offset - ProcessInfo.processInfo.systemUptime
+                if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+                times.append(Int((ProcessInfo.processInfo.systemUptime - origin) * 1000))
+                if holds {
+                    XCUIRemote.shared.press(button, forDuration: interval)
+                } else {
+                    XCUIRemote.shared.press(button)
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.9)
+            let end = ProcessInfo.processInfo.systemUptime
+            self.stopMeasuring()
+            let after = processorTicks()
+            let busy = 1 - Double(after.idle - ticks.idle) / Double(after.total - ticks.total)
+            print("SHOWCASE load=\(busy) cores=\(ProcessInfo.processInfo.activeProcessorCount) thermal=\(thermal),\(ProcessInfo.processInfo.thermalState.rawValue)")
+            print("SHOWCASE sample=\(iteration) times=\(times) origin=\(origin) duration=\(end-origin) setup=\(origin-begin)")
+            audit()
+            if holds { verifyHold?(origin, end) }
+            guard card.exists, card.hasFocus, card.label == first else {
+                onFailure()
+                XCTFail("Route missed the initial card")
+                return
+            }
+        }
+    }
+
     @MainActor
     func testContinueWatchingMenusWithRealPlexLibrary() throws {
         guard let broker = ProcessInfo.processInfo.environment["PLOZZ_JELLYFIN_HOME_BROKER"] else {

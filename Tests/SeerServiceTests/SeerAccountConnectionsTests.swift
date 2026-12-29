@@ -333,6 +333,65 @@ final class SeerAccountConnectionsTests: XCTestCase {
         XCTAssertEqual(http.sentPaths, ["/api/v1/settings/public"])
     }
 
+    @MainActor
+    func testEmbySetupConfirmsOneDestinationAndConsumesPasswordOnce() async throws {
+        let http = SeerRecordingHTTPClient()
+        let service = configuredService(profile: Profile(id: "first", name: "First"), http: http)
+        service.authentication = { SeerAuthentication(baseURL: $0, http: http) }
+        let server = MediaServer(id: "media", name: "Media", baseURL: URL(string: "https://media.example")!, provider: .emby)
+        let session = UserSession(server: server, userID: "fixture-user", userName: "Pat", deviceID: "tv", accessToken: "fixture")
+        let account = Account(from: session)
+        service.setupSources = { [.init(scopeID: account.connectionScopeKey, urls: [server.baseURL], mediaServerType: 3)] }
+        service.prepareEmbySignIn(session, password: "fixture-password", accounts: [account])
+        let option = try XCTUnwrap(service.embySetupOption(for: url))
+        do {
+            _ = try await option.authenticate(URL(string: "https://other.example")!)
+            XCTFail("Changing the destination requires new consent")
+        } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+        XCTAssertTrue(http.sentPaths.isEmpty)
+        http.stub(pathSuffix: "/settings/public", json: #"{"initialized":true,"mediaServerType":3,"mediaServerLogin":true}"#)
+        http.stub(pathSuffix: "/auth/jellyfin", json: "{}", headers: ["Set-Cookie": "connect.sid=fixture; Path=/seerr/api"])
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":18,"displayName":"Pat","permissions":8,"jellyfinUserId":"fixture-user"}"#)
+        let result = try await option.authenticate(url)
+        XCTAssertEqual(result.mediaUserID, session.userID)
+        let request = try XCTUnwrap(http.lastSent(pathSuffix: "/auth/jellyfin"))
+        XCTAssertEqual(request.json?["username"] as? String, "Pat")
+        XCTAssertEqual(request.json?["password"] as? String, "fixture-password")
+        XCTAssertNil(service.embySetupOption(for: url))
+        do {
+            _ = try await option.authenticate(url)
+            XCTFail("An old option cannot reuse the password")
+        } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+        XCTAssertEqual(http.sentPaths.count, 3)
+    }
+
+    @MainActor
+    func testEmbySetupRejectsChangedProviderAndRevokedAccess() async throws {
+        let http = SeerRecordingHTTPClient()
+        let service = configuredService(profile: Profile(id: "first", name: "First"), http: http)
+        service.authentication = { SeerAuthentication(baseURL: $0, http: http) }
+        let server = MediaServer(id: "media", name: "Media", baseURL: url, provider: .emby)
+        let session = UserSession(server: server, userID: "user", userName: "Pat", deviceID: "tv", accessToken: "fixture")
+        let account = Account(from: session)
+        let source = SeerSetupDiscovery.Source(scopeID: account.connectionScopeKey, urls: [url], mediaServerType: 3)
+        service.prepareEmbySignIn(session, password: "fixture-password", accounts: [account])
+        service.setupSources = { [source, source] }
+        XCTAssertNil(service.embySetupOption(for: url))
+        service.setupSources = { [source] }
+        let option = try XCTUnwrap(service.embySetupOption(for: url))
+        http.stub(pathSuffix: "/settings/public", json: #"{"initialized":true,"mediaServerType":2,"mediaServerLogin":true}"#)
+        do {
+            _ = try await option.authenticate(url)
+            XCTFail("Never submit an Emby password to Jellyfin")
+        } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+        service.setupSources = { [] }
+        do {
+            _ = try await option.authenticate(url)
+            XCTFail("A removed account cannot authorize sign-in")
+        } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+        XCTAssertEqual(http.sentPaths, ["/api/v1/settings/public"])
+    }
+
     func testQuickConnectApprovesOnlyTheIssuedCodeAndChecksTheUser() async throws {
         let http = SeerRecordingHTTPClient()
         http.stub(pathSuffix: "/settings/public", json: #"{"initialized":true,"mediaServerType":2,"mediaServerLogin":true}"#)

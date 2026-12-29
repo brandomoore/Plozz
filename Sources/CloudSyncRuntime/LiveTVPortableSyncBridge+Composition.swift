@@ -44,11 +44,10 @@ extension LiveTVPortableSyncBridge {
             guideCache: { LiveTVCatalogStorage.existingCache(profileID: $0) },
             captureIdentityHints: { profileID in
                 guard let cache = LiveTVCatalogStorage.existingCache(profileID: profileID) else { return nil }
-                let store = sources(profileID)
-                let configuration = try (store as? any LiveTVPortableSourcesStoring)?.loadSyncConfiguration()
-                    ?? store.load()
+                let namespace = profileID == profiles.rootNamespaceOwnerID ? nil : profileID
+                let configuration = try await sources(profileID).readForSync()
                 let preferences = try LiveTVPreferencesStore(
-                    namespace: profileID == profiles.rootNamespaceOwnerID ? nil : profileID
+                    namespace: namespace
                 ).load()
                 let mappings = try await cache.mappingOverrides()
                 let channelIDs = preferences.favoriteIDs.union(preferences.hiddenChannelIDs)
@@ -68,9 +67,7 @@ extension LiveTVPortableSyncBridge {
                 guard let cache = LiveTVCatalogStorage.existingCache(profileID: profileID) else {
                     return absentCatalogRevision
                 }
-                let store = sources(profileID)
-                let configuration = try (store as? any LiveTVPortableSourcesStoring)?.loadSyncConfiguration()
-                    ?? store.load()
+                let configuration = try await sources(profileID).readForSync()
                 return try await cache.portableSyncRevision(configuration: configuration)
             }
         )

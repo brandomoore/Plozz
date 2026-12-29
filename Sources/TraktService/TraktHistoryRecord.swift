@@ -11,6 +11,7 @@ enum TraktHistoryDiagnostics {
 
 struct TraktCorrectedWatchTotal: Error {
     let ids: Set<Int>
+    let count: Int
 }
 
 @MainActor
@@ -72,12 +73,12 @@ extension TraktClient {
     }
 
     func verifyWatchRanges(
-        _ correction: TraktCorrectedWatchTotal, accessToken: String,
+        _ correction: TraktCorrectedWatchTotal, boundary: Date? = nil, accessToken: String,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> [TraktHistoryRecord] {
         var calendar = Calendar(identifier: .iso8601)
         calendar.timeZone = .gmt
-        guard let boundary = calendar.dateInterval(of: .year, for: Date())?.start else {
+        guard let boundary = boundary ?? calendar.dateInterval(of: .year, for: Date())?.start else {
             throw TrackerHistoryError.incompleteSnapshot
         }
         // Open-ended halves cover all dates. Overlap by a second so boundary inclusivity
@@ -90,8 +91,7 @@ extension TraktClient {
                 query: [URLQueryItem(name: field, value: cutoff.formatted(.iso8601))], validateScope: validateScope
             )
             for record in records {
-                guard correction.ids.contains(record.id),
-                      let date = record.watchedAt.flatMap(Self.parseTimestamp),
+                guard let date = record.watchedAt.flatMap(Self.parseTimestamp),
                       field == "end_at" ? date <= cutoff : date >= cutoff else {
                     throw TraktHistoryDiagnostics.incomplete("watches", "date-range")
                 }
@@ -102,7 +102,7 @@ extension TraktClient {
                 }
             }
         }
-        guard verified.count == correction.ids.count else {
+        guard verified.count == correction.count, correction.ids.isSubset(of: verified.keys) else {
             throw TraktHistoryDiagnostics.incomplete("watches", "range-membership")
         }
         return verified.values.sorted { $0.id < $1.id }

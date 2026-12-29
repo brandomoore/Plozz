@@ -52,7 +52,27 @@ final class NativeCollectionCoverTests: XCTestCase {
         }
     }
 
-    private func assertFilled(_ bitmap: CGImage) throws {
+    func testFolderCoverRoundsTheFittedSquareWithoutAddingABackground() async throws {
+        let environment = EnvironmentValues()
+        let presentation = NativeLibraryPosterBitmap.Presentation(
+            item: MediaItem(id: "folder", title: "Folder", kind: .folder),
+            spoilerSettings: .default, environment: environment
+        )
+        let source = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+        }
+        let result = await NativeLibraryPosterBitmap.composite(
+            source: source, key: .init(image: source, presentation: presentation, size: CGSize(width: 100, height: 150), scale: 1),
+            environment: environment
+        )
+        let pixels = try rgba(XCTUnwrap(result?.cgImage))
+        XCTAssertEqual(pixels[(5 * 100 + 50) * 4 + 3], 0)
+        XCTAssertEqual(pixels[(25 * 100 + 1) * 4 + 3], 0)
+        XCTAssertEqual(pixels[(25 * 100 + 50) * 4 + 3], 255)
+    }
+
+    private func rgba(_ bitmap: CGImage) throws -> [UInt8] {
         var pixels = [UInt8](repeating: 0, count: bitmap.width * bitmap.height * 4)
         let context = try XCTUnwrap(CGContext(
             data: &pixels, width: bitmap.width, height: bitmap.height, bitsPerComponent: 8,
@@ -60,6 +80,11 @@ final class NativeCollectionCoverTests: XCTestCase {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ))
         context.draw(bitmap, in: CGRect(x: 0, y: 0, width: bitmap.width, height: bitmap.height))
+        return pixels
+    }
+
+    private func assertFilled(_ bitmap: CGImage) throws {
+        let pixels = try rgba(bitmap)
         for y in [2, bitmap.height / 2, bitmap.height - 3] {
             let left = (y * bitmap.width + 2) * 4
             let right = (y * bitmap.width + bitmap.width - 3) * 4

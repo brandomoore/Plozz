@@ -9,6 +9,7 @@ import CoreNetworking
 import CoreUI
 import TraktService
 import MetadataKit
+import PlaybackSelectionKit
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -954,11 +955,17 @@ public final class PlayerViewModel {
         let options = cinemaSession == nil ? streamingOptions : streamingOptions ?? .init(quality: .original)
         self.streamingQuality.options = provider is any StreamingQualityProviding ? options : nil
         self.spoilerSettings = spoilerSettings
+        #if canImport(UIKit)
+        let zoomPlatform = VideoZoomDefaults.Platform.current
+        #else
+        let zoomPlatform: VideoZoomDefaults.Platform? = nil
+        #endif
         self.seriesMemory = SeriesTrackMemory(
             store: cinemaSession == nil ? seriesTrackStore : nil,
             accountFallbackID: self.playbackSourceAccountID,
             rememberAudio: playbackSettings.rememberAudioTrackPerSeries,
-            rememberSubtitle: playbackSettings.rememberSubtitleTrackPerSeries
+            rememberSubtitle: playbackSettings.rememberSubtitleTrackPerSeries,
+            zoomPlatform: zoomPlatform
         )
         self.requestedStartPosition = startPosition
         self.scrobbler = scrobbler
@@ -1811,7 +1818,32 @@ public final class PlayerViewModel {
                 engineKind: kind
             )
         }
-        var request: PlaybackRequest
+        let source = itemID == self.itemID
+            ? (streamingMediaSourceID ?? request?.item.selectedVersionID ?? mediaSourceID) : mediaSourceID
+        let candidate = offlineCandidate ?? initialPlaybackItem
+        let automatic = !forceTranscode && !isCinemaPreview && candidate?.id == itemID
+            && (itemID != self.itemID || (streamingMediaSourceID == nil && request == nil))
+        let request = try await AutomaticPlaybackRecovery.resolve(
+            item: automatic ? candidate : nil, sourceID: source, mode: playbackSettings.versionSelectionMode,
+            provider: provider, profileID: subtitleProfileID, capabilities: capabilities,
+            isCurrent: { !self.didStop && self.streamingLoadGeneration == streamingGeneration }
+        ) { source in
+            try await self.negotiatePlayback(
+                itemID: itemID, source: source, forceTranscode: forceTranscode,
+                startPosition: startPosition, offlineCandidate: offlineCandidate, streamingGeneration: streamingGeneration
+            )
+        }
+        return try await finishResolution(
+            request, itemID: itemID, mediaSourceID: request.item.selectedVersionID ?? mediaSourceID,
+            opened: opened, attempt: attempt
+        )
+    }
+
+    private func negotiatePlayback(
+        itemID: String, source: String?, forceTranscode: Bool, startPosition: TimeInterval?,
+        offlineCandidate: MediaItem?, streamingGeneration: Int
+    ) async throws -> PlaybackRequest {
+        let request: PlaybackRequest
         if var options = itemID == self.itemID ? streamingOptions : streamingQuality.options,
            let provider = provider as? any StreamingQualityProviding {
             try options.quality.validate()
@@ -1822,7 +1854,6 @@ public final class PlayerViewModel {
             options.isCinemaPreview = isCinemaPreview
             options.promotionalAssetID = cinemaSession?.current?.promotionalAssetID
             if itemID == self.itemID, let retry = streamingQuality.fallbackCodec { options.codec = retry }
-            let source = itemID == self.itemID ? (streamingMediaSourceID ?? mediaSourceID) : mediaSourceID
             let preferenceItem: MediaItem?
             if let known = offlineCandidate ?? initialPlaybackItem, known.id == itemID {
                 preferenceItem = known
@@ -1878,8 +1909,15 @@ public final class PlayerViewModel {
             }
         } else {
             request = try await provider.playbackInfo(
-                for: itemID, mediaSourceID: mediaSourceID, forceTranscode: forceTranscode)
+                for: itemID, mediaSourceID: source, forceTranscode: forceTranscode)
         }
+        return request
+    }
+
+    private func finishResolution(
+        _ resolved: PlaybackRequest, itemID: String, mediaSourceID: String?, opened: MediaItem?, attempt: UUID
+    ) async throws -> PrefetchedPlayback {
+        var request = resolved
         if let sessionID = request.streamingSessionID { diagnosticServerAttempts[sessionID] = attempt }
         if Task.isCancelled {
             if isCinemaPreview || (request.streamingSessionID != nil && provider is any StreamingQualityProviding) {

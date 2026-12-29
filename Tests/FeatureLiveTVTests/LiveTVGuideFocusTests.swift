@@ -181,6 +181,9 @@ final class LiveTVGuideFocusTests: XCTestCase {
         XCTAssertTrue(probe.completed)
         let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
         let tile = try XCTUnwrap(system.focusedItem as? UIKitGuideTileButton)
+        let timeRange = try XCTUnwrap(tile.accessibilityValue)
+        XCTAssertFalse(timeRange.isEmpty)
+        XCTAssertNil(tile.accessibilityHint)
         let row = try XCTUnwrap(sequence(first: tile as UIView, next: \.superview)
             .compactMap { $0 as? UIKitGuideRowCell }.first)
         let slotID = try XCTUnwrap(row.slotID(for: tile))
@@ -198,6 +201,7 @@ final class LiveTVGuideFocusTests: XCTestCase {
         XCTAssertNil(row.adjacentSlot(from: tile, delta: -1))
         XCTAssertEqual(row.slotID(for: tile), slotID)
         XCTAssertTrue(system.focusedItem === tile)
+        XCTAssertEqual(tile.accessibilityValue, timeRange)
     }
 
     func testNativeFocusReturnsToProgrammeDeepInHundredThousandChannels() async throws {

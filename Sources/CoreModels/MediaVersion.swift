@@ -378,6 +378,7 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
         public let title: String? // l10n:content — provider edition/name and technical facts
         public let supplementalFacts: [String]
         public let releaseName: String? // l10n:content — provider release name or file basename
+        public let serverDescription: String?
         public let formatBadges: [MediaBadge]
         public let audioLanguages: [String]
         public let supplementalFactsWithoutBadges: [String]
@@ -411,6 +412,7 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
         }
 
         public init(_ version: MediaVersion, locale: Locale = .current) {
+            serverDescription = version.isExternalSource ? nil : MediaSourceDisplayName.serverDescription(from: version.name)
             if version.isExternalSource {
                 title = version.displayLabel
                 supplementalFacts = []
@@ -582,12 +584,15 @@ public extension Array where Element == MediaVersion {
     /// success, real-time software decoding, or a particular output format.
     func recommendedSelection(
         for capabilities: MediaCapabilities,
-        engine: PlaybackEngineKind = .plozzigen
+        engine: PlaybackEngineKind = .plozzigen,
+        preferProviderOrderOnTie: Bool = false
     ) -> MediaVersion? {
         guard !isEmpty else { return nil }
         let playable = filter { !$0.isExternalSource }
         if playable.count != count {
-            return playable.isEmpty ? first : playable.recommendedSelection(for: capabilities, engine: engine)
+            return playable.isEmpty ? first : playable.recommendedSelection(
+                for: capabilities, engine: engine, preferProviderOrderOnTie: preferProviderOrderOnTie
+            )
         }
         let assessed = map { (version: $0, assessment: $0.selectionAssessment(for: capabilities, engine: engine)) }
         func ranksBefore(
@@ -597,7 +602,7 @@ public extension Array where Element == MediaVersion {
             if lhs.assessment.qualityScore != rhs.assessment.qualityScore {
                 return lhs.assessment.qualityScore < rhs.assessment.qualityScore
             }
-            return lhs.version.id > rhs.version.id
+            return !preferProviderOrderOnTie && lhs.version.id > rhs.version.id
         }
         if let best = assessed.filter({ $0.assessment.hasSupportedInput }).max(by: ranksBefore) {
             return best.version

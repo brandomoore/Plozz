@@ -3,6 +3,41 @@ import CoreUI
 import MDBListService
 import SwiftUI
 
+struct SettingsSearchScope: Equatable, Sendable {
+    let locale: Locale
+    let platform: SettingsSearchEntry.Platform
+    let isKids: Bool
+    let wetrakrConfigured: Bool
+    let hasMDBList: Bool
+    let supportsCinemaPreviews: Bool
+    let featureFlags: RuntimeFeatureFlags
+
+    var entries: [SettingsSearchEntry] {
+        SettingsSearchCatalog.entries(on: platform, isKids: isKids, featureFlags: featureFlags)
+            .filter { $0.page != .wetrakr || wetrakrConfigured }
+            .filter { $0.page != .mdbList || hasMDBList }
+            .filter { $0.id != "cinema-previews" || supportsCinemaPreviews }
+    }
+}
+
+/// One index per presented search. Bundle reads and fuzzy matching stay off the UI actor.
+actor SettingsSearchWorker {
+    private var cached: (scope: SettingsSearchScope, index: SettingsSearchIndex)?
+
+    func results(for query: String, in scope: SettingsSearchScope) throws -> [SettingsSearchEntry] {
+        try Task.checkCancellation()
+        let index: SettingsSearchIndex
+        if let cached, cached.scope == scope {
+            index = cached.index
+        } else {
+            index = SettingsSearchIndex(entries: scope.entries, locale: scope.locale)
+            cached = (scope, index)
+        }
+        try Task.checkCancellation()
+        return index.results(for: query)
+    }
+}
+
 public struct SettingsSearchResults: View {
     let query: String
     let platform: SettingsSearchEntry.Platform
@@ -13,6 +48,13 @@ public struct SettingsSearchResults: View {
     let onSelect: (SettingsSearchEntry, UUID?) -> Void
     @Environment(\.locale) private var locale
     @Environment(\.mdbListService) private var mdbList
+    @State private var worker = SettingsSearchWorker()
+    @State private var matches: (request: Request, entries: [SettingsSearchEntry])?
+
+    private struct Request: Equatable {
+        let scope: SettingsSearchScope
+        let query: String
+    }
 
     public init(
         query: String, platform: SettingsSearchEntry.Platform, isKids: Bool = false,
@@ -30,19 +72,35 @@ public struct SettingsSearchResults: View {
     }
     private var isEmptyQuery: Bool { query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    private var results: [SettingsSearchEntry] {
-        let available = SettingsSearchCatalog.entries(on: platform, isKids: isKids, featureFlags: featureFlags)
-            .filter { $0.page != .wetrakr || wetrakrConfigured }
-            .filter { $0.page != .mdbList || mdbList != nil }
-            .filter { $0.id != "cinema-previews" || supportsCinemaPreviews }
-        if isEmptyQuery {
-            let suggestions = ["subtitle-size", "theme", "autoplay-next-episode", "resume-rewind", "display-size"]
-            return suggestions.compactMap { id in available.first { $0.id == id } }
+    public var body: some View {
+        let scope = SettingsSearchScope(
+            locale: locale, platform: platform, isKids: isKids, wetrakrConfigured: wetrakrConfigured,
+            hasMDBList: mdbList != nil, supportsCinemaPreviews: supportsCinemaPreviews, featureFlags: featureFlags
+        )
+        let request = Request(scope: scope, query: query)
+        Group {
+            if isEmptyQuery {
+                let available = scope.entries
+                let suggestions = ["subtitle-size", "theme", "autoplay-next-episode", "resume-rewind", "display-size"]
+                content(suggestions.compactMap { id in available.first { $0.id == id } })
+            } else if let matches, matches.request == request {
+                content(matches.entries)
+            } else {
+                ProgressView()
+            }
         }
-        return SettingsSearchIndex(entries: available, locale: locale).results(for: query)
+        .task(id: request) {
+            guard !isEmptyQuery, matches?.request != request else { return }
+            do {
+                let entries = try await worker.results(for: query, in: scope)
+                try Task.checkCancellation()
+                matches = (request, entries)
+            } catch is CancellationError { return }
+            catch { assertionFailure("Unexpected Settings search error: \(error)") }
+        }
     }
 
-    public var body: some View {
+    @ViewBuilder private func content(_ results: [SettingsSearchEntry]) -> some View {
         if results.isEmpty {
             ContentUnavailableView.search(text: query)
         } else {

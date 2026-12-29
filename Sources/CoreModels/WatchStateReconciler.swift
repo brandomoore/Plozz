@@ -1220,6 +1220,10 @@ public actor WatchStateReconciler {
             let key = mutation.traktIdempotencyKey(dayBucket: WatchMutation.dayBucket(for: mutation.capturedAt))
             if state.appliedTrakt[key] != nil {
                 mutation.traktPending = false
+                // A previous write can have succeeded while its history reload failed.
+                if mutation.isExplicitReset && mutation.played == true && !permitsSourceHistory() {
+                    trackerHistoryChanged = true
+                }
                 FanoutDiagnostics.emit("drain.trakt canonical=\(mutation.canonicalMediaID) -> skip(already applied this day)")
             } else {
                 do {

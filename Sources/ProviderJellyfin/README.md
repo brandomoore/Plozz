@@ -552,10 +552,13 @@ it a quality bonus for that rate alone. The detailed file has both video frame
 rate and audio sample rate; the sparse one lacks both and has no video bitrate.
 All-sparse inventories retain their normal ranking. This does not reorder the
 picker, override a remembered or explicit file, or permit a different file at
-negotiation.
+negotiation. Automatic and First from Server may start a separate negotiation
+for another file under [playback recovery](../FeaturePlayback/README.md).
 Mobile download selection requests file details only for the chosen titles.
 Local trailers and special features use projected counts to skip empty legacy
 routes; an omitted count is not evidence that the list is empty.
+For items with a `Remux` object, trailer discovery and extras always consult
+`LocalTrailers`: generated trailers can exist despite a zero catalog count.
 
 Play and explicitly opening Version use `playbackItem(id:)`, which requests this
 inventory for movies and episodes and requires it to succeed. Each version retains

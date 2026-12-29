@@ -135,6 +135,10 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         guard statsEnabled else { return }
         statsLock.lock(); liveCount = 0; liveCostBytes = 0; statsLock.unlock()
     }
+    // The first 4K TV schedules three cores. Decoding and poster composition
+    // run concurrently; two workers in each lane can crowd out remote input.
+    static let artworkWorkersPerLane = HardwarePerformanceTier.resolve().isLegacy ? 1 : 2
+
     /// Dedicated, bounded queue for the *synchronous* image decode
     /// (`CGImageSourceCreateThumbnailAtIndex` / `preparingForDisplay`). This work
     /// is CPU-bound, and running it inside `Task.detached` executes it directly on
@@ -150,7 +154,7 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
     /// `.userInitiated` so it is scheduled ahead of background warming.
     private static let decodeQueueFG: OperationQueue = {
         let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 2
+        queue.maxConcurrentOperationCount = artworkWorkersPerLane
         queue.qualityOfService = .userInitiated
         return queue
     }()
@@ -159,7 +163,7 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
     /// prewarm storm can never make a visible card's decode wait behind it.
     private static let decodeQueueBG: OperationQueue = {
         let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 2
+        queue.maxConcurrentOperationCount = artworkWorkersPerLane
         queue.qualityOfService = .utility
         return queue
     }()

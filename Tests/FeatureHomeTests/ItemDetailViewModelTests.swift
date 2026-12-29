@@ -38,6 +38,33 @@ private struct DetailRecommendations: RelatedTitlesProviding {
 
 @MainActor
 final class ItemDetailViewModelTests: XCTestCase {
+    func testNumberedTrackerWatchRespectsSeriesOrderingWhenEpisodeOmitsIt() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer", observations: [
+            .init(recordID: "watch", kind: .episode,
+                  identities: [.external(source: "series-tmdb:s1e2", value: "100"),
+                               .external(source: "tmdb:s1e2", value: "200")],
+                  season: 1, episode: 2, requiresExactEpisodeIdentity: true, fact: .watched(at: nil))
+        ], expectedCount: 1)])
+        for ordering in [EpisodeOrdering.dvd, .absolute, .aired] {
+            var show = series("show")
+            show.providerIDs = ["Tmdb": "100"]
+            show.episodeOrdering = ordering
+            let provider = FakeMediaProvider(allItems: [show])
+            provider.trackerWatchHistory = history
+            provider.childrenByParent = [
+                "show": [season("s1", "Season 1")],
+                "s1": [MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 2)]
+            ]
+            let vm = ItemDetailViewModel(provider: provider, itemID: show.id)
+            defer { vm.suspendEnrichment() }
+            await vm.load()
+            await vm.loadEpisodes(for: "s1")
+            let episode = try XCTUnwrap(vm.seasonEpisodes["s1"]?.first)
+            XCTAssertEqual(episode.isPlayed, ordering == .aired, "\(ordering)")
+        }
+    }
+
     func testTrackerHistoryReprojectsSeedAndEveryPlaybackSourceWithoutLosingFavorites() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let provider = FakeMediaProvider(allItems: [])
@@ -314,6 +341,51 @@ final class ItemDetailViewModelTests: XCTestCase {
         await fulfillment(of: [cancelled], timeout: 1)
         XCTAssertNil(external.seenItem)
         XCTAssertEqual(vm.state.value?.item.usesProviderRatings, false)
+    }
+
+    func testMoviePointerRequiresLiveInventoryBeforeOfferingPlay() async throws {
+        let seed = MediaItem(id: "film", title: "Film", kind: .movie)
+        var pointer = seed
+        pointer.filePresentationEvidence = .streamPointer("r1")
+        let provider = FakeMediaProvider(allItems: [pointer])
+        provider.playbackInventoryRequiresEnrichment = true
+        let event = TitleReleaseEvent(kind: .theatrical, date: Date().addingTimeInterval(86400), regionCode: "US")
+        let vm = ItemDetailViewModel(provider: provider, itemID: seed.id, initialItem: seed,
+                                     movieAvailabilityResolver: { _, region in
+                                         ExternalTitleAvailability(regionCode: region, releaseEvents: [event])
+                                     }, availabilityRegionCode: "US",
+                                     sourceAccountID: "server", onlineTrailerResolver: { _ in [] })
+        defer { vm.suspendEnrichment() }
+        XCTAssertEqual(vm.movieStreamCheck(for: seed), .checking)
+        await vm.load()
+        let item = try XCTUnwrap(vm.state.value?.item)
+        XCTAssertEqual(vm.movieStreamCheck(for: item), .checking)
+        XCTAssertNil(vm.movieStreamCheck(for: item.taggingSource("other")))
+        XCTAssertNil(vm.movieStreamCheck(for: seed), "Ordinary files do not need a second lookup.")
+        provider.playbackItemHandler = { _ in throw URLError(.timedOut) }
+        await vm.checkMovieStreams(for: item)
+        XCTAssertEqual(vm.movieStreamCheck(for: item), .failed)
+        await vm.loadUnavailableMovieRelease(for: item)
+        XCTAssertNil(vm.unavailableMovieRelease)
+        XCTAssertFalse(vm.hasNoPlaybackStreams(for: item))
+        provider.playbackItemHandler = { _ in throw StreamingQualityError.noStreams }
+        await vm.checkMovieStreams(for: item)
+        XCTAssertTrue(vm.hasNoPlaybackStreams(for: item))
+        XCTAssertEqual(vm.movieStreamCheck(for: item), .unavailable)
+        await vm.loadUnavailableMovieRelease(for: item)
+        XCTAssertEqual(vm.unavailableMovieRelease?.releaseEvents, [event])
+        provider.playbackItemHandler = { _ in
+            var available = seed
+            available.filePresentationEvidence = .resolved("r1")
+            available.versions = [.init(id: "real")]
+            return available
+        }
+        await vm.retryPlaybackInventory(for: item)
+        let available = try XCTUnwrap(vm.state.value?.item)
+        XCTAssertFalse(vm.hasNoPlaybackStreams(for: available))
+        XCTAssertNil(vm.movieStreamCheck(for: available))
+        XCTAssertNil(vm.unavailableMovieRelease)
+        XCTAssertEqual(available.versions.map(\.id), ["real"])
     }
 
     func testConfirmedNoStreamsReplacesStaleInventoryAndExplicitRetryCanRecover() async throws {

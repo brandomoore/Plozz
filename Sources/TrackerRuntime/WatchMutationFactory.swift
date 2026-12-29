@@ -6,6 +6,93 @@ import CoreModels
 /// produce identical, cross-server-correct intents. Centralised so the target
 /// derivation and Trakt-mirror policy live in exactly one place.
 public enum WatchMutationFactory {
+    /// Containers have no scrobble identity. Resolve the selection before
+    /// enqueueing anything, using only this viewer's actual library episodes.
+    @MainActor
+    package static func markTrackerEpisodes(
+        item: MediaItem, context: MediaItemActionContext, accountID: String, provider: any MediaProvider,
+        destination: HistoryRemovalSyncHandling.Destination,
+        trackerEdit: (MediaItem, Bool, Date) -> TrackerHistoryEdit?,
+        validate: () throws -> Void
+    ) async throws {
+        let capturedAt = Date()
+        try validate()
+        guard item.sourceAccountID == nil || item.sourceAccountID == accountID,
+              let seriesID = item.kind == .series ? item.id : item.seriesID, !seriesID.isEmpty,
+              destination.scope.accounts.contains(where: { $0.accountID == accountID }),
+              let history = provider.trackerWatchHistory, history.enabled else { throw AppError.accessRestricted }
+        func belongs(_ row: MediaItem) -> Bool {
+            (row.sourceAccountID == nil || row.sourceAccountID == accountID) &&
+                (row.libraryID == nil || item.libraryID == nil || row.libraryID == item.libraryID) &&
+                (row.seriesID == nil || row.seriesID == seriesID)
+        }
+        let series = try await provider.item(id: seriesID)
+        try validate()
+        guard series.id == seriesID, series.kind == .series, belongs(series) else { throw AppError.accessRestricted }
+        var episodes: [MediaItem] = []
+        var seasons: [String] = []
+        if item.kind == .episode {
+            guard let end = context.orderedSiblings.firstIndex(where: { $0.id == item.id }) else {
+                throw AppError.invalidResponse
+            }
+            let prefix = context.orderedSiblings[...end]
+            guard prefix.allSatisfy({ belongs($0) && $0.kind == .episode && $0.seriesID == seriesID &&
+                $0.seasonID == item.seasonID }) else { throw AppError.accessRestricted }
+            episodes = Array(prefix)
+        }
+        if item.kind == .season {
+            seasons = [item.id]
+        } else if item.kind == .series || !context.precedingContainerIDs.isEmpty {
+            let children = try await provider.children(of: seriesID)
+            try validate()
+            let available = children.filter { $0.kind == .season && belongs($0) }.map(\.id)
+            if item.kind == .series {
+                seasons = available
+                episodes = children.filter { $0.kind == .episode && belongs($0) }
+            } else {
+                guard Set(context.precedingContainerIDs).isSubset(of: available),
+                      !context.precedingContainerIDs.contains(where: { $0 == item.seasonID }) else {
+                    throw AppError.accessRestricted
+                }
+                seasons = context.precedingContainerIDs
+            }
+        }
+        for season in seasons {
+            let rows = try await provider.episodes(inSeason: season, ofSeries: seriesID)
+            try validate()
+            episodes += rows.filter { belongs($0) && ($0.seasonID == nil || $0.seasonID == season) }
+        }
+        var seen = Set<String>()
+        var eligible: [MediaItem] = []
+        var rejected = false
+        for var episode in episodes where episode.kind == .episode {
+            guard !episode.id.isEmpty, episode.locallyValidatedPlayableSource, !episode.opensExternalSource,
+                  MediaItemActionCatalog.supportsTrackerOnlyAction(.markWatched, item: episode),
+                  episode.seasonNumber != nil, episode.episodeNumber != nil else { continue }
+            episode.sourceAccountID = accountID
+            episode.seriesID = seriesID
+            episode.providerIDs.mergeSeriesProviderIDs(from: series.providerIDs)
+            if episode.episodeOrdering == nil { episode.episodeOrdering = series.episodeOrdering }
+            eligible.append(episode)
+            guard !history.project(episode).isPlayed,
+                  var mutation = playedToggle(item: episode, played: true, primaryAccountID: accountID,
+                                              crossServerSync: false, capturedAt: capturedAt),
+                  seen.insert(mutation.coalesceKey).inserted else { continue }
+            try validate()
+            mutation.discardSourceDelivery()
+            mutation.trackerEdit = trackerEdit(episode, true, capturedAt)
+            if !(await destination.outbox.enqueue(mutation.bindingServerScope(destination.scope))) { rejected = true }
+        }
+        if !seen.isEmpty { await destination.outbox.drain() }
+        try validate()
+        if rejected || eligible.isEmpty { throw AppError.invalidResponse }
+        if item.kind == .series {
+            TrackerWatchHistory.SeriesSelection(
+                history: history, source: .init(accountID: accountID, itemID: seriesID), episodes: eligible
+            ).post()
+        }
+    }
+
     /// Considered "finished" at or above this watched percentage — finishing marks
     /// the title played, clears resume, and offers the report to eligible trackers.
     public static let finishedThreshold = PlaybackProgress.finishedThreshold

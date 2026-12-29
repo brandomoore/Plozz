@@ -281,7 +281,7 @@ struct MainTabView: View {
                 .accessibilityHidden(true)
                 .onChange(of: runtime.topShelf.authorizationID, initial: true) { _, authorization in
                     guard authorization != nil else { return }
-                    runtime.homeViewModel.existingValue(forKey: runtime.modelKey)?.publishCurrentContent()
+                    runtime.homeViewModel.existingValue(forKey: runtime.scopeKey)?.publishCurrentContent()
                 }
         }
     }
@@ -378,7 +378,7 @@ struct MainTabView: View {
     /// aggregation. Constructed with the active profile's namespace by
     /// `RootView` (same lifecycle as `homeLayoutStore`).
     let homeContentStore: HomeContentStoring
-    let watchlistHasItems: () -> Bool?
+    let watchlistAvailability: () -> (hasItems: Bool, hasTitles: Bool)?
     private var ratingsProvider: any ExternalRatingsProviding { syncServices.ratingsProvider }
     private var trakt: TraktService { syncServices.trakt }
     private var simkl: SimklService { syncServices.simkl }
@@ -973,11 +973,9 @@ struct MainTabView: View {
     }
 
     private func refreshWatchlistNavigation() {
-        if let hasItems = watchlistHasItems() {
-            navigationStyleModel.hasWatchlistItems = hasItems
-            navigationStyleModel.hasWatchlistTitles = upcomingWatchlist().contains {
-                $0.kind == .movie || $0.kind == .series
-            }
+        if let availability = watchlistAvailability() {
+            navigationStyleModel.hasWatchlistItems = availability.hasItems
+            navigationStyleModel.hasWatchlistTitles = availability.hasTitles
         }
     }
 
@@ -1721,7 +1719,10 @@ struct MainTabView: View {
 
             RetainedLiveTVDestination(
                 isActive: showsLiveTV,
-                preloads: activeNavigationDestinations.contains(.liveTV) && isLiveTVProfileAuthorized()
+                preloads: activeNavigationDestinations.contains(.liveTV) && isLiveTVProfileAuthorized(),
+                waitForPreload: { [homeRuntime] in
+                    if HardwarePerformanceTier.resolve().isLegacy { try await homeRuntime.waitForBackgroundWork() }
+                }
             ) {
                 LiveTVShellDestination(
                     isActive: showsLiveTV,
@@ -2136,7 +2137,7 @@ struct MainTabView: View {
         )
         .environment(\.themeMusicPreviewResolver, {
             try await ThemeMusicPreviewResolver.resolve(
-                content: homeRuntime.homeViewModel.existingValue(forKey: homeRuntime.modelKey)?.state.value,
+                content: homeRuntime.homeViewModel.existingValue(forKey: homeRuntime.scopeKey)?.state.value,
                 accounts: currentAccounts()
             )
         })
@@ -2197,8 +2198,10 @@ struct MainTabView: View {
             railSelectionRaw = NavigationRailDestination.music.storageValue
             libraryNavigationEntryOverride = .music
         }
-        .task(id: accounts.map(\.account.id)) {
-            await homeRuntime.startupWorkGate.waitUntilReleased()
+        .task(id: accounts.map(\.account.id), priority: .utility) {
+            do { try await homeRuntime.waitForBackgroundWork() }
+            catch is CancellationError { return }
+            catch { assertionFailure("Unexpected Home navigation error: \(error)"); return }
             guard !Task.isCancelled else { return }
             onWarmIdentityIndex()
         }
@@ -2215,7 +2218,9 @@ struct MainTabView: View {
             // initial live rows settle (or the startup fallback expires) so the
             // Home page always wins the launch network/CPU. The synchronous seed
             // above already shows the tab; the probe only refreshes its presence.
-            await homeRuntime.startupWorkGate.waitUntilReleased()
+            do { try await homeRuntime.waitForBackgroundWork() }
+            catch is CancellationError { return }
+            catch { assertionFailure("Unexpected Home navigation error: \(error)"); return }
             guard !Task.isCancelled, scenePhase == .active else { return }
             await musicAvailability.probe(accounts: accounts, visibility: homeVisibility.visibility)
             guard showsMusicDestination else { return }

@@ -169,6 +169,16 @@ the published integration commit omitted it. Its history has not been rewritten.
   and explicit side-by-side Apple TV build names, adapted from
   [#588](https://github.com/brandomoore/Plozz/pull/588).
 
+## pkajaba
+
+2 merged or adopted PRs. [Profile](https://github.com/pkajaba)
+
+- Automatic Picture in Picture for playing videos on iPhone and iPad,
+  including the per-profile setting, Settings search, and regression tests:
+  [#614](https://github.com/brandomoore/Plozz/pull/614).
+- Keeping the Apple TV playback timeline left to right in right-to-left layouts:
+  [#651](https://github.com/brandomoore/Plozz/pull/651).
+
 ## Fletcher-Alderton
 
 1 merged or adopted PR. [Profile](https://github.com/Fletcher-Alderton)
@@ -185,14 +195,6 @@ the published integration commit omitted it. Its history has not been rewritten.
 - Preventing an Apple TV crash when opening Playback Info:
   [#525](https://github.com/brandomoore/Plozz/pull/525), integrated in
   [0e56040387](https://github.com/brandomoore/Plozz/commit/0e56040387e25f73833590636c563ffc5128b4c1).
-
-## pkajaba
-
-1 merged or adopted PR. [Profile](https://github.com/pkajaba)
-
-- Automatic Picture in Picture for playing videos on iPhone and iPad,
-  including the per-profile setting, Settings search, and regression tests:
-  [#614](https://github.com/brandomoore/Plozz/pull/614).
 
 ## sumps71
 

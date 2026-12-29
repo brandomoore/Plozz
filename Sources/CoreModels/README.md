@@ -24,7 +24,8 @@ uses the same gate for music and has no durable video destination.
 consent and delivery receipts. Ongoing imports target `.mediaShare` accounts
 only. Mixed or server-only grants cannot run, including grants saved before
 this restriction. Reviewed one-time imports and playback reporting are independent.
-Enrollment excludes existing tracker observations; it does not backfill. The
+New enrollments include existing watches and resumes for the selected categories.
+Legacy grants that excluded existing observations retain that baseline. The
 direct Settings entry reads a complete tracker baseline on opt-in, then rechecks
 it through the same scope and grant fences as enrollment from a comparison.
 It does not need to inventory or modify managed servers. New forward resume updates and watched completion may
@@ -37,6 +38,11 @@ Confirmed write readbacks and already-matching resume observations establish
 proof. Independent destination changes, rewinds, incompatible runtimes, competing
 tracker records and active playback remain protected. Every continuation still
 uses the existing fresh-tracker, scope and dispatch-time baseline checks.
+
+An unmatched observation remains eligible on a later sync when the selected
+share's index has a candidate for the item or its parent series. The index
+only triggers comparison; it never authorizes a write. Older review receipts
+do not distinguish missing items from conflicts and remain held for review.
 Uncertain targets stay held until readback proof and all receipts are durable.
 An explicit reviewed import can restore continuation for its original enabled
 grant; revoked or replacement grants cannot inherit that approval. Legacy
@@ -567,7 +573,10 @@ joining another file's channel count to the winning codec. Companion text omits 
 facts, retaining edition/source quality, size, bit depth and bitrate/runtime.
 The smaller badges sit below the release filename and wrap for narrow widths
 and Dynamic Type. The dialog uses native rounded rectangle buttons rather than
-capsules. Every version picker shares `CoreUI.MediaVersionChoiceButton`.
+capsules. TV and mobile version cards share `CoreUI.MediaVersionChoiceButton`.
+`PickerPresentation.serverDescription` keeps usable provider text separate from
+the filename. The profile's `useServerVersionFormatting` preference only affects
+display; a missing or unsafe description leaves the standard card intact.
 Audio-language chips list reported languages, not an assertion that no other
 languages exist. Providers can supplement stream language codes with explicitly
 named source-description languages via `MediaSourceDisplayName.declaredAudioLanguages`.
@@ -643,7 +652,9 @@ the first-use mode choice.
 
 `SeriesTrackPreferenceStore` retains its existing profile-scoped storage key for
 compatibility, including profile transfer. It stores series audio/subtitles,
-movie audio, and explicit movie/series `VideoZoomPreference` choices. Zoom is a
+movie audio, and explicit movie/series `VideoZoomPreference` choices. Only zoom
+keys include the device type. Legacy unscoped zoom is ignored because its origin
+is unknown; audio and subtitle keys remain shared. Zoom is a
 typed mode plus a clamped Custom percentage, never a detected picture rectangle.
 Missing zoom fields in older records leave track memory intact; automatic defaults
 and temporary capability fallbacks are not saved. Invalid stored data is logged

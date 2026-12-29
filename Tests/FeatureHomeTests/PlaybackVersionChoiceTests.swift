@@ -68,6 +68,21 @@ final class PlaybackVersionChoiceTests: XCTestCase {
         }
     }
 
+    func testAutomaticUsesFreshEpisodeIdentityForSparseSeed() async throws {
+        settings.settings.versionSelectionMode = .automatic
+        let seed = MediaItem(id: "pilot", title: "Pilot", kind: .episode)
+        var full = seed
+        full.parentTitle = "Example"
+        full.seasonNumber = 1
+        full.episodeNumber = 1
+        full.versions = [
+            MediaVersion(id: "movie", fileName: "Example.The.Movie.mkv", isDefault: true),
+            MediaVersion(id: "episode", fileName: "Example.S01E01.mkv")
+        ]
+        let selected = try await start(seed, provider: FakeMediaProvider(allItems: [full])).value
+        XCTAssertEqual(selected.selectedVersionID, "episode")
+    }
+
     func testColdSingleVersionSeedWaitsForInventoryBeforeFirstAndEveryTimePicker() async throws {
         for mode: PlaybackVersionSelectionMode? in [nil, .askEveryTime, .automatic, .serverOrder] {
             settings.settings.versionSelectionMode = mode

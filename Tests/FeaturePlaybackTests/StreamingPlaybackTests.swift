@@ -11,6 +11,105 @@ import UIKit
 
 @MainActor
 final class StreamingPlaybackTests: XCTestCase {
+    private func recoveryPlayer(
+        provider: QualityPlaybackProvider, mode: PlaybackVersionSelectionMode = .automatic,
+        explicit: Bool = false, profile: String = UUID().uuidString, episode: Bool = false
+    ) -> (PlayerViewModel, QualityEngine) {
+        var item = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 1_440)
+        item.sourceAccountID = "test"
+        item.versions = ["first", "second", "third", "fourth"].map {
+            MediaVersion(id: $0, height: 1080, sizeBytes: 1_500_000_000, duration: 1_440, videoCodec: "h264")
+        }
+        if episode {
+            item.kind = .episode
+            item.seasonNumber = 1
+            item.episodeNumber = 2
+            item.versions[2].height = 2160
+            item.versions[2].fileName = "Series.S01E02.mkv"
+        }
+        item.selectedVersionID = "first"
+        item.explicitVersionSelection = explicit
+        var settings = PlaybackSettings.default
+        settings.versionSelectionMode = mode
+        let engine = QualityEngine()
+        let player = PlayerViewModel(
+            provider: provider, itemID: item.id, mediaSourceID: item.selectedVersionID, episodeItem: item,
+            playbackSettings: settings, streamingOptions: .init(quality: .original), subtitleProfileID: profile,
+            startPosition: 300, engineFactory: .init(makeNative: { _ in engine })
+        )
+        return (player, engine)
+    }
+
+    func testAutomaticDiscardsPlaceholderBeforeEngineAndRemembersFailureOnlyInProfile() async {
+        let provider = QualityPlaybackProvider(kind: .jellyfin)
+        await provider.setPlaceholder("first")
+        let profile = UUID().uuidString
+        for scope in [profile, profile, UUID().uuidString] {
+            let (player, engine) = recoveryPlayer(provider: provider, profile: scope)
+            await player.load()
+            XCTAssertEqual(engine.loadedRequests.map(\.item.selectedVersionID), ["second"])
+            XCTAssertEqual(engine.positions, [PlaybackSettings.default.resumeRewindInterval.applied(to: 300)])
+            await player.stop()
+        }
+        let calls = await provider.calls
+        XCTAssertEqual(calls.map(\.source), ["first", "second", "second", "first", "second"])
+        XCTAssertTrue(calls.allSatisfy { $0.options == calls.first?.options })
+        let released = await provider.released
+        XCTAssertEqual(released.filter { $0 == "quality-1" }.count, 1)
+        let reports = await provider.playbackReports
+        XCTAssertFalse(reports.contains { $0.progress.playSessionID == "report-1" })
+    }
+
+    func testServerOrderRecoversInProviderOrderEvenWithHigherQualityLabeledEpisodeLater() async {
+        let provider = QualityPlaybackProvider(kind: .jellyfin)
+        await provider.setPlaceholder("first")
+        let profile = UUID().uuidString
+        for _ in 0..<2 {
+            let (player, engine) = recoveryPlayer(provider: provider, mode: .serverOrder, profile: profile, episode: true)
+            await player.load()
+            XCTAssertEqual(engine.loadedRequests.map(\.item.selectedVersionID), ["second"])
+            await player.stop()
+        }
+        let calls = await provider.calls
+        XCTAssertEqual(calls.map(\.source), ["first", "second", "second"])
+    }
+
+    func testRecoveryIsBoundedAndDoesNotReplaceExplicitVersions() async {
+        for (mode, explicit, failure, expected) in [
+            (PlaybackVersionSelectionMode.automatic, false, StreamingQualityError.sourceUnavailable, ["first", "second", "third"]),
+            (.automatic, true, .sourceUnavailable, ["first"]),
+            (.serverOrder, false, .sourceUnavailable, ["first", "second", "third"]),
+            (.serverOrder, true, .sourceUnavailable, ["first"]),
+            (.askEveryTime, true, .sourceUnavailable, ["first"]),
+            (.serverOrder, false, .serverHTTP(429), ["first"]),
+            (.automatic, false, .permissionDenied, ["first"]),
+            (.automatic, false, .serverHTTP(429), ["first"])
+        ] {
+            let provider = QualityPlaybackProvider(kind: .jellyfin)
+            await provider.setPreparationFailure(failure)
+            let (player, engine) = recoveryPlayer(provider: provider, mode: mode, explicit: explicit)
+            await player.load()
+            let calls = await provider.calls
+            XCTAssertEqual(calls.compactMap(\.source), expected)
+            XCTAssertTrue(engine.loadedRequests.isEmpty)
+            await player.stop()
+        }
+    }
+
+    func testAutomaticDoesNotRetryLegitimateShortSilentOrConvertedFiles() async {
+        let cases: [(Double, Int64, Bool)] = [(120, 24_000_000, false), (1_440, 1_200_000_000, false), (120, 29_947, true)]
+        for (duration, size, converted) in cases {
+            let provider = QualityPlaybackProvider(kind: .jellyfin)
+            await provider.setPlaceholder("first", duration: duration, size: size, converted: converted)
+            let (player, engine) = recoveryPlayer(provider: provider)
+            await player.load()
+            let calls = await provider.calls
+            XCTAssertEqual(calls.map(\.source), ["first"])
+            XCTAssertEqual(engine.loadedRequests.count, 1)
+            await player.stop()
+        }
+    }
+
     func testSubtitleFallbackWaitsForVideoAndSkipsExistingLanguage() async {
         for language in ["fr", "en"] {
             let engine = QualityEngine()
@@ -2476,7 +2575,11 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         let forceTranscode: Bool
     }
     struct Report: Sendable { let progress: PlaybackProgress; let event: PlaybackEvent }
-    nonisolated let kind: ProviderKind = .plex
+    nonisolated let kind: ProviderKind
+    private var placeholder: (id: String, duration: Double, size: Int64, converted: Bool)?
+    func setPlaceholder(_ id: String, duration: Double = 120, size: Int64 = 29_947, converted: Bool = false) {
+        placeholder = (id, duration, size, converted)
+    }
     nonisolated let session = UserSession(
         server: .init(id: "server", name: "Server", baseURL: URL(string: "https://fixture.test")!, provider: .plex),
         userID: "user", userName: "User", deviceID: "device", accessToken: "fixture"
@@ -2516,7 +2619,10 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         movieContainer = container
     }
     private var gate: QualityDecisionGate?
-    init(gate: QualityDecisionGate? = nil) { self.gate = gate }
+    init(gate: QualityDecisionGate? = nil, kind: ProviderKind = .plex) {
+        self.gate = gate
+        self.kind = kind
+    }
     func installGate(_ gate: QualityDecisionGate) { self.gate = gate }
     func setMaintenanceGate(_ gate: QualityDecisionGate) { maintenanceGate = gate }
     func setStartReportGate(_ gate: QualityDecisionGate) { startReportGate = gate }
@@ -2572,6 +2678,13 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         request.streamingOptions = streaming
         request.playSessionID = "report-\(sequence)"
         request.streamingSessionID = "quality-\(sequence)"
+        if let placeholder, mediaSourceID == placeholder.id {
+            request.item.runtime = placeholder.duration
+            request.sourceMetadata = .init(fileSizeBytes: placeholder.size)
+            request.isTranscoding = placeholder.converted
+            request.deliveryMode = placeholder.converted ? .transcode : .directPlay
+            request.audioTracks = []
+        }
         request.negotiatedStreamingVideoCodec = negotiatedCodec
         if burnedSubtitle, calls.count > 1 || ordinaryCalls > 0 {
             request.burnedInSubtitleTrackID = nil

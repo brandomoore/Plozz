@@ -85,6 +85,31 @@ final class WatchlistModelTests: XCTestCase {
         XCTAssertTrue(row.ownershipPresentation().canPlay)
     }
 
+    func testUpcomingAvailabilityFollowsLocalScopeAndAliasPresentationWithoutResolvingCards() throws {
+        let model = WatchlistModel()
+        try model.activate(profileID: "p")
+        let id = MediaAliasID()
+        try model.add(profileID: "p", aliasID: id, kind: .movie)
+        let item = MediaItem(id: "film", title: "Film", kind: .movie, sourceAccountID: "server")
+        func hasTitles(_ scope: String, aliases: MediaAliasSnapshot = .empty) throws -> Bool {
+            let union = model.union(
+                profileID: "p", nativeView: .empty, aliasSnapshot: aliases, enabledDestinationIDs: []
+            )
+            return try model.hasUpcomingTitles(
+                profileID: "p", union: union, aliasSnapshot: aliases, localPresentationScope: scope
+            )
+        }
+        XCTAssertFalse(try hasTitles("current"))
+        model.retainLocalPresentation(item, aliasID: id, scope: "current")
+        XCTAssertTrue(try hasTitles("current"))
+        XCTAssertFalse(try hasTitles("rotated"))
+        XCTAssertFalse(try hasTitles("current"))
+        let record = try XCTUnwrap(MediaAliasRecord(
+            id: id, kind: .movie, presentation: MediaAliasPresentation(title: "Film")
+        ))
+        XCTAssertTrue(try hasTitles("rotated", aliases: MediaAliasSnapshot(records: [record])))
+    }
+
     func testRemovingOrChangingScopeDiscardsRetainedOwnership() throws {
         let model = WatchlistModel()
         let aliasID = MediaAliasID()

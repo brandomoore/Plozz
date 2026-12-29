@@ -332,10 +332,17 @@ final class MacLibraryTests: XCTestCase {
         session.restore { store }
         XCTAssertTrue(session.needsUnlock)
         XCTAssertNil(session.library)
+        let (window, host) = profileChooserWindow(session)
+        defer { window.close() }
+        _ = try await renderedPoint("4-digit PIN", in: host, capture: "Startup-PIN")
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertNil(session.viewer)
         let request = try XCTUnwrap(session.unlockRequest)
         do { try await session.unlock(request, pin: "1235"); XCTFail("Incorrect PIN opened the profile") }
         catch AppError.accessRestricted {}
-        session.unlockRequest = nil
+        try click(window, at: CGPoint(x: host.bounds.width - 32, y: host.bounds.height - 32))
+        _ = try await renderedPoint("Profiles", in: host)
+        XCTAssertNil(session.unlockRequest)
         do { try await session.unlock(request, pin: "1234"); XCTFail("A cancelled request was accepted") }
         catch AppError.accessRestricted {}
         XCTAssertNil(session.library)
@@ -772,21 +779,16 @@ final class MacLibraryTests: XCTestCase {
         let store = try XCTUnwrap(session.store)
         let request = try XCTUnwrap(session.plexHome.pending)
         let account = try XCTUnwrap(request.members.first)
-        let window = offscreenWindow(size: .init(width: 900, height: 620))
+        let (window, host) = profileChooserWindow(session)
         defer { window.close(); session.cancelPlexSwitch(); session.library?.deactivate() }
-        window.contentView = NSHostingView(rootView: MacRootView(session: session)
-            .defaultAppStorage(session.cloud.defaults).environment(\.locale, Locale(identifier: "en_US")))
-        window.orderBack(nil)
-        try await waitForSheet(window, open: true)
-        let sheet = try XCTUnwrap(window.attachedSheet)
-        let host = try XCTUnwrap(sheet.contentView)
         let online = try await renderedPoint("Go Online", in: host, capture: "Plex-Offline")
+        XCTAssertNil(window.attachedSheet)
         XCTAssertTrue(http.sentPaths.isEmpty)
-        try click(sheet, at: online)
+        try click(window, at: online)
         _ = try await renderedPoint("Check your connection", in: host, capture: "Plex-Connection")
         XCTAssertNil(request.rejectedAccount)
         http.error = nil
-        try click(sheet, at: await renderedPoint("Retry", in: host))
+        try click(window, at: await renderedPoint("Retry", in: host))
         let signIn = try await renderedPoint("Sign In Again", in: host, capture: "Plex-Reconnect")
         XCTAssertEqual(request.rejectedAccount, account)
         XCTAssertTrue(http.sentHeaders.last?["X-Plex-Token"] == "server-0")
@@ -795,8 +797,8 @@ final class MacLibraryTests: XCTestCase {
         pending.stub(pathSuffix: "/api/v2/pins", json: #"{"id":1,"code":"CODE"}"#)
         pending.stub(pathSuffix: "/api/v2/pins/1", json: #"{"id":1,"code":"CODE"}"#)
         session.plexHome.linkService = { PlexAuthService(deviceID: $0, http: pending, probeHTTP: pending) }
-        try click(sheet, at: signIn)
-        let heading = try await renderedPoint("Link your Plex account", in: host)
+        try click(window, at: signIn)
+        _ = try await renderedPoint("Link your Plex account", in: host)
         let detector = try XCTUnwrap(CIDetector(ofType: CIDetectorTypeQRCode, context: nil))
         let qrDeadline = ContinuousClock.now + .seconds(5)
         while true {
@@ -809,7 +811,7 @@ final class MacLibraryTests: XCTestCase {
             guard ContinuousClock.now < qrDeadline else { return XCTFail("Missing hosted Plex link code") }
             try await Task.sleep(for: .milliseconds(40))
         }
-        try click(sheet, at: .init(x: 34, y: heading.y))
+        try sendPINKey("\u{1b}", code: 53, to: window)
         let again = try await renderedPoint("Sign In Again", in: host)
         XCTAssertTrue(session.plexHome.pending === request)
         XCTAssertNil(session.viewer)
@@ -828,7 +830,7 @@ final class MacLibraryTests: XCTestCase {
         let fresh = StubHTTPClient()
         fresh.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"uuid":"member","title":"Morgan","protected":true}]}"#)
         session.plexHome.client = { PlexAuthClient(deviceProfile: .init(clientIdentifier: $0), http: fresh) }
-        try click(sheet, at: again)
+        try click(window, at: again)
         let deadline = ContinuousClock.now + .seconds(5)
         while session.plexHome.pending?.pinUser == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
@@ -842,12 +844,10 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertTrue(fresh.sentHeaders.first?["X-Plex-Token"] == "new-link")
         XCTAssertNil(session.library)
         XCTAssertNil(session.viewer)
-        let pinSheet = try XCTUnwrap(window.attachedSheet)
-        let pinHost = try XCTUnwrap(pinSheet.contentView)
-        _ = try await renderedPoint("Unlock", in: pinHost, capture: "Plex-Relink-PIN")
-        try click(pinSheet, at: .init(x: 34, y: pinHost.bounds.height - 34))
-        try await waitForSheet(window, open: false)
-        _ = try await renderedPoint("Profiles", in: XCTUnwrap(window.contentView))
+        _ = try await renderedPoint("Morgan", in: host, capture: "Plex-Relink-PIN")
+        XCTAssertNil(window.attachedSheet)
+        try sendPINKey("\u{1b}", code: 53, to: window)
+        _ = try await renderedPoint("Profiles", in: host)
         XCTAssertNil(session.viewer)
     }
 
@@ -855,13 +855,26 @@ final class MacLibraryTests: XCTestCase {
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"uuid":"member","title":"Morgan","protected":true}]}"#)
         let session = try restoredHome([.plex], http: http)
-        session.cancelPlexSwitch()
         let (window, host) = profileChooserWindow(session)
         defer { window.close() }
+        func focusedEditor() async throws -> NSTextView {
+            let deadline = ContinuousClock.now + .seconds(4)
+            while !(window.firstResponder is NSTextView), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            return try XCTUnwrap(window.firstResponder as? NSTextView)
+        }
+        _ = try await focusedEditor()
+        _ = try await renderedPoint("Morgan", in: host, capture: "Plex-Startup-PIN")
+        try click(window, at: CGPoint(x: host.bounds.width - 32, y: host.bounds.height - 32))
+        _ = try await renderedPoint("Profiles", in: host)
+        XCTAssertNil(session.viewer)
         try click(window, at: await renderedPoint("Morgan", in: host))
-        let unlock = try await renderedPoint("Unlock", in: host)
-        let name = try await renderedPoint("Morgan", in: host, capture: "Plex-Chooser-PIN")
-        XCTAssertGreaterThan(name.y - unlock.y, 90)
+        let editor = try await focusedEditor()
+        let name = try await renderedPoint("Morgan", in: host, capture: "Plex-Chooser-PIN") {
+            $0.y > editor.convert(editor.bounds, to: nil).midY
+        }
+        XCTAssertGreaterThan(name.y, editor.convert(editor.bounds, to: nil).midY)
         XCTAssertNil(window.attachedSheet)
         XCTAssertTrue(window.firstResponder is NSTextView)
         XCTAssertEqual(session.plexHome.pending?.pinUser?.id, "member")

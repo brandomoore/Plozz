@@ -361,7 +361,7 @@ final class MacDownloadNotificationTests: XCTestCase {
             }
             .background {
                 MacPageBackground()
-                MacPageTransition(stack: stack, depth: path.count, motion: .glide)
+                MacPageTransition(stack: stack, depth: path.count)
             }
         }
     }
@@ -662,21 +662,23 @@ final class MacDownloadNotificationTests: XCTestCase {
         try XCTUnwrap(window.attachedSheet).cancelOperation(nil)
         try await waitForSheet(window, open: false)
         XCTAssertTrue(navigation.path.isEmpty)
-        // The native column moves, not the heading inside the retained scroll view.
+        // The native column dissolves without moving the retained scroll view.
         var hit = host.hitTest(host.convert(show, from: nil))
         while let view = hit, !(view.superview is NSSplitView) { hit = view.superview }
         let column = try XCTUnwrap(hit?.layer)
         func checkTransition() async throws {
             let deadline = ContinuousClock.now + .seconds(3)
-            var moved = false
+            var blended = false
             while ContinuousClock.now < deadline {
-                if let transform = column.presentation()?.sublayerTransform {
-                    if transform.m11 > 1.001 { moved = true }
-                    else if moved && CATransform3DIsIdentity(transform) { return }
-                }
+                if let fade = column.animation(forKey: kCATransition) as? CATransition,
+                   fade.beginTime == 0 || column.convertTime(CACurrentMediaTime(), from: nil) < fade.beginTime + fade.duration {
+                    XCTAssertEqual(fade.type, .fade)
+                    XCTAssertTrue(CATransform3DIsIdentity(try XCTUnwrap(column.presentation()).sublayerTransform))
+                    blended = true
+                } else if blended { return }
                 try await Task.sleep(for: .milliseconds(10))
             }
-            XCTFail("The Downloads page did not animate into its final position")
+            XCTFail("The Downloads page did not finish dissolving")
         }
         try queueClick(window, at: show)
         try await checkTransition()

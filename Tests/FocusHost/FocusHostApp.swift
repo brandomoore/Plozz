@@ -236,6 +236,8 @@ struct FocusHostApp: App {
                         Color.clear
                     }
                 }
+            } else if ProcessInfo.processInfo.arguments.contains("--showcase-hardware") {
+                LiveShowcaseProbe()
             } else if ProcessInfo.processInfo.arguments.contains("--live-jellyfin-home") {
                 LiveJellyfinHomeFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--stale-showcase-entry") {

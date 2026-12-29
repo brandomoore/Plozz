@@ -51,6 +51,7 @@ the outdated result. A new TVDB title search uses the corrected episode evidence
     / posters / per-episode stills / logos, used only when configured. Within
     each language tier, wide heroes prefer HD originals before comparing votes.
 - `MetadataDiskCache` — caches both resolved artwork URLs and provider misses.
+  Cancelled lookups cannot record a miss or overwrite an existing URL with one.
   Lookups publish their answers in memory immediately. One writer batches
   changes for 250 ms from the first pending lookup, then saves the latest
   snapshot. Continuous browsing cannot restart the window. Ordinary `store`,

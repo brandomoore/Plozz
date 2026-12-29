@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / ".build/ui-probes"
 # SDK, probe scheme/target, fixtures (default first)
 PLATFORMS = {
-    "tv": ("tvos", "PlozzTVProbeTests", ("navigation", "rails", "detail", "appearance", "cards", "playback")),
+    "tv": ("tvos", "PlozzTVProbeTests", ("navigation", "rails", "showcase", "detail", "appearance", "cards", "playback")),
     **dict.fromkeys(("iphone", "ipad", "duo"),
                     ("ios", "PlozziOSProbeTests", ("settings", "navigation", "detail", "appearance", "cards", "playback"))),
     "mac": ("macos", "PlozzMacOffscreenTests", ("controls",)),

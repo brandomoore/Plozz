@@ -187,7 +187,23 @@ Native dismissals preserve progress where the provider supports it; Jellyfin
 Next Up exclusions and media-share history are local to Plozz. With sync off,
 the origin still controls the merged card, but other sources are left alone.
 
-In-progress movies, episodes and videos offer both **Mark as Watched** and
+With tracker-only history, **Mark as Watched** sends movies and episodes to
+the enabled trackers without changing server history. Season, series and
+**Mark Watched Up to Here** actions resolve library episodes first and skip
+episodes already watched in tracker history. They never send a container
+as a scrobble. Server resets and history removal stay unavailable in this mode.
+Search and Discover update loaded cards as tracker history changes. After a
+series selection, the card shows completion only when tracker history confirms
+every eligible episode in that library selection, not just a matching count.
+Live and restored episode rails apply tracker history after adding the parent
+show IDs, so reopening a season uses the same match as an in-place refresh.
+Continue Watching can resume a Trakt pause when the library supplies only
+matching show IDs and a single compatible season and episode number. This
+display match does not authorize imports, exports or server writes.
+Repeating an already delivered manual Trakt watch requests a refresh without
+recording another play that day.
+
+With server history, in-progress movies, episodes and videos offer both **Mark as Watched** and
 **Mark as Unwatched** in the shared TV/mobile menu. Mark as Unwatched resets
 completion and saved progress, as if the selected item had not been started.
 Home removes its in-progress card immediately and retains that reset while the

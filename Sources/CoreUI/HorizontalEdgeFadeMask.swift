@@ -1,6 +1,10 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
+package extension EnvironmentValues {
+    @Entry var plozzViewportFadesSidebar = false
+}
+
 /// Feathers only the LEADING edge, leaving the trailing edge hard.
 ///
 /// For a rail that scrolls out under fixed chrome (the navigation rail): content
@@ -53,6 +57,7 @@ public struct LeadingEdgeFadeMask: View {
 /// area and ignores the gutter, so the leftmost card would otherwise stop short
 /// of where the first card opened, under the sidebar.
 public struct PinnedSidebarLeadingFade<Content: View>: View {
+    @Environment(\.plozzViewportFadesSidebar) private var viewportFadesSidebar
     private let isActive: Bool
     private let inset: CGFloat
     private let verticalOverhang: CGFloat
@@ -78,7 +83,11 @@ public struct PinnedSidebarLeadingFade<Content: View>: View {
         // `isActive` is navigation-style state and stays stable across a detail
         // push. Branching on the live inset would replace every wrapped ScrollView
         // when the sidebar hides (64 → 0), losing row offsets and focus on Back.
-        if isActive {
+        if isActive && viewportFadesSidebar {
+            content
+                .safeAreaPadding(.leading, inset)
+                .modifier(RowSlotParking(pitch: cardPitch))
+        } else if isActive {
             content
                 .safeAreaPadding(.leading, inset)
                 .modifier(RowSlotParking(pitch: cardPitch))
@@ -168,7 +177,7 @@ struct RowSlotTargets: ScrollTargetBehavior {
 
 /// Retains a 10% glimpse under the icons, rising to solid near the first card.
 /// The same mask carries the floor through the overscan gutter.
-private struct PinnedSidebarFeather: View {
+package struct PinnedSidebarFeather: View {
     /// Where the first card's slot opens.
     let start: CGFloat
 
@@ -178,20 +187,25 @@ private struct PinnedSidebarFeather: View {
     static let width: CGFloat = 30
     static let trailingExtension: CGFloat = 18
 
-    var body: some View {
-        let clear = max(0, start - Self.lift - Self.width)
-        let solid = max(0, start - Self.lift) + Self.trailingExtension
+    package static func ramp(start: CGFloat) -> ClosedRange<CGFloat> {
+        max(0, start - lift - width)...(max(0, start - lift) + trailingExtension)
+    }
+
+    package static func opacity(at t: Double) -> Double { t * t * (3 - 2 * t) }
+
+    package var body: some View {
+        let ramp = Self.ramp(start: start)
         HStack(spacing: 0) {
-            Color.clear.frame(width: clear)
+            Color.clear.frame(width: ramp.lowerBound)
             LinearGradient(
                 stops: (0 ... 24).map { step in
                     let t = Double(step) / 24
-                    return Gradient.Stop(color: .black.opacity(t * t * (3 - 2 * t)), location: t)
+                    return Gradient.Stop(color: .black.opacity(Self.opacity(at: t)), location: t)
                 },
                 startPoint: .leading,
                 endPoint: .trailing
             )
-            .frame(width: solid - clear)
+            .frame(width: ramp.upperBound - ramp.lowerBound)
             Color.black
         }
         .background {

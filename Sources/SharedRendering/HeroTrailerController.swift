@@ -217,9 +217,15 @@ public final class HeroTrailerController {
     /// end-of-item advance on the same clock.
     public static func resolvedDuration(of url: URL) async -> TimeInterval? {
         let asset = AVURLAsset(url: url)
-        guard let duration = try? await asset.load(.duration) else { return nil }
-        let seconds = duration.seconds
-        return seconds.isFinite && seconds > 0 ? seconds : nil
+        do {
+            let seconds = try await asset.load(.duration).seconds
+            return seconds.isFinite && seconds > 0 ? seconds : nil
+        } catch {
+            let failure = error as NSError
+            let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError
+            HandoffDiagnostics.emit("trailer DURATION_FAILED code=\(failure.code) underlying=\(underlying?.code ?? 0)")
+            return nil
+        }
     }
 
     /// Whether this controller is already presenting `itemID` (so a hero→detail
@@ -728,6 +734,7 @@ public final class HeroTrailerController {
         isPlaying = true
         player.seek(to: .zero)
         player.play()
+        HandoffDiagnostics.emit("trailer PLAY_REQUESTED item=\(HandoffDiagnostics.correlationID(currentItemID))")
     }
 
     private func finishAmbientPlayback() {

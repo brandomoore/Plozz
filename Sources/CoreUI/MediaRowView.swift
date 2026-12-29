@@ -131,12 +131,32 @@ extension EnvironmentValues {
 @MainActor
 public final class StagedPosterShelf {
     private var physicalDirection: Int?
-    public init() {}
+    private let isDistant: @MainActor () -> Bool
+    let waitForUpgrade: @MainActor () async throws -> Void
+
+    public init(
+        isDistant: @escaping @MainActor () -> Bool = { false },
+        waitForUpgrade: @escaping @MainActor () async throws -> Void = {}
+    ) {
+        self.isDistant = isDistant
+        self.waitForUpgrade = waitForUpgrade
+    }
+
+    func waitUntilNearby() async throws {
+        while isDistant() {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try Task.checkCancellation()
+    }
 
     #if os(tvOS)
     public func record(
         _ heading: UIFocusHeading, from previous: (any UIFocusItem)?, to next: (any UIFocusItem)?, in shelf: UIView
     ) {
+        // At the lazy edge UIKit can transfer focus from a virtual item to its
+        // realized button before the row consumes the original heading.
+        if heading.isEmpty, physicalDirection != nil, let previous, let next,
+           shelf.contains(previous), shelf.contains(next) { return }
         physicalDirection = nil
         guard heading == .left || heading == .right, let previous, let next, previous !== next,
               shelf.contains(previous), shelf.contains(next) else { return }
@@ -151,19 +171,35 @@ public final class StagedPosterShelf {
 }
 
 public struct MediaRowView: View {
+    package static func focusReportMilliseconds(legacyShowcase: Bool) -> Int {
+        legacyShowcase ? 280 : 80
+    }
+
     @Environment(\.plozzStagedPosterShelf) private var stagedShelf
     @Environment(\.layoutDirection) private var layoutDirection
     private var stagedPosterShelf: StagedPosterShelf? {
-        presentation == .poster && !showsSeriesArtwork ? stagedShelf : nil
+        (presentation == .poster && !showsSeriesArtwork) || usesResumeWindow ? stagedShelf : nil
     }
     @Environment(\.plozzPrefersFlatCompositing) private var prefersFlatCompositing
     @Environment(\.plozzCardCaptionIsShowcase) private var isShowcase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    private var isLegacyShowcaseResume: Bool {
-        showsResumeChip && onCardFocused != nil && isShowcase && prefersFlatCompositing
+    @Environment(\.plozzCardFocusStyle) private var focusStyle
+    private var observesPosterFocus: Bool {
+        #if os(tvOS)
+        // Callback-only Home rows can use the poster's existing focus event.
+        // A placeholder handoff or an explicit focus request needs a writable binding.
+        isLegacyShowcase && !voiceOver && focusStyle.usesSystemEffect && cardStyle == .borderless
+            && initialFocusID == nil && !tracksLoadingFocus && !usesFocusEntryGate
+            && presentation != .episodeColumn && onRefocusComplete == nil
+        #else
+        false
+        #endif
+    }
+    private var isLegacyShowcase: Bool {
+        onCardFocused != nil && isShowcase && prefersFlatCompositing
     }
     private var usesResumeWindow: Bool {
-        isLegacyShowcaseResume && !voiceOver && !hasWidePersonalVideoSlots && defaultFocusID == nil
+        showsResumeChip && isLegacyShowcase && !voiceOver && !hasWidePersonalVideoSlots && defaultFocusID == nil
     }
 
     public enum Presentation: Equatable, Sendable {
@@ -336,7 +372,7 @@ public struct MediaRowView: View {
     @Environment(\.plozzMetrics) private var metrics
     @State private var activity = MediaRowActivity()
     @State private var resumeWindowAnchor: String?
-    private static let resumeWindowStep = 8
+    private static let resumeWindowStep = 4
     private var resumeAnchorIndex: Int {
         resumeWindowAnchor.flatMap { itemIndexByID[$0] } ?? 0
     }
@@ -355,7 +391,7 @@ public struct MediaRowView: View {
     @State private var pendingEntryHandoff = false
     @State private var alignedEntryTarget: String?
     @PlozzCardFocus private var loadingCardFocused: Bool
-    @State private var tracksLoadingFocus: Bool
+    @State private var tracksLoadingFocus = false
     private var onBrowse: (() -> Void)?
     private var usesRowBrowsing = false
     private var hasWidePersonalVideoSlots = false
@@ -488,7 +524,6 @@ public struct MediaRowView: View {
         self.onSeeAll = onSeeAll
         self.loadingPlaceholderCount = max(loadingPlaceholderCount, 0)
         self.reservesLoadingFocus = reservesLoadingFocus
-        _tracksLoadingFocus = State(initialValue: reservesLoadingFocus)
         self.episodeEntry = episodeEntry
         let uniqueItems = Self.uniqued(items)
         self.items = uniqueItems
@@ -722,7 +757,8 @@ public struct MediaRowView: View {
                     ScrollViewReader { proxy in
                         MediaRowScroll(
                             metrics: layoutMetrics,
-                            leadingInset: cardsLeadingInset, trailingInset: cardsTrailingInset
+                            leadingInset: cardsLeadingInset, trailingInset: cardsTrailingInset,
+                            windowed: usesPosterStrip || usesResumeWindow
                         ) {
                             let elements = Self.presentationElementsFromUniqueItems(
                                 items,
@@ -731,23 +767,56 @@ public struct MediaRowView: View {
                                     episodeEntry != nil && items.isEmpty ? 1 : 0
                                 )
                             )
-                            if usesResumeWindow {
+                            #if os(tvOS)
+                            if usesPosterStrip {
+                                ShowcasePosterStrip(
+                                    items: items, slotWidth: cardSlotWidth,
+                                    viewportWidth: sizingViewportWidth ?? rowViewportWidth,
+                                    spoilers: spoilerSettings, activity: activity, onSelect: onSelect
+                                )
+                                .background { MediaRowPressOrigin(activity: activity) }
+                            } else if usesResumeWindow {
                                 // Crossing a lazy group can consume a remote press on its
                                 // focus filler. Keep both neighbours in one stable stack
                                 // and reserve the exact scroll width of the omitted cards.
                                 let center = resumeWindowCenter
-                                let radius = 2 * Self.resumeWindowStep
+                                let width = cardSlotWidth
+                                let spacing = layoutMetrics.cardSpacing
+                                let pitch = width + spacing
+                                // Keep a viewport on either side even just before a
+                                // window shift, when focus can reverse at either edge.
+                                let slots = MediaRailLayout.wholeCards(
+                                    available: sizingViewportWidth ?? rowViewportWidth,
+                                    preferredSlot: width, spacing: spacing, rounding: .up, peekWidth: 0
+                                )
+                                let radius = slots + Self.resumeWindowStep
                                 let start = max(0, center - radius)
-                                let end = min(elements.count, center + radius)
-                                let pitch = cardSlotWidth + layoutMetrics.cardSpacing
-                                HStack(spacing: layoutMetrics.cardSpacing) {
-                                    ForEach(elements[start..<end]) { rowElement($0) }
+                                // Until the first horizontal shift there is no
+                                // reverse travel to cover. Include the clipped
+                                // poster and one real target just beyond it.
+                                let initial = max(Self.resumeWindowStep + 1, slots + 1)
+                                let end = min(elements.count, center == 0 && resumeWindowAnchor == nil
+                                    ? initial : center + radius)
+                                let window = MediaRowFocusWindow(
+                                    range: start..<end, count: elements.count,
+                                    origin: activity.pressOriginID.flatMap { itemIndexByID[$0] }
+                                )
+                                let beforeGap = window.beforeGap.map { elements[$0].id }
+                                HStack(spacing: spacing) {
+                                    ForEach(window.indices.map { elements[$0] }) { element in
+                                        rowElement(element)
+                                            .padding(.trailing, element.id == beforeGap ? CGFloat(window.gap) * pitch : 0)
+                                    }
                                 }
-                                .padding(.leading, CGFloat(start) * pitch)
-                                .padding(.trailing, CGFloat(elements.count - end) * pitch)
+                                .padding(.leading, CGFloat(window.leading) * pitch)
+                                .padding(.trailing, CGFloat(window.trailing) * pitch)
+                                .background { MediaRowPressOrigin(activity: activity) }
                             } else {
                                 ForEach(elements) { rowElement($0) }
                             }
+                            #else
+                            ForEach(elements) { rowElement($0) }
+                            #endif
                             ForEach(liveChannels) { channel in
                                 HomeLiveTVCard(channel: channel, width: cardSlotWidth, isPoster: presentation == .poster) { focused in
                                     activity.pendingReport?.cancel()
@@ -789,6 +858,9 @@ public struct MediaRowView: View {
                     #endif
                     #if os(tvOS)
                     .modifier(HomeRowPreviewScrollViewport())
+                    // Native Showcase posters report directly to their rail.
+                    // Keep Play/Pause on that same focus path, not the skipped card wrapper.
+                    .onPlayPauseCommand(perform: observesPosterFocus && onPlay != nil ? playFocusedPoster : nil)
                     #endif
                     .padding(.top, layoutMetrics.railTopClearanceOffset)
                     .padding(.bottom, layoutMetrics.railBottomClearanceOffset)
@@ -829,7 +901,7 @@ public struct MediaRowView: View {
                         }
                         #endif
                     }
-                    .onPreferenceChange(MediaRowEntryLayoutKey.self) { layout in
+                    .observeEpisodeEntryLayout(episodeEntry != nil) { layout in
                         acceptEntryLayout(layout, using: proxy)
                     }
                     .onChange(of: episodeEntry?.phase) { _, _ in
@@ -892,11 +964,6 @@ public struct MediaRowView: View {
                     .focusSectionIf(gatesFocus || episodeEntry != nil)
                     .navigationEntryFocus(reservesLoadingFocus && !items.isEmpty ? .content : nil)
                     .onAppear { applyInitialFocus(using: proxy) }
-                    .onChange(of: reservesLoadingFocus) { _, reserves in
-                        // Becoming the first row must not replace already-loaded
-                        // cards with a different focus-binding hierarchy.
-                        if reserves, items.isEmpty { tracksLoadingFocus = true }
-                    }
                     // The opening alignment usually CAN'T run on first layout: a
                     // season page loads its episodes asynchronously, so `onAppear`
                     // fires with an empty row and the target not yet in `itemIDSet`.
@@ -910,7 +977,7 @@ public struct MediaRowView: View {
                         }
                         applyInitialFocus(using: proxy)
                     }
-                    .modifier(MediaRowFocusObserver(activity: activity) { newValue in
+                    .modifier(MediaRowFocusObserver(activity: activity, observesPosterFocus: observesPosterFocus) { newValue in
                         handleFocusChange(to: newValue, using: proxy)
                     })
                     .onChange(of: defaultFocusID) { _, newTarget in
@@ -984,7 +1051,7 @@ public struct MediaRowView: View {
                 .environment(\.plozzMetrics, layoutMetrics)
                 .task(id: seriesArtworkPrefetchIdentity) {
                     activity.seriesArtworkPrefetch.cancelAll()
-                    guard showsSeriesArtwork, !items.isEmpty else { return }
+                    guard showsSeriesArtwork, stagedPosterShelf == nil, !items.isEmpty else { return }
                     let index = min(activity.lastArtworkPrefetchIndex ?? 0, items.count - 1)
                     prefetchArtwork(around: items[index])
                 }
@@ -1030,7 +1097,7 @@ public struct MediaRowView: View {
     @ViewBuilder
     private func tappableCard(for item: MediaItem) -> some View {
         #if os(tvOS)
-        if let onPlay {
+        if let onPlay, !observesPosterFocus {
             card(for: item)
                 .onPlayPauseCommand { onPlay(item) }
         } else {
@@ -1049,6 +1116,25 @@ public struct MediaRowView: View {
         Button { onSelect(item) } label: { card(for: item) }
             // Plain, so the card keeps its own colours and chrome.
             .buttonStyle(.plain)
+        #endif
+    }
+
+    private func playFocusedPoster() {
+        guard let id = activity.focusedPosterID, let item = itemByID[id] else { return }
+        onPlay?(item)
+    }
+
+    private var usesPosterStrip: Bool {
+        #if os(tvOS)
+        observesPosterFocus && stagedPosterShelf != nil && presentation == .poster && !showsSeriesArtwork
+            && !items.isEmpty && loadingPlaceholderCount == 0
+            && !hasWidePersonalVideoSlots && !showsResumeChip && !playsOnSelect && !isCovered
+            && liveChannels.isEmpty && onItemExposed == nil && pendingRemovalIDs.isEmpty
+            && statusCue == nil && captionSubtitle == nil && artworkPolicy == .standard
+            && initialScrollID == nil && defaultFocusID == nil
+            && items.allSatisfy { ($0.kind == .movie || $0.kind == .series || $0.kind == .episode) && !$0.isPersonalVideo }
+        #else
+        false
         #endif
     }
 
@@ -1254,7 +1340,9 @@ public struct MediaRowView: View {
     private var loadingFocusEntry: some View {
         skeletonPlaceholder(isFocused: loadingCardFocused, showsProgress: true, focus: $loadingCardFocused)
             .onChange(of: loadingCardFocused) { _, focused in
-                if focused { onFocusEntered?() }
+                guard focused else { return }
+                tracksLoadingFocus = true
+                onFocusEntered?()
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Loading")
@@ -1488,7 +1576,7 @@ public struct MediaRowView: View {
     }
 
     private var seriesArtworkPrefetchIdentity: [String] {
-        showsSeriesArtwork ? items.map { seriesArtworkSource(for: $0).identity } : []
+        showsSeriesArtwork && stagedPosterShelf == nil ? items.map { seriesArtworkSource(for: $0).identity } : []
     }
 
     private func seriesArtworkSource(for item: MediaItem) -> ContinueWatchingArtworkSource {
@@ -1642,15 +1730,15 @@ public struct MediaRowView: View {
         let work = DispatchWorkItem {
             // Only report the card focus actually settled on, skipping every card
             // blown past during a rapid hold.
-            guard activity.focus?.wrappedValue == id else { return }
+            guard (observesPosterFocus ? activity.focusedPosterID : activity.focus?.wrappedValue) == id else { return }
             prefetchHeroPreview(for: item)
             onFocusChange?(item)
         }
         activity.pendingReport = work
         // On A10X, a repeat can arrive after 80 ms. Coalesce the hero work,
         // not the native focus change or selection of the current card.
-        let delay = isLegacyShowcaseResume ? 0.28 : 0.08
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        let delay = Self.focusReportMilliseconds(legacyShowcase: isLegacyShowcase)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay), execute: work)
     }
 
     /// Warms the focused card's DETAIL BACKDROP at preview size, so opening it
@@ -1756,6 +1844,7 @@ public enum MediaRowPrefetchWindow {
 
 private struct MediaRowFocusObserver: ViewModifier {
     let activity: MediaRowActivity
+    let observesPosterFocus: Bool
     let onChange: (String?) -> Void
     @FocusState private var focusedID: String?
 
@@ -1763,7 +1852,22 @@ private struct MediaRowFocusObserver: ViewModifier {
         activity.focus = $focusedID
         return content
             .environment(\.mediaRowFocus, $focusedID)
+            .environment(\.mediaRowPosterFocus, observesPosterFocus ? posterFocusChanged : nil)
             .onChange(of: focusedID) { _, value in onChange(value) }
+    }
+
+    private func posterFocusChanged(_ id: String, focused: Bool) {
+        if focused {
+            activity.focusedPosterID = id
+            // The button gets focus before its shelf records the direction.
+            // Commands need the ID now; consume the heading after both callbacks.
+            DispatchQueue.main.async {
+                guard activity.focusedPosterID == id else { return }
+                onChange(id)
+            }
+        } else if activity.focusedPosterID == id {
+            activity.focusedPosterID = nil
+        }
     }
 }
 
@@ -1771,7 +1875,8 @@ private struct MediaRowFocusKey: EnvironmentKey {
     static let defaultValue: FocusState<String?>.Binding? = nil
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
+    @Entry var mediaRowPosterFocus: ((String, Bool) -> Void)?
     var mediaRowFocus: FocusState<String?>.Binding? {
         get { self[MediaRowFocusKey.self] }
         set { self[MediaRowFocusKey.self] = newValue }
@@ -1781,9 +1886,12 @@ private extension EnvironmentValues {
 private struct MediaRowCardFocus: ViewModifier {
     let id: String
     @Environment(\.mediaRowFocus) private var focus
+    @Environment(\.mediaRowPosterFocus) private var report
 
     func body(content: Content) -> some View {
-        if let focus {
+        if let report {
+            content.environment(\.mediaPosterFocus, { report(id, $0) })
+        } else if let focus {
             content.focused(focus, equals: id)
         } else {
             content
@@ -1794,6 +1902,8 @@ private struct MediaRowCardFocus: ViewModifier {
 @MainActor
 @Observable
 final class MediaRowActivity {
+    @ObservationIgnored var focusedPosterID: String?
+    @ObservationIgnored var pressOriginID: String?
     #if os(tvOS)
     @ObservationIgnored let exposure = MediaRowExposureTracker()
     #endif
@@ -1837,7 +1947,7 @@ final class MediaRowActivity {
     @ObservationIgnored var artworkPrefetchDirection = 1
     @ObservationIgnored fileprivate let artworkPrefetchTasks = ArtworkPrefetchTasks()
     @ObservationIgnored var prefetchedHeroIDs: Set<String> = []
-    @ObservationIgnored let seriesArtworkPrefetch = ArtworkPrefetchWindow()
+    @ObservationIgnored let seriesArtworkPrefetch = ArtworkPrefetchWindow.homeTitles()
     @ObservationIgnored var focus: FocusState<String?>.Binding?
 
     func requestFocus(_ id: String) {
@@ -1949,6 +2059,17 @@ public enum MediaArtworkPrefetchPolicy {
 }
 
 private extension View {
+    // Listening makes SwiftUI fold the preference across the entire rail,
+    // even on Home shelves that have no episode-entry measurements.
+    @ViewBuilder
+    func observeEpisodeEntryLayout(_ enabled: Bool, action: @escaping (MediaRowEntryLayout) -> Void) -> some View {
+        if enabled {
+            onPreferenceChange(MediaRowEntryLayoutKey.self, perform: action)
+        } else {
+            self
+        }
+    }
+
     /// Applies `.focusSection()` only when `enabled`. Used so the gated episode
     /// rail keeps its single-section entry behavior while ordinary rows stay plain
     /// focusable scrollers whose vertical navigation is column-aligned by tvOS's

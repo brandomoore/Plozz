@@ -28,6 +28,11 @@ and Watchlist destinations for all three shells. Settings and search use
 `SettingsSearchPage.trackerPages` for availability and order. Keep platform
 browser callbacks separate from service capability and credential policy.
 
+On Apple TV, iPhone and iPad, each Settings search builds its localized index
+off the main actor and reuses it across keystrokes. Changes to locale, platform,
+profile restrictions or available features invalidate it. Only results for
+the current query and scope can appear; empty searches show suggestions directly.
+
 Tracker QR codes and device-flow browser buttons carry the displayed user
 code, never the polling credential. `TrackerPairingLink` uses `user_code` for
 Trakt, `code` for WeTrakr and `/pin/<code>` for Simkl. MDBList supplies its
@@ -271,6 +276,9 @@ input: the selected delay or 4 seconds, whichever is longer.
 Multiview is independent.
 Apple TV's **Player** group also contains **Show and hide controls by tapping the remote**,
 independent of Seeking. It applies to the on-demand player.
+Apple TV always filters short horizontal swipes during playback without changing paused scrubbing
+or button skips. It also requires a clearer downward swipe to open Info, even
+when paused or when **Seek without pausing** is off.
 
 Playback starts with **Autoplay & Up Next**, **Intros, credits & more**, and
 **Resuming playback** on Apple TV, iPhone and iPad, followed by **Streaming quality** on mobile only.
@@ -405,6 +413,10 @@ task-specific presentation.
 Version selection offers Ask every time, Choose automatically, and Use first from server
 on both platforms and at first use. Use first from server uses the selected server's first
 version and ignores remembered choices; a manual file selection still wins.
+
+Version display in Playback > Versions defaults to Plozz Standard. Server Formatting
+shows only the provider description, falling back to Standard per version. This
+profile setting does not change selection or remembered choices.
 
 Version selection is one native menu row showing its label and current value,
 not an expanded list. Unconfigured profiles show Choose on first play without
@@ -701,9 +713,10 @@ Movie & show details exposes episodes, related titles, and extras. Central prese
 replace all overrides; contextual edits preserve other views. Screen-specific
 sizing stays with its screen, while overall display size stays in Appearance.
 
-On iPhone, iPad and Mac, Movie & show details also stores the profile's
-**Season picker** in `DetailPageSettings`: scrolling **Tabs** (default),
+On iPhone, iPad and Mac, Movie & show details saves **Season picker** separately
+for each profile on each device. The choices are scrolling **Tabs** (default),
 **Menu**, or **Adaptive** based on the actual width of the season names.
+**Menu** shows a plain heading when there is only one choice.
 Changing presentation does not change the selected season or resume target.
 Apple TV keeps its focus-driven season bar.
 

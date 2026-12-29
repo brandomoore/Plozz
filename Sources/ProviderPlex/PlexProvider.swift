@@ -1568,6 +1568,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 streams: streams,
                 mediaAudioProfile: media.audioProfile,
                 mediaVideoDisplayTitle: media.videoStreamDisplayTitle,
+                mediaAspectRatio: media.aspectRatio?.value,
                 fileSizeBytes: part.size
             ),
             originalFileSource: originalFileSource,
@@ -1759,6 +1760,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         streams: [PlexStream],
         mediaAudioProfile: String? = nil,
         mediaVideoDisplayTitle: String? = nil,
+        mediaAspectRatio: Double? = nil,
         fileSizeBytes: Int64? = nil,
         fileName: String? = nil
     ) -> MediaSourceMetadata? {
@@ -1794,12 +1796,20 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 displayTitles: [v.displayTitle, v.extendedDisplayTitle, mediaVideoDisplayTitle]
             )
             let rangeType = detectedRange ?? "SDR"
+            let displayRatio: Double?
+            if let pixelRatio = v.pixelAspectRatio?.value, let width = v.width, let height = v.height,
+               width > 0, height > 0 {
+                displayRatio = Double(width) * pixelRatio / Double(height)
+            } else {
+                displayRatio = mediaAspectRatio
+            }
             return MediaSourceMetadata.VideoStream(
                 codec: v.codec,
                 profile: v.profile,
                 isInterlaced: Self.isInterlacedVideo(v),
                 width: v.width,
                 height: v.height,
+                displayAspectRatio: displayRatio,
                 bitDepth: v.bitDepth,
                 bitrate: bps(fromKbps: v.bitrate),
                 frameRate: v.frameRate,
@@ -2853,6 +2863,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 streams: streams,
                 mediaAudioProfile: media.audioProfile,
                 mediaVideoDisplayTitle: media.videoStreamDisplayTitle,
+                mediaAspectRatio: media.aspectRatio?.value,
                 fileSizeBytes: fileSizeBytes(from: media),
                 fileName: Self.fileName(from: media)
             )
@@ -2943,12 +2954,13 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             displayTitles: [media.videoStreamDisplayTitle, media.videoProfile]
         )
         let video: MediaSourceMetadata.VideoStream?
-        if media.width != nil || lines != nil || media.videoCodec != nil {
+        if media.width != nil || lines != nil || media.videoCodec != nil || media.aspectRatio?.value != nil {
             video = MediaSourceMetadata.VideoStream(
                 codec: media.videoCodec,
                 profile: media.videoProfile,
                 width: media.width,
-                height: lines,
+                height: media.height ?? lines,
+                displayAspectRatio: media.aspectRatio?.value,
                 videoRange: videoRangeToken(for: rangeType),
                 videoRangeType: rangeType
             )

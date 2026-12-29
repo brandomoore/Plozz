@@ -1017,13 +1017,13 @@ struct LiveChannelOverlay: View {
                 let remaining = input.isArchive ? max(0, tracks.archiveDuration - tracks.archiveDisplayTime) : behindLiveSeconds
                 scrub.begin(behindLive: scrubBehind ?? remaining, continuingFlick: scrubBehind != nil)
             },
-            changed: { translation, speed in
+            changed: { translation, speed, contactDuration in
                 guard scrubPanActive, let window = seekWindowSeconds else { return }
                 scrub.change(
                     translationX: Double(translation.x), translationY: Double(translation.y),
                     speed: speed, windowSeconds: window, isArchive: input.isArchive,
-                    canScrub: seekWithoutPausing || phase == .paused,
-                    sampleTime: CACurrentMediaTime()
+                    seekWithoutPausing: seekWithoutPausing, isPaused: phase == .paused,
+                    contactDuration: contactDuration
                 )
                 // Undecided or vertical leaves any pending position where it is.
                 if let behind = scrub.behindLive {
@@ -1033,13 +1033,12 @@ struct LiveChannelOverlay: View {
             },
             ended: { committed in
                 guard scrubPanActive else { return }
-                let bridge = scrub.bridgesOnLift
                 if scrub.handledHorizontalPan { scrubEndedAt = Date() }
                 scrubPanActive = false
-                scrub.cancel()
-                if !committed {
+                let outcome = scrub.end(gestureEnded: committed)
+                if !committed || outcome == .cancel {
                     resetScrub()
-                } else if bridge, scrubBehind != nil {
+                } else if outcome == .bridgeCommit, scrubBehind != nil {
                     flickCommitTask = Task { @MainActor in
                         try? await Task.sleep(for: ScrubGestureInterpreter.flickBridgeWindow)
                         guard !Task.isCancelled else { return }

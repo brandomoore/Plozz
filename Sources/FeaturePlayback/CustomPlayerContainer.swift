@@ -1249,12 +1249,18 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             // AVPlayerViewController — but distinguish a deliberate landing
             // (commit + resume now) from a fast flick (keep the session alive and
             // bridge to the next swipe so we don't seek + rebuffer between swipes).
-            switch scrubGesture.ended(
+            let outcome = scrubGesture.ended(
                 gestureEnded: gesture.state == .ended,
                 velocityX: Double(gesture.velocity(in: view).x),
-                isScrubbing: model.isScrubbing) {
+                isScrubbing: model.isScrubbing)
+            if HandoffDiagnostics.remoteTouchTrace, outcome != .none {
+                HandoffDiagnostics.emit("input PAN_END phase=\(gesture.state.rawValue) decision=\(outcome)")
+            }
+            switch outcome {
             case .none:
                 if model.isScrubbing, !remoteScanActive, scrubCommitTask == nil { scheduleScrubCommit() }
+            case .cancel:
+                cancelScrub()
             case .commit:
                 commitScrub()
             case .bridgeCommit:
@@ -1292,13 +1298,22 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             seekWithoutPausing: model.skipGesture.seekWithoutPausing,
             isPaused: model.isPaused,
             elapsed: elapsed)
+        if HandoffDiagnostics.remoteTouchTrace, wasUndecided,
+           scrubGesture.axis != .undecided || gesture.state == .ended,
+           let start = surfacePan?.contactStartTimestamp {
+            let speed = gesture.velocity(in: view)
+            HandoffDiagnostics.emit(
+                "input PAN id=\(start) ms=\((timestamp - start) * 1000) x=\(translation.x) y=\(translation.y)"
+                    + " vx=\(speed.x) vy=\(speed.y) decision=\(outcome) paused=\(model.isPaused)"
+            )
+        }
         if ScrubDiagnostics.enabled, wasUndecided, scrubGesture.axis != .undecided {
             ScrubDiagnostics.note(
                 "remote-pan lock phase=\(gesture.state.rawValue) dt=\(elapsed) x=\(translation.x) y=\(translation.y) outcome=\(outcome) "
                     + "paused=\(model.isPaused) scrubbing=\(model.isScrubbing)")
         }
         switch outcome {
-        case .ignore:
+        case .ignore, .pendingHorizontal:
             break
         case .enterControlBar:
             traceVerticalSwipe("down", phase: gesture.state, translation: translation)
@@ -1560,10 +1575,10 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         ScrubDiagnostics.note("remote-select action=\(action) scrubbing=\(model.isScrubbing) paused=\(model.isPaused)")
         switch action {
         case .skipBackward:
-            handleLeft()
+            handleDirectionalSkip(forward: false, edgeClick: true)
             return
         case .skipForward:
-            handleRight()
+            handleDirectionalSkip(forward: true, edgeClick: true)
             return
         case .select:
             break
@@ -1631,21 +1646,19 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
-    @objc func handleLeft() {
+    @objc func handleLeft() { handleDirectionalSkip(forward: false, edgeClick: false) }
+    @objc func handleRight() { handleDirectionalSkip(forward: true, edgeClick: false) }
+
+    private func handleDirectionalSkip(forward: Bool, edgeClick: Bool) {
         guard focusContext == .surface else { return }
+        if HandoffDiagnostics.remoteTouchTrace {
+            HandoffDiagnostics.emit("input PRESS source=\(edgeClick ? "edge" : "arrow") forward=\(forward) scan=\(remoteScanActive)")
+        }
         if remoteScanActive {
-            advanceRemoteScan(forward: false)
+            advanceRemoteScan(forward: forward)
             return
         }
-        skip(by: -model.skipGesture.backwardInterval.seconds)
-    }
-    @objc func handleRight() {
-        guard focusContext == .surface else { return }
-        if remoteScanActive {
-            advanceRemoteScan(forward: true)
-            return
-        }
-        skip(by: model.skipGesture.forwardInterval.seconds)
+        skip(by: forward ? model.skipGesture.forwardInterval.seconds : -model.skipGesture.backwardInterval.seconds)
     }
 
     /// A Down press from the scrub surface reveals the controls and brings the Info

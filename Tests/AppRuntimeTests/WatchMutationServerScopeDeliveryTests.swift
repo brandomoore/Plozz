@@ -6,6 +6,35 @@ import XCTest
 
 @MainActor
 final class WatchMutationServerScopeDeliveryTests: XCTestCase {
+    func testTrackerOnlySeasonSeriesAndThroughWriteOnlySelectedEpisodes() async throws {
+        let fixture = try fixture()
+        try await fixture.activate("a")
+        let scope = fixture.accounts.watchMutationServerScope
+        let session = try XCTUnwrap(fixture.accounts.provider(forAccountID: "plex")?.session)
+        let show = MediaItem(id: "show", title: "Show", kind: .series, providerIDs: ["Tmdb": "20"])
+        let seasons = [1, 2].map { MediaItem(id: "s\($0)", title: "Season", kind: .season, seriesID: "show") }
+        func episode(_ season: Int, _ number: Int) -> MediaItem {
+            MediaItem(id: "\(season)-\(number)", title: "Episode", kind: .episode,
+                      seasonNumber: season, episodeNumber: number, seriesID: "show", seasonID: "s\(season)")
+        }
+        let siblings = [episode(2, 1), episode(2, 2)]
+        let provider = ServerViewerProvider(session: session, receipts: fixture.receipts,
+            trackerWatchHistory: TrackerWatchHistory(enabled: true), series: show,
+            rows: ["show": seasons, "s1": [episode(1, 1), episode(1, 1)], "s2": siblings])
+        let through = MediaItemActionContext(orderedSiblings: siblings, precedingContainerIDs: ["s1"])
+        for (item, context, expected) in [(show, .none, ["1-1", "2-1", "2-2"]),
+                                         (seasons[1], .none, ["2-1", "2-2"]), (siblings[0], through, ["1-1", "2-1"])] {
+            let applier = EpisodeTrackerRecorder(scope: scope)
+            let queue = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier)
+            try await WatchMutationFactory.markTrackerEpisodes(
+                item: item, context: context, accountID: "plex", provider: provider,
+                destination: (scope, queue), trackerEdit: { _, _, _ in nil }, validate: {}
+            )
+            let recorded = await applier.recorded
+            XCTAssertEqual(recorded.sorted(), expected)
+        }
+    }
+
     func testResolvedHomeAccountsCarrySelectedViewerAndEffectiveCredentialRevision() async throws {
         let fixture = try fixture()
         for viewer in ["a", "b"] {
@@ -262,10 +291,34 @@ private actor ServerViewerReceipts {
     func record(_ value: String) { writes.append(value) }
 }
 
+private actor EpisodeTrackerRecorder: WatchMutationAuthorizationEnforcing {
+    let scope: WatchMutationServerScope
+    nonisolated var trackerPlaybackAdmissions: [String: String]? { ["trakt": "fixture"] }
+    var recorded: [String] = []
+    init(scope: WatchMutationServerScope) { self.scope = scope }
+    func requireServerScope(_ scope: WatchMutationServerScope) async throws {
+        guard scope == self.scope else { throw AppError.accessRestricted }
+    }
+    func setPlayed(_ played: Bool, on target: WatchMutationTarget) async throws { XCTFail("Server write") }
+    func setResumePosition(_ seconds: TimeInterval, on target: WatchMutationTarget, capturedAt: Date) async throws {
+        XCTFail("Server resume reset")
+    }
+    func scrobbleTrakt(_ intent: TraktScrobbleIntent) async throws {
+        try await WatchMutationDeliveryAuthorization.check()
+        XCTAssertEqual(intent.kind, .episode)
+        XCTAssertEqual(intent.providerIDs.providerID(.seriesTmdb), "20")
+        XCTAssertEqual(intent.progress, 100)
+        recorded.append("\(try XCTUnwrap(intent.seasonNumber))-\(try XCTUnwrap(intent.episodeNumber))")
+    }
+}
+
 private struct ServerViewerProvider: MediaProvider, WatchStateProviding, ResumeStateWriting {
     let kind = ProviderKind.plex
     let session: UserSession
     let receipts: ServerViewerReceipts
+    var trackerWatchHistory: TrackerWatchHistory?
+    var series: MediaItem?
+    var rows: [String: [MediaItem]] = [:]
     func setPlayed(_ played: Bool, itemID: String) async throws {
         await receipts.record("\(session.accessToken):played")
     }
@@ -275,8 +328,11 @@ private struct ServerViewerProvider: MediaProvider, WatchStateProviding, ResumeS
     func libraries() async throws -> [MediaLibrary] { [] }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
-    func item(id: String) async throws -> MediaItem { throw AppError.notFound }
-    func children(of itemID: String) async throws -> [MediaItem] { [] }
+    func item(id: String) async throws -> MediaItem {
+        guard let series, series.id == id else { throw AppError.notFound }
+        return series
+    }
+    func children(of itemID: String) async throws -> [MediaItem] { rows[itemID] ?? [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage { throw AppError.notFound }
     func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }

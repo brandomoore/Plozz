@@ -47,7 +47,7 @@ public struct FeaturedCardControl<Video: View>: View {
         #if os(tvOS)
         televisionControl
             .mediaItemContextMenu(for: item)
-            .onChange(of: focused) { _, value in onFocus(value) }
+            .onPlozzCardFocusChange($focused, perform: onFocus)
         #else
         MediaArtworkZoomButton(id: item.stablePresentationID) { source in
             if let onArtworkSelect { onArtworkSelect(source) }

@@ -4,10 +4,59 @@ import DiscoveryBrowseKit
 #else
 import FeatureHomeCore
 #endif
+import Observation
 import XCTest
 
 @MainActor
 final class DiscoverBrowseModelTests: XCTestCase {
+    func testPopularSeriesRequiresTrackerEvidenceForEverySelectedEpisode() async throws {
+        let suite = "DiscoverBrowseModelTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let history = TrackerWatchHistory(enabled: true)
+        let show = MediaItem(id: "local", title: "Series", kind: .series, providerIDs: ["Tmdb": "20"],
+                             sourceAccountID: "server")
+        let episodes = (1...2).map { (number: Int) in
+            MediaItem(id: "e\(number)", title: "Episode", kind: .episode, seasonNumber: 1,
+                      episodeNumber: number, seriesID: "local", providerIDs: ["SeriesTmdb": "20"])
+        }
+        let model = DiscoverBrowseModel(store: .init(defaults: defaults), isCurrent: { true },
+                                        trackerHistory: history) { _, _ in
+            DiscoverPage(items: [show], nextPage: 2)
+        }
+        func card() throws -> MediaItem {
+            try XCTUnwrap(model.rows.first { $0.feed == .popularSeries }?.displayedItems.first)
+        }
+        func select(_ account: String) {
+            TrackerWatchHistory.SeriesSelection(history: history, source: .init(accountID: account, itemID: "local"),
+                                                episodes: episodes).post()
+        }
+        let watches = try (1...2).map { (number: Int) in
+            try TrackerHistoryObservation(recordID: "watch-\(number)", kind: .episode,
+                identities: [.external(source: "series-tmdb:s1e\(number)", value: "20")],
+                season: 1, episode: number, fact: .watched(at: nil))
+        }
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                              observations: watches, expectedCount: 2)])
+        await model.loadMore(.popularSeries)
+        XCTAssertTrue(try card().hasBeenPlayed)
+        select("other")
+        XCTAssertFalse(try card().isPlayed)
+        select("server")
+        XCTAssertTrue(try card().isPlayed)
+        XCTAssertEqual(try card().unwatchedEpisodeCount, 0)
+        let changed = expectation(description: "Tracker revision updates the loaded row")
+        withObservationTracking {
+            _ = model.rows
+        } onChange: { changed.fulfill() }
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                              observations: [watches[0]], expectedCount: 1)])
+        await fulfillment(of: [changed], timeout: 2)
+        XCTAssertFalse(try card().isPlayed)
+        XCTAssertTrue(try card().hasBeenPlayed)
+        XCTAssertEqual(model.rows.first { $0.feed == .popularSeries }?.nextPage, 2)
+    }
+
     func testOpeningRailPublishesOnlyVerifiedPrefixBeforeTheRestAndRetriesCancelledPages() async throws {
         let suite = "DiscoverBrowseModelTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

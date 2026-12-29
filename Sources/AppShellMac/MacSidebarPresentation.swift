@@ -9,7 +9,47 @@ final class MacSidebarPresentation {
     static let inset: CGFloat = 3
     private static let hoverWidth: CGFloat = 8
     static let defaultWidth: CGFloat = 205
-    var width = defaultWidth
+    private static let duration = 0.2
+    @ObservationIgnored var windowWidth: CGFloat? {
+        didSet { finishResize() }
+    }
+    var width = defaultWidth {
+        didSet { if width != oldValue { finishResize() } }
+    }
+    private(set) var detailWidth: CGFloat?
+    private(set) var fittingWidth: CGFloat?
+    @ObservationIgnored private var resizeSettlement: Task<Void, Error>?
+    @ObservationIgnored private var queuedReduceMotion: Bool?
+
+    func layoutDetail(_ width: CGFloat) {
+        detailWidth = width
+        if fittingWidth != nil { settleAfterLayout(after: .milliseconds(50)) }
+    }
+
+    // AppKit animates the divider independently of the SwiftUI transaction.
+    // If the split is constrained or never moves, release the estimate once
+    // geometry stops changing instead of waiting forever for an exact match.
+    private func settleAfterLayout(after delay: Duration) {
+        resizeSettlement?.cancel()
+        resizeSettlement = Task { @MainActor [weak self] in
+            try await Task.sleep(for: delay)
+            try Task.checkCancellation()
+            self?.finishResize()
+        }
+    }
+
+    private func finishResize() {
+        resizeSettlement?.cancel()
+        resizeSettlement = nil
+        fittingWidth = nil
+        performQueuedToggle()
+    }
+
+    private func performQueuedToggle() {
+        guard !isPinning, fittingWidth == nil, let queuedReduceMotion else { return }
+        self.queuedReduceMotion = nil
+        Task { @MainActor in self.toggle(reduceMotion: queuedReduceMotion) }
+    }
 
     var columns: NavigationSplitViewVisibility = .automatic {
         didSet {
@@ -19,16 +59,32 @@ final class MacSidebarPresentation {
     private(set) var isPeeking = false
     private(set) var isPinning = false
     private(set) var isDocked = false
-    fileprivate(set) var peekMounted = false
+    fileprivate(set) var peekMounted = false {
+        didSet { if !peekMounted { peekCoversBack = false } }
+    }
+    fileprivate(set) var peekCoversBack = false
     @ObservationIgnored private var atEdge = false
 
     func toggle(reduceMotion: Bool = false) {
-        guard !isPinning else { return }
+        // AppKit ignores a second column change before the divider settles.
+        if isPinning || fittingWidth != nil {
+            queuedReduceMotion = queuedReduceMotion == nil ? reduceMotion : nil
+            return
+        }
+        let target: NavigationSplitViewVisibility = columns == .detailOnly ? .all : .detailOnly
+        // AppKit moves both columns together. Fit Home cards once, not at every
+        // intermediate divider position, and let any live resize take over.
+        if !reduceMotion, let full = windowWidth, let detailWidth, full > width {
+            let end = target == .all ? full - width : full
+            if abs(detailWidth - end) >= 0.5 {
+                fittingWidth = end
+                settleAfterLayout(after: .seconds(Self.duration))
+            }
+        }
         if isPeeking && !reduceMotion {
             // Dock the visible panel while the split view makes room underneath it.
-            withAnimation(.easeInOut(duration: 0.32), completionCriteria: .removed) {
+            withAnimation(.easeInOut(duration: Self.duration), completionCriteria: .removed) {
                 isPinning = true
-                columns = .all
             } completion: {
                 // Keep glass behind the list until the page has moved clear.
                 withAnimation(.easeOut(duration: 0.12), completionCriteria: .removed) {
@@ -36,18 +92,13 @@ final class MacSidebarPresentation {
                 } completion: {
                     self.isPinning = false
                     self.isDocked = false
+                    self.performQueuedToggle()
                 }
             }
-            return
         }
-        var transaction = Transaction(animation: .easeInOut(duration: 0.32))
-        if reduceMotion {
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
-        withTransaction(transaction) {
-            columns = columns == .detailOnly ? .all : .detailOnly
-        }
+        var transaction = Transaction(animation: reduceMotion ? nil : .snappy(duration: Self.duration))
+        transaction.disablesAnimations = reduceMotion
+        withTransaction(transaction) { columns = target }
     }
 
     func hover(_ phase: HoverPhase) {
@@ -68,6 +119,35 @@ final class MacSidebarPresentation {
 
     func dismissPeek() {
         if isPeeking { isPeeking = false }
+    }
+}
+
+struct MacSidebarSplit<Sidebar: View, Detail: View>: View {
+    @Bindable var presentation: MacSidebarPresentation
+    let navigation: Sidebar
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $presentation.columns) {
+            navigation
+                .ignoresSafeArea(.container, edges: .top)
+                .opacity(presentation.isPinning ? 0 : 1)
+                .animation(nil, value: presentation.isPinning)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    if presentation.columns != .detailOnly, width >= 160 { presentation.width = width }
+                }
+                .toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(min: 160, ideal: MacSidebarPresentation.defaultWidth, max: 300)
+        } detail: { detail }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { presentation.windowWidth = $0 }
+    }
+}
+
+struct MacSidebarDock: View {
+    let sidebar: MacSidebarPresentation
+
+    var body: some View {
+        MacMusicDock().frame(width: sidebar.detailWidth)
     }
 }
 
@@ -382,7 +462,12 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22), completionCriteria: .removed) {
             revealed = visible
         } completion: {
-            if !presentation.isPeeking && !revealed { presentation.peekMounted = false }
+            guard visible == revealed, visible == presentation.isPeeking else { return }
+            if visible {
+                presentation.peekCoversBack = true
+            } else {
+                presentation.peekMounted = false
+            }
         }
     }
 }

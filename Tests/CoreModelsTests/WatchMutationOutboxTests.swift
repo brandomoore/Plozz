@@ -1207,6 +1207,29 @@ final class WatchOutboxTraktProgressTests: XCTestCase {
 }
 
 final class WatchOutboxTraktTests: XCTestCase {
+    func testRepeatingManualTrackerWatchRefreshesWithoutPostingTwice() async {
+        let applier = FakeWatchApplier()
+        let refresh = expectation(description: "Refresh on first watch and explicit retry")
+        refresh.expectedFulfillmentCount = 2
+        let reconciler = WatchStateReconciler(
+            store: InMemoryWatchMutationStore(), applier: applier, permitsSourceHistory: { false },
+            onTrackerHistoryChanged: { refresh.fulfill() }
+        )
+        let now = Date()
+        for _ in 0..<2 {
+            var watch = playedMutation(capturedAt: now, targets: [target("jellyfin", "j1")], trakt: intent())
+            watch.isExplicitReset = true
+            watch.simklPending = false
+            watch.anilistPending = false
+            watch.malPending = false
+            await reconciler.enqueue(watch)
+            await reconciler.drain()
+        }
+        await fulfillment(of: [refresh], timeout: 1)
+        XCTAssertEqual(applier.traktScrobbles.count, 1)
+        XCTAssertTrue(applier.playedAttempts.isEmpty)
+    }
+
     func testTrackerOnlyAdmissionSurvivesToggleOffRelaunchAndQueuedTwinExpansion() async throws {
         let mode = TrackerWatchHistory()
         let store = InMemoryWatchMutationStore()

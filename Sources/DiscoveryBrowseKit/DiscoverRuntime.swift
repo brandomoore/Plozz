@@ -31,6 +31,7 @@ public enum DiscoverRuntime {
         return DiscoverBrowseModel(
             store: DiscoverFiltersStore(namespace: namespace, defaults: defaults),
             isCurrent: current,
+            trackerHistory: accounts.lazy.compactMap { $0.provider.trackerWatchHistory }.first,
             prioritizesOpeningCards: accounts.contains { $0.provider.kind == .jellyfin },
             pendingWatchedStates: {
                 await pendingWatchMutations()

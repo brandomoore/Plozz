@@ -927,7 +927,9 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 return projectingWatchHistory(item)
             }
         }
-        if kind == .jellyfin, dto.isIndexedSingleVideoFile {
+        if kind == .jellyfin, item.kind == .movie, dto.Path?.lowercased().hasSuffix(".strm") == true {
+            item.filePresentationEvidence = .streamPointer(filePresentationRevision(dto))
+        } else if kind == .jellyfin, dto.isIndexedSingleVideoFile {
             do {
                 let streams = try await client.primaryFileStreams(userID: session.userID, item: dto)
                 if !streams.isEmpty {
@@ -1109,14 +1111,22 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         // to avoid those routes for empty lists; absent counts are not zero.
         let metadata = kind == .jellyfin ? try await client.extraMetadata(userID: session.userID, id: itemID) : nil
         try Task.checkCancellation()
-        async let localTask = metadata?.LocalTrailerCount == 0 ? [] : client.localTrailers(userID: session.userID, id: itemID)
+        HandoffDiagnostics.emit("trailer CATALOG item=\(HandoffDiagnostics.correlationID(itemID)) localCount=\(metadata?.LocalTrailerCount ?? -1)")
+        async let localTask = metadata?.canSkipLocalTrailers == true ? [] : client.localTrailers(userID: session.userID, id: itemID)
         async let remoteTask = kind == .jellyfin ? metadata?.RemoteTrailers ?? [] : client.embyRemoteTrailers(userID: session.userID, id: itemID)
 
         // Local trailer files play through the normal provider path; server
         // remote trailers are links that open in YouTube. Both are best-effort
         // so one failing doesn't hide the
         // other.
-        let local = ((try? await localTask) ?? []).map { map(item: $0).markingAsTrailer() }
+        let local: [MediaItem]
+        do {
+            local = try await localTask.map { map(item: $0).markingAsTrailer() }
+        } catch {
+            let reason = (error as? AppError).map(HandoffDiagnostics.errorCode) ?? String((error as NSError).code)
+            HandoffDiagnostics.emit("trailer LOCAL_FAILED item=\(HandoffDiagnostics.correlationID(itemID)) error=\(reason)")
+            local = []
+        }
         let remote = ((try? await remoteTask) ?? []).compactMap { link -> MediaItem? in
             guard let url = link.Url else { return nil }
             return MediaItem.youTubeTrailer(fromURL: url, title: link.Name ?? "Trailer")
@@ -1143,7 +1153,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         let metadata = kind == .jellyfin ? try await client.extraMetadata(userID: session.userID, id: itemID) : nil
         try Task.checkCancellation()
         async let trailersResult = capture {
-            if metadata?.LocalTrailerCount == 0 { return [] }
+            if metadata?.canSkipLocalTrailers == true { return [] }
             return try await client.localTrailers(userID: session.userID, id: itemID)
         }
         async let featuresResult = capture {
@@ -2608,6 +2618,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 isInterlaced: v.IsInterlaced,
                 width: v.Width,
                 height: v.Height,
+                displayAspectRatio: v.AspectRatio?.value,
                 bitDepth: v.BitDepth,
                 bitrate: v.BitRate,
                 frameRate: v.RealFrameRate ?? v.AverageFrameRate,

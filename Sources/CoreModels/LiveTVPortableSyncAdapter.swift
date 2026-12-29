@@ -648,11 +648,12 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
               current.revision == inputs.journalRevision else { throw PreparationError.journalChanged }
     }
 
-    @MainActor
+    @concurrent
     public func captureInputs(sourceStore: any LiveTVSourcesStoring) async throws -> CaptureInputs {
+        try Task.checkCancellation()
         let before = coordinator.snapshot()
         guard !before.writing else { throw PreparationError.journalChanged }
-        let configuration = try sourceConfiguration(sourceStore)
+        let configuration = try sourceStore.configurationForSync()
         let saved = try preferences.load()
         let preferences = LiveTVPreferences(
             favoriteIDs: saved.favoriteIDs, hiddenChannels: saved.hiddenChannels,
@@ -737,7 +738,7 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         defer { if !completed { invalidateAfterFailedOperation() } }
         var records = journal.records
         let consentRevision = consent.consentRevision
-        let localConfiguration = try sourceConfiguration(sourceStore)
+        let localConfiguration = try sourceStore.configurationForSync()
         let localPrefs = try preferences.load()
         let localChannelIDs = localPrefs.favoriteIDs.union(localPrefs.hiddenChannelIDs)
             .union(localPrefs.organization.shownChannelIDs).union(localPrefs.organization.excludedFavoriteIDs)
@@ -800,7 +801,7 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         }
         let previousSnapshotIDs = libraryDefinitions == nil ? [] : try referencedSnapshotIDs(in: records)
         var observed = try readObserved()
-        let configuration = try sourceConfiguration(sourceStore)
+        let configuration = try sourceStore.configurationForSync()
         let localPreferences = try preferences.load()
         let hidden = Dictionary(uniqueKeysWithValues: localPreferences.hiddenChannels.map { ($0.id, $0.name) })
         let favoriteNames = Dictionary(uniqueKeysWithValues: localPreferences.favoriteChannels.map { ($0.id, $0.name) })
@@ -1061,7 +1062,7 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         // Keep a bounded receipt before touching fallible local stores. It
         // permits retrying this exact remote value, not an older queued fallback.
         if !incomingFingerprints.isEmpty { try write(records, receivedFingerprints: incomingFingerprints) }
-        let currentSources = try sourceConfiguration(sourceStore)
+        let currentSources = try sourceStore.configurationForSync()
         let currentServerCheckpoint = currentSources.serverSyncCheckpoint.flatMap {
             $0.profileID == profileID && $0.accountEpoch == accountEpoch ? $0 : nil
         }
@@ -1173,7 +1174,7 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
                 report.rejectedCount += 1
             }
         }
-        var configuration = try sourceConfiguration(sourceStore)
+        var configuration = try sourceStore.configurationForSync()
         let originalConfiguration = configuration
         let originalSuppression = try suppression.records()
         let savedPreferences = try preferences.load()
@@ -1672,13 +1673,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
 
     private var consent: LiveTVPortableSyncPreferenceStore {
         LiveTVPortableSyncPreferenceStore(defaults: defaults, profileID: profileID, namespace: namespace)
-    }
-
-    private func sourceConfiguration(_ store: any LiveTVSourcesStoring) throws -> LiveTVSourcesConfiguration {
-        if let policyStore = store as? any LiveTVPortableSourcesStoring {
-            return try policyStore.loadSyncConfiguration()
-        }
-        return try store.load()
     }
 
     private func scoped(_ records: [String: Data]) -> [String: Data] {

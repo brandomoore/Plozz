@@ -2,6 +2,7 @@
 import CoreModels
 import CoreUI
 import FeatureSettings
+import SeerService
 #endif
 import SwiftUI
 #if os(tvOS)
@@ -31,6 +32,12 @@ struct FeatureShot: View {
             PlayerMotionReview(name: name, mounted: mounted)
         case "view.version-recovery":
             ready(PlaybackFailureFixture(versions: Self.recoveryVersions()))
+        case "view.movie-no-streams":
+            ready(DetailSelectionFixture(noStreams: true))
+        case "view.movie-checking":
+            ready(DetailSelectionFixture(noStreams: true).environment(\.detailPlaybackPreparationAllowed, false))
+        case "view.movie-theaters", "view.movie-upcoming":
+            ready(DetailSelectionFixture(noStreams: true, theatricalOffset: name == "view.movie-theaters" ? -10 : 30))
         case "view.media-list", "view.media-list-rtl", "view.row-list", "view.watchlist-list",
              "view.media-grid", "view.row-grid", "view.watchlist-grid":
             ready(MediaListFixture(name: name)
@@ -41,6 +48,15 @@ struct FeatureShot: View {
         case "view.music-sidebar": ready(MusicAlbumProbe(style: .sidebar))
         #endif
         #if !os(macOS)
+        case "view.version-standard", "view.version-server":
+            ready(MediaVersionPicker(
+                versions: Self.versionChoices, selectedVersionID: "original", onSelect: { _ in }
+            )
+            .environment(\.useServerVersionFormatting, name == "view.version-server")
+            .environment(\.themePalette, .dark)
+            .preferredColorScheme(.dark))
+        case "view.emby-seerr":
+            ready(EmbySeerrFixture().environment(\.colorScheme, .dark))
         case "view.rating-marks":
             ready(RatingMarksFixture())
         case "view.rating-sources":
@@ -74,6 +90,45 @@ struct FeatureShot: View {
     }
 
     #if !os(macOS)
+    private static let versionChoices = [
+        MediaVersion(
+            id: "original", name: "🔥 4K UHD\n🎬 Northern Lights (2025)\n🎥 BluRay REMUX · DV | HDR10 · HEVC\n🎧 TrueHD · Atmos · 7.1\n📦 72 GB · 68 Mbps\n🏷️ Aurora",
+            fileName: "Northern.Lights.2025.International.Extended.Cut.20th.Anniversary.Restoration.Multi.Audio.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.Atmos.7.1-Aurora.mkv",
+            height: 2160, bitrate: 68_000_000, sizeBytes: 72_000_000_000, duration: 8470,
+            videoCodec: "hevc", videoRange: "DOVIWithHDR10", audioCodec: "truehd", audioChannels: 8, audioProfile: "Atmos"
+        ),
+        MediaVersion(
+            id: "web", name: "📺 WEB-DL · 4K HDR10\n🎧 DD+ 5.1 · English / French\n📦 12 GB",
+            fileName: "Northern.Lights.2025.2160p.WEB-DL.HDR10.mkv",
+            height: 2160, sizeBytes: 12_000_000_000, duration: 7800,
+            videoCodec: "hevc", videoRange: "HDR10", audioCodec: "eac3", audioChannels: 6
+        ),
+        MediaVersion(id: "hd", fileName: "Northern.Lights.2025.1080p.BluRay.mkv", height: 1080,
+                     sizeBytes: 6_000_000_000, duration: 7800, videoCodec: "h264", videoRange: "SDR", audioCodec: "aac", audioChannels: 2)
+    ]
+
+    private struct EmbySeerrFixture: View {
+        private let profile = Profile(id: "viewer", name: "Alex")
+        @State private var service = SeerService(connectionStore: InMemorySeerConnectionStore())
+
+        var body: some View {
+            ProfileSeerrSetupView(seer: service, profile: profile, onSelect: { _ in }, onContinue: {})
+                .onAppear {
+                    service.configureProfiles(store: InMemorySeerAccountConnectionStore(), profiles: [profile], current: { profile })
+                    let server = MediaServer(id: "media", name: "Media", baseURL: URL(string: "https://media.example")!, provider: .emby)
+                    let user = UserSession(server: server, userID: "viewer", userName: "Alex", deviceID: "fixture", accessToken: "fixture")
+                    let account = Account(from: user)
+                    service.setupSources = { [.init(scopeID: account.connectionScopeKey, urls: [server.baseURL], mediaServerType: 3)] }
+                    service.suggestedAddresses = { [URL(string: "https://requests.example")!] }
+                    service.discoverServers = { _ in AsyncStream { $0.finish() } }
+                    service.discoveryMethods = { _ in
+                        try JSONDecoder().decode(SeerLoginMethods.self, from: Data(#"{"initialized":true,"mediaServerLogin":true,"mediaServerType":3}"#.utf8))
+                    }
+                    service.prepareEmbySignIn(user, password: "fixture", accounts: [account])
+                }
+        }
+    }
+
     private struct RatingSourcesFixture: View {
         let online: Set<RatingSource>
         @State private var settings = DetailPageSettings.default

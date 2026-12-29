@@ -133,6 +133,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     /// Nil until the profile answers the first multi-version playback prompt
     /// or explicitly chooses a mode in Settings.
     public var versionSelectionMode: PlaybackVersionSelectionMode?
+    public var useServerVersionFormatting: Bool
 
     /// Reuse explicit version choices across episodes, independently of whether the picker is shown.
     public var rememberVersionPerSeries: Bool
@@ -284,6 +285,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         videoZoom: VideoZoomDefaults = .init(),
         streaming: StreamingQualitySettings = .default,
         versionSelectionMode: PlaybackVersionSelectionMode? = nil,
+        useServerVersionFormatting: Bool = false,
         rememberVersionPerSeries: Bool = true,
         externalPlayer: ExternalPlayerSettings = .init()
     ) {
@@ -337,6 +339,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         self.videoZoom = videoZoom
         self.streaming = streaming
         self.versionSelectionMode = versionSelectionMode
+        self.useServerVersionFormatting = useServerVersionFormatting
         self.rememberVersionPerSeries = rememberVersionPerSeries
         self.externalPlayer = externalPlayer
     }
@@ -499,6 +502,7 @@ public extension PlaybackSettings {
         case streaming
         case externalPlayer
         case versionSelectionMode
+        case useServerVersionFormatting
         case rememberVersionPerSeries
         case syncWatchAcrossServers
         case trackerOnlyWatchHistory
@@ -625,6 +629,8 @@ public extension PlaybackSettings {
         self.streaming = (try? container.decode(StreamingQualitySettings.self, forKey: .streaming)) ?? .default
         self.externalPlayer = (try? container.decodeIfPresent(ExternalPlayerSettings.self, forKey: .externalPlayer)) ?? .init()
         self.versionSelectionMode = try? container.decode(PlaybackVersionSelectionMode.self, forKey: .versionSelectionMode)
+        useServerVersionFormatting = try container.decodeIfPresent(Bool.self, forKey: .useServerVersionFormatting)
+            ?? defaults.useServerVersionFormatting
         self.rememberVersionPerSeries =
             (try? container.decodeIfPresent(Bool.self, forKey: .rememberVersionPerSeries))
             ?? defaults.rememberVersionPerSeries
@@ -751,6 +757,7 @@ public extension PlaybackSettings {
         try container.encode(ambientMode, forKey: .ambientMode)
         try container.encode(streaming, forKey: .streaming)
         try container.encodeIfPresent(versionSelectionMode, forKey: .versionSelectionMode)
+        try container.encode(useServerVersionFormatting, forKey: .useServerVersionFormatting)
         try container.encode(rememberVersionPerSeries, forKey: .rememberVersionPerSeries)
         try container.encode(syncWatchAcrossServers, forKey: .syncWatchAcrossServers)
         try container.encode(trackerOnlyWatchHistory, forKey: .trackerOnlyWatchHistory)

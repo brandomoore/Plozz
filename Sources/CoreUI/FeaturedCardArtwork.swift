@@ -176,9 +176,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private var artwork: FallbackAsyncImage<FeaturedCardPicture, MediaArtworkPlaceholder> {
         let isRelease = release != nil
         return FallbackAsyncImage(
-            references: spoilerSettings.shouldHideThumbnail(for: item)
-                ? item.protectedSeriesArtworkReferences() : item.artworkReferences(for: .homeHero)
-                    + (isRelease || isLayoutSample ? item.artworkReferences(for: .poster) : []),
+            references: item.featuredArtworkReferences(spoilers: spoilerSettings, includePoster: isRelease || isLayoutSample),
             variant: isLayoutSample ? .posterPreview : .posterCard,
             previewVariant: isLayoutSample ? nil : .posterPreview,
             artworkPolicy: artworkPolicy.forPlacement(.homeHero),
@@ -221,6 +219,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
                         placeholder
                     }
                 },
+                reportsOwnFocus: true,
                 rasterizesOverlay: false,
                 clipsOverlayToArtwork: false,
                 focus: control.focus, action: control.action

@@ -23,12 +23,12 @@
 
 ### Mac beta
 
-macOS 15 or later · [Apple silicon DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-AppleSilicon.dmg) · [Intel DMG](https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-Intel.dmg) · [TestFlight](https://testflight.apple.com/join/EKfReNMu)
+macOS 15 or later · [Apple silicon DMG](https://github.com/brandomoore/Plozz/releases/download/release/082/Plozz-AppleSilicon.dmg) · [Intel DMG](https://github.com/brandomoore/Plozz/releases/download/release/082/Plozz-Intel.dmg) · [TestFlight](https://testflight.apple.com/join/EKfReNMu)
 
 <details>
 <summary>Which Mac download should I use?</summary>
 
-Open the Apple menu and choose **About This Mac**. If you see **Chip**, choose Apple silicon or TestFlight. For an Intel **Processor**, choose Intel. [Check the download](https://github.com/brandomoore/Plozz/releases/tag/release/080.2), open the DMG and drag Plozz into Applications.
+Open the Apple menu and choose **About This Mac**. If you see **Chip**, choose Apple silicon or TestFlight. For an Intel **Processor**, choose Intel. [Check the download](https://github.com/brandomoore/Plozz/releases/tag/release/082), open the DMG and drag Plozz into Applications.
 
 Both DMGs are signed and notarized. Turn on **iCloud Sync** to restore profiles, settings, Watchlist and supported sign-ins from your other Plozz devices. You may need to reconnect unsynced accounts. Some third-party integrations are unavailable in direct downloads.
 
@@ -258,9 +258,9 @@ Thank you to the people helping improve Plozz.
   <a href="https://github.com/mossline"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/mossline-light.png" /><img src="docs/assets/contributors/profiles/mossline.png" width="148" alt="mossline" /></picture></a>
   <a href="https://github.com/MargeyShah"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/MargeyShah-light.png" /><img src="docs/assets/contributors/profiles/MargeyShah.png" width="148" alt="MargeyShah" /></picture></a>
   <a href="https://github.com/lenisko"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/lenisko-light.png" /><img src="docs/assets/contributors/profiles/lenisko.png" width="148" alt="lenisko" /></picture></a>
+  <a href="https://github.com/pkajaba"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/pkajaba-light.png" /><img src="docs/assets/contributors/profiles/pkajaba.png" width="148" alt="pkajaba" /></picture></a>
   <a href="https://github.com/Fletcher-Alderton"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/Fletcher-Alderton-light.png" /><img src="docs/assets/contributors/profiles/Fletcher-Alderton.png" width="148" alt="Fletcher-Alderton" /></picture></a>
   <a href="https://github.com/gbballpack"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/gbballpack-light.png" /><img src="docs/assets/contributors/profiles/gbballpack.png" width="148" alt="gbballpack" /></picture></a>
-  <a href="https://github.com/pkajaba"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/pkajaba-light.png" /><img src="docs/assets/contributors/profiles/pkajaba.png" width="148" alt="pkajaba" /></picture></a>
   <a href="https://github.com/sumps71"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/sumps71-light.png" /><img src="docs/assets/contributors/profiles/sumps71.png" width="148" alt="sumps71" /></picture></a>
   <a href="https://github.com/teymourb"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/teymourb-light.png" /><img src="docs/assets/contributors/profiles/teymourb.png" width="148" alt="teymourb" /></picture></a>
   <a href="https://github.com/tobiasosDev"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/contributors/profiles/tobiasosDev-light.png" /><img src="docs/assets/contributors/profiles/tobiasosDev.png" width="148" alt="tobiasosDev" /></picture></a>

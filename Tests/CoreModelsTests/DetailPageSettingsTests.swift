@@ -431,12 +431,38 @@ final class DetailPageSettingsTests: XCTestCase {
         let snapshot = ProfileSettingsTransfer.capture(namespace: "first", defaults: defaults)
         XCTAssertNotNil(snapshot[DetailPageSettingsStore.baseKey])
         ProfileSettingsTransfer.apply(snapshot, namespace: "second", defaults: defaults)
-        XCTAssertEqual(second.load(), selected)
+        var transferred = selected
+        transferred.seasonPickerStyle = .tabs
+        XCTAssertEqual(second.load(), transferred)
         ProfileSettingsTransfer.removeOne(
             baseKey: DetailPageSettingsStore.baseKey, namespace: "second", defaults: defaults
         )
         XCTAssertEqual(second.load(), .default)
         XCTAssertEqual(first.load(), selected)
+    }
+
+    func testLegacyPickerSurvivesSyncBeforeProfileLoadsAndNeverTransfers() throws {
+        let suite = "DetailPageSettingsTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = DetailPageSettingsStore.baseKey
+        defaults.set(["seasonPickerStyle": "menu", "showsHeaderRatings": true], forKey: key)
+        let snapshot = ProfileSettingsTransfer.capture(namespace: nil, defaults: defaults)
+        let blob = try XCTUnwrap(snapshot[key])
+        let values = try XCTUnwrap(PropertyListSerialization.propertyList(
+            from: blob, format: nil) as? [[String: Any]])
+        XCTAssertNil(values.first?["seasonPickerStyle"])
+
+        let legacy = try PropertyListSerialization.data(
+            fromPropertyList: [["seasonPickerStyle": "adaptive", "showsHeaderRatings": false]],
+            format: .binary, options: 0)
+        ProfileSettingsTransfer.applyOne(baseKey: key, blob: legacy, namespace: nil, defaults: defaults)
+        let store = DetailPageSettingsStore(defaults: defaults)
+        XCTAssertEqual(store.load().seasonPickerStyle, .menu)
+        XCTAssertFalse(store.load().showsHeaderRatings)
+        ProfileSettingsTransfer.removeOne(baseKey: key, namespace: nil, defaults: defaults)
+        XCTAssertEqual(store.load().seasonPickerStyle, .menu)
+        XCTAssertTrue(store.load().showsHeaderRatings)
     }
 
     func testEmptySavedSelectionSurvivesReload() throws {
