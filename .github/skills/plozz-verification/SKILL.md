@@ -31,6 +31,12 @@ Verify the target, build and expected starting control before input.
 Use a dedicated profile for [live checks](../../../docs/live-checks.md).
 Mute playback. Never drive a shared instance concurrently.
 
+For timing-sensitive gestures, capture input through first visible response
+and settling. Separate the system's hold threshold from app delay. A test
+that waits for a menu to exist can miss flicker, lag or the wrong target.
+Use [frame measurements](../../../docs/performance-debugging.md#presented-frame-hitch-measurements)
+for smoothness, not the probe's round-trip time.
+
 ## Continue Watching pilot
 
 Check **Include Next Up** in the actual Settings UI with an isolated library.
@@ -54,6 +60,30 @@ The direct probe couldn't locate the sheet's Close button. Don't infer
 reopen behavior from a second read in the same sheet.
 For those, follow [the full journey](../../../docs/features/continue-watching.md)
 in a configured app and compare independent destination reads before and after.
+
+### Home card menus
+
+Use the actual Home row, not a hero, settings preview or player panel.
+Start with a paused movie, a paused episode and an untouched Next Up card.
+Follow the [gesture for the platform](../../../docs/features/continue-watching.md).
+Dismiss, reopen, then use a non-destructive action to identify the destination.
+Repeat after scrolling to another card and while the row refreshes. Check the
+original card retains focus or position and no ordinary tap or play fires.
+
+- **iPhone and iPad:** With `PLOZZ_SIM_ID` set to each owned simulator, run
+  `tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test -only-testing:PlozziOSInteractionTests/ContinueWatchingDetailsInteractionTests/testHomeContinueWatchingMenusReopenOnTheSelectedCard`.
+  This covers fully visible movie and episode cards. Separately hold on the
+  visible part of a clipped card and on untouched Next Up.
+- **Apple TV:** Build `PlozzHomeFixtureTests` and install `PlozzFocusHost.app`
+  on the owned simulator before running the two `ProductionHomeNavigationTests`
+  Continue Watching context-menu tests. The remote-only scheme lacks the host.
+- **Mac:** Right-click the actual row and dismiss with Escape. Repeat on a
+  different card. `MacContinueWatchingActionTests` checks actions, not clicks.
+
+For performance, record the build, device, row size and refresh state. Separate
+the first Down in a new process from repeated transitions and held reversals.
+Record the reached card and frame hitches separately. Compare like workloads;
+neither XCTest call duration nor a successful focus assertion measures latency.
 
 ## Evidence and cleanup
 

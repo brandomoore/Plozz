@@ -16,16 +16,34 @@ the current position and resume that title in place.
 
 **Check:** Find a paused movie, TV episode and anime together in the row.
 Confirm the episode and position, resume, advance and exit. Refresh Home and
-reopen the same copy. Separately choose **Remove from Continue Watching** and
-check that completion did not change.
+reopen the same copy.
+
+**Home context menu:** Every card, including unstarted Next Up episodes, must
+open its own menu on the first try. Hold Select on Apple TV, touch and hold
+on iPhone or iPad, or right-click on Mac. Once the system recognizes the
+gesture, the menu should appear immediately and stay open without flicker.
+It must not start playback or open details. Dismiss and reopen on the same
+card, then try another. The player panel is a separate playback switcher;
+selecting a title there doesn't verify a Home menu.
+
+**Removal:** Where offered, choose **Remove from Continue Watching**.
+The card should disappear without moving you to the start of a long row.
+Refresh and reopen Home. Check that completion didn't change and that
+new playback can bring the title back. Jellyfin Next Up dismissal can be
+local. Check [tracker dismissal](watch-history.md) separately.
+
+**Responsiveness:** With this row first, press Down from the Apple TV hero
+as soon as it has focus. Hold Right, reverse to Left, then open the menu
+on the card you reached. Expect no stalls, lost input or focus jumps, even
+while artwork loads or history refreshes. [Measure cold entry separately
+from repeated navigation](../performance-debugging.md#presented-frame-hitch-measurements).
 
 ## Continue Watching cards
 
 Settings → Edit Home → Continue Watching. These choices apply to Continue
 Watching cards, not every card on Home.
 
-- **Include Next Up:** [Drive the switch](../../.github/skills/plozz-verification/SKILL.md#continue-watching-pilot).
-  Separately, with a paused movie and an unstarted next episode, turn it off
+- **Include Next Up:** With a paused movie and an unstarted next episode, turn it off
   and refresh Home. The suggestion should disappear, not the paused movie.
   Turn it back on and check both return together.
 - **Artwork:** [Artwork + logo](artwork-and-logos.md) overlays the title logo
@@ -41,6 +59,3 @@ Watching cards, not every card on Home.
 **Compare:** Check the same paused title on Home, in a library and in the
 player panel where available. Changing styles should preserve the title,
 resume point and tap action. Check that ordinary rows keep their own layout.
-
-**Watch for:** Jellyfin Next Up dismissal can be local. See
-[watch actions](../feature-home/refresh-and-watch-state.md#continue-watching-watch-actions).

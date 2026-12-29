@@ -18,9 +18,14 @@ a time, then combine them. Check each supported operation separately.
   server stayed unchanged and verify the tracker write where supported.
 - **AniList, MyAnimeList:** Use a verified anime episode match. Check watched
   episodes and the next suggestion, not a made-up timestamp.
-- **Removal:** Dismiss a card and refresh. Check the row and the remote pause
-  separately. Distinguish a confirmed API limitation from missing Plozz support
-  or an untested operation. Local dismissal doesn't prove remote deletion.
+- **First launch:** Delay the first tracker response. Don't show a final empty
+  row or server progress while history and playable matches are pending.
+- **Removal:** Check local dismissal and the remote pause separately. On
+  `main`, Plozz hides the movie or series on this device for the current
+  profile and tracker connections until newer playback. Only a matching
+  Trakt pause has a remote removal path. A failed removal should leave the
+  card available to retry. Don't infer another tracker's API limits from
+  what Plozz implements.
 - **Combined:** A newer pause beats completion; completion wins a tie.
   Empty or failed tracker history must not bring back server progress.
   Turn the option off and check server history and the prior **Sync across

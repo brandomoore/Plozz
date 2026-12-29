@@ -31,7 +31,7 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
 
     func testDefaultContinueWatchingOpensSeriesWithCurrentResumeForBothProvidersAndLayouts() {
         for options in [[], ["--portrait"], ["--plex"], ["--plex", "--portrait"]] {
-            launch(options)
+            launch(options + ["--isolated-home"])
             openCard("E2")
             XCTAssertTrue(app.staticTexts["Whole-show synopsis."].waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertTrue(app.descendants(matching: .any)["series-season-tabs"].waitForExistence(timeout: 10), app.debugDescription)
@@ -59,6 +59,32 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Start Over")).firstMatch.exists)
             resume.tap()
             XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 35), .completed, app.debugDescription)
+            app.terminate()
+        }
+    }
+
+    func testHomeContinueWatchingMenusReopenOnTheSelectedCard() {
+        for (label, action, synopsis) in [
+            ("E2", "Go to Show", "Whole-show synopsis."),
+            ("Continuing movie", "Go to Movie", "Movie-specific synopsis.")
+        ] {
+            launch(["--isolated-home"])
+            let card = visibleCard(label)
+            if card.frame.maxX > app.frame.maxX {
+                visibleCard("E2").swipeLeft()
+            }
+            XCTAssertTrue(app.frame.contains(card.frame), app.debugDescription)
+            let destination = app.buttons[action]
+            card.press(forDuration: 1)
+            XCTAssertTrue(destination.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertFalse(app.staticTexts[synopsis].exists)
+            app.coordinate(withNormalizedOffset: .init(dx: 0.95, dy: 0.85)).tap()
+            XCTAssertTrue(destination.waitForNonExistence(timeout: 5), app.debugDescription)
+            XCTAssertTrue(card.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            card.press(forDuration: 1)
+            XCTAssertTrue(destination.waitForExistence(timeout: 5), app.debugDescription)
+            destination.tap()
+            XCTAssertTrue(app.staticTexts[synopsis].waitForExistence(timeout: 10), app.debugDescription)
             app.terminate()
         }
     }
@@ -330,9 +356,13 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
     }
 
     private func openCard(_ labelFragment: String, timeout: TimeInterval = 10) {
+        visibleCard(labelFragment, timeout: timeout).tap()
+    }
+
+    private func visibleCard(_ labelFragment: String, timeout: TimeInterval = 10) -> XCUIElement {
         let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", labelFragment)).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: timeout), app.debugDescription)
         for _ in 0..<3 where !card.isHittable { app.swipeUp() }
-        card.tap()
+        return card
     }
 }

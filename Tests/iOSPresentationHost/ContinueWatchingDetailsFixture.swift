@@ -32,17 +32,19 @@ struct ContinueWatchingDetailsFixture: View {
         let testsSeasons = ProcessInfo.processInfo.arguments.contains("--season-count")
         let revisitID = ProcessInfo.processInfo.environment["PLOZZ_TEST_REVISIT_ID"]
         let resumeRun = ProcessInfo.processInfo.environment["PLOZZ_TEST_RESUMED_EPISODE"]
+        let isolatedHome = ProcessInfo.processInfo.arguments.contains("--isolated-home")
         let suite = revisitID.map { "DetailArtworkRevisit.\($0)" }
             ?? resumeRun
+            ?? (isolatedHome ? "IsolatedContinueWatching" : nil)
             ?? (testsSeasons ? "SeasonPicker" : testsTags ? "TagBrowseDetails" : testsHorizontalBack ? "HorizontalHomeBack" : "ContinueWatchingDetails")
         let defaults = UserDefaults(suiteName: suite)!
-        if testsHorizontalBack || testsTags || testsSeasons {
+        if testsHorizontalBack || testsTags || testsSeasons || isolatedHome {
             // A previous launch's additional persona would require the launch
             // picker. This route starts at an already selected Home tab.
             defaults.removePersistentDomain(forName: suite)
         }
         let homeLayoutStore = HomeLayoutStore(defaults: defaults, namespace: "fixture")
-        let homeContentStore: any HomeContentStoring = resumeRun == nil && !testsTags && !testsSeasons
+        let homeContentStore: any HomeContentStoring = resumeRun == nil && !testsTags && !testsSeasons && !isolatedHome
             ? HomeContentStore(namespace: "fixture") : InMemoryHomeContentStore()
         let model = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults))
         let profile = revisitID != nil ? model.profiles.activeProfile : model.profiles.add(name: "Details", isAwaitingSetup: false)
@@ -139,6 +141,7 @@ struct ContinueWatchingDetailsFixture: View {
             }
         }
         .environment(appModel)
+        .mediaItemActionHandler(appModel.mediaItemActionHandler)
         .environment(home)
         .environment(trailer)
         .environment(sidebar)

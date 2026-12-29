@@ -184,7 +184,7 @@ final class MacContinueWatchingActionTests: XCTestCase {
         }
     }
 
-    func testWatchedThroughStopsAtRevocationAndTrackerOnlyDoesNotWriteHistory() async throws {
+    func testWatchedThroughStopsAtRevocationAndTrackerOnlyNeverWritesServerHistory() async throws {
         let http = StubHTTPClient()
         let root = try library(.jellyfin, http: http)
         defer { root.deactivate() }
@@ -205,10 +205,10 @@ final class MacContinueWatchingActionTests: XCTestCase {
         XCTAssertEqual(hidden.actions, [.refreshMetadata])
         root.home.setEnabled(true, for: "\(root.account.id):hidden")
         root.playback.trackerWatchHistory.setEnabled(true)
-        XCTAssertEqual(menu.actions, [.refreshMetadata])
+        XCTAssertEqual(menu.actions, [.markWatchedUpToHere, .refreshMetadata])
         do {
             try await menu.perform(.markWatchedUpToHere) { true }
-            XCTFail("A stale menu bypassed tracker-only history")
+            XCTFail("A tracker-only batch needs a tracker destination")
         } catch AppError.accessRestricted {}
         XCTAssertTrue(http.sentPaths.isEmpty)
         root.playback.trackerWatchHistory.setEnabled(false)
