@@ -7,7 +7,8 @@ public enum UpcomingFeedLoader {
     @MainActor public static func scopeKey(
         profileID: String, accounts: [ResolvedAccount],
         requestIdentity: SeerRequestIdentity, connectionRevision: UUID?,
-        language: String, regionCode: String?, requestServerURL: String? = nil
+        language: String, regionCode: String?, requestServerURL: String? = nil,
+        observesHistoryInPlace: Bool = false
     ) -> String {
         let sources = accounts.map { account in
             var fields = [
@@ -15,7 +16,10 @@ public enum UpcomingFeedLoader {
                 account.account.userID, account.plexHomeUserID ?? "",
                 account.credentialRevision.rawValue.uuidString,
             ]
-            if let history = account.provider.trackerWatchHistory?.exportScope { fields.append(history) }
+            if let history = account.provider.trackerWatchHistory,
+               let scope = observesHistoryInPlace ? history.viewerScope : history.exportScope {
+                fields.append(scope)
+            }
             return fields.map { "\($0.utf8.count):\($0)" }.joined()
         }.sorted().joined(separator: "|")
         return [

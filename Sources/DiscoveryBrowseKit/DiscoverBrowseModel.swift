@@ -1,3 +1,4 @@
+import Combine
 import CoreModels
 import CoreNetworking
 import Foundation
@@ -43,10 +44,14 @@ public final class DiscoverBrowseModel {
     @ObservationIgnored private let pendingWatchedStates: @MainActor @Sendable () async -> [MediaItemMutation]
     @ObservationIgnored private var mutations: [MediaItemMutation] = []
     @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private let trackerHistory: TrackerWatchHistory?
+    @ObservationIgnored private var selectionObserver: AnyCancellable?
+    @ObservationIgnored private var selectedEpisodes: [MediaItemSourceIdentity: [MediaItem]] = [:]
 
     public init(
         store: DiscoverFiltersStore,
         isCurrent: @escaping @MainActor @Sendable () -> Bool,
+        trackerHistory: TrackerWatchHistory? = nil,
         prioritizesOpeningCards: Bool = false,
         pendingWatchedStates: @escaping @MainActor @Sendable () async -> [MediaItemMutation] = { [] },
         resolveLibrarySources: @escaping LibraryResolver = { items, _ in items },
@@ -55,6 +60,7 @@ public final class DiscoverBrowseModel {
         self.store = store
         self.storedFilters = store.load()
         self.isCurrent = isCurrent
+        self.trackerHistory = trackerHistory
         self.pendingWatchedStates = pendingWatchedStates
         self.loadPage = loadPage
         self.prioritizesOpeningCards = prioritizesOpeningCards
@@ -64,6 +70,53 @@ public final class DiscoverBrowseModel {
             let saved = self.store.load()
             if self.storedFilters != saved { self.storedFilters = saved }
         }
+        if let trackerHistory {
+            observeHistory(trackerHistory)
+            selectionObserver = NotificationCenter.default.publisher(for: TrackerWatchHistory.SeriesSelection.notification)
+                .sink { [weak self] note in
+                    guard let self, let selection = note.object as? TrackerWatchHistory.SeriesSelection,
+                          selection.history === self.trackerHistory, selection.history.enabled, self.isCurrent(),
+                          self.rows.contains(where: { $0.displayedItems.contains(where: selection.source.matches) }) else { return }
+                    self.selectedEpisodes[selection.source] = selection.episodes
+                    self.refreshHistory()
+                }
+        }
+    }
+
+    private func observeHistory(_ history: TrackerWatchHistory) {
+        withObservationTracking {
+            _ = history.revision
+        } onChange: { [weak self, weak history] in
+            Task { @MainActor in
+                guard let self, let history else { return }
+                self.observeHistory(history)
+                if history.enabled {
+                    self.refreshHistory()
+                } else {
+                    self.selectedEpisodes = [:]
+                    await self.refreshLibrarySources()
+                }
+            }
+        }
+    }
+
+    private func refreshHistory() {
+        guard isCurrent() else { invalidate(); return }
+        for index in rows.indices {
+            rows[index].items = rows[index].items.map(projectHistory)
+            rows[index].openingCards = rows[index].openingCards.map(projectHistory)
+        }
+    }
+
+    private func projectHistory(_ item: MediaItem) -> MediaItem {
+        guard let trackerHistory, trackerHistory.enabled, item.locallyValidatedPlayableSource,
+              let account = item.sourceAccountID else { return item }
+        let projected = trackerHistory.project(item)
+        guard item.kind == .series,
+              let episodes = selectedEpisodes[.init(accountID: account, itemID: item.id)],
+              !episodes.isEmpty, episodes.allSatisfy({ trackerHistory.project($0).isPlayed }) else { return projected }
+        return MediaItemMutation(itemIDs: [item.id], scopedItemIDs: ["\(account):\(item.id)"],
+                                 played: true, resumePosition: 0, playedPercentage: 1).applied(to: projected)
     }
 
     public func load() async {
@@ -153,6 +206,7 @@ public final class DiscoverBrowseModel {
     public func invalidate() {
         generation = UUID()
         mutations = []
+        selectedEpisodes = [:]
         rows = DiscoverFeed.defaultOrder.map { DiscoverRow(feed: $0) }
     }
 
@@ -193,6 +247,12 @@ public final class DiscoverBrowseModel {
             let count = snapshot[index].items.count
             // Pagination or a watched mutation may have changed a row while resolving.
             if rows[index].items == snapshot[index].items {
+                for (old, new) in zip(snapshot[index].items, refreshed[offset..<(offset + count)]) {
+                    guard old.kind == .series, let account = old.sourceAccountID,
+                          old.catalogEpisodeCount != new.catalogEpisodeCount || old.id != new.id
+                            || old.sourceAccountID != new.sourceAccountID else { continue }
+                    selectedEpisodes.removeValue(forKey: .init(accountID: account, itemID: old.id))
+                }
                 rows[index].items = applyingWatchedStates(
                     Array(refreshed[offset..<(offset + count)]), pending: pendingBefore + pendingAfter
                 )
@@ -203,6 +263,7 @@ public final class DiscoverBrowseModel {
 
     public func applyWatchedState(_ mutation: MediaItemMutation) {
         guard isCurrent() else { invalidate(); return }
+        guard let mutation = mutation.allowed(by: trackerHistory) else { return }
         if mutation.played != nil {
             mutations.removeAll {
                 $0.played != nil && $0.itemIDs == mutation.itemIDs
@@ -221,7 +282,9 @@ public final class DiscoverBrowseModel {
 
     private func applyingWatchedStates(_ items: [MediaItem], pending: [MediaItemMutation]) -> [MediaItem] {
         items.map { item in
-            (pending + mutations).reduce(item) { $1.applied(to: $0) }
+            (pending + mutations).reduce(projectHistory(item)) { current, mutation in
+                mutation.allowed(by: trackerHistory)?.applied(to: current) ?? current
+            }
         }
     }
 

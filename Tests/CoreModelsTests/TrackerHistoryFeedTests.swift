@@ -170,6 +170,32 @@ final class TrackerHistoryFeedTests: XCTestCase {
         withExtendedLifetime(index) {}
     }
 
+    func testTraktPauseResumesNumberedLibraryEpisodeWithoutEpisodeIDs() async throws {
+        let provider = try catalog(failures: [:], shows: ["show"])
+        let pause = try TrackerHistoryObservation(
+            recordID: "resume/1", kind: .episode,
+            identities: [.external(source: "series-tvdb:s1e3", value: "7"),
+                         .external(source: "tvdb:s1e3", value: "123")],
+            season: 1, episode: 3, requiresExactEpisodeIdentity: true,
+            fact: .pausedPercentage(percent: 25, updatedAt: Date(timeIntervalSince1970: 200))
+        )
+        provider.history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                                       observations: [pause], expectedCount: 1)])
+        let rows = try await provider.viewerContinueWatching(
+            accountID: "active", limit: 8, inLibraries: ["shows"], separateNextUp: true
+        )
+        XCTAssertEqual(rows.map(\.id), ["three"])
+        let resumed = try XCTUnwrap(rows.first)
+        XCTAssertEqual(resumed.resumePosition, 150)
+        XCTAssertFalse(pause.matches(resumed), "Display evidence must not authorize a history write")
+        var conflicting = resumed
+        conflicting.providerIDs["Tvdb"] = "999"
+        XCTAssertNil(provider.history.project(conflicting).resumePosition)
+        conflicting = resumed
+        conflicting.episodeOrdering = .dvd
+        XCTAssertNil(provider.history.project(conflicting).resumePosition)
+    }
+
     func testEmptyTrackerNeverFallsBackAndOldTraversalCannotReturnServerHistoryAfterToggle() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let provider = FeedCatalog(history: history)
