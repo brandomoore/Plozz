@@ -408,6 +408,17 @@ public final class ItemDetailViewModel {
         case checking, failed, unavailable
     }
 
+    public var unavailableMovieRelease: ExternalTitleAvailability? { playbackInventoryState.movieRelease }
+
+    public func loadUnavailableMovieRelease(for item: MediaItem) async {
+        guard movieStreamCheck(for: item) == .unavailable, !Task.isCancelled else { return }
+        let generation = sourceGeneration
+        let availability = await movieAvailabilityResolver(item, availabilityRegionCode)
+        guard !Task.isCancelled, isStillLoaded(item, sourceGeneration: generation),
+              movieStreamCheck(for: item) == .unavailable else { return }
+        playbackInventoryState.movieRelease = availability.releaseDatesAvailable == false ? nil : availability
+    }
+
     public func movieStreamCheck(for item: MediaItem) -> MovieStreamCheck? {
         guard item.kind == .movie, item.id == activeItemID, !isDiscoveryItem,
               item.locallyValidatedPlayableSource, !item.opensExternalSource,
@@ -527,6 +538,7 @@ public final class ItemDetailViewModel {
     @ObservationIgnored private var externalMetadataResolver:
         @Sendable (MediaItem, String) async -> ExternalTitleMetadata
     private let availabilityRegionCode: String
+    private let movieAvailabilityResolver: @Sendable (MediaItem, String) async -> ExternalTitleAvailability
 
     /// The currently *active* source the page is showing. Defaults to the base
     /// `provider`/`itemID`/`sourceAccountID` the page was opened with, but is
@@ -846,6 +858,9 @@ public final class ItemDetailViewModel {
         loadSeasonEpisodeRoster:
             (@Sendable (MediaItem, Int) async -> SeasonEpisodeRosterResult)? = nil,
         externalMetadataResolver: (@Sendable (MediaItem, String) async -> ExternalTitleMetadata)? = nil,
+        movieAvailabilityResolver: @escaping @Sendable (MediaItem, String) async -> ExternalTitleAvailability = {
+            await ExternalTitleMetadataResolver.shared.availability(for: $0, regionCode: $1)
+        },
         availabilityRegionCode: String =
             Locale.current.region?.identifier ?? "US",
         ratingsProvider: any ExternalRatingsProviding = DisabledRatingsProvider(),
@@ -889,6 +904,7 @@ public final class ItemDetailViewModel {
             )
         }
         self.availabilityRegionCode = availabilityRegionCode
+        self.movieAvailabilityResolver = movieAvailabilityResolver
         // Fall back to the library-origin account when a direct source tag is
         // absent, so a played item is always attributed to the account it was
         // browsed from (a local media share persists resume/played state keyed by
@@ -1911,6 +1927,7 @@ public final class ItemDetailViewModel {
                 }
             }
             playbackInventoryState.noStreamItemIDs.remove(item.id)
+            if item.id == rootID { playbackInventoryState.movieRelease = nil }
             playbackInventoryState.authoritativeSourceIDs.subtract(discoveredSourceIDs)
             playbackInventoryState.authoritativeSourceIDs.formUnion(
                 inventory.sources.filter {

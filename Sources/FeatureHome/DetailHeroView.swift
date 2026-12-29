@@ -47,6 +47,7 @@ struct DetailHeroView: View, Equatable {
             && lhs.playTitle == rhs.playTitle
             && lhs.showsPlayPlaceholder == rhs.showsPlayPlaceholder
             && lhs.movieStreamCheck == rhs.movieStreamCheck
+            && lhs.movieRelease == rhs.movieRelease
             && lhs.isRetryingPlaybackInventory == rhs.isRetryingPlaybackInventory
             && lhs.allowsDeferredActivation == rhs.allowsDeferredActivation
             && lhs.deferredActionOwner == rhs.deferredActionOwner
@@ -153,6 +154,7 @@ struct DetailHeroView: View, Equatable {
     var onPlayExternal: ((ExternalPlayer) -> Void)? = nil
     var showsPlayPlaceholder: Bool = false
     var movieStreamCheck: ItemDetailViewModel.MovieStreamCheck?
+    var movieRelease: ExternalTitleAvailability?
     var onRetryPlaybackInventory: (() -> Void)?
     var isRetryingPlaybackInventory = false
     /// The parent cancels deferred input when covered or when episode browsing changes the target.
@@ -964,11 +966,12 @@ struct DetailHeroView: View, Equatable {
                 .detailEntranceStage(.metadata)
             }
             .padding(.trailing, showsCreditColumn ? Self.creditColumnWidth + 60 : 0)
+            let release = movieRelease?.primaryLine()
             if isDiscoveryItem
                 ? (showsRequestPill
                     || onPlayTrailer != nil
                     || heroWatchlistAction != nil || personalRatingMenu != nil)
-                : ((playTitle != nil && onPlay != nil) || showsPlayPlaceholder || onPlayTrailer != nil || hasHeroActionButtons) {
+                : ((playTitle != nil && onPlay != nil) || showsPlayPlaceholder || release != nil || onPlayTrailer != nil || hasHeroActionButtons) {
                 HStack(spacing: 24) {
                     if isDiscoveryItem {
                         // Discovery keeps library-only actions suppressed but a
@@ -994,6 +997,8 @@ struct DetailHeroView: View, Equatable {
                     } else {
                     if (playTitle != nil && onPlay != nil) || showsPlayPlaceholder {
                         playButton(title: playTitle ?? "Play", action: onPlay)
+                    } else if let release {
+                        movieReleaseLabel(release)
                     }
                     if onPlayTrailer != nil {
                         Button { trailerFullscreenButtonRequest &+= 1 } label: {
@@ -1254,6 +1259,25 @@ struct DetailHeroView: View, Equatable {
             if showsMoreMenu { heroActionRowFocus = .more }
         }
 
+    }
+
+    private func movieReleaseLabel(_ title: LocalizedStringResource) -> some View {
+        let today = Calendar.current.startOfDay(for: Date())
+        let dated = movieRelease?.releaseEvents.contains { $0.date >= today } == true
+        return Label {
+            Text(title)
+        } icon: {
+            Image(systemName: dated ? "calendar" : "film")
+        }
+        .font(.callout.weight(.medium))
+        .foregroundStyle(Color.primary.opacity(0.8))
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .padding(.horizontal, 28)
+        .frame(minHeight: 68)
+        .background(Color.primary.opacity(0.09), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.11)))
+        .accessibilityIdentifier("detail-movie-release")
     }
 
     private var primaryActionScope: PrimaryActionScope {

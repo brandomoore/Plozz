@@ -35,7 +35,7 @@ struct DetailSelectionFixture: View {
     @State private var sidebar = PlozziOSSidebarGeometryModel()
     #endif
 
-    init(noStreams: Bool = false) {
+    init(noStreams: Bool = false, theatricalOffset: Int? = nil) {
         let probe = DetailSelectionProbe()
         _probe = State(initialValue: probe)
         let series = ProcessInfo.processInfo.arguments.contains("--selection-series")
@@ -64,6 +64,13 @@ struct DetailSelectionFixture: View {
         #if os(tvOS)
         _detail = State(initialValue: ItemDetailViewModel(
             provider: primary, itemID: seed.id, initialItem: seed,
+            movieAvailabilityResolver: { _, region in
+                let events = theatricalOffset.map {
+                    [TitleReleaseEvent(kind: .theatrical, date: Date().addingTimeInterval(Double($0) * 86400),
+                                       regionCode: region)]
+                } ?? []
+                return ExternalTitleAvailability(regionCode: region, releaseEvents: events)
+            },
             sourceAccountID: primary.accountID, onlineTrailerResolver: { _ in [] },
             initialSources: seed.sources,
             alternateProviderResolver: { id in providers.first { $0.accountID == id } }

@@ -315,7 +315,11 @@ public struct ItemDetailView: View {
         )
         .task(id: movieCheckID) {
             guard movieCheckID != nil, let item = viewModel.state.value?.item else { return }
-            await viewModel.checkMovieStreams(for: item)
+            if streamCheck(for: item) == .unavailable {
+                await viewModel.loadUnavailableMovieRelease(for: item)
+            } else {
+                await viewModel.checkMovieStreams(for: item)
+            }
         }
         .alert("Couldn't load versions", isPresented: Binding(
             get: { viewModel.playbackInventoryRetryError != nil },
@@ -777,6 +781,7 @@ public struct ItemDetailView: View {
                             seasonLoadState: nil
                         )),
                         movieStreamCheck: check,
+                        movieRelease: check == .unavailable ? viewModel.unavailableMovieRelease : nil,
                         onRetryPlaybackInventory: retry,
                         isRetryingPlaybackInventory: viewModel.isRetryingPlaybackInventory(for: detail.item),
                         allowsDeferredActivation: isPageVisible && !hasChildOnTop,
@@ -1102,9 +1107,10 @@ public struct ItemDetailView: View {
 
     private var movieCheckID: String? {
         guard isTrailerOwner, !isPreparationSourceSwitching, preparationAllowed, scenePhase == .active,
-              let item = viewModel.state.value?.item, case let .streamPointer(revision) = item.filePresentationEvidence,
-              let check = streamCheck(for: item), check != .unavailable,
+              let item = viewModel.state.value?.item, let check = streamCheck(for: item),
               let loader = viewModel.playbackVersionsLoader(for: item) else { return nil }
+        if check == .unavailable { return "\(loader.id):release:\(item.providerID(.tmdb) ?? "")" }
+        guard case let .streamPointer(revision) = item.filePresentationEvidence else { return nil }
         return "\(loader.id):\(revision ?? ""):\(movieCheckAttempt)"
     }
 

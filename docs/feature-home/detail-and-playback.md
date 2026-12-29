@@ -381,6 +381,8 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   primary button holds focus during lookup and offers retry on a network failure.
   When Jellyfin confirms there is no video, Apple TV hides the movie's Play
   and version controls, leaving trailers, Watchlist and other servers available.
+  Regional release information, when known, appears in a nonfocusable capsule
+  in place of Play. Release dates never block a playable copy.
   Other detail flows retain the `No streams found` retry action after explicit
   version discovery. It rechecks the selected source without
   starting playback; successful recovery restores Play. This page-local result is
