@@ -193,8 +193,10 @@ without a duplicate page title. The shared
 active-profile Settings control sits separately to their right, both in the
 Upcoming tab and when opened from a Home row.
 
-The **Debug-only calendar prototype** on TV pairs a month grid with a scrolling
-list of portrait posters grouped by week. The grid keeps every date in place;
+The **Debug-only calendar prototype** on TV pairs a fixed month grid with a
+full-height list of portrait posters grouped by week. Rows scroll to the screen
+edges while focused releases stay inside the safe area. Both columns share a
+flat theme background. The grid keeps every date in place;
 the list skips empty days except the selected one. Select a date to focus its
 first release or the next available release. Moving up or down the list updates
 the selected date, and Left returns to it. Filters sit beside the first week

@@ -153,8 +153,9 @@
             }
             .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
             .padding(.leading, navigationInset)
-            .padding(.top, topNavigationInsets.top)
-            .padding(.vertical, PlozzTheme.Spacing.medium)
+            .safeAreaPadding(.top, topNavigationInsets.top)
+            .safeAreaPadding(.vertical, PlozzTheme.Spacing.medium)
+            .background { palette.backgroundBase.ignoresSafeArea() }
             .tint(palette.primaryText)
         }
         #endif

@@ -206,6 +206,9 @@ final class UpcomingNavigationTests: XCTestCase {
         remote.press(.select)
         assertFocused(app.buttons["The Simpsons"].firstMatch, in: app)
         attach(app, name: "Upcoming portrait agenda")
+        let row = app.buttons["The Simpsons"].firstMatch.frame
+        let calendarEdge = app.buttons["Next"].frame.maxX
+        XCTAssertEqual(row.minX - calendarEdge, app.frame.maxX - row.maxX, accuracy: 4)
         for _ in 0..<3 { remote.press(.down) }
         assertFocused(app.buttons["A saved movie"], in: app)
         for offset in 3...12 {
@@ -214,6 +217,7 @@ final class UpcomingNavigationTests: XCTestCase {
         }
         remote.press(.up)
         assertFocused(app.buttons["Upcoming day 11"], in: app)
+        attach(app, name: "Upcoming scrolled release focus")
         let date = try XCTUnwrap(calendar.date(byAdding: .day, value: 11, to: today))
         remote.press(.left)
         assertFocused(monthDay(date, in: app), in: app)

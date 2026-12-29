@@ -190,16 +190,18 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
     package var body: some View {
         let groups = Dictionary(grouping: releases) { calendar.startOfDay(for: $0.date) }
         #if os(tvOS)
-        HStack(alignment: .top, spacing: UpcomingCalendarSpacing.column) {
-            VStack(spacing: gap) {
-                UpcomingPeriodHeader(period: period, selected: $selected)
-                grid(groups: groups)
+        GeometryReader { geometry in
+            let gutter = max(UpcomingCalendarSpacing.detail, geometry.safeAreaInsets.trailing)
+            HStack(alignment: .top, spacing: gutter) {
+                VStack(spacing: gap) {
+                    UpcomingPeriodHeader(period: period, selected: $selected)
+                    grid(groups: groups)
+                }
+                .frame(maxWidth: .infinity)
+                agenda(groups)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .focusSection()
             }
-            .frame(maxWidth: .infinity)
-            Divider()
-            agenda(groups)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .focusSection()
         }
         #else
         Group {
@@ -351,8 +353,12 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
     private func cell(_ day: Date, items: [UpcomingRelease], height: CGFloat) -> some View {
         let chosen = calendar.isDate(day, inSameDayAs: selected)
         let shape = RoundedRectangle(cornerRadius: tileRadius)
+        let unavailable = day < period.interval.start || day >= period.interval.end
         #if os(tvOS)
         let focused = focusedDay == day
+        let fill = palette.fillSubtle.opacity(unavailable ? 0 : 0.5)
+        #else
+        let fill = palette.fillSubtle
         #endif
         return Button {
             selected = day
@@ -363,10 +369,11 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
             #endif
         } label: {
             ZStack {
-                // Opaque, so neighbours never show through while focus grows and shrinks.
+                #if !os(tvOS)
                 shape.fill(palette.backgroundBase)
+                #endif
                 Group {
-                    shape.fill(chosen ? palette.fill : palette.fillSubtle)
+                    shape.fill(chosen ? palette.fill : fill)
                     VStack(spacing: dotSize) {
                         dayNumber(day)
                         releaseDots(items.count)
@@ -398,7 +405,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
         #else
         .buttonStyle(.plain)
         #endif
-        .disabled(day < period.interval.start || day >= period.interval.end)
+        .disabled(unavailable)
         .background { if chosen { entryMarker() } }
         .accessibilityLabel(Text(day, format: .dateTime.weekday().month().day()))
         .accessibilityValue(Text("^[\(items.count) release](inflect: true)"))
@@ -450,13 +457,13 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                         let items = groups[day] ?? []
                         let week = calendar.dateInterval(of: .weekOfYear, for: day)!
                         let startsWeek = index == 0 || days[index - 1] < week.start
-                        if index != 0 { Divider() }
                         if startsWeek {
                             HStack(spacing: gap) {
                                 UpcomingWeekHeading(week: week)
                                 Spacer(minLength: 0)
                                 if index == 0 { filters() }
                             }
+                            .padding(.top, index == 0 ? 0 : gap)
                             .padding(.bottom, gap)
                             .focusSection()
                         }
@@ -485,20 +492,22 @@ package struct UpcomingCalendarPrototype<Artwork: View, Hero: View, Card: View, 
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .buttonBorderShape(.roundedRectangle(radius: 16))
                             .focused($focusedRelease, equals: release.id)
                             .disabled(focusedDay != nil && release.id != first)
                             .accessibilityLabel(Text(verbatim: release.item.title))
                             .accessibilityValue(Text("\(day, format: .dateTime.weekday().month().day()) \(Text(release.cardCue))"))
                             .contextMenu { releaseMenu(release) }
+                            .padding(.top, !startsWeek && release.id == items.first?.id ? gap : 0)
                             .id(release.id)
                         }
                     }
                     status()
                 }
-                .padding(.horizontal, gap * 2)
+                .padding(.horizontal, gap)
             }
             .scrollIndicators(.hidden)
-            .padding(.horizontal, -gap)
+            .scrollClipDisabled()
             .accessibilityIdentifier("upcoming.month.releases")
             .onChange(of: selected) { _, day in
                 guard focusedRelease == nil else { return }
