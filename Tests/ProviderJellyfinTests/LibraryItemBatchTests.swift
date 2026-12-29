@@ -11,6 +11,38 @@ final class LibraryItemBatchTests: XCTestCase {
         ), http: http)
     }
 
+    @MainActor
+    func testVirtualViewConfirmsIndexedResumesAgainstLiveMembership() async throws {
+        let http = StubHTTPClient()
+        let history = TrackerWatchHistory(enabled: true)
+        let source = JellyfinProvider(session: provider(.jellyfin, http: http).session,
+                                      trackerWatchHistory: history, http: http)
+        let identity = MediaIdentity.external(source: "tmdb", value: "11")
+        history.replace(snapshots: [try TrackerHistorySnapshot(
+            trackerID: "trakt", connectionID: "viewer", observations: [
+                .init(recordID: "pause", kind: .movie, identities: [identity],
+                      fact: .pausedPercentage(percent: 25, updatedAt: nil))
+            ], expectedCount: 1
+        )])
+        let index = IdentityIndexSnapshotStore(.init(byIdentity: [
+            identity: ["present", "removed"].map {
+                .init(accountID: source.accountID, itemID: $0, libraryID: "movies", kind: .movie)
+            }
+        ]))
+        history.libraryIndex = index
+        http.stub(pathSuffix: "/Views", json: #"{"Items":[{"Id":"movies","Name":"Movies","CollectionType":"movies","Remux":{}}]}"#)
+        http.stub(pathSuffix: "/Items", requiring: [.init(name: "ParentId", value: "movies")], json: """
+        {"Items":[{"Id":"present","Name":"Film","Type":"Movie","ProviderIds":{"Tmdb":"11"},
+                   "RunTimeTicks":36000000000}],"TotalRecordCount":1}
+        """)
+        let feed = TrackerHistoryFeed(provider: source, accountID: source.accountID)
+        let rows = try await feed.items(.resume)
+        XCTAssertEqual(rows.map(\.id), ["present"])
+        XCTAssertEqual(rows.first?.resumePosition, 900)
+        XCTAssertEqual(rows.first?.libraryID, "movies")
+        withExtendedLifetime(index) {}
+    }
+
     func testTrackerMembershipVerifiesNestedTitlesWithoutWalkingTheLibrary() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let http = StubHTTPClient()

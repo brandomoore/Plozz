@@ -14,6 +14,7 @@ public struct JellyfinClient: Sendable {
         let isRemux = Mutex(false)
     }
     private let catalogDialect = CatalogDialect()
+    var isRemuxCatalog: Bool { catalogDialect.isRemux.withLock { $0 } }
     private let savedBaseURL: URL
     public var baseURL: URL { addressResolver?.current ?? savedBaseURL }
     let addressResolver: ServerAddressResolver?

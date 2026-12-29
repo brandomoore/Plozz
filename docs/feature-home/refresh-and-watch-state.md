@@ -200,6 +200,9 @@ show IDs, so reopening a season uses the same match as an in-place refresh.
 Continue Watching can resume a Trakt pause when the library supplies only
 matching show IDs and a single compatible season and episode number. This
 display match does not authorize imports, exports or server writes.
+For Remux virtual views, Plozz verifies indexed movie and series IDs against
+the viewer's current library listing. The virtual view is not a physical
+ancestor, and an account-wide ID lookup alone cannot prove membership.
 Repeating an already delivered manual Trakt watch requests a refresh without
 recording another play that day.
 

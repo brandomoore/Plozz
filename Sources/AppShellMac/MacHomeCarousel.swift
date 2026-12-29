@@ -286,6 +286,8 @@ struct MacHomeCarousel: View {
         let automatic: Bool
     }
 
+    @State private var unavailableMovie: DetailInventoryTarget.ID?
+
     private struct Dwell: Equatable {
         let start: Date
         let seconds: TimeInterval
@@ -308,6 +310,8 @@ struct MacHomeCarousel: View {
             let lookup = session.unlockRequest == nil ? MacHeroLibraryRequest(item, in: session.library) : nil
             let backdrop = landed.flatMap { $0.selection.target == item.stablePresentationID && isValid($0.selection) ? $0.picture : nil }
             let hero = MacHero(item: item, detail: false, libraryTarget: verified?.request == lookup ? verified?.copy : nil,
+                    movieUnavailable: unavailableMovie != nil
+                        && preparedPlay(verified?.request == lookup ? verified?.copy ?? item : item)?.id == unavailableMovie,
                     preparedBackdrop: backdrop,
                     pager: titles.count > 1 ? MacHeroPager(
                 index: index, titles: titles, spoilers: session.spoilers,
@@ -348,7 +352,8 @@ struct MacHomeCarousel: View {
                 await library.feeds.recordExposure(exposed)
             }
             .detailInventoryPreparation(
-                after: HeroInventoryPreparation.delay, prepareFile: session.preparePlaybackFile
+                after: HeroInventoryPreparation.delay, prepareFile: session.preparePlaybackFile,
+                unavailableMovie: $unavailableMovie
             ) {
                 preparedPlay(verified?.request == lookup ? verified?.copy ?? item : item)
             }
