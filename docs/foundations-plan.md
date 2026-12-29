@@ -3,9 +3,9 @@
 Make Plozz easier to understand, harder to implement incorrectly and easier
 to verify. Prefer observable evidence over assurances. Keep the process simple.
 
-**Next check-in:** Review the Continue Watching map entry and its evidence
-before expanding Phase 1. The pilot has not started. Defer new platforms until
-the final review.
+**Next check-in:** Review the [six pilot entries](features/README.md) and
+their evidence before expanding Phase 1. Defer new platforms until the final
+review.
 
 ## Working agreement
 
@@ -33,7 +33,11 @@ Adapt the tools as needed; these are principles, not permanent agent rules.
    targeted reruns and periodically exercise the map against the running app.
    Keep checks that catch meaningful drift.
 
-## First pilot: Continue Watching
+## Phase 1 pilot
+
+Start with [Continue Watching](features/continue-watching.md). Use Search,
+Live TV, Profiles, Subtitles and Watchlist to check whether the same short
+format works for different journeys. Map current behavior, not proposed rewrites.
 
 Trace the user journey from Home, details and the player. Identify who decides
 which items appear, where playback resumes and what removal means. Compare

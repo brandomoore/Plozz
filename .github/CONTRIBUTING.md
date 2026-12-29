@@ -14,6 +14,9 @@ Plozz is a free, open source media client for Apple TV, iPhone, and iPad.
 - Add regression tests that fail without the fix, including relevant failure
   and cancellation paths. Build and test affected platforms and sources using
   the [smallest meaningful checks](#tests).
+- When user-facing behavior changes, update the affected [feature map](../docs/features/README.md)
+  entry and its verification steps in the same change. Internal refactors alone
+  don't require a map edit.
 
 ### Design and UX
 
