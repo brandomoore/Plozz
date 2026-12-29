@@ -67,7 +67,6 @@ struct MacBrowser: View {
     @State private var temporary: Destination?
     @State private var stackID = UUID()
     @State private var sidebar: MacSidebarPresentation
-    @State private var detailWidth: CGFloat?
     @State private var musicInset: CGFloat = 0
     @State private var paths: [Destination: NavigationPath] = [:]
     @State private var pendingHeroStack: UUID?
@@ -319,7 +318,8 @@ struct MacBrowser: View {
             .navigationBarBackButtonHidden(sidebar.peekMounted)
             .macContentScheme()
             .safeAreaPadding(.bottom, musicInset)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
+            .environment(sidebar)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebar.layoutDetail($0) }
             .id(current)
             .id(activation)
             .transition(.opacity)
@@ -335,8 +335,7 @@ struct MacBrowser: View {
         }
         // Keep the dock outside the keyed stacks so navigation never replaces the active timeline.
         .overlay(alignment: .bottomTrailing) {
-            MacMusicDock()
-                .frame(width: detailWidth)
+            MacSidebarDock(sidebar: sidebar)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { musicInset = $0 }
         }
         .modifier(MacSidebarPeek(presentation: sidebar, sidebar: navigation,
@@ -2951,6 +2950,7 @@ struct MacCardRail<Cards: View>: View {
     private var inset: CGFloat { editingHome ? MacPageLayout.spacing : MacRailLayout.inset }
     @Environment(\.macCardScale) private var scale
     @Environment(\.macHomeRailLayout) private var isHome
+    @Environment(MacSidebarPresentation.self) private var sidebar: MacSidebarPresentation?
     @Environment(\.macEditingHome) private var editingHome
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var leadingID: Subview.ID?
@@ -3029,12 +3029,19 @@ struct MacCardRail<Cards: View>: View {
             pendingPage = nil
             if phase == .idle { scroll(to: target) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width - inset } action: { width in
+        .onGeometryChange(for: CGFloat.self) { $0.size.width - inset } action: { measured in
+            let resize = sidebar?.transition
+            let width = resize.map { $0.railWidth(at: measured + inset) - inset } ?? measured
+            guard width != viewportWidth else { return }
             if viewportWidth == nil, let initialIndex, initialIndex > 0, !cells.isEmpty {
                 let fitted = MacRailLayout(width: width, preferredWidth: preferredWidth, scale: scale, home: isHome)
                 leadingID = cells[min(initialIndex, max(0, cells.count - fitted.count))].id
             }
-            viewportWidth = width
+            if resize != nil, viewportWidth != nil, !reduceMotion {
+                withAnimation(MacSidebarPresentation.toggleAnimation) { viewportWidth = width }
+            } else {
+                viewportWidth = width
+            }
         }
         .onChange(of: layout) { [first] _, layout in
             pendingPage = nil

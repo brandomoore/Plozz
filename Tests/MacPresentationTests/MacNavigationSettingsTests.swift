@@ -331,6 +331,51 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertFalse(window.isVisible)
     }
 
+    func testSidebarFitsRailOncePerDirectionAndReleasesItOnWindowResize() async throws {
+        let sidebar = MacSidebarPresentation()
+        sidebar.width = 240
+        sidebar.layoutWindow(1040)
+        sidebar.layoutDetail(800)
+        var fits: [CGFloat] = []
+        let host = NSHostingView(rootView: MacCardRail(title: Text("Films"), customTitle: nil) { width in
+            Color.clear.frame(width: width, height: 80)
+                .onChange(of: width, initial: true) { _, value in fits.append(value) }
+        }.environment(sidebar).environment(\._accessibilityReduceMotion, false))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 800, height: 120))
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+
+        func resize(_ actual: CGFloat, fitting destination: CGFloat) async throws {
+            sidebar.layoutDetail(actual)
+            window.setContentSize(.init(width: actual, height: 120))
+            let expected = MacRailLayout(width: destination - MacRailLayout.inset, scale: 1).cardWidth
+            let deadline = ContinuousClock.now + .seconds(2)
+            repeat {
+                await Task.yield()
+                host.layoutSubtreeIfNeeded()
+                if fits.last == expected { return }
+            } while ContinuousClock.now < deadline
+            XCTFail("Rail did not fit \(destination) at \(actual): \(fits)")
+        }
+        try await resize(800, fitting: 800)
+        fits.removeAll()
+        sidebar.toggle()
+        try await resize(850, fitting: 1040)
+        try await resize(920, fitting: 1040)
+        sidebar.toggle()
+        try await resize(880, fitting: 800)
+        try await resize(800, fitting: 800)
+        XCTAssertEqual(fits.count, 2, "Unexpected fits during reversal: \(fits)")
+        sidebar.toggle()
+        try await resize(900, fitting: 1040)
+        sidebar.layoutWindow(980)
+        try await resize(980, fitting: 980)
+        sidebar.toggle(reduceMotion: true)
+        try await resize(740, fitting: 740)
+    }
+
     func testFloatingSidebarMotionKeepsDetailAtFullWidth() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -404,6 +449,8 @@ final class MacNavigationSettingsTests: XCTestCase {
             return host.bounds.width - layer.convert(layer.bounds, to: parent).minX
         }
         let narrow = pageWidth()
+        let toggle = NSPoint(x: 111, y: host.bounds.height - 26)
+        let column = try XCTUnwrap(split.arrangedSubviews.first)
         var expanding: [CGFloat] = []
         var frames: [NSBitmapImageRep] = []
         func sample() async throws {
@@ -414,9 +461,10 @@ final class MacNavigationSettingsTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(24))
             } while ContinuousClock.now - start < .milliseconds(360)
         }
-        sidebar.toggle()
+        try queueClick(window, at: toggle)
         try await sample()
         let full = try await renderedPoint("The Crossing", in: host)
+        XCTAssertNil(sidebar.transition)
         let wide = pageWidth()
         XCTAssertTrue(expanding.contains { $0 > narrow + 5 && $0 < wide - 5 }, "Page snapped open: \(narrow) \(expanding) \(wide)")
         XCTAssertLessThan(full.x, pinned.x - 50)
@@ -483,9 +531,7 @@ final class MacNavigationSettingsTests: XCTestCase {
         }
         let panel = try XCTUnwrap(find(NSTableView.self, in: host, excluding: split))
         try captureControl(try await compositedFixture(window), name: "Sidebar-BeforeDock")
-        let toggle = NSPoint(x: 111, y: host.bounds.height - 26)
         try queueClick(window, at: toggle)
-        let column = try XCTUnwrap(split.arrangedSubviews.first)
         var docking: [CGFloat] = []
         var shrinking: [CGFloat] = []
         let deadline = ContinuousClock.now + .milliseconds(550)
@@ -500,6 +546,7 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertTrue(docking.allSatisfy { $0 >= -1 }, "Sidebar slid offscreen: \(docking)")
         XCTAssertTrue(shrinking.contains { $0 > narrow + 5 && $0 < wide - 5 }, "Page snapped shut: \(shrinking)")
         try await waitForLayout { sidebar.columns == .all && !sidebar.isPinning && !split.isSubviewCollapsed(column) }
+        XCTAssertNil(sidebar.transition)
         XCTAssertNil(find(NSTableView.self, in: host, excluding: split))
         let layer = try XCTUnwrap(column.layer)
         XCTAssertEqual((layer.presentation() ?? layer).frame.minX, column.frame.minX, accuracy: 1)

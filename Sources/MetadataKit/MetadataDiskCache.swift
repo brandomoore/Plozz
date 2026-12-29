@@ -167,6 +167,9 @@ public actor MetadataDiskCache {
     /// after the artwork is presented; a subsequent launch can refetch if interrupted.
     func storeForLookup(_ url: URL?, for key: String) async {
         await loadIfNeeded()
+        // Providers also return nil when a card disappears or another source wins.
+        // Cancellation is not evidence that the artwork is missing.
+        guard url != nil || !Task.isCancelled else { return }
         let ttl = url == nil ? negativeTTL : positiveTTL
         revision += 1
         entries[key] = Entry(url: url?.absoluteString, expires: Date().addingTimeInterval(ttl), storedRevision: revision)

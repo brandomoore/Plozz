@@ -1338,8 +1338,10 @@ final class MacBrowsePolishTests: XCTestCase {
             return (0...12).contains(gap) && back.minX < pinned.minX
         }
         let collapsed = try XCTUnwrap(backFrame())
-        // Only the simulated pointer should drive the offscreen panel's hover lifetime.
+        // AppKit can bring a key window back onscreen. SwiftUI samples the real
+        // pointer on toolbar layout even when AppKit ignores mouse events.
         window.ignoresMouseEvents = true
+        window.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
         presentation.hover(.ended)
         presentation.hover(.active(.init(x: 3, y: 200)))
         try await waitFor("Missing floating sidebar") {
