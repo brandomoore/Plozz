@@ -10,6 +10,8 @@ import sys
 
 ROAD = runpy.run_path(str(Path(__file__).with_name("discord-roadmap.py")))
 ANN, BRIDGE = ROAD["ANN"], ROAD["BRIDGE"]
+# The Mac app isn't on the App Store yet.
+REQUIRED = {"TV_OS", "IOS"}
 RELEASES = f"/repos/{BRIDGE.REPO}/releases"
 START, END = "<!-- plozz-app-store:start -->", "<!-- plozz-app-store:end -->"
 
@@ -40,8 +42,8 @@ def release_body(existing, block):
 
 def plan(live, releases, latest):
     platforms = [platform for row in live for platform in row["platforms"]]
-    if sorted(platforms) != sorted(ANN.PLATFORMS):
-        raise BRIDGE.BridgeError("Both public Apple platform builds are required.")
+    if len(set(platforms)) != len(platforms) or not REQUIRED <= set(platforms) <= set(ANN.PLATFORMS):
+        raise BRIDGE.BridgeError("Public Apple TV and iPhone/iPad builds are required.")
     grouped = {}
     for row in sorted(live, key=lambda row: sorted(row["platforms"])):
         grouped.setdefault(row["tag"], []).append(row)
