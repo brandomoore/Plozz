@@ -46,7 +46,10 @@ use ordinary **Play**. It should open in Plozz again.
 
 - Only choose an app you trust. It may receive a link containing server
   credentials. Incompatible sources can still play in Plozz.
-- VLC and custom players don’t return progress. On Mac, no external
-  player returns progress. Switching back doesn’t mean you finished.
+- Infuse 8.4.7 or later on TV and mobile and Native Player on Apple TV
+  can return progress. VLC, custom players and all external players on
+  Mac don’t. Switching back doesn’t mean you finished.
+- Live TV stays in Plozz, as do downloads on iPhone and iPad. Plozz’s
+  skip markers and autoplay don’t follow you into another player.
 - Check [subtitles](subtitles.md) on the screen showing the video.
   An overlay in Plozz may not appear there.

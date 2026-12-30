@@ -8,6 +8,7 @@ providers Plozz can use. Each viewer chooses which artwork to see first.
 
 - `metadata-priority` Use Plozz's recommended order for each kind of information or set one custom priority list.
 - `metadata-library` Turn off individual providers or disable them all to use only the metadata in your library.
+- `metadata-diagnostics` Check provider health and manage the space used by artwork and lookups.
 - `artwork-source` Prefer library or provider artwork, or let Plozz choose by view.
 - `artwork-views` Choose backgrounds, logos, posters and thumbnails for specific screens without changing the rest.
 
@@ -17,6 +18,10 @@ providers Plozz can use. Each viewer chooses which artwork to see first.
 Move a provider below **Disabled** to turn it off. **Recommended** uses
 Plozz's priorities again without erasing the saved custom list. A source
 can only supply what it has: a logo provider won't fill a missing synopsis.
+
+In **Metadata Providers**, you can also verify or replace a personal TMDB
+token. Open **Diagnostics** to check providers, change cache limits or
+clear cached artwork and lookups. They rebuild as you browse.
 
 **Settings → [Appearance](appearance.md) → Artwork:** Choose a preset or
 customize by view. For example, choose the source for **Continue Watching
@@ -41,6 +46,7 @@ the original order and artwork preferences.
 
 ## Gotchas
 
+- Download artwork choices apply to new downloads, not existing copies.
 - **Prefer my library's artwork** still allows online fallback. To prevent
   those lookups, disable the providers in **Custom**. This isn't an offline
   switch for the whole app.

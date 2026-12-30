@@ -9,6 +9,7 @@ titles in different layouts. The arrangement follows the profile through
 ## Sub-features
 
 - `home-browse` Open a title, jump into a [library](libraries.md) or tune a [live channel](live-tv.md).
+- `home-actions` Act on a single title without editing the row.
 - `home-see-all` Browse past a row's preview, sort or filter the full row and return to your place on Home.
 - `home-hero` Choose what gets featured, how often it changes and whether trailers play automatically.
 - `home-showcase` On Apple TV, browse Classic rows or see a large Showcase preview as you move between cards.
@@ -31,6 +32,11 @@ the **Hero**, play an available title or save it to your [Watchlist](watchlist.m
 Below it, resume from [Continue Watching](continue-watching.md), open a
 card for [details](movie-and-show-details.md), pick a **Libraries** tile
 or select a channel in **Live TV**.
+
+Hold Select on Apple TV, touch and hold on mobile or right-click on Mac
+for a card’s menu. Depending on the source and title, change its
+[watched status](watch-history.md), save it, refresh metadata or
+[drop a show](upcoming.md#hide-a-title-or-drop-a-show).
 
 ### See all titles in a row
 
@@ -100,8 +106,8 @@ The optional **Hero** stays at the top. Select it in the editor or use
 **Home options → Customize hero** on iPhone and iPad. Choose Discovery,
 Continue Watching, Recently Added, Random from Library, Watchlist or selected
 Collections. Set how many items appear, how often they advance and which
-ratings to show. For trailer sources and Home autoplay, open **Settings →
-Trailers & theme music**.
+ratings to show. For trailer sources and Home autoplay, see
+[Trailers & theme music](trailers-and-theme-music.md).
 
 ### Choose a starting layout
 

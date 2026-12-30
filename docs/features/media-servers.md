@@ -7,6 +7,7 @@ browse each library separately or search them together.
 
 - `servers-connect` Find a server and sign in with the account you want to watch as.
 - `servers-libraries` Choose which libraries this profile can use on each server.
+- `servers-manage` Rename a source, switch server users or remove access for one profile.
 - `servers-reconnect` Sign back in to an existing source without setting it up from scratch.
 
 ## How to get to it (user POV)
@@ -22,10 +23,13 @@ Choose a source during [setup](profiles.md#set-up-a-profile) or open
   **Emby Connect** to pick a linked server.
 - **Silo:** Approve the device code in Silo and select a Silo profile.
 
-Open the source in **Settings → Sources** to change the included
-[libraries](libraries.md). If the server requires a fresh login, use
-**Sign In Again** with the original account. For a missing sign-in on
-another device, see [Sync & Recovery](sync-and-recovery.md).
+In **Settings → Sources**, open a source to rename it or change the
+included [libraries](libraries.md). On Apple TV, iPhone and iPad, look
+for **Watching as**, connection addresses and **Remove source** for
+this profile. On Mac, use **Manage Profiles** for account access.
+
+If offered, use **Sign In Again** with the original account. For a missing
+sign-in on another device, see [Sync & Recovery](sync-and-recovery.md).
 
 ## Driving it with Plozz
 

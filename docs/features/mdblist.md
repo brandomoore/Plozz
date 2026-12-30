@@ -51,7 +51,8 @@ approve the device code on MDBList. Check the account shown when you return.
   is a separate decision.
 - With tracking on and tracker-only history off, use **Compare watch history**
   to review imports from MDBList or **Export server history** to review what
-  you'll send, where supported.
+  you'll send, where supported. Select titles, review the changes and
+  confirm. You can export up to 50 titles at a time.
 - **Sync watchlist** stays off until you confirm **Enable sync**. This
   includes titles already added to your [Plozz Watchlist](watchlist.md).
   Changes then go both ways. This is separate from following a list on Home.

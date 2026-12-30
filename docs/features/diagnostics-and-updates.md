@@ -15,8 +15,9 @@ report to help explain a problem.
 Open [Settings](settings.md) for **Version**, **Build** and **Release Notes**.
 On Mac, look under **About**.
 
-In **Settings → Help & Diagnostics**, review **Share Diagnostics**.
-Under **Send Diagnostics**, describe what happened and choose **Send**.
+In **Settings → Help & Diagnostics**, inspect **Recent Activity** without
+sending anything. To submit a report, enable **Share Diagnostics** where
+available. Under **Send Diagnostics**, describe what happened and choose **Send**.
 On Apple TV, iPhone and iPad, you can also open the form from error details.
 
 For [direct Mac downloads](../release-versioning.md#direct-mac-downloads),
@@ -40,6 +41,7 @@ tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
 
 ## Gotchas
 
+- On Mac, use an adult profile for **Help & Diagnostics** and **About**.
 - The test checks the form, not delivery to the developer.
 - Your description is sent as written. Leave out passwords and private links.
   Sending diagnostics doesn’t file a bug. Include the code in your separate report.

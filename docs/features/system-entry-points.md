@@ -16,7 +16,8 @@ to an episode. What opens depends on the action and the active [profile](profile
 - **Siri and Shortcuts:** Try “Search Plozz” or “Play a title in Plozz”
   and give the title when prompted. You can also ask for a trailer,
   [music](music.md) or [Live TV](live-tv.md). In Shortcuts, look for
-  Plozz actions to control playback or edit your [Watchlist](watchlist.md).
+  Plozz actions to seek to a time in seconds, set volume by percentage
+  or edit your [Watchlist](watchlist.md).
 - **Links:** Open a [Plozz link](../feature-home/library-browsing.md#open-a-title-with-a-link)
   from another app or automation. A TMDB or IMDb link in `plozz://`
   format opens details by default. Add `?play` to request playback.
@@ -43,6 +44,7 @@ one. A link to a missing episode shouldn’t start another one.
 
 ## Gotchas
 
+- Music shortcuts on iPhone and iPad need a development or TestFlight build.
 - A link doesn’t grant library access. A saved shortcut can stop working
   after a profile switch.
 - A PIN prompt on return to Apple TV doesn’t hide cards already on Top

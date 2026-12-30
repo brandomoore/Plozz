@@ -11,6 +11,7 @@ Plozz profile on different devices without sharing every device setting.
 - `profiles-plex-home` Import everyone in your Plex Home into the Plozz switcher or connect just one person.
 - `profiles-edit` Change a profile's name, avatar or color without switching to it.
 - `profiles-switch` Switch profiles to use a different Home screen, library selection and preferences.
+- `profiles-startup` Choose whether to return to a profile automatically on this device.
 - `profiles-apple-tv` Share the household's Plozz profiles. Each Apple TV user can remember a different selection from that list.
 - `profiles-sources` Choose accounts and libraries for each profile. One Plozz profile can use a Plex Home user on one server and a Jellyfin or Emby login on another.
 - `profiles-access` Lock a profile or protect household changes with a parental PIN.
@@ -48,6 +49,23 @@ or **Add Kids Profile**.
   choose the server and check **Watching as**. Choose a Plex Home user for
   that Plex account, or sign in as another user on Jellyfin or Emby.
 
+On Apple TV, iPhone and iPad, **Settings → Profiles → Automatically
+Sign In** controls whether to skip the picker on this device. Mac
+remembers the selected profile without that switch.
+
+### Kids and parental controls
+
+Use **Kids Profile** to limit what a viewer can do in Plozz. Choose
+their libraries and server user too: Kids mode doesn’t replace the
+server’s own content restrictions.
+
+- **Profile Lock** protects one profile. A Plex Home PIN is separate.
+- **Parental PIN** protects household changes and leaving a Kids profile
+  for an adult profile. On Apple TV, iPhone and iPad, set it in **Settings**
+  as an adult. In a protected Kids profile, look under **Parental Controls**
+  to manage the profile or its sources.
+- **Mac:** Use the sidebar profile menu for **Create PIN** or **Manage Profiles**.
+
 ### Import Plex Home profiles
 
 On Apple TV, iPhone or iPad, add a Plex server during setup or in
@@ -68,6 +86,10 @@ Add Profile** for the connected server.
 Preconditions: Use two [test profiles](README.md#live-test-setup) with
 different libraries and Home layouts. Turn off **Automatically Sign In**
 for the switcher check.
+
+With a Parental PIN set, try switching from Kids to an adult profile.
+Cancel at the prompt. The adult’s Home should stay out of view. Try
+again and complete the required PINs to reach it.
 
 For Plex Home, start with two Plex users, one PIN-protected. Connect both
 on Apple TV, iPhone or iPad and choose the unprotected one. Both should
@@ -100,12 +122,9 @@ tools/xcbuild.sh tvos -scheme PlozzHomeFixtureTests test \
 
 - When parental controls restrict profile management, the switcher hides
   Add and Edit. A locked profile can require a PIN before editing.
-- Remembering a selection isn't permission to open it. **Automatically
-  Sign In** can restore a trusted session on this device. A Plozz lock and
-  a Plex PIN can both apply.
+- Remembering a selection isn't permission to open a locked profile.
 - Two Plozz profiles using the same server user can share [watch history](watch-history.md).
-  Check library access as well as names and avatars. Kids mode doesn't
-  replace the server's content restrictions.
+  Check library access as well as names and avatars.
 - Apple's system picker can cover Plozz at startup. With Home trailer
   autoplay on, check that no trailer lookup starts behind it; silence alone
   isn't proof. After dismissal, check that startup passes the logo and

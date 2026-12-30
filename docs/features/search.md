@@ -25,6 +25,11 @@ before typing, or enter a title, artist or name. You don't need Seerr to
 browse Discover. Already looking at a movie or show? Explore related titles
 or follow a cast member from [Movie & Show Details](movie-and-show-details.md).
 
+For **Show Discover in Search**, open **Settings → Screens & Navigation →
+Search** on Apple TV or **Settings → App navigation** on mobile and Mac.
+In Discover, choose **Available now** or **Not in Your Library**. Either
+works with **Hide watched**. **Available now** also hides upcoming rows.
+
 - **iPhone and iPad:** Tap the field or reselect the iPhone tab. Clearing text keeps
   you in search; **Cancel** takes you back to browsing.
 - **Apple TV:** Browse below the keyboard or

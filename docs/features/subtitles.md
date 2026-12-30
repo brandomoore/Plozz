@@ -17,11 +17,14 @@ Choose what comes on automatically, then change it without leaving the video.
 
 ## How to get to it (user POV)
 
-- **[Settings](navigation.md) → Subtitles:** New profiles start with **Show subtitles → On**
+- **[Settings](settings.md) → Subtitles:** New profiles start with **Show subtitles → On**
   and **Device Default** language. Turn on **Set separately for movies, TV
   shows & anime** to start movies at **Forced Only** and TV and anime at
   **On**. Language and SDH preferences still apply to all three. Customize
   captions here, not in the app's [Appearance](appearance.md) settings.
+- **OpenSubtitles:** On Apple TV, iPhone and iPad, look under **Downloading
+  subtitles** in those settings. Enable **Use OpenSubtitles** where available.
+  Sign in to use your account’s allowance instead of the guest limit.
 - **iPhone and iPad:** Show player controls → **Subtitles** (under **Playback
   options** in compact layouts). Choose a track, **Search & Download…** or
   **Advanced…** for delay, style and a second track where available.

@@ -16,7 +16,8 @@ which episode comes next.
 Open a title’s menu: hold Select on Apple TV, touch and hold on iPhone
 or iPad, or right-click on Mac. Choose **Mark as Watched** or **Mark as
 Unwatched** where available. In a show’s episode list, **Mark Watched Up
-to Here** includes earlier episodes.
+to Here** includes earlier episodes. On Apple TV, hold Select on a season
+to change the watched status of the whole season.
 
 In **Settings → [Trackers](trackers-and-ratings.md)**, choose how to keep
 your place:

@@ -14,6 +14,7 @@ don’t need to run a [media server](media-servers.md).
 During setup or in **Settings → Sources → Add Source**, choose
 **Media Share** (**Add Share** on Mac). Choose a detected device or
 enter its address, select the protocol and sign in if needed.
+If prompted, check the certificate or SSH fingerprint before approving.
 
 Choose the share or NFS export, then browse to the folder you want.
 Pick a library type and choose **Use This Folder**. **Mixed (Automatic)**
@@ -21,7 +22,10 @@ uses filenames to tell movies and episodes apart. **Personal Videos**
 keeps the folders without looking up movies or shows.
 
 Open the [library](libraries.md) to browse titles. Choose **Browse Files**
-to see the actual folders, even if Plozz hasn’t matched a title.
+to see the actual folders, even if Plozz hasn’t matched a title. On Apple TV,
+iPhone and iPad, select the share in **Settings → Sources** and choose
+**Scan now** to refresh the catalog. For a Blu-ray folder or ISO, see
+[Disc playback](disc-playback.md).
 
 ## Driving it with Plozz
 

@@ -8,6 +8,7 @@ cast and related recommendations.
 - `details-overview` Read the synopsis, ratings and family guidance, watch trailers or explore extras.
 - `details-ratings` Compare scores in **Ratings** beyond the header limit. Connect [MDBList](mdblist.md#compare-scores-and-rate-a-title) for more sources and personal ratings.
 - `details-episodes` Browse seasons and episodes, resume a show or choose a different episode.
+- `details-availability` Check technical details for your copy or see where else a title is available.
 - `details-actions` Play an available copy, choose a version, save to [Watchlist](watchlist.md) or check [Seerr Requests](seerr-requests.md).
 - `details-cast` See who worked on the title and open a cast or crew member's own page.
 - `details-credits` Browse a person's **Known for** titles and credits in your libraries.
@@ -19,6 +20,15 @@ Open a movie or show from Home, a library, [Search](search.md) or Watchlist.
 Choose a person under **Cast & Crew** to see their other work, or browse
 related titles on the movie or show page. You can also open a person's
 page directly from Search.
+
+Open an episode’s menu and choose **Go to Episode** (**Episode Details**
+on Mac) to inspect it without playing. For a whole season or a run of
+episodes, see [Watch History](watch-history.md).
+
+Scroll to **Playback** for details of the selected [version](video-player.md#versions-and-streaming-quality).
+On Apple TV, iPhone and iPad, **Release & Availability** can show regional
+dates and streaming, rental or purchase options. A listing there doesn’t
+mean the title is in your library.
 
 ## Driving it with Plozz
 

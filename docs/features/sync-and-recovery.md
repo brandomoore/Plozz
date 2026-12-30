@@ -16,8 +16,13 @@ your TV and phone but choose a different card size on each.
 
 Turn on **Settings → iCloud Sync** on each device using the same iCloud
 account. For a one-time transfer, use **Set Up Another Device** on that
-page (**Device Setup** on Mac). If a server is listed but its library
-won't open, check **Servers to Set Up** and the active profile's sources.
+page (**Device Setup** on Mac). On the receiving device, open the setup
+invitation and compare the codes before approving the transfer.
+
+If a library won’t open, check **Servers to Set Up** and the active
+profile’s sources. Pair Silo separately on each device. To compare sync
+data before recovery, open **iCloud Sync → Troubleshooting** as an adult
+on Apple TV, iPhone or iPad, or **iCloud Sync** on Mac.
 
 ## Driving it with Plozz
 
@@ -48,4 +53,5 @@ returns automatically on the first. Restore both display sizes.
   without turning off iCloud Sync.
 - If either direction requires **Sync Now**, automatic sync failed.
 - **Reload From iCloud** reads the cloud copy. **Reset Sync** replaces it
-  from this device. Don't use Reset to check whether ordinary sync works.
+  from this device. **Erase Sync Data** removes both cloud and local setup.
+  Don’t use either destructive action to check ordinary sync.

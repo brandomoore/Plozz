@@ -11,7 +11,7 @@ A date doesn't mean there's a copy you can play.
 - `upcoming-dates` Check air dates, episode batches and the first digital movie release in your region.
 - `upcoming-home` Preview the next release for each title or make separate rows for movies and premieres.
 - `upcoming-agenda` Jump to a day, browse nearby dates and return to Today.
-- `upcoming-calendar` Compare a week or month and open a day's releases in the Debug calendar.
+- `upcoming-calendar` Compare a week or month and open a day's releases.
 - `upcoming-filters` Narrow the calendar by type, reason for inclusion, premieres or watched movies.
 - `upcoming-hide` Hide a title from Upcoming or restore hidden titles.
 - `upcoming-drop` Stop following a show across Plozz without deleting its history.
@@ -30,9 +30,9 @@ A week with no releases doesn't hide it.
 On [Home](home.md#see-all-titles-in-a-row), choose **See all** on Apple TV
 or the Upcoming heading's chevron on iPhone, iPad or Mac. This opens the
 full calendar even from a movies-only row. On Mac, use **View → Upcoming**
-from Home or right-click the Home background while the row is enabled.
-In Debug the Mac menu also works without the row. An Upcoming widget on
-iPhone, iPad or Mac opens the selected release, not the whole calendar.
+from Home or right-click the Home background. If the command is missing,
+enable the Upcoming row. An [Upcoming widget](system-entry-points.md)
+opens the selected release, not the whole calendar.
 
 Each [Upcoming row](home.md#build-a-custom-row) previews up to 20 distinct
 titles. Hiding premieres doesn't promote episode two of a show that hasn't
@@ -73,16 +73,18 @@ iPhone, iPad and Mac also let you look back 30 days.
   Scrolling back from later dates stops at Today. Lift, then pull down
   deliberately to see earlier dates. A short pull springs back. Reselect
   the Upcoming tab to return to Today.
-- **Apple TV (standard agenda):** Page through the week strip or open
-  **Calendar** for a longer jump. Select a date, then move among release
-  cards. A jump shouldn't filter out earlier dates.
+- **Apple TV:** Select a date in the month grid to focus its first release
+  or the next one available. Up and Down move through releases and update
+  the date, even across months. Left returns to the date. If you see a
+  week strip instead, page through it or open **Calendar** for a longer jump.
 - **Mac:** Use the date picker or **Today**. If the chosen day is empty,
   the timeline goes to the next release date, or the last one available.
 
-### New calendar layouts (Debug only)
+### Calendar layouts
 
-On **iPhone and iPad**, use **View** in the leading toolbar. On **Mac**,
-use the picker beside Upcoming. The profile remembers **Timeline** (the
+On **iPhone and iPad**, look for **View** in the toolbar. On **Mac**,
+look beside Upcoming. Builds without the picker use the timeline.
+With the picker, the profile remembers **Timeline** (the
 default), **Week** or **Month**. Use the arrows or **Today**. Swipe
 sideways on mobile to change weeks or months. With the Mac calendar
 focused, arrow keys move by a day horizontally or a week vertically.
@@ -92,11 +94,8 @@ focused, arrow keys move by a day horizontally or a week vertically.
   Choose a date to see every matching release, including known air times,
   or **Nothing airs**. On portrait iPad the list is below the full-width
   month. A wide landscape iPad or Mac puts it beside the month.
-- **Apple TV** opens directly to a month beside a list grouped by week.
-  There's no view picker. Select a date to focus its first release or
-  the next one available. Up and Down move through releases and update
-  the highlighted date, even across months. Left returns to that date.
-  **Filters** is beside the first week heading.
+- **Apple TV** has no view picker. In the month layout, **Filters** is
+  beside the first week heading.
 
 ### Hide a title or drop a show
 
@@ -127,11 +126,11 @@ regional digital date. Check the build before looking for **View**.
   Home and the page, but its resume card should stay. Restore hidden
   titles. Now drop the show: the resume card should disappear too.
   Undrop it in the library and confirm its eligible dates return.
-- **Change months:** In the Apple TV Debug calendar, move between releases
+- **Change months:** In the Apple TV month grid, move between releases
   on opposite sides of month end. Check the month and selected day in
   both directions, then press Left. Focus should land on that date.
 - **Switch views:** On [iPhone and iPad](../../.github/skills/plozz-verification/mobile.md)
-  in Debug, switch from Week to Month. Select tomorrow. Its releases
+  with **View** available, switch from Week to Month. Select tomorrow. Its releases
   should replace today's. Rotate iPad and open the same release from
   beside the calendar.
 

@@ -45,8 +45,12 @@ separate from the main [Search](search.md) page.
 - **Mac:** Select a channel to start it. Browsing alone won’t tune in.
   Press Command-R to refresh channels and listings.
 
+Hold a channel in the guide or right-click on Mac to favorite or hide
+it. On Apple TV, iPhone and iPad, open a program’s menu for **Replay**
+or **Watch from Start** where available.
+
 While watching, open **Multiview** to add channels. Choose a picture for
-audio and save the combination to reopen from **Multiviews**.
+audio and use the star to save the combination for later in **Multiviews**.
 
 ## Driving it with Plozz
 
@@ -64,7 +68,6 @@ channel name and moving picture, not just the listing.
 ## Gotchas
 
 - Search spans categories, not hidden channels or unauthorized sources.
-- On Apple TV, iPhone and iPad, **Replay** and **Watch from Start** need
-  a compatible [IPTV archive](../live-tv-prototype.md#iptv-programme-archives).
-  That’s different from rewinding what you’ve already streamed.
+- Replay needs a compatible [IPTV archive](../live-tv-prototype.md#iptv-programme-archives).
+  It can reach back before you tuned in, unlike local rewind.
 - Multiview needs enough simultaneous streams from your provider.

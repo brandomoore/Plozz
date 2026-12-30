@@ -36,6 +36,9 @@ but it asks for missing content on the server instead of saving a local copy.
 - Use a download's menu to pause, resume, retry or remove it. Open a show
   and choose **Edit** to remove selected episodes across seasons.
 - Use **Pause All** or **Resume All** for the whole queue.
+- On iPhone and iPad, **Cancel** in a download Live Activity pauses
+  transfers. To remove this profile’s saved videos, open **Download
+  Settings → Storage → Delete All Downloads**.
 - Open the gear in **Downloads** or go to **Settings → Downloads** for
   **Ask Each Time**, default quality, network and speed limits, and
   notifications. A completion notification opens the download, not the player.

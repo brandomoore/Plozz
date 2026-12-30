@@ -70,7 +70,9 @@ for the whole profile. To change just one library's **Recommended** rows
 or **Collection covers**, choose that library:
 
 - **Apple TV:** **Settings → Screens & Navigation → Libraries**. Select
-  the library, not **Library Navigation**.
+  the library, not **Library Navigation**. Use **Reset Rows** to restore
+  its recommendations. **Recommended Page** controls the Showcase preview
+  independently of Home.
 - **iPhone and iPad:** Choose **Edit library** in the library toolbar or
   its profile menu. You can also tap the library's name in **App navigation**
   or use **Settings → Sources → Edit library**, even without a shortcut.

@@ -41,8 +41,9 @@ you browse or open **Now Playing** for the full player.
 
 - **Lyrics:** Follow synced lyrics. On iPhone, iPad and Mac, select a
   timed line to jump to that verse. Plain lyrics are Mac-only.
-- **Queue:** Reorder upcoming songs on iPhone, iPad and Mac without
-  changing the playlist. On Mac, right-click for **Play Next** or **Add to Queue**.
+- **Queue:** On iPhone, iPad and Mac, scroll above the current song for
+  **History**. Clear history or rearrange upcoming songs without editing
+  the playlist. On Mac, right-click for **Play Next** or **Add to Queue**.
 - **Ratings and favorites:** On iPhone and iPad, rate a Plex song out of
   five stars or favorite a song on Jellyfin, Emby or Navidrome.
 - **Appearance:** Find **Music player** in Settings to change the full

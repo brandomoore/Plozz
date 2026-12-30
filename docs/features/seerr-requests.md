@@ -19,6 +19,10 @@ in with your existing Plex or Jellyfin account without re-entering your
 password. Emby also offers this during initial setup if you just signed
 in with your Emby password.
 
+With several connected accounts, choose a request account or **Ask each
+time**. Where permitted, set separate server and quality defaults for
+movies and TV.
+
 You can browse [Search and Discover](search.md) without Seerr.
 To request a missing title, open its
 [details](movie-and-show-details.md) and use the request button.

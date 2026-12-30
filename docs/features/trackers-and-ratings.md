@@ -23,9 +23,9 @@ without signing out.
   such as how many episodes you’ve finished.
 - **Music:** Last.fm records [listens](music.md) from Apple TV and Mac.
 
-For **2-way sync**, open a connected tracker, choose the libraries and
-confirm **Start sync**. To rate a movie, show or episode, open its details
-and choose **Rate** or your existing MDBList score.
+For **2-way sync**, open a connected tracker, choose eligible network
+share libraries and confirm **Start sync**. Use **Sync now** to check
+for later changes.
 
 ## Driving it with Plozz
 

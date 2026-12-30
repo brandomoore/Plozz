@@ -35,7 +35,11 @@ choose which tabs appear **inside** your libraries and in what order.
   appear directly. A scrolling bar has no divider; swipe to reach more tabs.
   On iPad, the window layout determines whether you see tabs or a sidebar.
 - **Mac:** Drag shortcuts in the sidebar, or press **Command-comma** and
-  choose **App Navigation** to show or hide them.
+  choose **App Navigation** to show, hide or rename them. Clear a custom
+  name to restore the default.
+
+Resetting app navigation restores shortcut order and visibility but
+keeps custom names. Library tabs reset separately.
 
 ### Library tabs
 

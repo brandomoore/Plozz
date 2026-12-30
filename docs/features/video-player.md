@@ -14,7 +14,7 @@ the picture, sound and subtitles without leaving the player.
 - `player-switch` Switch episodes, playlist entries or titles.
 - `player-subtitles` Change tracks, timing or style.
 - `player-audio` Switch soundtracks or adjust dialogue, volume and sync.
-- `player-picture` Change zoom, lighting and warmth.
+- `player-picture` Change zoom, light the black bars or sharpen the picture.
 - `player-stream` Switch versions or streaming quality.
 - `player-skip` Skip recaps, intros or credits manually or automatically.
 - `player-next` Play the next video early or use autoplay.
@@ -23,7 +23,8 @@ the picture, sound and subtitles without leaving the player.
 
 Play a [movie or episode](movie-and-show-details.md), resume from
 [Continue Watching](continue-watching.md) or start a [playlist](libraries.md).
-If trailers play first, skip one or choose **Skip All**.
+If [trailers play first](trailers-and-theme-music.md), skip one or choose **Skip All**.
+For a Blu-ray folder or DVD image, see [Disc playback](disc-playback.md).
 
 - **Apple TV:** Press **Up** for controls or **Down** for the bottom tabs.
 - **iPhone and iPad:** Tap for controls and tabs. Double-tap either side
@@ -65,8 +66,20 @@ On Apple TV, iPhone and iPad, look for these in-player controls:
   Auto-crop black bars. Plozz remembers the choice per movie or series
   for each device type.
 - **Ambient Mode** lights the black bars. **Upscaling** sharpens supported video.
-- **Circadian Mode** adjusts warmth, dimness and schedule. On Mac, use
-  **Settings → Appearance → Circadian Mode** instead.
+- [Circadian Mode](appearance.md#circadian-mode) changes the whole app,
+  even after you leave the player.
+
+### Versions and streaming quality
+
+**Version** chooses a file or edition. In **Settings → Playback →
+Version selection**, ask every time, let Plozz choose automatically or
+use the first version from the server. **Remember series version choices**
+can carry a matching preference to the next episode.
+
+**Quality** changes how the server streams that file. On iPhone, iPad
+and Mac, set separate local and remote limits in **Settings → Playback**.
+Mobile also has a cellular limit. Changing quality in the player affects
+this video, not those defaults. A network share plays the original file.
 
 ### Skip ahead or keep watching
 
@@ -87,6 +100,10 @@ video with chapters and text subtitles, and another without chapters.
    but **Chapters** should be gone. Turn it back on. The tab should return
    for the first video but stay absent for the second.
 
+For a title with two versions, choose the second file and check its
+runtime or format. On a compatible server, lower **Quality** and check
+the delivered stream changes without switching editions or saved limits.
+
 This Mac check covers playlist order and autoplay with the tab hidden:
 
 ```bash
@@ -98,7 +115,5 @@ tools/xcbuild.sh macos -scheme PlozzMac test \
 
 - Opening a movie from its own page doesn't start a playlist just because
   the movie belongs to one. Start it from the playlist to see that tab.
-- Circadian Mode can be on without tinting the picture outside scheduled
-  hours. The schedule is specific to the profile and device.
 - [Live TV](live-tv.md), trailers and [external players](other-playback-routes.md#choose-a-player)
   have different controls. A missing option there doesn't mean your profile hid it.
