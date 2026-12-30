@@ -1,8 +1,7 @@
 # Music
 
-Open **Music**, pick something from the home page or browse by category,
-then press **Play**. Keep listening while you browse or open **Now Playing**
-for the full player.
+Play a song, album or playlist from your library. Keep listening while
+you browse or open **Now Playing** for the full player.
 
 ## Sub-features
 
@@ -23,38 +22,33 @@ for the full player.
 ### Start listening
 
 1. Open the **Music** tab. On Mac, choose a music library in the sidebar.
-2. Pick something from **Recently Played**, **Playlists**, **Albums** or
-   **Artists** on Music Home. Or browse a whole category, including
-   **Genres** on Apple TV, iPhone and iPad or **Songs** on Mac.
-3. Select a song to play it. For an album or playlist, choose **Play**,
-   **Shuffle** or the song you want to start with.
+2. Pick from **Recently Played**, **Playlists**, **Albums** or **Artists**
+   on Music Home. You can also browse **Genres** on Apple TV, iPhone and
+   iPad or **Songs** on Mac.
+3. Select a song or choose **Play** or **Shuffle** on an album or playlist.
 
 ### Keep browsing or open the full player
 
-**iPhone, iPad and Mac:** The current song appears in a dock at the bottom.
-Tap the dock on iPhone or iPad, or click the artwork on Mac, to expand
-**Now Playing**. Drag down on iPhone or iPad, or click **X** on Mac, to
-go back to browsing. The song keeps playing.
-
-**Apple TV:** Selecting a song opens **Now Playing** full screen. Press
-**Back** to keep browsing. Instead of a bottom dock, each Music page
-shows a small card with the current song. Select the card to return to
-the full player. When there's no active song, there's no card.
+- **iPhone and iPad:** Tap the current song in the bottom dock to expand
+  **Now Playing**. Drag down to keep browsing.
+- **Mac:** Click the artwork in the bottom dock to expand the player.
+  Click **X** to keep browsing.
+- **Apple TV:** Songs open full screen. Press **Back** to browse.
+  Instead of a dock, each Music page shows a **Now Playing** card
+  when a song is active. Select it to return to the full player.
 
 ### While you listen
 
-- **Lyrics:** Open **Lyrics** to follow the highlighted line. On iPhone,
-  iPad and Mac, select a timed line to jump to that verse. Mac can also
-  show plain lyrics you scroll yourself.
-- **Queue:** On iPhone, iPad and Mac, open **Queue** to move songs up or
-  down without changing the playlist. On Mac, right-click a song to
-  **Play Next** or choose **Add to Queue** to put it at the end.
+- **Lyrics:** Follow synced lyrics. On iPhone, iPad and Mac, select a
+  timed line to jump to that verse. Plain lyrics are Mac-only.
+- **Queue:** Reorder upcoming songs on iPhone, iPad and Mac without
+  changing the playlist. On Mac, right-click for **Play Next** or **Add to Queue**.
 - **Ratings and favorites:** On iPhone and iPad, rate a Plex song out of
   five stars or favorite a song on Jellyfin, Emby or Navidrome.
 - **Appearance:** Find **Music player** in Settings to change the full
-  player's background. The dock keeps the app theme.
-- **Last.fm:** Connect it in **Settings → Trackers** to share listens
-  from Apple TV and Mac, independently of your server's history.
+  player's background without changing the dock.
+- **Last.fm:** Connect in **Settings → Trackers** to share listens from
+  Apple TV and Mac.
 
 ### Other ways to start music
 
@@ -64,20 +58,16 @@ Music in Plozz** in Shortcuts or open **Music** in CarPlay.
 
 ### Connect a music server
 
-If your [profile](profiles.md) has access to a **Plex**, **Jellyfin** or
-**Emby** music library, you're ready to listen. No extra sign-in is needed.
-
-For **Navidrome** or another Subsonic/OpenSubsonic server, choose
-**Navidrome (Subsonic)** during setup or in **Settings → Sources**.
-Enter the server address, username and password or supported API key.
-Choose **Sign In** and include the **Music** library in your profile.
+Use your [profile's](profiles.md) existing Plex, Jellyfin or Emby music
+library. For Navidrome or another Subsonic/OpenSubsonic server, choose
+**Navidrome (Subsonic)** during setup or in **Settings → Sources**, then
+add the **Music** library to your profile.
 
 ### Identify a song in a movie or show
 
-This is a [video player feature](video-player.md#player-tabs).
-Turn on **Settings → Playback → Identify songs**. When Shazam recognizes
-a song in the video, select it in **Info** or click the cover beside the
-title on Mac to choose a music service.
+Enable **Settings → Playback → Identify songs**. Select a Shazam match
+in the [video player's Info tab](video-player.md#player-tabs) or click
+the cover beside the title on Mac.
 
 ## Driving it with Plozz
 
@@ -103,9 +93,8 @@ For server setup and playback transitions, see the
   iPad, or a Debug build on Mac.
 - **Navidrome:** Recently Played shows albums only. Browse **Playlists**
   rather than searching by name. [Playlists are read-only](../../Sources/ProviderSubsonic/README.md#contracts).
-- **Lyrics:** Apple TV, iPhone and iPad need timed lyrics. Online lookup
-  can send title, artist, album and duration to LRCLIB. Navidrome relies
-  on this lookup. On Mac, **Settings → Music player → Look up synced
-  lyrics** applies to all profiles.
+- **Lyrics:** Online lookup shares song metadata with LRCLIB. Navidrome
+  needs it for synced lyrics. On Mac, **Look up synced lyrics** applies
+  to all profiles.
 - **Mac:** After watching video or Live TV, choose **Resume Music** to
   continue where you left off. Music doesn't restart automatically.
