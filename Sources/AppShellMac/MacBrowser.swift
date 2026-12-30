@@ -4116,7 +4116,7 @@ struct MacDetailActions: View {
                 }
                 if !item.isPersonalVideo, let children = episodes.requestChildren(for: root.revision),
                    let discovery = library.viewer.discovery, let scope = discovery.audience,
-                   scope.accounts.contains(library.account.id), discovery.seer.isConfigured,
+                   scope.accounts.contains(library.account.id), discovery.seer.hasRequestDestination,
                    discovery.seer.hasRequestIdentity(for: item) {
                     MacRequestAction(discovery: discovery, item: item, children: children, episodes: episodes)
                         .id(scope)

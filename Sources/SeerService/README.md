@@ -155,6 +155,18 @@ for the same season and quality still apply. Re-requesting does not remove histo
 
 ## Defaults and authorization
 
+Plozz checks native request support on the active profile's authorized media
+accounts. An enabled Silo account can supply Search results, request status
+and movie or season submissions without a Seerr connection. It uses the same
+Request controls and destination picker; Silo handles approval and quality.
+This does not configure Seerr or change its discovery feeds.
+
+With multiple destinations the first request offers a default or **Ask each
+time**. The choice is saved on this device for the current Plozz profile after
+an accepted request. Change it in **Settings > Seerr > Requests > Default
+server**. Choosing Seerr keeps its account and quality settings. No failed
+submission is retried on another server.
+
 The secure ledger is keyed by Plozz profile ID. Legacy API-key settings migrate
 once for profiles that already exist, preserving their server-bound request user.
 Later profiles do not inherit the household key. An unverified old user mapping

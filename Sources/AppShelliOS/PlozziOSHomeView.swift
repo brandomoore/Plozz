@@ -360,7 +360,7 @@ struct PlozziOSHomeView: View {
             },
             ratingsProvider: appModel.ratingsProvider,
             requestIdentityResolver: { [seer = appModel.seerService] item in
-                guard await seer.isConfigured else { return nil }
+                guard await seer.hasRequestDestination else { return nil }
                 return await ExternalTitleMetadataResolver.shared.tmdbID(for: item)
             },
             libraryTargetResolver: heroLibraryTargetResolver(
@@ -1249,7 +1249,7 @@ struct PlozziOSHomeView: View {
                 $0.availability != nil && appModel.seerService.hasRequestIdentity(for: $0)
             },
             settings: appModel.settings.hero.effectiveSettings,
-            isConfigured: appModel.seerService.isConfigured,
+            isConfigured: appModel.seerService.hasRequestDestination,
             contextID: appModel.plozziOSSeasonRequestContextID,
             scopeID: ObjectIdentifier(viewModel)
         )
@@ -1521,7 +1521,7 @@ struct PlozziOSHomeView: View {
             heroRequestError = "The request server or profile changed. Review the request and try again."
             return
         }
-        guard appModel.seerService.isConfigured else {
+        guard appModel.seerService.hasRequestDestination else {
             heroRequestError = "Connect Overseerr or Jellyseerr in Settings first."
             return
         }
@@ -1613,7 +1613,7 @@ struct PlozziOSHomeView: View {
         let lookupID = UUID()
         heroSeasonLookupIDs[itemKey] = lookupID
         guard item.kind == .series,
-              appModel.seerService.isConfigured else {
+              appModel.seerService.hasRequestDestination else {
             return false
         }
         heroSeasonRefreshingKeys.insert(itemKey)
@@ -1919,7 +1919,7 @@ struct PlozziOSHomeView: View {
             watchlist: content.watchlist,
             recentlyAdded: content.latest,
             randomLibraries: randomLibraries,
-            seerConnected: appModel.seerService.isConfigured,
+            seerConnected: appModel.seerService.hasRequestDestination,
             featuredDiscoveryEnabled: !settings.discoverySources.isEmpty,
             collectionState: result.collectionState
         )
@@ -2578,7 +2578,7 @@ struct PlozziOSHomeHeroCarousel: View {
               ),
               item.kind == .series,
               appModel.seerService.hasRequestIdentity(for: item),
-              appModel.seerService.isConfigured,
+              appModel.seerService.hasRequestDestination,
               scenePhase == .active,
               let onRefreshSeasonRequests else {
             return
@@ -2658,7 +2658,7 @@ struct PlozziOSHomeHeroCarousel: View {
         let isSeries = item.kind == .series
         let supportsSeasonRequests = isSeries
             && appModel.seerService.hasRequestIdentity(for: item)
-            && appModel.seerService.isConfigured
+            && appModel.seerService.hasRequestDestination
         let seasonState = supportsSeasonRequests
             ? seasonRequestState(item)
             : nil
@@ -2673,7 +2673,7 @@ struct PlozziOSHomeHeroCarousel: View {
                 downloadProgress: item.downloadProgress,
                 hasValidatedPlayableSource:
                     item.hasPlayableLibraryTarget(additionalSources: indexed),
-                seerConnected: appModel.seerService.isConfigured
+                seerConnected: appModel.seerService.hasRequestDestination
                     && appModel.seerService.hasRequestIdentity(for: item),
                 releaseDate: item.releaseDate,
                 hasDownloadActivity: item.hasRequestDownloadActivity == true

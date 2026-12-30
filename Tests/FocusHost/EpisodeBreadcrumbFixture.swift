@@ -2,8 +2,10 @@ import CoreModels
 import CoreUI
 import FeatureHome
 import FeatureHomeCore
+import FeatureSettings
 import MetadataKit
 import Observation
+import SeerService
 import SwiftUI
 import UIKit
 
@@ -13,6 +15,7 @@ struct EpisodeBreadcrumbFixture: View {
     @State private var model = EpisodeBreadcrumbModel()
     @State private var playCount = 0
     @State private var requestCount = 0
+    @State private var requestService: SeerService?
     private let seriesNavigation = ProcessInfo.processInfo.arguments.contains("--series-navigation")
     private var focusStyle: CardFocusStyle {
         let arguments = ProcessInfo.processInfo.arguments
@@ -37,6 +40,7 @@ struct EpisodeBreadcrumbFixture: View {
                         onPlay: { _ in playCount += 1 }, onSelectChild: { path.append($0) },
                         onNavigate: { path.append($0) },
                         seerConnected: model.provider.isDiscovery,
+                        onRequest: movieRequest,
                         requestAvailabilityRefresh: requestAvailabilityRefresh,
                         onRequestSeasons: requestSeasons
                     )
@@ -57,6 +61,11 @@ struct EpisodeBreadcrumbFixture: View {
                         }
                     }
                 }
+        }
+        .background {
+            if let requestService {
+                Color.clear.seerRequestDestination(requestService)
+            }
         }
         .overlay(alignment: .topLeading) {
             if ProcessInfo.processInfo.arguments.contains("--episode-menu") {
@@ -100,6 +109,20 @@ struct EpisodeBreadcrumbFixture: View {
             entered = true
             if seriesNavigation {
                 await model.prepareRelated()
+                if ProcessInfo.processInfo.arguments.contains("--silo-requests") {
+                    let profile = Profile(id: UUID().uuidString, name: "Viewer")
+                    let service = SeerService(connectionStore: InMemorySeerConnectionStore(
+                        connection: .init(baseURL: URL(string: "https://seerr.invalid")!, apiKey: "fixture")
+                    ))
+                    service.configureProfiles(store: InMemorySeerAccountConnectionStore(),
+                                              profiles: [profile], current: { profile })
+                    let provider = model.provider
+                    let scope = MediaRequestServers(profile: profile, accounts: [
+                        .init(account: Account(from: provider.session), provider: provider)
+                    ])
+                    await service.refreshRequestServers(scope) { scope }
+                    requestService = service
+                }
                 if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") { return }
                 DetailTransitionNavigation.prepare(for: model.provider.series)
                 path.append(model.provider.series)
@@ -120,6 +143,18 @@ struct EpisodeBreadcrumbFixture: View {
                     resumePosition: Double(revision % 2 + 1) / 10
                 ))
             }
+        }
+    }
+
+    private var movieRequest: ((MediaItem) async -> MediaRequestActionResult)? {
+        guard let requestService else { return nil }
+        return { item in
+            let outcome = await requestService.request(item)
+            if case let .success(status) = outcome {
+                requestCount += 1
+                return .success(status)
+            }
+            return .init()
         }
     }
 
@@ -399,7 +434,7 @@ private final class MenuAppearanceObserver: UIView {
     }
 }
 
-private struct EpisodeBreadcrumbProvider: MediaProvider {
+private struct EpisodeBreadcrumbProvider: MediaRequestProviding {
     let movie: Bool
     let trailer: Bool
     let isUpcoming: Bool
@@ -409,12 +444,20 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
     let castCount: Int
     let relatedCount: Int
 
-    var kind: ProviderKind { .jellyfin }
+    var kind: ProviderKind { ProcessInfo.processInfo.arguments.contains("--silo-requests") ? .silo : .jellyfin }
+    func mediaRequestsAllowed() async throws -> Bool { kind == .silo }
+    func searchRequestMedia(_ query: String) async throws -> [MediaItem] { [series] }
+    func mediaRequestAvailability(for item: MediaItem) async throws -> MediaRequestAvailability { .init(status: .unknown) }
+    func submitMediaRequest(for item: MediaItem, seasons: [Int]?,
+                            isCurrent: @escaping @MainActor @Sendable () -> Bool) async throws -> MediaAvailabilityStatus {
+        guard await isCurrent(), kind == .silo, item.kind == .movie, seasons == nil else { throw AppError.conflict }
+        return .processing
+    }
     var session: UserSession {
         UserSession(
-            server: MediaServer(id: "breadcrumb-account", name: "Fixture",
+            server: MediaServer(id: "breadcrumb-account", name: kind == .silo ? "Silo" : "Fixture",
                                baseURL: URL(string: "https://fixture.invalid")!, provider: kind),
-            userID: "fixture", userName: "Fixture", deviceID: "fixture", accessToken: ""
+            userID: "fixture", userName: kind == .silo ? "Viewer" : "Fixture", deviceID: "fixture", accessToken: ""
         )
     }
     var series: MediaItem {

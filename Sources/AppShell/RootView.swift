@@ -21,8 +21,15 @@ import FeatureSyncCloud
 import MDBListService
 import MetadataKit
 import RatingsService
+import SeerService
 
 extension AppState: SiriMediaSource {
+    var mediaRequestServers: MediaRequestServers? {
+        guard isActiveProfileAuthorized, !profilesModel.activeProfile.isKids,
+              !profilesModel.activeProfile.needsSetup, !OfflineMode.shared.isEnabled else { return nil }
+        return MediaRequestServers(profile: profilesModel.activeProfile, accounts: accountsProviders.homeAccounts)
+    }
+
     package var siriMediaContext: SiriMediaContext? {
         guard isActiveProfileAuthorized, !profilesModel.activeProfile.needsSetup,
               plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil,
@@ -1169,7 +1176,12 @@ public struct RootView: View {
         // connected turns "not yours" into "you can ask for this". Injected here
         // rather than passed down because the mark is drawn beneath every row,
         // grid and shelf in the app.
-        .environment(\.plozzSeerConnected, appState.seerService.isConfigured)
+        .environment(\.plozzSeerConnected, appState.seerService.hasRequestDestination)
+        .task(id: appState.mediaRequestServers, priority: .utility) {
+            await appState.seerService.refreshRequestServers(appState.mediaRequestServers) { [weak appState] in
+                appState?.mediaRequestServers
+            }
+        }
         .environment(\.plozzNavigationStyle, appState.profileSettings.navigationStyleModel.style)
         // Accessibility and user intent only. Performance does NOT enter here:
         // this reaches every glass surface in the app, including controls small

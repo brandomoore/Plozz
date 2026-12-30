@@ -95,6 +95,7 @@ public enum SeerRequestOutcome: Equatable, Sendable {
 /// verified against a real instance before relying on the fine distinctions
 /// (e.g. quota vs. no-defaults, which Overseerr can both surface via 403/500).
 public enum SeerRequestFailure: Error, Equatable, Sendable {
+    case mediaServer(AppError)
     case cancelled
     case signInRequired
     /// The acting Seerr user has no default server / quality profile set, so
@@ -157,6 +158,11 @@ public enum SeerRequestFailure: Error, Equatable, Sendable {
     /// consistent.
     public var userMessage: LocalizedStringResource {
         switch self {
+        case .mediaServer(.rateLimited): return "This user has reached their request limit."
+        case .mediaServer(.conflict): return "Request unavailable. Refresh the title and try again."
+        case .mediaServer(.unauthorized), .mediaServer(.accessRestricted):
+            return "This user doesn’t have permission to make that request."
+        case .mediaServer(let error): return error.userMessage
         case .cancelled:
             return "Request cancelled."
         case .signInRequired:

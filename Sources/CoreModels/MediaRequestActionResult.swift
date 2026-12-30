@@ -29,6 +29,8 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
     public var requestFailed: Bool
     public var requestStatus: MediaSeasonRequestStatus?
     public var isPresentInLibrary: Bool
+    /// The request server, rather than an inferred local season, confirmed missing episodes.
+    public var hasConfirmedGaps: Bool
     public var posterURL: URL?
     /// Numbered episodes through the last broadcast, or the whole catalog season when unknown.
     public var episodesToCover: Int?
@@ -44,6 +46,7 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
         requestFailed: Bool = false,
         requestStatus: MediaSeasonRequestStatus? = nil,
         isPresentInLibrary: Bool = false,
+        hasConfirmedGaps: Bool = false,
         posterURL: URL? = nil,
         episodesToCover: Int? = nil,
         premiereDate: Date? = nil,
@@ -55,6 +58,7 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
         self.requestFailed = requestFailed
         self.requestStatus = requestStatus
         self.isPresentInLibrary = isPresentInLibrary
+        self.hasConfirmedGaps = hasConfirmedGaps
         self.posterURL = posterURL
         self.episodesToCover = episodesToCover
         self.premiereDate = premiereDate
@@ -64,7 +68,7 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
     /// Request-service state stays authoritative for eligibility. Local episodes
     /// add coverage evidence without turning an untracked season into a managed one.
     public var coverageStatus: MediaAvailabilityStatus {
-        isPresentInLibrary && status != .available ? .partiallyAvailable : status
+        (isPresentInLibrary || hasConfirmedGaps) && status != .available ? .partiallyAvailable : status
     }
 
     public var isRequestable: Bool {
@@ -76,7 +80,7 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
     /// Bulk missing-season actions must not guess that a locally present season
     /// has gaps. Its episode roster can establish that inside the season screen.
     public var isMissingSeasonRequestable: Bool {
-        isRequestable && !isPresentInLibrary
+        isRequestable && !isPresentInLibrary && !hasConfirmedGaps
     }
 
     public func ownsReleasedEpisodes(in episodes: [MediaItem], for series: MediaItem) -> Bool {
@@ -166,10 +170,12 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
         return coverageStatus == .partiallyAvailable ? "circle.lefthalf.filled" : "plus.circle"
     }
 
-    /// Only missing or in-flight seasons belong in request UI. Available and
-    /// partially available seasons remain represented by the real library tabs.
+    public var canRequestIndividually: Bool {
+        isMissingSeasonRequestable || (hasConfirmedGaps && isRequestable)
+    }
+
     public var belongsInRequestPicker: Bool {
-        hasRequestFailure || requestStatus == .declined || isMissingSeasonRequestable || isInFlight
+        hasRequestFailure || requestStatus == .declined || canRequestIndividually || isInFlight
     }
 
     var effectiveRequestStatus: MediaSeasonRequestStatus? {
@@ -347,6 +353,7 @@ public struct MediaRequestAvailability: Sendable, Equatable {
             status: .pending,
             requestStatus: .pending,
             isPresentInLibrary: preferred?.isPresentInLibrary ?? false,
+            hasConfirmedGaps: preferred?.hasConfirmedGaps ?? false,
             posterURL: preferred?.posterURL,
             episodesToCover: preferred?.episodesToCover,
             premiereDate: preferred?.premiereDate,
@@ -380,6 +387,7 @@ public struct MediaRequestAvailability: Sendable, Equatable {
             requestFailed: effectiveWorkflow == .failed,
             requestStatus: effectiveWorkflow,
             isPresentInLibrary: lhs.isPresentInLibrary || rhs.isPresentInLibrary,
+            hasConfirmedGaps: lhs.hasConfirmedGaps || rhs.hasConfirmedGaps,
             posterURL: lhs.posterURL ?? rhs.posterURL,
             episodesToCover: [lhs.episodesToCover, rhs.episodesToCover].compactMap { $0 }.max(),
             premiereDate: [lhs.premiereDate, rhs.premiereDate].compactMap { $0 }.min(),

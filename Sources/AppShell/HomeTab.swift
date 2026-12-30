@@ -429,7 +429,7 @@ struct HomeTab: View {
                 ),
                 heroTrailerResolver: makeHeroTrailerResolver(),
                 homePerfOverlayEnabled: homePerfOverlayEnabled,
-                seerConnected: seer.isConfigured,
+                seerConnected: seer.hasRequestDestination,
                 onRequestItem: { item in
                     await requestFromHero(item)
                 },
@@ -771,7 +771,7 @@ struct HomeTab: View {
                         stackDepth: detailStackDepth,
                         heroTrailerResolver: makeHeroTrailerResolver(),
                         preservesHeroTrailerOnDisappear: preservesHeroTrailerOnReturn,
-                        seerConnected: seer.isConfigured,
+                        seerConnected: seer.hasRequestDestination,
                         requestAvailabilityRefresh: { await seer.requestAvailability(for: $0) },
                         onRequestSeasons: { item, seasons in
                             let outcome = await seer.request(
@@ -818,7 +818,7 @@ struct HomeTab: View {
                         heroTrailerResolver: makeHeroTrailerResolver(),
                         preservesHeroTrailerOnDisappear: preservesHeroTrailerOnReturn,
                         initialSeasonID: route.season.id,
-                        seerConnected: seer.isConfigured,
+                        seerConnected: seer.hasRequestDestination,
                         requestAvailabilityRefresh: { await seer.requestAvailability(for: $0) },
                         onRequestSeasons: { item, seasons in
                             let outcome = await seer.request(
@@ -1562,7 +1562,7 @@ struct HomeTab: View {
                 initialSeasonID: detailSeed.seasonID,
                 initialEpisode: initialEpisode,
                 linkedPlaybackItem: mediaLinkScope != nil ? item : nil,
-                seerConnected: seer.isConfigured,
+                seerConnected: seer.hasRequestDestination,
                 onRequest: { item in
                     let outcome = await seer.request(item, identity: activeSeerrIdentity)
                     return seerRequestResult(outcome, actingName: requestActingName)
