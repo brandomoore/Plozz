@@ -1194,11 +1194,13 @@ final class NativeSettingsToggleTests: XCTestCase {
                     ))
                     cellBounds = cell.convert(cell.bounds, to: window)
                 }
+                let verticalProbe = grouped && layout != "standalone-scroll" && layout != "hero-scroll"
+                    ? (MobileSettingsMetrics.controlVerticalInset - 1) / 2 : 6
                 let paddingPoints = [
                     CGPoint(x: cellBounds.minX + 8, y: controlBounds.midY),
                     CGPoint(x: cellBounds.maxX - 8, y: controlBounds.midY),
-                    CGPoint(x: cellBounds.midX, y: controlBounds.minY - 6),
-                    CGPoint(x: cellBounds.midX, y: controlBounds.maxY + 6)
+                    CGPoint(x: cellBounds.midX, y: controlBounds.minY - verticalProbe),
+                    CGPoint(x: cellBounds.midX, y: controlBounds.maxY + verticalProbe)
                 ]
                 let neighbor = CGPoint(x: cellBounds.midX, y: controlBounds.maxY + 32)
                 let highlighted = capture()
@@ -1226,7 +1228,7 @@ final class NativeSettingsToggleTests: XCTestCase {
                 }
                 XCTAssertEqual(try red(highlighted, at: neighbor), try red(normal, at: neighbor), accuracy: 3)
                 if grouped && layout != "standalone-scroll" {
-                    let corner = CGPoint(x: cellBounds.minX + 1, y: controlBounds.minY - 11)
+                    let corner = CGPoint(x: cellBounds.minX + 1, y: cellBounds.minY + 1)
                     XCTAssertEqual(try red(highlighted, at: corner), try red(normal, at: corner), accuracy: 3)
                 }
                 if layout == "nested-group-scroll" {

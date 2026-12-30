@@ -42,9 +42,7 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                             window,
                             name: "live-guide-\(Int(width))-\(typeSize)-embedded-\(embedded)-opaque-\(reducedTransparency)"
                         )
-                        let header = try textFrame(
-                            typeSize == .xxxLarge ? "Chan" : "Channels", observations: text(image), size: image.size
-                        )
+                        let header = try textFrame("Channels", observations: text(image), size: image.size)
                         let pixels = try rgbaPixels(image)
                         let imageWidth = try XCTUnwrap(image.cgImage).width
                         let sampleX = Int((header.minX - 4) * image.scale)

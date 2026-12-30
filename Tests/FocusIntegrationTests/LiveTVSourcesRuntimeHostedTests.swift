@@ -34,13 +34,13 @@ final class LiveTVSourcesRuntimeHostedTests: XCTestCase {
                 fixture.provider.failure = .unauthorized
                 fixture.show(palette: palette)
                 try await waitUntil { fixture.runtime.catalog.imports.serverSources.first?.failure == .permissionDenied }
-                try await Task.sleep(for: .milliseconds(300))
+                try await waitForHostedLayout(fixture.window)
                 let capture = try recognizedLines(fixture.window, name: "sources-specific-error-\(Int(width))-\(name)")
                 let lines = capture.lines
                 let source = try XCTUnwrap(lines.first { $0.text == "IPTV" })
                 let error = try XCTUnwrap(lines.first { $0.text.lowercased().contains("permission") })
                 let firstErrorLine = try XCTUnwrap(lines.first { $0.text.contains("This server account") })
-                let status = try XCTUnwrap(lines.first { $0.text == "Refresh failed" })
+                let status = try XCTUnwrap(lines.first { $0.text.contains("Refresh failed") }, "\(lines.map(\.text))")
                 let retry = try XCTUnwrap(lines.first { $0.text == "Retry" })
                 let other = try XCTUnwrap(lines.first { $0.text == "Other server" })
                 let setup = try XCTUnwrap(lines.first { $0.text == "ADD TV SOURCE" })

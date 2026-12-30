@@ -660,7 +660,16 @@ final class AppearanceConsistencyHostedTests: XCTestCase {
             state.reduceTransparency = false
             try await Task.sleep(for: .milliseconds(150))
             let disabled = try capture(fixture.window)
+            #if os(tvOS)
+            func swatch(_ fill: Color) throws -> [Int] {
+                let renderer = ImageRenderer(content: fill.frame(width: 8, height: 8))
+                return try pixel(XCTUnwrap(renderer.uiImage), x: 0.5, y: 0.5)
+            }
+            XCTAssertEqual(solidSamples[0], try swatch(palette.opaqueGradientSurface.fill))
+            XCTAssertEqual(try pixel(disabled, x: 0.3, y: 0.3), try swatch(palette.raised.fill))
+            #else
             XCTAssertEqual(try pixel(disabled, x: 0.3, y: 0.3), try pixel(solid, x: 0.3, y: 0.3))
+            #endif
         }
     }
 

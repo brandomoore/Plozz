@@ -713,7 +713,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         }
         func visibleLines() async throws -> [VNRecognizedText] {
             try await settle(window)
-            let image = snapshot(window)
+            let image = snapshot(window, scale: window.traitCollection.displayScale)
             let attachment = XCTAttachment(image: image)
             attachment.name = "manual-guide-refresh"
             attachment.lifetime = .keepAlways
@@ -721,6 +721,10 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.recognitionLanguages = ["en-US"]
+            // Vision can merge the checkmark with “Guide ready” and estimate the text edge inside the icon.
+            let iconEnd = MobileSettingsMetrics.pageInset + MobileSettingsMetrics.rowInset + SettingsRowMetrics.iconColumnWidth
+            let leading = iconEnd / window.bounds.width
+            request.regionOfInterest = CGRect(x: leading, y: 0, width: 1 - leading, height: 1)
             try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
             return (request.results ?? []).compactMap { $0.topCandidates(1).first }
         }

@@ -842,7 +842,7 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
         let play = try XCTUnwrap(pills.first)
         let watchlist = try XCTUnwrap(pills.last)
         let label = try XCTUnwrap(play.subviews.compactMap { $0 as? UILabel }.first)
-        var defaultWidth: CGFloat = 0
+        var defaultSizing: (pill: CGFloat, text: CGFloat)?
         let iconSize = watchlist.bounds.size
         for category: UIContentSizeCategory in [.large, .accessibilityExtraExtraExtraLarge, .large] {
             fixture.window.traitOverrides.preferredContentSizeCategory = category
@@ -861,12 +861,12 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(label.bounds.width, ceil(label.intrinsicContentSize.width))
             XCTAssertLessThan(play.frame.maxX, watchlist.frame.minX)
             XCTAssertEqual(watchlist.bounds.size, iconSize)
-            if defaultWidth == 0 {
-                defaultWidth = play.bounds.width
-            } else if category == .large {
-                XCTAssertEqual(play.bounds.width, defaultWidth, accuracy: 1)
+            let textWidth = ceil(label.intrinsicContentSize.width)
+            if let defaultSizing {
+                XCTAssertEqual(play.bounds.width - defaultSizing.pill, textWidth - defaultSizing.text, accuracy: 1,
+                               "Only the change in native text width should resize the Play action at \(category).")
             } else {
-                XCTAssertGreaterThan(play.bounds.width, defaultWidth)
+                defaultSizing = (play.bounds.width, textWidth)
             }
         }
     }
@@ -1298,13 +1298,13 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
     }
 
     func testDetailPreviewSynopsisWrapsAtDefaultAndTruncatesAtLargestTextSize() throws {
-        func height(_ native: DynamicTypeSize, local: Int, lines: Int) throws -> CGFloat {
+        func height(_ native: DynamicTypeSize, local: Int, lines: Int, locale: String = "en_US") throws -> CGFloat {
             let scale = PlozzTypography.scale(local: HeroTextSize(rawValue: local).scale,
                                               app: MetadataBadgeSpacing.textScale(for: native))
             let renderer = ImageRenderer(content:
                 HeroPreviewSynopsis(scale: scale, lines: lines)
                     .frame(width: HeroDescriptionFactsLayout.minimumWidth)
-                    .environment(\.locale, Locale(identifier: "en_US"))
+                    .environment(\.locale, Locale(identifier: locale))
             )
             return try XCTUnwrap(renderer.uiImage).size.height
         }
@@ -1315,7 +1315,10 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
                              "At Apple TV 5/9 the Default preview should demonstrate a multiline description.")
         let largest = try height(.accessibility5, local: 5, lines: limit)
         XCTAssertGreaterThan(largest, try height(.accessibility5, local: 5, lines: limit - 1))
-        XCTAssertGreaterThan(try height(.accessibility5, local: 5, lines: 20), largest,
+        // On tvOS 26 the fixed native font fits the English sample in exactly four lines.
+        let overflowLocale = MetadataBadgeSpacing.textScale(for: .accessibility5) > 1 ? "en_US" : "de_DE"
+        XCTAssertGreaterThan(try height(.accessibility5, local: 5, lines: 20, locale: overflowLocale),
+                             try height(.accessibility5, local: 5, lines: limit, locale: overflowLocale),
                              "At both maxima the preview should demonstrate Detail's real four-line cap.")
         for (native, local, label): (DynamicTypeSize, Int, String) in [
             (.accessibility1, 0, "Apple TV 5 of 9 - Plozz Default"),

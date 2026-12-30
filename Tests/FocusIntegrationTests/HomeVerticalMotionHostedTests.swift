@@ -1318,16 +1318,18 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         XCTAssertEqual(cg.bitsPerPixel, 32)
         let bytes = Array(try XCTUnwrap(cg.dataProvider?.data) as Data)
         let y = Int(frame.midY)
+        let artwork = Double(bytes[y * cg.bytesPerRow + cg.width / 2 * 4])
+        XCTAssertEqual(artwork, 255, accuracy: 3, "The center of the row must remain opaque.")
         for x in [2, 49, Int(contentLeading) - 2, Int(contentLeading) + 16] {
             let offset = y * cg.bytesPerRow + x * 4
-            XCTAssertEqual(Double(bytes[offset]), 25.5, accuracy: 3,
+            XCTAssertEqual(Double(bytes[offset]), artwork * 0.1, accuracy: 3,
                            "Keep 10% of scrolling artwork at x=\(x), including behind the icons.")
         }
         for distance in [20, 30, 42, 50, 54, 58, 64] {
             let offset = y * cg.bytesPerRow + (Int(contentLeading) + distance) * 4
             let t = min(1, (Double(distance - 16) + 0.5) / 48)
             let opacity = 0.1 + 0.9 * t * t * (3 - 2 * t)
-            XCTAssertEqual(Double(bytes[offset]), 255 * opacity, accuracy: 3,
+            XCTAssertEqual(Double(bytes[offset]), artwork * opacity, accuracy: 3,
                            "Keep the requested 48pt feather without moving its start at distance=\(distance).")
         }
         let mask = try XCTUnwrap(model.motion.mask)
@@ -1381,7 +1383,7 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         var previousSpring: (key: String, beganAt: CFTimeInterval)?
         for index in Array(1...8) + Array((0...7).reversed()) {
             let target = stops[index].offset
-            moves.append((CACurrentMediaTime(), target - scroll.contentOffset.y))
+            let distance = target - scroll.contentOffset.y
             model.activate(rows[index], in: rows)
             XCTAssertEqual(scroll.contentOffset.y, target, accuracy: 0.5)
             try await Task.sleep(for: .milliseconds(90))
@@ -1396,9 +1398,11 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
                 return (key, spring)
             }
             let newest = try XCTUnwrap(springs.max { $0.1.beginTime < $1.1.beginTime })
+            XCTAssertGreaterThan(newest.1.beginTime, previousSpring?.beganAt ?? 0)
             previousSpring = (newest.0, newest.1.beginTime)
+            moves.append((newest.1.beginTime, distance))
             let presentedY = try XCTUnwrap(scroll.layer.presentation()).bounds.minY
-            let now = CACurrentMediaTime()
+            let now = scroll.layer.convertTime(CACurrentMediaTime(), from: nil)
             let expected = moves.reduce(CGFloat.zero) { sum, move in
                 sum + reference.value(target: move.distance, initialVelocity: 0, time: now - move.time)
             }

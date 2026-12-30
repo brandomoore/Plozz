@@ -1753,6 +1753,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             for (row, expected, excluded) in [(rows[0], "New season today", "New episode today"),
                                                (rows[1], "New episode today", "New season today")] {
                 model.activate(row, in: rows)
+                model.showSettledItem(item, in: row.id)
                 let text = try await self.capture(window, name: "Showcase row badge \(row.id)").map(\.0).joined(separator: " ")
                 XCTAssertTrue(text.contains(expected), text)
                 XCTAssertFalse(text.contains(excluded), text)
@@ -3270,9 +3271,24 @@ final class HomeRowArrangementHostedTests: XCTestCase {
 
     #if os(tvOS)
     func testCustomRowPreviewKeepsScrolledCardsVisibleOutsideEditorColumn() async throws {
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let poster = try XCTUnwrap(URL(string: "https://preview.invalid/\(UUID())/poster.png"))
+        let backdrop = try XCTUnwrap(URL(string: "https://preview.invalid/\(UUID())/backdrop.png"))
+        defer {
+            for url in [poster, backdrop] { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        }
+        for (url, size) in [(poster, CGSize(width: 200, height: 300)), (backdrop, CGSize(width: 320, height: 180))] {
+            let artwork = UIGraphicsImageRenderer(size: size).image { context in
+                UIColor.red.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+            }
+            try seedArtwork(artwork, at: url, in: cache)
+            let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
+            XCTAssertNotNil(decoded)
+        }
         let items: [MediaItem] = (1...12).map {
             .init(id: "orbit-\($0)", title: "Orbit \($0)", kind: .movie,
-                  productionYear: 2020, allowsTitleBasedMetadataMatching: false)
+                  productionYear: 2020, posterURL: poster, backdropURL: backdrop, allowsTitleBasedMetadataMatching: false)
         }
         for style in CollectionSection.CardStyle.allCases {
             let navigation = SettingsPageNavigation<String>()
@@ -3286,6 +3302,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 } destination: { _ in EmptyView() }
                 .environment(\.plozzCardStyle, .borderless)
                 .environment(\.plozzMetrics, .standard)
+                .environment(\.plozzArtworkSettings, .init(preference: .library))
             } inspect: { window in
                 _ = try await self.capture(window, name: "Full-width preview initial \(style)")
                 func scrollViews(_ view: UIView) -> [UIScrollView] {
@@ -3307,7 +3324,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                         for y in Int(centerY - 40)..<Int(centerY + 40) {
                             for x in range {
                                 let index = (y * bitmap.width + x) * 4
-                                if pixels[index] > 15 || pixels[index + 1] > 15 || pixels[index + 2] > 15 {
+                                if pixels[index] > 100 && pixels[index + 1] < 60 && pixels[index + 2] < 60 {
                                     visible += 1
                                 }
                                 sampled += 1
@@ -3819,8 +3836,10 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         let account = ResolvedAccount(account: Account(from: provider.session), provider: provider)
         let inventory = HomeSectionCatalogModel()
         try await withWindow {
-            HomeAddSectionView(inventory: inventory, visibility: visibility, libraries: [], accounts: [account])
-                .frame(width: SettingsFormMetrics.pageWidth)
+            HomeExistingRowsView(
+                inventory: inventory, visibility: visibility, libraries: [], accounts: [account], onAdded: { _ in }
+            )
+            .frame(width: SettingsFormMetrics.pageWidth)
         } inspect: { window in
             await self.fulfillment(of: [requested], timeout: 5)
             XCTAssertTrue(inventory.isLoading)
@@ -3829,8 +3848,10 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             let point = CGPoint(x: label.midX * window.bounds.width, y: (1 - label.midY) * window.bounds.height)
             let item = try XCTUnwrap(self.focusableItem(at: point, in: window),
                                     "Known sections must remain enabled while optional discovery runs.")
+            let host = try XCTUnwrap(window.rootViewController as? HomeRowsFocusHost)
+            host.target = item
             let system = try XCTUnwrap(UIFocusSystem(for: window))
-            system.requestFocusUpdate(to: item)
+            system.requestFocusUpdate(to: host)
             system.updateFocusIfNeeded()
             let focused = XCTNSPredicateExpectation(
                 predicate: NSPredicate { _, _ in system.focusedItem === item }, object: nil
