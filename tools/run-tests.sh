@@ -307,7 +307,11 @@ cleanup_run_tests() {
 }
 trap cleanup_run_tests EXIT
 
-AVAILABLE_SCHEMES="$(list_schemes)"
+if ! AVAILABLE_SCHEMES="$(list_schemes)"; then
+  echo "run-tests.sh: FAILED — Xcode couldn't read the package:" >&2
+  xcodebuild "${PACKAGE_RESOLUTION_ARGS[@]}" -list 2>&1 | tail -8 >&2 || true
+  exit 1
+fi
 scheme_exists() { grep -qxF -- "$1" <<<"$AVAILABLE_SCHEMES"; }
 
 # Ensure `Plozz-Package` resolves; move a shadowing generated project aside if it

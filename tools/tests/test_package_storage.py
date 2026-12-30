@@ -63,6 +63,33 @@ class PackageStorageTests(unittest.TestCase):
                 ],
             )
 
+    def test_checkout_missing_a_pinned_commit_is_allowed_to_update(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="plozz-package-storage-", dir=ROOT / ".build") as temp:
+            repository = Path(temp) / "writer/repositories/Engine-1234"
+            repository.mkdir(parents=True)
+
+            def git(*arguments: str) -> str:
+                return subprocess.run(
+                    ["git", "-C", str(repository), "-c", "user.name=t", "-c", "user.email=t@example.com", *arguments],
+                    text=True, capture_output=True, check=True,
+                ).stdout.strip()
+
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "pinned")
+            for revision, expected in ((git("rev-parse", "HEAD"), True), ("0" * 39 + "1", False)):
+                resolved = Path(temp) / "Package.resolved"
+                resolved.write_text(json.dumps({"pins": [
+                    {"location": "https://example.com/o/Engine.git", "state": {"revision": revision}}
+                ]}))
+                arguments = subprocess.run(
+                    ["/bin/bash", "-c", "source tools/lib/swift-package-storage.sh; "
+                     f"configure_plozz_package_resolution {str(repository.parents[1])!r}; "
+                     "printf '%s\\n' \"${PACKAGE_RESOLUTION_ARGS[@]}\""],
+                    cwd=ROOT, env=dict(os.environ, PLOZZ_PACKAGE_RESOLVED=str(resolved)),
+                    text=True, capture_output=True, check=True,
+                ).stdout.split()
+                self.assertEqual("-skipPackageUpdates" in arguments, expected)
+
     def test_generated_project_tracks_and_syncs_canonical_lock(self) -> None:
         source = self.source("tools/generate-project.sh")
         self.assertIn('shasum -a 256 project.yml Package.swift "$canonical_package_lock"', source)
