@@ -1146,45 +1146,67 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         XCTAssertEqual(levels[0], levels[1], accuracy: 0.08)
     }
 
-    func testSyncControlsLiveInsideSubtitlesAndRespectCapabilities() {
+    func testSubtitleAndAudioTimingRespectIndependentCapabilities() throws {
+        continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
         defer { app.terminate() }
+        func openTracks(_ name: String, expectedSpeed: Bool? = nil) {
+            let more = app.buttons["player-playback-options"]
+            let direct = app.buttons["player-\(name.lowercased())"]
+            if direct.exists {
+                if let expectedSpeed {
+                    XCTAssertEqual(app.buttons["player-playback-speed"].exists, expectedSpeed)
+                }
+                direct.tap()
+            } else {
+                more.tap()
+                XCTAssertTrue(app.buttons[name].waitForExistence(timeout: 5))
+                if let expectedSpeed {
+                    let speed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Playback Speed'"))
+                    XCTAssertEqual(speed.firstMatch.exists, expectedSpeed)
+                    XCTAssertFalse(app.buttons["Playback Sync"].exists)
+                }
+                app.buttons[name].tap()
+            }
+        }
+        func openSubtitleSettings() {
+            openTracks("Subtitles")
+            app.buttons["Advanced…"].tap()
+            XCTAssertTrue(app.navigationBars["Subtitles"].waitForExistence(timeout: 5))
+        }
         for (subtitles, audio, speed) in [
             (true, false, true), (false, true, true), (true, true, true), (false, false, true), (true, true, false)
         ] {
-            app.launchArguments = ["--player-layout-fixture"]
+            app.launchArguments = ["--player-layout-fixture", "--populated-player", "-AppleLanguages", "(en)"]
             if subtitles { app.launchArguments.append("--subtitle-delay") }
             if audio { app.launchArguments.append("--audio-delay") }
             if !speed { app.launchArguments.append("--no-playback-speed") }
             app.launch()
-            XCTAssertTrue(app.buttons["Subtitles"].waitForExistence(timeout: 10))
-            let options = app.buttons["player-playback-options"]
-            if speed {
-                XCTAssertTrue(options.exists)
-                options.tap()
-                XCTAssertTrue(app.buttons["Playback Speed"].waitForExistence(timeout: 5))
-                XCTAssertFalse(app.buttons["Playback Sync"].exists)
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-            } else {
-                XCTAssertFalse(options.exists, "Moving sync must not leave an empty playback-options button.")
-            }
-            app.buttons["Subtitles"].tap()
-            XCTAssertTrue(app.navigationBars["Subtitles"].waitForExistence(timeout: 5))
-            XCTAssertEqual(app.sliders["player-subtitle-delay"].exists, subtitles)
-            XCTAssertEqual(app.sliders["player-audio-delay"].exists, audio)
-            var values: [String: String] = [:]
-            for identifier in ["player-subtitle-delay", "player-audio-delay"] where app.sliders[identifier].exists {
-                let slider = app.sliders[identifier]
-                let original = slider.value as? String
+            XCTAssertTrue(app.buttons["Close player"].waitForExistence(timeout: 10))
+            openSubtitleSettings()
+            let slider = app.sliders["player-subtitle-delay"]
+            XCTAssertEqual(slider.exists, subtitles)
+            XCTAssertFalse(app.steppers["player-audio-delay"].exists)
+            if subtitles {
+                let original = try XCTUnwrap(slider.value as? String)
                 slider.adjust(toNormalizedSliderPosition: 0.75)
-                XCTAssertNotEqual(slider.value as? String, original)
-                values[identifier] = slider.value as? String
+                let adjusted = try XCTUnwrap(slider.value as? String)
+                XCTAssertNotEqual(adjusted, original)
+                app.buttons["Done"].tap()
+                openSubtitleSettings()
+                XCTAssertEqual(slider.value as? String, adjusted)
             }
             app.buttons["Done"].tap()
-            app.buttons["Subtitles"].tap()
-            for (identifier, value) in values {
-                XCTAssertEqual(app.sliders[identifier].value as? String, value)
+            openTracks("Audio", expectedSpeed: speed)
+            let sync = app.buttons["Audio Sync…"]
+            let track = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'English'")).firstMatch
+            XCTAssertTrue(track.waitForExistence(timeout: 5))
+            XCTAssertEqual(sync.exists, audio)
+            if audio {
+                sync.tap()
+                XCTAssertTrue(app.steppers["player-audio-delay"].waitForExistence(timeout: 5))
+                XCTAssertFalse(slider.exists)
             }
             app.terminate()
         }

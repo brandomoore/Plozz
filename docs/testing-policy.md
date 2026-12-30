@@ -33,7 +33,8 @@ in a checkout. Keep playback muted.
   `tools/run-tests.sh`; no names selects the full package matrix.
 - For hosted checks use `tools/xcbuild.sh` with `test` and
   `-only-testing:Target/Class/Method`. Choose the scheme in [project.yml](../project.yml).
-  For example, with an owned iOS simulator:
+  For a mobile interaction check, substitute the feature page's `Class/Method`
+  after `PlozziOSInteractionTests/`. For example, with an owned iOS simulator:
 
   ```sh
   tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \

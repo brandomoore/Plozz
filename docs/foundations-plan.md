@@ -9,8 +9,11 @@ exposed omissions and a blind reviewer caught all three planted errors.
 The [Home menu](../.github/skills/plozz-verification/continue-watching.md#home-card-menus)
 check passed after an XCTest connection failure and a fresh simulator retry.
 A new reader ran [Search](features/search.md) through detail and back.
-Neither journey proves live delivery or other platforms. Reading took roughly
-245–500 documentation lines per reader; keep reducing unnecessary detours.
+With the shorter guide, a fresh reader reached [Watchlist](features/watchlist.md)
+feedback in roughly 115 documentation lines. The [Subtitles](features/subtitles.md)
+check exposed a stale test: it assumed a direct button without loading tracks.
+The corrected iPhone check passed across five capability combinations.
+These checks don't prove remote delivery, rendered timing or other platforms.
 Defer new platforms until the final review.
 
 ## Working agreement
