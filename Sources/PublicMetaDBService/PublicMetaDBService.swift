@@ -350,6 +350,26 @@ public final class PublicMetaDBService: TrackerHistorySyncReading {
         playbackStore.clear()
     }
 
+    package func watchedEdit(item: MediaItem, at date: Date) -> TrackerHistoryEdit? {
+        guard let grant = playbackConnectionID, !item.isPersonalVideo, !item.isExtra, !item.isTrailer,
+              !item.isYouTubeTrailer, !item.opensExternalSource,
+              item.kind == .movie ? PublicMetaDB.Content.matching(item) != nil :
+                PublicMetaDB.Content.episodeCandidate(item) != nil else { return nil }
+        let intent = TraktScrobbleIntent(
+            kind: item.kind, title: nil, year: nil, seasonNumber: item.seasonNumber, episodeNumber: item.episodeNumber,
+            episodeNumberEnd: item.episodeNumberEnd, episodeOrdering: item.episodeOrdering,
+            providerIDs: item.providerIDs, progress: 100
+        )
+        return TrackerHistoryEdit(trackerID: historySyncTrackerID, admission: grant, watched: true,
+                                  capturedAt: date, item: intent, receiptID: UUID())
+    }
+
+    package func applyHistoryEdit(_ edit: TrackerHistoryEdit, profileID: String) async throws {
+        guard edit.trackerID == historySyncTrackerID, edit.watched, edit.admission == playbackConnectionID,
+              let reporter = playbackReporter else { throw TrackerPlaybackDeliveryError.connectionChanged }
+        try await reporter.markWatched(edit, profileID: profileID)
+    }
+
     public func reportPlayback(_ delivery: TrackerPlaybackDelivery) async throws {
         guard delivery.trackerID == "publicmetadb", delivery.connectionID == playbackConnectionID,
               let reporter = playbackReporter else { throw TrackerPlaybackDeliveryError.connectionChanged }

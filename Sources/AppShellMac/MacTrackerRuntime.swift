@@ -347,7 +347,7 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
                 additionalSources: identityIndex.identitySnapshot.sourceRefs(for: item),
                 crossServerSync: playback.settings.syncWatchAcrossServers && !trackerWatchHistory.enabled
               )?.bindingServerScope(watchMutationServerScope) else { throw AppError.accessRestricted }
-        mutation.trackerEdit = services.mdbList.historyEdit(item: item, watched: played, at: mutation.capturedAt)
+        mutation.trackerEdits = services.historyEdits(item: item, watched: played, at: mutation.capturedAt)
         guard await reconciler.enqueue(reconciler.preparingSourceDelivery(mutation)) else { throw AppError.invalidResponse }
         await updateDownloads(mutation)
         await reconciler.drain()

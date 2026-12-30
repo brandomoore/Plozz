@@ -143,17 +143,45 @@ final class TrackerPlaybackDeliveryTests: XCTestCase {
         }
         var reset = WatchMutation(capturedAt: Date(), canonicalMediaID: "tmdb:5", played: false, targets: [])
             .bindingServerScope(scope)
-        reset.trackerEdit = .init(trackerID: "mdblist", admission: "current", watched: false, capturedAt: reset.capturedAt,
-                                  item: .init(kind: .movie, title: nil, year: nil, seasonNumber: nil, episodeNumber: nil,
-                                              providerIDs: item.providerIDs, progress: 0))
+        reset.trackerEdits = [.init(trackerID: "mdblist", admission: "current", watched: false, capturedAt: reset.capturedAt,
+                                    item: .init(kind: .movie, title: nil, year: nil, seasonNumber: nil, episodeNumber: nil,
+                                                providerIDs: item.providerIDs, progress: 0))]
         await sut.enqueue(reset)
         let recovered = try JSONDecoder().decode(WatchOutboxState.self, from: JSONEncoder().encode(store.load()))
         XCTAssertEqual(recovered.trackerPlayback.map(\.connectionID), ["previous"])
-        XCTAssertEqual(recovered.pending.first?.trackerEdit, reset.trackerEdit)
+        XCTAssertEqual(recovered.pending.first?.trackerEdits, reset.trackerEdits)
         let restored = WatchStateReconciler(store: InMemoryWatchMutationStore(recovered), applier: applier)
         await restored.drain()
         let edits = await applier.edits
-        XCTAssertEqual(edits, [try XCTUnwrap(reset.trackerEdit)])
+        XCTAssertEqual(edits, reset.trackerEdits)
+    }
+
+    func testManualEditsRetryOnlyFailedTrackerAndRecoverLegacySingleEdit() async throws {
+        let scope = WatchMutationServerScope(profile: .init(id: "profile", name: "Test"), accounts: [])
+        var mutation = WatchMutation(capturedAt: Date(), canonicalMediaID: "tmdb:5", played: true, targets: [])
+            .bindingServerScope(scope)
+        let item = TraktScrobbleIntent(kind: .movie, title: nil, year: nil, seasonNumber: nil, episodeNumber: nil,
+                                       providerIDs: ["Tmdb": "5"], progress: 100)
+        mutation.trackerEdits = ["mdblist", "publicmetadb"].map {
+            .init(trackerID: $0, admission: "active", watched: true, capturedAt: mutation.capturedAt,
+                  item: item, receiptID: UUID())
+        }
+        let data = try JSONEncoder().encode(mutation)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var first = try XCTUnwrap((old.removeValue(forKey: "trackerEdits") as? [[String: Any]])?.first)
+        first.removeValue(forKey: "receiptID")
+        old["trackerEdit"] = first
+        let migrated = try JSONDecoder().decode(WatchMutation.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(migrated.trackerEdits.map(\.trackerID), ["mdblist"])
+
+        let applier = PlaybackApplier(failingEdit: "mdblist")
+        let sut = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier)
+        await sut.enqueue(try JSONDecoder().decode(WatchMutation.self, from: data))
+        await sut.drain()
+        let attempted = await applier.edits
+        XCTAssertEqual(attempted, mutation.trackerEdits)
+        let pending = await sut.snapshot().pending
+        XCTAssertEqual(pending.flatMap(\.trackerEdits).map(\.trackerID), ["mdblist"])
     }
 
     func testServerScopeRejectionCannotReachTracker() async throws {
@@ -176,13 +204,16 @@ private actor PlaybackApplier: WatchMutationAuthorizationEnforcing {
     func applyTrackerHistoryEdit(_ edit: TrackerHistoryEdit) async throws {
         try await WatchMutationDeliveryAuthorization.check()
         edits.append(edit)
+        if edit.trackerID == failingEdit { throw AppError.serverUnreachable }
     }
     private(set) var otherWrites = 0
     let failure: TrackerPlaybackDeliveryError?
     let rejectScope: Bool
     private var callback: (@Sendable () async -> Void)?
     func onReport(_ callback: @escaping @Sendable () async -> Void) { self.callback = callback }
-    init(failure: TrackerPlaybackDeliveryError? = nil, rejectScope: Bool = false) {
+    let failingEdit: String?
+    init(failure: TrackerPlaybackDeliveryError? = nil, rejectScope: Bool = false, failingEdit: String? = nil) {
+        self.failingEdit = failingEdit
         self.failure = failure
         self.rejectScope = rejectScope
     }

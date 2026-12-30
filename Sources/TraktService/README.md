@@ -160,6 +160,9 @@ For libraries with only show IDs, the watched badge can match a single episode
 by matching show IDs and season/episode numbers. This does not authorize imports,
 exports, or matching a conflicting episode ID.
 The app requests 250 watches per page and still caps the read at 100,000 entries.
+For a full watch history, the first verified page establishes the bounds.
+The reader then fetches up to four pages at a time, checking them in order
+before starting another batch. Filtered and removal checks stay sequential.
 On HTTP 429, history reads honor the service cooldown. A snapshot may retry the
 same GET once after a short `Retry-After` (up to 15 seconds); longer waits or
 repeated throttles stop the check. No partial result is applied.

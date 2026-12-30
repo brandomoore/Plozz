@@ -105,6 +105,27 @@ package struct TrackerServices {
         return TrackerPlaybackTargets(connections: connections)
     }
 
+    package func historyEdits(item: MediaItem, watched: Bool, at date: Date) -> [TrackerHistoryEdit] {
+        var edits: [TrackerHistoryEdit] = []
+        if let edit = mdbList.historyEdit(item: item, watched: watched, at: date) { edits.append(edit) }
+        if watched, let edit = publicMetaDB.watchedEdit(item: item, at: date) { edits.append(edit) }
+        return edits
+    }
+
+    func applyHistoryEdit(_ edit: TrackerHistoryEdit) async throws {
+        guard let profileID = WatchMutationDeliveryAuthorization.current?.serverScope?.profileID else {
+            throw WatchMutationServerScopeError.unavailable
+        }
+        switch edit.trackerID {
+        case mdbList.historySyncTrackerID where (mdbList.historySyncNamespace ?? ProfileStore.defaultProfileID) == profileID:
+            try await mdbList.applyHistoryEdit(edit)
+        case publicMetaDB.historySyncTrackerID where (publicMetaDB.historySyncNamespace ?? ProfileStore.defaultProfileID) == profileID:
+            try await publicMetaDB.applyHistoryEdit(edit, profileID: profileID)
+        default:
+            throw TrackerPlaybackDeliveryError.connectionChanged
+        }
+    }
+
     func reportPlayback(_ delivery: TrackerPlaybackDelivery) async throws {
         guard let receiver = playbackReceivers.first(where: { $0.historySyncTrackerID == delivery.trackerID }),
               (receiver.historySyncNamespace ?? ProfileStore.defaultProfileID) == delivery.serverScope.profileID,

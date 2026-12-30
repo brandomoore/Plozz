@@ -49,7 +49,7 @@ private struct TraktWatchSelection {
 extension TraktClient {
     func removeWatches(
         _ records: [TrackerHistoryObservation], token: String, cache: TraktHistoryCache, scope: String,
-        validate: @Sendable () async throws -> Void
+        validate: @escaping @Sendable () async throws -> Void
     ) async throws {
         let selection = try TraktWatchSelection(records)
         let group = selection.group, mediaID = selection.mediaID

@@ -188,7 +188,7 @@ struct MacProviderActionTarget {
             try await WatchMutationFactory.markTrackerEpisodes(
                 item: item, context: context, accountID: owner.account.id, provider: owner.provider,
                 destination: (scope, trackers.reconciler),
-                trackerEdit: { trackers.services.mdbList.historyEdit(item: $0, watched: $1, at: $2) }
+                trackerEdits: { trackers.services.historyEdits(item: $0, watched: $1, at: $2) }
             ) {
                 try Task.checkCancellation()
                 guard active, authorized(), owner.authorized, trackerOnly, trackers.authorized,

@@ -84,6 +84,50 @@ final class TraktHistorySnapshotTests: XCTestCase {
         }, ["1", "2"])
     }
 
+    @MainActor
+    func testFullHistoryOverlapsRequestsButValidatesInOrderBeforeFetchingMore() async throws {
+        enum Scenario { case success, duplicate, revoked }
+        for scenario in [Scenario.success, .duplicate, .revoked] {
+            let pages = (1...6).map { page in
+                let http = RecordingHTTPClient()
+                let rows = (1...250).map { offset in
+                    watch(scenario == .duplicate && page == 3 && offset == 1 ? 250 : (page - 1) * 250 + offset)
+                }
+                http.stub(pathSuffix: "/users/me/history", json: "[" + rows.joined(separator: ",") + "]",
+                          headers: headers(page: page, count: 1500, limit: 250))
+                return http
+            }
+            let overlapping = expectation(description: "Pages three through five delivered before releasing page two")
+            overlapping.expectedFulfillmentCount = 3
+            let (gate, release) = AsyncStream<Void>.makeStream()
+            let transport = PagedHistoryHTTP(pages: pages, gate: gate, overlapping: overlapping)
+            let client = TraktClient(config: .init(clientID: "fixture"), http: transport,
+                                     historyRead: .init(cooldown: .init()))
+            let store = InMemoryTraktTokenStore(tokens: .init(
+                accessToken: "fixture", refreshToken: "fixture-refresh", expiresAt: .distantFuture
+            ))
+            async let read: [TraktHistoryRecord] = client.paginatedGET(
+                path: "/users/me/history", accessToken: "fixture", requiresCompleteEvidence: true,
+                reportCorrectedWatchTotal: true, validateScope: {
+                    guard store.load() != nil else { throw TrackerHistoryError.scopeChanged }
+                }
+            )
+            await fulfillment(of: [overlapping], timeout: 5)
+            XCTAssertTrue(pages[5].sentPaths.isEmpty)
+            if scenario == .revoked { try store.clear() }
+            release.finish()
+            do {
+                let result = try await read
+                XCTAssertEqual(scenario, .success)
+                XCTAssertEqual(result.map(\.id), Array(1...1500))
+            } catch let error as TrackerHistoryError {
+                XCTAssertNotEqual(scenario, .success)
+                XCTAssertEqual(error, scenario == .revoked ? .scopeChanged : .incompleteSnapshot)
+                XCTAssertTrue(pages[5].sentPaths.isEmpty)
+            }
+        }
+    }
+
     func testMissingOrContradictoryPaginationCannotProduceAComparison() async {
         var wrongPage = headers()
         wrongPage["X-Pagination-Page"] = "2"
@@ -502,6 +546,21 @@ final class TraktHistorySnapshotTests: XCTestCase {
         do { _ = try await service.historySnapshot(expectedConnectionID: connection); XCTFail("Stale completion") }
         catch { XCTAssertEqual(error as? TrackerHistoryError, .scopeChanged) }
         XCTAssertFalse(http.sentPaths.contains("/sync/playback"))
+    }
+}
+
+private struct PagedHistoryHTTP: HTTPClient {
+    let pages: [RecordingHTTPClient]
+    let gate: AsyncStream<Void>
+    let overlapping: XCTestExpectation
+
+    func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+        guard let page = endpoint.queryItems.first(where: { $0.name == "page" })?.value.flatMap(Int.init),
+              pages.indices.contains(page - 1) else { throw AppError.invalidResponse }
+        if page == 2 { for await _ in gate {} }
+        let result = try await pages[page - 1].sendRaw(endpoint, baseURL: baseURL)
+        if (3...5).contains(page) { overlapping.fulfill() }
+        return result
     }
 }
 

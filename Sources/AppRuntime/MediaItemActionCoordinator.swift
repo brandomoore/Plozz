@@ -33,7 +33,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         crossServerWatchSyncEnabled() && !trackerOnlyWatchHistory() ? scopedHistoryOutbox(namespace) : nil
     }
     private let enqueueWatchMutation: (WatchMutation) -> Void
-    private let trackerHistoryEdit: (MediaItem, Bool, Date) -> TrackerHistoryEdit?
+    private let trackerHistoryEdits: (MediaItem, Bool, Date) -> [TrackerHistoryEdit]
     private let universalWatchlistEnabled: () -> Bool
     private let watchlistMembership: (MediaItem) -> Bool
     /// A cheap value that changes whenever anything membership depends on changes.
@@ -159,7 +159,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         activeNamespace: @escaping () -> String? = { nil },
         scopedHistoryOutbox: @escaping (String?) -> HistoryRemovalSyncHandling.Destination? = { _ in nil },
         enqueueWatchMutation: @escaping (WatchMutation) -> Void,
-        trackerHistoryEdit: @escaping (MediaItem, Bool, Date) -> TrackerHistoryEdit? = { _, _, _ in nil },
+        trackerHistoryEdits: @escaping (MediaItem, Bool, Date) -> [TrackerHistoryEdit] = { _, _, _ in [] },
         universalWatchlistEnabled: @escaping () -> Bool = { false },
         watchlistMembership: @escaping (MediaItem) -> Bool = { _ in false },
         watchlistMembershipRevision: @escaping () -> UInt64 = { 0 },
@@ -200,7 +200,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         self.activeNamespace = activeNamespace
         self.scopedHistoryOutbox = scopedHistoryOutbox
         self.enqueueWatchMutation = enqueueWatchMutation
-        self.trackerHistoryEdit = trackerHistoryEdit
+        self.trackerHistoryEdits = trackerHistoryEdits
         self.universalWatchlistEnabled = universalWatchlistEnabled
         self.watchlistMembership = watchlistMembership
         self.watchlistMembershipRevision = watchlistMembershipRevision
@@ -411,7 +411,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
                     }
                     try await WatchMutationFactory.markTrackerEpisodes(
                         item: item, context: context, accountID: account, provider: provider,
-                        destination: destination, trackerEdit: trackerHistoryEdit, validate: validate
+                        destination: destination, trackerEdits: trackerHistoryEdits, validate: validate
                     )
                     try validate()
                     confirm()
@@ -449,7 +449,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
             crossServerSync: crossServerWatchSyncEnabled()
         ) else { return }
 
-        mutation.trackerEdit = trackerHistoryEdit(item, played, mutation.capturedAt)
+        mutation.trackerEdits = trackerHistoryEdits(item, played, mutation.capturedAt)
         if trackerOnlyWatchHistory() {
             mutation.discardSourceDelivery()
             enqueueWatchMutation(mutation)

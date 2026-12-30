@@ -145,7 +145,7 @@ struct TraktClient: Sendable {
     }
 
     func removePause(
-        _ pause: TrackerHistoryObservation, token: String, validate: @Sendable () async throws -> Void
+        _ pause: TrackerHistoryObservation, token: String, validate: @escaping @Sendable () async throws -> Void
     ) async throws {
         guard case .pausedPercentage = pause.fact else { throw TrackerHistoryError.invalidSelection }
         // A playback ID can survive another device advancing the same title.
@@ -396,7 +396,7 @@ struct TraktClient: Sendable {
         query: [URLQueryItem] = [], maximumResponseBytes: Int? = nil,
         reportCorrectedWatchTotal: Bool = false,
         reportFilteredPaginationChange: Bool = false,
-        validateScope: @Sendable () async throws -> Void
+        validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> [T] {
         let limit = historyRead != nil && (path == "/users/me/history" || path.hasPrefix("/users/me/history/")) ? 250 : 100
         let maximumPages = 100_000 / limit
@@ -405,9 +405,8 @@ struct TraktClient: Sendable {
         var seenIDs: Set<Int> = []
         var expectedItemCount: Int?
         var expectedPageCount: Int?
-        while page <= maximumPages {
-            try Task.checkCancellation()
-            try await validateScope()
+        let fullHistory = historyRead != nil && requiresCompleteEvidence && path == "/users/me/history" && query.isEmpty
+        func request(_ page: Int) -> Endpoint {
             var endpoint = Endpoint(
                 method: .get,
                 path: path,
@@ -426,7 +425,37 @@ struct TraktClient: Sendable {
                 endpoint.redirectPolicy = .sameOrigin
                 endpoint.redactsURLForLogging = true
             }
-            let (data, response) = try await readPage(endpoint, validate: validateScope)
+            return endpoint
+        }
+        var pending: [Int: (Data, HTTPURLResponse)] = [:]
+        while page <= maximumPages {
+            try Task.checkCancellation()
+            try await validateScope()
+            // Only fan out after page one proves the bounds. Consume in page
+            // order so corrections and duplicate checks see the exact prefix.
+            if fullHistory, pending.isEmpty, let last = expectedPageCount, page < last {
+                pending = try await withThrowingTaskGroup(of: (Int, Data, HTTPURLResponse).self) { group in
+                    for number in page...min(page + 3, last) {
+                        let endpoint = request(number)
+                        group.addTask {
+                            let (data, response) = try await readPage(endpoint, validate: validateScope)
+                            try Task.checkCancellation()
+                            try await validateScope()
+                            guard response.statusCode == 200 else { throw oauthError(data: data, response: response) }
+                            return (number, data, response)
+                        }
+                    }
+                    var batch: [Int: (Data, HTTPURLResponse)] = [:]
+                    for try await (number, data, response) in group { batch[number] = (data, response) }
+                    return batch
+                }
+            }
+            let (data, response): (Data, HTTPURLResponse)
+            if let buffered = pending.removeValue(forKey: page) {
+                (data, response) = buffered
+            } else {
+                (data, response) = try await readPage(request(page), validate: validateScope)
+            }
             try Task.checkCancellation()
             try await validateScope()
             if let maximumResponseBytes, data.count > maximumResponseBytes {

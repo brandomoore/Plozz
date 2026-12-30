@@ -12,7 +12,7 @@ public enum WatchMutationFactory {
     package static func markTrackerEpisodes(
         item: MediaItem, context: MediaItemActionContext, accountID: String, provider: any MediaProvider,
         destination: HistoryRemovalSyncHandling.Destination,
-        trackerEdit: (MediaItem, Bool, Date) -> TrackerHistoryEdit?,
+        trackerEdits: (MediaItem, Bool, Date) -> [TrackerHistoryEdit],
         validate: () throws -> Void
     ) async throws {
         let capturedAt = Date()
@@ -80,7 +80,7 @@ public enum WatchMutationFactory {
                   seen.insert(mutation.coalesceKey).inserted else { continue }
             try validate()
             mutation.discardSourceDelivery()
-            mutation.trackerEdit = trackerEdit(episode, true, capturedAt)
+            mutation.trackerEdits = trackerEdits(episode, true, capturedAt)
             if !(await destination.outbox.enqueue(mutation.bindingServerScope(destination.scope))) { rejected = true }
         }
         if !seen.isEmpty { await destination.outbox.drain() }

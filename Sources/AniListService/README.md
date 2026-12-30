@@ -24,6 +24,12 @@ An existing watching entry needs only a progress update unless it completes.
 Scores, notes and repeats are not sent. Tracker completion may have its own
 side effects.
 
+For queued episode completions without native anime IDs, the shared tracker
+runtime also accepts a unique AniBridge link when TMDb and TVDb both confirm
+the same first-season list number in both directions. An aired-order detail
+page uses only that shared range when both series IDs match. Display-only
+offsets and split seasons do not authorize these writes.
+
 Watchlist, playback and reviewed export serialize their final checks and writes
 within this process. AniList does not offer a conditional status/progress update
 or delete: another client can still edit the entry between read and write.

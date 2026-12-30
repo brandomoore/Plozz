@@ -28,6 +28,12 @@ playback and reviewed export writes are serialized; MAL does not support a
 conditional PATCH or DELETE against the status read. Another client can still
 edit the entry between requests, and MAL owns completion-status side effects.
 
+For queued episode completions without native anime IDs, the shared tracker
+runtime also accepts a unique AniBridge link when TMDb and TVDb both confirm
+the same first-season list number in both directions. An aired-order detail
+page uses only that shared range when both series IDs match. Display-only
+offsets and split seasons do not authorize these writes.
+
 ## Read-only list progress
 
 The adapter reads `/users/@me` and every `/users/@me/animelist` page using the

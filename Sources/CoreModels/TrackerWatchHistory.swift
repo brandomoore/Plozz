@@ -234,13 +234,16 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         let tmdb: String
         let season: Int
         let episodes: ClosedRange<Int>
+        let airedEpisodes: ClosedRange<Int>?
         let hint: TrackerHistoryObservation
 
-        package init(trackerID: String, tmdb: String, season: Int, episodes: ClosedRange<Int>, hint: TrackerHistoryObservation) {
+        package init(trackerID: String, tmdb: String, season: Int, episodes: ClosedRange<Int>,
+                     airedEpisodes: ClosedRange<Int>? = nil, hint: TrackerHistoryObservation) {
             self.trackerID = trackerID
             self.tmdb = tmdb
             self.season = season
             self.episodes = episodes
+            self.airedEpisodes = airedEpisodes
             self.hint = hint
         }
     }
@@ -429,24 +432,37 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             var watchedEpisodes: [Int: IndexSet] = [:]
             var count = 0
             let parents = item.kind == .series ? ids : parentIDs
-            let tmdb: String? = {
+            let usesTVDBOrder = item.episodeOrdering == .aired || item.episodeOrdering == .tvdbDefault
+            let parentTMDB: String? = {
                 guard !animeRanges.isEmpty || !mappedOriginals.isEmpty,
-                      item.episodeOrdering == nil || item.episodeOrdering == .tmdb else { return nil }
+                      item.episodeOrdering == nil || item.episodeOrdering == .tmdb || usesTVDBOrder else { return nil }
                 for case let .external("tmdb", value) in parents { return value }
                 return nil
             }()
-            if let tmdb, !item.isPersonalVideo,
-               let ranges = animeRanges[tmdb], TrackerHistoryObservation.hasUnambiguousEpisodeIDs(item) {
+            let tmdb = usesTVDBOrder ? nil : parentTMDB
+            if let parentTMDB, !item.isPersonalVideo, item.kind == .episode || item.kind == .series,
+               let ranges = animeRanges[parentTMDB], TrackerHistoryObservation.hasUnambiguousEpisodeIDs(item) {
                 for range in ranges {
+                    // Detail can specify aired order even when Home omitted it.
+                    // Only the portion independently confirmed by TVDB is portable.
+                    let episodes: ClosedRange<Int>
+                    if usesTVDBOrder {
+                        guard let aired = range.airedEpisodes,
+                              let tvdb = item.providerIDs.providerID(item.kind == .series ? .tvdb : .seriesTvdb),
+                              range.hint.identities.contains(.external(source: "tvdb", value: tvdb)) else { continue }
+                        episodes = aired
+                    } else {
+                        episodes = range.episodes
+                    }
                     if item.kind == .episode {
                         guard !item.isExtra, !item.isTrailer, !item.isYouTubeTrailer,
                               item.seasonNumber == range.season, let number = item.episodeNumber,
                               item.episodeNumberEnd == nil || item.episodeNumberEnd == number,
-                              range.episodes.contains(number) else { continue }
+                              episodes.contains(number) else { continue }
                     }
                     guard !MediaItemIdentity.externalIdentitiesConflict(parents, range.hint.identities) else { continue }
                     if item.kind == .series {
-                        watchedEpisodes[range.season, default: []].insert(integersIn: range.episodes)
+                        watchedEpisodes[range.season, default: []].insert(integersIn: episodes)
                     } else {
                         onWatch?(nil)
                         completed = .distantPast

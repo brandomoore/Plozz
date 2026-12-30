@@ -601,6 +601,42 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         XCTAssertNil(try mapped(reverse: "28-29"))
     }
 
+    func testListWritesRequireBothCatalogsToConfirmTheSameFirstSeasonNumber() throws {
+        let mappings = try AnimeEpisodeMappings(data: Data("""
+        {"$meta":{"schema_version":"3.0.3"},
+         "anilist:10":{"tmdb_show:2:s1":{"1-23":"1-23"},"tvdb_show:3:s1":{"1-14":"1-14"}},
+         "mal:20":{"tmdb_show:2:s1":{"1-23":"1-23"},"tvdb_show:3:s1":{"1-14":"1-14"}},
+         "tmdb_show:2:s1":{"anilist:10":{"1-23":"1-23"},"mal:20":{"1-23":"1-23"}},
+         "tvdb_show:3:s1":{"anilist:10":{"1-14":"1-14"},"mal:20":{"1-14":"2-15"}}}
+        """.utf8))
+        var episode = MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 14,
+                                providerIDs: ["SeriesTmdb": "2", "SeriesTvdb": "3"])
+        XCTAssertEqual(mappings.listItem(episode, for: .seriesAniList).providerIDs.providerID(.seriesAniList), "10")
+        XCTAssertEqual(mappings.listItem(episode, for: .seriesMal).providerIDs, episode.providerIDs)
+        let snapshot = try TrackerHistorySnapshot(trackerID: "anilist", connectionID: "viewer", observations: [
+            .init(recordID: "list/10", kind: .series, identities: [.external(source: "anilist", value: "10")],
+                  fact: .animeList(.init(status: .completed, episodesWatched: 23, repeats: nil, score: nil, updatedAt: nil)))
+        ], expectedCount: 1)
+        let history = TrackerWatchHistory(enabled: true)
+        history.install(.init([snapshot], animeRanges: try mappings.listRanges(for: snapshot)))
+        XCTAssertTrue(history.project(episode).isPlayed)
+        episode.episodeOrdering = .aired
+        XCTAssertTrue(history.project(episode).isPlayed)
+        XCTAssertNil(history.project(episode).lastPlayedAt)
+        episode.providerIDs.removeValue(forKey: "SeriesTvdb")
+        XCTAssertFalse(history.project(episode).isPlayed)
+        episode.providerIDs["SeriesTvdb"] = "3"
+        episode.episodeNumber = 15
+        XCTAssertFalse(history.project(episode).isPlayed)
+        XCTAssertEqual(mappings.listItem(episode, for: .seriesAniList).providerIDs, episode.providerIDs)
+        episode.episodeNumber = 1
+        episode.providerIDs["series-tvdb"] = "8"
+        XCTAssertEqual(mappings.listItem(episode, for: .seriesAniList).providerIDs, episode.providerIDs)
+        episode.providerIDs.removeValue(forKey: "series-tvdb")
+        episode.providerIDs["SeriesMal"] = "12"
+        XCTAssertEqual(mappings.listItem(episode, for: .seriesAniList).providerIDs, episode.providerIDs)
+    }
+
     func testListProgressUsesOnlyVerifiedSpansAndUnionsTrackerEvidence() async throws {
         let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data("""

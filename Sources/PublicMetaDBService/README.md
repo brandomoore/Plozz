@@ -1,5 +1,10 @@
 # PublicMetaDBService
 
+**Mark as Watched** uses the active tracking grant and a deduplicated watch
+for each eligible movie or episode. It checks exact episode identity, preserves
+pauses and existing plays, and verifies the write before refreshing history.
+Other trackers' manual edits keep independent delivery and retry state.
+
 With tracker-only history, **Mark as Unwatched** uses the active playback
 grant for exact plays only. It verifies the records before deletion and
 checks their absence afterward without unlocking general account tools.

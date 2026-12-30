@@ -28,7 +28,7 @@ final class WatchMutationServerScopeDeliveryTests: XCTestCase {
             let queue = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier)
             try await WatchMutationFactory.markTrackerEpisodes(
                 item: item, context: context, accountID: "plex", provider: provider,
-                destination: (scope, queue), trackerEdit: { _, _, _ in nil }, validate: {}
+                destination: (scope, queue), trackerEdits: { _, _, _ in [] }, validate: {}
             )
             let recorded = await applier.recorded
             XCTAssertEqual(recorded.sorted(), expected)
