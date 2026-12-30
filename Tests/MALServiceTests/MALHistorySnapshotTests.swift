@@ -189,6 +189,26 @@ final class MALHistorySnapshotTests: XCTestCase {
     }
 
     @MainActor
+    func testConnectedOwnerSkipsInitialLookupButStillRejectsChangedOwner() async throws {
+        let http = http([page([row()]), page([])])
+        http.stub(pathSuffix: "/users/@me", json: #"{"id":7}"#)
+        http.stub(pathSuffix: "/users/@me", json: #"{"id":8}"#)
+        let service = MALService(
+            config: .init(clientID: "fixture"), http: http,
+            tokenStore: InMemoryMALTokenStore(tokens: .init(accessToken: "fixture", refreshToken: "", expiresAt: .distantFuture))
+        )
+        await service.refreshStatus()
+        let connection = try XCTUnwrap(service.historyConnectionID)
+        let first = try await service.historySnapshot(expectedConnectionID: connection)
+        XCTAssertEqual(first.observations.map(\.recordID), ["list/100"])
+        XCTAssertEqual(http.sentPaths, ["/users/@me", "/users/@me/animelist", "/users/@me"])
+        do {
+            _ = try await service.historySnapshot(expectedConnectionID: connection)
+            XCTFail("Changed owner accepted")
+        } catch TrackerHistoryError.scopeChanged {}
+    }
+
+    @MainActor
     func testHistoryRefreshPreservesConnectionAndStopsForChangedGrantOrStorageFailure() async throws {
         for behavior in 0..<4 {
             let http = http([page([])])
@@ -219,6 +239,7 @@ final class MALHistorySnapshotTests: XCTestCase {
                 XCTAssertEqual(behavior, 0)
                 XCTAssertEqual(service.historyConnectionID, connection)
                 XCTAssertEqual(store.load()?.accessToken, "refreshed")
+                XCTAssertEqual(http.sentPaths.suffix(3), ["/users/@me", "/users/@me/animelist", "/users/@me"])
             } catch {
                 XCTAssertNotEqual(behavior, 0)
                 XCTAssertFalse(http.sentPaths.contains("/users/@me/animelist"))

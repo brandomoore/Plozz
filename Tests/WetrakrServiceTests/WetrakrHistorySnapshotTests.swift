@@ -37,12 +37,71 @@ final class WetrakrHistorySnapshotTests: XCTestCase {
     }
 
     private func snapshot(
-        _ http: any HTTPClient, reader: WetrakrHistoryReader = WetrakrHistoryReader(), connection: String = "connection"
+        _ http: any HTTPClient, reader: WetrakrHistoryReader = WetrakrHistoryReader(), connection: String = "connection",
+        disk: TrackerHistoryBaseline? = nil
     ) async throws -> TrackerHistorySnapshot {
         try await reader.snapshot(
             client: .init(config: .init(clientID: "history-fixture"), http: http, gate: .init()),
-            accessToken: "fixture", connectionID: connection, validateScope: {}
+            accessToken: "fixture", connectionID: connection, disk: disk, validateScope: {}
         )
+    }
+
+    func testRelaunchRechecksActivityAndPlayingWithoutDownloadingWatches() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = try XCTUnwrap(TrackerHistoryBaseline(directory: directory, tracker: "wetrakr", namespace: "one",
+                                                       grant: "grant", admission: "active"))
+        let first = try await snapshot(http(history: "[\(watch()),\(watch("second", unknown: true))]", count: 2), disk: disk)
+        let reopened = http()
+        let reader = WetrakrHistoryReader()
+        let next = try await snapshot(reopened, reader: reader, connection: "new", disk: disk)
+        XCTAssertEqual(next.observations, first.observations)
+        XCTAssertEqual(next.connectionID, "new")
+        XCTAssertEqual(reopened.sentPaths, ["/sync/last_activities", "/sync/tracking/playing/movies",
+                                            "/sync/tracking/playing/episodes", "/sync/last_activities"])
+        let other = TrackerHistoryBaseline(directory: directory, tracker: "wetrakr", namespace: "two",
+                                           grant: "grant", admission: "active")
+        let switched = try await snapshot(http(), reader: reader, connection: "new", disk: other)
+        XCTAssertTrue(switched.observations.isEmpty)
+        await reader.invalidate(disk)
+        let afterRemoval = try await snapshot(http(), disk: disk)
+        XCTAssertTrue(afterRemoval.observations.isEmpty)
+    }
+
+    func testInvalidationDuringReadCannotRepopulateDisk() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = TrackerHistoryBaseline(directory: directory, tracker: "wetrakr", namespace: nil,
+                                          grant: "grant", admission: "active")
+        let reader = WetrakrHistoryReader()
+        let transport = http(history: "[\(watch())]", count: 1)
+        do {
+            _ = try await reader.snapshot(
+                client: .init(config: .init(clientID: "history-fixture"), http: transport, gate: .init()),
+                accessToken: "fixture", connectionID: "one", disk: disk
+            ) {
+                if transport.sentPaths.contains("/sync/tracking/playing/episodes") {
+                    await reader.invalidate(disk)
+                }
+            }
+            XCTFail("An older read must not replace a removal")
+        } catch TrackerHistoryError.stalePreview {}
+        let fresh = try await snapshot(http(), disk: disk)
+        XCTAssertTrue(fresh.observations.isEmpty)
+    }
+
+    func testCorruptDiskHistoryRequiresCompleteRead() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = TrackerHistoryBaseline(directory: directory, tracker: "wetrakr", namespace: nil,
+                                          grant: "grant", admission: "active")
+        _ = try await snapshot(http(history: "[\(watch())]", count: 1), disk: disk)
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        try Data("broken".utf8).write(to: file)
+        let fresh = http()
+        let recovered = try await snapshot(fresh, disk: disk)
+        XCTAssertTrue(recovered.observations.isEmpty)
+        XCTAssertTrue(fresh.sentPaths.contains(episodes))
     }
 
     @MainActor

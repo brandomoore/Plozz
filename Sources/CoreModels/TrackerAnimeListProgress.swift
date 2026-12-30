@@ -1,5 +1,25 @@
 import Foundation
 
+/// Reuse a verified list owner only for the exact connection and access token
+/// that supplied it. The list reader still checks the live owner before returning.
+package struct AnimeListViewer: Sendable {
+    private let id: Int
+    private let connectionID: String
+    private let credential: String
+
+    package init(id: Int, connectionID: String, accessToken: String) {
+        self.id = id
+        self.connectionID = connectionID
+        credential = WatchlistReconciliationIdentity.credential(accessToken)
+    }
+
+    package func id(for connectionID: String, accessToken: String) -> Int? {
+        guard self.connectionID == connectionID,
+              credential == WatchlistReconciliationIdentity.credential(accessToken) else { return nil }
+        return id
+    }
+}
+
 /// A title-level list entry, not a log of individual episode plays.
 public struct TrackerAnimeListProgress: Encodable, Hashable, Sendable {
     public enum Status: Encodable, Hashable, Sendable {

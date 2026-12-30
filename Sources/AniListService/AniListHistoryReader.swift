@@ -4,13 +4,19 @@ import Foundation
 
 extension AniListClient {
     func historySnapshot(
-        accessToken: String, connectionID: String,
+        accessToken: String, connectionID: String, viewerID: Int? = nil,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerHistorySnapshot {
-        let owner: HistoryOwnerResponse = try await historyQuery(
-            "query { Viewer { id } }", variables: [:], accessToken: accessToken, validateScope: validateScope
-        )
-        guard owner.Viewer.id > 0 else { throw TrackerHistoryError.invalidObservation }
+        let ownerID: Int
+        if let viewerID {
+            ownerID = viewerID
+        } else {
+            let owner: HistoryOwnerResponse = try await historyQuery(
+                "query { Viewer { id } }", variables: [:], accessToken: accessToken, validateScope: validateScope
+            )
+            ownerID = owner.Viewer.id
+        }
+        guard ownerID > 0 else { throw TrackerHistoryError.invalidObservation }
         var observations: [TrackerHistoryObservation] = []
         var entries = Set<Int>()
         var media = Set<Int>()
@@ -29,10 +35,10 @@ extension AniListClient {
                   }
                 }
                 """,
-                variables: ["userId": .int(owner.Viewer.id), "page": .int(pageNumber)],
+                variables: ["userId": .int(ownerID), "page": .int(pageNumber)],
                 accessToken: accessToken, validateScope: validateScope
             )
-            guard response.Viewer.id == owner.Viewer.id else { throw TrackerHistoryError.scopeChanged }
+            guard response.Viewer.id == ownerID else { throw TrackerHistoryError.scopeChanged }
             let page = response.Page
             guard page.pageInfo.currentPage == pageNumber, page.pageInfo.perPage == 50,
                   page.mediaList.count <= 50,
@@ -40,7 +46,7 @@ extension AniListClient {
                 throw TrackerHistoryError.incompleteSnapshot
             }
             for entry in page.mediaList {
-                guard entry.userId == owner.Viewer.id, entries.insert(entry.id).inserted,
+                guard entry.userId == ownerID, entries.insert(entry.id).inserted,
                       media.insert(entry.mediaId).inserted,
                       previousMediaID.map({ entry.mediaId < $0 }) ?? true else {
                     throw TrackerHistoryError.incompleteSnapshot

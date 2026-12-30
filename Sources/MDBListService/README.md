@@ -122,8 +122,11 @@ All sources use the same boundary; a source without catalog IDs or a measured
 file duration cannot supply equivalent tracking.
 
 The history reader pages current movies and episodes, then folds the server's
-30-day journal into that snapshot using `server_time`. Expired windows rebuild
-from scratch. If the activity revision changes mid-read, Plozz discards the
+30-day journal into that snapshot using `server_time`. The last complete watch
+set and journal cursor survive relaunch for the same profile, grant and tracking
+activation. Missing or expired journal evidence, or a watch change without
+a newer journal revision, requires a full read.
+If the activity revision changes mid-read, Plozz discards the
 result and retries the read once. Removals withdraw MDBList evidence; they do not erase a server's
 own history. Paused sessions are read afresh. Continue Watching and Next Up use
 the existing authorized-library projection only when tracker history is chosen.

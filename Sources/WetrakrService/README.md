@@ -105,8 +105,9 @@ and 100,000 records per list. All requests use the existing quota gate and check
 the captured profile/grant before dispatch and after response. Token refresh
 uses the shared coordinator, not a separate credential path.
 
-An in-memory watched baseline is reused only for the same connection and an
-unchanged activity stamp. Current playing lists are always refreshed. Changed
+The last complete watched baseline survives relaunch for the same profile,
+grant and activation. Reuse requires an unchanged, non-null activity stamp.
+Current playing lists are always refreshed between activity checks. Changed
 activity requires another complete compact walk; this is an explicit comparison,
 not a polling task or permission for ongoing sync.
 

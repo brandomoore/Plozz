@@ -140,6 +140,29 @@ final class SimklHistorySnapshotTests: XCTestCase {
         XCTAssertEqual(http.sentPaths.filter { $0 == "/sync/all-items/shows" }.count, 1)
     }
 
+    func testReopenedHistoryKeepsPlaybackAndAppliesTheNextCategoryDelta() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = TrackerHistoryBaseline(directory: directory, tracker: "simkl", namespace: "profile",
+                                          grant: "grant", admission: "active")
+        let progress = #"{"id":9,"progress":42.5,"paused_at":"\#(date)","type":"movie","movie":{"ids":{"simkl":7}}}"#
+        let initial = try http(movies: [#"{"movies":[\#(movie()),\#(movie(3, status: "plantowatch"))]}"#],
+                               playback: ["[\(progress)]"])
+        let original = try await reader(initial).snapshot(accessToken: "fixture", connectionID: "one", disk: disk) {}
+        let unchanged = try http()
+        let next = try await reader(unchanged).snapshot(accessToken: "fixture", connectionID: "two", disk: disk) {}
+        XCTAssertEqual(next.observations, original.observations)
+        XCTAssertEqual(unchanged.sentPaths, ["/sync/activities"])
+        let changed = try activity(later, movieFields: ["completed": later, "removed_from_list": later])
+        let update = try http(activities: [changed], movies: [
+            #"{"movies":[\#(movie(2))]}"#, #"{"movies":[\#(movie(2)),\#(movie(3, status: "plantowatch"))]}"#
+        ])
+        let result = try await reader(update).snapshot(accessToken: "fixture", connectionID: "three", disk: disk) {}
+        XCTAssertEqual(result.observations.map(\.recordID), ["movies/2"])
+        XCTAssertFalse(update.sentPaths.contains("/sync/all-items/shows"))
+        XCTAssertTrue(update.sent[1].queryItems.contains(.init(name: "date_from", value: date)))
+    }
+
     func testRatingsOnlyChangesDoNotReadHistoryOrPlayback() async throws {
         let changed = try activity(later, movieFields: ["rated_at": later])
         let http = try http(activities: [activity(), activity(), changed, changed])
@@ -148,6 +171,30 @@ final class SimklHistorySnapshotTests: XCTestCase {
         _ = try await snapshot(source)
         XCTAssertEqual(http.sentPaths.suffix(2), ["/sync/activities", "/sync/activities"])
         XCTAssertEqual(http.sentPaths.count, 8)
+    }
+
+    func testRegressedActivityRebuildsInsteadOfApplyingAFutureDelta() async throws {
+        let newer = try activity(later, movieFields: ["completed": later])
+        let http = try http(activities: [newer, newer, activity(), activity()],
+                            movies: [#"{"movies":[\#(movie())]}"#, "{}"])
+        let source = reader(http)
+        _ = try await snapshot(source)
+        let result = try await snapshot(source)
+        XCTAssertTrue(result.observations.isEmpty)
+        XCTAssertFalse(http.sent.contains { $0.queryItems.contains { $0.name == "date_from" } })
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/sync/all-items/shows" }.count, 2)
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/sync/playback" }.count, 2)
+    }
+
+    func testCategoryRegressionCannotHideBehindNewerOverallActivity() async throws {
+        let reset = try activity(later, movieFields: ["completed": "2026-10-23T12:00:00Z"])
+        let http = try http(activities: [activity(), activity(), reset, reset],
+                            movies: [#"{"movies":[\#(movie())]}"#, "{}"])
+        let source = reader(http)
+        _ = try await snapshot(source)
+        let result = try await snapshot(source)
+        XCTAssertTrue(result.observations.isEmpty)
+        XCTAssertFalse(http.sent.contains { $0.queryItems.contains { $0.name == "date_from" } })
     }
 
     func testRemovalReconciliationNeverCreatesUnwatchOrResumeClear() async throws {

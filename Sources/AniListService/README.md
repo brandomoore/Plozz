@@ -30,8 +30,9 @@ or delete: another client can still edit the entry between read and write.
 
 ## Read-only list progress
 
-The history comparison issues GraphQL queries, never mutations. It reads the
-authenticated viewer ID, then every anime-list page, including non-planning
+The history comparison issues GraphQL queries, never mutations. It reuses the
+authenticated viewer ID from the current connection check when available, then
+reads every anime-list page, including non-planning
 states and private entries visible to that viewer. Every page must identify the
 same viewer and row owner, exact current page and page size, and unique descending
 media IDs. It follows `hasNextPage` through exhaustion. AniList documents

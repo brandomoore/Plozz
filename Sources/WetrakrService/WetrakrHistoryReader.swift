@@ -6,34 +6,52 @@ actor WetrakrHistoryReader {
     private let includesListStates: Bool
     private struct Cache {
         let connectionID: String
+        let disk: TrackerHistoryBaseline?
         let activity: WetrakrHistoryActivity
         let watches: [TrackerHistoryObservation]
         let count: Int
     }
     private var cache: Cache?
     private var reading = false
-    func invalidate() { cache = nil }
+    private var generation: UInt64 = 0
+    func invalidate(_ disk: TrackerHistoryBaseline?) {
+        generation &+= 1
+        cache = nil
+        disk?.remove()
+    }
 
     init(includesListStates: Bool = false) { self.includesListStates = includesListStates }
 
     func snapshot(
         client: WetrakrClient, accessToken: String, connectionID: String,
+        disk: TrackerHistoryBaseline? = nil,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerHistorySnapshot {
         try await validateScope()
         guard !reading else { throw TrackerHistoryError.stalePreview }
         reading = true
         defer { reading = false }
-        if cache?.connectionID != connectionID { cache = nil }
+        let disk = includesListStates ? nil : disk
+        if cache?.connectionID != connectionID || cache?.disk != disk { cache = nil }
+        let version = generation
+        let restore = cache == nil ? disk : nil
+        async let saved = restore?.load(String.self)
         let before: WetrakrHistoryActivity = try await read(
             client, accessToken: accessToken, path: "/sync/last_activities", validateScope: validateScope
         ).value
         var watches: [TrackerHistoryObservation]
         var watchCount: Int
+        let fetched: Bool
         if let cache, before.all != nil, cache.activity == before {
             watches = cache.watches
             watchCount = cache.count
+            fetched = false
+        } else if let stamp = before.all, let saved = await saved, saved.activity == stamp {
+            watches = saved.observations
+            watchCount = watches.count
+            fetched = false
         } else {
+            fetched = true
             watches = []
             watchCount = 0
             for target in ["movies", "episodes"] {
@@ -83,7 +101,12 @@ actor WetrakrHistoryReader {
         )
         try await validateScope()
         try Task.checkCancellation()
-        cache = Cache(connectionID: connectionID, activity: before, watches: watches, count: watchCount)
+        guard version == generation else { throw TrackerHistoryError.stalePreview }
+        if fetched, let disk {
+            if let stamp = before.all { disk.save(stamp, observations: watches) }
+            else { disk.remove() }
+        }
+        cache = Cache(connectionID: connectionID, disk: disk, activity: before, watches: watches, count: watchCount)
         return snapshot
     }
 

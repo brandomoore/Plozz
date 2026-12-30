@@ -10,7 +10,7 @@ enum SimklHistoryKind: String, CaseIterable, Sendable {
     }
 }
 
-struct SimklHistoryActivity: Decodable, Equatable, Sendable {
+struct SimklHistoryActivity: Codable, Equatable, Sendable {
     let all: String?
     private let tvShows: [String: String?]
     private let movies: [String: String?]
@@ -48,6 +48,22 @@ struct SimklHistoryActivity: Decodable, Equatable, Sendable {
                 if let value { _ = try SimklHistoryDate.parse(value) }
             }
         }
+    }
+
+    func canApplyDelta(from previous: Self) throws -> Bool {
+        guard let all, let stamp = previous.all else { return false }
+        let since = try SimklHistoryDate.parse(stamp)
+        guard try SimklHistoryDate.parse(all) > since else { return false }
+        // A newer global stamp can mask a reset of one category. A date_from
+        // request would omit the affected titles instead of replacing them.
+        for kind in SimklHistoryKind.allCases {
+            let current = self[kind]
+            let old = previous[kind]
+            for field in kind.listFields where current[field] != old[field] {
+                guard let value = current[field] ?? nil, try SimklHistoryDate.parse(value) > since else { return false }
+            }
+        }
+        return true
     }
 }
 

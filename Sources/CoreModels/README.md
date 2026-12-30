@@ -25,6 +25,12 @@ Providers with concurrent episode windows can read up to four title pages,
 indexed title batches or cached episode-ID batches together. Results are
 consumed in request order; a concurrent access denial invalidates the read.
 
+`TrackerHistoryBaseline` stores complete WeTrakr, Simkl and MDBList evidence in
+the device cache, scoped to the tracker, profile, grant and activation. Readers
+overlap loading with the live activity request. A missing or damaged file costs
+a full read; a network failure never authorizes an offline snapshot. Each tracker
+decides which revisions and playback positions can be reused.
+
 ## Ongoing tracker import
 
 `TrackerHistorySyncController` keeps device-local, profile/tracker/server-user

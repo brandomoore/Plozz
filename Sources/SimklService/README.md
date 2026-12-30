@@ -12,13 +12,16 @@ response to the current connected profile generation and credential identity.
 Switching away and back, reconnecting, or replacing the grant invalidates an
 earlier comparison. Cancellation and HTTP failures remain failures.
 
-`SimklHistoryReader` keeps a connection-lifetime, in-memory read cache. The first
-requested comparison checks `/sync/activities`, then reads shows, movies and
-anime sequentially. Later comparisons check activity first and fetch only
+`SimklHistoryReader` checks `/sync/activities` while loading the last complete
+snapshot for this profile and activation. Unchanged activity needs only that
+request after relaunch. A first read loads shows, movies and anime sequentially.
+Later comparisons check activity first and fetch only
 changed history categories, passing the previous snapshot's exact `all` value
 as `date_from`. An explicit null means that activity has never occurred; a
 missing required field is still an error. Without both an old and a new `all`
-timestamp the reader takes a full snapshot instead of reusing a cache or delta.
+timestamp, or if a changed list timestamp does not advance past the prior
+watermark, the reader takes a full snapshot. Export comparisons keep list
+evidence in memory only.
 Only a complete, validated read replaces the cache. This is not
 a background poller or a durable synchronization engine.
 

@@ -112,6 +112,7 @@ extension MDBListService {
         guard canRemoveWatches(records, for: item), let grant = historyActivationID, let client,
               let target = MDBListHistoryExportTarget(item: item) else { throw TrackerHistoryError.invalidSelection }
         let check = validation(for: grant)
+        let baseline = historyBaseline
         do {
             try await MDBListClient.$validateScope.withValue({
                 try await check()
@@ -120,10 +121,10 @@ extension MDBListService {
                 try await client.setWatched(false, target: target, at: nil, requireDeletion: true)
             }
         } catch {
-            await historyReader.invalidate()
+            await historyReader.invalidate(baseline)
             throw error
         }
-        await historyReader.invalidate()
+        await historyReader.invalidate(baseline)
         try validate()
     }
 

@@ -34,6 +34,12 @@ public final class SimklService: TrackerHistorySyncReading {
     @ObservationIgnored private(set) var connectTask: Task<Void, Never>?
     @ObservationIgnored private var profileGeneration: UInt64 = 0
     @ObservationIgnored private let historyReader: SimklHistoryReader
+    @ObservationIgnored fileprivate var historyDirectory: URL?
+
+    private var historyBaseline: TrackerHistoryBaseline? {
+        .init(directory: historyDirectory, tracker: historySyncTrackerID, namespace: historySyncNamespace,
+              grant: historySyncIdentity?.connectionID, admission: historyActivationID, apiBaseURL: config.apiBaseURL)
+    }
 
     /// The universal watchlist's Simkl destination, or `nil` when Simkl is not
     /// configured in this build. Mirrors `TraktService.watchlistDestination`.
@@ -72,7 +78,9 @@ public final class SimklService: TrackerHistorySyncReading {
     public var historyActivationID: String? { activation.observedAdmission(for: historySyncIdentity?.connectionID) }
     public var trackerEnabled: Bool { historyActivationID != nil }
     public func setTrackerEnabled(_ enabled: Bool) throws {
+        let previous = enabled ? nil : historyBaseline
         try activation.setEnabled(enabled, for: historySyncIdentity?.connectionID)
+        previous?.remove()
     }
 
     public var historyConnectionID: String? {
@@ -88,14 +96,20 @@ public final class SimklService: TrackerHistorySyncReading {
     }
 
     public func historySnapshot(expectedConnectionID: String) async throws -> TrackerHistorySnapshot {
+        let admission = historyActivationID
         let validate: @MainActor () throws -> Void = { [weak self] in
-            guard self?.historyConnectionID == expectedConnectionID else { throw TrackerHistoryError.scopeChanged }
+            try Task.checkCancellation()
+            guard self?.historyConnectionID == expectedConnectionID, self?.historyActivationID == admission else {
+                throw TrackerHistoryError.scopeChanged
+            }
         }
         try validate()
         guard let token = tokenStore.load()?.accessToken else { throw TrackerHistoryError.scopeChanged }
-        return try await historyReader.snapshot(
-            accessToken: token, connectionID: expectedConnectionID, validateScope: validate
+        let snapshot = try await historyReader.snapshot(
+            accessToken: token, connectionID: expectedConnectionID, disk: historyBaseline, validateScope: validate
         )
+        try validate()
+        return snapshot
     }
 
     // An unqualified Simkl title removal also removes its list entry. Only
@@ -130,8 +144,15 @@ public final class SimklService: TrackerHistorySyncReading {
             let deleted: [String: Int]
             let not_found: [String: [Missing]]
         }
-        defer { historyReader.invalidate() }
-        let (data, _) = try await client.send(request) { try await current() }
+        let baseline = historyBaseline
+        let data: Data
+        do {
+            (data, _) = try await client.send(request) { try await current() }
+        } catch {
+            await historyReader.invalidate(baseline)
+            throw error
+        }
+        await historyReader.invalidate(baseline)
         try current()
         let receipt = try JSONDecoder().decode(Receipt.self, from: data)
         guard receipt.deleted["episodes"] == 1,
@@ -207,7 +228,7 @@ public final class SimklService: TrackerHistorySyncReading {
                 phase = .unknown
                 return
             }
-            clearConnection()
+            await clearConnection()
         }
     }
 
@@ -278,14 +299,16 @@ public final class SimklService: TrackerHistorySyncReading {
         profileGeneration &+= 1
         connectTask?.cancel()
         connectTask = nil
-        clearConnection()
+        await clearConnection()
     }
 
-    private func clearConnection() {
+    private func clearConnection() async {
+        let baseline = historyBaseline
         do {
             try onHistorySyncDisconnect?()
             try tokenStore.clear()
             phase = config.isConfigured ? .disconnected : .unavailable
+            await historyReader.invalidate(baseline)
         } catch {
             PlozzLog.app.error("Simkl connection removal failed")
             phase = .error("Could not disconnect. Retry before closing the app.")
@@ -304,7 +327,9 @@ public enum SimklServiceFactory {
     ) -> SimklService {
         let store = tokenStore ?? defaultTokenStore()
         store.setNamespace(namespace)
-        return SimklService(config: config, http: http, tokenStore: store, namespace: namespace)
+        let service = SimklService(config: config, http: http, tokenStore: store, namespace: namespace)
+        service.historyDirectory = TrackerHistoryBaseline.appDirectory
+        return service
     }
 
     public static func defaultTokenStore() -> SimklTokenStoring {

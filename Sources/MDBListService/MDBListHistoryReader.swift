@@ -17,12 +17,14 @@ extension MDBListService {
     public func historySnapshot(expectedConnectionID: String) async throws -> TrackerHistorySnapshot {
         guard expectedConnectionID == historyConnectionID, let client else { throw TrackerHistoryError.scopeChanged }
         return try await MDBListClient.$validateScope.withValue(validation(for: expectedConnectionID)) {
-            try await historyReader.snapshot(client: client, connectionID: expectedConnectionID)
+            let snapshot = try await historyReader.snapshot(client: client, connectionID: expectedConnectionID, disk: historyBaseline)
+            try await client.validateConnection()
+            return snapshot
         }
     }
 }
 
-private struct HistoryActivity: Decodable, Sendable {
+private struct HistoryActivity: Codable, Sendable {
     let server_time: String
     let watched_at: String?
     let episode_watched_at: String?
@@ -163,31 +165,50 @@ extension MDBListClient {
 actor MDBListHistoryReader {
     private struct Cache {
         let connectionID: String
+        let disk: TrackerHistoryBaseline?
         let activity: HistoryActivity
         let watches: [String: TrackerHistoryObservation]
     }
     private var cache: Cache?
     private let operations = ConcurrencyLimiter(limit: 1)
 
-    func invalidate() { cache = nil }
+    private var generation: UInt64 = 0
 
-    func snapshot(client: MDBListClient, connectionID: String) async throws -> TrackerHistorySnapshot {
-        try await operations.run { try await self.read(client, connectionID: connectionID) }
+    func invalidate(_ disk: TrackerHistoryBaseline?) {
+        generation &+= 1
+        cache = nil
+        disk?.remove()
     }
 
-    private func read(_ client: MDBListClient, connectionID: String, retryChangedRevision: Bool = true) async throws -> TrackerHistorySnapshot {
+    func snapshot(client: MDBListClient, connectionID: String, disk: TrackerHistoryBaseline? = nil) async throws -> TrackerHistorySnapshot {
+        try await operations.run { try await self.read(client, connectionID: connectionID, disk: disk) }
+    }
+
+    private func read(
+        _ client: MDBListClient, connectionID: String, disk: TrackerHistoryBaseline?, retryChangedRevision: Bool = true
+    ) async throws -> TrackerHistorySnapshot {
+        let version = generation
+        var baseline = cache?.connectionID == connectionID && cache?.disk == disk ? cache : nil
+        let restore = baseline == nil ? disk : nil
+        async let saved = restore?.load(HistoryActivity.self)
         let before: HistoryActivity = try await client.get("/sync/last_activities")
         let now = try parseDate(before.server_time)
+        if let saved = await saved {
+            baseline = Cache(connectionID: connectionID, disk: disk, activity: saved.activity,
+                             watches: Dictionary(uniqueKeysWithValues: saved.observations.map { ($0.recordID, $0) }))
+        }
         var records: [String: TrackerHistoryObservation]?
-        if let cache, cache.connectionID == connectionID {
+        var unchanged = false
+        if let cache = baseline {
             let since = try parseDate(cache.activity.server_time)
             if now >= since, now.timeIntervalSince(since) < 30 * 86_400,
-               cache.activity.journal_at != nil, before.journal_at != nil {
-                if before.journal_at == cache.activity.journal_at,
+               let prior = cache.activity.journal_at, let current = before.journal_at {
+                if current == prior,
                    before.watched_at == cache.activity.watched_at,
                    before.episode_watched_at == cache.activity.episode_watched_at {
                     records = cache.watches
-                } else {
+                    unchanged = true
+                } else if try parseDate(current) > parseDate(prior) {
                     records = try await increment(client, cache: cache)
                 }
             }
@@ -196,18 +217,24 @@ actor MDBListHistoryReader {
         if let records { watches = records } else { watches = try await full(client) }
         let playback: [HistoryRow] = try await client.get("/sync/playback")
         let after: HistoryActivity = try await client.get("/sync/last_activities")
+        guard generation == version else { throw TrackerHistoryError.stalePreview }
         // The activity stamp can settle during the first read after a bulk edit.
         // Discard that read; never retry the write or publish a mixed revision.
         guard before.revision == after.revision else {
             guard retryChangedRevision else { throw TrackerHistoryError.incompleteSnapshot }
             try Task.checkCancellation()
-            return try await read(client, connectionID: connectionID, retryChangedRevision: false)
+            return try await read(client, connectionID: connectionID, disk: disk, retryChangedRevision: false)
         }
         let observations = try watches.values.sorted { $0.recordID < $1.recordID } + playback.map { try $0.observation() }
         let result = try TrackerHistorySnapshot(trackerID: "mdblist", connectionID: connectionID,
                                                 observations: observations, completeness: .exhaustedPagination)
         try await client.validateConnection()
-        cache = .init(connectionID: connectionID, activity: before, watches: watches)
+        guard generation == version else { throw TrackerHistoryError.stalePreview }
+        if !unchanged, let disk {
+            if before.journal_at != nil { disk.save(before, observations: Array(watches.values)) }
+            else { disk.remove() }
+        }
+        cache = .init(connectionID: connectionID, disk: disk, activity: before, watches: watches)
         return result
     }
 

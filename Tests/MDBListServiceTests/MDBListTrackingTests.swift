@@ -105,10 +105,35 @@ final class MDBListTrackingTests: XCTestCase {
         XCTAssertEqual(Array(http.sentPaths.suffix(2)), ["/sync/journal", "/sync/watched"])
     }
 
-    func testPaginatedHistoryUsesServerCursorAndRetractsJournalRemovals() async throws {
+    func testChangedWatchesWithoutANewerJournalRequireFullHistory() async throws {
         let http = RecordingHTTPClient()
         let client = MDBListClient(http: http, accessToken: "fixture")
         let reader = MDBListHistoryReader()
+        for day in ["12", "13"] {
+            let activity = """
+            {"server_time":"2026-12-\(day)T12:00:00Z","watched_at":"2026-12-\(day)T10:00:00Z",
+             "journal_at":"2026-12-11T00:00:00Z"}
+            """
+            for _ in 0..<2 { http.stub(pathSuffix: "/sync/last_activities", json: activity) }
+            http.stub(pathSuffix: "/sync/watched", json: """
+            {"movies":[{"movie":{"ids":{"tmdb":\(day)}}}],"pagination":{}}
+            """)
+            http.stub(pathSuffix: "/sync/watched", json: #"{"episodes":[],"pagination":{}}"#)
+        }
+        http.stub(pathSuffix: "/sync/playback", json: "[]")
+        _ = try await reader.snapshot(client: client, connectionID: "grant")
+        let fresh = try await reader.snapshot(client: client, connectionID: "grant")
+        XCTAssertEqual(fresh.observations.map(\.recordID), ["watch/movie/13"])
+        XCTAssertFalse(http.sentPaths.contains("/sync/journal"))
+    }
+
+    func testPaginatedHistoryUsesServerCursorAndRetractsJournalRemovals() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = TrackerHistoryBaseline(directory: directory, tracker: "mdblist", namespace: "profile",
+                                          grant: "grant", admission: "active")
         let first = #"{"server_time":"2026-12-12T00:00:00Z","journal_at":"2026-12-11T00:00:00Z"}"#
         let second = #"{"server_time":"2026-12-13T00:00:00Z","journal_at":"2026-12-12T00:00:00Z"}"#
         for activity in [first, first, second, second] {
@@ -132,12 +157,15 @@ final class MDBListTrackingTests: XCTestCase {
         {"journal":[{"category":"watched","item_type":"movie","ids":{"tmdb":42},"status":"removed"}],
          "pagination":{"has_more":false}}
         """)
-        let baseline = try await reader.snapshot(client: client, connectionID: "grant")
+        let baseline = try await MDBListHistoryReader().snapshot(client: client, connectionID: "grant", disk: disk)
         XCTAssertEqual(baseline.observations.count, 4)
         XCTAssertTrue(baseline.observations.contains { $0.matches(episode) })
         XCTAssertTrue(http.sent[2].queryItems.contains(.init(name: "cursor", value: "second-page")))
-        let changed = try await reader.snapshot(client: client, connectionID: "grant")
+        let changed = try await MDBListHistoryReader().snapshot(client: client, connectionID: "grant", disk: disk)
         XCTAssertEqual(changed.observations.count, 3)
+        XCTAssertTrue(changed.observations.contains { $0.matches(episode) })
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/sync/watched" }.count, 3)
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/sync/playback" }.count, 2)
         XCTAssertFalse(changed.observations.contains { $0.recordID == "watch/movie/42" })
         XCTAssertTrue(http.sent.first { $0.path == "/sync/journal" }?.queryItems.contains(
             .init(name: "since", value: "2026-12-12T00:00:00Z")

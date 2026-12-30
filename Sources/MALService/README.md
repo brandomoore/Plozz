@@ -40,7 +40,8 @@ the 1,000-row/8 MiB bound. List-update dates cannot move forward in descending
 pagination. A next link must have the expected origin, path and contiguous
 offset; only its checked offset is reused in a freshly constructed request.
 One hundred pages is the maximum; reaching the bound without explicit exhaustion
-is an error. The authenticated owner is checked before and after the walk.
+is an error. The initial owner can come from the connection check for the same
+profile, grant and access token. The final owner check always goes to MAL.
 Missing pagination metadata, partial records, repeated entries, changed scope,
 HTTP errors and cancellation never publish a partial comparison. No retries,
 activity cache or atomic remote snapshot are implied.

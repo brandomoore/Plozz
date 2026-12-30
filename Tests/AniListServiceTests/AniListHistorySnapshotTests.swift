@@ -224,6 +224,28 @@ final class AniListHistorySnapshotTests: XCTestCase {
     }
 
     @MainActor
+    func testConnectedViewerSkipsRedundantQueryButRechecksEvenAnEmptyPage() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "", json: #"{"data":{"Viewer":{"id":7,"name":"fixture"}}}"#)
+        http.stub(pathSuffix: "", json: page([entry()]))
+        http.stub(pathSuffix: "", json: page([], owner: 8))
+        let service = AniListService(
+            config: .init(clientID: "fixture", clientSecret: "fixture"), http: http,
+            tokenStore: InMemoryAniListTokenStore(tokens: .init(accessToken: "fixture"))
+        )
+        await service.refreshStatus()
+        let connection = try XCTUnwrap(service.historyConnectionID)
+        let snapshot = try await service.historySnapshot(expectedConnectionID: connection)
+        XCTAssertEqual(snapshot.observations.map(\.recordID), ["list/1100"])
+        XCTAssertEqual(http.sent.count, 2)
+        XCTAssertEqual((http.sent.last?.json?["variables"] as? [String: Int])?["userId"], 7)
+        do {
+            _ = try await service.historySnapshot(expectedConnectionID: connection)
+            XCTFail("The page belongs to a different viewer")
+        } catch TrackerHistoryError.scopeChanged {}
+    }
+
+    @MainActor
     func testServiceFencesReplacedTokensProfileChangesAndDisconnect() async throws {
         for change in 0..<3 {
             let http = RecordingHTTPClient()
