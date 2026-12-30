@@ -352,7 +352,9 @@ struct SeriesRecedeReveal<Content: View>: View {
 /// horizontal episode navigation and the page's explicit scrollTo remain live.
 /// Attach to the browser itself so returns from lower rows restore its stage.
 struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
+    enum MovieRow { case leading, lower }
     let isActive: Bool
+    var movieRow: MovieRow?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeUIView(context: Context) -> GuardView {
@@ -363,6 +365,7 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 
     func updateUIView(_ view: GuardView, context: Context) {
         view.isActive = isActive
+        view.movieRow = movieRow
         view.reduceMotion = reduceMotion
         view.apply()
     }
@@ -373,6 +376,9 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 
     final class GuardView: UIView {
         var isActive = false
+        var movieRow: MovieRow?
+        private var horizontalHold: NSKeyValueObservation?
+        private var restoringLanding = false
         var reduceMotion = false
         private weak var scrollView: UIScrollView?
         private var focusLeftBrowser = false
@@ -381,6 +387,7 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            horizontalHold = nil
             NotificationCenter.default.removeObserver(self)
             if window != nil {
                 NotificationCenter.default.addObserver(
@@ -425,6 +432,19 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
         @objc private func focusDidUpdate(_ notification: Notification) {
             guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey]
                     as? UIFocusUpdateContext else { return }
+            if movieRow != nil {
+                let horizontal = !context.focusHeading.intersection([.left, .right]).isEmpty
+                // A lazy card can start outside the viewport horizontally.
+                // Its row, not the size of its caption, owns the vertical landing.
+                if horizontal || (horizontalHold != nil && context.focusHeading.isEmpty),
+                   let frame = NativeFocusRegion.frame(of: context.nextFocusedItem, in: self),
+                   (bounds.minY...bounds.maxY).contains(frame.midY) {
+                    holdVerticalLanding()
+                    return
+                }
+                horizontalHold = nil
+                if movieRow == .lower { return }
+            }
             let isInside = NativeFocusRegion.contains(context.nextFocusedItem, in: self)
             if context.nextFocusedItem != nil {
                 focusLeftBrowser = !isInside
@@ -473,6 +493,26 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
             }
         }
 
+        private func holdVerticalLanding() {
+            guard horizontalHold == nil, !UIAccessibility.isVoiceOverRunning,
+                  !UIAccessibility.isSwitchControlRunning, let page = enclosingScrollView else { return }
+            let landing = page.contentOffset.y
+            // tvOS can reveal each focus target vertically even when scrolling
+            // is disabled. Constrain only the page, never the nested rail.
+            horizontalHold = page.observe(\.contentOffset) { [weak self] page, _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.restoringLanding else { return }
+                    let top = -page.adjustedContentInset.top
+                    let bottom = page.contentSize.height - page.bounds.height + page.adjustedContentInset.bottom
+                    let target = max(top, min(landing, bottom))
+                    guard page.contentOffset.y != target else { return }
+                    self.restoringLanding = true
+                    page.contentOffset.y = target
+                    self.restoringLanding = false
+                }
+            }
+        }
+
         func restore() {
             scrollView?.isScrollEnabled = true
             scrollView = nil
@@ -480,6 +520,7 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 
         func stop() {
             NotificationCenter.default.removeObserver(self)
+            horizontalHold = nil
             pageReturnGeneration &+= 1
             pageReturnInFlight = false
             restore()

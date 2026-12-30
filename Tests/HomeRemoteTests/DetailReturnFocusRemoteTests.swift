@@ -3,6 +3,79 @@ import ObjectiveC.runtime
 
 @MainActor
 final class DetailReturnFocusRemoteTests: XCTestCase {
+    func testMovieRowsKeepTheirVerticalLandingDuringHorizontalNavigation() throws {
+        continueAfterFailure = false
+        for (heading, options, moves) in [
+            ("Extras", ["--movie-trailer", "--many-extras"], 10),
+            ("Related", ["--cast-empty"], 2),
+            ("Cast", [], 10), ("Cast", ["--movie-trailer"], 10),
+            ("Cast", ["--movie-trailer", "--rapid-entry"], 10)
+        ] {
+            let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+            app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser", "--row-drift"] + options
+            app.launch()
+            defer { app.terminate() }
+            XCTAssertTrue(app.buttons["detail-hero-play"].waitForExistence(timeout: 20))
+            let title = app.staticTexts[heading]
+            XCTAssertTrue(title.waitForExistence(timeout: 10))
+            let trailer = heading == "Cast" && options.contains("--movie-trailer")
+            if trailer {
+                let clip = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Official Trailer"))
+                XCTAssertTrue(clip.firstMatch.waitForExistence(timeout: 10))
+            }
+            XCTAssertTrue(app.buttons["detail-hero-play"].hasFocus)
+            try withImmediateRemoteInput {
+                XCUIRemote.shared.press(.down, forDuration: 0.03)
+                if trailer {
+                    if !options.contains("--rapid-entry") { Thread.sleep(forTimeInterval: 1) }
+                    XCUIRemote.shared.press(.down, forDuration: 0.03)
+                }
+            }
+            Thread.sleep(forTimeInterval: 1.2)
+            let label = heading == "Cast" ? "Character" : (heading == "Extras" ? "Trailer" : "Related Show")
+            assertSeriesRowFocused(label, in: app)
+            let landing = title.frame.minY
+            let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+            guard focused.exists else {
+                XCTFail("No focus after entering \(heading): \(app.debugDescription)")
+                continue
+            }
+            let start = focused.frame
+            let reverse = start.midX > app.frame.midX / 2
+            func traverse(_ direction: XCUIRemote.Button) throws {
+                try withImmediateRemoteInput {
+                    for _ in 1..<moves { XCUIRemote.shared.press(direction, forDuration: 0.03) }
+                }
+                // Let XCTest wait for the last focus animation before reading
+                // the frame. The display link measures the entire burst.
+                XCUIRemote.shared.press(direction)
+                assertSeriesFocusVisible(in: app)
+                // Cast can expose either the portrait initials or the role
+                // as its focused accessibility element after recycling.
+                let nextHeading = heading == "Extras" ? "Cast" : (heading == "Cast" ? "Related" : "About")
+                let rowBottom = app.staticTexts[nextHeading].frame.minY
+                let center = focused.frame.midY
+                XCTAssertTrue(center > landing && center < rowBottom, "\(heading): \(center) outside \(landing)...\(rowBottom)")
+            }
+            try traverse(reverse ? .left : .right)
+            XCTAssertGreaterThan(abs(focused.frame.midX - start.midX), 300)
+            try traverse(reverse ? .right : .left)
+            XCTAssertEqual(focused.frame.midX, start.midX, accuracy: 250)
+            let drift = app.staticTexts["movie-open-drift"].value as? String
+            print("ROW \(heading) \(options) landing=\(landing) now=\(title.frame.minY) drift=\(drift ?? "missing")")
+            XCTAssertEqual(title.frame.minY, landing, accuracy: 1)
+            XCTAssertEqual(drift, "0")
+            XCUIRemote.shared.press(.down)
+            if heading == "Cast" { assertSeriesRowFocused("Related Show", in: app) }
+            assertSeriesFocusVisible(in: app)
+            XCUIRemote.shared.press(.up)
+            assertSeriesFocusVisible(in: app)
+            XCUIRemote.shared.press(.up)
+            if trailer { assertSeriesRowFocused("Official Trailer", in: app) }
+            else { XCTAssertTrue(app.buttons["detail-hero-play"].hasFocus) }
+        }
+    }
+
     func testMovieDownAcrossOpeningAndRowArrival() throws {
         for delay in [0.25, 0.55, 0.8, 1.05, 1.25, 1.45, 1.7, 2.0, 2.3] {
             let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")

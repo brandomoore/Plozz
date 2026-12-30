@@ -163,13 +163,15 @@ struct DetailExtrasView: View {
     @ViewBuilder
     private func movieEntry(_ row: Row) -> some View {
         #if os(tvOS)
-        if movieReceded != nil, firstRow == row {
-            // Only the leading row returns the page to the logo. Deeper
-            // sections keep native scrolling and their intrinsic heights.
-            SeriesBrowserRevealScrollGuard(isActive: false)
+        if movieReceded != nil {
+            SeriesBrowserRevealScrollGuard(isActive: false, movieRow: firstRow == row ? .leading : .lower)
                 .padding(.top, MovieDetailStage.headingInset)
         }
         #endif
+    }
+
+    private func focusClearance(for row: Row) -> CGFloat {
+        movieReceded != nil && firstRow == row ? MovieDetailStage.entryClearance : 0
     }
 
     var body: some View {
@@ -187,6 +189,7 @@ struct DetailExtrasView: View {
                     )
                     .environment(\.plozzMetrics, .standard)
                     .background { movieEntry(.extras) }
+                    .environment(\.railTopFocusClearance, focusClearance(for: .extras))
                     .environment(\.firstCardFocusRequest, openingFocus?.row == .extras ? openingFocus?.request : nil)
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
@@ -199,7 +202,7 @@ struct DetailExtrasView: View {
                         title: item.detailCredits.contains { !$0.crewRoles.isEmpty } ? "Cast & Crew" : "Cast",
                         people: item.people,
                         leadingInset: leadingInset,
-                        topFocusClearance: movieReceded != nil && firstRow == .cast ? MovieDetailStage.castClearance : 0,
+                        topFocusClearance: focusClearance(for: .cast),
                         onFocusEntered: entryHandler(for: .cast)
                     )
                         // Detail pages use a fixed composition; profile display
@@ -228,6 +231,7 @@ struct DetailExtrasView: View {
                     )
                     .environment(\.plozzMetrics, .standard)
                     .background { movieEntry(.related) }
+                    .environment(\.railTopFocusClearance, focusClearance(for: .related))
                     .environment(\.firstCardFocusRequest, openingFocus?.row == .related ? openingFocus?.request : nil)
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
@@ -269,9 +273,9 @@ struct DetailExtrasView: View {
 
 private struct MovieDetailStage: ViewModifier {
     // Match the normal detail spacing below the full-height hero. Keep the
-    // Cast scroll viewport reachable without exposing the heading or cards.
+    // leading scroll viewport reachable without exposing the heading or cards.
     private static let gap: CGFloat = 32
-    static let castClearance = gap + headingInset
+    static let entryClearance = gap + headingInset
     static let headingInset: CGFloat = 44
     let item: MediaItem
     let receded: Binding<Bool>?

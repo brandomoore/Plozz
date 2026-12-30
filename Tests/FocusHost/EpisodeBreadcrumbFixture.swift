@@ -45,7 +45,8 @@ struct EpisodeBreadcrumbFixture: View {
                     .mediaItemActionHandler(model.actions)
                     .environment(\.seasonRequestContextID, model.actions.contextID)
                     .overlay(alignment: .topTrailing) {
-                        if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
+                        if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry")
+                            || ProcessInfo.processInfo.arguments.contains("--row-drift") {
                             MovieOpeningProbe().frame(width: 2, height: 2)
                         }
                         if !model.provider.movie {
@@ -150,16 +151,32 @@ private struct MovieOpeningProbe: UIViewRepresentable {
         private var link: CADisplayLink?
         private var maximum: CGFloat = 0
         private weak var page: UIScrollView?
+        private var horizontalStart: CGFloat?
+        private let measuresHorizontalMoves = ProcessInfo.processInfo.arguments.contains("--row-drift")
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             link?.invalidate()
+            NotificationCenter.default.removeObserver(self)
             guard window != nil else { return }
+            if measuresHorizontalMoves {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(moved(_:)), name: UIFocusSystem.didUpdateNotification, object: nil
+                )
+            }
             isAccessibilityElement = true
             accessibilityIdentifier = "movie-open-drift"
             accessibilityTraits = .staticText
             link = CADisplayLink(target: self, selector: #selector(sample))
             link?.add(to: .main, forMode: .common)
+        }
+
+        @objc private func moved(_ notification: Notification) {
+            guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
+                  !context.focusHeading.intersection([.left, .right]).isEmpty,
+                  horizontalStart == nil, let page else { return }
+            horizontalStart = page.layer.presentation()?.bounds.minY
+            maximum = 0
         }
 
         @objc private func sample() {
@@ -175,8 +192,9 @@ private struct MovieOpeningProbe: UIViewRepresentable {
                 }
             }
             guard let page, let layer = page.layer.presentation() else { return }
+            if measuresHorizontalMoves && horizontalStart == nil { return }
             // Keep the peak, not just the settled position after a correction.
-            maximum = max(maximum, abs(layer.bounds.minY + page.adjustedContentInset.top))
+            maximum = max(maximum, abs(layer.bounds.minY - (horizontalStart ?? -page.adjustedContentInset.top)))
             accessibilityValue = "\(Int(maximum.rounded()))"
         }
     }
@@ -392,7 +410,11 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
         if hasBrowser {
             item.people = (0..<castCount).map { index in
                 let i = index + 1
-                return MediaPerson(id: "actor-\(i)", name: "Fixture Actor \(i)", role: "Character \(i)")
+                let long = i.isMultiple(of: 2) && ProcessInfo.processInfo.arguments.contains("--row-drift")
+                return MediaPerson(
+                    id: "actor-\(i)", name: long ? "Alexandra Montgomery \(i)" : "Fixture Actor \(i)",
+                    role: long ? "Character \(i) · First Officer of the Night Watch" : "Character \(i)"
+                )
             }
         }
         return item
@@ -428,6 +450,12 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
         } else if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
             try await Task.sleep(for: .milliseconds(850))
         }
+        if ProcessInfo.processInfo.arguments.contains("--many-extras") {
+            return (1...12).map { index in
+                let title = index.isMultiple(of: 2) ? "Trailer \(index) · Behind the scenes on the final crossing" : "Trailer \(index)"
+                return MediaExtra(item: MediaItem(id: "clip-\(index)", title: title, kind: .video), kind: .trailer)
+            }
+        }
         return [MediaExtra(item: MediaItem(id: "clip", title: "Official Trailer", kind: .video), kind: .trailer)]
     }
     var episode: MediaItem {
@@ -442,9 +470,11 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
     }
     var related: [MediaItem] {
         guard hasBrowser else { return [] }
-        return (0..<relatedCount).map {
-            MediaItem(id: "related-\($0)", title: "Related Show \($0)", kind: .series,
-                      providerIDs: ["Tmdb": "\(100 + $0)"], allowsTitleBasedMetadataMatching: false)
+        return (0..<relatedCount).map { index in
+            let long = index == 1 && ProcessInfo.processInfo.arguments.contains("--row-drift")
+            let title = long ? "Related Show 1 · Across the Northern Passage" : "Related Show \(index)"
+            return MediaItem(id: "related-\(index)", title: title, kind: .series,
+                             providerIDs: ["Tmdb": "\(100 + index)"], allowsTitleBasedMetadataMatching: false)
         }
     }
     func libraries() async throws -> [MediaLibrary] { [] }
