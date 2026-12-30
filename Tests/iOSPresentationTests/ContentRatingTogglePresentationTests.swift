@@ -4,7 +4,6 @@ import CoreUI
 import FeatureSettings
 import SwiftUI
 import UIKit
-import Vision
 import XCTest
 
 @MainActor
@@ -32,12 +31,14 @@ final class ContentRatingTogglePresentationTests: XCTestCase {
 
         for (width, textSize) in [(390.0, DynamicTypeSize.large), (320.0, .large), (390.0, .accessibility3)] {
             model.showsRatings = true
+            let text = HostedTextProbe()
             window.frame = CGRect(x: 0, y: 0, width: width, height: 844)
             window.overrideUserInterfaceStyle = .dark
             window.rootViewController = UIHostingController(rootView:
                 ScrollView {
                     SettingsSectionGroup {
                         ContentRatingToggle(model: model)
+                            .measuringHostedText(text)
                     }
                 }
                 .settingsPageSurface()
@@ -48,13 +49,12 @@ final class ContentRatingTogglePresentationTests: XCTestCase {
                 .environment(\.plozzShowsContentRatings, false)
             )
             window.makeKeyAndVisible()
-            window.layoutIfNeeded()
-            try await Task.sleep(for: .milliseconds(200))
+            try await waitForHostedLayout(window)
             let toggle = try XCTUnwrap(descendants(of: window).compactMap { $0 as? UISwitch }.first)
             XCTAssertTrue(toggle.isOn)
             toggle.setOn(false, animated: false)
             toggle.sendActions(for: .valueChanged)
-            try await Task.sleep(for: .milliseconds(100))
+            try await waitForHostedLayout(window)
             XCTAssertFalse(model.showsRatings)
             XCTAssertFalse(store.load())
             let bounds = toggle.convert(toggle.bounds, to: window)
@@ -69,21 +69,19 @@ final class ContentRatingTogglePresentationTests: XCTestCase {
             attachment.name = "Content rating toggle off \(width) \(textSize)"
             attachment.lifetime = .keepAlways
             add(attachment)
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.recognitionLanguages = ["en-US"]
-            request.customWords = ["PG-13", "R"]
-            request.minimumTextHeight = 0.005
-            try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
-            let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-                .joined(separator: " ")
-            XCTAssertTrue(text.contains("Show content ratings"), text)
-            XCTAssertTrue(text.contains("PG-13"), "Examples must remain visible when disabled: \(text)")
+            let labels = hostedAccessibilityLabels(in: window)
+            XCTAssertTrue(labels.contains("Show content ratings, PG-13, R"), "\(labels)")
+            let title = try XCTUnwrap(text.samples.first { $0.length == "Show content ratings".utf16.count })
+            let example = try XCTUnwrap(text.samples.first { $0.length == "PG-13".utf16.count })
+            let second = try XCTUnwrap(text.samples.first { $0.length == "R".utf16.count })
+            for label in [title, example, second] {
+                XCTAssertFalse(label.truncated)
+                XCTAssertGreaterThan(label.bounds.width, 0)
+                XCTAssertGreaterThanOrEqual(label.bounds.minX, 0)
+                XCTAssertLessThanOrEqual(label.bounds.maxX, width)
+            }
             if width == 390, textSize == .large {
-                let lines = try XCTUnwrap(request.results)
-                let title = try XCTUnwrap(lines.first { $0.topCandidates(1).first?.string.contains("Show") == true })
-                let example = try XCTUnwrap(lines.first { $0.topCandidates(1).first?.string.contains("PG-13") == true })
-                XCTAssertEqual(title.boundingBox.midY, example.boundingBox.midY, accuracy: 0.012,
+                XCTAssertEqual(title.bounds.midY, example.bounds.midY, accuracy: window.bounds.height * 0.012,
                                "Normal phone layout should use a single line.")
             }
         }

@@ -222,38 +222,36 @@ final class LibraryPresentationTests: XCTestCase {
         let summary = compound.summary(in: Locale(identifier: "en_US"))
         let cases: [(CGFloat, Int, String, String)] = [
             (600, 0, "", "All"),
-            (600, compound.activeCount, summary, "Unwatched"),
+            (600, compound.activeCount, summary, "Unwatched · Drama · 2024"),
             (120, compound.activeCount, summary, "3"),
             (600, 1, "Playback", "Playback")
         ]
-        for (width, count, summary, expected) in cases {
+        func labelPixels(_ menu: some View, width: CGFloat, name: String) async throws -> Data {
+            var pixels: Data?
             try await withPresentation(
-                BrowseFilterMenu(activeCount: count, summary: summary) {
-                    Text("All")
-                }
-                .font(.title2)
-                .frame(width: width)
-                .frame(maxWidth: .infinity, maxHeight: .infinity),
+                menu.font(.title2).frame(width: width)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity),
                 appModel: appModel, size: CGSize(width: 768, height: 1024), sizeClass: .regular
             ) { window in
                 try await waitForHostedLayout(window)
-                let image = try self.captureImage(window, name: "filter-label-\(width)-\(count)-\(expected)", scale: 2)
-                let labelRegion = try XCTUnwrap(image.cropping(to: CGRect(
+                let image = try self.captureImage(window, name: name, scale: 2)
+                pixels = try self.imagePixels(in: CGRect(
                     x: 0, y: CGFloat(image.height) / 2 - 120, width: CGFloat(image.width), height: 240
-                )))
-                let request = VNRecognizeTextRequest()
-                request.recognitionLevel = .accurate
-                request.recognitionLanguages = ["en-US"]
-                request.usesLanguageCorrection = false
-                try VNImageRequestHandler(cgImage: labelRegion).perform([request])
-                let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-                XCTAssertTrue(text.contains(expected), "Expected \(expected), recognized: \(text)")
-                if width == 600, count == 3 {
-                    XCTAssertTrue(text.contains("Drama"), text)
-                    XCTAssertTrue(text.contains("2024"), text)
-                }
-                XCTAssertFalse(text.contains("Filter"), text)
+                ))
             }
+            return try XCTUnwrap(pixels)
+        }
+        for (width, count, summary, expected) in cases {
+            let name = "filter-label-\(width)-\(count)"
+            let actual = try await labelPixels(
+                BrowseFilterMenu(activeCount: count, summary: summary) { Text("All") }, width: width, name: name
+            )
+            let reference = Menu { Text("All") } label: {
+                Label { Text(verbatim: expected) } icon: { Image(systemName: "line.3.horizontal.decrease") }
+                    .fixedSize()
+            }
+            let expectedPixels = try await labelPixels(reference, width: width, name: "\(name)-reference")
+            XCTAssertEqual(actual, expectedPixels, "Expected only the filter icon and \(expected) at width \(width)")
         }
     }
 

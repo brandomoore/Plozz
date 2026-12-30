@@ -181,14 +181,26 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
         }
     }
 
-    func testCustomizationPagesUseSolidThemeBackgroundsEvenWithGradientsEnabled() async throws {
+    func testCustomizationPagesMatchTheStandardSettingsGradient() async throws {
         let app = PlozziOSAppModel()
         try await withWindow { window, host in
             for palette in [ThemePalette.dark, .light, .pureBlack] {
                 for width in [CGFloat(390), CGFloat(768)] {
+                    window.frame.size = CGSize(width: width, height: 900)
+                    window.overrideUserInterfaceStyle = palette.isLight ? .light : .dark
+                    host.rootView = AnyView(
+                        NavigationStack {
+                            Color.clear.settingsPageSurface()
+                                .navigationTitle("Settings")
+                        }
+                        .environment(\.themePalette, palette)
+                        .environment(\.colorScheme, palette.isLight ? .light : .dark)
+                        .environment(\.gradientBackgroundsEnabled, true)
+                        .environment(\.horizontalSizeClass, width < 600 ? .compact : .regular)
+                    )
+                    try await waitForHostedLayout(window)
+                    let reference = try rgbaPixels(snapshot(window))
                     for artwork in [true, false] {
-                        window.frame.size = CGSize(width: width, height: 900)
-                        window.overrideUserInterfaceStyle = palette.isLight ? .light : .dark
                         host.rootView = AnyView(
                             NavigationStack {
                                 Group {
@@ -205,22 +217,21 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                             .environment(\.gradientBackgroundsEnabled, true)
                             .environment(\.horizontalSizeClass, width < 600 ? .compact : .regular)
                         )
-                        try await settle(window)
+                        try await waitForHostedLayout(window)
                         let image = snapshot(
                             window, name: "customization-surface-\(Int(width))-\(palette.isLight)-\(artwork)"
                         )
                         let cg = try XCTUnwrap(image.cgImage)
                         let bytes = try rgbaPixels(image)
-                        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-                        XCTAssertTrue(UIColor(palette.settingsBackground).getRed(
-                            &red, green: &green, blue: &blue, alpha: &alpha
-                        ))
+                        guard bytes.count == reference.count else {
+                            return XCTFail("The reference and customization windows must have the same size.")
+                        }
                         for y: CGFloat in [100, 320, 600] {
                             let index = (Int(y * image.scale) * cg.width + Int(4 * image.scale)) * 4
-                            for (channel, expected) in [red, green, blue, alpha].enumerated() {
+                            for channel in 0..<4 {
                                 XCTAssertEqual(
-                                    CGFloat(bytes[index + channel]) / 255, expected, accuracy: 0.015,
-                                    "The page and navigation margins must stay opaque and uniform, not show an ambient gradient."
+                                    CGFloat(bytes[index + channel]) / 255, CGFloat(reference[index + channel]) / 255,
+                                    accuracy: 0.015, "Customization must use the same background as Settings."
                                 )
                             }
                         }
@@ -1102,28 +1113,35 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                     let observations = try text(image, maximumCandidates: 1)
                     let copy = observations.map(\.candidate.string).joined(separator: " ")
                     if page {
-                        XCTAssertTrue(copy.uppercased().contains("BROWSE"), copy)
+                        XCTAssertTrue(copy.contains("Page") && copy.contains("Home"), copy)
+                        XCTAssertTrue(copy.contains("Default") && copy.contains("Mixed"), copy)
+                        XCTAssertTrue(copy.contains("Continue Watching"), copy)
+                        var overrides = copy
+                        if !overrides.contains("Use default") {
+                            let list = try XCTUnwrap(scrollViews(window).first { $0.contentSize.height > $0.bounds.height })
+                            let bottom = list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom
+                            list.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+                            try await waitForHostedLayout(window)
+                            overrides = try text(snapshot(window), maximumCandidates: 1)
+                                .map(\.candidate.string).joined(separator: " ")
+                        }
+                        XCTAssertTrue(overrides.uppercased().contains("OVERRIDES"), overrides)
+                        XCTAssertTrue(overrides.contains("Use default"), overrides)
                         if typeSize.isAccessibilitySize {
                             let label = try textFrame("Mixed", observations: observations, size: image.size)
                             XCTAssertGreaterThan(label.minX, 0)
                             XCTAssertLessThan(label.maxX, image.size.width)
                         }
-                    } else {
-                        XCTAssertTrue(copy.contains("Customize") && copy.contains("by view"), copy)
-                    }
-                    if page {
-                        XCTAssertTrue(copy.contains("Mixed"), copy)
-                        XCTAssertTrue(copy.contains("On"), copy)
                         XCTAssertFalse(copy.contains("Main setting"), copy)
-                        XCTAssertFalse(copy.contains("Custom"), copy)
+                        XCTAssertFalse(copy.split(separator: " ").contains("Custom"), copy)
                         XCTAssertFalse(copy.contains("App default"), copy)
-                        XCTAssertFalse(copy.contains("Use default"), copy)
                         XCTAssertFalse(copy.contains("No labels"), copy)
-                    }
-                    if !page {
+                    } else {
+                        XCTAssertTrue(copy.contains("Customize labels"), copy)
                         XCTAssertTrue(copy.contains("App default"), copy)
-                        XCTAssertTrue(copy.contains("Show labels everywhere"), copy)
-                        XCTAssertTrue(copy.contains("Hide labels everywhere"), copy)
+                        let showsChoices = width >= 600 && !typeSize.isAccessibilitySize
+                        XCTAssertEqual(copy.contains("Show labels everywhere"), showsChoices, copy)
+                        XCTAssertEqual(copy.contains("Hide labels everywhere"), showsChoices, copy)
                         XCTAssertFalse(copy.contains("Showcase"), copy)
                         XCTAssertFalse(copy.contains("Plozz chooses"), copy)
                         XCTAssertFalse(copy.contains("override this choice"), copy)
@@ -1494,12 +1512,15 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                             VStack {
                                 PlozziOSHomeMediaRail(
                                     title: Text("Loaded"), items: items, style: .landscape,
-                                    appModel: app, showsSeriesArtwork: true
+                                    appModel: app, showsResumeChip: true, showsSeriesArtwork: true
                                 )
+                                .environment(\.plozzArtworkArea, .continueWatching)
                                 PlozziOSHomeSkeletonRail(
                                     title: Text("Loading"), style: .landscape,
-                                    showsCaption: settings.showsLabels(in: .home, hasArtworkTitle: true),
-                                    showsSeriesArtwork: true
+                                    showsCaption: settings.showsLabels(
+                                        in: .home, hasArtworkTitle: true, isContinueWatching: true
+                                    ),
+                                    showsSeriesArtwork: true, isContinueWatching: true
                                 )
                             }
                         }

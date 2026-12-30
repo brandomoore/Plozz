@@ -349,6 +349,7 @@ final class IPTVLibrarySelectionHostedTests: XCTestCase {
         let secure = InMemorySecureStore()
         let store = LiveTVSourcesStore(secureStore: secure)
         let provider = HostedIPTVSourceProvider(channelCount: channelCount)
+        let choices = [LiveTVServerChoice(id: "iptv", name: "Recovered playlist", userName: "IPTV", kind: .iptv)]
         let runtime = LiveTVSourcesRuntime(
             profileID: profile.id, store: store,
             approvals: LiveTVSourceApprovalStore(defaults: defaults, profileID: profile.id, namespace: nil),
@@ -366,15 +367,17 @@ final class IPTVLibrarySelectionHostedTests: XCTestCase {
             serverProviderResolver: { id in
                 .init(accountID: id, authorizationID: "fixture", kind: .iptv, provider: provider)
             },
-            serverChoices: { [.init(id: "iptv", name: "Recovered playlist", userName: "IPTV", kind: .iptv)] }
+            serverChoices: { choices }
         )
         runtime.activate()
         defer { runtime.invalidate() }
         let controller = UIHostingController(rootView:
             NavigationStack {
                 ScrollView {
-                    LiveTVSourcesView(store: store, catalog: runtime.catalog, presentation: .settingsPane)
-                        .padding(32)
+                    LiveTVSourcesView(
+                        store: store, catalog: runtime.catalog, presentation: .settingsPane, serverChoices: choices
+                    )
+                    .padding(32)
                 }
             }.environment(profiles).environment(\.themePalette, ThemePalette.dark)
         )

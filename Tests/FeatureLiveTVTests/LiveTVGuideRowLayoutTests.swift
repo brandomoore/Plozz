@@ -11,6 +11,13 @@ import XCTest
 final class LiveTVGuideRowLayoutTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
+    private var wideRowHeight: CGFloat {
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .phone { return LiveTVLayout.compactRowHeight }
+        #endif
+        return LiveTVLayout.rowHeight
+    }
+
     func testRestoredTimelineOffsetRetainsEnoughGuideHours() {
         for width: CGFloat in [320, 1_000] {
             XCTAssertEqual(LiveTVLayout.hoursCoveringTimelineOffset(0, for: width), 6)
@@ -36,14 +43,14 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
             program("long", from: 2_400, to: 21_590),
             program("trailing", from: 21_590, to: 22_200)
         ]
-        XCTAssertEqual(height(programs: programs), LiveTVLayout.rowHeight, accuracy: 0.5)
+        XCTAssertEqual(height(programs: programs), wideRowHeight, accuracy: 0.5)
     }
 
     func testGuideAndChannelOnlyRowsHaveTheSameHeight() {
         let regular = height(programs: [program("regular", from: 0, to: 21_600)])
         let narrow = height(programs: [program("brief", from: 0, to: 30)])
         let withoutGuide = height(programs: [])
-        XCTAssertEqual(regular, LiveTVLayout.rowHeight, accuracy: 0.5)
+        XCTAssertEqual(regular, wideRowHeight, accuracy: 0.5)
         XCTAssertEqual(narrow, regular, accuracy: 0.5)
         XCTAssertEqual(withoutGuide, regular, accuracy: 0.5)
     }
@@ -54,7 +61,7 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         for locale in ["en_US", "fr_FR", "ar"] {
             XCTAssertEqual(
                 height(programs: programs, locale: locale),
-                LiveTVLayout.rowHeight,
+                wideRowHeight,
                 accuracy: 0.5
             )
         }
@@ -102,8 +109,8 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
             safeAreaInsets: EdgeInsets(top: 60, leading: 90, bottom: 60, trailing: 90)
         )
         XCTAssertEqual(layout.bounds, CGRect(x: -90, y: -60, width: 1_920, height: 1_080))
-        XCTAssertEqual(layout.videoFrame.maxX, layout.bounds.maxX, accuracy: 0.5)
         #if os(tvOS)
+        XCTAssertEqual(layout.videoFrame.maxX, layout.bounds.maxX, accuracy: 0.5)
         XCTAssertEqual(layout.videoFrame.minX, layout.bounds.minX, accuracy: 0.5)
         XCTAssertEqual(layout.videoFrame.minY, layout.bounds.minY, accuracy: 0.5)
         XCTAssertEqual(layout.videoFrame.width / layout.videoFrame.height, 16.0 / 9.0, accuracy: 0.001)
@@ -112,6 +119,7 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         XCTAssertEqual(layout.bounds.maxY - layout.contentFrame.maxY, 32, accuracy: 0.5)
         XCTAssertEqual(layout.browseFrame.maxY, layout.bounds.maxY, accuracy: 0.5)
         #else
+        XCTAssertEqual(layout.videoFrame.maxX, layout.bounds.maxX - 90, accuracy: 0.5)
         XCTAssertGreaterThan(layout.videoFrame.minX, layout.contentFrame.minX + layout.sidebarWidth)
         XCTAssertEqual(layout.videoFrame.minY, layout.contentFrame.minY + 8, accuracy: 0.5)
         #endif
@@ -458,6 +466,7 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
             )
             .environment(\.plozzReduceTransparency, false)
             .environment(\.themePalette, ThemePalette.dark)
+            .dynamicTypeSize(.large)
             .frame(width: size.width, height: size.height)
             let host = UIHostingController(rootView: browser)
             host.safeAreaRegions = []
@@ -474,13 +483,23 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
                 host.view.layer.render(in: ctx.cgContext)
             }
             let pixels = try rgbaPixels(XCTUnwrap(image.cgImage))
+            #if os(iOS)
+            let inset = LiveTVLayout.guideInset
+            let innerWidth = size.width - inset - LiveTVLayout.guideTrailingInset
+            #else
             let inset = LiveTVLayout.sectionGap
-            let innerWidth: CGFloat = 1_000 - 2 * inset
+            let innerWidth = size.width - 2 * inset
+            #endif
             let x = Int(inset + LiveTVLayout.stationWidth(for: innerWidth)
                 + LiveTVLayout.columnGap + LiveTVLayout.timelineWidth(for: innerWidth) / 4)
             let top = Int(inset)
-            let points = [(x, top + 2), (x, top + 40),
-                          (x, top + 44 + Int(LiveTVLayout.gap - LiveTVNowMarker.size.height) + 4)]
+            let bottom = top + Int(LiveTVLayout.rulerHeight)
+            let markerHeight = Int(LiveTVNowMarker.size.height)
+            #if os(iOS)
+            let points = [(x, top + 2), (x, bottom + 2), (x, bottom - markerHeight / 2)]
+            #else
+            let points = [(x, top + 2), (x, bottom - 4), (x, bottom + Int(LiveTVLayout.gap) - markerHeight + 4)]
+            #endif
             let samples = points.map { px, py in pixels[(py * Int(size.width) + px) * 4 + 3] }
             XCTAssertTrue(samples.prefix(2).allSatisfy { $0 < 80 }, "\(samples)")
             XCTAssertGreaterThan(try XCTUnwrap(samples.last), 190, "\(samples), listings: \(programs.count)")
@@ -540,12 +559,12 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
                         )
                         .environment(\.layoutDirection, direction)
                         .environment(\.themePalette, ThemePalette.dark),
-                        size: CGSize(width: width, height: LiveTVLayout.rowHeight),
+                        size: CGSize(width: width, height: wideRowHeight),
                         points: positions.map { x in
                             let logicalX = timelineOrigin + x
                             return (
                                 Int(direction == .leftToRight ? logicalX : width - logicalX - 1),
-                                Int(LiveTVLayout.rowHeight - 20)
+                                Int(wideRowHeight - 20)
                             )
                         }
                     )
@@ -562,7 +581,7 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
     #if !SWIFT_PACKAGE
     func testNoGuideAndMissingListingFillEndsAtTheCurrentTime() async throws {
         let width: CGFloat = 1_000
-        let size = CGSize(width: width, height: LiveTVLayout.rowHeight)
+        let size = CGSize(width: width, height: wideRowHeight)
         let timelineWidth = LiveTVLayout.timelineWidth(for: width)
         let lineX = width - timelineWidth + timelineWidth / 4
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -725,7 +744,7 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
     }
 
     func testProgrammeSurfacesMatchTheFullStationPlateHeight() {
-        for rowHeight in [LiveTVLayout.rowHeight, LiveTVLayout.rowHeight * 2] {
+        for rowHeight in [wideRowHeight, wideRowHeight * 2] {
             let cellHeight = LiveTVLayout.programHeight(in: rowHeight)
             XCTAssertEqual(cellHeight, rowHeight)
             for selected in [false, true] {
@@ -741,7 +760,11 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         }
         XCTAssertEqual(LiveTVLayout.programInset, 0)
         XCTAssertEqual(LiveTVLayout.programRadius, LiveTVLayout.rowRadius)
+        #if os(iOS)
+        XCTAssertEqual(LiveTVLayout.rowGap, LiveTVLayout.cellGap)
+        #else
         XCTAssertGreaterThanOrEqual(LiveTVLayout.rowGap, 16)
+        #endif
     }
 
     func testNavigationRailInsetsContentWithoutShrinkingVideo() {
@@ -750,10 +773,11 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         let plain = LiveTVPreviewLayout(size: size, safeAreaInsets: insets)
         let rail = LiveTVPreviewLayout(size: size, safeAreaInsets: insets, navigationInset: 112)
         XCTAssertEqual(rail.bounds, plain.bounds)
-        XCTAssertEqual(rail.videoFrame, plain.videoFrame)
         #if os(tvOS)
+        XCTAssertEqual(rail.videoFrame, plain.videoFrame)
         XCTAssertEqual(rail.contentFrame.minX - plain.contentFrame.minX, 112 + LiveTVLayout.inset, accuracy: 0.5)
         #else
+        XCTAssertEqual(rail.videoFrame, plain.videoFrame.divided(atDistance: 112, from: .minXEdge).remainder)
         XCTAssertEqual(rail.contentFrame.minX - plain.contentFrame.minX, 112, accuracy: 0.5)
         #endif
         XCTAssertEqual(rail.contentFrame.maxX, plain.contentFrame.maxX, accuracy: 0.5)

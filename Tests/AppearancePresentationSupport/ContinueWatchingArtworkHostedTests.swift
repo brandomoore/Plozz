@@ -12,6 +12,43 @@ import TVUIKit
 #endif
 
 @MainActor
+final class HostedTextProbe {
+    struct Sample: Equatable {
+        let length: Int
+        let bounds: CGRect
+        let truncated: Bool
+    }
+    var samples: [Sample] = []
+}
+
+extension View {
+    @ViewBuilder
+    func measuringHostedText(_ probe: HostedTextProbe?) -> some View {
+        if let probe {
+            overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+                GeometryReader { geometry in
+                    let samples = layouts.compactMap { entry -> HostedTextProbe.Sample? in
+                        let indices = entry.layout.flatMap { $0.flatMap(\.characterIndices) }
+                        guard let first = indices.min(), let last = indices.max() else { return nil }
+                        let origin = geometry[entry.origin]
+                        let bounds = entry.layout.reduce(CGRect.null) { $0.union($1.typographicBounds.rect) }
+                        return .init(
+                            length: first.distance(to: last) + 1,
+                            bounds: bounds.offsetBy(dx: origin.x, dy: origin.y),
+                            truncated: entry.layout.isTruncated
+                        )
+                    }
+                    Color.clear.onChange(of: samples, initial: true) { _, value in probe.samples = value }
+                }
+                .allowsHitTesting(false)
+            }
+        } else {
+            self
+        }
+    }
+}
+
+@MainActor
 final class ContinueWatchingArtworkHostedTests: XCTestCase {
     private var savedProviders = MetadataProviderSettings.default
 
@@ -104,26 +141,36 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
             seasonNumber: 12, episodeNumber: 123, runtime: 7200, resumePosition: 300,
             seriesPosterURL: poster
         )
+        let episode = try XCTUnwrap(item.seasonEpisodeLabel)
+        let remaining = try XCTUnwrap(item.resumeRemainingText)
+        XCTAssertEqual(episode, "S12 E123")
+        XCTAssertEqual(remaining, "1h 55m")
+        let expected = "\(episode) · \(remaining)"
         for (width, density, textSize) in [
             (CGFloat(86), UIDensity.micro, DynamicTypeSize.large),
             (132, .standard, .large),
             (180, .standard, .xxxLarge)
         ] {
             for style in [CardStyle.borderless, .framed] {
+                let text = HostedTextProbe()
                 try await withCard(
                     item, store: makeStore { _ in nil }, style: style,
                     settings: .init(preference: .library), shape: .poster, width: width,
                     metrics: .touch(density: density, dynamicTypeSize: textSize),
-                    captions: .init(overrides: [.home: false, .continueWatching: false])
+                    captions: .init(overrides: [.home: false, .continueWatching: false]),
+                    textProbe: text
                 ) { window in
                     try await waitUntil { try self.coloredPixels(window)[0] > 5_000 }
-                    let lines = try recognizedText(
+                    try await waitForHostedLayout(window)
+                    _ = capture(
                         window, attachmentName: "Complete mobile portrait text \(width) \(style) \(textSize)"
                     )
-                    let text = lines.joined().replacingOccurrences(of: " ", with: "")
-                    XCTAssertTrue(text.contains("12") && text.contains("123"), "\(lines)")
-                    XCTAssertTrue(text.contains("1h") && text.contains("55m"), "\(lines)")
-                    XCTAssertFalse(text.contains("…") || text.contains("..."), "\(lines)")
+                    let label = try XCTUnwrap(text.samples.first { $0.length == expected.utf16.count },
+                                              "Expected the complete \(expected) label, got \(text.samples)")
+                    XCTAssertFalse(label.truncated)
+                    XCTAssertGreaterThan(label.bounds.width, 0)
+                    XCTAssertGreaterThanOrEqual(label.bounds.minX, 0)
+                    XCTAssertLessThanOrEqual(label.bounds.maxX, width)
                 }
             }
         }
@@ -703,6 +750,7 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
         detailsChanges: [ContinueWatchingPlaybackDetails] = [],
         settingsChanges: [ArtworkSettings] = [],
         refreshedItem: MediaItem? = nil,
+        textProbe: HostedTextProbe? = nil,
         operation: (UIWindow) async throws -> Void
     ) async throws {
         try await waitUntil {
@@ -732,6 +780,7 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
             .environment(\.themePalette, .dark)
             .environment(\.colorScheme, .dark)
             .frame(width: width)
+            .measuringHostedText(textProbe)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.black)
         }

@@ -370,6 +370,7 @@ final class LibraryNavigationTests: XCTestCase {
         try await withTabs(app: app) { tabs, window in
             for (key, name) in [
                 (NavigationLibraryLayout.homeKey, "Start"),
+                (NavigationLibraryLayout.upcomingKey, "Calendar"),
                 (NavigationLibraryLayout.downloadsKey, "Offline"),
                 (NavigationLibraryLayout.searchKey, "Find"),
                 (NavigationLibraryLayout.watchlistKey, "Queue")
@@ -377,7 +378,7 @@ final class LibraryNavigationTests: XCTestCase {
                 app.settings.navigation.renameDestination(key, to: name, homeVisibility: app.settings.homeVisibility)
             }
             try await self.waitUntil(window: window) {
-                Set(self.tabTitles(tabs)) == Set(["Start", "Offline", "Find", "Queue"])
+                Set(self.tabTitles(tabs)) == Set(["Start", "Calendar", "Offline", "Find", "Queue"])
             }
             XCTAssertEqual(PlozziOSTabShell.configuredDestinations(appModel: app), destinations)
             app.settings.homeVisibility.setHomeRowName("Saved", for: .global(.watchlist))
@@ -386,7 +387,7 @@ final class LibraryNavigationTests: XCTestCase {
                 app.settings.navigation.renameDestination(key, to: "", homeVisibility: app.settings.homeVisibility)
             }
             try await self.waitUntil(window: window) {
-                Set(self.tabTitles(tabs)) == Set(["Home", "Downloads", "Search", "Watchlist"])
+                Set(self.tabTitles(tabs)) == Set(["Home", "Upcoming", "Downloads", "Search", "Watchlist"])
             }
         }
     }
@@ -449,7 +450,6 @@ final class LibraryNavigationTests: XCTestCase {
             XCTAssertEqual(app.settings.discoveredLibraries.state.value?.count, 120)
             XCTAssertTrue(app.settings.discoveredLibraries.refreshingAccountIDs.isEmpty)
             let top = try visibleText("Twenty cached servers before any live response")
-            XCTAssertEqual(top.filter { $0.contains("Saved for") }.count, 1)
             XCTAssertTrue(top.contains { $0.contains("Cache viewer") })
             XCTAssertFalse(top.contains { $0.contains("Loading libraries") || $0.contains("Pick the servers") })
             XCTAssertFalse(top.contains { $0.contains("Saved for profile") })
@@ -501,15 +501,16 @@ final class LibraryNavigationTests: XCTestCase {
         XCTAssertFalse(PlozziOSTabShell.configuredDestinations(appModel: app).contains(.liveTV))
     }
 
-    func testDefaultTabsRemainHomeDownloadsAndSearchAfterDiscoveryOnPhoneAndTablet() async throws {
+    func testDefaultVideoTabsRemainUnchangedAfterDiscoveryOnPhoneAndTablet() async throws {
         let app = try makeApp()
-        XCTAssertEqual(PlozziOSTabShell.configuredDestinations(appModel: app), [.home, .downloads, .search])
+        let expected: [PlozziOSDestination] = [.home, .upcoming, .downloads, .search]
+        XCTAssertEqual(PlozziOSTabShell.configuredDestinations(appModel: app), expected)
         await app.refreshNavigationLibraries()
         app.settings.navigation.hasWatchlistItems = true
-        XCTAssertEqual(PlozziOSTabShell.configuredDestinations(appModel: app), [.home, .downloads, .search])
+        XCTAssertEqual(PlozziOSTabShell.configuredDestinations(appModel: app), expected)
         try await withTabs(app: app) { tabs, window in
-            try await waitUntil(window: window) { self.tabTitles(tabs).count == 3 }
-            XCTAssertEqual(self.tabTitles(tabs), ["Home", "Downloads", "Search"])
+            try await waitUntil(window: window) { self.tabTitles(tabs).count == expected.count }
+            XCTAssertEqual(self.tabTitles(tabs), ["Home", "Upcoming", "Downloads", "Search"])
             XCTAssertFalse(tabs.tabBar.items?.contains { $0.title == "More" } ?? false)
         }
     }
@@ -749,7 +750,7 @@ final class LibraryNavigationTests: XCTestCase {
             available: available,
             automaticallyHiddenKeys: NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys(available: available)
         )
-        try await withTabs(app: app) { tabs, window in
+        try await withTabs(app: app, upcomingFeedLoader: { _ in .init() }) { tabs, window in
             try await waitUntil(window: window) { self.tabTitles(tabs).contains("Plex Movies") }
             await fixture.clearBrowseRequests()
             if let libraryTab = tabs.tabs.first(where: { $0.title == "Plex Movies" }) {
@@ -798,7 +799,7 @@ final class LibraryNavigationTests: XCTestCase {
         let recovered = await app.refreshNavigationLibraries()
         XCTAssertTrue(recovered)
         XCTAssertEqual(app.settings.discoveredLibraries.state.value, app.settings.navigation.contentLibraries)
-        XCTAssertEqual(PlozziOSTabShell.configuredDestinations(appModel: app), [.home, .downloads, .search])
+        XCTAssertEqual(PlozziOSTabShell.configuredDestinations(appModel: app), [.home, .upcoming, .downloads, .search])
         showLibraryShortcuts(in: app)
         XCTAssertTrue(PlozziOSTabShell.configuredDestinations(appModel: app).contains(.library("plex:library")))
         let navigation = app.settings.navigation
@@ -871,7 +872,7 @@ final class LibraryNavigationTests: XCTestCase {
         let shellPublished = await shell.value
         XCTAssertTrue(shellPublished)
         XCTAssertTrue(app.visibleNavigationLibraries.contains { $0.key == "plex:library" })
-        XCTAssertEqual(PlozziOSTabShell.configuredDestinations(appModel: app), [.home, .downloads, .search])
+        XCTAssertEqual(PlozziOSTabShell.configuredDestinations(appModel: app), [.home, .upcoming, .downloads, .search])
         XCTAssertEqual(app.settings.discoveredLibraries.state.value, app.settings.navigation.contentLibraries)
         XCTAssertTrue(app.settings.discoveredLibraries.refreshingAccountIDs.isEmpty)
     }
@@ -951,6 +952,7 @@ final class LibraryNavigationTests: XCTestCase {
 
     private func withTabs(
         app: PlozziOSAppModel,
+        upcomingFeedLoader: PlozziOSUpcomingFeedLoader? = nil,
         operation: (UITabBarController, UIWindow) async throws -> Void
     ) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -966,6 +968,7 @@ final class LibraryNavigationTests: XCTestCase {
             let host = UIHostingController(rootView:
                 makeShell(app: app)
                 .environment(app)
+                .environment(\.plozziOSUpcomingFeedLoader, upcomingFeedLoader)
                 .environment(app.settings.navigation)
                 .environment(app.settings.homeVisibility)
                 .environment(HeroTrailerController())

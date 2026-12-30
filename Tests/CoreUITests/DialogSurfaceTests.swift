@@ -132,12 +132,26 @@ final class DialogSurfaceTests: XCTestCase {
             // ImageRenderer replaces NativeGradientCardFill with a yellow placeholder.
             let host = UIHostingController(rootView: content)
             host.safeAreaRegions = []
-            host.view.frame = CGRect(x: 0, y: 0, width: 200, height: 160)
-            host.view.layoutIfNeeded()
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .first { $0.activationState == .foregroundActive }
+            let bounds = CGRect(x: 0, y: 0, width: 200, height: 160)
+            let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: bounds)
+            window.frame = bounds
+            window.rootViewController = host
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            window.layoutIfNeeded()
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
-            let image = UIGraphicsImageRenderer(bounds: host.view.bounds, format: format).image {
-                host.view.layer.render(in: $0.cgContext)
+            let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { context in
+                if scene != nil {
+                    XCTAssertTrue(window.drawHierarchy(in: bounds, afterScreenUpdates: true))
+                } else {
+                    host.view.layer.render(in: context.cgContext)
+                }
             }
             return try render(Image(uiImage: image))
         }

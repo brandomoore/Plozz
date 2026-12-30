@@ -410,6 +410,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                         .environment(AppLanguageSettingsModel())
                         .environment(\.horizontalSizeClass, .compact)
                         .environment(\.dynamicTypeSize, textSize)
+                        .environment(\._accessibilityReduceMotion, true)
                         .environment(\.locale, Locale(identifier: "en_US"))
                 )
                 window.makeKeyAndVisible()
@@ -698,6 +699,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                 }
             }
             .guidePreparationOverlay(model: preparation, presenter: presenter, palette: .light)
+            .environment(\._accessibilityReduceMotion, true)
             .environment(preparation)
             .environment(\.themePalette, .light)
             .environment(\.colorScheme, .light)
@@ -1048,7 +1050,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                     request.recognitionLanguages = ["en-US"]
                     try VNImageRequestHandler(cgImage: XCTUnwrap(actual.cgImage)).perform([request])
                     let header = try XCTUnwrap(request.results?.first {
-                        $0.topCandidates(1).first?.string == "ADD A SOURCE"
+                        $0.topCandidates(1).first?.string == "ADD TV SOURCE"
                     })
                     let headerFrame = CGRect(
                         x: header.boundingBox.minX * width,
@@ -1070,7 +1072,8 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                     try await settle(window)
                     let reference = snapshot(window)
                     XCTAssertEqual(try leadingInkEdge(actual, background: reference, header: headerFrame),
-                                   24, accuracy: 2, "The pane must not gain a second native List row inset.")
+                                   MobileSettingsMetrics.pageInset + MobileSettingsMetrics.rowInset,
+                                   accuracy: 2, "The pane must not gain a second native List row inset.")
                     for x in [width * 0.7, width - 32] {
                         let point = CGPoint(x: x, y: y)
                         for (observed, expected) in zip(try pixel(actual, at: point), try pixel(reference, at: point)) {

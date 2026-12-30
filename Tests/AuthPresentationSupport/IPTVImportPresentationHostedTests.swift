@@ -146,8 +146,9 @@ final class IPTVImportPresentationHostedTests: XCTestCase {
     func testImportReplacesTheFormWithReadableProgressAndACancelAction() async throws {
         let gate = PresentationImportGate()
         addTeardownBlock { await gate.release() }
+        let address = "https://provider.test/playlist"
         let model = IPTVAuthViewModel(
-            deviceID: "fixture", address: "https://provider.test/playlist",
+            deviceID: "fixture", address: address,
             signIn: { credential, _, _, progress in
                 await gate.wait(progress)
                 throw CancellationError()
@@ -162,10 +163,15 @@ final class IPTVImportPresentationHostedTests: XCTestCase {
         defer { model.cancel(); close(window) }
         model.connect()
         await gate.waitUntilStarted()
+        #if os(iOS)
+        let playlistField = address
+        #else
+        let playlistField = "Playlist URL"
+        #endif
         var text = try await capture(window, name: "iptv-connecting")
         XCTAssertTrue(text.contains("Connecting to your provider"), text)
         XCTAssertTrue(text.contains("Cancel"), text)
-        XCTAssertFalse(text.contains("Playlist URL"), text)
+        XCTAssertFalse(text.contains(playlistField), text)
         #if os(tvOS)
         let focusDeadline = ContinuousClock.now + .seconds(3)
         while UIFocusSystem(for: window)?.focusedItem == nil, ContinuousClock.now < focusDeadline {
@@ -188,7 +194,7 @@ final class IPTVImportPresentationHostedTests: XCTestCase {
         model.cancel()
         await gate.release()
         text = try await capture(window, name: "iptv-form-restored")
-        XCTAssertTrue(text.contains("Playlist URL"), text)
+        XCTAssertTrue(text.contains(playlistField), text)
         XCTAssertFalse(text.contains("Saving your library"), text)
     }
 

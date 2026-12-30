@@ -146,6 +146,7 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
                     PlozziOSSeriesLoadingHero(item: item, appModel: app)
                         .environment(trailer)
                         .environment(PlozziOSSidebarGeometryModel())
+                        .environment(\.plozzArtworkSettings, .init(preference: .library))
                         .environment(\.horizontalSizeClass, sizeClass)
                         .environment(\.themePalette, .dark)
                         .environment(\.colorScheme, .dark)

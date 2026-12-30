@@ -6,6 +6,34 @@ import UIKit
 import Vision
 import XCTest
 
+#if os(iOS)
+@MainActor
+func hostedAccessibilityLabels(in window: UIWindow) -> [String] {
+    var visited = Set<ObjectIdentifier>()
+    var labels: [String] = []
+    func visit(_ node: NSObject) {
+        guard visited.insert(ObjectIdentifier(node)).inserted, !node.accessibilityElementsHidden else { return }
+        if let view = node as? UIView, view.isHidden || view.alpha == 0 { return }
+        if let label = node.accessibilityLabel, !label.isEmpty { labels.append(label) }
+        if let elements = node.accessibilityElements ?? node.automationElements, !elements.isEmpty {
+            for case let child as NSObject in elements { visit(child) }
+        } else {
+            let count = node.accessibilityElementCount()
+            if count > 0, count != NSNotFound {
+                for index in 0..<count {
+                    if let child = node.accessibilityElement(at: index) as? NSObject { visit(child) }
+                }
+            }
+        }
+        if let view = node as? UIView {
+            for child in view.subviews { visit(child) }
+        }
+    }
+    visit(window)
+    return labels
+}
+#endif
+
 @MainActor
 final class ICloudOnboardingHostedTests: XCTestCase {
     func testChoicesRenderInBothThemesAndPrimaryReceivesTVFocus() async throws {
@@ -26,7 +54,8 @@ final class ICloudOnboardingHostedTests: XCTestCase {
     private func render(
         width: CGFloat, height: CGFloat, typeSize: DynamicTypeSize, scheme: ColorScheme,
         restorationPhase: InitialSetupRestorationPhase? = nil,
-        restorationActivity: InitialSetupRestorationActivity = .liveTVSources
+        restorationActivity: InitialSetupRestorationActivity = .liveTVSources,
+        checksRestorationChoices: Bool = false
     ) async throws {
         try await waitUntil {
             UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive }
@@ -88,12 +117,23 @@ final class ICloudOnboardingHostedTests: XCTestCase {
         attachment.name = "iCloud-onboarding-\(Int(width))-\(typeSize)-\(scheme)-\(String(describing: restorationPhase))-\(restorationActivity)"
         attachment.lifetime = .keepAlways
         add(attachment)
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["en-US"]
-        try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
-        let observations = request.results ?? []
+        func recognizedText() throws -> [VNRecognizedTextObservation] {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["en-US"]
+            try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
+            return request.results ?? []
+        }
+        #if os(tvOS)
+        let observations = try recognizedText()
         let strings = observations.compactMap { $0.topCandidates(1).first?.string }
+        #else
+        let strings = if checksRestorationChoices {
+            hostedAccessibilityLabels(in: window)
+        } else {
+            try recognizedText().compactMap { $0.topCandidates(1).first?.string }
+        }
+        #endif
         let text = strings.joined(separator: " ")
         let labels: [String]
         if let restorationPhase {
@@ -176,7 +216,7 @@ final class ICloudOnboardingHostedTests: XCTestCase {
             for scheme in [ColorScheme.dark, .light] {
                 for (width, height, typeSize) in sizes {
                     try await render(width: width, height: height, typeSize: typeSize,
-                                     scheme: scheme, restorationPhase: phase)
+                                     scheme: scheme, restorationPhase: phase, checksRestorationChoices: true)
                 }
             }
         }

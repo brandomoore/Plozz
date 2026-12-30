@@ -353,6 +353,7 @@ final class DetailCardSurfacePresentationTests: XCTestCase {
                 for gradientEnabled in [false, true] {
                     for reduceTransparency in [false, true] {
                         let background = LinearGradient(colors: [.blue, .purple], startPoint: .top, endPoint: .bottom)
+                        var metadataFrame: CGRect?
                         let stage = PlozziOSHeroStage(
                             item: item,
                             presentation: HeroPresentation(item: item, artworkStyle: .compactPortrait, surface: .detail),
@@ -361,6 +362,9 @@ final class DetailCardSurfacePresentationTests: XCTestCase {
                             backgroundSettings: settings, trailerResolver: { _ in nil }
                         ) {
                             Color.white.frame(width: 40, height: 120)
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                    metadataFrame = $0
+                                }
                         }
                         host.rootView = AnyView(
                             ScrollView {
@@ -374,6 +378,7 @@ final class DetailCardSurfacePresentationTests: XCTestCase {
                             .environment(\.plozzReduceTransparency, reduceTransparency)
                         )
                         try await waitForHostedLayout(window)
+                        let band = try XCTUnwrap(metadataFrame)
                         let actual = snapshot(window)
                         let attachment = XCTAttachment(image: actual)
                         attachment.name = "detail-band-\(width)-\(palette)-\(gradientEnabled)-\(reduceTransparency)"
@@ -388,7 +393,7 @@ final class DetailCardSurfacePresentationTests: XCTestCase {
                         )
                         try await waitForHostedLayout(window)
                         let reference = snapshot(window)
-                        for y in [CGFloat(40), 120, 200] {
+                        for y in [band.minY, band.midY, band.maxY - 1] {
                             let point = CGPoint(x: 8, y: y)
                             for (rendered, expected) in zip(try pixel(actual, at: point), try pixel(reference, at: point)) {
                                 XCTAssertLessThanOrEqual(abs(rendered - expected), 2,
