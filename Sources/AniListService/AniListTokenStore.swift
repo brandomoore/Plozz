@@ -37,10 +37,6 @@ public final class KeychainAniListTokenStore: AniListTokenStoring, @unchecked Se
     public func save(_ tokens: AniListTokens) throws { try box.save(tokens) }
     public func clear() throws { try box.clear() }
 }
-
-public enum AniListTokenStoreError: Error, Equatable {
-    case unexpectedStatus(OSStatus)
-}
 #endif
 
 /// In-memory token store for tests/previews.

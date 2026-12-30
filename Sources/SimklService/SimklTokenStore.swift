@@ -60,10 +60,6 @@ public final class KeychainSimklTokenStore: SimklTokenStoring, @unchecked Sendab
         generation = UUID()
     }
 }
-
-public enum SimklTokenStoreError: Error, Equatable {
-    case unexpectedStatus(OSStatus)
-}
 #endif
 
 /// In-memory token store for tests/previews.

@@ -1565,15 +1565,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         return true
     }
 
-    private func persistedAccountsLocked() -> [Account] {
-        do {
-            return try persistedAccountsLockedThrowing()
-        } catch {
-            PlozzLog.auth.error("Account metadata unavailable; preserving stored value")
-            return []
-        }
-    }
-
     private func persistedAccountsLockedThrowing() throws -> [Account] {
         guard let stored = try secureStore.readString(for: accountsKey) else {
             return []

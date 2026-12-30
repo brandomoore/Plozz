@@ -4,7 +4,7 @@ import CoreUI
 import SwiftUI
 
 /// The transport's floating options panel — Audio, Subtitles (with its Style,
-/// Sync and Download screens), Playback, A/V Sync and Version — as one component
+/// Sync and Download screens), Playback and Version — as one component
 /// every player hosts, so a live channel's menus are the VOD player's menus.
 ///
 /// The host decides which menu is open, where the panel sits and where focus
@@ -265,10 +265,6 @@ struct PlayerOptionsPanel: View {
             #endif
         case .version:
             return .row(selectedRowIndex(for: panel, model: model))
-        case .sync:
-            if model.engineCapabilities.contains(.audioDelay) { return .row(0) }
-            if model.engineCapabilities.contains(.subtitleDelay) { return .row(10) }
-            return nil
         }
     }
 
@@ -505,7 +501,6 @@ struct PlayerOptionsPanel: View {
                 returningToLocation: returningToCircadianLocationRow,
                 openScreen: openPlaybackScreen
             )
-        case .sync: SyncPaneView(model: model, actions: actions, focus: $focus)
         // Card tabs render in the bottom card, never in the floating menu.
         case .info, .cast, .chapters, .episodes, .playlist, .continueWatching: EmptyView()
         }
@@ -1038,8 +1033,6 @@ struct PlayerOptionsPanel: View {
             return rows.first(where: { !$0.isToggle && $0.isSelected })?.id ?? rows.first?.id ?? 0
         case .playback:
             return PlaybackOptionsPane.rows(model: model, zoom: model.videoZoom, actions: actions, openScreen: { _ in }).first?.slot ?? 0
-        case .sync:
-            return 0
         case .info, .cast, .chapters, .episodes, .playlist, .continueWatching:
             return 0
         }

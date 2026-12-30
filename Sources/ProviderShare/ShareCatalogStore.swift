@@ -1349,13 +1349,6 @@ actor ShareCatalogStore {
         }
     }
 
-    @discardableResult
-    private func materializeArtworkSelections(itemID: String) -> Bool {
-        connection.withImmediateTransaction {
-            materializeArtworkSelectionsInTransaction(itemID: itemID)
-        }
-    }
-
     /// One displayable artwork file, in the column order `artworkRow` reads.
     private struct ArtworkRow {
         var placement: ArtworkPlacement

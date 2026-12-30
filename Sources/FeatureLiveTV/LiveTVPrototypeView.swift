@@ -4,9 +4,6 @@ import FeatureLiveTVCore
 import SwiftUI
 
 #if DEBUG
-public enum LiveTVPrototypeEntry {
-    public static var isEnabled: Bool { LiveTVPrototypeLaunch.isEnabled() }
-}
 #endif
 
 public struct LiveTVPrototypePlayback {

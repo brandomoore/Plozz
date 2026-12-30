@@ -348,13 +348,6 @@ private struct MyLibrariesContentView: View {
         .buttonStyle(SettingsFocusButtonStyle())
     }
 
-    private func setJellyfinIdentity(_ chosen: Account, in group: ServerAccountGroup) {
-        for account in group.accounts {
-            scope.onSetAccountIncluded(account.id, account.id == chosen.id)
-        }
-        revision += 1
-    }
-
     private func stopWatching(_ group: ServerAccountGroup) {
         for account in group.accounts {
             scope.onSetAccountIncluded(account.id, false)

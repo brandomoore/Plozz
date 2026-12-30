@@ -10,33 +10,6 @@ public enum PlexBrand {
     public static let gold = Color(red: 0xE5 / 255, green: 0xA0 / 255, blue: 0x0D / 255)
 }
 
-/// The Plex ">" chevron, drawn as a thick stroked path so it needs no bundled
-/// asset and scales crisply at any size.
-public struct PlexLogoMark: View {
-    public var color: Color = PlexBrand.gold
-
-    public init(color: Color = PlexBrand.gold) {
-        self.color = color
-    }
-
-    public var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            Path { path in
-                path.move(to: CGPoint(x: w * 0.30, y: h * 0.10))
-                path.addLine(to: CGPoint(x: w * 0.80, y: h * 0.50))
-                path.addLine(to: CGPoint(x: w * 0.30, y: h * 0.90))
-            }
-            .stroke(
-                color,
-                style: StrokeStyle(lineWidth: w * 0.26, lineCap: .round, lineJoin: .miter)
-            )
-        }
-        .aspectRatio(1, contentMode: .fit)
-    }
-}
-
 /// A scan-to-sign-in QR code rendered plainly — theme-tinted modules on a
 /// transparent background, with no surrounding card and no center logo. The
 /// module colour defaults to the active theme's primary text colour, so the

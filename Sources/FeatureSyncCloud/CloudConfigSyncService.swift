@@ -851,17 +851,6 @@ public actor CloudConfigSyncService {
         }
     }
 
-    private func logAccountIdentity() async {        do {
-            let status = try await container.accountStatus()
-            let userID = try await container.userRecordID()
-            let short = String(userID.recordName.prefix(10))
-            PlozzLog.sync.info("CloudSync: iCloud status=\(status.rawValue) userID=\(short)…")
-            if let s = config.status { await MainActor.run { s.accountTag = short } }
-        } catch {
-            PlozzLog.sync.error("CloudSync: could not read iCloud identity: \(error.localizedDescription)")
-        }
-    }
-
     /// Lightweight foreground pull. Fetch FIRST (learn the server's truth), then
     /// publish genuine local diffs (for every channel) and send — the anti-clobber
     /// ordering.

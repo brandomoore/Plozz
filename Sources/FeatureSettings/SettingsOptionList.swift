@@ -40,56 +40,6 @@ struct SettingsCheckGroup<Content: View>: View {
     }
 }
 
-/// A vertical, checkable list of **mutually-exclusive** options for the Settings
-/// detail pane: one focusable row per option (leading icon, title, trailing
-/// checkmark on the current selection).
-///
-/// The horizontal counterpart is ``SettingsOptionPicker`` (the "season tab" pill
-/// strip). For **independent** (multi-select) choices — pick any combination —
-/// use ``SettingsCheckList``. All three share ``SettingsCheckableRow`` so the
-/// checkmark + focus-card look is identical.
-struct SettingsOptionList<Option: Hashable>: View {
-    let options: [Option]
-    @Binding var selection: Option
-    var icon: (Option) -> String? = { _ in nil }
-    /// Called with `true` when any row in the list gains focus and `false` when
-    /// focus leaves the list entirely (live-preview hook — Circadian Mode).
-    var onFocusChange: ((Bool) -> Void)? = nil
-    /// Wrap the list in the shared bordered container. Default `true`; pass
-    /// `false` when the list already sits inside another container.
-    var bordered: Bool = true
-    let title: (Option) -> Text
-
-    @FocusState private var focusedOption: Option?
-
-    private var list: some View {
-        SettingsControlRows(nonTVSpacing: SettingsRowMetrics.formRowSpacing) {
-            ForEach(options, id: \.self) { option in
-                SettingsCheckableRow(
-                    title: title(option),
-                    icon: icon(option),
-                    isChecked: selection == option,
-                    action: { selection = option }
-                )
-                .focused($focusedOption, equals: option)
-            }
-        }
-    }
-
-    var body: some View {
-        Group {
-            if bordered {
-                SettingsCheckGroup { list }
-            } else {
-                list
-            }
-        }
-        .onChange(of: focusedOption) { _, focused in
-            onFocusChange?(focused != nil)
-        }
-    }
-}
-
 /// A vertical, checkable list of **independent** options — each row toggles on/off
 /// on its own (multi-select), unlike ``SettingsOptionList``'s single selection.
 ///

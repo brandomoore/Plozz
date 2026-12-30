@@ -35,6 +35,4 @@ public struct HeroLegibilityTexture: View {
         }
     }
 }
-
-public typealias HomeHeroLegibilityTexture = HeroLegibilityTexture
 #endif

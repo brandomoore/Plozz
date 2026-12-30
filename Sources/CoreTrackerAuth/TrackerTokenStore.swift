@@ -70,10 +70,6 @@ public final class KeychainTrackerTokenStore: TrackerTokenStoring, @unchecked Se
     public func save(_ tokens: TrackerTokens) throws { try box.save(tokens) }
     public func clear() throws { try box.clear() }
 }
-
-public enum TrackerTokenStoreError: Error, Equatable {
-    case unexpectedStatus(OSStatus)
-}
 #endif
 
 /// In-memory token store for tests, previews, and non-Apple hosts. **Not** secure.

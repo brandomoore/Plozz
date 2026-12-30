@@ -18,5 +18,4 @@ typealias PlozziOSDownloadLibrary = DownloadLibrary
 typealias PlozziOSDownloadedMovie = DownloadedMovie
 typealias PlozziOSDownloadedSeason = DownloadedSeason
 typealias PlozziOSDownloadedShow = DownloadedShow
-typealias PlozziOSDownloadEntry = DownloadEntry
 #endif

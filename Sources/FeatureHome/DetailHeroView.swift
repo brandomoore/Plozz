@@ -1873,40 +1873,6 @@ struct DetailHeroView: View, Equatable {
         .accessibilityValue(watchedActionItem.isPlayed ? "Watched" : "Not watched")
     }
 
-    /// Visible Refresh Metadata button, shown when the provider conforms to
-    /// `MetadataRefreshing`. The server task is fire-and-forget, so the icon walks
-    /// through a small animated state machine for feedback: a real spinning
-    /// progress indicator while "refreshing", then a green success check,
-    /// then back to the refresh glyph — each state scaling/fading in and out.
-    @ViewBuilder
-    private func refreshButton() -> some View {
-        Button {
-            guard refreshPhase == .idle else { return }
-            performHeroAction(.refreshMetadata)
-            setRefreshPhase(.refreshing)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
-                setRefreshPhase(.success)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
-                    setRefreshPhase(.idle)
-                }
-            }
-        } label: {
-            refreshIcon
-        }
-        .modifier(HeroActionButtonStyle(prominent: false, circular: true))
-        .focused($refreshButtonHasFocus)
-        .focused($heroActionRowFocus, equals: .refresh)
-        .accessibilityIdentifier("detail-hero-refresh")
-        .accessibilityLabel(MediaItemAction.refreshMetadata.title)
-    }
-
-    /// Animates the refresh state transition.
-    private func setRefreshPhase(_ phase: RefreshPhase) {
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.72)) {
-            refreshPhase = phase
-        }
-    }
-
     /// The single glyph shown for the current `refreshPhase`. Keyed by phase so a
     /// change removes the old glyph (transition out) and inserts the new one
     /// (transition in); the refreshing phase shows a real circular spinner.

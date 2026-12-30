@@ -482,20 +482,6 @@ struct FocusableSettingsPanel<Content: View>: View {
     }
 }
 
-/// Shared provider chip + icon used across Settings detail pages.
-struct ProviderBadge: View {
-    let provider: ProviderKind
-    var size: CGFloat = 14
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ProviderIcon(provider: provider, size: size)
-            Text(provider.displayName)
-        }
-        .fixedSize()
-    }
-}
-
 struct ProviderIcon: View {
     let provider: ProviderKind
     var size: CGFloat = 14

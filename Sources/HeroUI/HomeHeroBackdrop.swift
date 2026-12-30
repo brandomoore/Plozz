@@ -1154,31 +1154,6 @@ private struct WipeImageView: UIViewRepresentable {
             return nil
         }
 
-        private func firstUsableLoaded(
-            _ references: [ArtworkReference],
-            variant: ArtworkImageVariant,
-            asyncFallbackURL: (@Sendable () async -> URL?)?
-        ) async -> (UIImage, ArtworkReference)? {
-            for reference in references {
-                guard !Task.isCancelled else { return nil }
-                guard let loaded = await ArtworkImageCache.shared.image(
-                    for: reference,
-                    variant: variant
-                ) else { continue }
-                guard !Task.isCancelled else { return nil }
-                if HeroBackdropArtworkPolicy.isUsable(loaded) { return (loaded, reference) }
-            }
-            guard !Task.isCancelled else { return nil }
-            if let asyncFallbackURL, let url = await asyncFallbackURL() {
-                guard !Task.isCancelled else { return nil }
-                if let loaded = await ArtworkImageCache.shared.image(for: url, variant: variant),
-                   !Task.isCancelled,
-                   HeroBackdropArtworkPolicy.isUsable(loaded) {
-                    return (loaded, .remote(url))
-                }
-            }
-            return nil
-        }
     }
 }
 

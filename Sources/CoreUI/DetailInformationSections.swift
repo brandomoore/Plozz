@@ -886,20 +886,6 @@ public struct DetailInformationSections: View {
         return facts
     }
 
-    private func appendVersionFact(
-        id: String,
-        label: LocalizedStringResource,
-        value: String?,
-        alwaysInclude: Bool = false,
-        to facts: inout [InformationFact]
-    ) {
-        guard let value = nonempty(value) else { return }
-        if !alwaysInclude, selectedVersion?.displayLabel?.localizedCaseInsensitiveContains(value) == true {
-            return
-        }
-        facts.append(InformationFact(id: id, label: label, value: value))
-    }
-
     private func localityLabel(_ locality: SourceLocality?) -> String? {   // l10n:content — source locality detail from the provider
         switch locality {
         case .local: return "Local network"

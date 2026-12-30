@@ -393,15 +393,6 @@ public struct NowPlayingView: View {
     /// Whether the resolved player look is the light one (drives text color).
     private var isLightPlayer: Bool { playerStyle == .light }
 
-    /// A button style that renders only its label with no platform focus
-    /// decoration. Used for the full-screen reveal catcher so taking focus while
-    /// the controls are hidden never paints a white highlight plate.
-    private struct InvisibleButtonStyle: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-        }
-    }
-
     /// The centered content that stays on screen even after the controls hide:
     /// artwork + title/album on the left, lyrics on the right when present.
     private var mainContent: some View {

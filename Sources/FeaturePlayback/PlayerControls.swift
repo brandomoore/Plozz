@@ -162,7 +162,7 @@ struct PlayerControls: View {
     let onExitToSurface: () -> Void
 
     enum Category: Hashable {
-        case subtitles, audio, playback, sync, info, cast, chapters, episodes, playlist, version
+        case subtitles, audio, playback, info, cast, chapters, episodes, playlist, version
         case continueWatching
 
         var title: LocalizedStringResource {
@@ -182,12 +182,6 @@ struct PlayerControls: View {
                     comment: "Tab in the in-player options panel listing audio tracks."
                 )
             case .playback: return "More"
-            case .sync:
-                return LocalizedStringResource(
-                    "player.category.sync",
-                    defaultValue: "A/V Sync",
-                    comment: "Tab in the in-player options panel for audio/subtitle delay."
-                )
             case .info:
                 return LocalizedStringResource(
                     "player.category.info",
@@ -257,7 +251,6 @@ struct PlayerControls: View {
                 #else
                 return "slider.horizontal.3"
                 #endif
-            case .sync: return "slider.horizontal.below.square.and.square.filled"
             case .info: return "info.circle"
             case .cast: return "person.2"
             case .episodes: return "rectangle.stack"
@@ -1911,8 +1904,6 @@ extension PlayerControlsModel {
     /// Lives on the model rather than the view so `CustomPlayerContainer` can ask
     /// the same question before dropping focus into the row on an Up press — an
     /// empty row must flash the transport instead of swallowing the press.
-    ///
-    /// Audio and subtitle sync are screens inside `.audio` and `.subtitles`.
     var trackControlCategories: [PlayerControls.Category] {
         var result: [PlayerControls.Category] = []
         if hasSelectableSubtitles || subtitleDownload.canSearch {

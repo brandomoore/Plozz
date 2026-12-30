@@ -14,16 +14,6 @@ public enum MetadataWorkTier: String, Sendable, Codable, CaseIterable {
     case idleBacklog
 }
 
-/// How prominently a source participates, independent of code. `disabled` removes it
-/// from the running set entirely; `primary` sources are consulted ahead of
-/// `secondary` ones for the same field. Persisted as data so a source can be
-/// promoted, demoted, or switched off from configuration with no code change.
-public enum ProviderRole: String, Sendable, Codable, CaseIterable {
-    case primary
-    case secondary
-    case disabled
-}
-
 /// The operational envelope a provider runs under: how long to wait, how fast it may
 /// be called, how long its results (positive *and* negative) stay cached, which work
 /// tiers it serves, and a cache-namespacing `version`.

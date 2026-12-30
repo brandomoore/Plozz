@@ -3,12 +3,12 @@ import Foundation
 
 public typealias TraktTokenCoordinator = TrackerTokenCoordinator
 public typealias TraktTokenStoring = TrackerTokenStoring
-public typealias TraktTokenStoreError = TrackerTokenStoreError
+
 public typealias KeychainTraktTokenStore = KeychainTrackerTokenStore
 public typealias InMemoryTraktTokenStore = InMemoryTrackerTokenStore
-public typealias TraktSharedRefreshConfiguration = TrackerSharedRefreshConfiguration
+
 public typealias TraktSharedRefreshTransport = TrackerSharedRefreshTransport
-public typealias TraktSharedRefreshJournal = TrackerSharedRefreshJournal
+
 public typealias SecureTraktSharedRefreshJournal = SecureTrackerSharedRefreshJournal
 public typealias TraktSharedRefreshError = TrackerSharedRefreshError
 public typealias TraktSharedRecord = TrackerSharedRecord

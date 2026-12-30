@@ -92,26 +92,6 @@ extension EnvironmentValues {
 }
 #endif
 
-public struct SettingsPageBackButton: View {
-    #if os(tvOS)
-    @Environment(\.settingsPageBackButton) private var backButton
-    #endif
-
-    public init() {}
-
-    public var body: some View {
-        #if os(tvOS)
-        if let backButton {
-            backButton
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .focusSection()
-        }
-        #else
-        EmptyView()
-        #endif
-    }
-}
-
 private struct SettingsPageBackgroundModifier: ViewModifier {
     var paintsDialogBackground = false
     #if os(tvOS) || os(iOS)

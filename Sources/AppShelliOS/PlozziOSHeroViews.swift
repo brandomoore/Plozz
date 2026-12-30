@@ -1651,39 +1651,6 @@ struct PlozziOSHomeHeroStill: View {
     }
 }
 
-struct PlozziOSHeroScrim: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    let style: HeroArtworkStyle
-
-    private var tone: Color {
-        colorScheme == .dark ? .black : .white
-    }
-
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .clear, location: 0.25),
-                    .init(color: tone.opacity(0.14), location: 0.48),
-                    .init(color: tone.opacity(0.58), location: 0.76),
-                    .init(color: tone.opacity(0.82), location: 1)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            if style == .landscape {
-                LinearGradient(
-                    colors: [tone.opacity(0.62), .clear],
-                    startPoint: .leading,
-                    endPoint: .center
-                )
-            }
-        }
-    }
-}
-
 /// The hero's bottom dissolve: opaque keeps the image, clear lets the page
 /// background show through.
 ///
@@ -1822,81 +1789,6 @@ struct PlozziOSStationaryHeroScrim: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
-}
-
-struct PlozziOSHomeWipeBackdrop: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(HeroTrailerController.self) private var trailerController
-    @Environment(\.plozzArtworkPolicy) private var artworkPolicy
-    @State private var artworkAppearanceID = UUID().uuidString
-
-    let item: MediaItem
-    let style: HeroArtworkStyle
-    let height: CGFloat
-    let forward: Bool
-
-    var body: some View {
-        let presentation = HeroPresentation(
-            item: item,
-            artworkStyle: style,
-            surface: .home
-        )
-        let artworkItem = item
-        let onlineArtworkFallback: @Sendable () async -> URL? = { [style, language = artworkPolicy.artworkLanguage] in
-            await PlozziOSHeroArtworkFallback.resolve(
-                for: artworkItem, style: style, surfaceRole: .home, language: language
-            )
-        }
-        PlozziOSReflectedHeroStage(height: height, ignoresGlobalCover: style == .compactPortrait) { usableWidth in
-            backdrop(
-                presentation: presentation,
-                onlineArtworkFallback: onlineArtworkFallback,
-                sharedResolutionIdentity: artworkAppearanceID,
-                width: usableWidth
-            )
-        } reflection: { reflectionWidth, contentWidth in
-            PlozziOSHeroReflection(
-                presentation: presentation,
-                style: style,
-                asyncFallbackURL: onlineArtworkFallback,
-                sharedResolutionIdentity: artworkAppearanceID,
-                itemID: item.id,
-                artworkPinIdentity: "home:\(item.stablePresentationID)",
-                width: reflectionWidth,
-                contentWidth: contentWidth,
-                height: height,
-                trailerController: trailerController
-            )
-        }
-
-    }
-
-    private func backdrop(
-        presentation: HeroPresentation,
-        onlineArtworkFallback: @escaping @Sendable () async -> URL?,
-        sharedResolutionIdentity: String,
-        width: CGFloat
-    ) -> some View {
-        HomeHeroBackdrop(
-            references: presentation.artworkReferences(settings: artworkPolicy.settings, in: artworkPolicy.area),
-            asyncFallbackURL: onlineArtworkFallback,
-            slideID: item.id,
-            forward: forward,
-            width: width,
-            height: height,
-            scrimTone: colorScheme == .dark ? .black : .white,
-            trailerController: trailerController,
-            showsTrailer: trailerController.showsVideo(on: .home, itemID: item.id),
-            ignoresHorizontalSafeArea: false,
-            scrimOpacity: 0,
-            sharedResolutionIdentity: PlozziOSHeroArtworkFallback.cacheIdentity(
-                sharedResolutionIdentity, style: style
-            ),
-            artworkPlacement: presentation.artworkPlacement
-        )
-        .id(style == .compactPortrait)
-    }
-
 }
 
 struct PlozziOSHomeStaticBackdrop: View {

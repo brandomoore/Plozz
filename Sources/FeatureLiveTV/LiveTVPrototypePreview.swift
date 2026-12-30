@@ -463,53 +463,6 @@ struct PrototypeGuidePlacement<Content: View>: View {
     }
 }
 
-/// The player stays mounted beneath this scrim; watching only removes the guide.
-struct PrototypePreviewScrim: View {
-    let layout: PrototypePreviewLayout
-    let reduceTransparency: Bool
-    @Environment(\.themePalette) private var palette
-    @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            HeroLegibilityScrim(
-                tone: palette.backgroundBase, edgePeak: 0.96, wash: 0.08,
-                edges: [.leading], bottomFadeTop: 0.3
-            )
-            if gradientEnabled {
-                AppBackground(palette: palette)
-                    .mask {
-                        VStack(spacing: 0) {
-                            LinearGradient(colors: [.clear, .white], startPoint: .top, endPoint: .bottom)
-                                .frame(height: layout.fadeEnd)
-                            Color.white
-                        }
-                    }
-            } else {
-                VStack(spacing: 0) {
-                    LinearGradient(
-                        stops: (0 ... 24).map { step in
-                            let t = Double(step) / 24
-                            return .init(color: palette.backgroundBase.opacity(t * t * (3 - 2 * t)), location: t)
-                        },
-                        startPoint: .top, endPoint: .bottom
-                    )
-                    .frame(height: layout.fadeEnd)
-                    palette.backgroundBase
-                }
-            }
-            if reduceTransparency {
-                palette.backgroundBase
-                    .frame(width: layout.metadataWidth + 48, height: layout.heroHeight)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, layout.contentFrame.minY - layout.bounds.minY)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
 /// The guide's info bar: the programme's art (the channel's logo when the guide
 /// has none) with the channel, title, a progress bar between the start and end
 /// times, and "subtitle – description" beside it.

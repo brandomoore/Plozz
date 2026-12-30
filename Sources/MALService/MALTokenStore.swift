@@ -37,10 +37,6 @@ public final class KeychainMALTokenStore: MALTokenStoring, @unchecked Sendable {
     public func save(_ tokens: MALTokens) throws { try box.save(tokens) }
     public func clear() throws { try box.clear() }
 }
-
-public enum MALTokenStoreError: Error, Equatable {
-    case unexpectedStatus(OSStatus)
-}
 #endif
 
 /// In-memory token store for tests/previews.

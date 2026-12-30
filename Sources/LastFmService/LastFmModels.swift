@@ -23,22 +23,6 @@ public struct LastFmTokens: Codable, Sendable, Equatable {
 
 // MARK: - Auth DTOs
 
-/// Response to `auth.getToken` — an unauthorized request token the user then
-/// approves on the web.
-struct LastFmTokenResponse: Decodable, Equatable {
-    let token: String
-}
-
-/// Response to `auth.getSession` — the durable session key + the account name.
-struct LastFmSessionResponse: Decodable, Equatable {
-    let session: Session
-
-    struct Session: Decodable, Equatable {
-        let name: String
-        let key: String
-    }
-}
-
 // MARK: - Errors
 
 /// A Last.fm API error envelope (`{ "error": 14, "message": "…" }`). Last.fm

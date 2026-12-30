@@ -1217,47 +1217,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
         )
     }
 
-    @ViewBuilder
-    private func sourceAndVersionControls(for item: MediaItem) -> some View {
-        let selection = playbackSelection(for: item)
-        if selection.serverChoices.count > 1 || selection.versions.count > 1 {
-            PlozziOSSourceVersionControls(
-                sources: selection.serverChoices,
-                selectedSourceID: selection.source?.accountID ?? item.sourceAccountID,
-                versions: selection.versions,
-                selectedVersionID: selection.selectedVersionID,
-                onSelectSource: selectSource,
-                onSelectVersion: { selectVersion($0, for: item) },
-                loadVersions: viewModel.playbackVersionsLoader(for: item)
-            )
-        }
-    }
-
-    private struct PlozziOSDetailManagementActions: View {
-        let item: MediaItem
-        let handler: any MediaItemActionHandling
-
-        private var actions: [MediaItemAction] {
-            handler.actions(for: item, context: .none)
-                .filter { !$0.isNavigation }
-        }
-
-        var body: some View {
-            if !actions.isEmpty {
-                Menu {
-                    ForEach(actions) { action in
-                        Button(action.title, systemImage: action.systemImage) {
-                            handler.perform(action, on: item, context: .none)
-                        }
-                    }
-                } label: {
-                    Label("More Actions", systemImage: "ellipsis.circle")
-                }
-                .buttonStyle(.bordered)
-            }
-        }
-    }
-
     private func play(_ item: MediaItem, fromBeginning: Bool = false) {
         guard isMediaLinkCurrent() else { return }
         guard !appModel.isOfflineMode || !item.isTrailer else { return }
@@ -1402,15 +1361,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
     private var linkedLibraryScope: LibraryMatchScope {
         LibraryMatchScope(accountIDs: Set(appModel.accountsProviders.resolvedActiveAccounts.map(\.account.id)),
                           disabledKeys: appModel.settings.homeVisibility.visibility.disabledKeys)
-    }
-
-    private func downloadLookupID(for item: MediaItem) -> String {
-        let playable = playbackItem(for: item)
-        return [
-            playable.sourceAccountID ?? "_",
-            playable.id,
-            playable.selectedVersionID ?? "_"
-        ].joined(separator: "|")
     }
 
     private func selectSource(_ accountID: String) {
@@ -1720,10 +1670,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
         ].joined(separator: "|")
     }
 
-    private func requestFailureMessage(_ reason: SeerRequestFailure) -> LocalizedStringResource {
-        reason.userMessage
-    }
-
     private var currentDownloadRecord: DownloadedMediaRecord? {
         guard let downloadRecord else { return nil }
         return appModel.downloads.records.first {
@@ -1780,115 +1726,6 @@ private func versionTitleText(_ displayLabel: String?) -> Text {
         return Text(verbatim: displayLabel)
     }
     return Text("Version", comment: "Generic label for a playback version/source with no distinguishing facts (resolution, edition, etc.) known.")
-}
-
-private struct PlozziOSSourceVersionControls: View {
-    let sources: [MediaSourceRef]
-    let selectedSourceID: String?
-    let versions: [MediaVersion]
-    let selectedVersionID: String?
-    let onSelectSource: (String) -> Void
-    let onSelectVersion: (String) -> Void
-    var loadVersions: MediaVersionInventoryLoader? = nil
-    @State private var isVersionPickerPresented = false
-
-    var body: some View {
-        HStack(spacing: 12) {
-            if sources.count > 1 {
-                Menu {
-                    ForEach(sources) { source in
-                        Button {
-                            onSelectSource(source.accountID)
-                        } label: {
-                            sourceSelectionLabel(
-                                source,
-                                selected: source.accountID == selectedSourceID
-                            )
-                        }
-                    }
-                } label: {
-                    sourceMenuLabel(selectedSource)
-                }
-                .buttonStyle(.bordered)
-            }
-
-            if versions.count > 1 {
-                Button {
-                    isVersionPickerPresented = true
-                } label: {
-                    Label {
-                        versionTitleText(selectedVersion?.displayLabel)
-                    } icon: {
-                        Image(systemName: "film.stack")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .popover(
-                    isPresented: $isVersionPickerPresented,
-                    attachmentAnchor: .rect(.bounds),
-                    arrowEdge: .top
-                ) {
-                    if let loadVersions {
-                        MediaVersionPicker(
-                            versions: versions, selectedVersionID: selectedVersionID,
-                            loadVersions: loadVersions, onSelect: onSelectVersion
-                        )
-                        .presentationCompactAdaptation(.popover)
-                    } else if let selectedVersion {
-                        PlozziOSVersionPickerPopover(
-                            versions: versions,
-                            selectedVersionID: selectedVersion.id,
-                            onSelectVersion: onSelectVersion
-                        )
-                        .presentationCompactAdaptation(.popover)
-                    }
-                }
-            }
-        }
-    }
-
-    private var selectedSource: MediaSourceRef? {
-        sources.first { $0.accountID == selectedSourceID }
-    }
-
-    private var selectedVersion: MediaVersion? {
-        versions.first { $0.id == selectedVersionID } ?? versions.first
-    }
-
-    private func sourceMenuLabel(
-        _ source: MediaSourceRef?
-    ) -> some View {
-        HStack(spacing: 8) {
-            if let provider = source?.providerKind {
-                ProviderBrandMark(
-                    provider: provider,
-                    size: 20,
-                    showsBackground: false
-                )
-            }
-            source.map { Text(verbatim: $0.displayName) } ?? Text("Server")
-        }
-    }
-
-    private func sourceSelectionLabel(
-        _ source: MediaSourceRef,
-        selected: Bool
-    ) -> some View {
-        HStack(spacing: 8) {
-            if let provider = source.providerKind {
-                ProviderBrandMark(
-                    provider: provider,
-                    size: 18,
-                    showsBackground: false
-                )
-            }
-            Text(source.displayName)
-            if selected {
-                Image(systemName: "checkmark")
-            }
-        }
-    }
-
 }
 
 struct PlozziOSVersionPickerPopover: View {
@@ -2026,62 +1863,6 @@ struct PlozziOSRequestPresentation: ViewModifier {
         confirmationItem = nil
         confirmationSeasons = nil
         confirmationContext = nil
-    }
-}
-
-private struct PlozziOSDownloadAction: View {
-    let item: MediaItem
-    let record: DownloadedMediaRecord?
-    let errorMessage: String?
-    let onDownload: () -> Void
-    let onPause: () -> Void
-    let onResume: () -> Void
-    let onRemove: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                if let record {
-                    statusControl(record)
-                } else {
-                    Button(action: onDownload) {
-                        Label("Download", systemImage: "arrow.down.circle")
-                    }
-                    .buttonStyle(.bordered)
-                }
-            }
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func statusControl(_ record: DownloadedMediaRecord) -> some View {
-        switch record.status {
-        case .queued:
-            Label("Queued", systemImage: "clock")
-            Button("Cancel", role: .destructive, action: onRemove)
-        case .preparing:
-            Label("Preparing on server", systemImage: "gearshape.2")
-            Button("Pause", action: onPause)
-        case .downloading:
-            ProgressView(value: record.fractionCompleted ?? 0)
-                .frame(maxWidth: 240)
-            Button("Pause", action: onPause)
-        case .paused:
-            Button("Resume Download", action: onResume)
-            Button("Remove", role: .destructive, action: onRemove)
-        case .failed:
-            Button("Try Download Again", action: onResume)
-            Button("Remove", role: .destructive, action: onRemove)
-        case .completed:
-            Label("Available Offline", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-            Button("Remove Download", role: .destructive, action: onRemove)
-        }
     }
 }
 

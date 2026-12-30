@@ -70,22 +70,6 @@ struct SimklIDs: Encodable, Equatable {
     var isEmpty: Bool { simkl == nil && imdb == nil && tmdb == nil && tvdb == nil && mal == nil && anilist == nil && anidb == nil }
 }
 
-struct SimklHistoryMovie: Encodable, Equatable {
-    var title: String?  // l10n:content — media title sent to Simkl, sourced from our own item metadata
-    var year: Int?
-    var ids: SimklIDs
-}
-
-struct SimklHistoryShow: Encodable, Equatable {
-    var title: String?  // l10n:content — media title sent to Simkl, sourced from our own item metadata
-    var year: Int?
-    var ids: SimklIDs
-}
-
-struct SimklHistoryEpisode: Encodable, Equatable {
-    var ids: SimklIDs
-}
-
 /// Body for `POST /sync/history`.
 struct SimklHistoryBody: Encodable, Equatable {
     var movies: [SimklHistoryMovieEntry]?

@@ -208,23 +208,6 @@ private struct NowPlayingCardButtonStyle: ButtonStyle {
     }
 }
 
-/// A simple non-interactive progress indicator (the mini-player and Now Playing
-/// scrubber share it). Seeking is done via on-screen buttons / the remote's
-/// change-playback-position command.
-struct ProgressBar: View {
-    let fraction: Double
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Rectangle().fill(.white.opacity(0.2))
-                Rectangle().fill(.tint)
-                    .frame(width: geo.size.width * max(0, min(1, fraction)))
-            }
-        }
-    }
-}
-
 extension AudioPlaybackController {
     /// 0...1 progress of the current track, safe when duration is unknown.
     var progressFraction: Double {

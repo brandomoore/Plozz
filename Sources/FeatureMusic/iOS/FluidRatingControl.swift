@@ -370,18 +370,6 @@ struct RatingBubbleContent: View {
     }
 }
 
-/// Row "…" menu presentation: the shared body in a system popover. (A system
-/// popover can't animate its own size — that's why the player uses a custom
-/// overlay instead — but for a one-off menu action the snap is acceptable.)
-struct RatingPopoverContent: View {
-    let rating: Double?
-    let onSet: (Double?) -> Void
-    var body: some View {
-        RatingBubbleContent(rating: rating, onSet: onSet)
-            .presentationCompactAdaptation(.popover)
-    }
-}
-
 /// Publishes the player rating star's bounds so the morph root can anchor the
 /// sticky rating bubble above it (the bubble must be hosted by a screen-spanning
 /// ancestor so it can catch outside taps and animate its own height).

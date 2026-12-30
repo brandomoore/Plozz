@@ -39,10 +39,6 @@ public final class KeychainLastFmTokenStore: LastFmTokenStoring, @unchecked Send
     public func save(_ tokens: LastFmTokens) throws { try box.save(tokens) }
     public func clear() throws { try box.clear() }
 }
-
-public enum LastFmTokenStoreError: Error, Equatable {
-    case unexpectedStatus(OSStatus)
-}
 #endif
 
 /// In-memory token store for tests/previews.

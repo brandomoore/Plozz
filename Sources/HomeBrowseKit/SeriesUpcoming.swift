@@ -380,26 +380,6 @@ public enum SeriesUpcoming {
         relativeDay(date, from: now, calendar: calendar) != nil
     }
 
-    /// The plural form used for a repeating day ("Fridays").
-    ///
-    /// The weekday name comes from a `DateFormatter`, not `Calendar.weekdaySymbols`:
-    /// a `Calendar` built by identifier carries no locale, so its symbols are the
-    /// *abbreviated* ones and this produced "Fris". Pluralising by appending "s" is
-    /// English-shaped and is the fallback until the string is localized properly.
-    /// The full weekday name for a `Calendar` weekday index (1 = Sunday).
-    private static func weekdayName(_ weekday: Int) -> String {
-        let symbols = weekdayNameFormatter.weekdaySymbols ?? []
-        guard symbols.count == 7 else { return "" }
-        return symbols[max(0, min(6, weekday - 1))]
-    }
-
-    private static func pluralWeekday(_ weekday: Int) -> String {
-        let symbols = weekdayNameFormatter.weekdaySymbols ?? []
-        guard symbols.count == 7 else { return "" }
-        let symbol = symbols[max(0, min(6, weekday - 1))]
-        return symbol.hasSuffix("s") ? symbol : symbol + "s"
-    }
-
     /// Supplies full, locale-aware weekday names.
     private static let weekdayNameFormatter: DateFormatter = {
         let f = DateFormatter()
