@@ -8,7 +8,8 @@ titles in different layouts. The arrangement follows the profile through
 
 ## Sub-features
 
-- `home-browse` Open a title, browse a whole row, jump into a [library](libraries.md) or tune a [live channel](live-tv.md).
+- `home-browse` Open a title, jump into a [library](libraries.md) or tune a [live channel](live-tv.md).
+- `home-see-all` Browse past a row's preview, sort or filter the full row and return to your place on Home.
 - `home-hero` Choose what gets featured, how often it changes and whether trailers play automatically.
 - `home-showcase` On Apple TV, browse Classic rows or see a large Showcase preview as you move between cards.
 - `home-presets` Follow the server's Home layout or start with shared rows across libraries.
@@ -31,10 +32,33 @@ Below it, resume from [Continue Watching](continue-watching.md), open a
 card for [details](movie-and-show-details.md), pick a **Libraries** tile
 or select a channel in **Live TV**.
 
-To see more than the preview, choose **See all** at the end of a row on
-Apple TV or select the heading with a chevron on iPhone, iPad or Mac.
-Not every row expands. **Upcoming** opens the full release calendar.
-Sorting or filtering an expanded custom row doesn't rewrite its saved rules.
+### See all titles in a row
+
+On Apple TV, move past the last card and choose **See all**. On iPhone,
+iPad or Mac, select the row heading when it has a chevron. This opens
+**that row**, not [Library → Browse](libraries.md#browse-within-a-library).
+For example, a row mixing two playlists still shows just their titles.
+Scroll for more, or sort and filter the whole row without changing its
+saved rules. On Apple TV, **Grid** or **List** carries over from Browse.
+Back from a title returns to the row, then Back returns to Home.
+
+- **Apple TV, iPhone and iPad:** A media row expands when there's more
+  to browse, not just because it fills the screen. **Recently Added** and
+  **Watchlist** preview up to 20 distinct titles. Exactly 20 isn't enough:
+  a 21st title must qualify. A duplicate or a watched title hidden from
+  Recently Added doesn't count. Custom rows also preview up to 20. They
+  can expand with fewer cards if a source still has another page to load.
+- **Continue Watching:** The combined row shows the full available queue
+  by default, so you can keep scrolling across it without **See all**.
+  A server's own row can have more pages.
+- **Mac:** With 11 or more loaded titles, even a complete media row such
+  as Continue Watching gets a chevron. This doesn't shorten the row.
+  A custom row can also expand with fewer cards.
+
+**Watchlist** opens your [saved titles](watchlist.md), not a new list.
+On Apple TV, iPhone and iPad, it uses the Watchlist page's sort and filters.
+**Upcoming** opens the release calendar even with just one release.
+**Libraries** and **Live TV** take you directly to a library or channel.
 
 ### Edit Home
 
@@ -154,11 +178,19 @@ the editor. Both should show Watchlist above Continue Watching, with Hero
 unchanged. On touch devices, dragging should move the preview without
 opening its settings. Hide a row and undo: it should return to its slot.
 
-Combine two small sources, each with a different unwatched movie, and
-include a known watched movie. Filter to unwatched movies and sort by
-runtime. Expect both unwatched movies, shortest first, and no watched
-movie in the preview, on Home and in the expanded grid. Change the grid
-sort, then reopen it: the saved sort should return.
+On Apple TV, iPhone or iPad, start with exactly 20 distinct titles in a
+test Watchlist. Expect no **See all** or chevron. Save one more. Home
+should still show 20 cards. Open the row, clear any filters and find the
+title missing from the preview. Remove the extra save and check that the
+shortcut disappears. On Mac, compare a Watchlist of 10 with one of 11:
+the chevron should appear at 11 even though all 11 cards are on Home.
+
+Combine two playlists with more than 20 distinct unwatched movies between
+them and one known watched movie. Filter to unwatched movies and sort by
+runtime, shortest first. Open the row and check both playlists contribute
+titles, but the watched movie is absent. Reverse the sort: the longest
+movie should now come first, even if it wasn't in the preview. Reopen the
+row from Home: the shortest should be first again.
 
 On Apple TV, set that row to **Featured** in Classic. Switch to Showcase
 and move between two posters. The large preview should follow each title
@@ -166,14 +198,16 @@ without opening details. Return to Classic: expect the same titles in the
 same order, back on Featured cards. Remove the row and confirm the movies
 are still in their libraries. Restore the original settings.
 
-The [touch check](../../.github/skills/plozz-verification/mobile.md) checks
-row order after reopening the editor. The [Apple TV check](../../.github/skills/plozz-verification/tv.md#focushost)
+The [touch checks](../../.github/skills/plozz-verification/mobile.md) cover
+reopening the editor and repeatedly opening a server row from its heading.
+The [Apple TV check](../../.github/skills/plozz-verification/tv.md#focushost)
 checks a saved sort and filter after relaunch. The TV host checks Featured
 card sizing and selection in Showcase, not the live preview's content.
 
 ```bash
 tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
-  -only-testing:PlozziOSInteractionTests/SettingsInteractionTests/testHomeRowNativeDragReordersAndPersists
+  -only-testing:PlozziOSInteractionTests/SettingsInteractionTests/testHomeRowNativeDragReordersAndPersists \
+  -only-testing:PlozziOSInteractionTests/ContinueWatchingDetailsInteractionTests/testServerFilmsHeaderWithHeroRemainsNavigableAcrossRepeatedPushes
 tools/xcbuild.sh tvos -scheme PlozzHomeFixtureTests test \
   -only-testing:PlozzHomeRemoteTests/SettingsWorkspaceRemoteTests/testSavedRowSortAndFilterUseNativeMenusAndSurviveRelaunch
 tools/xcbuild.sh tvos -scheme PlozzFocusTests test \

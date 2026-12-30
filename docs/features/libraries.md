@@ -42,7 +42,8 @@ show's details while online. Back returns to that title.
 ### Browse within a library
 
 - **Recommended** shows rows for this library, such as Continue Watching
-  and Recently Added. Switch to **Browse** for the catalog.
+  and Recently Added. [See all on Home](home.md#see-all-titles-in-a-row)
+  expands just the selected row. Choose **Browse** for the library's catalog.
 - **Browse:** Use **Sort** and **Filter** (**Sort and Filter** on Mac).
   Where supported, find duplicates or unmatched titles, sort by rating
   or last played, or combine **Unwatched** or **HDR** with genre and year.

@@ -8,7 +8,7 @@ leading edge without enlarging its posters. Accessibility text sizes keep a
 single column.
 
 On Apple TV, choose **List** beside the browse controls in a library, on a
-Home row's **View All** page, or in Watchlist. The profile remembers one
+Home row's **See all** page, or in Watchlist. The profile remembers one
 choice across all three, whether you open Watchlist from navigation or Home.
 **Grid** is the default; Recommended keeps its own layout.
 Move up or down to preview a title, select it to open it, or press and hold
@@ -28,7 +28,7 @@ cards. Search keeps its mixed layout for titles, people and music.
 ## Browse by tag
 
 Select a tag on a title's details page to open the same sortable, filterable
-grid as **View All**. It shows other movies and series with that tag in the
+grid as **See all**. It shows other movies and series with that tag in the
 current profile's enabled libraries, combining matching copies across servers.
 Back returns to the title. Offline, tags remain visible as text.
 
@@ -222,6 +222,14 @@ library scan is added to ordinary paging.
 
 ## Browsing Home rows
 
+For the viewer's route, see [See all titles in a row](../features/home.md#see-all-titles-in-a-row).
+Sharing a grid doesn't mean sharing a query. On Apple TV with System focus,
+`NativeLibraryGrid` and `TVMediaGrid` both use `TVMediaGridView` and
+`NativeTVLibraryCell`. [LibraryBrowseViewModel](../../Sources/FeatureHomeCore/LibraryBrowseViewModel.swift)
+fills slots in the selected catalog. [HomeRowBrowseModel](../../Sources/HomeBrowseKit/HomeRowBrowseModel.swift)
+follows the original row's sources and order across TV, mobile and Mac.
+Mac custom rows use the shared `HomeContentPager` through `MacCustomRowPager`.
+
 Media rows have a title-chevron action on iPhone/iPad and a trailing **See all**
 card on Apple TV. The TV action is a separate native control, not a synthetic
 media item, and follows the rail's poster, landscape, or featured geometry.
@@ -239,17 +247,20 @@ before returning to the original Home action. Browser scrolling does not move
 Home's retained top navigation. See all uses native page push/pop animations;
 the retained Home rail keeps its own scroll position throughout the transition
 and restores focus to the original action.
-Browse actions appear only when the feed confirms additional eligible titles
-beyond the Home preview, not merely because the preview reaches its limit.
-Home requests one lookahead item in the existing bounded fetch; it does not
-probe every shelf again. Complete rows, including single-item shelves and
-uncapped Continue Watching snapshots, have no redundant browse action.
+On TV and mobile, media rows need overflow or a continuation, not just a
+full preview. Combined Recently Added and Watchlist use `HomeRowPreview`:
+20 distinct eligible titles fill the row; the next one enables browsing.
+Combined Continue Watching uses the available snapshot without setting
+overflow. A server shelf can supply its own continuation. Upcoming opens
+the calendar for any nonempty release row.
+
 On Mac, successfully loaded media rows with more than ten titles offer the
 title-chevron action even when the entire row is already loaded. This threshold
 changes only the heading action; it does not shorten the rail or change its fetch
-limit. Rows with ten or fewer titles, loading/failed rows, Libraries, and Live TV
-have no new action. Mac Related headings follow the same threshold and open all
-currently resolved related titles in the same grid, preserving their order,
+limit. Mac custom rows can also expand with fewer titles when there's another
+page or a Recently Added source supports a full inventory query. Libraries and
+Live TV have no row browser. Mac Related headings follow the same threshold
+and open all currently resolved related titles in the same grid, preserving their order,
 continuation cues, detail navigation, and profile/account scope.
 Watchlist previews the first 20 titles in its existing Home order. When there
 are more, TV pushes the existing Watchlist view beneath Home rather than switching

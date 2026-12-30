@@ -225,7 +225,7 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
 
     func testMovieRowHeaderRemainsNavigableAcrossRepeatedPushes() {
         executionTimeAllowance = 120
-        launch(["--browse-movies"])
+        launch(["--isolated-home", "--browse-movies"])
         assertMovieRowNavigation(title: "Recently Added")
     }
 
@@ -307,13 +307,13 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
 
     func testLibraryMovieRowHeaderRemainsNavigableAcrossRepeatedPushes() {
         executionTimeAllowance = 120
-        launch(["--browse-movies", "--browse-library-movies"])
+        launch(["--isolated-home", "--browse-movies", "--browse-library-movies"])
         assertMovieRowNavigation(title: "Recently Added in Movies")
     }
 
     func testServerFilmsHeaderWithHeroRemainsNavigableAcrossRepeatedPushes() {
         executionTimeAllowance = 180
-        launch(["--browse-movies", "--browse-server-films"])
+        launch(["--isolated-home", "--browse-movies", "--browse-server-films"])
         XCTAssertTrue(app.buttons["home-hero-artwork-detail"].waitForExistence(timeout: 10))
         assertMovieRowNavigation(title: "Films")
     }
