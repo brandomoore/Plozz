@@ -38,8 +38,10 @@ The personal release calendar for shows with viewing history and movies saved
 to a watchlist or personally requested. A release date does not mean the title
 is available to play.
 
-**Coming Soon**:
-The Home row previewing the next announced releases from Upcoming.
+**Upcoming row**:
+A Home preview of the next matching release for each title. A profile can have
+several Upcoming rows with different categories. **Coming Soon** is a legacy
+source for older custom rows, not a separate choice when adding a row.
 
 **Section layout**:
 The visual presentation of a section's content, such as posters, landscape cards,

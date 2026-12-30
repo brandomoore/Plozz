@@ -43,10 +43,10 @@ varies by device and build.
 
 | Feature | What people do |
 | --- | --- |
-| Home | Browse featured titles and trailers; arrange, filter and customize rows |
+| [Home](home.md) | Pick something to watch, choose featured titles, arrange rows or build your own from several sources |
 | [Continue Watching](continue-watching.md) | Resume across libraries, find the next episode or dismiss a title |
 | [Search](search.md) | Find something to watch or listen to across servers, or browse Discover before typing |
-| Libraries | Browse, sort and filter across sources or within one; open collections, playlists and folders |
+| [Libraries](libraries.md) | Browse one library or all together, sort and filter titles, customize recommendations and open collections, playlists or folders |
 | [Movie & Show Details](movie-and-show-details.md) | Explore episodes, ratings, guidance, trailers and extras. Discover related titles or open a cast member's page to see their other work |
 | [Seerr Requests](seerr-requests.md) | Connect Seerr to request missing movies, shows or seasons and follow their status |
 | Upcoming | Find scheduled episodes and distinguish previews from playable copies |

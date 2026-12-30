@@ -25,7 +25,7 @@ Look under **Theme**, **Cards** or **Artwork**. On Mac these are sections
 in the same pane. In **Cards**, look for **Display Size** and **Customize
 labels** (**Card labels** on Mac).
 
-To change Home itself, use **Settings → Customize Home** on Apple TV or
+To [edit Home](home.md#edit-home), use **Settings → Customize Home** on Apple TV or
 **Settings → Edit Home** on iPhone, iPad and Mac. Some choices belong to
 the feature, like [Continue Watching](continue-watching.md) playback details,
 **Ratings & spoilers** or [subtitle styling](subtitles.md).

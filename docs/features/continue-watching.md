@@ -16,10 +16,10 @@ can be the next episode waiting for you, not a lost resume point.
 
 ## How to get to it (user POV)
 
-- **[Home](navigation.md) → Continue Watching:** Select a card to open details by default.
+- **[Home](home.md) → Continue Watching:** Select a card to open details by default.
   An episode opens its series. Choose **Resume** to continue. On Apple TV,
   Play/Pause plays the focused card regardless of the selection setting.
-- **Settings → [Customize Home or Edit Home](appearance.md) → Continue Watching:**
+- **Settings → [Customize Home or Edit Home](home.md#edit-home) → Continue Watching:**
   Choose **Play** to skip details. Look for **Center button action** on
   Apple TV, **Tap action** on iPhone and iPad, or **When selecting an item**
   on Mac. Adjust **Include Next Up**, artwork, labels and playback details here.
@@ -28,8 +28,8 @@ can be the next episode waiting for you, not a lost resume point.
   back to Home. The tab needs another eligible title and must be enabled
   in **Player tabs** (on by default).
 - The Home hero, widgets, Apple TV Top Shelf and CarPlay can also offer
-  titles. **Library → Recommended** has its own row controls. Offline
-  Home on Mac uses unfinished downloads.
+  titles. **[Library → Recommended](libraries.md#customize-a-library)** has
+  its own row controls. Offline Home on Mac uses unfinished downloads.
 
 ## Driving it with Plozz
 

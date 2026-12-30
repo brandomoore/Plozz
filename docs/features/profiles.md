@@ -14,14 +14,14 @@ Plozz profile on different devices without sharing every device setting.
 - `profiles-apple-tv` Share the household's Plozz profiles. Each Apple TV user can remember a different selection from that list.
 - `profiles-sources` Choose accounts and libraries for each profile. One Plozz profile can use a Plex Home user on one server and a Jellyfin or Emby login on another.
 - `profiles-access` Lock a profile or protect household changes with a parental PIN.
-- `profiles-preferences` Personalize Home, [navigation](navigation.md), [appearance](appearance.md) and playback. [Sync & Recovery](sync-and-recovery.md) explains what follows you to another device.
+- `profiles-preferences` Personalize [Home](home.md), [navigation](navigation.md), [appearance](appearance.md) and playback. [Sync & Recovery](sync-and-recovery.md) explains what follows you to another device.
 
 ## How to get to it (user POV)
 
 ### Set up a profile
 
 On first launch or when adding a profile, you can choose sources and
-libraries, connect [Seerr](seerr-requests.md) if offered and pick a
+[libraries](libraries.md), connect [Seerr](seerr-requests.md) if offered and pick a
 [theme](appearance.md). On Apple TV, choose a [navigation style](navigation.md)
 after the theme. When adding a profile, you can also protect it with a PIN.
 

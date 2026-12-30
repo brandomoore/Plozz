@@ -46,8 +46,8 @@ choose which tabs appear **inside** your libraries and in what order.
 
 The arrangement applies to all libraries in this profile. Each library
 shows only the tabs it supports. If none would be visible, **Browse**
-stays available. The rows inside **Recommended** are set per library,
-not by the tab order.
+stays available. The rows inside **Recommended** are
+[set per library](libraries.md#customize-a-library), not by the tab order.
 
 ## Driving it with Plozz
 
