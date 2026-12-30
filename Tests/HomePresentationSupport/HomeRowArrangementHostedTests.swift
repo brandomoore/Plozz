@@ -536,7 +536,7 @@ extension HomeRowArrangementHostedTests {
                     .environment(\.plozzCardStyle, .borderless)
                     .environment(\.horizontalSizeClass, width > 600 ? .regular : .compact)
             } inspect: { window in
-                let text = try await self.capture(window, name: "Upcoming poster groups \(width)")
+                let text = try await self.capture(window, name: "Upcoming poster groups \(width)", scale: 2)
                 let frames = try titles.map { title in
                     try XCTUnwrap(text.first { $0.0 == title }, title).1
                 }
@@ -552,7 +552,7 @@ extension HomeRowArrangementHostedTests {
                 } else {
                     XCTAssertEqual(frames[4].midY, frames[0].midY, accuracy: 0.005)
                 }
-                XCTAssertTrue(text.contains { $0.0.contains("S1") && $0.0.contains("E1") })
+                XCTAssertTrue(text.contains { $0.0.contains("Series premiere") }, "\(text.map(\.0))")
             }
         }
     }
@@ -2354,11 +2354,21 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     let renderer = ImageRenderer(content: content)
                     renderer.scale = 2
                     let image = try XCTUnwrap(renderer.uiImage)
+                    let sheet = try XCTUnwrap(image.cgImage)
                     let request = VNRecognizeTextRequest()
                     request.recognitionLevel = .accurate
                     request.recognitionLanguages = ["en-US"]
-                    try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
-                    let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+                    request.minimumTextHeight = 0.001
+                    let titles = CardCaptionSettingsPage.allCases.map { String(localized: $0.title) }
+                    request.customWords = titles + ["Recently Added"]
+                    // Overlapping crops keep small headings legible without splitting them at a seam.
+                    let text = try (0..<3).flatMap { index -> [String] in
+                        let band = try XCTUnwrap(sheet.cropping(to: CGRect(
+                            x: 0, y: sheet.height * index / 4, width: sheet.width, height: sheet.height / 2
+                        )))
+                        try VNImageRequestHandler(cgImage: band).perform([request])
+                        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                    }.joined(separator: " ")
                     for page in CardCaptionSettingsPage.allCases {
                         XCTAssertTrue(text.contains(String(localized: page.title)), "\(page): \(text)")
                     }
@@ -2715,7 +2725,9 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 .environment(\.plozzMetrics, .touch(density: .standard))
                 #endif
         } inspect: { window in
-            let lines = try await self.capture(window, name: "Home section load warning")
+            let lines = try await self.capture(
+                window, name: "Home section load warning", scale: window.traitCollection.displayScale
+            )
             let text = lines.map(\.0).joined(separator: " ")
             XCTAssertTrue(text.contains("Top picks"), text)
             XCTAssertTrue(text.contains("Living room server"), text)
@@ -3055,7 +3067,8 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             #endif
         } inspect: { window in
             func previewScroll(_ view: UIView) -> UIScrollView? {
-                if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height + 1 {
+                if let scroll = view as? UIScrollView,
+                   scroll.contentSize.height > scroll.bounds.inset(by: scroll.adjustedContentInset).height {
                     return scroll
                 }
                 return view.subviews.lazy.compactMap(previewScroll).first
@@ -3674,7 +3687,9 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 .frame(width: SettingsFormMetrics.pageWidth)
                 #endif
         } inspect: { window in
-            let lines = try await self.capture(window, name: "Home Add row empty state")
+            let lines = try await self.capture(
+                window, name: "Home Add row empty state", scale: window.traitCollection.displayScale
+            )
             let text = lines.map(\.0).joined(separator: " ")
             XCTAssertTrue(text.contains("Custom row"), text)
             XCTAssertFalse(text.contains("Upcoming row"), text)
@@ -5392,20 +5407,33 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         let visibility = HomeLibraryVisibilityModel(store: store)
         visibility.useRowDefaults(.combined)
         visibility.setMergeNextUpIntoContinueWatching(true)
-        try await withWindow {
+        func settings(_ page: SettingsSearchPage) -> some View {
             NavigationStack {
                 PlozziOSHomeSettingsView(
                     hero: HeroSettingsModel(store: InMemoryHeroSettingsStore()),
                     heroBackground: HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore()),
                     cards: CardStyleSettingsModel(),
-                    visibility: visibility, accounts: []
+                    visibility: visibility, accounts: [], searchPage: page
                 )
             }
+        }
+        try await withWindow {
+            settings(.home)
         } inspect: { window in
-            let lines = try await self.capture(window, name: "Mobile Home artwork without duplicate merge toggle")
+            let lines = try await self.capture(window, name: "Mobile Home customization destinations")
             let text = lines.map(\.0).joined(separator: " ")
-            XCTAssertTrue(text.contains("Reorder"), text)
             XCTAssertTrue(text.contains("Hero"), text)
+            XCTAssertTrue(text.contains("Rows"), text)
+            XCTAssertFalse(text.contains("Add row"), text)
+            XCTAssertFalse(text.contains("Artwork"), text)
+            XCTAssertFalse(text.contains("Include Next Up"), text)
+        }
+        try await withWindow {
+            settings(.homeRows)
+        } inspect: { window in
+            let lines = try await self.capture(window, name: "Mobile Home rows", scale: 2)
+            let text = lines.map(\.0).joined(separator: " ")
+            XCTAssertTrue(text.contains("Edit"), text)
             XCTAssertTrue(text.contains("Continue Watching"), text)
             XCTAssertTrue(text.contains("Add row"), text)
             XCTAssertFalse(text.contains("Artwork"), text)
@@ -5414,10 +5442,14 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             XCTAssertTrue(store.load().mergeNextUpIntoContinueWatching)
 
             visibility.setGlobalRowEnabled(false, for: .continueWatching)
-            let hidden = try await self.capture(window, name: "Mobile Home with Continue Watching hidden")
+            let hidden = try await self.capture(
+                window, name: "Mobile Home with Continue Watching hidden", scale: 2,
+                beforeCapture: { try self.scrollToBottom(window) }
+            )
             let hiddenText = hidden.map(\.0).joined(separator: " ")
             XCTAssertFalse(hiddenText.contains("Artwork"), hiddenText)
-            XCTAssertFalse(hiddenText.contains("CONTINUE WATCHING"), "Do not leave an empty section for a hidden row.")
+            XCTAssertTrue(hiddenText.contains("Continue Watching settings"), hiddenText)
+            XCTAssertFalse(hidden.contains { $0.0.localizedCaseInsensitiveCompare("Continue Watching") == .orderedSame }, hiddenText)
             XCTAssertFalse(hiddenText.contains("Include Next Up"), hiddenText)
             XCTAssertTrue(store.load().mergeNextUpIntoContinueWatching)
         }
@@ -5435,9 +5467,9 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 PlozziOSAllScreensSettingsView(contentRatings: ratings, spoilers: spoilers)
             }
         } inspect: { window in
-            let before = try await self.capture(window, name: "All screens settings")
+            let before = try await self.capture(window, name: "Ratings & spoilers settings")
             let text = before.map(\.0).joined(separator: " ")
-            XCTAssertTrue(text.contains("All screens"), text)
+            XCTAssertTrue(text.contains("Ratings & spoilers"), text)
             XCTAssertTrue(text.contains("Show content ratings"), text)
             XCTAssertTrue(text.localizedCaseInsensitiveContains("Spoiler Protection"), text)
             XCTAssertTrue(text.contains("Protect unwatched episodes"), text)
@@ -5453,16 +5485,16 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             XCTAssertTrue(control.isOn)
             control.setOn(false, animated: false)
             control.sendActions(for: .valueChanged)
-            let after = try await self.capture(window, name: "All screens ratings off")
+            let after = try await self.capture(window, name: "Ratings & spoilers ratings off")
             XCTAssertFalse(store.load())
             XCTAssertTrue(ContentRatingSettingsStore(defaults: defaults, namespace: "other").load())
-            XCTAssertTrue(after.contains { $0.0.contains("All screens") })
+            XCTAssertTrue(after.contains { $0.0.contains("Ratings & spoilers") })
             XCTAssertTrue(after.contains { $0.0.contains("Hide ratings until watched") })
             XCTAssertEqual(spoilers.settings, .default)
             let protect = try XCTUnwrap(controls.dropFirst().first)
             protect.setOn(true, animated: false)
             protect.sendActions(for: .valueChanged)
-            _ = try await self.capture(window, name: "All screens spoiler protection enabled")
+            _ = try await self.capture(window, name: "Ratings & spoilers protection enabled")
             XCTAssertTrue(SpoilerSettingsStore(defaults: defaults, namespace: "viewer").load().isEnabled)
             XCTAssertFalse(SpoilerSettingsStore(defaults: defaults, namespace: "other").load().isEnabled)
             XCTAssertFalse(store.load(), "Spoiler controls must not change content-rating badges.")
@@ -5657,7 +5689,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             XCTAssertEqual(offlineRequests, 1)
             let lines = try await self.capture(window, name: "Home customization with an offline server")
             let text = lines.map(\.0).joined(separator: " ")
-            XCTAssertTrue(text.contains("Reorder"), text)
+            XCTAssertTrue(text.contains("Rows"), text)
             XCTAssertTrue(text.contains("Hero"), text)
             XCTAssertFalse(text.contains("Available server"), "Whole-library controls belong in Settings > Libraries.")
             XCTAssertFalse(text.contains("Movies"), text)
@@ -5699,11 +5731,14 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 }
                 let requests = await provider.libraryRequests
                 XCTAssertEqual(requests, 1, title)
-                let lines = try await self.capture(window, name: "Home settings \(title)")
+                let lines = try await self.capture(window, name: "Hero library selection \(title)", scale: 2)
                 let text = lines.map(\.0).joined(separator: " ")
-                XCTAssertTrue(text.contains("Reorder"), text)
-                XCTAssertTrue(text.contains("Hero"), text)
+                XCTAssertTrue(text.contains("Random libraries"), text)
+                XCTAssertTrue(text.contains("All libraries on Home"), text)
                 XCTAssertTrue(text.contains(title), "Expected the active viewer's \(title): \(text)")
+                for (_, _, other) in updates where other != title {
+                    XCTAssertFalse(text.contains(other), text)
+                }
             }
         }
     }
@@ -5740,14 +5775,16 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             }
             let currentRequests = await current.libraryRequests
             XCTAssertEqual(currentRequests, 1)
-            let before = try await self.capture(window, name: "Current account libraries")
-            XCTAssertTrue(before.map(\.0).joined(separator: " ").contains("Reorder"))
+            let before = try await self.capture(window, name: "Current account libraries", scale: 2)
+            XCTAssertTrue(before.contains { $0.0.contains("Current movies") }, "\(before.map(\.0))")
             await delayed.resumeLibraries()
-            let after = try await self.capture(window, name: "Current libraries after stale failure")
+            let after = try await self.capture(window, name: "Current libraries after stale failure", scale: 2)
             let text = after.map(\.0).joined(separator: " ")
-            XCTAssertTrue(text.contains("Hero"), text)
+            XCTAssertTrue(text.contains("Random libraries"), text)
             XCTAssertTrue(text.contains("Current movies"), text)
             XCTAssertFalse(text.contains("Original movies"), text)
+            XCTAssertFalse(text.contains("Some libraries are"), text)
+            XCTAssertFalse(text.contains("Retry"), text)
         }
     }
     #endif
@@ -5920,7 +5957,9 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                         .padding(24)
                         .environment(\.dynamicTypeSize, size)
                 } inspect: { window in
-                    let lines = try await self.capture(window, name: "Home preset \(title) text size \(size)")
+                    let lines = try await self.capture(
+                        window, name: "Home preset \(title) text size \(size)", scale: window.traitCollection.displayScale
+                    )
                     let text = lines.map(\.0).joined(separator: " ")
                     let readable = text.replacingOccurrences(of: "- ", with: "")
                         .filter { $0.isLetter || $0.isWhitespace }
@@ -6368,12 +6407,18 @@ private struct HomeSettingsViewerHost: View {
     private let heroBackground = HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore())
     private let cards = CardStyleSettingsModel()
 
+    init(source: HomeSettingsAccountsFixture, visibility: HomeLibraryVisibilityModel) {
+        self.source = source
+        self.visibility = visibility
+        hero.settings.randomLibraryKeys = Set(source.accounts.map { "\($0.account.id):movies" })
+    }
+
     var body: some View {
         NavigationStack {
             PlozziOSHomeSettingsView(
                 hero: hero, heroBackground: heroBackground,
                 cards: cards,
-                visibility: visibility, accounts: source.accounts
+                visibility: visibility, accounts: source.accounts, searchPage: .heroLibraries
             )
         }
     }

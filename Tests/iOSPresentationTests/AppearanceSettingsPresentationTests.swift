@@ -99,16 +99,18 @@ final class AppearanceSettingsPresentationTests: XCTestCase {
             for palette in [ThemePalette.dark, .light] {
                 try await mount(width: width, palette: palette) { window, _ in
                     let frames = try self.textFrames(window)
-                    for title in ["System", "Light", "Dark", "Black", "Gradient Backgrounds", "Liquid Glass", "Music player"] {
+                    for title in ["Gradient Backgrounds", "Liquid Glass", "Music player"] {
                         XCTAssertNotNil(frames[title], "\(title) at width \(width)")
                     }
-                    let light = try XCTUnwrap(frames["Light"])
-                    let dark = try XCTUnwrap(frames["Dark"])
-                    if width < 600 {
-                        XCTAssertGreaterThan(light.minY, dark.maxY, "Phone previews use two rows")
-                    } else {
-                        XCTAssertEqual(dark.midY, light.midY, accuracy: 4, "Wide panes use a single preview row")
+                    let previews = try await self.themeFrames(window)
+                    let titles = try ["Black", "Dark", "Light", "System"].map {
+                        try XCTUnwrap(previews[$0], "\($0) at width \(width)")
                     }
+                    for (left, right) in zip(titles, titles.dropFirst()) {
+                        XCTAssertLessThan(left.maxX, right.minX)
+                        XCTAssertEqual(left.midY, right.midY, accuracy: 4, "Previews share a horizontal strip")
+                    }
+                    XCTAssertLessThan(titles[0].maxY, try XCTUnwrap(frames["Gradient Backgrounds"]).minY)
                     let music = try XCTUnwrap(frames["Music player"])
                     XCTAssertGreaterThan(music.minY, try XCTUnwrap(frames["Liquid Glass"]).maxY)
                     let attachment = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
@@ -123,7 +125,7 @@ final class AppearanceSettingsPresentationTests: XCTestCase {
                         x: 0, y: max(-scroll.adjustedContentInset.top,
                                      scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
                     ), animated: false)
-                    try await Task.sleep(for: .milliseconds(150))
+                    try await waitForHostedLayout(window)
                     let bottom = try self.textFrames(window)
                     let cards = try XCTUnwrap(bottom["Cards"])
                     let artwork = try XCTUnwrap(bottom["Artwork"])
@@ -142,16 +144,20 @@ final class AppearanceSettingsPresentationTests: XCTestCase {
         try await mount(width: 390, palette: .dark, textSize: .accessibility3) { window, _ in
             let scroll = try self.scrollView(window)
             XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1)
+            let previews = try await self.themeFrames(window)
+            for title in ["System", "Light", "Dark", "Black"] {
+                XCTAssertNotNil(previews[title], "\(title) must remain reachable at accessibility sizes")
+            }
             var found = Set<String>()
             for _ in 0..<18 {
                 found.formUnion(try self.textFrames(window).keys)
                 let maximum = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
                 scroll.setContentOffset(CGPoint(x: 0, y: min(scroll.contentOffset.y + 400, maximum)), animated: false)
-                try await Task.sleep(for: .milliseconds(100))
+                try await waitForHostedLayout(window)
                 found.formUnion(try self.textFrames(window).keys)
                 if found.contains("Artwork"), found.contains("Circadian Mode") { break }
             }
-            for title in ["System", "Light", "Dark", "Black", "Music player", "Cards", "Artwork"] {
+            for title in ["Music player", "Cards", "Artwork"] {
                 XCTAssertTrue(found.contains(title), "\(title) must remain reachable at accessibility sizes")
             }
         }
@@ -161,10 +167,34 @@ final class AppearanceSettingsPresentationTests: XCTestCase {
         try await mount(width: 390, palette: .dark) { window, theme in
             for option in AppTheme.pickerOrder {
                 theme.theme = option
-                try await Task.sleep(for: .milliseconds(100))
-                XCTAssertNotNil(try self.textFrames(window)[String(localized: option.displayName)])
+                try await waitForHostedLayout(window)
+                let previews = try await self.themeFrames(window)
+                XCTAssertNotNil(previews[String(localized: option.displayName)])
             }
         }
+    }
+
+    private func themeFrames(_ window: UIWindow) async throws -> [String: CGRect] {
+        let black = try XCTUnwrap(textFrames(window)["Black"])
+        let strip = try XCTUnwrap(descendants(window).compactMap { $0 as? UIScrollView }
+            .filter { $0.convert($0.bounds, to: window).contains(black) }
+            .min { $0.bounds.height < $1.bounds.height })
+        let original = strip.contentOffset
+        defer { strip.setContentOffset(original, animated: false) }
+        let viewport = strip.convert(strip.bounds, to: window)
+        let end = strip.contentSize.width - strip.bounds.width + strip.adjustedContentInset.right
+        var frames: [String: CGRect] = [:]
+        while true {
+            for (title, frame) in try textFrames(window, within: viewport) {
+                frames[title] = frame.offsetBy(dx: strip.contentOffset.x, dy: 0)
+            }
+            let offset = strip.contentOffset.x
+            guard offset < end else { break }
+            strip.setContentOffset(CGPoint(x: min(end, offset + viewport.width / 2), y: original.y), animated: false)
+            try await waitForHostedLayout(window)
+            guard strip.contentOffset.x > offset else { break }
+        }
+        return frames
     }
 
     private func mount(
@@ -221,7 +251,7 @@ final class AppearanceSettingsPresentationTests: XCTestCase {
         [view] + view.subviews.flatMap(descendants)
     }
 
-    private func textFrames(_ window: UIWindow) throws -> [String: CGRect] {
+    private func textFrames(_ window: UIWindow, within region: CGRect? = nil) throws -> [String: CGRect] {
         window.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -239,12 +269,13 @@ final class AppearanceSettingsPresentationTests: XCTestCase {
         var frames: [String: CGRect] = [:]
         for result in request.results ?? [] {
             guard let text = result.topCandidates(1).first?.string else { continue }
-            frames[text] = CGRect(
+            let frame = CGRect(
                 x: result.boundingBox.minX * window.bounds.width,
                 y: (1 - result.boundingBox.maxY) * window.bounds.height,
                 width: result.boundingBox.width * window.bounds.width,
                 height: result.boundingBox.height * window.bounds.height
             )
+            if region?.contains(frame) != false { frames[text] = frame }
         }
         return frames
     }

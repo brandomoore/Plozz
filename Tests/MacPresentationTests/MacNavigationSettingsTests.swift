@@ -786,12 +786,18 @@ final class MacNavigationSettingsTests: XCTestCase {
         if split.isSubviewCollapsed(column) {
             try queueClick(window, at: NSPoint(x: 111, y: host.bounds.height - 26))
         }
-        while reorderGrip(Key.searchKey, in: host) == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
+        func searchRow() -> (NSTableView, CGRect)? {
+            host.layoutSubtreeIfNeeded()
+            guard !split.isSubviewCollapsed(column),
+                  let grip = reorderGrip(Key.searchKey, in: column),
+                  let table = grip.enclosingScrollView?.documentView as? NSTableView,
+                  let parent = host.superview, table.numberOfRows > 1 else { return nil }
+            let row = table.convert(table.rect(ofRow: 1), to: nil)
+            let center = parent.convert(CGPoint(x: row.midX, y: row.midY), from: nil)
+            return host.hitTest(center) === grip ? (table, row) : nil
         }
-        let grip = try XCTUnwrap(reorderGrip(Key.searchKey, in: host))
-        let table = try XCTUnwrap(grip.enclosingScrollView?.documentView as? NSTableView)
-        let row = table.convert(table.rect(ofRow: 1), to: nil)
+        while searchRow() == nil, ContinuousClock.now < deadline { await Task.yield() }
+        let (table, row) = try XCTUnwrap(searchRow())
         try await drag(window, from: CGPoint(x: row.midX, y: row.midY), by: row.height,
                        library: root, target: Key.homeKey)
         XCTAssertEqual(MacNavigationPlan(library: root).sections.enabled.first, Key.searchKey)

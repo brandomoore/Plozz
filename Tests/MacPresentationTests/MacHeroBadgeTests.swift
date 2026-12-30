@@ -70,28 +70,38 @@ func activeHeroCapture(_ window: NSPanel) async throws -> NSBitmapImageRep {
 
 @MainActor
 func heroControlFrame(_ id: String, in host: NSView, screenY: CGFloat) -> CGRect? {
+    heroControlFrame(in: host, screenY: screenY) { $0.accessibilityIdentifier?() == id }
+}
+
+@MainActor
+private func heroControlFrame(in host: NSView, screenY: CGFloat, matching matches: (AnyObject) -> Bool) -> CGRect? {
     guard let window = host.window else { return nil }
     host.layoutSubtreeIfNeeded()
     for x in stride(from: window.frame.minX, to: window.frame.maxX, by: MacPageLayout.headerHeight / 2) {
         let element = host.accessibilityHitTest(.init(x: x, y: screenY)) as AnyObject
-        if element.accessibilityIdentifier?() == id { return element.accessibilityFrame?() }
+        if matches(element) { return element.accessibilityFrame?() }
     }
     return nil
 }
 
 @MainActor
 func detailMorePoint(in host: NSView) async throws -> CGPoint {
+    try await detailActionPoint("More actions", in: host) { $0.accessibilityIdentifier?() == "detail-more-actions" }
+}
+
+@MainActor
+func detailActionPoint(_ name: String, in host: NSView, matching matches: (AnyObject) -> Bool) async throws -> CGPoint {
     let window = try XCTUnwrap(host.window)
     let deadline = ContinuousClock.now + .seconds(4)
     let hero = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
     let y = window.convertPoint(toScreen: .init(x: 0, y: host.bounds.height - hero + 24 + MacPageLayout.headerHeight / 2)).y
     repeat {
-        if let frame = heroControlFrame("detail-more-actions", in: host, screenY: y) {
+        if let frame = heroControlFrame(in: host, screenY: y, matching: matches) {
             return window.convertPoint(fromScreen: .init(x: frame.midX, y: frame.midY))
         }
         try await Task.sleep(for: .milliseconds(20))
     } while ContinuousClock.now < deadline
-    XCTFail("Missing More actions in the series hero")
+    XCTFail("Missing \(name) in the detail hero")
     throw AppError.invalidResponse
 }
 

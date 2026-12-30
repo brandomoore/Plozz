@@ -41,11 +41,15 @@ final class HomeRailPrefetchPerformanceTests: XCTestCase {
         defer { fixture.close() }
         let before = PlozziOSHomeMediaRail.artworkPrefetchSourceBuildCount
         for _ in 0..<4 { try await fixture.update() }
+        fixture.state.items[0].seriesID = "replacement-series"
+        try await fixture.update()
+        fixture.state.items[0].fallbackArtworkURL = fixture.alternateArtwork
+        try await fixture.update()
+        try await waitForHostedLayout(fixture.window)
         XCTAssertEqual(PlozziOSHomeMediaRail.artworkPrefetchSourceBuildCount, before)
 
         let changes: [() -> Void] = [
-            { fixture.state.items[0].seriesID = "replacement-series" },
-            { fixture.state.items[0].fallbackArtworkURL = fixture.alternateArtwork },
+            { fixture.state.items[0].id = "replacement-episode" },
             { fixture.state.items[0].sourceAccountID = "replacement-account" },
             { fixture.app.settings.cardStyle.artwork = ArtworkSettings(preference: .online) },
             { fixture.app.metadataProviderSettingsModel.settings.preferOnlineArtwork.toggle() }

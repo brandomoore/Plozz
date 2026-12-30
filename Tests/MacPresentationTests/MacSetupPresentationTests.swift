@@ -630,7 +630,13 @@ final class MacSetupPresentationTests: XCTestCase {
         })
         parent.orderBack(nil)
         parent.makeKey()
-        defer { parent.close() }
+        defer {
+            if let sheet = parent.attachedSheet {
+                sheet.makeFirstResponder(nil)
+                parent.endSheet(sheet)
+            }
+            parent.close()
+        }
         try await waitForSheet(parent, open: true)
         let window = try XCTUnwrap(parent.attachedSheet)
         let host = try XCTUnwrap(window.contentView)
@@ -655,22 +661,22 @@ final class MacSetupPresentationTests: XCTestCase {
         @Bindable var entry = PINEntryFixture()
         let host = NSHostingView(rootView: MacPINField("PIN", pin: $entry.value, variableLength: true)
             .padding(24).macSheetSurface().frame(width: 460, height: 200)
-            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark)
+            .transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
-        let window = keyboardFixtureWindow(size: .init(width: 460, height: 200))
+        let window = heroActionPanel(size: .init(width: 460, height: 200))
         window.contentView = host
-        window.orderBack(nil)
-        window.makeKey()
-        defer { window.close() }
-        await Task.yield()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.makeFirstResponder(nil); window.close() }
+        try await waitFor("The PIN window did not become key") { window.isKeyWindow }
         host.layoutSubtreeIfNeeded()
         try click(window, at: .init(x: 161, y: 90))
-        await Task.yield()
-        try await waitFor("Clicking a PIN slot should focus the editor") { window.firstResponder is NSTextView }
-        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        try await waitForPINFocus(in: window, host: host)
+        let field = try XCTUnwrap(firstView(NSSecureTextField.self, in: host))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
         func slotCaret(in view: NSView) -> NSTextInsertionIndicator? {
-            guard view !== editor else { return nil }
-            if let caret = view as? NSTextInsertionIndicator { return caret }
+            guard view !== field, view !== editor, !view.isHiddenOrHasHiddenAncestor else { return nil }
+            if let caret = view as? NSTextInsertionIndicator, caret.automaticModeOptions.isEmpty { return caret }
             for child in view.subviews {
                 if let caret = slotCaret(in: child) { return caret }
             }
@@ -694,12 +700,19 @@ final class MacSetupPresentationTests: XCTestCase {
             entry.value == "012345" && editor.bounds.width > initialWidth
         }
         try await captureCaret("PIN-six", expectedX: 355)
+        let sixDigitWidth = editor.bounds.width
         editor.deleteBackward(nil)
-        try await waitFor("Delete should remove one digit") { entry.value == "01234" }
+        try await waitFor("Delete should remove one digit") {
+            host.layoutSubtreeIfNeeded()
+            return entry.value == "01234" && editor.bounds.width < sixDigitWidth
+        }
         editor.insertText("6789", replacementRange: editor.selectedRange())
         try await waitFor("Long server PIN was truncated") { entry.value == "012346789" }
         XCTAssertTrue(window.firstResponder === editor)
-        try await waitFor("Standard secure entry should use only its own caret") { slotCaret(in: host) == nil }
+        try await waitFor("Standard secure entry should use only its own caret") {
+            host.layoutSubtreeIfNeeded()
+            return field.currentEditor() === editor && window.firstResponder === editor && slotCaret(in: host) == nil
+        }
         editor.selectAll(nil)
         editor.insertText("02", replacementRange: editor.selectedRange())
         try await waitFor("Replacement must return to four slots") { entry.value == "02" && editor.bounds.width == initialWidth }
@@ -2378,7 +2391,10 @@ final class MacSetupPresentationTests: XCTestCase {
         root.home.setGlobalRowEnabled(false, for: .continueWatching)
         PlozzMacApp.hostedWindow.session = session
         defer { session.cancelPreparation(); session.closePlayer(); PlozzMacApp.hostedWindow.session = nil; root.deactivate() }
-        try await waitFor("Missing browser window") { session.playbackWindow?.toolbar?.isVisible == true }
+        func browsingControlsVisible() -> Bool {
+            session.playbackWindow?.standardWindowButton(.closeButton)?.isHidden == true
+        }
+        try await waitFor("Missing browser window", until: browsingControlsVisible)
         let window = try XCTUnwrap(session.playbackWindow)
         let host = try XCTUnwrap(window.contentView)
         let originalFrame = window.frame
@@ -2589,13 +2605,13 @@ final class MacSetupPresentationTests: XCTestCase {
         try await swapPanel(to: .lyrics)
         try click(window, at: CGPoint(x: 118, y: host.bounds.height - 28))
         try await waitFor("Minimizing lyrics didn't restore the dock") {
-            session.musicPanel == nil && window.toolbar?.isVisible == true
+            session.musicPanel == nil && browsingControlsVisible()
         }
         try click(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 20))
         try await waitFor("Expanding the dock didn't restore lyrics") { session.musicPanel == .lyrics }
         try await captureLyrics("NowPlaying-RestoredLyrics", activeY: 306)
         XCTAssertFalse(session.allowsLyricsFallback)
-        XCTAssertNotEqual(window.toolbar?.isVisible, true)
+        XCTAssertEqual(window.standardWindowButton(.closeButton)?.isHidden, false)
         XCTAssertTrue(session.player === player)
         XCTAssertEqual(session.queue, tracks)
         try click(window, at: CGPoint(x: host.bounds.midX + 60, y: host.bounds.height - 365))
@@ -2681,7 +2697,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try await captureTravel("NowPlaying-Closing")
         try await waitFor("Minimize didn't dismiss Now Playing") { session.musicPanel == nil }
         try await waitFor("Minimize didn't restore the dock") { self.timeline(in: host) != nil }
-        try await waitFor("Minimize didn't restore the browser toolbar") { window.toolbar?.isVisible == true }
+        try await waitFor("Minimize didn't restore the browser controls", until: browsingControlsVisible)
         XCTAssertTrue(session.player === next)
         XCTAssertEqual(session.queueIndex, 1)
         let dockSlider = try XCTUnwrap(timeline(in: host))
@@ -2894,18 +2910,29 @@ final class MacSetupPresentationTests: XCTestCase {
             XCTAssertEqual(winner.engine.volume, 0)
         }
         try await navigate("Go to Album", query: "ParentId=coast")
-        let compactWidth = 460 + sidebar.convert(sidebar.bounds, to: host).maxX
-        for width in [980, compactWidth] {
-            window.setContentSize(.init(width: width, height: 680))
-            _ = try await renderedPoint("North Shore", in: host)
-            let album = try renderedShelf(host)
-            try attach(album, name: "Music-Album-\(Int(width))")
+        func checkAlbum(in view: NSView, compact: Bool) async throws {
+            _ = try await renderedPoint("North Shore", in: view)
+            let album = try renderedShelf(view)
+            try attach(album, name: "Music-Album-\(Int(view.bounds.width))")
             let labels = try recognizedLabels(in: album)
             XCTAssertTrue(labels.contains { $0.contains("Play") }, "\(labels)")
-            XCTAssertEqual(labels.contains { $0.contains("Shuffle") }, width != compactWidth, "\(labels)")
+            XCTAssertEqual(labels.contains { $0.contains("Shuffle") }, !compact, "\(labels)")
         }
-        window.setContentSize(.init(width: 980, height: 680))
-        _ = try await renderedPoint("North Shore", in: host)
+        try await checkAlbum(in: host, compact: false)
+        do {
+            let route = MacMusicRoute(accountID: root.account.id, sectionID: try XCTUnwrap(session.playingMusicSectionID),
+                                      target: .album(try XCTUnwrap(session.playingTrack?.linkedAlbum)))
+            let compact = NSHostingView(rootView: MacLinkedMusicPage(route: route)
+                .background { MacPageBackground() }
+                .environment(session).macAppearance(session.appearance)
+                .environment(\.locale, Locale(identifier: "en_US")).environment(\.appearsActive, true))
+            compact.sizingOptions = []
+            let panel = offscreenWindow(size: .init(width: 760 - 300, height: 680))
+            panel.contentView = compact
+            panel.orderBack(nil)
+            defer { panel.close() }
+            try await checkAlbum(in: compact, compact: true)
+        }
         try await navigate("Go to Artist", query: "ArtistIds=june")
         session.closePlayer()
         await winner.stop()?.value
@@ -5111,7 +5138,7 @@ final class MacSetupPresentationTests: XCTestCase {
         home.setGlobalRowEnabled(false, for: .watchlist)
         let window = keyboardFixtureWindow(size: .init(width: 760, height: 480))
         let host = try mountHomeEditor(session, in: window)
-        defer { window.close() }
+        defer { window.makeFirstResponder(nil); window.contentView = nil; window.close() }
         for confirm in [false, true] {
             try await chooseHomeOption("Match server", in: host) { menu in
                 XCTAssertNotNil(menu.item(withTitle: "Combined rows"))
@@ -5330,7 +5357,10 @@ final class MacSetupPresentationTests: XCTestCase {
         let mark = Text(verbatim: "OCEAN\nCURRENTS").font(.system(size: 58, weight: .black, design: .rounded))
             .multilineTextAlignment(.center).foregroundStyle(.yellow).padding(8)
         try XCTUnwrap(ImageRenderer(content: mark).nsImage?.tiffRepresentation).write(to: logo)
-        _ = try await library.artwork.image(url: logo, maxPixels: 560, library: library)
+        let wordmark = try await library.artwork.image(url: logo, maxPixels: 920, library: library)
+        let prepared = try XCTUnwrap(MacPreparedLogo.samples.sample(for: wordmark))
+        await prepared.resolve()
+        XCTAssertNotNil(prepared.value)
         library.continuing = (1...8).map { index in
             var episode = MediaItem(id: "ep\(index)", title: "Hidden coves", kind: .episode)
             episode.parentTitle = "Ocean currents"
@@ -6806,6 +6836,18 @@ final class MacSetupPresentationTests: XCTestCase {
         }
     }
 
+    private func chooseHomeCommand(_ name: String, in window: NSWindow, at point: CGPoint) async throws {
+        try await choose(name, inspect: { menu in
+            XCTAssertEqual(menu.item(withTitle: "Refresh")?.keyEquivalent, "r")
+        }) {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+        }
+    }
+
     func testHomeMenuRefreshesCustomizesAndKeepsUpcomingOnItsOwnStack() async throws {
         let listener = try LoopbackHTTPServer { request in
             if request.target.contains("/Items/Latest") { return .json("[]") }
@@ -6836,15 +6878,7 @@ final class MacSetupPresentationTests: XCTestCase {
         defer { window.close() }
         try await waitFor("Missing Home window") { library.loaded && firstView(NSTableView.self, in: host) != nil }
         func command(_ name: String) async throws {
-            try await choose(name, inspect: { menu in
-                XCTAssertEqual(menu.item(withTitle: "Refresh")?.keyEquivalent, "r")
-            }) {
-                let event = try XCTUnwrap(NSEvent.mouseEvent(
-                    with: .rightMouseDown, location: CGPoint(x: 650, y: 340), modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-                window.sendEvent(event)
-            }
+            try await chooseHomeCommand(name, in: window, at: .init(x: 650, y: 340))
         }
         let revision = library.revision
         try await command("Refresh")
@@ -6868,9 +6902,11 @@ final class MacSetupPresentationTests: XCTestCase {
         try queueClick(window, at: watchlist)
         try await rendered("No saved titles", in: host)
         library.editHomeRequested = true
-        _ = try await renderedPoint("Done", in: host)
+        let finish = try await renderedPoint("Done", in: host)
         XCTAssertFalse(library.editHomeRequested)
         XCTAssertNil(window.attachedSheet)
+        try click(window, at: finish)
+        try await waitFor("Home editor stayed open") { self.reorderGrip(HomeRowID.global(.continueWatching), in: host) == nil }
     }
 
     func testHomeUsesTheWholeWindowBehindNativeControls() async throws {
@@ -7024,7 +7060,11 @@ final class MacSetupPresentationTests: XCTestCase {
                     let point = CGPoint(x: rect.maxX - 30, y: rect.midY)
                     await Task.yield()
                     try click(window, at: point)
-                    try await waitFor("Next did not reveal the whole last card") { rail.contentView.bounds.minX >= endX - 1 }
+                    try await waitFor("Next did not reveal the whole last card") {
+                        frame.layoutSubtreeIfNeeded()
+                        let clip = rail.contentView
+                        return clip.bounds.minX >= endX - 1 && (clip.layer?.animationKeys() ?? []).isEmpty
+                    }
                     let paged = try await compositedFixture(window)
                     try attach(paged, name: "Paged-\(mode)-760")
                     if scheme == .dark {
@@ -7044,7 +7084,10 @@ final class MacSetupPresentationTests: XCTestCase {
                         let key = HomeRowID.global(.continueWatching)
                         for editing in [true, false] {
                             if editing {
-                                library.editHomeRequested = true
+                                let heading = CGPoint(x: rect.maxX - MacRailLayout.inset,
+                                                      y: rect.maxY + DesktopMediaRailLayout.headingSpacing
+                                                          + DesktopMediaRailLayout.headingHeight / 2)
+                                try await chooseHomeCommand("Edit Home", in: window, at: heading)
                             } else {
                                 let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
@@ -7052,7 +7095,9 @@ final class MacSetupPresentationTests: XCTestCase {
                                 NSApp.sendEvent(escape)
                             }
                             try await waitFor("Home did not change editing mode") {
-                                (self.reorderGrip(key, in: controller.view) != nil) == editing
+                                frame.layoutSubtreeIfNeeded()
+                                return (self.reorderGrip(key, in: controller.view) != nil) == editing
+                                    && (rail.contentView.layer?.animationKeys() ?? []).isEmpty
                             }
                             window.displayIfNeeded()
                             let image = try await compositedFixture(window)
@@ -7456,14 +7501,19 @@ final class MacSetupPresentationTests: XCTestCase {
     private func assertWholeCards(_ image: NSBitmapImageRep, scale: Int, matches: (NSColor) -> Bool) throws -> CGFloat {
         var runs: [Int] = []
         var width = 0
+        var leadingEdge: Int?
         for x in 210 * scale ..< image.pixelsWide {
             let pixel = try XCTUnwrap(image.colorAt(x: x, y: 77 * scale)?.usingColorSpace(.sRGB))
-            if matches(pixel) { width += 1 }
-            else if width > 0 { runs.append(width); width = 0 }
+            if matches(pixel) {
+                if leadingEdge == nil { leadingEdge = x }
+                width += 1
+            } else if width > 0 { runs.append(width); width = 0 }
         }
         XCTAssertGreaterThanOrEqual(runs.count, 1)
         let first = try XCTUnwrap(runs.first)
-        XCTAssertEqual(width * 4, first, accuracy: 6 * scale)
+        let available = CGFloat(image.pixelsWide - (try XCTUnwrap(leadingEdge))) / CGFloat(scale)
+        let poster = MacRailLayout(width: available, scale: UIDensity.default.scale)
+        XCTAssertEqual(CGFloat(width * 4) / CGFloat(scale), poster.cardWidth, accuracy: 6)
         XCTAssertEqual(try XCTUnwrap(runs.last), first, accuracy: 2 * scale)
         return CGFloat(first) / CGFloat(scale)
     }

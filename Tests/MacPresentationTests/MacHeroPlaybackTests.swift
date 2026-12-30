@@ -328,21 +328,20 @@ final class MacHeroPlaybackTests: XCTestCase {
         let item = MediaItem(id: "film", title: "Daybreak", kind: .movie, sourceAccountID: library.account.id)
         let host = NSHostingView(rootView: MacDetail(library: library, item: item)
             .environment(session).macAppearance(session.appearance)
+            .environment(\.accessibilityEnabled, true)
             .environment(\.locale, Locale(identifier: "en_US"))
             .environment(\._accessibilityReduceTransparency, true).transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
-        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        let window = backgroundFixturePanel(size: .init(width: 760, height: 480))
         window.contentView = host
-        window.orderBack(nil)
+        window.makeKeyAndOrderFront(nil)
         defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
         try await wait("Movie details did not load") {
             await listener.requests.contains { $0.target.contains("SpecialFeatures") }
         }
         XCTAssertEqual(library.streamingOptions(for: item).quality, .hd1080High)
-        let more = CGPoint(x: MacDetail.pageInset + 222, y: 480 - MacHero.detailHeight(width: 760, viewport: 480) + 42)
         func quality(_ title: String, checked: String) async throws {
-            host.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
+            let more = try await detailMorePoint(in: host)
             try await selectMenuItem(title, replacing: checked, in: window, at: more, submenu: "Quality")
         }
         try await quality("1080p · 8 Mbps", checked: "1080p · 20 Mbps")
@@ -365,8 +364,8 @@ final class MacHeroPlaybackTests: XCTestCase {
         XCTAssertFalse(beforePlay.contains { $0.target.hasPrefix("/Items/film/PlaybackInfo") })
         XCTAssertEqual(viewer.playback.settings.streaming, saved)
         XCTAssertEqual(store.load().streaming, saved)
-        host.layoutSubtreeIfNeeded()
-        try click(window, at: .init(x: 64, y: more.y))
+        let play = try await detailActionPoint("Play", in: host) { $0.accessibilityIdentifier?() == "detail-hero-play" }
+        try click(window, at: play)
         try await wait("Detail Play did not prepare a stream") { !session.busy && session.player != nil }
         let player = try XCTUnwrap(session.player)
         XCTAssertEqual(player.engine.volume, 0)

@@ -373,23 +373,20 @@ final class DetailCardSurfacePresentationTests: XCTestCase {
                             .environment(\.gradientBackgroundsEnabled, gradientEnabled)
                             .environment(\.plozzReduceTransparency, reduceTransparency)
                         )
-                        window.layoutIfNeeded()
-                        try await Task.sleep(for: .milliseconds(150))
+                        try await waitForHostedLayout(window)
                         let actual = snapshot(window)
                         let attachment = XCTAttachment(image: actual)
                         attachment.name = "detail-band-\(width)-\(palette)-\(gradientEnabled)-\(reduceTransparency)"
                         attachment.lifetime = .keepAlways
                         add(attachment)
-                        let revealsGradient = gradientEnabled
                         host.rootView = AnyView(
-                            Group {
-                                if revealsGradient { background }
-                                else { palette.backgroundBase }
+                            ScrollView {
+                                Color.clear.frame(height: 1000)
                             }
+                            .background(gradientEnabled ? AnyShapeStyle(background) : AnyShapeStyle(palette.backgroundBase))
                             .environment(\.colorScheme, palette.isLight ? .light : .dark)
                         )
-                        window.layoutIfNeeded()
-                        try await Task.sleep(for: .milliseconds(100))
+                        try await waitForHostedLayout(window)
                         let reference = snapshot(window)
                         for y in [CGFloat(40), 120, 200] {
                             let point = CGPoint(x: 8, y: y)

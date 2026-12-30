@@ -503,7 +503,7 @@ final class AppearanceConsistencyHostedTests: XCTestCase {
             let scroll = try XCTUnwrap(firstView(UIScrollView.self, in: fixture.window))
             let bar = try XCTUnwrap(firstView(UINavigationBar.self, in: fixture.window))
             let barFrame = bar.convert(bar.bounds, to: fixture.window)
-            let rowInset: CGFloat = usesList ? 40 : 24
+            let rowInset = MobileSettingsMetrics.pageInset + (usesList ? MobileSettingsMetrics.rowInset : 0)
             XCTAssertEqual(probe.firstRow.minX, barFrame.minX + rowInset, accuracy: 1)
             XCTAssertEqual(probe.firstRow.maxX, barFrame.maxX - rowInset, accuracy: 1)
             XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height + 220)

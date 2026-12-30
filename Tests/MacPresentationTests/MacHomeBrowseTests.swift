@@ -84,9 +84,11 @@ final class MacHomeBrowseTests: XCTestCase {
         root.viewer.cards.captions.setOverride(.show, for: .home)
         let picture = address.appendingPathComponent("artwork")
         let wordmark = address.appendingPathComponent("logo")
-        for url in [picture, wordmark] {
-            _ = try await root.artwork.image(url: url, maxPixels: 560, library: root)
-        }
+        _ = try await root.artwork.image(url: picture, maxPixels: 560, library: root)
+        let bitmap = try await root.artwork.image(url: wordmark, maxPixels: 920, library: root)
+        let prepared = try XCTUnwrap(MacPreparedLogo.samples.sample(for: bitmap))
+        await prepared.resolve()
+        XCTAssertNotNil(prepared.value)
         let date = Date.now.addingTimeInterval(35 * 86_400)
         let release = try XCTUnwrap(UpcomingReleaseBuilder.movies(
             [.init(kind: .digital, date: date, regionCode: "US")],
@@ -126,7 +128,7 @@ final class MacHomeBrowseTests: XCTestCase {
             XCTAssertFalse(text.contains("1997"), text)
             switch style {
             case nil: XCTAssertEqual(height, 210, accuracy: 1)
-            case .featured: XCTAssertEqual(height, 315, accuracy: 1)
+            case .featured: XCTAssertEqual(height, 280 / CollectionSection.CardStyle.featured.macAspect, accuracy: 1)
             case .poster: XCTAssertGreaterThan(height, 420)
             case .landscape: XCTAssertGreaterThan(height, 157.5)
             }

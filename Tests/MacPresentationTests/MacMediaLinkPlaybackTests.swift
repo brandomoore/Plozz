@@ -160,7 +160,12 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
             session.closePlayer()
             PlozzMacApp.hostedWindow.session = nil
         }
-        try await wait("The SwiftUI main scene did not mount") { session.playbackWindow?.toolbar?.isVisible == true }
+        try await wait("The SwiftUI main scene did not mount") {
+            session.playbackWindow?.standardWindowButton(.closeButton)?.isHidden == true
+        }
+        let window = try XCTUnwrap(session.playbackWindow)
+        let originalFrame = window.frame
+        defer { window.setFrame(originalFrame, display: false) }
         let delegate = try XCTUnwrap(NSApp.delegate)
         XCTAssertNotNil(delegate.application?(NSApp, open: [url]))
         try await wait("The AppKit URL did not reach the main scene") {
@@ -235,6 +240,8 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
             snapshot: snapshot, now: .now, family: .systemMedium
         ).items.first?.link)
         let window = try XCTUnwrap(session.playbackWindow)
+        let originalFrame = window.frame
+        defer { window.setFrame(originalFrame, display: false) }
         func verifyUnreadSheet() async throws {
             try await waitForSheet(window, open: true)
             let sheet = try XCTUnwrap(window.attachedSheet)

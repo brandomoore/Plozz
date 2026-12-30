@@ -21,9 +21,11 @@ xcrun simctl list devices booted | grep -F "$sim"
 ```
 
 Continue with the driver in this shell. Exit it after the last recipe.
-If XCTest hangs **before connecting**, keep the log, check the toolchain
-and retry once with a fresh simulator. A second connection failure blocks
-the run; it says nothing about the feature.
+If XCTest hangs **before connecting**, look for `failed to bless service hub`
+in the log. The active Xcode is probably a beta older than another installed
+version. The repo's runners launch tests with the newest release Xcode; set
+`DEVELOPER_DIR` to it for a direct `xcodebuild` run. A connection failure says
+nothing about the feature.
 
 ## Evidence
 

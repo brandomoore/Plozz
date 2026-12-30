@@ -188,11 +188,15 @@ final class CloudConfigurationRefreshTests: XCTestCase {
                 original()
             }
             let activeID = app.profiles.activeProfileID
+            XCTAssertEqual(app.profiles.storedActiveAccountIDs(for: activeID), [])
+            app.profiles.clearActiveAccountIDs(for: activeID)
             XCTAssertNil(app.profiles.storedActiveAccountIDs(for: activeID))
-            app.applySyncRecords(["membership:\(activeID)": try XCTUnwrap(CanonicalJSON.encode([String]()))])
+            let record = try XCTUnwrap(CanonicalJSON.encode([String]()))
+            app.applySyncRecords(["membership:\(activeID)": record])
+            XCTAssertEqual(app.profiles.storedActiveAccountIDs(for: activeID), [])
             XCTAssertGreaterThan(invalidations, 0)
             let afterMembership = invalidations
-            app.applySyncRecords(["membership:\(activeID)": try XCTUnwrap(CanonicalJSON.encode([String]()))])
+            app.applySyncRecords(["membership:\(activeID)": record])
             XCTAssertEqual(invalidations, afterMembership, "Reapplying the same membership must not restart sources.")
             app.applySyncRecords(["membership:\(activeID)": nil])
             XCTAssertNil(app.profiles.storedActiveAccountIDs(for: activeID))

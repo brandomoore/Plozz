@@ -1,5 +1,5 @@
 import AppRuntime
-import CoreModels
+@testable import CoreModels
 import CoreSecureStore
 import Foundation
 import XCTest
@@ -163,8 +163,7 @@ final class IPTVCloudOverwriteHostedTests: XCTestCase {
             requiresPreparedJournal: true, includesPlaylistSources: false,
             writeFile: { data, url in
                 if url.pathExtension == "record",
-                   let record = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   record["name"] as? String == sourceKey {
+                   try LiveTVPortableSyncAdapter.StoredRecord.decode(data).name == sourceKey {
                     throw CocoaError(.fileWriteNoPermission)
                 }
                 try data.write(to: url, options: .atomic)

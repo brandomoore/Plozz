@@ -38,6 +38,7 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         )
         app.accountsProviders.registry.register(.jellyfin) { _ in provider }
         try app.accountsProviders.accountStore.add(account, token: "fixture")
+        try app.accountsProviders.connectAuthenticatedSource(account)
         app.accountsProviders.reloadAccounts()
         let content = NavigationStack {
             PlozziOSHomeHeroCarousel(
@@ -241,11 +242,11 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
                 attachment.lifetime = .keepAlways
                 self.add(attachment)
                 let frames = try HeroTextInk.frames(
-                    in: image, terms: ["Across the stars", "HDR10", "Play"],
-                    darkTerms: colorScheme == .dark ? ["Play"] : ["Across the stars", "HDR10"]
+                    in: image, terms: ["Across the stars", "HDR", "Play"],
+                    darkTerms: colorScheme == .dark ? ["Play"] : ["Across the stars", "HDR"]
                 )
                 let synopsis = try XCTUnwrap(frames["Across the stars"])
-                let badge = try XCTUnwrap(frames["HDR10"])
+                let badge = try XCTUnwrap(frames["HDR"])
                 let play = try XCTUnwrap(frames["Play"])
                 let upperGap = badge.minY - synopsis.maxY
                 let lowerGap = play.minY - badge.maxY
@@ -285,6 +286,7 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         )
         app.accountsProviders.registry.register(.jellyfin) { _ in provider }
         try app.accountsProviders.accountStore.add(account, token: "fixture")
+        try app.accountsProviders.connectAuthenticatedSource(account)
         app.accountsProviders.reloadAccounts()
         for sizeClass in [UserInterfaceSizeClass.compact, .regular] {
             for item in [provider.show, provider.season, provider.episode] {
@@ -746,8 +748,12 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
             overview: "Across the stars.", officialRating: "PG", genres: ["Documentary"],
             allowsTitleBasedMetadataMatching: false
         )
+        let lookup = HomeHeroLoadingGate()
+        let requested = Mutex(false)
+        defer { lookup.opened.withLock { $0 = true } }
         let slowLogo = HeroLogoFallback(for: item) {
-            try? await Task.sleep(for: .seconds(5))
+            requested.withLock { $0 = true }
+            await lookup.wait()
             return nil
         }
         let foreground = PlozziOSHomeHeroForeground(
@@ -761,6 +767,11 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         .background(Color.black)
         .environment(app)
         try await withWindow(foreground, sizeClass: .compact) { window in
+            let requestDeadline = ContinuousClock.now + .seconds(5)
+            while !requested.withLock({ $0 }), ContinuousClock.now < requestDeadline {
+                await Task.yield()
+            }
+            XCTAssertTrue(requested.withLock { $0 }, "The optional logo lookup must be in flight.")
             let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
             }
@@ -768,11 +779,27 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
             attachment.name = "slow-logo-title-and-play"
             attachment.lifetime = .keepAlways
             self.add(attachment)
-            let frames = try HeroTextInk.frames(
-                in: image, terms: ["SIGNAL", "Play"], darkTerms: ["Play"]
-            )
-            XCTAssertNotNil(frames["SIGNAL"], "The readable title must not wait for the logo.")
-            XCTAssertNotNil(frames["Play"], "Play must stay usable while an optional logo loads.")
+            let frames = try HeroTextInk.frames(in: image, terms: ["Play"], darkTerms: ["Play"])
+            let play = try XCTUnwrap(frames["Play"], "Play must stay usable while an optional logo loads.")
+            let pending = try self.recognizedText(in: image).compactMap { $0.topCandidates(1).first?.string }
+            XCTAssertFalse(pending.contains { $0.localizedCaseInsensitiveContains(item.title) },
+                           "Home must not flash the fallback title before the logo resolves.")
+
+            lookup.opened.withLock { $0 = true }
+            let deadline = ContinuousClock.now + .seconds(5)
+            var resolved: UIImage
+            repeat {
+                try await self.settle(window)
+                resolved = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                if try self.recognizedText(in: resolved).contains(where: {
+                    $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(item.title) == true
+                }) { break }
+            } while ContinuousClock.now < deadline
+            let settled = try HeroTextInk.frames(in: resolved, terms: [item.title, "Play"], darkTerms: ["Play"])
+            XCTAssertNotNil(settled[item.title], "Show the title when the lookup confirms there is no logo.")
+            XCTAssertEqual(try XCTUnwrap(settled["Play"]).midY, play.midY, accuracy: 1)
         }
     }
 
@@ -1111,7 +1138,9 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let accounts = AccountStore(secureStore: InMemorySecureStore())
         let app = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults))
-        let provider = EmptyHeroHomeProvider()
+        let url = try cacheRecentHeroArtwork()
+        defer { ArtworkSession.shared.configuration.urlCache?.removeCachedResponse(for: URLRequest(url: url)) }
+        let provider = EmptyHeroHomeProvider(artworkURL: url)
         app.accountsProviders.registry.register(.jellyfin) { _ in provider }
         try accounts.add(provider.account, token: "fixture")
         let id = provider.account.id
@@ -1154,7 +1183,7 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
                 app.settings.navigation.updateContentLibraries([library], accountIDs: [id], unreachableAccountIDs: [])
             }
             let preparation = HomeHeroLoadingGate(), movies = HomeHeroLoadingGate(), listRead = HomeHeroLoadingGate()
-            let source = EmptyHeroHomeProvider(moviesGate: movies)
+            let source = EmptyHeroHomeProvider(moviesGate: movies, artworkURL: url)
             let reader = MDBListHomeContext(isCurrent: { true }, allowsDiscovery: { true }) { _, _, _, _, _ in
                 await listRead.wait()
                 return HomeRowPage(items: [.init(id: "festival", title: "Festival film", kind: .movie)], nextOffset: nil)
@@ -1206,6 +1235,11 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
                     attachment.name = label
                     attachment.lifetime = .keepAlways
                     self.add(attachment)
+                    if hero, phase == "list" {
+                        let frames = try HeroTextInk.frames(in: image, terms: ["Available movie", "Play"], darkTerms: ["Play"])
+                        XCTAssertNotNil(frames["Available movie"], label)
+                        XCTAssertNotNil(frames["Play"], label)
+                    }
                     if !hero {
                         let lines = try self.recognizedText(in: image, level: .fast)
                         let heading = try XCTUnwrap(lines.first {
@@ -1249,12 +1283,7 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         }
     }
 
-    func testEmptyHistoryShowsRecentHeroWhileLibraryInventoryIsPending() async throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "ColdHero-\(UUID())"))
-        let app = PlozziOSAppModel(
-            accountStore: AccountStore(secureStore: InMemorySecureStore()),
-            profileStore: ProfileStore(defaults: defaults)
-        )
+    private func cacheRecentHeroArtwork() throws -> URL {
         let url = try XCTUnwrap(URL(string: "https://hero-preview.invalid/\(UUID()).png"))
         let image = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 450)).image { context in
             UIColor.systemTeal.setFill()
@@ -1267,7 +1296,17 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         ))
         cache.storeCachedResponse(CachedURLResponse(response: response, data: try XCTUnwrap(image.pngData())),
                                   for: URLRequest(url: url))
-        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        return url
+    }
+
+    func testEmptyHistoryShowsRecentHeroWhileLibraryInventoryIsPending() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "ColdHero-\(UUID())"))
+        let app = PlozziOSAppModel(
+            accountStore: AccountStore(secureStore: InMemorySecureStore()),
+            profileStore: ProfileStore(defaults: defaults)
+        )
+        let url = try cacheRecentHeroArtwork()
+        defer { ArtworkSession.shared.configuration.urlCache?.removeCachedResponse(for: URLRequest(url: url)) }
         app.settings.hero.settings = .default
         app.settings.homeVisibility.applyRows(
             .init(enabled: [.libraries], disabled: [.global(.recentlyAdded), .global(.continueWatching), .global(.watchlist)]),
@@ -1291,12 +1330,22 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
             try await withWindow(home, sizeClass: sizeClass) { window in
                 let loading = Task { await model.loadIfNeeded(for: app.settings.homeVisibility.visibility) }
                 defer { loading.cancel() }
+                let feedDeadline = ContinuousClock.now + .seconds(5)
+                while !model.pendingHeroFeeds.isDisjoint(with: [.continueWatching, .recentlyAdded]),
+                      ContinuousClock.now < feedDeadline {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                XCTAssertTrue(model.hasLiveContinueWatching)
+                let content = try XCTUnwrap(model.state.value)
+                XCTAssertTrue(content.continueWatching.isEmpty)
+                XCTAssertEqual(content.latest.first?.id, "movie")
                 let deadline = ContinuousClock.now + .seconds(5)
                 var text = ""
                 repeat {
                     try await self.settle(window)
                     text = try self.renderedText(in: window)
-                } while !text.contains("Play") && ContinuousClock.now < deadline
+                } while (!text.contains("Play") || !text.localizedCaseInsensitiveContains("Available movie"))
+                    && ContinuousClock.now < deadline
                 XCTAssertTrue(model.loadingRows.contains(.libraries))
                 XCTAssertTrue(text.localizedCaseInsensitiveContains("Available movie"), text)
                 XCTAssertTrue(text.contains("Play"), text)

@@ -373,11 +373,12 @@ final class MacProfileManagementTests: XCTestCase {
         XCTAssertEqual(root.sourceName, peer.sourceName)
         XCTAssertEqual(MacSettingsCatalog(session: session).pages["mac-rename-source"], .libraries)
         let host = NSHostingView(rootView: MacSourcesSettings(session: session)
-            .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
+            .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\._accessibilityReduceMotion, true))
         host.sizingOptions = []
-        let window = offscreenWindow(size: .init(width: 560, height: 400))
+        let window = backgroundFixturePanel(size: .init(width: 560, height: 400))
         window.contentView = host
-        window.orderBack(nil)
+        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         await Task.yield()
         host.layoutSubtreeIfNeeded()

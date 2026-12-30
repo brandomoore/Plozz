@@ -438,6 +438,7 @@ final class MacBrowsePolishTests: XCTestCase {
         let model = try XCTUnwrap(root.tagBrowser("Night", excluding: origin, seed: nil, session: session))
         let host = NSHostingView(rootView: FilteredTagHost(library: root, model: model)
             .environment(session).macAppearance(session.appearance)
+            .environment(\.accessibilityEnabled, true)
             .environment(\._accessibilityReduceTransparency, true).environment(\._accessibilityReduceMotion, true))
         host.sizingOptions = []
         let window = keyboardFixtureWindow(size: .init(width: 760, height: 480))
@@ -492,9 +493,15 @@ final class MacBrowsePolishTests: XCTestCase {
                 && requests.contains { $0.target.contains("SpecialFeatures") }
         }
         try capture("Detail")
-        let heroHeight = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
-        try click(window, at: fromTop(MacDetail.pageInset + 125, heroHeight - 42))
-        try await waitFor("Watched action did not commit") { root.revision != revision }
+        let watched = String(localized: MediaItemAction.markWatched.title)
+        let action = try await detailActionPoint(watched, in: host) {
+            ($0.accessibilityLabel?() ?? $0.accessibilityTitle?()) == watched
+        }
+        try click(window, at: action)
+        try await waitFor("Watched action did not commit") {
+            let requests = await server.requests
+            return root.revision != revision && requests.contains { $0.target.hasPrefix("/Users/east/PlayedItems/42") }
+        }
         try goBack(window)
         try await waitFor("Unwatched didn't remove just the east copy") {
             guard model.items.map(\.title) == ["Blue Lake", "Moonrise"], let pixel = color(238) else { return false }

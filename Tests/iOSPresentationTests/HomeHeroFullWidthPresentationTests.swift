@@ -5,6 +5,7 @@ import FeatureAuth
 import FeatureHomeCore
 import SwiftUI
 import UIKit
+import Vision
 import XCTest
 @testable import AppShelliOS
 
@@ -118,7 +119,10 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
     }
 
     func testPendingParentShowPaintsArtworkAndTitleInsteadOfABlackSpinner() async throws {
-        var item = try await artworkItem()
+        var item = try await artworkItem(marksSides: true)
+        item.fallbackArtworkURL = item.backdropURL
+        item.posterURL = nil
+        item.backdropURL = nil
         item.kind = .episode
         item.title = "EPISODE"
         item.parentTitle = "SHOW"
@@ -150,10 +154,17 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
                 let image = snapshot(window, name: "pending-series-\(Int(size.width))")
                 let color = try pixel(image, at: CGPoint(x: size.width / 2, y: 120))
                 XCTAssertGreaterThan(color[2], 120, "The incoming page must already contain the known artwork.")
-                let text = try HeroTextInk.frames(in: image, terms: ["SHOW", "SPOILERS", "Loading"])
-                XCTAssertNotNil(text["SHOW"])
-                XCTAssertNil(text["SPOILERS"], "A parent-show preview must not reveal the child's synopsis.")
-                XCTAssertNil(text["Loading"], "Loading status is accessible, not a visible replacement page.")
+                let frames = try HeroTextInk.frames(in: image, terms: ["SHOW"])
+                XCTAssertNotNil(frames["SHOW"])
+                let request = VNRecognizeTextRequest()
+                request.recognitionLanguages = ["en-US"]
+                request.minimumTextHeight = 0.005
+                try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
+                let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+                XCTAssertFalse(text.localizedCaseInsensitiveContains("SPOILERS"),
+                               "A parent-show preview must not reveal the child's synopsis.")
+                XCTAssertFalse(text.localizedCaseInsensitiveContains("Loading"),
+                               "Loading status is accessible, not a visible replacement page.")
                 XCTAssertFalse(trailer.isPlaying)
                 XCTAssertFalse(descendants(window).contains { $0 is UIActivityIndicatorView })
             }
@@ -609,6 +620,18 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
             item: item, size: scene.coordinateSpace.bounds.size, sizeClass: nil,
             insets: .zero, pull: PlozziOSHomeHeroPullModel()
         ) { window, host in
+            host.rootView = AnyView(MacNavigationBackgroundFixture().nativeTabs.environment(\.colorScheme, .dark))
+            try await waitForHostedLayout(window)
+            let nativeTabs = try XCTUnwrap(findController(UITabBarController.self, in: host))
+            var nativeEdges: [Bool: [UInt8]] = [:]
+            for hidden in [true, false] {
+                nativeTabs.sidebar.isHidden = hidden
+                try await waitForHostedLayout(window)
+                let navigation = try XCTUnwrap(findController(UINavigationController.self, in: nativeTabs))
+                let bar = navigation.navigationBar.convert(navigation.navigationBar.bounds, to: window)
+                let image = snapshot(window, name: "native-top-edge-sidebar-\(!hidden)")
+                nativeEdges[hidden] = try pixel(image, at: CGPoint(x: bar.minX + 4, y: bar.midY))
+            }
             for (isRunningOnMac, hidesRegularTabBackdrop) in [(false, false), (false, true), (true, false), (false, false)] {
                 host.rootView = AnyView(
                     MacNavigationBackgroundFixture(hidesRegularTabBackdrop: hidesRegularTabBackdrop)
@@ -650,10 +673,11 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
                             )
                         }
                     } else {
-                        XCTAssertGreaterThan(
-                            Int(content[1]) - Int(top[1]), 20,
-                            "The native top-edge treatment must render over the cyan artwork at rest."
-                        )
+                        let native = try XCTUnwrap(nativeEdges[sidebarHidden])
+                        for channel in 0..<3 {
+                            XCTAssertLessThan(abs(Int(top[channel]) - Int(native[channel])), 5,
+                                              "Home must match the system's resting scroll edge.")
+                        }
                     }
                 }
             }
@@ -1316,8 +1340,9 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
 
     func testDetailNavigationBackdropRemainsStableAfterLanding() async throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Scroll-edge effects require iOS 26.") }
-        let item = try await artworkItem()
-        let provider = SeriesHeaderMobileProvider(artworkURL: item.posterURL)
+        let item = try await artworkItem(marksSides: true)
+        let url = try XCTUnwrap(item.backdropURL)
+        let provider = SeriesHeaderMobileProvider(artworkURL: url)
         let suite = "DetailBackdropLanding-\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -1327,6 +1352,13 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
         )
         try registerDetailProvider(provider, in: app)
         app.settings.heroBackground.settings.detailMode = .off
+        let image = try XCTUnwrap(ArtworkImageCache.shared.cachedImage(for: url, variant: .heroBackdrop))
+        let artwork = FirstPaintArtwork(image: image, reference: .remote(url), variant: .heroBackdrop)
+        let opening = try XCTUnwrap(PlozziOSHeroArtworkSeed(
+            item: provider.show, displayed: DisplayedHeroArtwork(itemID: provider.show.id, artwork: artwork),
+            profileID: app.profiles.activeProfileID,
+            policy: ArtworkPresentationPolicy(area: .home, placement: .homeHero)
+        ))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         try await withWindow(
             item: item, size: scene.coordinateSpace.bounds.size, sizeClass: nil,
@@ -1336,7 +1368,7 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
                 host.rootView = AnyView(
                     PushedDetailTransparencyFixture(
                         app: app, provider: provider,
-                        hidesSourceBar: sourceBarHidden
+                        hidesSourceBar: sourceBarHidden, openingArtwork: opening
                     )
                     .id(UUID())
                     .environment(app)
@@ -1377,6 +1409,7 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
                 add(attachment)
                 XCTAssertGreaterThan(landedSamples.count, 5)
                 let last = try XCTUnwrap(landedSamples.last)
+                XCTAssertGreaterThan(last[2], 120, "The landed header must contain the seeded artwork.")
                 for sample in landedSamples {
                     for (initial, final) in zip(sample, last) {
                         XCTAssertEqual(Double(initial), Double(final), accuracy: 5,
@@ -1388,8 +1421,7 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
                 let detail = try XCTUnwrap(navigation.topViewController)
                 let scroll = try XCTUnwrap(descendants(detail.view).compactMap { $0 as? UIScrollView }
                     .first { $0.contentSize.height > 0 && $0.contentSize.width <= $0.bounds.width + 1 })
-                XCTAssertEqual(scroll.topEdgeEffect.isHidden, UIAccessibility.isReduceTransparencyEnabled,
-                               "Normal detail chrome must use the native top scroll-edge effect.")
+                XCTAssertTrue(scroll.topEdgeEffect.isHidden, "The native edge must not dim the detail hero's own scrim.")
             }
         }
     }
@@ -1692,15 +1724,22 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
                     XCTAssertTrue(tabs.sidebar.delegate === delegate)
                     let probe = try XCTUnwrap(findController(PlozziOSHomeSidebarOverlapProbe.ProbeController.self, in: host))
                     XCTAssertTrue(probe.tabBarController === tabs)
-                    XCTAssertEqual(probe.geometryModel?.isVisible, !hidden)
-                    if !hidden {
+                    let visible: Bool
+                    if #available(iOS 27.0, *), UIDevice.current.userInterfaceIdiom == .phone, !tabs.sidebar.isAvailable {
+                        visible = false
+                        XCTAssertEqual(safe.minX, 0, accuracy: 1, "An unavailable sidebar must not reserve space.")
+                    } else {
+                        visible = !hidden
+                    }
+                    XCTAssertEqual(probe.geometryModel?.isVisible, visible)
+                    if visible {
                         XCTAssertEqual(try XCTUnwrap(probe.geometryModel?.coveredWidth), safe.minX, accuracy: 1)
                         XCTAssertGreaterThan(safe.minX, 100)
                     }
                     let image = snapshot(window, name: "native-sidebar-\(Int(size.width))-hidden-\(hidden)")
                     let left = try pixel(image, at: CGPoint(x: safe.minX + safe.width * 0.05, y: 150))
                     let right = try pixel(image, at: CGPoint(x: safe.maxX - safe.width * 0.05, y: 150))
-                    if !hidden {
+                    if visible {
                         XCTAssertGreaterThan(Int(left[0]) - Int(left[2]), 100, "The red left edge must remain beside the sidebar.")
                         XCTAssertGreaterThan(Int(right[1]) - Int(right[2]), 100, "The green right edge must remain visible.")
                         let reflection = try pixel(image, at: CGPoint(x: safe.minX - 50, y: 250))
@@ -1839,7 +1878,7 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
             .environment(\.plozzMetrics, PlozziOSMediaLayout.metrics(
                 density: .standard, dynamicTypeSize: .large, isRunningOnMac: isRunningOnMac
             ))
-            .environment(\.plozziOSHeroContainerHeight, size.height)
+            .environment(\.plozziOSHeroContainerHeight, tracksWindowHeight ? nil : size.height)
             .environment(\.plozziOSIsRunningOnMac, isRunningOnMac)
             .environment(\.scenePhase, .active)
             .environment(\.locale, Locale(identifier: "en_US"))
@@ -1991,6 +2030,7 @@ private struct PushedDetailTransparencyFixture: View {
     let app: PlozziOSAppModel
     let provider: SeriesHeaderMobileProvider
     var hidesSourceBar = false
+    var openingArtwork: PlozziOSHeroArtworkSeed?
     @State private var showsDetail = false
 
     var body: some View {
@@ -1998,7 +2038,7 @@ private struct PushedDetailTransparencyFixture: View {
             Color.clear
                 .toolbar(hidesSourceBar ? .hidden : .visible, for: .navigationBar)
                 .navigationDestination(isPresented: $showsDetail) {
-                    PlozziOSItemDetailView(appModel: app, provider: provider, item: provider.show)
+                    PlozziOSItemDetailView(appModel: app, provider: provider, item: provider.show, openingArtwork: openingArtwork)
                 }
                 .task {
                     await Task.yield()
@@ -2040,6 +2080,10 @@ private struct MacNavigationBackgroundFixture: View {
     }
 
     var body: some View {
+        nativeTabs.modifier(PlozziOSNavigationBackground(hidesRegularTabBackdrop: hidesRegularTabBackdrop))
+    }
+
+    var nativeTabs: some View {
         TabView {
             Tab("Home", systemImage: "house") {
                 NavigationStack {
@@ -2064,7 +2108,6 @@ private struct MacNavigationBackgroundFixture: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .scrollEdgeEffectStyle(edgeStyle, for: .top)
-        .modifier(PlozziOSNavigationBackground(hidesRegularTabBackdrop: hidesRegularTabBackdrop))
     }
 }
 
@@ -2092,7 +2135,9 @@ private struct HomeHeroWidthFixture: View {
     @ViewBuilder
     private var home: some View {
         if tracksWindowHeight {
-            homeContent.plozziOSTracksHeroContainerHeight()
+            homeContent
+                .plozziOSTracksHeroContainerHeight()
+                .modifier(PlozziOSNavigationBackground(hidesRegularTabBackdrop: true))
         } else {
             homeContent
         }

@@ -359,14 +359,18 @@ final class MacDiscoveryTests: XCTestCase {
         var series = MediaItem(id: "seer:tv:18", title: "Series", kind: .series, locallyValidatedPlayableSource: false)
         series.availability = .pending
         let owned = MediaItem(id: "local", title: "Owned", kind: .movie, sourceAccountID: root.account.id)
+        let layout = MacGridLayout(landscape: false, scale: root.viewer.density.density.scale)
+        let cardWidth: CGFloat = 140
+        let pitch = cardWidth + layout.spacing
+        let size = CGSize(width: 2 * layout.inset + 4 * pitch - layout.spacing, height: 210)
         let host = NSHostingView(rootView: MacGrid(items: [missing, movie, series, owned], library: root,
                                                   captionView: .search, open: { _ in })
-            .frame(width: 664, height: 210, alignment: .top)
+            .frame(width: size.width, height: size.height, alignment: .top)
             .background(.white)
             .environment(session).macMediaPreferences(root.viewer)
             .environment(\.colorScheme, .light).environment(\.locale, Locale(identifier: "en_US")))
         host.sizingOptions = []
-        let window = offscreenWindow(size: .init(width: 664, height: 210))
+        let window = offscreenWindow(size: size)
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
@@ -379,9 +383,10 @@ final class MacDiscoveryTests: XCTestCase {
             }
             await Task.yield()
             let image = try XCTUnwrap(renderedShelf(host).cgImage)
-            let scale = CGFloat(image.width) / 664
+            let scale = CGFloat(image.width) / size.width
             return try (0..<4).map { index in
-                let rect = CGRect(x: CGFloat(28 + 156 * index + 102) * scale, y: 0, width: 38 * scale, height: 38 * scale)
+                let right = layout.inset + CGFloat(index) * pitch + cardWidth
+                let rect = CGRect(x: (right - 38) * scale, y: 0, width: 38 * scale, height: 38 * scale)
                 return try XCTUnwrap(NSBitmapImageRep(cgImage: XCTUnwrap(image.cropping(to: rect)))
                     .representation(using: .png, properties: [:]))
             }
@@ -762,7 +767,8 @@ final class MacDiscoveryTests: XCTestCase {
         return window
     }
 
-    private func captureRequestSheet(_ sheet: NSWindow, name: String, minimumArtworkHeight: Int) async throws {
+    private func captureRequestSheet(_ sheet: NSWindow, name: String, minimumArtworkHeight: Int,
+                                     missingSeason: Bool = false) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         repeat {
             let image = try await compositedFixture(sheet)
@@ -770,6 +776,13 @@ final class MacDiscoveryTests: XCTestCase {
             let painted = (0..<Int(sheet.frame.height)).filter { y in
                 guard let pixel = image.colorAt(x: Int(42 * scale), y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB)
                 else { return false }
+                if missingSeason {
+                    guard let right = image.colorAt(x: Int(66 * scale), y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB)
+                    else { return false }
+                    return pixel.brightnessComponent > right.brightnessComponent + 0.1
+                        && abs(pixel.blueComponent - pixel.redComponent) < 0.05
+                        && abs(right.blueComponent - right.redComponent) < 0.05
+                }
                 return pixel.blueComponent - pixel.redComponent > 0.28
             }
             if painted.count >= minimumArtworkHeight {
@@ -960,7 +973,11 @@ final class MacDiscoveryTests: XCTestCase {
 
     func testMountedDiscoverySeriesRequestSheetRetriesWithoutSubmitting() async throws {
         let http = SeerRecordingHTTPClient()
-        let session = try await fixture(http, seriesArt: coastArtwork())
+        let poster = HStack(spacing: 0) {
+            Color(.sRGB, red: 1, green: 1, blue: 0)
+            Color(.sRGB, red: 0, green: 0, blue: 1)
+        }.frame(width: 160, height: 240)
+        let session = try await fixture(http, seriesArt: XCTUnwrap(ImageRenderer(content: poster).nsImage?.tiffRepresentation))
         let root = try XCTUnwrap(session.library)
         let scope = try XCTUnwrap(root.searchDiscovery?.audience)
         let item = MediaItem(id: "seer:series:42", title: "Coastlines", kind: .series,
@@ -986,7 +1003,7 @@ final class MacDiscoveryTests: XCTestCase {
         _ = try await renderedPoint("Request All Missing (1)", in: content)
         let requestButton = try await renderedPoint("Request", in: content)
         XCTAssertGreaterThan(requestButton.x, content.bounds.midX)
-        try await captureRequestSheet(sheet, name: "Mac-Discover-Requests", minimumArtworkHeight: 48)
+        try await captureRequestSheet(sheet, name: "Mac-Discover-Requests", minimumArtworkHeight: 48, missingSeason: true)
         http.stub(pathSuffix: "/tv/42", json: "{}", status: 500)
         try await clickRequestControl("requests-refresh", in: sheet)
         let retry = try await renderedPoint("Retry", in: content)
