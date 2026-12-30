@@ -9,6 +9,8 @@ import UIKit
 
 struct ProfilePINTransitionFixture: View {
     @State private var app: AppState
+    @Environment(\.scenePhase) private var scenePhase
+    private let testsReturn = ProcessInfo.processInfo.arguments.contains("--plex-foreground-return")
 
     init() {
         let suite = "ProfilePINTransitionFixture"
@@ -29,7 +31,7 @@ struct ProfilePINTransitionFixture: View {
             )
         }
         profiles.update(locked)
-        profiles.select(ProfileStore.defaultProfileID)
+        profiles.select(testsReturn ? locked.id : ProfileStore.defaultProfileID)
         let accountStore = AccountStore(secureStore: InMemorySecureStore())
         if usesPlex {
             let account = Account(
@@ -53,7 +55,12 @@ struct ProfilePINTransitionFixture: View {
             return "fixture-viewer-token"
         }
         state.plexHomeUsers.plexServerTokenResolve = { _, _, _ in "fixture-server-token" }
-        state.profileFlow.requestProfileSelection()
+        if testsReturn {
+            profiles.setActiveAccountIDs(["plex"], for: locked.id)
+            state.accountsProviders.reloadAccounts()
+        } else {
+            state.profileFlow.requestProfileSelection()
+        }
         if ProcessInfo.processInfo.arguments.contains("--foreground-lock") {
             state.profileFlow.lockForForegroundIfNeeded()
         }
@@ -62,7 +69,22 @@ struct ProfilePINTransitionFixture: View {
 
     var body: some View {
         Group {
-            if app.profileFlow.isPresentingProfileSelection {
+            if testsReturn {
+                HStack {
+                    Button("Play") {}
+                    Button("Watchlist") {}
+                }
+                .background(
+                    TVProfileForegroundShield(flow: app.profileFlow) { dismiss in
+                        ForegroundProfileGateView(appState: app, onUnlock: dismiss)
+                            .environment(app.profilesModel)
+                    }
+                    .frame(width: 0, height: 0)
+                )
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .background { app.profileFlow.lockForForegroundIfNeeded() }
+                }
+            } else if app.profileFlow.isPresentingProfileSelection {
                 ProfileSelectionView(appState: app, canCancel: false)
             } else {
                 Text(verbatim: "Opened \(app.profilesModel.activeProfile.name)")
