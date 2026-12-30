@@ -44,7 +44,6 @@ final class SettingsInteractionTests: XCTestCase {
             search.tap()
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
             XCTAssertEqual(field.value as? String, "navigation")
-            // The system keyboard covers the compact native tab bar.
             field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
                 .withOffset(CGVector(dx: 0, dy: 40)).tap()
             XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
@@ -306,8 +305,6 @@ final class SettingsInteractionTests: XCTestCase {
             customize.tap()
             let choice = app.buttons["card-label-view-home"]
             XCTAssertTrue(choice.waitForExistence(timeout: 5))
-            // Native List can report the menu container across the split view.
-            // Its nested button is the actual visible trigger.
             let trigger = choice.buttons.firstMatch
             XCTAssertTrue(trigger.exists)
             XCTAssertGreaterThanOrEqual(trigger.frame.height, 44)
@@ -522,10 +519,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: 5), app.debugDescription)
         let viewport = app.frame
         result.tap()
-        // Capture before accessibility queries consume the short-lived cue.
         let arrival = XCUIScreen.main.screenshot().image
-        // A polling wait adds at least a second after XCTest's tap-idle wait,
-        // which can consume much of the cue on iPad.
         XCTAssertTrue(target.exists, app.debugDescription)
         let frame = target.frame.insetBy(dx: 0, dy: -8)
         XCTAssertFalse(frame.isEmpty)
@@ -606,7 +600,6 @@ final class SettingsInteractionTests: XCTestCase {
 
         let results = app.collectionViews["settings-search-results"]
         XCTAssertTrue(results.waitForExistence(timeout: 5), app.debugDescription)
-        // The expanded catalog fills the page; tap the native row gutter, not a result.
         results.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.2)).tap()
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { [app] _, _ in
             app?.keyboards.firstMatch.exists == false
@@ -711,7 +704,6 @@ final class SettingsInteractionTests: XCTestCase {
         bitrate.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
         bitrate.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: original.count) + "5000")
         XCTAssertEqual(bitrate.value as? String, "5000")
-        // Finish the numeric field's editing session before using the native toolbar.
         bitrate.typeText("\n")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Custom quality"].waitForNonExistence(timeout: 5),
@@ -936,7 +928,6 @@ final class SettingsInteractionTests: XCTestCase {
             let screen = app.frame
             let rows = app.tables.cells.allElementsBoundByIndex.filter(\.isHittable)
             let lastRow = try XCTUnwrap(rows.map(\.frame.maxY).max())
-            // Inside each More row but outside Search's inset field and navigation controls.
             let x = screen.minX + 6
             let regions: [(String, CGRect)] = rows.enumerated().map { index, row in
                 ("row-\(index)", CGRect(x: x, y: row.frame.midY, width: 6, height: 6))
@@ -1356,8 +1347,6 @@ final class SettingsInteractionTests: XCTestCase {
             if rail.exists, page.frame.contains(rail.frame), rail.frame.minY > app.navigationBars.firstMatch.frame.maxY {
                 return
             }
-            // A short drag on the page gutter doesn't pan the nested horizontal rail
-            // or fling the entire row past the top of a compact screen.
             page.coordinate(withNormalizedOffset: .init(dx: 0.04, dy: 0.76))
                 .press(forDuration: 0.1, thenDragTo: page.coordinate(withNormalizedOffset: .init(dx: 0.04, dy: 0.5)),
                        withVelocity: .slow, thenHoldForDuration: 0.2)
@@ -1613,7 +1602,6 @@ final class SettingsInteractionTests: XCTestCase {
             }
             let language = categoryButton("Language")
             reveal(language, settingsMenu: true, towardTop: true, fullyVisible: true)
-            // The floating search field can cover the center of a partially hittable row.
             let search = app.searchFields.firstMatch
             if search.exists, search.frame.intersects(language.frame) {
                 let page = app.scrollViews.firstMatch
@@ -2232,7 +2220,6 @@ final class SettingsInteractionTests: XCTestCase {
         let target = empty.frame
         let sideInset = target.minX - section.frame.minX
         XCTAssertEqual(section.frame.maxX - target.maxX, sideInset, accuracy: 1)
-        // The section cell includes its footer, separated from the card by an 8-point gap.
         XCTAssertEqual(footer.frame.minY - 8 - target.maxY, sideInset, accuracy: 1)
 
         let reorder = NSPredicate(format: "label BEGINSWITH 'Reorder'")
@@ -2338,8 +2325,8 @@ final class SettingsInteractionTests: XCTestCase {
             if confirmation.waitForExistence(timeout: 3) {
                 confirmation.tap()
             } else if !option.isEnabled {
-                // Duo can composite the native confirmation over the app without
-                // exposing it in either the app's or SpringBoard's accessibility tree.
+                // Duo can composite native confirmation without exposing it in
+                // either the app or SpringBoard accessibility tree.
                 let request = VNRecognizeTextRequest()
                 request.recognitionLevel = .accurate
                 let image = try XCTUnwrap(app.screenshot().image.cgImage)
@@ -3087,7 +3074,6 @@ final class SettingsInteractionTests: XCTestCase {
         request.customWords = ["IntroDB", "TheIntroDB", "IMDb", "TMDB"]
         try VNImageRequestHandler(cgImage: image).perform([request])
         let rendered = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-        // OCR confuses I/l in this font; the accessibility lookup checks the exact copy.
         let normalize = { (text: String) in text.lowercased().replacingOccurrences(of: "l", with: "i") }
         XCTAssertEqual(normalize(rendered), normalize(copy), "The complete disclosure must be visible, not truncated.")
         capture("playback-large-text")
@@ -3763,7 +3749,6 @@ final class SettingsInteractionTests: XCTestCase {
         if app.buttons["Cancel"].exists {
             app.buttons["Cancel"].tap()
         } else {
-            // The editor and Home options also expose dismissal regions, some larger than the window.
             XCTAssertTrue(app.otherElements["PopoverDismissRegion"].exists, app.debugDescription)
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.95)).tap()
         }
@@ -3985,9 +3970,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(heading.waitForExistence(timeout: 3), app.debugDescription)
         var titleRegion = bar.frame
         let sidebar = app.navigationBars.containing(.searchField, identifier: "Search settings").firstMatch
-        // iPad reports a full-window bar, but centers its title in the detail column.
         if sidebar.exists, sidebar.frame.width < bar.frame.width {
-            // Floating iPad sidebars have an outer inset and the same gap on their inner edge.
             if sidebar.frame.midX < bar.frame.midX {
                 titleRegion.origin.x = sidebar.frame.maxX + max(0, sidebar.frame.minX - bar.frame.minX)
                 titleRegion.size.width = bar.frame.maxX - titleRegion.minX
@@ -4061,7 +4044,6 @@ final class SettingsInteractionTests: XCTestCase {
     private func settingsPageFrame(containing identifier: String) -> CGRect {
         var frame = app.scrollViews.containing(.any, identifier: identifier).firstMatch.frame
         let sidebar = app.navigationBars["Settings"]
-        // iPad's scroll view extends behind the floating sidebar; its content uses the safe area.
         if sidebar.exists, sidebar.frame.width < frame.width {
             if sidebar.frame.midX < frame.midX {
                 frame = CGRect(x: sidebar.frame.maxX, y: frame.minY,

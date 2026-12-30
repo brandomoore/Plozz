@@ -1,11 +1,10 @@
 import Foundation
 import Observation
 
-/// One profile's projected tracker history. Provider mapping can happen off the
-/// main actor; readers take one immutable index and never consult another profile.
+/// Off-main provider mapping must read one immutable snapshot for one profile, never consult a
+/// different viewer mid-read.
 @Observable
 public final class TrackerWatchHistory: @unchecked Sendable {
-    /// A selection identifies the library episodes to check, not a successful write.
     package struct SeriesSelection: Sendable {
         package static let notification = Notification.Name("PlozzTrackerSeriesSelected")
         package let history: TrackerWatchHistory
@@ -26,7 +25,6 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     private let lock = NSLock()
     private let sessionID = UUID()
     @ObservationIgnored private var index: Index?
-    /// Hints only: the history reader checks fresh viewer/library membership before using them.
     @ObservationIgnored @MainActor public weak var libraryIndex: IdentityIndexSnapshotStore?
     @ObservationIgnored let feedIndexHints = TrackerFeedIndexHints()
     @MainActor public private(set) var revision: UInt64 = 0
@@ -86,8 +84,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             var changed: Set<String> = []
             defer {
                 self.removingWatches = false
-                // Different services cannot commit atomically. Refresh even
-                // after a partial or uncertain write; never replay a deletion.
+                // Services cannot commit atomically. Refresh after partial or
+                // uncertain writes rather than replaying a deletion.
                 self.requestRefresh(afterWriting: changed)
             }
             try await remove()
@@ -164,14 +162,13 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         lock.withLock { index }?.episodeProgress(for: series)
     }
 
-    /// External displays must not restore a previous connection's cards before
-    /// this profile's tracker evidence has been refreshed.
+    /// Withhold external display data until fresh tracker evidence rules out cards from the
+    /// previous connection.
     @MainActor public var exportScope: String? {
         let version = revision
         return enabled ? "\(sessionID.uuidString):\(version)" : nil
     }
 
-    /// Live rows observe revisions in place; only a viewer or mode change replaces them.
     @MainActor package var viewerScope: String? {
         _ = revision
         return enabled ? sessionID.uuidString : nil
@@ -190,7 +187,6 @@ public final class TrackerWatchHistory: @unchecked Sendable {
 
     @MainActor public func requestRefresh(afterWriting trackers: Set<String> = []) {
         guard enabled else { return }
-        // Another destination can finish before the loader observes this write.
         if trackers.contains("trakt") { pendingTraktWrite = true }
         refreshGeneration &+= 1
     }
@@ -228,7 +224,6 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         }
     }
 
-    /// One watched portion of a cour, not a play event for every preceding episode.
     package struct AnimeRange: Equatable, Sendable {
         let trackerID: String
         let tmdb: String
@@ -297,8 +292,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 }
             }
             self.animeRanges = Dictionary(grouping: animeRanges, by: \.tmdb)
-            // Feed discovery needs the parent IDs. Never index a cour's completed
-            // list status as completion of the entire TMDb series.
+            // Parent IDs help find a series, but completing one anime cour does not
+            // complete the entire TMDb series.
             displayRecords = animeRanges.isEmpty ? records : records + animeRanges.map(\.hint)
             numberedEpisodeRecords = numbered
             traktRecords = trakt
@@ -336,8 +331,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 }
             }
             for i in indices {
-                // Simkl aliases can identify the same play by two different
-                // numbers. Let the full roster settle which order is present.
+                // Simkl aliases can number the same play differently. Only the full
+                // roster establishes which order applies.
                 guard i < observations.count else { return nil }
                 let record = observations[i]
                 if case .animeList(let list) = record.fact, record.kind == .series {
@@ -364,8 +359,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             func earlier(_ lhs: (Position, Date), _ rhs: (Position, Date)) -> Bool {
                 (lhs.1, lhs.0.season, lhs.0.episode) < (rhs.1, rhs.0.season, rhs.0.episode)
             }
-            // Positions are lookup hints, not evidence. Only projection of the
-            // actual episode can tell if a competing watch supersedes a pause.
+            // Positions are hints. Project the actual episode before deciding whether a
+            // competing watch supersedes its pause.
             guard !pauses.isEmpty || !watches.isEmpty else { return nil }
             return EpisodeProgress(pauses: pauses.sorted(by: earlier).reversed().map(\.key),
                                    watches: watches.sorted(by: earlier).reversed().map(\.key),
@@ -389,8 +384,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             return matches.first
         }
 
-        // Collect the same evidence used to paint the checkmark. Synthetic
-        // ranges, aliases and display-only matches aren't writable plays.
+        // A checkmark can come from a synthetic range, alias or display-only match. None
+        // authorizes deleting a play.
         package func removableWatches(for item: MediaItem) -> Watches? {
             var matches = IndexSet()
             var unsupported = false
@@ -401,7 +396,6 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 }
                 matches.insert(index)
             }
-            // Keep unwatched siblings in the preflight: a late play invalidates the selection.
             guard !unsupported else { return nil }
             guard projected.isPlayed else { return [:] }
             guard !matches.isEmpty else { return nil }
@@ -443,8 +437,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             if let parentTMDB, !item.isPersonalVideo, item.kind == .episode || item.kind == .series,
                let ranges = animeRanges[parentTMDB], TrackerHistoryObservation.hasUnambiguousEpisodeIDs(item) {
                 for range in ranges {
-                    // Detail can specify aired order even when Home omitted it.
-                    // Only the portion independently confirmed by TVDB is portable.
+                    // Aired order can appear only on detail. Carry across only
+                    // the range independently confirmed by TVDB.
                     let episodes: ClosedRange<Int>
                     if usesTVDBOrder {
                         guard let aired = range.airedEpisodes,
@@ -486,11 +480,11 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             for i in candidates {
                 let record = displayRecords[i]
                 if mappedOriginals.contains(i), tmdb != nil {
-                    // Count the mapped episode once, not also at its absolute number.
                     guard item.kind == .episode, record.matches(item) else { continue }
                 }
                 if i >= observations.count {
-                    // A TMDb season map is not evidence of another provider's order.
+                    // A TMDb season map cannot establish another provider's
+                    // episode order.
                     guard item.episodeOrdering == nil || item.episodeOrdering == .tmdb,
                           let tmdb = item.providerIDs.providerID(item.kind == .series ? .tmdb : .seriesTmdb),
                           record.seriesIdentities.contains(.external(source: "tmdb", value: tmdb)) else { continue }
@@ -505,8 +499,9 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 }
                 guard record.matches(item) || Self.matchesTitledPause(record, item: item, parentIDs: parentIDs)
                         || (numberedEpisodeRecords.contains(i) && Self.matchesNumberedEpisode(record, item: item, ids: ids)) else {
-                    // A second tracker may know the same episode only under a
-                    // different ID namespace. Never reset just the matching half.
+                    // Trackers can identify one episode in different
+                    // namespaces. Do not reset only the matching half of its
+                    // history.
                     if let onWatch, item.kind == .episode, record.kind == .episode, case .watched = record.fact,
                        record.season == item.seasonNumber, record.episode == item.episodeNumber,
                        !Set(parentIDs).isDisjoint(with: record.seriesIdentities),
@@ -557,8 +552,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 else if count > 0, let total = item.catalogEpisodeCount, total > count {
                     item.playedPercentage = Double(count) / Double(total)
                 }
-                // A catalogue total doesn't identify this library's available episodes.
-                // Only an explicit completion establishes that none are left unwatched.
+                // A catalog total does not prove which episodes this library has.
+                // Only explicit completion establishes zero unwatched episodes.
                 item.unwatchedEpisodeCount = item.isPlayed ? 0 : nil
             }
             item.librarySortValues?.watched = item.isPlayed
@@ -575,8 +570,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             return item
         }
 
-        // Trakt pauses and numbered watches are display evidence only. Simkl
-        // pauses still require a matching title or an exact episode identity.
+        // Trakt pauses and numbered watches are display evidence only. A Simkl pause still
+        // needs a matching title or exact episode identity.
         private static func matchesNumberedEpisode(
             _ record: TrackerHistoryObservation, item: MediaItem, ids: [MediaIdentity]
         ) -> Bool {
@@ -599,8 +594,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 && !MediaItemIdentity.externalIdentitiesConflict(ids, record.identities)
         }
 
-        /// Simkl playback names the episode but supplies only show IDs. This is
-        /// read-only resume evidence, never authority for a history import or export.
+        /// Simkl can supply an episode title with only show IDs. This may restore a
+        /// displayed resume point, never authorize a history transfer.
         private static func matchesTitledPause(
             _ record: TrackerHistoryObservation, item: MediaItem, parentIDs: [MediaIdentity]
         ) -> Bool {

@@ -94,6 +94,7 @@ private struct SettingsSearchAnchor: ViewModifier {
     #endif
     #if os(tvOS)
     @Environment(\.settingsPageContext) private var page
+    @State private var targetVisible = false
     #endif
 
     private var id: String {
@@ -121,11 +122,19 @@ private struct SettingsSearchAnchor: ViewModifier {
             .background {
                 #if os(tvOS)
                 if canReveal, let request, request.targetID == id, !request.revealed {
-                    SettingsSearchFocusReady {
-                        guard canReveal, !request.revealed else { return }
-                        if let focusAction { focusAction() }
-                        else { focused = true }
-                        request.revealed = true
+                    // An offscreen menu has a size before it can receive native focus.
+                    Color.clear
+                        .onGeometryChange(for: Bool.self) { proxy in
+                            guard let viewport = proxy.bounds(of: .scrollView) else { return true }
+                            return viewport.contains(CGPoint(x: proxy.size.width / 2, y: proxy.size.height / 2))
+                        } action: { targetVisible = $0 }
+                    if targetVisible {
+                        SettingsSearchFocusReady {
+                            guard canReveal, !request.revealed else { return }
+                            if let focusAction { focusAction() }
+                            else { focused = true }
+                            request.revealed = true
+                        }
                     }
                 }
                 #endif
@@ -190,12 +199,26 @@ private struct SettingsSearchFocusReady: UIViewRepresentable {
 
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            NotificationCenter.default.removeObserver(self, name: UIFocusSystem.didUpdateNotification, object: nil)
+            if window != nil {
+                NotificationCenter.default.addObserver(self, selector: #selector(focusUpdated),
+                                                       name: UIFocusSystem.didUpdateNotification, object: nil)
+                setNeedsLayout()
+            }
+        }
+
+        @objc private func focusUpdated() { setNeedsLayout() }
+
         override func layoutSubviews() {
             super.layoutSubviews()
-            guard window != nil, bounds.width > 0, bounds.height > 0, !scheduled else { return }
+            // A request made before the page's first focus update can be overwritten by it.
+            guard !scheduled, let window, !bounds.isEmpty,
+                  UIFocusSystem.focusSystem(for: window)?.focusedItem != nil else { return }
             scheduled = true
             DispatchQueue.main.async { [weak self] in
-                guard let self, window != nil else { return }
+                guard let self, self.window === window else { return }
                 onReady()
             }
         }

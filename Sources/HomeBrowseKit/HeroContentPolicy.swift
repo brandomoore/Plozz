@@ -2,10 +2,10 @@ import CoreModels
 import Foundation
 import HeroKit
 
-/// Hero curation must not consume stale rows while their live replacements load.
+/// Never curate from stale rows while their live replacements are pending.
 public enum HomeHeroLaunchPolicy {
-    /// Only skip a higher-priority feed once it has actually answered empty.
-    /// Never race a local title against a preferred discovery or collection source.
+    /// Wait for a higher-priority feed to answer empty before falling back. A faster local
+    /// response must not win by timing.
     public static func openingSource(
         for settings: HeroSettings, content: HomeContent, pending: Set<HomeRowKind>,
         supportsDiscoveryOpener: Bool = false
@@ -81,9 +81,7 @@ public enum HomeHeroLaunchPolicy {
     }
 }
 
-/// Canonical text/facts/credits policy shared by Home and detail heroes.
 public enum HeroContentPolicy {
-    /// Browsing a show's children changes playback, not the subject of its page.
     public static func detailSubject(focused: MediaItem, root: MediaItem) -> MediaItem {
         root.kind == .series ? root : focused
     }
@@ -126,7 +124,6 @@ public enum HeroContentPolicy {
         return supplemental.isEmpty ? existing : supplemental.mergedWithAuthoritative(existing)
     }
 
-    /// Common Sense guidance covers the show, not an individual focused episode.
     public static func familyGuidanceAge(
         focused: HeroPresentation,
         root: HeroPresentation
@@ -135,7 +132,6 @@ public enum HeroContentPolicy {
         return focused.familyGuidanceAge ?? root.familyGuidanceAge
     }
 
-    /// The hero is a preview; the complete genre list remains in the title's details.
     public static func compactDetailGenres(
         focused: HeroPresentation,
         root: HeroPresentation
@@ -152,8 +148,8 @@ public enum HeroContentPolicy {
         return focused.metadataComponents.filter { !genres.contains($0) }
     }
 
-    /// An empty result for a selected file is authoritative. Only nil permits
-    /// the hero to fall back to another presentation of the title.
+    /// An empty badge list for the chosen file is authoritative. Only nil permits fallback to
+    /// another presentation.
     public static func fileBadges(
         versions: [MediaVersion], selectedID: String?, itemBadges: [MediaBadge]
     ) -> [MediaBadge]? {

@@ -3,22 +3,8 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// The focusable "Up Next" card shown near the end when another video is
-/// queued. Hosted in its own UIKit focus
-/// context (`PlayerInputViewController`) so it can take Siri-Remote focus the
-/// moment credits begin, like a streaming app's next-episode affordance.
-///
-/// Select → advance to the next episode (`actions.playUpNext`, an in-place VM
-/// swap, never a seek-to-end, so the next episode never flashes the series
-/// page). Menu / swipe-up → dismiss without advancing (`actions.dismissUpNext`).
-/// The card only renders when `model.upNextCard.isPresenting` is true and no menu is
-/// open (`!controlBarVisible`) — i.e. the container has actually presented it
-/// during the (seek-respecting) credits window with a next episode queued — so
-/// it never draws over an open menu. Skip Credits can appear on the opposite side.
-///
-/// The thumbnail is run through the user's Spoiler settings up front (in the view
-/// model), so an unwatched next episode never leaks its frame. The show name and
-/// season/episode number are never spoilers, so they always show.
+/// UIKit decides when the spoiler-filtered card may render alongside Skip Credits. Select advances
+/// in place rather than seeking to the end.
 struct UpNextCardView: View {
     let model: PlayerControlsModel
     let palette: ThemePalette
@@ -28,36 +14,18 @@ struct UpNextCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focused: Bool
-    /// Measured height of the eyebrow/title/subtitle text column. The artwork is
-    /// sized to match it exactly so the two align (the text is the tallest element
-    /// and its height varies with the tvOS dynamic-type fonts). Seeded with a
-    /// sensible default so the first frame isn't zero-height.
+    /// Match artwork to the Dynamic Type text height, with a nonzero first frame before
+    /// measurement.
     @State private var mediaHeight: CGFloat = 92
 
     // MARK: Metrics
-    //
-    // The card is a landscape media card — artwork inset inside a rounded surface —
-    // so it uses the SHARED radius pair rather than numbers of its own:
-    // `mediumMediaCornerRadius` inside, and the derived
-    // `landscapeCardCornerRadius` (= inner + `cardInset`) outside. That's the same
-    // pair the Home rails and the episode cards use, so the corners read as one
-    // family and stay concentric — a constant-width border rather than a fatter
-    // curve at each corner.
 
-    /// Inner artwork radius — the shared landscape-media value.
     static var artRadius: CGFloat { PlozzTheme.Metrics.mediumMediaCornerRadius }
 
-    /// Outer surface radius, derived so the border stays concentric with the art.
     static var surfaceRadius: CGFloat { artRadius + PlozzTheme.Metrics.cardInset }
 
-    /// Diameter of the trailing play control.
     static let controlDiameter: CGFloat = 56
 
-    /// Typography comes from the SHARED card scale (`PlozzMetrics`), not ad-hoc
-    /// semantic styles — the same source Home's rails and the episode cards use, so
-    /// this reads as part of the card family and follows the Display Size setting.
-    /// It sits one step down from a browse card because this is a compact overlay
-    /// floating over video, not a page surface.
     private var metrics: PlozzMetrics { PlozzMetrics.standard }
 
     var body: some View {
@@ -91,9 +59,6 @@ struct UpNextCardView: View {
                         .tracking(1.2)
                         .textCase(.uppercase)
                         .foregroundStyle(Color.primary.opacity(0.65))
-                    // Show name leads. It's highly variable (short sitcoms →
-                    // very long anime titles), so it shrinks a step, then wraps to
-                    // two lines, then truncates — always staying readable.
                     info.showName
                         .font(.system(size: metrics.cardSubtitleFontSize * 1.2, weight: .semibold))
                         .foregroundStyle(Color.primary)
@@ -107,15 +72,10 @@ struct UpNextCardView: View {
                             .lineLimit(1)
                     }
                 }
-                // Height is added HERE, not to the card's outer padding. The
-                // artwork is sized to this column's measured height and the card's
-                // outer inset must stay at `cardInset` for the corners to remain
-                // concentric — so growing the column grows the artwork and the card
-                // together, while padding the card's edge would break the corner
-                // rule and leave the artwork stranded at its old size.
+                // Grow the measured column so the artwork grows too. Keep the outer
+                // inset fixed for concentric corners.
                 .padding(.vertical, 23)
                 .frame(maxWidth: 420, alignment: .leading)
-                // Publish the text column's height so the artwork can match it.
                 .background(
                     GeometryReader { geo in
                         Color.clear.preference(key: UpNextMediaHeightKey.self, value: geo.size.height)
@@ -124,12 +84,6 @@ struct UpNextCardView: View {
 
                 trailingControl
             }
-            // Leading + vertical are ONE inset, and it's the same `cardInset` the
-            // home-screen cards use — that's what makes the card's corner
-            // concentric with the artwork's (outer radius = inner + inset), so the
-            // border reads as a constant-width ring rather than a fatter curve at
-            // the corners. The trailing side holds the play button, not artwork, so
-            // it isn't bound by the rule and keeps a wider optical margin.
             .padding(.leading, PlozzTheme.Metrics.cardInset)
             .padding(.trailing, 24)
             .padding(.vertical, PlozzTheme.Metrics.cardInset)
@@ -150,8 +104,6 @@ struct UpNextCardView: View {
             .onExitCommand { onDismiss(.surface) }
             .onPlayPauseCommand { onPlayPause() }
             .onMoveCommand { direction in
-                // An upward swipe dismisses the card, matching the player's other Up
-                // gestures (which surface the transport / leave focusable overlays).
                 if direction == .up { onDismiss(.surface) }
                 if model.skipSegments.isPresentingButton,
                    direction == (layoutDirection == .leftToRight ? .left : .right) { onDismiss(.otherOverlay) }
@@ -163,17 +115,13 @@ struct UpNextCardView: View {
 
     @ViewBuilder
     private func thumbnail(for info: UpNextInfo) -> some View {
-        // Sized to the measured text-column height at 16:9, so the artwork spans
-        // exactly the same vertical extent as the eyebrow/title/subtitle block —
-        // top and bottom edges aligned — instead of a fixed height that the larger
-        // tvOS fonts overflow.
         Color.clear
             .frame(width: mediaHeight * 16.0 / 9.0, height: mediaHeight)
             .overlay {
                 info.thumbnail(policy: model.artworkPolicy) {
                     ZStack {
-                        // Fixed white, NOT palette.fill: over the player's variable
-                        // video backdrop (scrim-relative), so it must not track theme.
+                        // Use fixed white against the video scrim,
+                        // independent of the app theme.
                         Rectangle().fill(Color.white.opacity(0.08))
                         Image(systemName: "play.rectangle.fill")
                             .font(.title2)
@@ -193,47 +141,33 @@ struct UpNextCardView: View {
     @ViewBuilder
     private var trailingControl: some View {
         ZStack {
-            // Subtle circular backing so it reads as a tappable play button.
             Circle()
                 .fill(Color.primary.opacity(0.15))
 
             Image(systemName: "play.fill")
                 .font(.system(size: 21, weight: .bold))
                 .foregroundStyle(Color.primary)
-                // Optical centering — a play triangle reads slightly left of centre.
                 .offset(x: 2)
         }
         .frame(width: Self.controlDiameter, height: Self.controlDiameter)
     }
 }
 
-/// Shared Up Next/Cast focus treatment: keep the surface and mark focus with
-/// a contrasting ring and lift. The fallback follows the app's appearance.
 struct PlayerOverVideoCardStyle: ButtonStyle {
     @Environment(\.plozzPrefersFlatCompositing) private var flatCompositing
     @Environment(\.isFocused) private var nativeFocus
     var focused: Bool? = nil
     let cornerRadius: CGFloat
-    /// How far the card grows on focus.
-    ///
-    /// Small cards want the full tvOS card lift; the Up Next card is already
-    /// near the screen's width, where that much growth just pushes it off the
-    /// edges — so it keeps the gentler default.
+    /// The wide card needs a gentler lift than small cards to stay within the screen edges.
     var focusScale: CGFloat = 1.04
     var scaleAnchor: UnitPoint = .center
-    /// How far a press depresses the card, as a factor of `focusScale`.
-    ///
-    /// `1` disables it. Worth doing where a card is the SOURCE of a transition:
-    /// the depress moves the card while Select is held, so anything measuring it
-    /// to animate out of is measuring a position the viewer is actively
-    /// changing.
     var pressScale: CGFloat = 0.94
     var mediaGlass = false
     var showsSurface = true
 
     private var needsShadow: Bool {
         #if os(tvOS)
-        // Native glass already provides depth. Avoid shadowing the entire video rail cell.
+        // Native glass supplies depth without shadowing the entire video cell.
         !mediaGlass && !flatCompositing
         #else
         true
@@ -250,10 +184,6 @@ struct PlayerOverVideoCardStyle: ButtonStyle {
                 }
             }
             .overlay {
-                // Focus only. A resting hairline reads as an outline rather than
-                // an edge — tolerable on one floating card, busy repeated across a
-                // row of them — and the scrim already separates the card from the
-                // footage behind it.
                 shape.strokeBorder(
                     Color.primary.opacity(focused ? 0.9 : 0),
                     lineWidth: focused ? 4 : 0
@@ -273,20 +203,14 @@ struct PlayerOverVideoCardStyle: ButtonStyle {
 
 }
 
-/// The surface a `PlayerOverVideoCardStyle` card sits on, on its own so a panel
-/// that isn't a button — the cast detail, which the row's card grows into — can
-/// wear exactly the same one rather than an approximation of it.
 struct PlayerOverVideoSurface: View {
     var focused: Bool = false
     let cornerRadius: CGFloat
     var mediaGlass = false
 
-    /// Accessibility and user intent. Takes the flat scrim, because a viewer who
-    /// asked for less transparency wants exactly that.
+    /// Reduced transparency requires a flat scrim, not frosted material.
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
-    /// Performance. Takes a frosted material instead — the goal here is to stop
-    /// paying for live refraction, NOT to stop being translucent, and the two
-    /// wants are different enough to deserve different surfaces.
+    /// Reducing glass for performance avoids live refraction while retaining translucency.
     @Environment(\.plozzReducePanelGlass) private var reducePanelGlass
     @Environment(\.colorScheme) private var colorScheme
 
@@ -297,11 +221,8 @@ struct PlayerOverVideoSurface: View {
     @ViewBuilder
     private func surface(_ shape: RoundedRectangle) -> some View {
         if #available(iOS 26.0, tvOS 26.0, *), !reducePanelGlass, !reduceTransparency {
-            // Glass at rest as well as on focus — a card over live video is what
-            // the material is for, and showing it only on focus is why this read
-            // as a flat scrim. Drawn as a background underlay rather than wrapped
-            // around the content: wrapping `.glassEffect` hangs tvOS 27's focus
-            // engine (see PlozzGlassCardModifier).
+            // Draw glass behind the content. Wrapping focusable content in glassEffect
+            // can hang the tvOS 27 focus engine.
             #if os(iOS)
             PlayerNativeGlassSurface(shape, glass: mediaGlass ? .clear : .regular)
             #else
@@ -325,8 +246,6 @@ struct PlayerOverVideoSurface: View {
     }
 }
 
-/// Publishes the Up Next text column's height so the artwork can match it exactly
-/// (keeping the two vertically aligned across the larger tvOS fonts).
 private struct UpNextMediaHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {

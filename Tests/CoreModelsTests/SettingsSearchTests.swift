@@ -29,8 +29,19 @@ final class SettingsSearchTests: XCTestCase {
         }
     }
 
+    func testSubtitleProviderAndChannelScheduleSearchReachTheirOwnControls() {
+        for (query, id, page) in [
+            ("OpenSubtitles", "subtitle-opensubtitles", SettingsSearchPage.subtitles),
+            ("Sync Auto-Generated Plozz Channels", "sync-channel-schedules", .sync)
+        ] {
+            XCTAssertTrue(index.results(for: query).contains { $0.page == page && $0.anchorID == id })
+        }
+    }
+
     func testPlainLanguageAndPlayerTerminologyFindEquivalentControls() {
         let queries = [
+            "anime intros behavior": "skip-rule-intro-anime",
+            "anime credits behavior": "skip-rule-credits-anime",
             "make subtitles bigger": "subtitle-size",
             "captions hard to read": "subtitle-size",
             "streaming cache": "read-ahead",

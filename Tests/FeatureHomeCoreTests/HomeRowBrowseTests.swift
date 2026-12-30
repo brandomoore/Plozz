@@ -268,7 +268,7 @@ final class HomeRowBrowseTests: XCTestCase {
             let load = Task { await home.load() }
             await fulfillment(of: [preview], timeout: 3)
             let leading = home.state.value?.continueWatching.map(\.id) ?? []
-            // The two shows tied across the window boundary must arrive together.
+            // Tied shows straddling the window boundary must arrive together.
             XCTAssertEqual(leading, (4...18).reversed().map { "next\($0)" })
             XCTAssertTrue(home.hasLiveContinueWatching)
             XCTAssertFalse(home.pendingHeroFeeds.contains(.continueWatching))
@@ -905,7 +905,6 @@ final class HomeRowBrowseTests: XCTestCase {
                 XCTAssertFalse(browser.hasMore)
                 XCTAssertTrue(browser.items.allSatisfy { $0.libraryID == "tv" && $0.sourceAccountID == "account" })
             }
-            // Custom rows have a separate bounded pager when switching back to their unsorted preview.
             browser.query = scope == "customWeb" ? .init(media: .shows) : .init()
             await browser.load()
             XCTAssertEqual(browser.items.map(\.id), Array(names.reversed()))

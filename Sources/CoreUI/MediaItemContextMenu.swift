@@ -7,12 +7,6 @@ import UIKit
 #endif
 
 // MARK: - Environment plumbing
-//
-// The context menu is wired through the SwiftUI environment rather than threaded
-// as closures through every `MediaRowView` / `PosterCardView` call site. The app
-// installs one handler at the root (`.mediaItemActionHandler(_:)`); list screens
-// that know an ordering (a season's episodes) additionally supply context with
-// `.mediaItemActionContext(_:)`. Cards read both and render a native menu.
 
 private struct MediaItemActionHandlerKey: EnvironmentKey {
     static let defaultValue: (any MediaItemActionHandling)? = nil
@@ -35,45 +29,28 @@ private struct MediaPersonSourceNavigatorKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// The app-supplied handler that builds and performs context-menu actions.
-    /// `nil` (the default) disables the menu — e.g. in previews and tests.
     var mediaItemActionHandler: (any MediaItemActionHandling)? {
         get { self[MediaItemActionHandlerKey.self] }
         set { self[MediaItemActionHandlerKey.self] = newValue }
     }
 
-    /// Surrounding-list context for the current subtree (e.g. a season's
-    /// episodes in order), enabling list-aware actions like "watched up to here".
     var mediaItemActionContext: MediaItemActionContext {
         get { self[MediaItemActionContextKey.self] }
         set { self[MediaItemActionContextKey.self] = newValue }
     }
 
-    /// The view-layer router used by navigation context-menu actions (e.g. "Go
-    /// to Season") to push a destination. Each navigation stack installs one that
-    /// appends to its own path. `nil` disables navigation actions.
     var mediaItemNavigator: MediaItemNavigator? {
         get { self[MediaItemNavigatorKey.self] }
         set { self[MediaItemNavigatorKey.self] = newValue }
     }
 
-    /// The view-layer router used to open a person. Installed per navigation
-    /// stack, exactly like ``mediaItemNavigator``. `nil` leaves cast tiles inert,
-    /// which is what every surface without a stack of its own wants.
     var mediaPersonNavigator: ((MediaPerson) -> Void)? {
         get { self[MediaPersonNavigatorKey.self] }
         set { self[MediaPersonNavigatorKey.self] = newValue }
     }
 
-    /// The same router, told WHICH server listed this person.
-    ///
-    /// A person id only means something to the server that issued it, and
-    /// `MediaPerson` does not carry its origin — so a page that opens one has to
-    /// say where it came from, or the person's own server cannot be asked for
-    /// their credits at all. tvOS solves this by having each page install a
-    /// navigator closed over its own account; this is the same idea expressed as
-    /// one router that takes the account, so a single destination can serve every
-    /// surface that pushes a person.
+    /// Person IDs are server-local and MediaPerson has no origin. Pass the account that
+    /// supplied the credit.
     var mediaPersonSourceNavigator: ((MediaPerson, String?) -> Void)? {
         get { self[MediaPersonSourceNavigatorKey.self] }
         set { self[MediaPersonSourceNavigatorKey.self] = newValue }
@@ -81,20 +58,14 @@ public extension EnvironmentValues {
 }
 
 public extension View {
-    /// Installs the context-menu action handler for every card in this subtree.
     func mediaItemActionHandler(_ handler: (any MediaItemActionHandling)?) -> some View {
         environment(\.mediaItemActionHandler, handler)
     }
 
-    /// Supplies ordered-list context so cards in this subtree can offer
-    /// list-aware actions (e.g. "mark watched up to here" for a season's rail).
     func mediaItemActionContext(_ context: MediaItemActionContext) -> some View {
         environment(\.mediaItemActionContext, context)
     }
 
-    /// Installs the router that navigation context-menu actions (e.g. "Go to
-    /// Season") use to push a destination for this subtree's navigation stack.
-    /// With `preservingInherited`, a nil callback retains the ancestor's router.
     func mediaItemNavigator(
         _ navigate: ((MediaItem) -> Void)?,
         preservingInherited: Bool = false
@@ -102,22 +73,17 @@ public extension View {
         modifier(MediaItemNavigatorScope(navigate: navigate, preservingInherited: preservingInherited))
     }
 
-    /// Installs the router that cast tiles in this subtree use to open a person.
     func mediaPersonNavigator(_ navigate: ((MediaPerson) -> Void)?) -> some View {
         environment(\.mediaPersonNavigator, navigate)
     }
 
-    /// See ``EnvironmentValues/mediaPersonSourceNavigator``.
     func mediaPersonSourceNavigator(
         _ navigate: ((MediaPerson, String?) -> Void)?
     ) -> some View {
         environment(\.mediaPersonSourceNavigator, navigate)
     }
 
-    /// Attaches the native tvOS press-and-hold menu for `item`, populated from
-    /// the environment's action handler. A no-op when no handler is installed or
-    /// the item has no available actions.
-    /// Set `nativeControl` only when the content owns a `NativeTVPoster` button.
+    /// Set nativeControl only when the content owns a NativeTVPoster button.
     func mediaItemContextMenu(
         for item: MediaItem, nativeControl: Bool = false,
         onNativePresentationChanged: ((Bool) -> Void)? = nil
@@ -127,7 +93,6 @@ public extension View {
         ))
     }
 
-    /// Waits for the native menu to dismiss before using this card's navigation origin.
     func mediaItemMenuNavigation(target: Binding<MediaItem?>) -> some View {
         modifier(MediaItemMenuNavigation(target: target))
     }
@@ -181,8 +146,6 @@ private struct MediaItemNavigatorScope: ViewModifier {
     }
 }
 
-/// Identity-stable routing whose latest callback can change without rebuilding
-/// every card's menu. Availability still propagates through the optional value.
 public struct MediaItemNavigator: Equatable {
     fileprivate let relay: MediaItemNavigationRelay
 
@@ -210,7 +173,6 @@ fileprivate final class MediaItemNavigationRelay {
         navigate?(item)
     }
 
-    // Refresh the route's captured inputs without invalidating every card menu.
     func update(_ navigate: ((MediaItem) -> Void)?) -> MediaItemNavigator? {
         self.navigate = navigate
         return navigate == nil ? nil : MediaItemNavigator(relay: self)
@@ -219,7 +181,6 @@ fileprivate final class MediaItemNavigationRelay {
 
 // MARK: - The menu
 
-/// Short Select chooses the season; press-and-hold opens its watch-state menu.
 public struct SeasonWatchStateMenu<MenuLabel: View>: View {
     private let season: MediaItem
     private let context: MediaItemActionContext
@@ -274,8 +235,6 @@ public struct SeasonWatchStateMenu<MenuLabel: View>: View {
     }
 }
 
-/// Renders the native tvOS context menu (long-press on the focused card) for a
-/// `MediaItem`, driven entirely by the injected `MediaItemActionHandling`.
 public struct MediaItemContextMenu: ViewModifier {
     private let item: MediaItem
     private let nativeControl: Bool
@@ -286,11 +245,8 @@ public struct MediaItemContextMenu: ViewModifier {
     #if os(tvOS)
     @Environment(\.plozzStagedPosterShelf) private var stagedShelf
     #endif
-    /// Navigation must wait for the native context menu's rollback animation.
-    /// tvOS keeps a snapshot of the lifted card alive for roughly 300 ms after an
-    /// action is chosen; replacing the screen during that window orphans the poster
-    /// over the destination until the system times it out. Queueing the target lets
-    /// the menu dismiss first, then the task below pushes after a small safety margin.
+    /// tvOS retains the lifted card snapshot for about 300 ms during menu dismissal. Pushing
+    /// sooner can strand the poster over the destination.
     @State private var pendingNavigationTarget: MediaItem?
 
     public init(
@@ -357,7 +313,6 @@ public struct MediaItemContextMenu: ViewModifier {
             WetrakrWatchlistLink(url: url)
         }
         #endif
-        // Platforms that draw menu separators keep these actions apart.
         if !setApart.isEmpty {
             Section { menuButtons(for: setApart) }
         }
@@ -378,8 +333,6 @@ public struct MediaItemContextMenu: ViewModifier {
         }
     }
 
-    /// The actions to render, dropping navigation actions when no router is
-    /// installed (so they never appear as dead buttons).
     private func availableActions() -> [MediaItemAction] {
         let actions = handler?.actions(for: item, context: context) ?? []
         return actions.filter { !$0.isNavigation || navigator != nil }
@@ -393,17 +346,12 @@ public struct MediaItemContextMenu: ViewModifier {
         }
     }
 
-    /// Routes a navigation action through the environment's router. Navigation
-    /// builds a lightweight destination item from what the card already knows;
-    /// the destination screen re-fetches full detail by id.
     private func navigate(_ action: MediaItemAction) {
         pendingNavigationTarget = item.navigationTarget(for: action)
     }
 }
 
 #if os(tvOS)
-// Keep provider and watchlist lookups in the menu's view graph, not the
-// poster's. Scrolling through a shelf should not resolve every long press.
 private struct ShowcaseMenuContent<Items: View>: View {
     let items: () -> Items
     var body: some View { items() }
@@ -445,7 +393,8 @@ final class NativeMediaItemMenuCoordinator: NSObject, UIContextMenuInteractionDe
     func dismantle() {
         generation += 1
         presentationRevision += 1
-        // SwiftUI is invalidating the owning graph; callbacks must not write its State.
+        // SwiftUI is tearing down the owning graph. Prevent callbacks from mutating its
+        // State.
         configuration = nil
         onPresentationChanged = nil
         button = nil
@@ -592,16 +541,11 @@ final class NativeMediaItemMenuCoordinator: NSObject, UIContextMenuInteractionDe
 #endif
 
 extension MediaItem {
-    /// The destination a navigation action leads to, or `nil` when this item
-    /// can't reach one. Shared so a hero's "…" menu and a card's long-press menu
-    /// route identically.
     public func navigationTarget(for action: MediaItemAction) -> MediaItem? {
         switch action {
         case .goToSeason:
             return seasonNavigationTarget
         case .goToMovie, .goToEpisode:
-            // The item itself is the destination; the page re-fetches full
-            // detail by id.
             return self
         case .browseFiles:
             guard let fileBrowserContainerID, !fileBrowserContainerID.isEmpty else { return nil }
@@ -620,12 +564,8 @@ extension MediaItem {
         }
     }
 
-    /// The destination for "Go to Season". Preferred: the full **series** detail
-    /// page (rich hero, badges, season tabs, episode rail) with this episode's
-    /// season pre-selected, carried in `seasonID`. Falls back to a bare season
-    /// page only when the series id is unknown. The destination screen reloads
-    /// full data by `id`, so only `id`, `kind`, the season hint and the owning
-    /// account need to be accurate here.
+    /// Season navigation prefers series detail with the episode's season preselected. Use
+    /// standalone season detail only when the series ID is missing.
     var seasonNavigationTarget: MediaItem? {
         if let seriesID {
             return MediaItem(

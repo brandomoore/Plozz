@@ -81,8 +81,8 @@ actor WetrakrHistoryReader {
         }
         var observations = watches
         var expectedCount = watchCount
-        // Playing clocks can move without a new activity stamp. Always refresh
-        // the current set; absence never becomes a resume-clear observation.
+        // Playback clocks can advance without a new activity stamp. Refresh the full set
+        // and never infer a resume clear from absence.
         for target in ["movies", "episodes"] {
             let rows = try await complete(
                 client, accessToken: accessToken, path: "/sync/tracking/playing/\(target)",

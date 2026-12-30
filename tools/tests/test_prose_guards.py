@@ -1,9 +1,11 @@
 import importlib.util
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 
 TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS))
 
 
 def load(name):
@@ -48,6 +50,20 @@ class StaleNamesTests(unittest.TestCase):
 
 
 class RatchetTests(unittest.TestCase):
+    def test_counts_production_waits_across_lines_without_counting_examples(self):
+        source = '''
+        // Task.sleep(for: delay)
+        let example = "Task.sleep(for: delay)"
+        /* clock.sleep(for: delay) */
+        try await Task<Never, Never>
+            .sleep(nanoseconds: 1)
+        try await ContinuousClock().sleep(until: deadline)
+        try await Task.sleep(for: delay)
+        '''
+        found = RATCHET.count({"Sources/A.swift": source, "Tests/A.swift": source})
+        self.assertEqual(found["timed-wait"], {"Sources/A.swift": 3})
+        self.assertTrue(RATCHET.compare(found, {"timed-wait": 2})[0])
+
     def test_counts_code_but_not_comments(self):
         found = RATCHET.count({"Sources/A.swift": "// AnyView(x)\nlet a = AnyView(x)\nlet b = try! c()\n"})
         self.assertEqual(sum(found["AnyView"].values()), 1)

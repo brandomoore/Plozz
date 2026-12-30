@@ -43,7 +43,6 @@ extension MDBListService: TrackerPlaybackReceiving {
     package var playbackConnectionID: String? { historyActivationID }
 }
 
-/// Capture the grant before playback, not when the player eventually stops.
 package struct TrackerPlaybackTargets: Sendable {
     let connections: [String: String]
     package var isEmpty: Bool { connections.isEmpty }
@@ -56,8 +55,6 @@ package struct TrackerPlaybackTargets: Sendable {
     }
 }
 
-/// A profile's service handles. Registration is independent of presentation:
-/// music has no video history and PublicMetaDB lists are not a v1 destination.
 @MainActor
 package struct TrackerServices {
     package let trakt: TraktService
@@ -172,8 +169,8 @@ package struct TrackerServices {
         }
     }
 
-    /// Mobile and TV reuse their services. Never let an older switch advance
-    /// another service after the viewer changed during a network suspension.
+    /// Mobile and TV reuse service instances. Recheck profile ownership after suspension before
+    /// switching another service.
     package func selectProfile(namespace: String?, isCurrent: () -> Bool,
                                afterVideoAccounts: () async -> Void = {}) async -> Bool {
         guard isCurrent() else { return false }
@@ -199,7 +196,6 @@ package struct TrackerServices {
     }
 
     package func refreshAccount(_ page: SettingsSearchPage) async {
-        // The key-entry form owns verification while open.
         if page != .publicMetaDB { await refresh(page) }
     }
 

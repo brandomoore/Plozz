@@ -459,7 +459,6 @@ final class DiscoverBrowseModelTests: XCTestCase {
         await model.loadMore(.trending)
         XCTAssertFalse(model.filters.includes(model.rows[0].items[0]))
 
-        // A newer in-flight action wins over the pending snapshot.
         pending = [.init(itemIDs: ["movie"], played: true)]
         probe.onRequest = { model.applyWatchedState(.init(itemIDs: ["movie"], played: false)) }
         await model.loadMore(.popularMovies)

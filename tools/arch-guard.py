@@ -65,6 +65,8 @@ import re
 import subprocess
 import sys
 
+from lib.swift_source import code_lines
+
 # --- Identity-index render-path policy ---------------------------------------
 # `IdentityIndexSnapshot.sources(for:)` and friends walk a TRANSITIVE component
 # graph: bounded, but not free. That cost is fine once per row load or once per
@@ -234,69 +236,6 @@ _IMPORT_KINDS = {
 _IMPORT_RE = re.compile(
     r"^\s*(?:@[A-Za-z_][A-Za-z0-9_]*(?:\([^)]*\))?\s+)*import\s+(.+)$"
 )
-
-
-def _strip_comments_and_strings(lines: list[str]) -> list[str]:
-    """Blank out block comments (nesting-aware), triple-quoted multiline
-    strings, `//` line comments, and inline double-quoted string literals, so the
-    import scanner never matches an `import`-looking line that is actually inside
-    a comment or a string. Returns a same-length list (line numbers preserved).
-
-    This is a deliberately small lexer: it doesn't need to be a full Swift
-    tokenizer, only good enough that a stray `import Foo` inside a doc comment or
-    a code-snippet string literal can't produce a false CI failure.
-    """
-    out: list[str] = []
-    in_block = 0          # /* */ nesting depth
-    in_multiline_str = False  # inside a """ ... """ literal
-    for raw in lines:
-        buf: list[str] = []
-        i, n = 0, len(raw)
-        while i < n:
-            two = raw[i:i + 2]
-            three = raw[i:i + 3]
-            if in_multiline_str:
-                if three == '"""':
-                    in_multiline_str = False
-                    i += 3
-                else:
-                    i += 1
-                continue
-            if in_block:
-                if two == "*/":
-                    in_block -= 1
-                    i += 2
-                elif two == "/*":
-                    in_block += 1
-                    i += 2
-                else:
-                    i += 1
-                continue
-            # Not currently inside a block comment or multiline string.
-            if three == '"""':
-                in_multiline_str = True
-                i += 3
-                continue
-            if two == "/*":
-                in_block += 1
-                i += 2
-                continue
-            if two == "//":
-                break  # rest of line is a comment
-            if raw[i] == '"':
-                # Skip a single-line string literal (handles \" escapes).
-                i += 1
-                while i < n and raw[i] != '"':
-                    if raw[i] == "\\":
-                        i += 2
-                    else:
-                        i += 1
-                i += 1
-                continue
-            buf.append(raw[i])
-            i += 1
-        out.append("".join(buf))
-    return out
 
 
 # --- Name-based layer classification -----------------------------------------
@@ -491,7 +430,7 @@ def check_imports(pkg: Package, sources_root: str) -> list[str]:
                     continue
                 # Neutralise comments/strings so an `import`-looking line inside
                 # a comment or string literal can't be misread as a real import.
-                scan = _strip_comments_and_strings(lines)
+                scan = code_lines(lines)
                 for lineno, line in enumerate(scan, 1):
                     m = _IMPORT_RE.match(line)
                     if not m:
@@ -593,7 +532,7 @@ def classify_observable_members(text: str) -> dict[str, dict]:
     neutralised first so they can never be miscounted. Inline-attributed and
     prior-line-attributed declarations are both handled.
     """
-    lines = _strip_comments_and_strings(text.split("\n"))
+    lines = code_lines(text.split("\n"))
     depth = 0
     stack: list[dict] = []          # type scopes: {..buckets.., "observable", "body_depth"}
     result: dict[str, dict] = {}
@@ -798,7 +737,7 @@ def check_index_walk_off_render_path(sources_root: str) -> list[str]:
                     continue
                 # Comments/strings are neutralised so the prose explaining the
                 # rule can name the very API the rule forbids.
-                scan = _strip_comments_and_strings(lines)
+                scan = code_lines(lines)
                 for lineno, line in enumerate(scan, 1):
                     for symbol in INDEX_WALK_SYMBOLS:
                         if symbol not in line:

@@ -811,11 +811,7 @@ struct AlbumDetailView: View {
         }
         .defaultFocus($playFocused, true)
         .detailOpenFeedback()
-        .task {
-            await viewModel.load()
-            try? await Task.sleep(for: .milliseconds(50))
-            if !viewModel.tracks.isEmpty { playFocused = true }
-        }
+        .task { await viewModel.load() }
         #endif
     }
 
@@ -938,11 +934,7 @@ struct PlaylistDetailView: View {
         }
         .defaultFocus($playFocused, true)
         .detailOpenFeedback()
-        .task {
-            await viewModel.load()
-            try? await Task.sleep(for: .milliseconds(50))
-            if !viewModel.tracks.isEmpty { playFocused = true }
-        }
+        .task { await viewModel.load() }
         #endif
     }
 
@@ -1046,6 +1038,9 @@ struct PlayShuffleButtons: View {
 
         if let playFocus {
             button.focused(playFocus, equals: true)
+                .onChange(of: isEmpty) { _, empty in
+                    if !empty { playFocus.wrappedValue = true }
+                }
         } else {
             button
         }

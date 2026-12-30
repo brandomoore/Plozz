@@ -15,8 +15,8 @@ import UIKit
 import notify
 import Security
 
-/// Only the server login and preferences are fixtures. RootView drives the real
-/// Home, detail destinations, watch coordinator and durable delivery queue.
+/// Only login and preferences are fixtures. RootView runs the production watch journey through
+/// durable delivery.
 struct LiveWatchJourneyFixture: View {
     @State private var app: AppState?
     @State private var failed = false
@@ -95,7 +95,6 @@ struct LiveShowcaseProbe: View {
                 state.profileFlow.setAutomaticallySignIn(true)
                 state.crashReportingModel.isEnabled = false
                 let settings = state.profileSettings
-                // A server's pinned hubs can change between measurements.
                 settings.homeLibraryVisibilityModel.useRowDefaults(.provider)
                 settings.homeLibraryVisibilityModel.setMergeLibrariesOnHome(false)
                 settings.heroSettingsModel.settings.style = .heroShowcase
@@ -191,7 +190,8 @@ private final class ShowcaseAudit: NSObject {
     }
 }
 
-/// Explicit opt-in only. Numeric reports exclude credentials and media identities.
+/// Live measurements require explicit opt-in. Report numbers only, without credentials or media
+/// identities.
 struct LiveJellyfinHomeFixture: View {
     @State private var session: UserSession?
     @State private var state: LiveJellyfinHomeState?
@@ -239,7 +239,8 @@ struct LiveJellyfinHomeFixture: View {
                 session = try await Self.configuration()
             } catch {
                 failed = true
-                // Do not interpolate network errors, which may contain the private endpoint.
+                // Network errors may contain private endpoints. Never interpolate
+                // them into logs.
                 PlozzLog.app.error("Live Home measurement configuration failed")
             }
         }
@@ -430,7 +431,6 @@ private final class LiveJellyfinHomeState: NSObject {
         guard !didLoad else { return }
         didLoad = true
         let discovered = await HomeAggregator().libraryDiscovery(from: accounts)
-        // HomeView owns loadIfNeeded. Calling load here would enqueue a second refresh.
         do {
             let deadline = ContinuousClock.now + .seconds(35)
             while model.state.value == nil || model.isRefreshing {
@@ -596,7 +596,7 @@ final class SignInFirstFrameRun: NSObject, ObservableObject {
         super.init()
         values = ["mode": mode.rawValue, "armedUs": us(origin), "pid": Int(getpid())]
         save()
-        // XCTest hosts deliberately skip production work. Never accept one as a sample.
+        // XCTest hosts skip production work and cannot provide valid performance samples.
         guard !AppState.isRunningUnitTests else { fail(1); return }
         if mode != .seed {
             let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
@@ -636,8 +636,9 @@ final class SignInFirstFrameRun: NSObject, ObservableObject {
                     } else {
                         guard profiles.firstRunProfileSetupComplete, profiles.profiles.count == 2,
                               let id = defaults.string(forKey: "fixtureAccount") else { fail(3); return }
-                        // Unsigned simulator hosts cannot depend on Keychain entitlements. Restore
-                        // the seed's still-authorized session in RAM, before mounting RootView.
+                        // Unsigned simulator hosts lack reliable Keychain
+                        // access. Restore the authorized seed session in
+                        // memory before mounting RootView.
                         try accounts.add(Account(id: id, from: session), token: session.accessToken)
                         let state = AppState(accountStore: accounts, profilesModel: profiles,
                                              appAdmissionStore: AppAdmissionStore(defaults: defaults))
@@ -691,7 +692,6 @@ final class SignInFirstFrameRun: NSObject, ObservableObject {
         guard let app, let window = marker?.window, window.isKeyWindow else { return }
         let focus = UIFocusSystem.focusSystem(for: window)?.focusedItem
         if !started {
-            // LaunchView has no focus target. Wait for the real chooser/picker, not a launch timer.
             guard focus != nil else { return }
             switch mode {
             case .account:
@@ -707,7 +707,6 @@ final class SignInFirstFrameRun: NSObject, ObservableObject {
                 save()
                 return
             }
-            // Keep the pre-auth reference visible in a lower-frame-rate external recording.
             guard let reference, link.timestamp >= reference + 0.1 else { return }
             if hold {
                 guard now >= nextGateCheck else { return }
@@ -781,8 +780,8 @@ final class SignInFirstFrameRun: NSObject, ObservableObject {
             guard !finished else { return }
             stamp("authSuccessUs")
             marker?.mark(2, .orange)
-            // The reducer accepts an authenticated session from the chooser. Deliver it directly
-            // to AuthView's production success handler, without putting a Quick Connect code on camera.
+            // Deliver the authenticated session to the production success handler
+            // without exposing a Quick Connect code on camera.
             guard app.didAuthenticate(session), case .onboarding(.selectLibraries, _) = app.state
             else { fail(7); return }
             stamp("libraryRouteUs")
@@ -817,7 +816,6 @@ final class SignInFirstFrameRun: NSObject, ObservableObject {
     }
 }
 
-/// Independent bits: if two changes coalesce into one presented frame, neither edge is overwritten.
 fileprivate final class FirstFrameMarker: UIView {
     private let bits = (0..<6).map { _ in CALayer() }
     override init(frame: CGRect) {

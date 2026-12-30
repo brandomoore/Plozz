@@ -87,6 +87,8 @@ def focus_test_classes() -> list[str]:
 def partition(items: list[str], index: int, count: int) -> list[str]:
     if count < 1:
         sys.exit("ci-shards.py: --count must be >= 1")
+    if len(items) < count:
+        sys.exit(f"ci-shards.py: {len(items)} items would leave empty shards for --count {count}")
     if not 1 <= index <= count:
         sys.exit(f"ci-shards.py: --index {index} outside 1..{count}")
     # Round-robin over a sorted list: deterministic, and balanced by construction
@@ -95,6 +97,8 @@ def partition(items: list[str], index: int, count: int) -> list[str]:
 
 
 def verify(items: list[str], count: int) -> int:
+    if count < 1:
+        sys.exit("ci-shards.py: --count must be >= 1")
     shards = [partition(items, index, count) for index in range(1, count + 1)]
     seen = [item for shard in shards for item in shard]
     duplicates = {item for item in seen if seen.count(item) > 1}

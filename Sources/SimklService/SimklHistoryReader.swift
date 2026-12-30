@@ -3,7 +3,7 @@ import Foundation
 
 enum SimklHistoryReadError: Error { case maxItems }
 
-/// On-demand comparison cache. It never writes to Simkl or to a media server.
+/// This comparison cache never writes to Simkl or a media server.
 actor SimklHistoryReader {
     private typealias Entries = [Int: [TrackerHistoryObservation]]
 
@@ -16,8 +16,8 @@ actor SimklHistoryReader {
         let snapshot: TrackerHistorySnapshot
     }
 
-    // Include even zero-observation titles: a later IDs-only removal check
-    // must distinguish a planning entry from a title missed by the delta.
+    // Keep titles with zero observations so an IDs-only removal check distinguishes planning
+    // entries from missing delta records.
     private struct Layout: Codable, Sendable {
         let activity: SimklHistoryActivity
         let counts: [String: [Int: Int]]
@@ -114,7 +114,6 @@ actor SimklHistoryReader {
                     kind: kind, since: nil, idsOnly: true,
                     accessToken: accessToken, validateScope: validateScope
                 )
-                // New IDs absent from the delta are evidence of a missed update, not empty history.
                 guard Set(remaining.keys).isSubset(of: Set(entries[kind, default: [:]].keys)) else {
                     throw TrackerHistoryError.incompleteSnapshot
                 }
@@ -127,7 +126,8 @@ actor SimklHistoryReader {
             }
         }
         if refreshPlayback {
-            // Reconcile the current set: a delta cannot reveal removed/resumed playbacks.
+            // Reconcile the full playback set because deltas cannot reveal removed or
+            // resumed playbacks.
             let data = try await read(
                 path: "/sync/playback", query: [.init(name: "limit", value: "10000")],
                 accessToken: accessToken, validateScope: validateScope

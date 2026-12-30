@@ -3,34 +3,22 @@ import Observation
 import CoreModels
 import CoreNetworking
 
-/// The state of the device's Trakt connection, rendered by Settings.
 public enum TraktConnectionPhase: Equatable, Sendable {
-    /// Status not yet determined (initial).
     case unknown
-    /// No Trakt client credentials are configured in this build.
+    /// This build lacks client credentials, distinct from a disconnected viewer.
     case unavailable
-    /// Configured but the user hasn't connected an account.
     case disconnected
-    /// Device-code issued; waiting for the user to approve it on the web.
     case connecting(userCode: String, verificationURL: String, expiresAt: Date)
-    /// Browser sign-in is in progress; the PKCE verifier never leaves memory.
+    /// Browser sign-in keeps the PKCE verifier in memory only.
     case authorizing
-    /// Authorization completed; committing the credential is no longer cancellable.
     case savingConnection
-    /// Connected to `username`'s Trakt account.
     case connected(username: String)
-    /// A connection attempt failed.
     case error(LocalizedStringResource)
-    /// A saved shared grant needs cloud recovery, not a new device sign-in.
     case syncError(message: LocalizedStringResource, canReconnect: Bool)
 }
 
-/// App-level façade for the Trakt integration.
-///
-/// Owns the connection lifecycle (device-code OAuth, status, disconnect) for the
-/// Settings UI and exposes the `scrobbler` the player uses to sync watches. The
-/// connection model and the scrobbler share one `TraktTokenStoring`, so a
-/// connection made in Settings is immediately usable by playback and vice-versa.
+/// Settings and the playback scrobbler share one token store so connection changes apply
+/// immediately to both.
 @MainActor
 @Observable
 public final class TraktService: TrackerHistorySyncReading {
@@ -40,11 +28,9 @@ public final class TraktService: TrackerHistorySyncReading {
     @ObservationIgnored public var onHistorySyncDisconnect: (@MainActor () throws -> Void)?
     @ObservationIgnored public var makeHistoryExport: (@MainActor () throws -> TrackerHistoryExportSession<TraktHistoryExportTarget>)?
 
-    /// Lifetime (seconds) of the most recently issued device code, so the UI can
-    /// render a countdown ring against the current `connecting` `expiresAt`.
+    /// Device code lifetime in seconds, used with its expiry to scale the countdown.
     public private(set) var codeLifetime: TimeInterval = 600
 
-    /// The scrobbler injected into playback. A no-op when Trakt is unconfigured.
     @ObservationIgnored public let scrobbler: any TraktScrobbling
     @ObservationIgnored public let watchlistDestination:
         TraktWatchlistDestination?
@@ -106,7 +92,6 @@ public final class TraktService: TrackerHistorySyncReading {
         }
     }
 
-    /// Whether the feature is offered at all (client credentials present).
     public var isConfigured: Bool { config.isConfigured }
 
     public var historyActivationID: String? { activation.observedAdmission(for: historySyncIdentity?.connectionID) }
@@ -237,10 +222,8 @@ public final class TraktService: TrackerHistorySyncReading {
                               profileGeneration: TraktProfileGeneration(), activation: activation.snapshot())
     }
 
-    /// Switches the service (and its shared scrobbler) to a household profile's
-    /// own Trakt connection. Each profile connects/disconnects independently;
-    /// the default profile uses `nil` (legacy un-namespaced storage). Cancels any
-    /// in-flight connect, repoints the shared token store, then re-resolves status.
+    /// Switch the shared scrobbler with the profile and cancel pending authorization. Nil
+    /// selects the default profile's legacy namespace.
     public func setActiveProfile(namespace: String?) async {
         historySyncNamespace = namespace
         let generation = profileGeneration.advance {
@@ -252,9 +235,6 @@ public final class TraktService: TrackerHistorySyncReading {
         await refreshStatus(generation: generation)
     }
 
-    /// Resolves the current connection status: verifies any stored token (and
-    /// refreshes it if expired), then loads the username for display. Safe to
-    /// call repeatedly (e.g. when Settings appears).
     public func refreshStatus() async {
         switch phase {
         case .connecting, .authorizing, .savingConnection: return
@@ -279,16 +259,13 @@ public final class TraktService: TrackerHistorySyncReading {
         } catch {
             guard generation == profileGeneration.current else { return }
             if error is CancellationError || (error as? AppError) == .cancelled { return }
-            // An invalid_grant needs a fresh authorization. Do not delete the
-            // synced credential: another device's rotation may still arrive.
+            // An invalid_grant requires authorization, but keep the synced credential
+            // because another device's rotation may still arrive.
             show(error)
         }
     }
 
-    /// Starts (or restarts) the device-code flow: shows a code, then polls until
-    /// the user approves it at `trakt.tv/activate`. Keeps a live code on screen
-    /// indefinitely — as soon as one lapses unapproved it transparently issues a
-    /// fresh one (like Jellyfin Quick Connect), so the user never hits "retry".
+    /// Renew unapproved device codes on expiry so the activation screen remains usable.
     public func connect() {
         guard config.isConfigured else { phase = .unavailable; return }
         connectTask?.cancel()
@@ -307,13 +284,9 @@ public final class TraktService: TrackerHistorySyncReading {
                     do {
                         code = try await self.auth.beginDeviceCode()
                     } catch let error as AppError where error == .unauthorized {
-                        // A 401 HERE cannot be about the viewer: no account is
-                        // involved until a code has been issued and approved. It
-                        // means Trakt rejected this build's client credentials —
-                        // the application was removed, or API access for it has
-                        // lapsed. Retrying cannot change that, and saying "your
-                        // session has expired" sends someone to re-authenticate an
-                        // account that was never the problem.
+                        // Before code approval a 401 rejects the build's
+                        // client credentials, not the viewer's account.
+                        // Reauthentication cannot fix it.
                         guard generation == self.profileGeneration.current else { return }
                         self.phase = .error(LocalizedStringResource(
                             "trakt.error.clientRejected",
@@ -342,7 +315,6 @@ public final class TraktService: TrackerHistorySyncReading {
                     }
                 }
             } catch is CancellationError {
-                // Cancelled by the user; `cancelConnect()` set the phase.
             } catch let error as AppError {
                 guard generation == self.profileGeneration.current else {
                     return
@@ -386,7 +358,6 @@ public final class TraktService: TrackerHistorySyncReading {
         }
     }
 
-    /// Aborts an in-flight connection attempt.
     public func cancelConnect() {
         switch phase {
         case .connecting, .authorizing: break
@@ -398,7 +369,6 @@ public final class TraktService: TrackerHistorySyncReading {
         phase = config.isConfigured ? .disconnected : .unavailable
     }
 
-    /// Disconnects: revokes the token server-side (best-effort) and clears it.
     public func disconnect() async {
         let cacheScope = historyCacheScope
         let generation = profileGeneration.advance()
@@ -443,8 +413,8 @@ public final class TraktService: TrackerHistorySyncReading {
             guard generation == profileGeneration.current else { return }
             phase = .connected(username: settings.displayName)
         } catch {
-            // Display metadata is not the connection commit. Do not undo a
-            // persisted grant or offer Cancel after it is already usable.
+            // A persisted grant is already usable. Missing display metadata must not
+            // undo it or offer cancellation.
             PlozzLog.app.debug("Trakt connected; account display information unavailable")
         }
     }
@@ -472,8 +442,6 @@ public final class TraktService: TrackerHistorySyncReading {
     }
 }
 
-/// Builds the app's `TraktService` from configuration, choosing a Keychain-backed
-/// token store on Apple platforms and an in-memory one elsewhere.
 public enum TraktServiceFactory {
     @MainActor
     public static func make(

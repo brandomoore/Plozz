@@ -1209,7 +1209,7 @@ final class MacLibraryTests: XCTestCase {
         let account = try store.registerAuthenticatedSession(login).account
         let http = StubHTTPClient()
         let show = #"{"Items":[{"Id":"show","Type":"Series","Name":"Show","UserData":{"IsFavorite":true}}],"TotalRecordCount":1}"#
-        // Jellyfin uses the same path for the series and its Watchlist membership.
+        // Jellyfin uses the same path for series detail and Watchlist membership reads.
         http.stubSequence(pathSuffix: "/Users/u1/Items", jsons: [show, show, show, #"{"Items":[],"TotalRecordCount":0}"#])
         http.stub(pathSuffix: "/Users/u1/FavoriteItems/show", json: "{}")
         let library = try MacLibrary(account: account, store: store, http: http)

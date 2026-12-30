@@ -205,10 +205,11 @@ final class MacContinueWatchingActionTests: XCTestCase {
         XCTAssertEqual(hidden.actions, [.refreshMetadata, .dropShow])
         root.home.setEnabled(true, for: "\(root.account.id):hidden")
         root.playback.trackerWatchHistory.setEnabled(true)
-        XCTAssertEqual(menu.actions, [.markWatchedUpToHere, .refreshMetadata, .dropShow])
+        XCTAssertNil(root.trackers)
+        XCTAssertEqual(menu.actions, [.refreshMetadata, .dropShow])
         let show = MediaItem(id: "show", title: "Show", kind: .series, sourceAccountID: root.account.id)
         let seriesMenu = try XCTUnwrap(MacProviderActionTarget(item: show, root: root) { true })
-        XCTAssertEqual(seriesMenu.actions, [.markWatched, .refreshMetadata, .dropShow])
+        XCTAssertEqual(seriesMenu.actions, [.refreshMetadata, .dropShow])
         do {
             try await menu.perform(.markWatchedUpToHere) { true }
             XCTFail("A tracker-only batch needs a tracker destination")

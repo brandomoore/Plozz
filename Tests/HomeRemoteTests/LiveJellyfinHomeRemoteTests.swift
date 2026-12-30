@@ -15,9 +15,8 @@ final class LiveJellyfinHomeRemoteTests: XCTestCase {
         try await exerciseWatchJourney(resetFromHome: false)
     }
 
-    // The private broker must verify a dedicated non-admin identity before
-    // POST /prepare seeds only S1 E1 of an untouched two-season series at the
-    // front of Continue Watching. It must restore history even on test failure.
+    // The broker must verify a dedicated non-admin login, seed only S1 E1 of an untouched
+    // two-season series first in Continue Watching and restore history even on failure.
     private struct WatchJourney: Decodable {
         let provider: String
         let seriesTitle: String
@@ -26,9 +25,6 @@ final class LiveJellyfinHomeRemoteTests: XCTestCase {
         let episodeCount: Int
     }
 
-    // GET /verify/<action> waits for delivery and reads each episode by ID,
-    // independently of the app's optimistic state and server parent summaries.
-    // The broker also checks the server's resume and Next Up feeds by episode ID.
     private struct WatchReadback: Decodable {
         let playedEpisodeNumbers: [Int]
         let inProgressEpisodeNumbers: [Int]
@@ -104,8 +100,6 @@ final class LiveJellyfinHomeRemoteTests: XCTestCase {
         func choose(_ label: String, from source: XCUIElement) async throws {
             try await waitForFocus(source, before: label)
             capture("Before \(label)")
-            // Native menu labels live below the focusable cell. The checkmark
-            // image can report Selected even while a different cell has focus.
             guard focused(source) else { throw WatchJourneyError.unfocusedSource(label) }
             let target = app.cells.containing(.other, identifier: label).firstMatch
             remote.press(.select, forDuration: 1)
@@ -141,7 +135,6 @@ final class LiveJellyfinHomeRemoteTests: XCTestCase {
         XCTAssertTrue(season.waitForExistence(timeout: 20), app.debugDescription)
         capture("Show after Home completion")
         remote.press(.down)
-        // With a resume target, Down can land directly on the episode rail.
         if !focused(season) { remote.press(.up) }
         try await choose("Mark Season Watched", from: season)
         try await verify("season-watched", watched: Array(1...config.episodeCount))
@@ -185,8 +178,8 @@ final class LiveJellyfinHomeRemoteTests: XCTestCase {
         let firstHold = route == "first-hold"
         let firstReady = route == "first-ready" || firstHold
         if firstReady {
-            // Start the unbound runner before the parent launches Plozz. Runner
-            // startup can otherwise hide the entire first interactive refresh.
+            // Start the unbound runner before launch so its startup cannot hide the
+            // first interactive refresh.
             XCTAssertNotEqual(app.state, .runningForeground)
             print("SHOWCASE waiting for foreground")
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
@@ -225,8 +218,8 @@ final class LiveJellyfinHomeRemoteTests: XCTestCase {
         func traverse() {
             let ticks = processorTicks()
             for direction in [XCUIRemote.Button.down, .up] {
-                // Resume just as deferred Home refreshes become eligible. Do not
-                // poll for quiescence: that would miss presses queued behind them.
+                // Resume as deferred refreshes become eligible. Waiting for
+                // quiescence would miss presses queued behind them.
                 if resumeAfterPause && direction == .up { Thread.sleep(forTimeInterval: 1) }
                 for _ in 0..<5 {
                     commands.append(ProcessInfo.processInfo.systemUptime)
@@ -290,8 +283,8 @@ final class LiveJellyfinHomeRemoteTests: XCTestCase {
         if firstReady ? onHero.waitForExistence(timeout: 15) : hero.exists && hero.hasFocus {
             entryCommand = ProcessInfo.processInfo.systemUptime
             XCUIRemote.shared.press(.down)
-            // AX reads take seconds on a busy TV. Keep them out of the first
-            // burst so presses can arrive during the hero-to-shelf handoff.
+            // Accessibility reads can take seconds on a busy TV. Keep them out of the
+            // first burst to exercise the hero-to-shelf handoff.
             if immediate { traverse() }
         }
         guard viewport.waitForExistence(timeout: 15) else {
@@ -345,7 +338,6 @@ final class LiveJellyfinHomeRemoteTests: XCTestCase {
                 return fields[1] == "0"
             }
             let entry = try XCTUnwrap(handoff, "No native hero-to-shelf handoff after Down")
-            // A loading Continue Watching slot may precede the first usable shelf.
             let firstRow = try XCTUnwrap(Int(entry[9]))
             XCTAssertEqual(Int(entry[3]), firstRow, "Down missed the first usable shelf at focus time")
             let focus = try XCTUnwrap(Double(entry[0]))
@@ -379,8 +371,6 @@ final class LiveJellyfinHomeRemoteTests: XCTestCase {
             }
             return
         }
-        // Offscreen shelves may not have accessible buttons until visited.
-        // Verify the same warm path on both builds, outside the measured burst.
         let origin = first.label
         var rowHeads = [String]()
         for index in 0...5 {
@@ -430,8 +420,6 @@ final class LiveJellyfinHomeRemoteTests: XCTestCase {
                     XCTAssertEqual(row, expectedRow, "Hold skipped or repeated a shelf")
                 }
 
-                // The OS accelerates holds. Verify both directions, then restore
-                // the starting row outside the sample, not by assuming symmetry.
                 if hero.exists && hero.hasFocus {
                     XCTAssertEqual(expectedRow, 0)
                     XCUIRemote.shared.press(.down)
@@ -462,12 +450,11 @@ final class LiveJellyfinHomeRemoteTests: XCTestCase {
                     XCUIRemote.shared.press(down ? .down : .up)
                 }
                 let returned = ProcessInfo.processInfo.systemUptime
-                // No AX work between presses or while measuring the return animation.
+                // Avoid accessibility queries between presses and during the
+                // measured return animation.
                 Thread.sleep(forTimeInterval: 0.7)
                 if !down { self.stopMeasuring() }
                 let target = down ? last : first
-                // Read focus and identity from the same frame, not two AX
-                // queries separated by metrics teardown or a Home refresh.
                 guard let snapshot = try? target.snapshot() else {
                     XCTFail("No focused card at the end of burst \(iteration), down=\(down)")
                     return
@@ -606,8 +593,6 @@ final class LiveJellyfinHomeRemoteTests: XCTestCase {
         let holds = paths.count == 4 && paths[3] == "hold"
         let buttons = paths[1].compactMap { keys[$0] }
         let interval = Double(milliseconds) / 1000
-        // XCUIRemote.press is synchronous. A stalled app can slow down the
-        // driver itself, so replay measured offsets rather than a nominal rate.
         let replay: [[Int]]?
         if let raw = ProcessInfo.processInfo.environment["PLOZZ_SHOWCASE_OFFSETS_MS"] {
             guard !holds, let offsets = try? JSONDecoder().decode([[Int]].self, from: Data(raw.utf8)),

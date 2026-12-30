@@ -313,11 +313,12 @@ public struct SettingsSearchEntry: Identifiable, Hashable, Sendable {
     }
 }
 
-/// A local, bounded index. Queries and results never leave the device or enter logs.
+/// Settings searches stay on device. Neither queries nor results belong in logs.
 public struct SettingsSearchIndex {
     private struct Document {
         let entry: SettingsSearchEntry
         let title: String
+        let labelWords: [String]
         let words: [String]
         let aliases: String
         let preferredQueries: Set<String>
@@ -332,6 +333,7 @@ public struct SettingsSearchIndex {
                 SettingsSearchLabel.localized(resource).resolved(locale: locale)
             }
             let title = Self.normalize(entry.title.resolved(locale: locale), locale: locale)
+            let marker = entry.skipKind.map { resolve($0.settingsTitle) } ?? ""
             let aliases = Self.normalize(resolve(entry.keywords), locale: locale)
             let preferredQueries = entry.preferredQueries.map {
                 Self.tokens(Self.normalize(resolve($0), locale: locale), locale: locale)
@@ -343,6 +345,7 @@ public struct SettingsSearchIndex {
             ).map { $0.resolved(locale: locale) }.joined(separator: " ")
             return Document(
                 entry: entry, title: title,
+                labelWords: Self.tokens(title + " " + marker, locale: locale),
                 words: Self.tokens(
                     ([title, aliases, path] + preferredQueries).joined(separator: " "), locale: locale
                 ),
@@ -370,8 +373,7 @@ public struct SettingsSearchIndex {
             else if document.title.hasPrefix(meaningfulQuery) { score += 800 }
             else if document.title.contains(meaningfulQuery) { score += 600 }
             else if document.aliases.contains(meaningfulQuery) { score += 400 }
-            let titleWords = Self.tokens(document.title, locale: locale)
-            score += words.map { word in titleWords.map { Self.match(word, to: $0) }.max() ?? 0 }
+            score += words.map { word in document.labelWords.map { Self.match(word, to: $0) }.max() ?? 0 }
                 .reduce(0, +)
             if document.entry.page == .liveSubtitleStyle { score -= 1 }
             return (document.entry, score)
@@ -654,15 +656,16 @@ public enum SettingsSearchCatalog {
                     "subtitle-default-\(category.rawValue)", page: .subtitles, title: category.displayName,
                     keywords: "subtitle captions show forced foreign language separate",
                     contentCategory: category
-                ),
-                SettingsSearchEntry(
-                    "skip-content-\(category.rawValue)", page: .skipMarkers, title: category.displayName,
-                    keywords: "enable skip intros credits markers movies shows anime",
-                    contentCategory: category
                 )
             ]
+        } + skipCategories.map { category in
+            SettingsSearchEntry(
+                "skip-content-\(category.rawValue)", page: .skipMarkers, title: category.displayName,
+                keywords: "enable skip intros credits markers movies shows anime",
+                contentCategory: category
+            )
         } + MediaSegment.Kind.skippable.flatMap { kind in
-            SubtitleContentCategory.allCases.filter { $0 != .other }.flatMap { category in
+            skipCategories.flatMap { category in
                 [
                     SettingsSearchEntry(
                         "skip-rule-\(kind.rawValue)-\(category.rawValue)", page: .skipMarkers,
@@ -677,6 +680,14 @@ public enum SettingsSearchCatalog {
                 ]
             }
         }
+
+    private static var skipCategories: [SubtitleContentCategory] {
+        #if os(macOS)
+        SubtitleContentCategory.allCases
+        #else
+        SubtitleContentCategory.allCases.filter { $0 != .other }
+        #endif
+    }
 
     private static let homeEntries: [SettingsSearchEntry] = [
         .init("home-layout", page: .homeRowStyle, title: "Row style",

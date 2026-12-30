@@ -10,8 +10,8 @@ import XCTest
 
 final class AetherReleaseIntegrationTests: XCTestCase {
     #if DEBUG && targetEnvironment(simulator)
-    // In unhosted XCTest, Xcode embeds SwiftPM resources in the test bundle,
-    // not in the xctest executable or the dynamic engine framework.
+    // Unhosted XCTest embeds SwiftPM resources in the test bundle, not the executable or
+    // dynamic engine framework.
     private static let resourcePathKey = "PACKAGE_RESOURCE_BUNDLE_PATH"
     private static let previousResourcePath = ProcessInfo.processInfo.environment[resourcePathKey]
 
@@ -39,7 +39,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         defer { engine.stop() }
         engine.configureLiveOutput(.init(isAudible: false))
 
-        // Identical AAC, in a native container and one that needs the local decoder.
+        // Identical AAC in two containers isolates native playback from local decoding.
         for ext in ["m4a", "mka"] {
             let file = try XCTUnwrap(Bundle.module.url(forResource: "radio-boost", withExtension: ext, subdirectory: "Fixtures"))
             let audio = try Data(contentsOf: file)
@@ -409,7 +409,6 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         try await read(through: source.durationSeconds + 0.2, into: &reference)
         reader.reset()
 
-        // Replay the muxer's actual output with the next mdat deliberately unfinished.
         let staging = cache.sessionDir.appendingPathComponent(UUID().uuidString)
         try bytes.prefix(ends[1] - 1).write(to: staging)
         let writer = try FileHandle(forWritingTo: staging)
@@ -433,8 +432,8 @@ final class AetherReleaseIntegrationTests: XCTestCase {
 
     @MainActor
     func testMultichannelRemuxBoostKeepsRenderingAcrossSegmentsAndSeeks() async throws {
-        // Annex-B keeps AVPlayer's native remux route even without a hardware
-        // decoder in the simulator. Its channel-only E-AC-3 does not require consent.
+        // Annex-B stays on native remux without simulator hardware decoding. Channel-only
+        // E-AC-3 requires no consent.
         let url = try XCTUnwrap(Bundle.module.url(forResource: "seekable-boost", withExtension: "ts", subdirectory: "Fixtures"))
         let engine = try PlozzigenVideoEngine()
         engine.configureLiveOutput(.init(isAudible: false))
@@ -531,8 +530,8 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             return status == noErr ? stride(from: 0, to: channels.count, by: 6).map { channels[$0] } : []
         }
         try await waitForAudio { item.status == .readyToPlay && !engine.presentationAxisMap.isEmpty }
-        // AVPlayer can retain a contiguous run or discard it after a seek.
-        // Compare the actual waveform in either case, not a predicted eviction.
+        // AVPlayer may retain or discard contiguous samples after a seek. Compare the
+        // actual waveform rather than assuming eviction.
         for (target, seek) in [(2.0, true), (10.0, true), (2.0, true), (10.0, false), (3.0, true)] {
             if seek {
                 await engine.seek(to: target, exact: true)
@@ -586,8 +585,8 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             guard actual.count == length else {
                 return XCTFail("Found \(actual.count) cached frames at native frame \(first); axis \(engine.presentationAxisMap.seams)")
             }
-            // Independent decoders can differ in level. The seeded noise cannot match
-            // at a different point in the soundtrack, unlike a periodic test tone.
+            // Decoders may differ in level. Seeded noise distinguishes soundtrack
+            // positions that a periodic test tone cannot.
             let count = vDSP_Length(reference.count)
             let norm = vDSP.sumOfSquares(reference)
             let best = actual.withUnsafeBufferPointer { samples in
@@ -645,8 +644,6 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         XCTAssertEqual(player.volume, 0.375)
         XCTAssertTrue(player.isMuted)
 
-        // The finite file used above eventually stops publishing live segments.
-        // Use the independently seekable VOD source for the second host.
         let server = try gainHLSServer()
         addTeardownBlock { await server.stop() }
         let vod = try await server.start().appendingPathComponent("master.m3u8")
@@ -1079,7 +1076,6 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             XCTAssertEqual(engine.volumeBoost, .off)
             let preferences = PlaybackPreferencesStore(defaults: defaults, namespace: "one")
             XCTAssertEqual(preferences.loadVolumeBoost(), .half)
-            // Another player changes the level while this preview is still ineligible.
             preferences.saveVolumeBoost(.quarter)
             engine.configureLiveOutput(.init(isAudible: false))
             try await waitForAudio { engine.volumeBoost == .quarter }
@@ -1131,11 +1127,11 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             XCTAssertEqual(replay.map(\.0), (start...end).map(Double.init))
             XCTAssertTrue(replay.allSatisfy { $0.1 == 0.125 })
         }
-        // A normal four-second decode lead exceeds the historical 16 MiB byte budget.
+        // A normal four-second decode lead exceeds 16 MiB.
         checkUnity(from: 0, through: 3)
         XCTAssertTrue(output.setVideoGain(2))
-        // A timestamp discontinuity discards the old history. A new gain cannot be
-        // applied faithfully, but a mandatory shared-output reset must still reach unity.
+        // A discontinuity invalidates gain history, but shared-output reset must still
+        // restore unity.
         try enqueue(12)
         XCTAssertFalse(output.setVideoGain(3))
         XCTAssertEqual(output.appliedVideoGain, 2)
@@ -1165,8 +1161,8 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         let gain = try XCTUnwrap(engine.streamingGain as? StreamingVideoGain)
         let initialTail = try XCTUnwrap(gain.queuedAudioEnd)
         let deadline = ContinuousClock.now + .seconds(2)
-        // Deliberately keep this actor occupied past the original queue tail. A
-        // producer that needs the UI thread cannot deliver the next buffer.
+        // Block this actor past the queued tail to expose any producer that depends on the
+        // UI thread for its next buffer.
         func checkCoverage() throws {
             repeat {
                 let now = player.currentTime().seconds
@@ -1233,10 +1229,8 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         let engine = try PlozzigenVideoEngine(playbackPreferences: preferences)
         engine.configureLiveOutput(.init(isAudible: false))
         defer { engine.stop() }
-        // Live H.264 uses the real native remux even when the simulator's VOD
-        // hardware-decoder probe would select the software host.
-        // The bundled spatial fixture has a synthetic JOC flag and silent 5.1 core.
-        // A local spatial reference can additionally exercise a real object stream.
+        // Live H.264 uses native remux despite simulator VOD routing. The bundled JOC flag
+        // is synthetic over silent 5.1; a local reference can exercise real objects.
         let source = spatial ? ProcessInfo.processInfo.environment["PLOZZ_TEST_JOC_VIDEO"].map {
             URL(fileURLWithPath: $0)
         } ?? url : url
@@ -1281,8 +1275,6 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                 let time = output.itemTime(forHostTime: CACurrentMediaTime())
                 guard time.seconds > previous, output.hasNewPixelBuffer(forItemTime: time),
                       let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { return false }
-                // The fixture is gray throughout. An advancing clock or a new
-                // all-black pixel buffer alone would not rule out a blackout.
                 guard CVPixelBufferLockBaseAddress(frame, .readOnly) == kCVReturnSuccess else { return false }
                 defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
                 guard let pixels = CVPixelBufferGetBaseAddress(frame) else { return false }
@@ -1414,7 +1406,8 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                                              dataLength: 4, destination: &value) == noErr else { return }
             observed.withLock { $0.append((buffer.presentationTimeStamp.seconds, value)) }
         }
-        // No decoder feeds another sample. Both changes must reach the already queued tail.
+        // No new decoded samples arrive. Both gain changes must affect the existing queue
+        // tail.
         for amplitude: Float in [2, 1] {
             XCTAssertTrue(output.setVideoGain(amplitude))
             let replay = observed.withLock { rows in defer { rows.removeAll() }; return rows }
@@ -1818,7 +1811,6 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         XCTAssertTrue(PlozzigenVideoEngine.onDemandLoadOptions().readsContainerAttachmentsAtOpen)
         XCTAssertTrue(PlozzigenVideoEngine.liveLoadOptions(httpHeaders: [:]).readsContainerAttachmentsAtOpen)
         let credit = try XCTUnwrap(PlozzAttributions.entries.first { $0.title == "AetherEngine" })
-        // The metadata guard compares the exact revision with Package.resolved.
         XCTAssertNotNil(credit.detail.range(
             of: #"https://github\.com/brandomoore/AetherEngine/tree/[0-9a-f]{40}"#,
             options: .regularExpression

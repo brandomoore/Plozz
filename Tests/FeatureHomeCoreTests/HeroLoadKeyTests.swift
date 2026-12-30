@@ -167,7 +167,7 @@ final class HeroLoadKeyTests: XCTestCase {
     }
 
     func testMergedSameIDAccountReplacementRestartsEnabledRows() throws {
-        // Plex rating keys are server-local; both active servers can use "42".
+        // Plex rating keys are server-local. Different active servers can both use 42.
         let movie = MediaItem(id: "42", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "42"])
         let first = movie.taggingSource("account-a")
         let second = movie.taggingSource("account-b")

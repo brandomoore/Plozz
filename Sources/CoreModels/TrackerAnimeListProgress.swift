@@ -1,7 +1,7 @@
 import Foundation
 
-/// Reuse a verified list owner only for the exact connection and access token
-/// that supplied it. The list reader still checks the live owner before returning.
+/// Reuse the verified owner only for the same connection and token, then recheck the live owner
+/// before returning the list.
 package struct AnimeListViewer: Sendable {
     private let id: Int
     private let connectionID: String
@@ -20,7 +20,6 @@ package struct AnimeListViewer: Sendable {
     }
 }
 
-/// A title-level list entry, not a log of individual episode plays.
 public struct TrackerAnimeListProgress: Encodable, Hashable, Sendable {
     public enum Status: Encodable, Hashable, Sendable {
         case planning, watching, completed, paused, dropped, rewatching
@@ -48,7 +47,6 @@ public struct TrackerAnimeListProgress: Encodable, Hashable, Sendable {
     }
 }
 
-/// Evidence that a completed play can address a title-level list counter.
 package enum AnimeListPlay: Equatable, Sendable {
     case movie, episode(Int)
 
@@ -73,13 +71,12 @@ package enum AnimeListPlay: Equatable, Sendable {
     ) throws -> (completed: Bool, progress: Int?)? {
         if let existing {
             guard let status = existing.status else { throw TrackerHistoryError.invalidObservation }
-            // Watching a dropped show picks it back up, as it does in Plozz.
             guard status == .watching || status == .planning || status == .dropped else { return nil }
         }
         switch self {
         case .movie:
-            // Completion can normalize progress on the provider. Do not send
-            // it over an unknown or inconsistent existing movie counter.
+            // Completing a movie can normalize its provider counter. Do not overwrite
+            // an unknown or inconsistent count.
             if let existing {
                 guard let count = existing.episodesWatched else { throw TrackerHistoryError.invalidObservation }
                 guard count <= (total ?? 1) else { return nil }

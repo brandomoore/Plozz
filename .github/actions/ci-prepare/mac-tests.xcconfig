@@ -1,0 +1,6 @@
+// The hosted Mac app and embedded widget need no distribution capabilities.
+PLOZZ_MAC_APP_ID = com.thatcube.Plozz.Mac.CI
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+CODE_SIGN_ENTITLEMENTS =
+DEVELOPMENT_TEAM =

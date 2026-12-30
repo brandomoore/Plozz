@@ -218,8 +218,8 @@ actor MDBListHistoryReader {
         let playback: [HistoryRow] = try await client.get("/sync/playback")
         let after: HistoryActivity = try await client.get("/sync/last_activities")
         guard generation == version else { throw TrackerHistoryError.stalePreview }
-        // The activity stamp can settle during the first read after a bulk edit.
-        // Discard that read; never retry the write or publish a mixed revision.
+        // Activity can settle after a bulk edit. Discard mixed revisions and retry the read
+        // only, never the write.
         guard before.revision == after.revision else {
             guard retryChangedRevision else { throw TrackerHistoryError.incompleteSnapshot }
             try Task.checkCancellation()
@@ -279,8 +279,8 @@ actor MDBListHistoryReader {
                     episodeIDs: .init(tmdb: row.episode_tmdb_id, tvdb: row.episode_tvdb_id),
                     fact: .watched(at: try row.value_at.map(parseDate))
                 )
-                // A removal retracts MDBList's evidence, never another tracker's
-                // watch or a server's independent history.
+                // Removal retracts only MDBList's evidence, not another tracker's
+                // watch or independent server history.
                 result[record.recordID] = row.status == "removed" ? nil : record
             }
             try paging.advance(pagination, count: rows.count)

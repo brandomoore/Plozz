@@ -131,7 +131,6 @@ final class MacTrackerTests: XCTestCase {
             await service.connect(key: "pm-" + String(repeating: "B", count: 60))
             _ = try XCTUnwrap(service.playbackConnectionID)
             let report = runtime.reporter(for: try XCTUnwrap(session.library))
-            // Keep any clock evidence in the isolated outbox for inspection.
             try service.setTrackerEnabled(false)
             return (runtime, report)
         }
@@ -294,7 +293,6 @@ final class MacTrackerTests: XCTestCase {
             panel.orderBack(nil)
             let frame = try renderedShelf(host)
             try captureControl(frame, name: "Tracker-logos-\(scheme)")
-            // Allow for the display profile round trip while checking the original icon colors.
             let rgb = try XCTUnwrap(frame.converting(to: .sRGB, renderingIntent: .default))
             let scale = rgb.pixelsWide / 480
             var missing: [String: (Int, Int, Int)] = [
@@ -327,7 +325,8 @@ final class MacTrackerTests: XCTestCase {
                 XCTAssertEqual(try XCTUnwrap(tile.colorAt(x: x, y: tile.pixelsHigh / 2)).alphaComponent, 1, "\(page) should use its own artwork")
             }
             if page == .myanimelist || page == .wetrakr {
-                // The white letters should leave at least three points of blue on each side.
+                // Leave at least three points of blue on either side of the white
+                // letters.
                 for x in [6, tile.pixelsWide - 7] {
                     let reds = try (0..<tile.pixelsHigh).map { try XCTUnwrap(tile.colorAt(x: x, y: $0)).redComponent }
                     XCTAssertLessThan(try XCTUnwrap(reds.max()), 0.7, "\(page)")
@@ -813,7 +812,7 @@ final class MacTrackerTests: XCTestCase {
         defer { window.close() }
         try await rendered("No titles in this row", in: host)
         XCTAssertEqual(library.feeds.mdbListRevision, first)
-        // Expire the page without posting the manual refresh notification.
+        // Expire the page without triggering the manual refresh notification.
         let client = try XCTUnwrap(library.activeMDBList?.client)
         try await client.refreshLists()
         host.rootView = home(.active)

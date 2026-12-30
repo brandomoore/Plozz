@@ -3,12 +3,6 @@ import CoreModels
 import CoreNetworking
 import Synchronization
 
-/// Low-level Jellyfin REST client.
-///
-/// One instance is bound to a single server `baseURL` + `deviceProfile`. It is
-/// used both *before* auth (system info, Quick Connect) and *after* auth (with
-/// a token) for browsing/playback. It deals only in DTOs; mapping to
-/// `CoreModels` happens in `JellyfinProvider`.
 public struct JellyfinClient: Sendable {
     private final class CatalogDialect: Sendable {
         let isRemux = Mutex(false)
@@ -23,14 +17,10 @@ public struct JellyfinClient: Sendable {
     public let providerKind: ProviderKind
     private let token: String?
     private let http: HTTPClient
-    /// Foreground/critical-path client with its own connection pool (see
-    /// ``URLSession/plozzInteractive``) used only for the user-blocking `item()`
-    /// fetch, so opening a detail page is never starved behind background
-    /// enrichment traffic on the shared default pool.
+    /// Isolate user-blocking detail requests from background enrichment so they do not queue
+    /// behind the shared connection pool.
     private let interactiveHTTP: HTTPClient
     private let capabilityProfile: JellyfinCapabilityProfile
-    /// One-way latch flipped the first time any request through this connection
-    /// succeeds. See ``hasConfirmedReachableConnection``.
     private let reachability: ReachabilityLatch
     private let playbackRequests: PlaybackInfoRequestCoordinator
     private let playbackServerKey: String
@@ -38,7 +28,7 @@ public struct JellyfinClient: Sendable {
     let userViewRequests = JellyfinDiscoveryRequests<[BaseItemDto]>()
     private let extraMetadataRequests = JellyfinDiscoveryRequests<BaseItemDto>()
     private let recommendationRequests = JellyfinRecommendationRequests()
-    // Emby omits release metadata unless explicitly requested, unlike Jellyfin.
+    // Unlike Jellyfin, Emby omits release metadata unless requested explicitly.
     private static let homeRowSortFields = "SortName,DateCreated,ProductionYear,PremiereDate"
 
     private var seriesCountField: String {
@@ -80,14 +70,12 @@ public struct JellyfinClient: Sendable {
             if let resolver { routed = ServerAddressHTTPClient(wrapped: transport, resolver: resolver) }
             else { routed = transport }
             guard let connectionToken else { return routed }
-            // Resolve the grant first so an address edit during exchange cannot reuse an old route.
+            // Resolve the grant first so an address edit during exchange cannot reuse a
+            // stale route.
             return EmbyConnectionHTTPClient(transport: routed, device: deviceProfile, token: connectionToken)
         }
-        // Wrap the transport(s) so the FIRST successful request against this
-        // server latches reachability. `connectionLocality` reads that latch to
-        // avoid reporting a saved-but-now-unreachable LAN server as `.local`
-        // (which would wrongly win best-source selection over a reachable remote
-        // twin). Mirrors Plex's resolver-confirmed reachability. (r7-jf-locality)
+        // A saved LAN address is not proof of reachability. Only a responding server should
+        // outrank a reachable remote copy.
         let observedHTTP = ReachabilityObservingHTTPClient(wrapped: routed(http), latch: latch)
         self.savedBaseURL = baseURL
         self.deviceProfile = deviceProfile
@@ -95,21 +83,15 @@ public struct JellyfinClient: Sendable {
         self.token = token
         self.reachability = latch
         self.http = observedHTTP
-        // Falls back to the observed `http` when no dedicated foreground client is
-        // supplied, so a test (or any caller) that injects a single stub for
-        // `http` routes the `item()` fetch through it too instead of silently
-        // hitting a live session. The production foreground-pool isolation is
-        // opted into explicitly by the provider (see AppState), which passes a
-        // real `plozzInteractive` client.
+        // Without a dedicated foreground pool, use the injected transport for detail
+        // requests too. Never bypass a caller's stub.
         self.interactiveHTTP = interactiveHTTP.map { transport in
             ReachabilityObservingHTTPClient(wrapped: routed(transport), latch: latch)
         } ?? observedHTTP
         self.capabilityProfile = capabilityProfile
     }
 
-    /// Rebuilds a client that preserves the caller's already-wrapped transports
-    /// and reachability latch, so a token refresh doesn't discard a connection
-    /// we've already confirmed reachable.
+    /// Preserve wrapped transports and confirmed reachability across token refresh.
     private init(
         preserving reachability: ReachabilityLatch,
         baseURL: URL,
@@ -138,12 +120,6 @@ public struct JellyfinClient: Sendable {
         self.capabilityProfile = capabilityProfile
     }
 
-    /// Whether this connection has answered at least one request successfully.
-    /// Until it has, `session.server.baseURL` is an UNPROVEN candidate that may
-    /// be a local-looking host that's actually dead — so
-    /// ``JellyfinProvider/connectionLocality`` reports `.unknown` rather than a
-    /// misleading `.local`. Mirrors
-    /// ``PlexConnectionResolver/hasConfirmedReachableConnection``.
     public var hasConfirmedReachableConnection: Bool {
         if let addressResolver { return addressResolver.confirmed != nil }
         return reachability.isConfirmed
@@ -167,10 +143,7 @@ public struct JellyfinClient: Sendable {
         guard !serverID.isEmpty, info.Id == serverID else { throw AppError.conflict }
     }
 
-    /// Returns a copy of this client carrying an auth token.
     public func authenticated(token: String) -> JellyfinClient {
-        // Reuse the already-wrapped transports and shared latch so the refreshed
-        // client keeps any reachability we've already confirmed.
         JellyfinClient(
             preserving: reachability,
             baseURL: savedBaseURL,
@@ -195,8 +168,6 @@ public struct JellyfinClient: Sendable {
 
     // MARK: System
 
-    /// `GET /System/Info/Public` — used to validate a manual URL and read the
-    /// server's identity/name. No auth required.
     public func publicSystemInfo() async throws -> MediaServer {
         let endpoint = Endpoint(path: "/System/Info/Public")
         let (info, response) = try await http.decodeResponse(
@@ -216,7 +187,6 @@ public struct JellyfinClient: Sendable {
 
     // MARK: Quick Connect
 
-    /// `GET /QuickConnect/Enabled`.
     public func quickConnectEnabled() async throws -> Bool {
         let endpoint = Endpoint(path: "/QuickConnect/Enabled", headers: authHeaders)
         do {
@@ -226,7 +196,6 @@ public struct JellyfinClient: Sendable {
         }
     }
 
-    /// `POST /QuickConnect/Initiate` → secret + code.
     public func quickConnectInitiate() async throws -> QuickConnectChallenge {
         let endpoint = Endpoint(method: .post, path: "/QuickConnect/Initiate", headers: authHeaders)
         do {
@@ -237,8 +206,7 @@ public struct JellyfinClient: Sendable {
         }
     }
 
-    /// `GET /QuickConnect/Connect?secret=…` — poll for approval.
-    /// Throws `.quickConnectExpired` when the server has forgotten the secret.
+    /// A forgotten Quick Connect secret means the challenge expired.
     public func quickConnectState(secret: String) async throws -> QuickConnectChallenge {
         let endpoint = Endpoint(
             path: "/QuickConnect/Connect",
@@ -253,8 +221,6 @@ public struct JellyfinClient: Sendable {
         }
     }
 
-    /// `POST /Users/AuthenticateWithQuickConnect` — exchange an approved secret
-    /// for an access token + user.
     public func authenticate(withSecret secret: String) async throws -> (token: String, userID: String, userName: String, serverID: String?) {
         var endpoint = Endpoint(method: .post, path: "/Users/AuthenticateWithQuickConnect", headers: authHeaders)
         endpoint = try endpoint.jsonBody(AuthenticateWithQuickConnectBody(Secret: secret))
@@ -262,10 +228,8 @@ public struct JellyfinClient: Sendable {
         return (dto.AccessToken, dto.User.Id, dto.User.Name, dto.ServerId)
     }
 
-    /// `POST /Users/AuthenticateByName` — exchange a username/password for an
-    /// access token + user. Used as a lower-priority alternative to Quick
-    /// Connect (and the only option when the server has Quick Connect disabled).
-    /// Maps a rejected login (HTTP 401/403) to `.invalidCredentials`.
+    /// Password login is available when Quick Connect is disabled. Treat 401 and 403 as
+    /// rejected credentials.
     public func authenticate(username: String, password: String) async throws -> (token: String, userID: String, userName: String, serverID: String?) {
         var endpoint = Endpoint(method: .post, path: "/Users/AuthenticateByName", headers: authHeaders)
         endpoint = try endpoint.jsonBody(AuthenticateByNameBody(Username: username, Pw: password))
@@ -327,11 +291,12 @@ public struct JellyfinClient: Sendable {
     private func nativeHomeItemsPage(
         userID: String, sectionID: String, startIndex: Int, limit: Int, parentID: String?
     ) async throws -> ItemsResponse {
-        // A section ID is a path component, never a server-provided URL/query.
+        // A section ID must be a single path component, never a server-supplied URL or
+        // query.
         guard !sectionID.isEmpty, !sectionID.contains("/"),
               sectionID != ".", sectionID != ".." else { throw AppError.invalidResponse }
-        // Emby owns the section's media filters. Overriding them can turn an audio
-        // section into a duplicate video row; filter unsupported DTOs after loading.
+        // Let Emby choose section filters. Overriding them can turn an audio section into a
+        // duplicate video row.
         var query = [
             URLQueryItem(name: "Limit", value: String(limit)),
             URLQueryItem(name: "StartIndex", value: String(startIndex)),
@@ -399,7 +364,6 @@ public struct JellyfinClient: Sendable {
                 parentID: parentID
             ).Items
         }
-        // Keep pagination in raw server offsets before removing linear channels.
         return items.filter { $0.Type != "TvChannel" }
     }
 
@@ -432,19 +396,8 @@ public struct JellyfinClient: Sendable {
         }
     }
 
-    /// `GET /Shows/NextUp` — the next unwatched episode for each series the user
-    /// has progressed through. `/Items/Resume` only returns *in-progress* items,
-    /// so on its own it misses the "you finished an episode, here's the next one"
-    /// case that Plex's `/library/onDeck` already includes. Fetching NextUp lets
-    /// the provider fold both classes into one Continue Watching feed, matching
-    /// Plex parity.
-    ///
-    /// `EnableResumable=false` keeps NextUp complementary rather than overlapping:
-    /// in-progress episodes already come back from `/Items/Resume`, so NextUp is
-    /// scoped to the next-after-completed episode. `EnableRewatching=false` avoids
-    /// resurfacing fully-watched series. A series-specific resume lookup includes
-    /// resumable candidates because compatible servers may not scope Resume to a
-    /// series; the provider still prefers Resume when both return the same episode.
+    /// Next Up complements in-progress Resume without rewatching. Include resumable episodes
+    /// for series queries because some servers cannot scope Resume correctly.
     func nextUpItems(
         userID: String, limit: Int, parentID: String? = nil, seriesID: String? = nil
     ) async throws -> [BaseItemDto] {
@@ -504,11 +457,8 @@ public struct JellyfinClient: Sendable {
         }
     }
 
-    /// Drains a MediaBrowser item feed in fixed-size pages. Some servers return
-    /// fewer rows than requested even when more exist, so progress follows the
-    /// actual row count and a missing total is completed only by an empty page.
-    /// Duplicate/non-advancing pages fail closed instead of hanging or presenting
-    /// a silently truncated "unlimited" row.
+    /// Short pages need not be final. Advance by actual count, require an empty page without a
+    /// total and reject repeated or stalled pages.
     private func exhaustiveItems(
         limit: Int = .max,
         page: (Int, Int) async throws -> ItemsResponse
@@ -567,9 +517,8 @@ public struct JellyfinClient: Sendable {
         }
     }
 
-    /// Lightweight metadata for exact series IDs, in bounded batches. Home needs
-    /// only external IDs; Continue Watching also needs UserData to stamp next-up
-    /// recency. Neither lookup needs artwork or playback metadata.
+    /// Home needs only exact series IDs and external IDs. Continue Watching also needs user
+    /// data for Next Up recency.
     func seriesMetadata(
         userID: String, seriesIDs: [String], includeUserData: Bool = true
     ) async throws -> [BaseItemDto] {
@@ -610,8 +559,8 @@ public struct JellyfinClient: Sendable {
         return result
     }
 
-    /// Series-level UserData often has no LastPlayedDate. Read the latest episode
-    /// activity under that exact series rather than treating it as never watched.
+    /// Missing series LastPlayedDate is not proof of inactivity. Check the latest episode in
+    /// that exact series.
     func lastPlayedEpisode(userID: String, seriesID: String) async throws -> BaseItemDto? {
         let endpoint = Endpoint(
             path: "/Users/\(userID)/Items",
@@ -632,13 +581,8 @@ public struct JellyfinClient: Sendable {
         return items.first { $0.Type == "Episode" && $0.SeriesId == seriesID }
     }
 
-    /// `/Users/{id}/Items?PersonIds=…` — everything in the viewer's library
-    /// featuring a person, newest first.
-    ///
-    /// Recursive + `IncludeItemTypes` so it spans every library and returns whole
-    /// titles rather than individual episodes: a person page wants "Breaking Bad",
-    /// not forty episode rows. `Fields` matches the other list queries so the
-    /// results map through the same path.
+    /// Return whole titles across libraries rather than one result per episode featuring the
+    /// person.
     func itemsWithPerson(
         userID: String,
         personID: String,
@@ -663,9 +607,6 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL).Items
     }
 
-    /// `/Users/{id}/Items?Person={name}` — the same library query keyed by the
-    /// person's **name**, for asking a server about someone it did not introduce
-    /// (their id belongs to a different server entirely).
     func itemsWithPersonNamed(
         userID: String,
         name: String,
@@ -687,12 +628,8 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL).Items
     }
 
-    /// `/Persons/{name}` — Jellyfin's by-name person record, whose `Overview` is
-    /// the biography. Lets a second Jellyfin supply a bio for a person first seen
-    /// on a server that keeps none.
-    /// The name goes in **raw**. `HTTPClient` assigns this to `URLComponents.path`,
-    /// which percent-encodes what it is given — so pre-encoding here turned
-    /// "Martin Freeman" into `Martin%2520Freeman` and every lookup 404'd.
+    /// Pass the raw name. URLComponents encodes the path, so pre-encoding would escape spaces
+    /// twice.
     func personNamed(_ name: String) async throws -> BaseItemDto {
         let endpoint = Endpoint(
             path: "/Persons/\(name)",
@@ -779,7 +716,7 @@ public struct JellyfinClient: Sendable {
     }
 
     func specialSeasons(userID: String, start: Int, limit: Int) async throws -> ([SeriesSpecialsIndex.Season], Int) {
-        // The legacy /Users/{id}/Items route doesn't bind IndexNumber on Jellyfin.
+        // Jellyfin's legacy user-scoped Items route ignores IndexNumber.
         let endpoint = Endpoint(path: "/Items", queryItems: [
             .init(name: "UserId", value: userID), .init(name: "Recursive", value: "true"),
             .init(name: "IncludeItemTypes", value: "Season"), .init(name: "IndexNumber", value: "0"),
@@ -821,8 +758,8 @@ public struct JellyfinClient: Sendable {
                                  imageLimit: 4, transport: interactiveHTTP)
     }
 
-    /// The single-item Jellyfin route ignores Fields. The viewer-scoped list route
-    /// honors it; never fall back to the full DTO when an ID is absent or invalid.
+    /// Only Jellyfin's viewer-scoped list route honors Fields. An absent or invalid ID must not
+    /// trigger a full DTO fallback.
     func presentationItem(userID: String, id: String, forPlayback: Bool = false) async throws -> BaseItemDto {
         if providerKind == .emby { return try await item(userID: userID, id: id) }
         let fields = "\(Self.presentationFields),Path,MediaSourceCount"
@@ -881,19 +818,12 @@ public struct JellyfinClient: Sendable {
             path: "/Users/\(userID)/Items/\(id)",
             queryItems: [
                 URLQueryItem(name: "Fields", value: "Overview,OriginalTitle,MediaStreams,MediaSources,ProviderIds,Trickplay,Chapters,Genres,People,Studios,Tags,Taglines"),
-                // Ask for the title's *other* backdrops, so the detail page has a
-                // second picture to show and isn't reduced to repeating Home's.
-                //
-                // Deliberately only here. `ImageTypeLimit` caps tags per image type
-                // across the whole response, so raising it on a listing would grow
-                // every card's payload in a grid that shows one image each. This is
-                // a single item the viewer has opened, so the extra tags are a few
-                // dozen bytes on a request that is already fetching chapters,
-                // people and media sources.
+                // Request alternate backdrops only on detail. Raising the per-type
+                // limit on a listing would inflate every card.
                 URLQueryItem(name: "ImageTypeLimit", value: "4")
             ],
             headers: authHeaders,
-            // Reset arbitration also uses this read; it must not join an older response.
+            // Reset arbitration needs a fresh read, not an older in-flight response.
             allowsRequestCoalescing: false
         )
         endpoint.usesPlaybackTimeout = forPlayback && providerKind == .jellyfin
@@ -912,8 +842,6 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(MdbListCachedRatings.self, from: endpoint, baseURL: baseURL)
     }
 
-    /// `GET /Items/{id}/ThemeSongs`. Parent inheritance lets season and episode
-    /// requests resolve their series theme when the server supports it.
     func themeSongs(userID: String, id: String) async throws -> ItemsResponse {
         if providerKind == .emby {
             let endpoint = Endpoint(
@@ -938,10 +866,7 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL)
     }
 
-    /// `GET /MediaSegments/{itemId}` — server-detected structural segments
-    /// (intro, outro, recap, …). Available on Jellyfin 10.10+ or any server with
-    /// a media-segment provider plugin; older servers 404, which the provider
-    /// treats as "no segments". Times are 100-nanosecond ticks.
+    /// Segment times use 100-nanosecond ticks. Servers without segment support may return 404.
     func mediaSegments(itemID: String) async throws -> [MediaSegmentDto] {
         let endpoint = Endpoint(
             path: "/MediaSegments/\(itemID)",
@@ -1013,7 +938,6 @@ public struct JellyfinClient: Sendable {
             query.append(URLQueryItem(name: "StartIndex", value: String(offset)))
         case .startingAt(let id, let extended):
             limit = extended ? 32 : 3
-            // StartIndex and StartItemId are mutually exclusive cursors.
             query.append(URLQueryItem(name: "StartItemId", value: id))
         }
         query.append(URLQueryItem(name: "Limit", value: String(limit)))
@@ -1029,7 +953,6 @@ public struct JellyfinClient: Sendable {
     }
 
     func episodes(userID: String, seriesID: String, seasonID: String) async throws -> [BaseItemDto] {
-        // Remux also supplies dated, non-playable catalog previews on the unfiltered route.
         let availability = isRemuxCatalog ? [] : [URLQueryItem(name: "IsMissing", value: "false")]
         let endpoint = Endpoint(
             path: "/Shows/\(seriesID)/Episodes",
@@ -1042,7 +965,7 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL).Items
     }
 
-    /// Direct BoxSet membership, without a type filter or a sort override.
+    /// Preserve direct BoxSet membership and server order without a type filter.
     func collectionMembers(userID: String, collectionID: String, page: PageRequest) async throws -> ItemsResponse {
         let endpoint = Endpoint(
             path: "/Users/\(userID)/Items",
@@ -1073,12 +996,8 @@ public struct JellyfinClient: Sendable {
         return try await interactiveHTTP.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL).Items
     }
 
-    /// `GET /Users/{userId}/Items/{itemId}/LocalTrailers` — the local trailer
-    /// files Jellyfin detected alongside an item. Each is a fully playable
-    /// `BaseItemDto` (its own item id), so it streams through the normal
-    /// playback path. Returns a bare array, not an `Items` envelope. Online
-    /// (e.g. YouTube) trailers come from a separate field — see
-    /// ``extraMetadata(userID:id:)``.
+    /// Local trailers arrive as a bare array of playable items with their own IDs. Online links
+    /// are parent metadata.
     func localTrailers(userID: String, id: String) async throws -> [BaseItemDto] {
         let endpoint = Endpoint(
             path: "/Users/\(userID)/Items/\(id)/LocalTrailers",
@@ -1091,8 +1010,6 @@ public struct JellyfinClient: Sendable {
         return try await http.decode([BaseItemDto].self, from: endpoint, baseURL: baseURL)
     }
 
-    /// Local special features attached to a movie, series, season, episode, or
-    /// collection. Jellyfin and Emby return ordinary playable item DTOs.
     func specialFeatures(userID: String, id: String) async throws -> [BaseItemDto] {
         let endpoint = Endpoint(
             path: "/Users/\(userID)/Items/\(id)/SpecialFeatures",
@@ -1105,8 +1022,8 @@ public struct JellyfinClient: Sendable {
         return try await http.decode([BaseItemDto].self, from: endpoint, baseURL: baseURL)
     }
 
-    /// The legacy extras endpoints return full DTOs even when Fields is supplied.
-    /// Counts and remote links come from a projected read of the parent instead.
+    /// Legacy extras endpoints ignore Fields. Read counts and remote links from a projected
+    /// parent instead.
     func extraMetadata(userID: String, id: String) async throws -> BaseItemDto {
         try await extraMetadataRequests.run(key: "\(userID)/\(id)") {
             try await projectedItem(userID: userID, id: id, fields: "RemoteTrailers,LocalTrailerCount,SpecialFeatureCount")
@@ -1122,15 +1039,8 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(BaseItemDto.self, from: endpoint, baseURL: baseURL).RemoteTrailers ?? []
     }
 
-    /// One page of a container's items for library browsing.
-    ///
-    /// For typed libraries (movies/series) this uses Jellyfin's **recursive,
-    /// indexed** item query (`Recursive=true` + `IncludeItemTypes`), which is the
-    /// fast path the official clients use and which paginates server-side. A
-    /// plain `ParentId` folder enumeration over a large library is slow enough to
-    /// exceed the request timeout even with a `Limit`, because the server still
-    /// walks/sorts the whole folder before applying it. For untyped containers
-    /// (folders/collections) it falls back to direct, non-recursive children.
+    /// Typed libraries use indexed recursive queries. Folder enumeration can walk and sort the
+    /// whole library before applying Limit; reserve it for direct children.
     func items(
         userID: String,
         parentID: String?,
@@ -1145,8 +1055,6 @@ public struct JellyfinClient: Sendable {
         tag: String? = nil,
         useServerCollections: Bool = false
     ) async throws -> ItemsResponse {
-        // Remux interprets SortName as "use this catalog's default order".
-        // Its explicit title key works for movies and series, not episode ordering.
         let titleSort = providerKind == .jellyfin && sort.field == .name && parentID != nil
             && !includeItemTypes.isEmpty && includeItemTypes.allSatisfy { $0 == "Movie" || $0 == "Series" }
         let explicitTitle = titleSort && catalogDialect.isRemux.withLock { $0 }
@@ -1157,9 +1065,6 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "Limit", value: String(limit)),
             URLQueryItem(name: "SortBy", value: explicitTitle ? "SeriesSortName" : sortBy),
             URLQueryItem(name: "SortOrder", value: Self.sortOrder(for: sort.direction)),
-            // Minimal fields keep the first-page payload small for a fast grid;
-            // ProviderIds is included so the aggregated cross-server library
-            // browse can collapse a title that lives on multiple servers.
             URLQueryItem(name: "Fields", value: "\(fields),\(Self.homeRowSortFields)" +
                 (includeItemTypes.isEmpty || includeItemTypes.contains("Series") ? seriesCountField : "")),
             includeImages ? URLQueryItem(name: "ImageTypeLimit", value: "1")
@@ -1186,8 +1091,8 @@ public struct JellyfinClient: Sendable {
             return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL)
         }
         let response = try await fetch(queryItems)
-        // A restored library can open before /Views. Never publish a page in
-        // the wrong order or sort just the visible slice.
+        // Restored libraries can open before Views identifies the dialect. Requery in the
+        // correct order rather than sorting only the visible page.
         if titleSort, !explicitTitle, response.Items.contains(where: { $0.Remux != nil }) {
             catalogDialect.isRemux.withLock { $0 = true }
             try Task.checkCancellation()
@@ -1236,7 +1141,7 @@ public struct JellyfinClient: Sendable {
             })
         }
 
-        // Jellyfin's Filters2 omits years; Filters supplies both facets.
+        // Filters2 omits years. Filters supplies both facets.
         struct Response: Decodable {
             let Genres: [String]?
             let Years: [Int]?
@@ -1260,7 +1165,6 @@ public struct JellyfinClient: Sendable {
         return response.Items.map(\.Name)
     }
 
-    /// Existence needs one identity, not sorted card metadata or artwork.
     func collectionDirectoryHasItems(userID: String, libraryID: String?) async throws -> ItemsResponse {
         let endpoint = Endpoint(
             path: "/Users/\(userID)/Items",
@@ -1279,7 +1183,6 @@ public struct JellyfinClient: Sendable {
         }
     }
 
-    /// Match the native client: the server decides whether ParentId scopes BoxSets.
     func collectionCandidates(userID: String, libraryID: String?, page: PageRequest) async throws -> ItemsResponse {
         let endpoint = Endpoint(
             path: "/Users/\(userID)/Items",
@@ -1353,15 +1256,8 @@ public struct JellyfinClient: Sendable {
         }
     }
 
-    /// Count of items in a container, matching the same recursive/type filters
-    /// `items(...)` uses, optionally restricted to those whose **sort name** is
-    /// alphabetically less than `nameLessThan`. `Limit=0` fetches no rows — only
-    /// `TotalRecordCount` — so this is a cheap server-side count. Jellyfin's
-    /// `NameLessThan` compares against `SortName` (the same key the browse sorts
-    /// by), so `count(SortName < "L")` is exactly the grid offset of the first
-    /// item under letter "L", which is what the A–Z fast-scroll rail needs.
-    /// Nil means the endpoint returned rows despite `Limit=0`, so it does not
-    /// honor this count-only contract. Invalid counts and request failures throw.
+    /// NameLessThan compares SortName under the browse filters, giving the exact letter offset.
+    /// Nil means Limit=0 returned rows; invalid counts and failures throw.
     func itemCount(
         userID: String,
         parentID: String,
@@ -1404,7 +1300,6 @@ public struct JellyfinClient: Sendable {
         return response.Items.isEmpty ? count : nil
     }
 
-    /// Maps a provider-agnostic `SortField` onto Jellyfin's `SortBy` key.
     static func sortBy(for field: SortField) throws -> String {
         switch field {
         case .name: return "SortName"
@@ -1423,7 +1318,6 @@ public struct JellyfinClient: Sendable {
         }
     }
 
-    /// Maps a provider-agnostic `SortDirection` onto Jellyfin's `SortOrder` key.
     static func sortOrder(for direction: SortDirection) -> String {
         switch direction {
         case .ascending: return "Ascending"
@@ -1489,8 +1383,6 @@ public struct JellyfinClient: Sendable {
         ), baseURL: baseURL).Items
     }
 
-    /// `GET /Users/{userId}/Items?searchTerm=…` — a recursive, indexed search
-    /// across the user's libraries for the given playable content types.
     func searchItems(
         userID: String,
         searchTerm: String,
@@ -1507,9 +1399,7 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "EnableTotalRecordCount", value: "false"),
             URLQueryItem(name: "ImageTypeLimit", value: "1")
         ]
-        // Scope the recursive search to a single library root when given, so
-        // app-wide disabled libraries can be excluded by only searching the
-        // enabled ones.
+        // Scope recursive search to enabled library roots when exclusions apply.
         if let parentID {
             queryItems.append(URLQueryItem(name: "ParentId", value: parentID))
         }
@@ -1523,9 +1413,6 @@ public struct JellyfinClient: Sendable {
 
     // MARK: Playback
 
-    /// How the server should deliver a media source: let it decide (`auto`),
-    /// remux the container with codecs copied (`remux` — preserves Dolby Vision),
-    /// or fully transcode (`transcode`).
     enum PlaybackStreamMode: Sendable {
         case auto
         case remux
@@ -1534,7 +1421,6 @@ public struct JellyfinClient: Sendable {
 
     var canRequestHEVC: Bool { capabilityProfile.canRequestHEVC }
 
-    /// Source discovery can trigger server-side probing. Its PlaySessionId is not an encoding lease.
     func playbackSourceInventory(
         userID: String, itemID: String, revision: String? = nil, onlyIfIdle: Bool = false
     ) async throws -> PlaybackInfoResponse {
@@ -1546,7 +1432,8 @@ public struct JellyfinClient: Sendable {
             allowsAutomaticAddressRetry: false
         )
         endpoint.usesPlaybackTimeout = providerKind == .jellyfin
-        // Emby 4.11 treats a bodyless request as playback negotiation, not inventory.
+        // Emby 4.11 treats a bodyless request as playback negotiation rather than
+        // inventory.
         let request = providerKind == .emby
             ? try endpoint.jsonBody(["IsPlayback": false, "AutoOpenLiveStream": false])
             : endpoint
@@ -1569,8 +1456,8 @@ public struct JellyfinClient: Sendable {
     ) async throws -> PlaybackInfoResponse {
         try streaming?.quality.validate()
         var capabilityProfile = streaming.map { self.capabilityProfile.applying($0) } ?? self.capabilityProfile
-        // Emby treats null/omitted limits as restrictive, unlike Jellyfin. Its
-        // signed-64-bit ceiling represents Maximum without restoring the 120 Mbps cap.
+        // Emby treats omitted or null limits as restrictive. Use its signed 64-bit ceiling
+        // for unrestricted bitrate.
         let maximumBitrate = streaming?.quality.maximumBitrate
             ?? (providerKind == .emby ? Int(Int64.max) : nil)
         capabilityProfile.maxStreamingBitrate = maximumBitrate
@@ -1595,26 +1482,20 @@ public struct JellyfinClient: Sendable {
         let enableDirectPlay: Bool?
         let enableDirectStream: Bool?
         let allowStreamCopy: Bool?
-        // Jellyfin negotiates even copy-only HLS via its transcoding profile.
-        // PlaybackInfo obtains an offer; the provider pins both codecs to copy
-        // before opening it. Keep Emby's existing direct-stream negotiation.
+        // Jellyfin negotiates even copy-only HLS via a transcoding profile; the provider
+        // pins both codecs before opening. Emby negotiates direct stream separately.
         let copyOnly = providerKind == .emby && mode == .remux && streaming?.usesSystemVideoPresentation == true
-        // Target a specific version when one was chosen; otherwise the server
-        // returns every source and picks its default.
         if let mediaSourceID {
             queryItems.append(URLQueryItem(name: "MediaSourceId", value: mediaSourceID))
         }
         switch mode {
         case .auto:
-            // Let the server pick: DirectPlay > DirectStream > transcode.
             enableDirectPlay = nil
             enableDirectStream = nil
             allowStreamCopy = nil
         case .remux:
-            // Disable direct play but keep direct stream: the server remuxes the
-            // container to seekable fMP4 HLS while **copying** the video/audio
-            // codecs (no re-encode), which preserves Dolby Vision (RPU/dvcC,
-            // tagged `dvh1`). Used to route a DoVi MKV to AVPlayer for true DoVi.
+            // Remux to seekable fMP4 HLS without re-encoding so AVPlayer can retain
+            // Dolby Vision from Matroska.
             queryItems.append(URLQueryItem(name: "EnableDirectPlay", value: "false"))
             queryItems.append(URLQueryItem(name: "EnableDirectStream", value: "true"))
             if copyOnly { queryItems.append(.init(name: "EnableTranscoding", value: "false")) }
@@ -1622,12 +1503,10 @@ public struct JellyfinClient: Sendable {
             enableDirectStream = true
             allowStreamCopy = nil
         case .transcode:
-            // Force a full transcode: neither direct play nor direct stream. Used
-            // as the player's fallback when a direct stream fails to load.
             queryItems.append(URLQueryItem(name: "EnableDirectPlay", value: "false"))
             queryItems.append(URLQueryItem(name: "EnableDirectStream", value: "false"))
-            // HLS can still copy codecs with DirectStream disabled. A failed
-            // bitstream must not be reused by the full-transcode fallback.
+            // Disabling DirectStream alone still allows HLS codec copy. Full fallback
+            // must not reuse a failed bitstream.
             queryItems.append(URLQueryItem(name: "AllowVideoStreamCopy", value: "false"))
             queryItems.append(URLQueryItem(name: "AllowAudioStreamCopy", value: "false"))
             enableDirectPlay = false
@@ -1778,8 +1657,8 @@ public struct JellyfinClient: Sendable {
     }
 
     func liveTVStopEncoding(playSessionID: String) async throws {
-        // A server may not expose this legacy endpoint. Never broaden a failed
-        // session-scoped request to a device-only stop.
+        // The legacy endpoint may be absent. Never broaden a failed session-specific
+        // request to a device-wide stop.
         guard !playSessionID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !deviceProfile.deviceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AppError.invalidResponse
@@ -1834,15 +1713,8 @@ public struct JellyfinClient: Sendable {
         }
     }
 
-    /// Updates position and recency through the provider's session-less user-data
-    /// endpoint: Emby `/Users/{userId}/Items/{itemId}/UserData`, or Jellyfin 10.9+
-    /// `/UserItems/{itemId}/UserData?userId={userId}`. Unlike
-    /// `/Sessions/Playing/Stopped`, this never opens or terminates a live
-    /// now-playing session, so an out-of-band convergence write can't zero a
-    /// dashboard that is currently streaming the title. Jellyfin merges omitted
-    /// fields, but Emby resets an omitted Played to false. Read and include Emby's
-    /// current flag on every write, including zero-position clears after completion.
-    /// An unreadable flag must fail the write, never guess unwatched.
+    /// Write user data without touching a live session. Emby resets omitted Played to false, so
+    /// read and preserve it even on clears; fail if unreadable.
     func updatePlaybackPosition(_ seconds: TimeInterval, userID: String, itemID: String, lastPlayedAt: Date = Date()) async throws {
         let isEmby = providerKind == .emby
         let context = playbackLifecycleContext(sessionID: nil, origin: "resume-convergence")
@@ -1913,9 +1785,7 @@ public struct JellyfinClient: Sendable {
         return state
     }
 
-    /// `POST`/`DELETE /Users/{userId}/PlayedItems/{itemId}` — marks an item
-    /// played (POST) or unplayed (DELETE) for the user. For a season/series id
-    /// Jellyfin cascades the change to the contained episodes.
+    /// Jellyfin cascades changes on a season or series to its episodes.
     func setItemPlayed(_ played: Bool, userID: String, itemID: String) async throws {
         let endpoint = Endpoint(
             method: played ? .post : .delete,
@@ -1926,9 +1796,6 @@ public struct JellyfinClient: Sendable {
         _ = try await http.send(endpoint, baseURL: baseURL)
     }
 
-    /// `POST`/`DELETE /Users/{userId}/FavoriteItems/{itemId}` — adds (POST) or
-    /// removes (DELETE) the item from the user's Favorites, which backs the
-    /// unified Watchlist.
     func setFavorite(_ favorite: Bool, userID: String, itemID: String) async throws {
         let endpoint = Endpoint(
             method: favorite ? .post : .delete,
@@ -1938,13 +1805,8 @@ public struct JellyfinClient: Sendable {
         _ = try await http.send(endpoint, baseURL: baseURL)
     }
 
-    /// `GET /Users/{userId}/Items?Filters=IsFavorite` — every favourited movie
-    /// and series, in the order returned by the server.
-    ///
-    /// Neither Jellyfin nor Emby exposes when an item was favourited. In
-    /// particular, `DateCreated` is the date the library item was created, not the
-    /// date the user added the favourite, so imposing that sort would fabricate
-    /// watchlist chronology. The server's order is preserved instead.
+    /// Neither server exposes when a favorite was added. DateCreated dates the library item, so
+    /// preserve server order.
     func favorites(userID: String, limit: Int = 10_000) async throws -> [BaseItemDto] {
         guard limit > 0 else { throw AppError.invalidResponse }
         let maximumPages = 1_000
@@ -2005,9 +1867,7 @@ public struct JellyfinClient: Sendable {
         throw AppError.invalidResponse
     }
 
-    /// `POST /Items/{itemId}/Refresh` — asks the server to re-scan metadata &
-    /// images for the item, replacing existing values so corrected data flows in.
-    /// The server queues the work and returns immediately.
+    /// Success means the server queued the refresh, not that replacement metadata is available.
     func refreshMetadata(itemID: String) async throws {
         let endpoint = Endpoint(
             method: .post,
@@ -2023,10 +1883,8 @@ public struct JellyfinClient: Sendable {
         _ = try await http.send(endpoint, baseURL: baseURL)
     }
 
-    /// Tells the server to tear down any active transcode/remux job for this
-    /// play session. Harmless for direct-play sessions (no encoding exists), but
-    /// essential for transcoded HLS so an ffmpeg job isn't left running on the
-    /// server until it times out.
+    /// Explicitly end this session's encoding job so server-side HLS processing does not
+    /// continue until timeout.
     func stopActiveEncoding(playSessionID: String, origin: String = #function) async throws {
         let endpoint = Endpoint(
             method: .delete,
@@ -2057,9 +1915,7 @@ public struct JellyfinClient: Sendable {
 
     // MARK: Remote subtitles
 
-    /// `GET /Items/{itemId}/RemoteSearch/Subtitles/{language}` — search subtitle
-    /// providers (OpenSubtitles, etc.) for the item. `language` must be a
-    /// 3-letter ISO-639-2 code; callers pass whatever they have and we normalise.
+    /// Remote search requires a three-letter ISO 639-2 language code.
     func remoteSubtitleSearch(itemID: String, language: String) async throws -> [RemoteSubtitleInfoDto] {
         let lang = LanguageMatch.alpha3(language)
         let endpoint = Endpoint(
@@ -2069,8 +1925,6 @@ public struct JellyfinClient: Sendable {
         return try await http.decode([RemoteSubtitleInfoDto].self, from: endpoint, baseURL: baseURL)
     }
 
-    /// `POST /Items/{itemId}/RemoteSearch/Subtitles/{subtitleId}` — tells the
-    /// server to download the chosen subtitle and attach it to the item.
     func downloadRemoteSubtitle(itemID: String, subtitleID: String) async throws {
         let endpoint = Endpoint(
             method: .post,
@@ -2086,9 +1940,8 @@ public struct JellyfinClient: Sendable {
         capabilityProfile.maxStreamingBitrate ?? JellyfinCapabilityProfile.defaultMaxBitrate
     }
 
-    /// One page of music items from a container, using an explicit Jellyfin
-    /// `SortBy` (music needs multi-key sorts like `ParentIndexNumber,IndexNumber`
-    /// for album track order that the video `SortField` enum can't express).
+    /// Album order needs multiple sort keys for disc and track, beyond the single video sort
+    /// field.
     func musicItems(
         userID: String,
         parentID: String?,
@@ -2137,7 +1990,6 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL)
     }
 
-    /// `GET /Artists` — the indexed artist list (optionally scoped to a library).
     func artists(
         userID: String,
         parentID: String?,
@@ -2167,7 +2019,6 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL)
     }
 
-    /// `GET /MusicGenres` — genres present in the music libraries.
     func musicGenres(
         userID: String,
         parentID: String?,
@@ -2189,7 +2040,6 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL)
     }
 
-    /// `GET /Playlists/{id}/Items` — a playlist's tracks in playlist order.
     func playlistItems(
         userID: String, playlistID: String, start: Int? = nil, limit: Int? = nil
     ) async throws -> ItemsResponse {
@@ -2208,8 +2058,8 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL)
     }
 
-    /// Builds credential-free `/Audio/{id}/universal` instructions. Authentication
-    /// and the per-play session are attached only when playback begins.
+    /// Keep audio stream instructions credential-free. Attach authentication and per-play
+    /// session only when playback begins.
     func audioStreamResource(itemID: String, profile: JellyfinMusicDirectPlayProfile) throws -> AuthenticatedHTTPResource {
         var pathComponents = URLComponents()
         pathComponents.path = "/Audio/\(itemID)/universal"
@@ -2222,7 +2072,6 @@ public struct JellyfinClient: Sendable {
                 name: "MaxStreamingBitrate",
                 value: String(musicMaxStreamingBitrate)
             ),
-            // Bare containers would allow unsupported codecs (such as DTS in WAV).
             AuthenticatedHTTPQueryItem(
                 name: "Container",
                 value: profile.universalContainers
@@ -2240,20 +2089,13 @@ public struct JellyfinClient: Sendable {
         )
     }
 
-    /// `GET /Audio/{itemId}/Lyrics` — the track's lyrics, timestamped (ticks) or
-    /// plain. Returns `nil` when the server has no lyrics (it answers 404), which
-    /// is mapped to "no lyrics" rather than an error by the caller.
+    /// Lyrics may be plain or timed in ticks. A 404 means the server has no lyrics.
     func lyrics(itemID: String) async throws -> LyricDto {
         let endpoint = Endpoint(path: "/Audio/\(itemID)/Lyrics", headers: authHeaders)
         return try await http.decode(LyricDto.self, from: endpoint, baseURL: baseURL)
     }
 
-    /// Builds an item image URL. When the server-advertised image `tag` (a
-    /// content hash that changes whenever the art changes) is supplied, it is
-    /// appended as a query item so the URL is unique per image revision. This is
-    /// what busts client-side image caches when art is replaced server-side —
-    /// without it, replaced art keeps showing the stale cached copy because the
-    /// tag-less URL never changes.
+    /// Include the image revision tag in the URL so replaced artwork invalidates cached copies.
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?, tag: String? = nil, index: Int? = nil) -> URL? {
         let typeSegment: String
         switch kind {
@@ -2275,8 +2117,8 @@ public struct JellyfinClient: Sendable {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
         let basePath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
         components.path = basePath + "/Items/\(itemID)/Images/\(typeSegment)"
-        // Backdrop and Chapter images use path indexes; tags only validate caches.
-        // Preserve existing backdrop-zero URLs, but chapters require explicit zero.
+        // Path indexes select images; tags only validate caches. Backdrop zero may omit the
+        // index, but chapter zero must include it.
         if let index, index > 0 || typeSegment == "Chapter" {
             components.path += "/\(index)"
         }
@@ -2308,9 +2150,7 @@ public struct JellyfinClient: Sendable {
         }
     }
 
-    /// Builds an absolute profile-image URL for a Jellyfin user
-    /// (`/Users/{id}/Images/Primary`). We attach `api_key` when available so the
-    /// image loads even on servers that require auth for user avatars.
+    /// Avatar URLs may carry a token for servers that protect user images.
     public func userAvatarURL(userID: String, maxWidth: Int?, token: String?) -> URL? {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
         let basePath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
@@ -2342,8 +2182,8 @@ private struct EmbyPlayedStateResponse: Decodable {
     let UserData: UserDataValue
 }
 
-/// LastPlayedDate keeps resumed titles in the server's recency-ordered feed.
-/// Emby requires the preserved Played flag; Jellyfin leaves it omitted.
+/// LastPlayedDate keeps resumed titles in the recency feed. Supply the existing Played flag only
+/// for Emby.
 private struct UpdateUserItemDataBody: Encodable {
     let PlaybackPositionTicks: Int64
     var LastPlayedDate: String?
@@ -2352,16 +2192,8 @@ private struct UpdateUserItemDataBody: Encodable {
 
 // MARK: - Reachability latching
 
-/// A thread-safe reachability signal for a Jellyfin connection. It flips to
-/// *confirmed* the first time a request through the connection succeeds, and back
-/// to *unconfirmed* when a request fails with a transport-level `serverUnreachable`
-/// error (the server stopped answering). Jellyfin, unlike Plex, has no connection
-/// resolver, so this is where a Jellyfin connection records whether it is
-/// *currently* answering — letting ``JellyfinProvider/connectionLocality`` withhold
-/// a `.local` verdict for a saved-but-now-unreachable LAN server until it is proven
-/// live, AND drop the `.local` verdict again the instant the server dies
-/// mid-session so a reachable remote twin can take over playback rather than the
-/// selector clinging to the dead LAN box. (r8-stale-reachability-locality)
+/// Share reachability across transports under a lock. Withdraw local preference when an unreachable
+/// server stops answering.
 final class ReachabilityLatch: @unchecked Sendable {
     private let lock = NSLock()
     private var confirmed = false
@@ -2376,21 +2208,14 @@ final class ReachabilityLatch: @unchecked Sendable {
         confirmed = true
     }
 
-    /// Drops the confirmed state after a transport failure, so locality reverts to
-    /// `.unknown` until the next successful request re-confirms a live connection.
     func invalidate() {
         lock.lock(); defer { lock.unlock() }
         confirmed = false
     }
 }
 
-/// Decorates an `HTTPClient`, confirming a ``ReachabilityLatch`` the first time a
-/// request completes without throwing and invalidating it when a request fails
-/// with a transport-level `serverUnreachable`. A non-2xx status maps to a
-/// *different* `AppError` (`.notFound`, `.unauthorized`, …) — the server DID
-/// answer — so those propagate without touching the latch; only a genuine
-/// transport failure (host unreachable / timeout / connection lost) flips the
-/// connection back to unconfirmed, matching Plex's probe semantics.
+/// Only transport-level unreachability clears confirmation. An HTTP error still means the server
+/// answered.
 struct ReachabilityObservingHTTPClient: HTTPClient {
     let wrapped: HTTPClient
     let latch: ReachabilityLatch

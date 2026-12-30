@@ -1,7 +1,6 @@
 import Foundation
 import os
 
-/// Local to this device, unlike the profile's choice of when controls may hide.
 public enum PlaybackControlsDelay {
     public enum Trigger: Sendable {
         case initialPresentation, playPause, interaction
@@ -28,7 +27,6 @@ public enum PlaybackControlsDelay {
                 .error("Invalid controls delay; using the default.")
             return PlaybackControlsInactivity.defaultGrace
         }
-        // A short delay on Play must not dismiss controls the viewer just opened.
         return trigger == .interaction ? interactionDelay(for: seconds) : seconds
     }
 }

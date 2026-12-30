@@ -9,6 +9,37 @@ import XCTest
 
 @MainActor
 final class MusicNavigationEntryHostedTests: XCTestCase {
+    func testDetailPlayTakesFocusWhenTracksBecomeAvailable() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let state = DetailState()
+        window.frame = scene.screen.bounds
+        window.rootViewController = UIHostingController(rootView:
+            DetailControls(state: state).environment(\.layoutDirection, .leftToRight)
+        )
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+
+        func focusedFrame() -> CGRect? {
+            guard let item = UIFocusSystem.focusSystem(for: window)?.focusedItem else { return nil }
+            return NavigationRowFocusRequester.frame(of: item, relativeTo: window)
+        }
+        try await waitUntil {
+            guard let frame = focusedFrame() else { return false }
+            return frame.midY < window.bounds.midY
+        }
+        state.isEmpty = false
+        try await waitUntil {
+            guard let frame = focusedFrame() else { return false }
+            return frame.midY > window.bounds.midY && frame.midX < window.bounds.midX
+        }
+    }
+
     func testHorizontalNavigationClearsMusicForeground() async throws {
         let fixture = try await makeFixture(style: .system, recents: true, horizontal: true)
         defer { fixture.close() }
@@ -154,6 +185,23 @@ final class MusicNavigationEntryHostedTests: XCTestCase {
         var pending = false
         var completed = false
         var didFocus = false
+    }
+
+    @Observable
+    final class DetailState {
+        var isEmpty = true
+    }
+
+    private struct DetailControls: View {
+        let state: DetailState
+        @FocusState private var playFocused: Bool
+
+        var body: some View {
+            VStack(spacing: 160) {
+                Button("Now Playing") {}
+                PlayShuffleButtons(isEmpty: state.isEmpty, onPlay: {}, onShuffle: {}, playFocus: $playFocused)
+            }
+        }
     }
 
     private struct EntryRoot: View {

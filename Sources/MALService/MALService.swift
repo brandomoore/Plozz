@@ -3,7 +3,6 @@ import Observation
 import CoreModels
 import CoreNetworking
 
-/// Connection phase for MAL.
 public enum MALConnectionPhase: Equatable, Sendable {
     case unknown
     case unavailable
@@ -13,7 +12,6 @@ public enum MALConnectionPhase: Equatable, Sendable {
     case error(LocalizedStringResource)
 }
 
-/// App-level façade for the MyAnimeList integration.
 @MainActor
 @Observable
 public final class MALService: TrackerHistorySyncReading {
@@ -43,8 +41,8 @@ public final class MALService: TrackerHistorySyncReading {
         }
     }
 
-    /// The universal watchlist's MyAnimeList destination — anime series only,
-    /// and `nil` when MAL is not configured in this build.
+    /// MyAnimeList accepts anime series only. Nil means this build has no configured
+    /// destination.
     @ObservationIgnored public let watchlistDestination:
         MALWatchlistDestination?
 
@@ -203,9 +201,8 @@ public final class MALService: TrackerHistorySyncReading {
             connected(user, accessToken: access)
         } catch {
             guard generation == profileGeneration.current, tokenStore.load() == checkedTokens else { return }
-            // A network blip is not evidence the token is bad; only the
-            // server rejecting it is. Discarding it here made a momentary
-            // failure a permanent sign-out.
+            // Only explicit credential rejection warrants clearing the token. Transport
+            // failures leave status unknown.
             guard CredentialRejection.discardsStoredCredential(error) else {
                 phase = .unknown
                 return
@@ -219,14 +216,11 @@ public final class MALService: TrackerHistorySyncReading {
         profileGeneration.advance()
         connectTask?.cancel()
         connectTask = nil
-        // Mint a 32-char TV session so the short redeem code is bound to this TV.
         let session = Self.randomSession()
         pendingSession = session
-        // Show the relay auth URL — relay handles PKCE and exchange
         phase = .awaitingAuthorizationCode(authorizationURL: "\(config.relayBaseURL)/myanimelist?s=\(session)")
     }
 
-    /// Redeems a short code from the auth relay to get the access token.
     public func submitAuthorizationCode(_ input: String) {
         guard config.isConfigured else { phase = .unavailable; return }
 
@@ -341,14 +335,12 @@ public final class MALService: TrackerHistorySyncReading {
         return refreshed.accessToken
     }
 
-    /// 32-char URL-safe session id binding a redeem code to this TV.
     private static func randomSession() -> String {
         let chars = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
         return String((0..<32).map { _ in chars.randomElement()! })
     }
 }
 
-/// Response from the auth relay's /api/redeem endpoint.
 private struct RelayRedeemResponse: Decodable {
     let service: String
     let accessToken: String
@@ -363,7 +355,6 @@ private struct RelayRedeemResponse: Decodable {
     }
 }
 
-/// Factory for building MALService.
 public enum MALServiceFactory {
     @MainActor
     public static func make(

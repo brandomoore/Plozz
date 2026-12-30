@@ -37,8 +37,8 @@ struct MDBListTrackingIDs: Codable, Hashable, Sendable {
     }
 }
 
-/// A show-scoped scrobble uses TMDb numbering. Completed watches can instead
-/// address a specific episode by ID, even when the server uses a different order.
+/// Show-scoped scrobbles use TMDb numbering. Completed watches can use an episode ID when server
+/// ordering differs.
 public struct MDBListHistoryExportTarget: Codable, Hashable, Sendable {
     let ids: MDBListTrackingIDs
     package var hasTMDbSeries: Bool { season != nil && ids.tmdb != nil }
@@ -150,8 +150,8 @@ extension MDBListService {
                 number: edit.item.episodeNumber, end: edit.item.episodeNumberEnd, ordering: edit.item.episodeOrdering
               ) else { throw TrackerPlaybackDeliveryError.connectionChanged }
         try await MDBListClient.$validateScope.withValue(validation(for: edit.admission)) {
-            // Do not issue a destructive unwatch against a more recent remote
-            // play. Missing or unreadable history is not permission to erase.
+            // Never erase a newer remote play. Missing or unreadable history does not
+            // authorize an unwatch.
             if !edit.watched {
                 let snapshot = try await historySnapshot(expectedConnectionID: edit.admission)
                 let matches = snapshot.observations.filter(target.matches)
@@ -216,11 +216,9 @@ extension MDBListClient {
               result.not_found?.values.allSatisfy(\.isEmpty) != false else { throw AppError.invalidResponse }
         let bucket = target.mediaType + "s"
         if watched {
-            // added=false is positive confirmation of an already recorded play.
             guard (result.plays?.count == 1 && result.plays?.first?.type == target.mediaType)
                     || (date == nil && result.skipped_no_date?[bucket] == 1) else { throw AppError.invalidResponse }
         } else {
-            // Live responses use "removed"; the published schema uses "deleted".
             guard let deleted = result.removed ?? result.deleted,
                   result.deleted == nil || result.deleted == deleted,
                   let count = deleted[bucket], (0...1).contains(count),

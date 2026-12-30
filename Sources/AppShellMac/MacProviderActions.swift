@@ -84,7 +84,6 @@ struct MacDownloadMenuAction: View {
 
 private extension MacDownloads {
     func menuCommand(for item: MediaItem, version: MediaVersion?) -> (action: MediaItemAction, record: DownloadedMediaRecord?)? {
-        // Containers use the bulk picker, never a single file's transfer state.
         if item.kind == .series || item.kind == .season { return canSave ? (.startDownload, nil) : nil }
         guard eligible(item, version: version) else { return nil }
         let record = detailRecord(for: item, version: version)
@@ -214,7 +213,8 @@ struct MacProviderActionTarget {
             DroppedShowsModel.shared.setDropped(action == .dropShow, for: item)
         case .refreshMetadata:
             guard let refresher = owner.provider as? any MetadataRefreshing else { throw AppError.accessRestricted }
-            // Acceptance only queues server work. Don't reload or claim the new metadata is ready.
+            // Acceptance queues metadata work; it does not mean refreshed metadata is
+            // available.
             try await refresher.refreshMetadata(itemID: item.id)
         case .markWatchedUpToHere:
             guard let watch = owner.provider as? any WatchStateProviding else { throw AppError.accessRestricted }

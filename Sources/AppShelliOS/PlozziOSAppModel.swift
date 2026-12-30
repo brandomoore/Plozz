@@ -38,18 +38,11 @@ import UIKit
 @Observable
 final class PlozziOSAppModel {
 
-    /// One scoped detail-snapshot cache per profile/account identity, memoized for
-    /// the app's lifetime. The iOS detail pages previously used
-    /// `DetailSnapshotCache.ephemeral`, so nothing they loaded was restored: every
-    /// visit rebuilt the page instead of painting the cached hero/seasons.
     @ObservationIgnored private let detailCacheFactory = DetailSnapshotCacheFactory()
     @ObservationIgnored private var recentDetailArtwork: (scope: String, replay: ArtworkBitmapReplay)?
     let detailSchedules = PlozziOSDetailScheduleReplay()
     let homeWidgets: PlozziOSHomeWidgetPublisher
 
-    /// The cache for the active profile and its current servers. Switching profile
-    /// or Plex Home user switches scope, so one household member never restores
-    /// another's cached page.
     var detailSnapshotCache: DetailSnapshotCache {
         detailCacheFactory.cache(for: detailCacheScope)
     }
@@ -67,7 +60,6 @@ final class PlozziOSAppModel {
 
     var detailArtworkScopeID: String { detailCacheScope.digest }
 
-    /// Resolve the active viewer once, so validation and both caches use the same identity.
     func detailRevisitResources(for expectedScope: String) -> (snapshots: DetailSnapshotCache, replay: ArtworkBitmapReplay)? {
         let scope = detailCacheScope
         guard scope.digest == expectedScope else { return nil }
@@ -147,8 +139,8 @@ final class PlozziOSAppModel {
         isActiveProfileAuthorized && !profiles.activeProfile.needsSetup
     }
 
-    /// A manual switch hasn't changed the viewer yet. Keep the outgoing tabs
-    /// behind the picker, but never use this to authorize content or a new shell.
+    /// Pending PIN entry can preserve the outgoing tabs, but it cannot authorize content or a
+    /// new shell.
     var isAwaitingOtherProfilePIN: Bool {
         guard !mustChooseProfile, let request = parentalSwitch ?? lockedSwitch else { return false }
         return request.target.id != profiles.activeProfileID
@@ -162,8 +154,8 @@ final class PlozziOSAppModel {
         appAdmission.consumeLiveTVEntryIntent()
     }
 
-    /// Call only after a user-requested playlist/free-channel setup succeeds.
-    /// Records admission and reveals Live TV without changing the current destination.
+    /// Record standalone admission only after playlist or free-channel setup requested by the
+    /// viewer succeeds.
     @discardableResult
     func recordSuccessfulIPTVSetup() -> Bool {
         let accepted = appAdmission.recordStandaloneChoice(isAvailable: Self.isStandalonePlaybackAvailable)
@@ -182,14 +174,6 @@ final class PlozziOSAppModel {
         let profileGeneration: Int
     }
 
-    /// Every screen of the post-sign-in first-run sequence, in order.
-    ///
-    /// One enum drives the whole flow so it can live in a SINGLE presentation:
-    /// the Plex-user and library steps used to be their own sheets, so handing
-    /// off between them dismissed to Home and re-presented. Outside first run
-    /// those two screens still present individually (adding a server later is
-    /// not a flow), which is why the model only populates this while first-run
-    /// setup is actually running.
     enum FirstRunStep: String, Identifiable, CaseIterable {
         case plexUser
         case libraries
@@ -199,7 +183,6 @@ final class PlozziOSAppModel {
 
         var id: Self { self }
 
-        /// Drives the direction of the in-flow transition.
         var order: Int { Self.allCases.firstIndex(of: self) ?? 0 }
     }
 
@@ -336,27 +319,16 @@ final class PlozziOSAppModel {
     private(set) lazy var familyGuidance = FamilyGuidanceService(
         accounts: accountsProviders, profiles: profiles, plexHome: plexHomeUsers
     )
-    /// Generic durable title identity for Plozz-owned profile state.
     let mediaAliasLedger: MediaAliasLedgerModel
     let transientStatusPresenter = TransientStatusPresenter()
     let universalWatchlist: WatchlistModel
     let runtimeFeatureFlags: RuntimeFeatureFlags
-    /// Cross-device Sync & Setup (feature-flagged; OFF by default).
     let syncSetup: SyncSetupService
 
-    /// CloudKit "Stage 1" auto-sync of the NON-SECRET household config across this
-    /// Apple ID's devices, multiplexed with the durable media identity/state channel
-    /// onto the SAME `CKSyncEngine` (Apple permits exactly one active engine per
-    /// private database — see `CloudConfigSyncService`'s multiplexing doc comment).
-    /// Lazily built so its config<->apply closures can capture `self`. Gated on
-    /// `SyncSetupFeatureFlag`; a no-op until enabled. See
-    /// `PlozziOSAppModel+CloudSync`.
     @ObservationIgnored
     private(set) lazy var cloudSync: CloudConfigSyncService? = Self.makeCloudSync(for: self)
 
     #if DEBUG
-    /// Replaces only the remote request in hosted tests; local erasure and the
-    /// profile/parental authorization checks still execute in the real entry point.
     @ObservationIgnored
     var cloudServerErasureForTesting: (@MainActor @Sendable () async -> CloudSyncRecoveryResult)?
     #endif
@@ -367,7 +339,6 @@ final class PlozziOSAppModel {
     @ObservationIgnored
     var liveTVPortableSyncLifecycle: LiveTVPortableSyncLifecycle?
 
-    /// Debounces bursts of local config edits into a single cloud publish.
     @ObservationIgnored
     var cloudPublishTask: Task<Void, Never>?
 
@@ -390,59 +361,37 @@ final class PlozziOSAppModel {
         },
         onProgress: { [weak self] in self?.initialSetupRestoration.recordProgress() })
 
-    /// A same-Apple-ID device is asking to be set up; drives a one-tap source-side
-    /// confirmation before any credential is pushed (nil = no pending offer).
+    /// A shared Apple ID is not consent to transfer credentials. Confirm the request on the
+    /// sending device first.
     var pendingSyncSetupOffer: SyncPairingRendezvous?
 
-    /// Servers synced from other devices that this device isn't signed into yet — shown
-    /// so the user can sign in / pair to use them here (parity with tvOS).
     var pendingSyncedServerCandidates: [SyncedAccountDescriptor] = []
     var pendingSyncedServers: [SyncedAccountDescriptor] {
         accountsProviders.scopedSetupDescriptors(pendingSyncedServerCandidates)
     }
 
-    /// A newly-synced server from another device, queued for a one-time "set it up
-    /// here?" prompt (nil = nothing to prompt). Nudged only once per server; drives the
-    /// root alert. Parity with tvOS `cloudSyncUI.pendingServerPrompt`.
     var pendingSyncedServerPrompt: SyncedAccountDescriptor?
 
-    /// Offers the user declined this session, so they aren't re-prompted.
     @ObservationIgnored
     var dismissedSyncSetupOfferKeys: Set<String> = []
 
-    /// Observable CloudKit sync status for the Sync & Setup page.
     let cloudSyncStatus = CloudSyncStatus()
     let initialSetupRestoration = InitialSetupRestoration()
 
-    /// Persist a setup received over pairing: create accounts from the descriptors,
-    /// store their transferred tokens in the Keychain, and refresh providers so the
-    /// device is immediately signed in (no native sign-in needed).
-    ///
-    /// - Parameter restrictToAccountID: when set (a per-server "set up with other
-    ///   device" request), ONLY that account is applied and no profiles/settings are
-    ///   imported — even if the source sent the whole household (e.g. an older source,
-    ///   or a manual QR/code pairing that couldn't carry the request). This makes the
-    ///   receiver the source of truth for its own intent, so a single-server request
-    ///   can never silently sign the device into servers it didn't ask for.
+    /// Enforce single-server scope at the receiver. Older senders may send the entire
+    /// household, including unrelated profiles, settings and credentials.
     @discardableResult
     func applyReceivedSetup(
         _ received: SyncSetupService.ReceivedSetup,
         restrictToAccountID: String? = nil
     ) -> SyncSetupService.ApplyOutcome {
-        // Captured BEFORE markFirstRunProfileSetupComplete below: whether this
-        // receiver had already completed setup (used to guard its own default
-        // profile from being clobbered by the incoming default).
         let receiverWasConfigured = profiles.firstRunProfileSetupComplete
         var pendingStore = PendingSyncedServersStore()
         received.retainPendingServers(in: &pendingStore, restrictToAccountID: restrictToAccountID)
-        // Per-server request → never import profiles (the user only wanted one server).
         let incomingProfiles = restrictToAccountID == nil ? received.config.profiles.map(\.profile) : []
         if !incomingProfiles.isEmpty {
             profiles.importProfiles(incomingProfiles)
         }
-        // Reinstall each transferred profile's per-profile settings under the
-        // matching namespace on this device (default profile → nil namespace). Skipped
-        // entirely for a per-server request (no profiles come along).
         for snap in (restrictToAccountID == nil ? received.config.profileSettings : []) {
             guard let profile = profiles.profiles.first(where: { $0.id == snap.profileID }) else { continue }
             ProfileSettingsTransfer.apply(
@@ -453,8 +402,6 @@ final class PlozziOSAppModel {
         let descByID = Dictionary(received.config.accounts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let secretByID = Dictionary((received.secrets?.accounts ?? []).map { ($0.accountID, $0) }, uniquingKeysWith: { a, _ in a })
         let shareByID = Dictionary((received.secrets?.shares ?? []).map { ($0.accountID, $0) }, uniquingKeysWith: { a, _ in a })
-        // Household-wide, so not gated on any per-account authorization — it rides
-        // the bundle the user already approved.
         if let seerr = received.secrets?.seerr {
             Self.installSeerrSecretIfAbsent(seerr)
             if restrictToAccountID == nil, let url = URL(string: seerr.baseURL) {
@@ -464,8 +411,6 @@ final class PlozziOSAppModel {
                     )
                 } catch { PlozzLog.auth.error("Seerr legacy pairing could not restore profile connections") }
             }
-            // The service cached its config at init; reload so a connection that
-            // arrived with this pairing is live now, not after the next launch.
             Task { [seerService] in await seerService.reloadConnection() }
         }
         if restrictToAccountID == nil, let seerrProfiles = received.secrets?.seerrProfiles {
@@ -476,10 +421,8 @@ final class PlozziOSAppModel {
                 Task { [seerService] in await seerService.reloadConnection() }
             } catch { PlozzLog.auth.error("Seerr pairing could not restore profile connections") }
         }
-        // Track credentialed accounts we ATTEMPT (expected to sign in without a tap)
-        // vs those that actually persisted, so the caller can gate success and
-        // surface any that failed. Intentional skips (device-local SSH key, no URL)
-        // are NOT counted as expected — they were never going to work here.
+        // Count only attempted sign-ins. Missing URLs and device-local SSH keys require
+        // manual setup, not a failed credential retry.
         var expected = 0, added = 0
         var failedAccountIDs: [String] = []
         for auth in received.application.authorizedAuthorizations
@@ -502,7 +445,6 @@ final class PlozziOSAppModel {
                     PlozzLog.auth.error("Sync setup: failed to add transferred account \(desc.id): \(error.localizedDescription)")
                 }
             } else if let share = shareByID[auth.id] {
-                // Media share: rebuild the account + reinstall its credential envelope.
                 guard let baseURL = desc.candidateBaseURLs.first else {
                     PlozzLog.auth.error("Sync setup: share \(desc.id) has no reachable URL — skipping (re-add it on this device)")
                     continue
@@ -512,9 +454,6 @@ final class PlozziOSAppModel {
                     continue
                 }
                 if case .generatedKey = envelope.authentication {
-                    // Defense in depth: an older sender may still ship a generated-key
-                    // envelope whose SSH key never travelled. Don't claim success —
-                    // leave it for manual re-add (not counted as an expected success).
                     PlozzLog.auth.error("Sync setup: share \(desc.id) uses a device-local SSH key — skipping (re-add it on this device)")
                     continue
                 }
@@ -540,10 +479,6 @@ final class PlozziOSAppModel {
             failedAccountIDs: failedAccountIDs, importedProfiles: incomingProfiles.count
         )
         accountsProviders.reloadAccounts()
-        // Transactional gate: if we were meant to sign accounts in but NONE stuck,
-        // don't declare setup complete — leave the device in onboarding so the
-        // caller can show an error and the user can retry. Profiles already imported
-        // are harmless and idempotent on retry.
         if outcome.isTotalCredentialFailure {
             reloadAccountsAndCrashContext()
             PlozzLog.auth.error("Sync setup: all \(expected) credentialed account(s) failed to persist — not completing setup")
@@ -551,17 +486,10 @@ final class PlozziOSAppModel {
         }
         profiles.applySetupMemberships(from: received.config, receiverWasConfigured: receiverWasConfigured,
                                        restrictToAccountID: restrictToAccountID)
-        // Mirror the tvOS receiver: complete first-run so the app never bounces
-        // back to onboarding, refresh providers + identity index, and republish
-        // presence.
         profiles.markFirstRunProfileSetupComplete()
         reloadAccountsAndCrashContext()
         identityIndex.warmIdentityIndex()
-        // Rebuild the active profile's settings model so freshly-applied
-        // preferences take effect immediately.
         selectProfile(profiles.activeProfileID)
-        // Pairing is an explicit consent to share this household, so turn on
-        // cross-device CloudKit sync (idempotent; a no-op if already on).
         setSyncSetupEnabled(true)
         refreshPendingSyncedServers()
         PlozzLog.auth.info("Sync setup applied: added \(added)/\(expected) account(s), \(incomingProfiles.count) profile(s), \(failedAccountIDs.count) failed")
@@ -586,14 +514,8 @@ final class PlozziOSAppModel {
             await runtime.setAutomaticWorkScope(scope, revision: revision)
         }
     )
-    /// Household-wide metadata provider roles/order override (mirrors tvOS `AppState`).
-    /// App-wide like the enrichment pipeline itself, so created once.
     let metadataProviderSettingsModel = MetadataProviderSettingsModel()
-    /// Household-wide metadata/artwork cache byte budgets. Device-level, created once.
     let cacheBudgetSettingsModel = CacheBudgetSettingsModel()
-    /// Household-wide optional user-supplied TMDB API key (bring-your-own-key). Stored
-    /// in the same `com.plozz.app.household` Keychain service as tvOS so the key matches
-    /// across platforms.
     let tmdbUserKeyModel: TMDBUserKeyModel
     let shareScanStatus: ShareScanStatusModel
     let seerService: SeerService
@@ -642,12 +564,8 @@ final class PlozziOSAppModel {
     var pendingDownloadSelection: MediaItem?
     private(set) var pendingLibrarySelection: PendingLibrarySelection?
     private(set) var pendingFirstRunStep: FirstRunStep?
-    /// Drives the app to a named screen for an automated capture run. Inert unless
-    /// the capture environment seeded this launch — see ``PlozziOSScreenshotSeed``.
     let screenshotDirector = PlozziOSScreenshotDirector()
-    /// A pairing invite captured from a Sync & Setup universal link
-    /// (`https://plozz.app/pair#…`). The invite type selects receiving from a TV
-    /// or the existing send flow; either direction requires its own confirmation.
+    /// A pairing link chooses the direction, not permission to send or receive credentials.
     var pendingPairingInvite: String?
     @ObservationIgnored
     private(set) var plexHomeUsers: PlexHomeUsersModel!
@@ -743,10 +661,6 @@ final class PlozziOSAppModel {
             seedLegacyUniversalWatchlist: { [weak self] _ in
                 try? await self?.seedLegacyUniversalWatchlist()
             },
-            // Downloads are an iOS/iPadOS capability, so only this shell supplies
-            // them; tvOS omits both closures and the catalog offers no download
-            // actions there. Reads the registry synchronously (it's already loaded
-            // in memory) so the menu can be built without awaiting.
             downloadState: { [unowned self] item in
                 .some(self.downloads.cachedRecord(forSelectedVersionOf: item)?.menuState)
             },
@@ -762,8 +676,6 @@ final class PlozziOSAppModel {
             droppedShows: .shared
         )
 
-    /// Internal (not private) so the KeychainSync extension in another file can read
-    /// tokens / add accounts for iCloud-Keychain auto-connect.
     let accountStore: AccountPersisting
     private let durableLocalStateStore: DurableLocalStateStore?
     private let mediaShareAccountService: MediaShareAccountService
@@ -905,9 +817,6 @@ final class PlozziOSAppModel {
                 secureStore: KeychainStore(service: "com.plozz.app.household")
             )
         )
-        // Forced when the profile we'd restore is locked, so its content never
-        // renders behind the PIN prompt — the unlock then runs through the
-        // ordinary `selectProfile(_:)` gate with the picker behind it.
         let requiresLaunchProfileSelection =
             profiles.activeProfile.isLocked
             || profiles.profiles.count > 1
@@ -955,9 +864,8 @@ final class PlozziOSAppModel {
                 : Self.universalWatchlistStorageDirectory()
         )
         self.seerService = seerService
-        // A Kids Profile with no mapped Seerr user would otherwise request as the
-        // unrestricted admin. Wired as a live closure so it always reflects the
-        // CURRENT profile — see `SeerService.refusesAdminRequests`.
+        // Recheck the active profile on every request so an unmapped restricted Kids
+        // profile cannot inherit Seerr admin access.
         seerService.refusesAdminRequests = { [weak profiles] in
             guard let profiles else { return false }
             return profiles.activeProfile.isKids && profiles.enforcesKidsRestrictions
@@ -1016,11 +924,9 @@ final class PlozziOSAppModel {
         self.syncSetup = SyncSetupService(
             deviceID: { accountStore.deviceID() },
             deviceName: {
-                // UIDevice.name is a generic model name on iOS 16+ without a special
-                // entitlement, so recover the owner-given name from the host name
-                // ("Brando's iPad" → host "Brandos-iPad") the same way tvOS does.
-                // Non-blocking: never reads ProcessInfo.hostName on the main thread
-                // (that reverse-DNS call hangs launch + prompts for local network).
+                // iOS may expose only the device model without an entitlement.
+                // Host-name lookup can block on reverse DNS and must stay off the
+                // main thread.
                 DeviceDisplayName.current(fallback: UIDevice.current.name)
             },
             isConfigured: { !accountsProviders.accounts.isEmpty },
@@ -1031,7 +937,6 @@ final class PlozziOSAppModel {
                 PlozziOSAppModel.buildSecretsBundle(accounts: accountsProviders.accounts, accountStore: accountStore)
             }
         )
-        // Keep the non-secret presence beacon fresh for same-Apple-ID devices.
         self.syncSetup.publishPresence()
         self.plexHomeUsers = PlexHomeUsersModel(
             accountsProviders: accountsProviders,
@@ -1040,9 +945,8 @@ final class PlozziOSAppModel {
             switchProfile: { [weak self] profileID in
                 self?.selectProfile(profileID)
             },
-            // Same seam as tvOS: watching as someone else changes whose library,
-            // watch state and watchlist this is, without moving the profile or
-            // the account set, so nothing else asks anything to reload.
+            // A Plex Home switch changes the library and watch history without changing
+            // the Plozz profile or account set.
             onIdentityChanged: { [weak self] in
                 self?.refreshForPlexIdentityChange()
             }
@@ -1096,7 +1000,6 @@ final class PlozziOSAppModel {
             self.requiresLaunchProfileSelection = false
             restoreHomeLayout()
         }
-        // Self-heal any stale server names (shared path with tvOS).
         accountsProviders.refreshServerNames()
         accountsProviders.refreshProfilePhotos()
         if canEnterApp,
@@ -1110,9 +1013,6 @@ final class PlozziOSAppModel {
             plexHomeUsers.ensurePlexIdentityForActiveProfile()
         }
         drainWatchOutbox()
-        // Ordered: the import reads whatever credentials the trackers hold, so
-        // it must not start until they point at THIS profile — otherwise it
-        // writes the previous profile's watchlist into this one.
         Task { @MainActor in
             await updateTrackersForActiveProfile()
             await prepareUniversalWatchlist()
@@ -1133,8 +1033,6 @@ final class PlozziOSAppModel {
             await seerService.refreshStatus()
         }
 
-        // Bring up CloudKit config auto-sync (no-op unless the Sync & Setup flag is
-        // on) and start observing local config changes to publish them.
         for tracker in historySyncReaders {
             accountsProviders.bindTrackerHistorySync(tracker, store: durableLocalStateStore)
         }
@@ -1277,8 +1175,8 @@ final class PlozziOSAppModel {
         accountsProviders.accounts
     }
 
-    /// Set setup and navigation intent before publishing admission so the root
-    /// can mount the right destination without an intermediate Home screen.
+    /// Set navigation intent before publishing admission or the root can briefly show Home
+    /// instead of setup.
     @discardableResult
     func enterStandalonePlayback() -> Bool {
         guard Self.isStandalonePlaybackAvailable,
@@ -1351,11 +1249,7 @@ final class PlozziOSAppModel {
         )
         guard !Task.isCancelled else { return nil }
 
-        // A session grant belongs to one player; even a short TTL outlives a stop.
         if let source, !source.isCacheable { return source }
-        // Other signed playback URLs can expire, so positive entries stay short-lived.
-        // Negative entries use an even shorter TTL so a newly-added trailer appears
-        // without requiring an app restart.
         let ttl: TimeInterval = source == nil ? 120 : 600
         heroTrailerCache[cacheKey] = HeroTrailerCacheEntry(
             source: source,
@@ -1458,9 +1352,8 @@ final class PlozziOSAppModel {
         let identifier = UIApplication.shared.beginBackgroundTask(
             withName: "Plozz suspension safety"
         ) {
-            // UIKit documents background-task expiration handlers as main-thread
-            // callbacks. Run inline so the assertion is ended in that callback,
-            // rather than relying on another task that may not be scheduled.
+            // UIKit expires background tasks on the main thread. End the assertion
+            // inline because another scheduled task may never run.
             MainActor.assumeIsolated {
                 lease.expire()
             }
@@ -1475,11 +1368,6 @@ final class PlozziOSAppModel {
         return lease
     }
 
-    /// Media-share account ids signed in on this device. Scopes the Settings
-    /// status header so a removed share's late scanner event can't leave a ghost
-    /// row. Deliberately NOT the busy states themselves: the header does that
-    /// (high-frequency) lookup in its own body so progress ticks can't invalidate
-    /// the whole Settings page.
     var mediaShareAccountIDs: Set<String> {
         Set(
             accountsProviders.accounts
@@ -1492,23 +1380,15 @@ final class PlozziOSAppModel {
         accountStore.deviceID()
     }
 
-    /// Handle an incoming URL (custom scheme or universal link). Returns true if it
-    /// was a recognized Sync & Setup pairing link and has been captured for
-    /// presentation via `pendingPairingInvite`.
     @discardableResult
     func handleIncomingURL(_ url: URL) -> Bool {
         guard SyncPairingInvite.decode(url.absoluteString) != nil
             || SyncSetupSourceInvite.decode(url.absoluteString) != nil else { return false }
-        // Following a pairing link sends this household's servers, profiles and
-        // credentials to the device that produced it, and that device opens in a
-        // grown-up profile — so it's withheld inside an enforced Kids Profile.
         guard !managementRequiresParentalPIN else { return false }
         pendingPairingInvite = url.absoluteString
         return true
     }
 
-    /// Debug-only: clear all accounts + profiles so the app returns to the
-    /// first-run / onboarding empty state (used to test Sync & Setup receive).
     @discardableResult
     func resetToFirstRunForDebugging(afterSyncErasure: Bool = false) -> Bool {
         do {
@@ -1518,10 +1398,6 @@ final class PlozziOSAppModel {
             accountError = .diagnostic(error.localizedDescription)
             return false
         }
-        // Clear cross-device sync state too, so a debug reset is a truly clean slate
-        // for re-testing "new server from another device": pull each account's
-        // iCloud-Keychain portable credential (stops auto-connect) and wipe the
-        // pending/ignored/prompted bookkeeping for synced servers.
         for account in accountsProviders.accounts { removePortableCredential(account.id) }
         var pendingSynced = PendingSyncedServersStore()
         pendingSynced.removeAll()
@@ -1559,68 +1435,38 @@ final class PlozziOSAppModel {
         pendingLibrarySelection = nil
         pendingFirstRunStep = nil
         pendingPairingInvite = nil
-        // Bypass the lock gate deliberately: this is the debug "reset to first
-        // run" path and it has just wiped the profiles back to a pristine default.
         performSelectProfile(profiles.activeProfileID)
         return true
     }
 
-    /// Everything guarding entry to a profile, in ONE observable property.
-    ///
-    /// These four are only ever meaningful together — an error without a pending
-    /// switch is nonsense, and "the launch picker is satisfied" is the same
-    /// question as "did a gated switch complete" — and this model is already over
-    /// the observable-fan-out ceiling, so the feature is one property rather than
-    /// four. The read-only accessors below keep the call sites reading plainly.
     private(set) var gate = ProfileGate()
 
-    /// The state guarding entry to a profile. See `gate`.
     struct ProfileGate {
-        /// A profile waiting on its PIN before it can be opened, or `nil`.
         var lockedSwitch: ParentalSwitchRequest?
-        /// A switch out of a Kids Profile, held until the Parental PIN is entered.
         var parentalSwitch: ParentalSwitchRequest?
-        /// The enforced Kids Profile the device was moved OUT of without anyone
-        /// asking — a local or synced deletion re-points the active profile on
-        /// its own. Held until the Parental PIN clears it; see the tvOS twin.
+        /// Local or synced deletion can move a child into an adult profile without a switch
+        /// request. Retain the outgoing Kids restrictions until an authorized switch lands.
         var parentalFallThrough: Profile?
-        /// Whether the launch picker has been satisfied by a switch that actually
-        /// completed. See `performSelectProfile`.
         var didCompleteLaunchSelection = false
         var inlinePlexPINRequest: PlexHomeUsersModel.PlexPINRequest?
     }
 
-    /// `PlozziOSRootView` presents the profile-lock PIN screen off this.
     var lockedSwitch: ParentalSwitchRequest? { gate.lockedSwitch }
-    /// `PlozziOSRootView` presents the Parental PIN screen off this.
     var parentalSwitch: ParentalSwitchRequest? { gate.parentalSwitch }
     var parentalFallThrough: Profile? { gate.parentalFallThrough }
     var didCompleteLaunchProfileSelection: Bool { gate.didCompleteLaunchSelection }
 
-    /// Whether profile management (add/edit) must be withheld right now: the
-    /// household policy plus the fall-through hold.
     var managementRequiresParentalPIN: Bool {
         profiles.managementRequiresParentalPIN || gate.parentalFallThrough != nil
     }
-    /// Where a newly created profile is in its setup sequence.
-    ///
-    /// An explicit sequence rather than a handful of overlapping optionals: the
-    /// steps are ordered, only one is ever on screen, and "which comes next" is a
-    /// single `switch` instead of an invariant spread across five booleans.
     typealias ProfileOnboardingStep = ProfileSetupCheckpoint
     private let profileSetupCheckpoints: ProfileSetupCheckpointStore
 
-    /// Which screen puts the setup sequence on screen.
-    ///
-    /// Settings owns setup while its sheet is visible; otherwise the root does.
-    /// New-profile creation first dismisses Settings so activation can rebuild
-    /// the profile-scoped shell without discarding the setup presenter.
     enum ProfileOnboardingOrigin {
         case settings
         case launch
     }
 
-    /// Settings retains the creation request until its sheet finishes dismissing.
     @MainActor
     @Observable
     fileprivate final class SettingsSheetState {
@@ -1639,7 +1485,6 @@ final class PlozziOSAppModel {
         saveProfile(pending.draft, isKids: pending.isKids)
     }
 
-    /// The exact request owned by an on-screen Plex user chooser, not another modal.
     var inlinePlexPINRequest: PlexHomeUsersModel.PlexPINRequest? {
         get { gate.inlinePlexPINRequest }
         set { gate.inlinePlexPINRequest = newValue }
@@ -1655,31 +1500,21 @@ final class PlozziOSAppModel {
         settingsSheet.isPresented = presented
     }
 
-    /// DERIVED from what's actually on screen rather than recorded when the flow
-    /// starts. A stored origin has to be written by whoever begins the sequence,
-    /// and the resume path — which can begin it too, from either place — had no
-    /// way to know which it was; it guessed `.launch`, so resuming an unfinished
-    /// profile from Settings asked the covered root to present and the cover
-    /// silently never appeared, with the step left set so nothing retried.
+    /// Resume may start under Settings. Derive the presenter from the visible sheet because
+    /// SwiftUI drops presentations from the covered root.
     var profileOnboardingOrigin: ProfileOnboardingOrigin {
         isSettingsPresented ? .settings : .launch
     }
 
-    /// Whether `origin` should present the sequence right now.
     func isPresentingProfileOnboarding(from origin: ProfileOnboardingOrigin) -> Bool {
         profileOnboardingStep != nil && profileOnboardingOrigin == origin
     }
 
-    /// The setup step currently being presented, if any.
     private(set) var profileOnboardingStep: ProfileOnboardingStep?
     @ObservationIgnored private(set) var profileSetupVisit = UUID()
-    /// The profile being set up. Held by ID, not by value: the record changes
-    /// underneath us as each step writes to it.
     private(set) var profileOnboardingID: String?
-    /// Additional identity being added from this profile's "Watching as" page.
     private var pendingAdditionalUser: (serverKey: String, profileID: String)?
 
-    /// The profile the sequence is currently about, read live.
     var profileBeingOnboarded: Profile? {
         guard let profileOnboardingID else { return nil }
         return profiles.profiles.first { $0.id == profileOnboardingID }
@@ -1816,7 +1651,6 @@ final class PlozziOSAppModel {
     }
 
     private func clearProfileSetupDetour() {
-        // Never allow an outstanding Plex roster lookup to reopen a dismissed step.
         plexUserSelectionGeneration &+= 1
         postAddPresentationGeneration &+= 1
         plexHomeUsers.clearUserSelection()
@@ -1832,17 +1666,9 @@ final class PlozziOSAppModel {
         mustChooseProfile = true
     }
 
-    /// Re-presents setup for a profile that never finished it.
-    ///
-    /// The gate is PERSISTED, so quitting mid-setup leaves it set — and a profile
-    /// stuck behind it never imports a watchlist at all, silently and forever.
-    /// Resuming asks the question that was never answered: importing anyway is
-    /// the leak the gate exists to prevent, and clearing it without asking is the
-    /// same thing by another route.
+    /// An unfinished setup blocks imports across launches. Resume the unanswered identity step
+    /// rather than clearing it or importing the inherited household list.
     func resumeProfileOnboardingIfNeeded(manualICloudSetup: Bool = false) {
-        // Creation claims the ID before switching, then yields for navigation.
-        // Its switch also schedules a resume; that must not take over the flow
-        // before creation publishes the first step.
         guard !mustChooseProfile, !requiresLaunchProfileSelection || didCompleteLaunchProfileSelection,
               !activeProfileNeedsUnlock, parentalSwitch == nil, lockedSwitch == nil,
               profileOnboardingStep == nil, profileOnboardingID == nil,
@@ -1852,7 +1678,6 @@ final class PlozziOSAppModel {
         let checkpoint = profileSetupCheckpoints.firstUnfinished(for: profiles.activeProfileID)
         guard profiles.activeProfile.needsSetup || checkpoint != nil || manualICloudSetup else { return }
         profileOnboardingID = profiles.activeProfileID
-        // A progress marker is not authority to skip an outstanding membership decision.
         if canRevisitSource, !profileSetupCheckpoints.stagedPlexAccounts(for: profiles.activeProfileID).isEmpty {
             showProfileSetupStep(.source)
             resumeStagedSetupPlex(generation: profiles.selectionGeneration)
@@ -1865,8 +1690,6 @@ final class PlozziOSAppModel {
         }
     }
 
-    /// Advances to the next setup step, releasing the watchlist import when the
-    /// server/identity step is finished.
     func advanceProfileOnboarding() {
         guard let step = profileOnboardingStep, step != .source, step != .details,
               canNavigateProfileSetup(step, generation: profiles.selectionGeneration), pendingLibrarySelection == nil else { return }
@@ -1881,10 +1704,6 @@ final class PlozziOSAppModel {
         guard profileOnboardingStep == step, let id = profileOnboardingID, id == profiles.activeProfileID else { return }
         if step == .libraries || step == .source {
             profileSetupCheckpoints.clearStagedPlexAccounts(for: id)
-            // Only NOW — with this profile's servers and identity settled — is an
-            // import meaningful. Until `finishSetup` clears the gate the profile
-            // holds every server it inherited, and importing against that pulls
-            // the household's aggregate watchlist into it.
             if profiles.finishSetup(for: id) {
                 identityIndex.warmIdentityIndex()
                 Task { @MainActor in
@@ -1909,18 +1728,12 @@ final class PlozziOSAppModel {
         }
     }
 
-    /// Dismissal pauses the sequence; only deliberate forward navigation finishes a step.
+    /// Dismissing setup pauses it; only deliberate forward navigation completes a step.
     func cancelProfileOnboarding() {
         guard let step = profileOnboardingStep else { return }
         pauseProfileSetup(from: step, generation: profiles.selectionGeneration)
     }
 
-    /// The Plex account this profile has just enabled and not yet picked a user
-    /// on. The Libraries screen presents the picker from this.
-    ///
-    /// Read from the PROFILE, not from memory: the question has to outlive a
-    /// relaunch, because the enabled-but-unidentified server does. See
-    /// `Profile.accountsAwaitingIdentity`.
     var pendingIdentityAccount: Account? {
         accountsProviders.pendingIdentityAccount
     }
@@ -1946,8 +1759,6 @@ final class PlozziOSAppModel {
         let account: Account
     }
 
-    /// The import stays gated by the persisted question even when a profile
-    /// picker or unlock screen must come first.
     var presentableIdentityQuestion: ServerIdentityQuestion? {
         guard canEnterApp, !mustChooseProfile,
               !requiresLaunchProfileSelection || didCompleteLaunchProfileSelection,
@@ -1964,9 +1775,6 @@ final class PlozziOSAppModel {
         applyIdentityAnswer(for: question.account.id) { $0.declineAccountWatchlist(question.account.id) }
     }
 
-    /// Re-reads everything scoped to the Plex identity after "watching as"
-    /// changes. See `AppState.refreshForPlexIdentityChange()` — the shells keep
-    /// this in step deliberately.
     func refreshForPlexIdentityChange() {
         accountsProviders.reloadAccounts()
         transitionDownloads(to: profiles.activeProfileID)
@@ -1976,7 +1784,6 @@ final class PlozziOSAppModel {
         }
     }
 
-    /// Clears the question once a user is chosen.
     func resolveIdentityPrompt(for accountID: String) {
         applyIdentityAnswer(for: accountID) {
             $0.resolveAccountAwaitingIdentity(accountID)
@@ -1992,8 +1799,6 @@ final class PlozziOSAppModel {
               apply(&profile)
         else { return }
         profiles.update(profile)
-        // The import was deferred while this was outstanding; with the answer in
-        // it can finally run, against the identity that was just chosen.
         guard !profile.needsSetup, profiles.actionableIdentityAccountIDs(
             forProfile: profile.id,
             importAccountIDs: ProfileServerIdentityPolicy
@@ -2010,9 +1815,6 @@ final class PlozziOSAppModel {
         }
     }
 
-    /// Whether the profile that is already active is locked and unproven — the
-    /// backstop for paths that make a profile active without going through
-    /// `selectProfile(_:)` (a synced deletion re-pointing at `profiles.first`).
     var activeProfileNeedsUnlock: Bool {
         let active = profiles.activeProfile
         return active.isLocked && !profiles.isProfileUnlocked(active.id)
@@ -2026,12 +1828,6 @@ final class PlozziOSAppModel {
         )
     }
 
-    /// Switches to `id`, unless its lock needs proof for this activation — in which case
-    /// the PIN prompt is raised and nothing is re-scoped until it's satisfied.
-    ///
-    /// The lock rides the synced profile record, so a profile locked on the Apple
-    /// TV arrives here locked too; without this gate it would open with one tap
-    /// and the lock would be worthless.
     @ObservationIgnored
     private var plexOnboardingSelection: (id: String, onActivated: @MainActor () -> Void)?
 
@@ -2045,8 +1841,8 @@ final class PlozziOSAppModel {
         requestProfileSelection(id)
     }
 
-    /// Presentation only. Don't start a Home-bound animation that a PIN or live Plex check
-    /// would immediately reverse. An enabled binding can require verification even without a lock badge.
+    /// This only gates animation. Even a binding without a lock badge may require live Plex
+    /// verification.
     func canStartHomeFlightOnTap(for target: Profile) -> Bool {
         !target.isLocked
             && !profiles.requiresParentalPIN(switchingFrom: gate.parentalFallThrough ?? profiles.activeProfile, to: target)
@@ -2060,12 +1856,6 @@ final class PlozziOSAppModel {
             performSelectProfile(id)
             return
         }
-        // May you leave? Walking out of a Kids Profile needs the household
-        // Parental PIN, and is checked before the target's own lock — same order
-        // as tvOS, from the same shared policy on `ProfilesModel`.
-        // The hold wins over `activeProfile`: after an involuntary fall-through
-        // the active profile is already the grown-up one, so asking it whether we
-        // may leave a Kids Profile answers "there is no Kids Profile here".
         if profiles.requiresParentalPIN(
             switchingFrom: gate.parentalFallThrough ?? profiles.activeProfile,
             to: target
@@ -2076,7 +1866,6 @@ final class PlozziOSAppModel {
         continueSelect(target)
     }
 
-    /// The switch past the parental gate, still subject to the target's own lock.
     private func continueSelect(_ target: Profile) {
         if target.isLocked,
            target.id != profiles.activeProfileID || !profiles.isProfileUnlocked(target.id) {
@@ -2086,8 +1875,6 @@ final class PlozziOSAppModel {
         performSelectProfile(target.id)
     }
 
-    /// Checks `pin` against the household Parental PIN and lets the held switch
-    /// continue. Deliberately not remembered for the run — see the tvOS twin.
     @discardableResult
     func submitParentalPIN(_ pin: String) -> Bool {
         guard let target = gate.parentalSwitch?.target else { return false }
@@ -2100,17 +1887,13 @@ final class PlozziOSAppModel {
         return true
     }
 
-    /// Abandons a held switch, leaving the child where they were.
     func cancelParentalSwitch() {
         plexOnboardingSelection = nil
-        // Deliberately does NOT clear `parentalFallThrough`: cancelling a switch
-        // the child never asked for must not hand them the profile they were
-        // dropped into.
+        // Cancelling must not release a child into the profile selected by an involuntary
+        // fall-through.
         gate.parentalSwitch = nil
     }
 
-    /// Checks `pin` against the pending profile's lock, completing the held-back
-    /// switch on a match.
     @discardableResult
     func submitProfileLockPIN(_ pin: String) async -> Bool {
         guard let request = gate.lockedSwitch, let lock = request.target.lock else { return false }
@@ -2134,78 +1917,43 @@ final class PlozziOSAppModel {
         return true
     }
 
-    /// Abandons a pending unlock, leaving the active profile untouched.
     func cancelProfileLockPrompt() {
         plexOnboardingSelection = nil
         gate.lockedSwitch = nil
     }
 
-    /// Sets or clears a profile's PIN gate, dropping any unlock credit the
-    /// previous PIN granted.
     func setLock(_ lock: ProfileLock?, forProfile id: String) {
         guard var profile = profiles.profiles.first(where: { $0.id == id }) else { return }
         profile.replaceLock(with: lock)
         profiles.update(profile)
-        // Drop any unlock the OLD PIN granted, then re-grant it when a new PIN
-        // was just chosen: whoever typed it demonstrably knows it.
         profiles.forgetProfileUnlock(id)
         if lock != nil { profiles.noteProfileUnlocked(id) }
     }
 
-    /// Whether a profile's PIN has been proved since the last profile change.
     func isUnlockedThisRun(_ id: String) -> Bool {
         profiles.isProfileUnlocked(id)
     }
 
-    /// Records that a profile's PIN was proved outside `submitProfileLockPIN` —
-    /// e.g. to edit it. Knowing the PIN is knowing the PIN.
     func noteUnlocked(_ id: String) {
         profiles.noteProfileUnlocked(id)
     }
 
-    /// Marks a profile as restricted, or lifts the restriction.
     func setKidsProfile(_ isKids: Bool, forProfile id: String) {
         guard var profile = profiles.profiles.first(where: { $0.id == id }) else { return }
         profile.isKids = isKids
         profiles.update(profile)
     }
 
-    /// Forces the profile picker with no way past it.
-    ///
-    /// The iOS counterpart of tvOS's non-cancelable `isChoosingProfile`. The PIN
-    /// cover alone isn't a gate: it has a Cancel button, and cancelling it while
-    /// a locked profile is already active simply reveals that profile. The picker
-    /// behind it is what makes cancelling harmless — there's nothing to cancel
-    /// *into*.
+    /// A PIN prompt can be cancelled. Keep the forced picker underneath it so dismissal cannot
+    /// reveal a locked profile.
     private(set) var mustChooseProfile = false
 
-    /// Raises the PIN gate if the profile that just became active is locked and
-    /// unproven this run.
-    ///
-    /// `selectProfile(_:)` gates the deliberate route, but the store also
-    /// re-points `activeProfileID` on its own — deleting the active profile falls
-    /// through to whichever is left, and a deletion arriving over sync does the
-    /// same with no user action at all. Landing that way skipped the gate
-    /// entirely, so deleting a profile could drop you straight inside a locked
-    /// one. The prompt has no "cancel into the profile" path: dismissing it
-    /// returns to the picker.
-    /// - Returns: `true` when the gate was raised, meaning the caller must NOT
-    ///   go on to scope this profile in — applying its Plex identity or importing
-    ///   its watchlist before anyone has proved the PIN is most of what the lock
-    ///   is supposed to withhold.
-    /// - Parameter leaving: the profile that was active before the fall-through,
-    ///   when the caller knows it. A deleted Kids Profile drops the device into
-    ///   whatever profile is left — a route out of the child's profile that never
-    ///   passes `selectProfile`'s parental gate. The lock check below can't catch
-    ///   it, because the whole point of the Parental PIN is that grown-up
-    ///   profiles no longer need individual locks.
+    /// Deletion can bypass normal selection. If this raises a gate, do not scope Plex or import
+    /// a watchlist until both exit and entry are authorized.
     @discardableResult
     func enforceActiveProfileLock(leaving outgoing: Profile? = nil) -> Bool {
         if let outgoing,
            profiles.requiresParentalPIN(switchingFrom: outgoing, to: profiles.activeProfile) {
-            // Held for the whole episode, not just this call: `activeProfile` is
-            // already the grown-up, so every predicate derived from it would
-            // stand aside — including the picker's Add/Edit gate.
             gate.parentalFallThrough = outgoing
             mustChooseProfile = true
             gate.parentalSwitch = ParentalSwitchRequest(target: profiles.activeProfile)
@@ -2222,12 +1970,8 @@ final class PlozziOSAppModel {
         plexOnboardingSelection = nil
         universalWatchlistRetryScheduler = nil
         profiles.select(id)
-        // `select` NO-OPS for an id this device doesn't have — a peer can delete
-        // a profile between the picker rendering and the tap, which is exactly
-        // the fall-through case. Releasing the hold and lifting the forced picker
-        // on a switch that never happened would leave the child in the grown-up
-        // profile the gate exists to withhold, so everything below is conditional
-        // on the switch having actually landed.
+        // A peer can delete the tapped profile before selection. A no-op must not lift the
+        // forced picker or release parental restrictions.
         guard profiles.activeProfileID == id else { return }
         if let previous = profileOnboardingID, previous != id {
             profileOnboardingID = nil
@@ -2240,23 +1984,9 @@ final class PlozziOSAppModel {
         if let lock, profiles.activeProfile.lock == lock { profiles.noteProfileUnlocked(id) }
         TouchFeedback.shared.invalidatePendingConfirmations()
         plexHomeUsers.beginExplicitProfileActivation()
-        // Past both gates, so the hold has done its job. Released here rather
-        // than on PIN success so that switching into another Kids Profile (which
-        // needs no PIN) also releases it.
         gate.parentalFallThrough = nil
-        // The launch picker is satisfied by an ACTUAL switch, never by the tap
-        // that merely asked for one: tapping a locked profile only raises its
-        // PIN, so marking completion at the tap let a cancel fall straight
-        // through into the profile the lock was protecting.
         gate.didCompleteLaunchSelection = true
-        // Reached only past the lock gate, so this is where the forced picker
-        // lifts: a profile has been chosen and proved.
         mustChooseProfile = false
-        // Switching INTO a profile that never finished setup — abandoned here, or
-        // created on another device and synced across — asks the question again
-        // rather than leaving it permanently unable to import. Deferred by a
-        // runloop turn for the same reason creation is: this can run from inside
-        // a sheet that has to close first.
         if onboarding == nil {
             Task { @MainActor in
                 await Task.yield()
@@ -2288,8 +2018,8 @@ final class PlozziOSAppModel {
         )
     }
 
-    /// Reapply settings and reconcile sources without granting a new profile
-    /// activation or discarding an unchanged Plex authentication in progress.
+    /// A configuration refresh is not a new activation and must preserve unchanged Plex
+    /// authentication in progress.
     func refreshActiveProfileConfiguration() {
         refreshActiveProfileConfiguration(deferPlexIdentity: false)
     }
@@ -2302,9 +2032,6 @@ final class PlozziOSAppModel {
         identityIndex.reset()
         if !isOfflineMode { identityIndex.warmIdentityIndex() }
         drainWatchOutbox()
-        // Ordered: the import reads whatever credentials the trackers hold, so
-        // it must not start until they point at THIS profile — otherwise it
-        // writes the previous profile's watchlist into this one.
         Task { @MainActor in
             await updateTrackersForActiveProfile()
             await prepareUniversalWatchlist()
@@ -2347,18 +2074,10 @@ final class PlozziOSAppModel {
         }
     }
 
-    /// Re-points every tracker at the active profile's namespace.
-    ///
-    /// `async` rather than fire-and-forget: each `setActiveProfile` suspends, so
-    /// a detached Task flipped the namespaces one at a time with real suspension
-    /// points between them — long enough for the watchlist import to read a
-    /// tracker still pointing at the previous profile and write its watchlist
-    /// into the new one. See the matching note in `AppState`.
-    /// The namespace every tracker is currently pointed at, once scoped.
-    /// `.some(nil)` is a real value — the default profile uses a `nil` namespace.
+    /// Nil means unscoped; .some(nil) means the default profile. Await all tracker switches
+    /// before importing to avoid copying the previous viewer's watchlist.
     private var trackerScopedNamespace: String??
 
-    /// See `UniversalWatchlistHost.ensureTrackersScopedToActiveProfile()`.
     var trackersAreScopedToActiveProfile: Bool {
         guard let scoped = trackerScopedNamespace else { return false }
         return scoped == profiles.activeNamespace
@@ -2372,8 +2091,6 @@ final class PlozziOSAppModel {
     private func updateTrackersForActiveProfile() async {
         let namespace = profiles.activeNamespace
         guard !isOfflineMode else {
-            // Drop the previous profile's catalog, consent and ratings even when
-            // reconnecting the new profile's tracker has to wait for network.
             if publicMetaDBService.profileNamespace != namespace {
                 trackerScopedNamespace = nil
                 publicMetaDBService.selectProfile(namespace: namespace)
@@ -2466,8 +2183,8 @@ final class PlozziOSAppModel {
         )
     }
 
-    // History controllers are process-wide: one iPad window resigning active
-    // must not stop sync while another is still foregrounded.
+    // History sync is process-wide. One iPad window resigning active does not mean the app is
+    // in the background.
     private func refreshTrackerHistoryAdmission() {
         let allowed = applicationIsActive && !isOfflineMode && !isChangingOfflineMode
         guard allowed != accountsProviders.trackerHistorySyncIsForeground else { return }
@@ -2488,8 +2205,8 @@ final class PlozziOSAppModel {
         trackers.historyReaders
     }
 
-    /// Kept by the presentation across teardown/episode handoff, never rebuilt
-    /// from whichever profile is visible when a delayed callback arrives.
+    /// Retain the launching viewer across teardown and episode handoff. Delayed playback
+    /// callbacks must not inherit the visible profile.
     struct PlaybackSession: Sendable {
         let profileID: String
         let namespace: String?
@@ -2639,11 +2356,6 @@ final class PlozziOSAppModel {
             position: position,
             watchedPercent: watchedPercent,
             primaryAccountID: session.primaryAccountID,
-            // The eager identity index's known servers for this title. Without
-            // it the fan-out only covers the item's own `sources`, so a title
-            // reached from a Home row that only one server populated never gets
-            // marked played on the OTHER servers that also have it — silent,
-            // invisible data loss. tvOS has always passed this.
             additionalSources: playbackSources(for: item, session: session),
             crossServerSync: PlaybackSettingsStore.currentSyncAcrossServers(namespace: session.namespace)
         )?.bindingServerScope(session.serverScope)
@@ -2668,7 +2380,7 @@ final class PlozziOSAppModel {
         }
     }
 
-    /// Broadcast completion never owns an ordinary playback/resume session.
+    /// A broadcast completion does not own the library item's normal resume session.
     func completeLibraryChannelPlayback(for item: MediaItem, authorizationID: UUID) throws {
         try Task.checkCancellation()
         let profileID = profiles.activeProfileID
@@ -2875,8 +2587,6 @@ final class PlozziOSAppModel {
                 initializationError: "Durable download storage is unavailable."
             )
         }
-        // Read current preferences at download preparation time, not a settings
-        // model that a same-profile cloud update can replace.
         let playbackStore = PlaybackSettingsStore(namespace: settingsNamespace)
         let audioPolicyStore = AudioPolicyStore(namespace: settingsNamespace)
         let artworkStore = ArtworkSettingsStore(namespace: settingsNamespace)
@@ -3062,18 +2772,6 @@ final class PlozziOSAppModel {
         draft.applyAvatar(to: &profile)
     }
 
-    /// Creates or updates a profile from a shared `ProfileEditorView` draft —
-    /// the single draft-based persistence path shared with tvOS. Cosmetic fields
-    /// (name, avatar symbol/emoji/photo, colours) are written through; every
-    /// non-cosmetic field (linked account, Plex Home bindings, Seerr identity,
-    /// active-account subset) is preserved. A new profile starts without
-    /// sources, is selected, and is handed to source setup.
-    /// Settings-origin creation waits for the entire Settings sheet to dismiss:
-    /// activating another profile rebuilds its presentation shell.
-    /// - Parameter isKids: whether a NEWLY created profile is a Kids Profile.
-    ///   Ignored when editing, where the flag is owned by the profile's own
-    ///   settings page. Matches the tvOS picker, which has always been able to
-    ///   create one directly.
     func saveProfile(_ draft: ProfileDraft, isKids: Bool = false) {
         let trimmed = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -3082,12 +2780,9 @@ final class PlozziOSAppModel {
             guard var profile = profiles.profiles.first(where: { $0.id == id }) else {
                 return
             }
-            // Cosmetics from the editor…
             applyCosmetics(draft, name: trimmed, to: &profile)
-            // …plus the preserved non-cosmetic fields the draft carried through
-            // unchanged, so an edit never wipes Plex Home bindings / linked
-            // accounts. Membership (`activeAccountIDs`) is intentionally NOT
-            // touched here — the editor sends it empty to mean "leave alone."
+            // The editor sends empty membership to mean unchanged, not to disable every
+            // account.
             profile.linkedAccountID = draft.linkedAccountID
             profile.plexHomeUserID = draft.plexHomeUserID
             profile.plexHomeUserName = draft.plexHomeUserName
@@ -3109,15 +2804,12 @@ final class PlozziOSAppModel {
                 accountError = .copy("Couldn’t save this profile. Try again.")
                 return
             }
-            // Claimed BEFORE the switch: `performSelectProfile` schedules a
-            // deferred resume, and this new profile does need setup, so without
-            // the claim already in place that resume would take the flow over and
-            // present it from the wrong place. See `resumeProfileOnboardingIfNeeded`.
+            // Claim setup before switching because the switch schedules a competing
+            // resume of the same unfinished profile.
             profileOnboardingID = created.id
             performSelectProfile(created.id)
-            // Let navigation react to the profile switch before requesting setup.
-            // Modal creation calls this only after Settings' onDismiss;
-            // a runloop yield alone cannot wait for that dismissal.
+            // A yield lets navigation settle but cannot guarantee dismissal. Modal
+            // creation must wait for Settings' onDismiss first.
             Task { @MainActor in
                 await Task.yield()
                 guard profileOnboardingID == created.id, profiles.activeProfileID == created.id else { return }
@@ -3135,13 +2827,6 @@ final class PlozziOSAppModel {
         if !profiles.profiles.contains(where: { $0.id == id }) { profileSetupCheckpoints.clear(for: id) }
         watchReconcilers[id] = nil
         if profiles.activeProfileID != previousActiveProfileID {
-            // Deleting the active profile falls the selection through to whatever
-            // is left, which can be a LOCKED profile — a route into it that never
-            // passes `selectProfile`'s gate. Stop here if so: re-scoping,
-            // re-pointing the Plex identity and importing that profile's
-            // watchlist is most of what the lock is meant to withhold, and doing
-            // it first would mean the PIN only hid a profile that was already
-            // open behind it.
             if enforceActiveProfileLock(leaving: outgoingProfile) {
                 reloadAccountsAndCrashContext()
                 return
@@ -3166,9 +2851,6 @@ final class PlozziOSAppModel {
         identityIndex.reset()
         identityIndex.warmIdentityIndex()
         drainWatchOutbox()
-        // Ordered: the import reads whatever credentials the trackers hold, so
-        // it must not start until they point at THIS profile — otherwise it
-        // writes the previous profile's watchlist into this one.
         Task { @MainActor in
             await updateTrackersForActiveProfile()
             await prepareUniversalWatchlist()
@@ -3215,8 +2897,6 @@ final class PlozziOSAppModel {
     }
 
     func disconnectSeerr() {
-        // Keep server-bound profile mappings so reconnecting the same endpoint
-        // restores them. A different endpoint is blocked until each is relinked.
         seerService.disconnect()
     }
 
@@ -3237,25 +2917,15 @@ final class PlozziOSAppModel {
             return
         }
         watchReconcilers[profileID] = nil
-        // Noted BEFORE the reload below, which schedules a watchlist import: the
-        // whole point is that the import waits for the answer, and a note taken
-        // after it has already been scheduled is too late.
         if enabled {
             noteServerAwaitingIdentity(accountID, profileID: profileID)
         } else {
-            // Switched back off — there's nothing left to be anyone on, and an
-            // unanswerable question would gate the import forever.
             resolveIdentityPrompt(for: accountID)
         }
         if profiles.activeProfileID == profileID {
-            // The account set drives what's on screen, so this stays synchronous.
             heroTrailerCache.removeAll()
             accountsProviders.refreshActiveAccountSelection()
             identityIndex.reset()
-            // Everything else is bookkeeping, and it was running in the same
-            // turn as the toggle — blocking the main actor long enough that the
-            // switch's own animation dropped frames and the expanding card
-            // appeared to jump. Yield first so the UI settles, then catch up.
             Task { @MainActor [weak self] in
                 await Task.yield()
                 guard let self, self.profiles.activeProfileID == profileID else { return }
@@ -3277,7 +2947,6 @@ final class PlozziOSAppModel {
             for session in sessions {
                 let registration = try accountStore.registerAuthenticatedSession(session)
                 let account = registration.account
-                // A (re)added server clears any household-removal tombstone for it.
                 clearRemovalTombstone(for: account.id)
                 accountsProviders.didAuthenticateLocally(accountID: account.id)
                 if account.server.provider != .iptv || registration.previousAccount == nil || activateIPTVAccount {
@@ -3395,9 +3064,6 @@ final class PlozziOSAppModel {
         isManagedServerPresentationActive = false
         if let selection = queuedPlexUserSelection {
             queuedPlexUserSelection = nil
-            // Mirrors schedulePlexUserSelection: this drain path bypasses it,
-            // so it has to enter the flow itself or the step would present as a
-            // bare sheet outside the cover.
             if plexHomeUsers.presentPreparedUserSelection(selection), selection.isFirstRun { pendingFirstRunStep = .plexUser }
         } else if let accountIDs = queuedLibraryAccountIDs {
             let beginsFirstRun = queuedLibrarySelectionBeginsFirstRun
@@ -3408,8 +3074,6 @@ final class PlozziOSAppModel {
             }
             queuedLibraryProfileGeneration = nil
         }
-        // A dismissed add-user sheet must not make a later unrelated sign-in
-        // auto-select itself for this profile.
         pendingAdditionalUser = nil
     }
 
@@ -3420,8 +3084,6 @@ final class PlozziOSAppModel {
                   permitsSourceSetup(generation: selection.profileGeneration) else { return }
             pendingLibrarySelection = nil
             appliesPlexIdentityAfterLibrarySelection = false
-            // SMB roots can be turned off here. If none remain and a source
-            // is required, dismiss Libraries back to the provider choices.
             guard allowsStandalonePlayback || !accountsProviders.activeAccountIDs.isDisjoint(with: selection.accountIDs) else { return }
             advanceProfileOnboarding(from: .source)
             return
@@ -3429,9 +3091,6 @@ final class PlozziOSAppModel {
         pendingLibrarySelection = nil
         if beginsFirstRunAfterLibrarySelection {
             beginsFirstRunAfterLibrarySelection = false
-            // Already inside the flow cover, so advance in place. Going through
-            // scheduleFirstRunStep would yield a runloop turn to let a sheet
-            // dismiss first — which is exactly the gap that flashed Home.
             advanceFirstRunStep(to: .confirmProfile)
         } else if appliesPlexIdentityAfterLibrarySelection {
             appliesPlexIdentityAfterLibrarySelection = false
@@ -3526,11 +3185,8 @@ final class PlozziOSAppModel {
         do {
             try accountStore.remove(id: id)
             plexHomeUsers.forgetAccount(id)
-            // The "who are you here?" question is persisted and gates the
-            // watchlist import. With the account gone nothing can ask it, so an
-            // entry left behind would defer every future import forever. Cleared
-            // BEFORE the reload, which is what re-triggers preparation. See
-            // `withdrawIdentityQuestions(forAccount:)`.
+            // Withdraw persisted identity questions before reload starts import
+            // preparation. A removed account can never answer them.
             profiles.withdrawIdentityQuestions(forAccount: id)
             reloadAccountsAndCrashContext()
             identityIndex.reset()
@@ -3544,10 +3200,8 @@ final class PlozziOSAppModel {
             if let shareAccountKey {
                 mediaShareAccountService.invalidate(shareAccountKey: shareAccountKey)
             }
-            // Drop this device's iCloud-Keychain portable credential for the account,
-            // so a deleted server doesn't silently auto-reconnect on the next launch
-            // (and isn't re-offered to the user's other devices). Without this, sync's
-            // auto-connect immediately re-adds the account the user just removed.
+            // Leaving the portable credential in iCloud Keychain lets auto-connect
+            // restore a deliberately removed server.
             removePortableCredential(id)
             var pending = PendingSyncedServersStore()
             pending.ignore(id)
@@ -3716,9 +3370,6 @@ final class PlozziOSAppModel {
             let wasFirstRun = beginsFirstRunAfterLibrarySelection
             beginsFirstRunAfterLibrarySelection = false
             appliesPlexIdentityAfterLibrarySelection = false
-            // Nothing to choose from. Previously this just meant no sheet
-            // appeared; now the flow is already on screen, so it has to be moved
-            // on or it would sit on a step that can never complete.
             if wasFirstRun { advanceFirstRunStep(to: .confirmProfile) }
             return
         }
@@ -3749,18 +3400,12 @@ final class PlozziOSAppModel {
         )
     }
 
-    /// Move to `step` within the already-presented flow. Unlike
-    /// `scheduleFirstRunStep` this never yields, because nothing has to be
-    /// dismissed first — the cover is already on screen.
     private func advanceFirstRunStep(to step: FirstRunStep) {
         guard !profiles.firstRunProfileSetupComplete else { return }
         pendingFirstRunStep = step
     }
 
     private func scheduleFirstRunStep(_ step: FirstRunStep) {
-        // Don't start (or re-start) first-run onboarding if the household is already
-        // set up — e.g. profiles arrived via sync on a fresh device. Guards against a
-        // "use profiles?"/theme prompt when the user already has profiles.
         guard !profiles.firstRunProfileSetupComplete else { return }
         Task {
             await Task.yield()
@@ -3768,9 +3413,6 @@ final class PlozziOSAppModel {
         }
     }
 
-    /// Dismiss any queued first-run onboarding step once the household is known to be
-    /// already set up (e.g. profiles arrived via sync after a race queued the step).
-    /// Lives here (not the CloudSync extension) so it can touch `private(set)` state.
     func clearFirstRunStepIfHouseholdSetUp() {
         if pendingFirstRunStep != nil, profiles.firstRunProfileSetupComplete {
             pendingFirstRunStep = nil
@@ -3784,8 +3426,6 @@ final class PlozziOSAppModel {
             queuedPlexUserSelection = selection
         } else {
             guard plexHomeUsers.presentPreparedUserSelection(selection) else { return }
-            // First run renders this step inside the flow cover; the standalone
-            // sheet stays for the later add-a-server case.
             if selection.isFirstRun { pendingFirstRunStep = .plexUser }
         }
     }
@@ -3795,8 +3435,6 @@ final class PlozziOSAppModel {
         beginsFirstRun: Bool = false
     ) {
         guard !accountIDs.isEmpty else {
-            // Same dead-end guard as presentLibrarySelection: don't strand a
-            // presented flow on a step with nothing in it.
             if beginsFirstRun { advanceFirstRunStep(to: .confirmProfile) }
             return
         }

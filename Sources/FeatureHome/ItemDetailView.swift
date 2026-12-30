@@ -604,10 +604,8 @@ public struct ItemDetailView: View {
                         spoilerSettings: spoilerSettings,
                         playTitle: canPlay ? selectedPlayItem.playActionTitle : nil,
                         onPlay: canPlay ? {
-                            // Source discovery can update the version
-                            // picker after SwiftUI captures the action.
-                            // Resolve the target at tap time or Play
-                            // can start the wrong file.
+                            // Discovery can change the version after SwiftUI captures the action.
+                            // Resolve Play at tap time.
                             let item = self.currentPlayItem(for: detail.item)
                             if !item.opensExternalSource { playbackPreparation.handoff(item) }
                             onPlay(item)

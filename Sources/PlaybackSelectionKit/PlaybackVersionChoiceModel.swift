@@ -3,8 +3,6 @@ import CoreNetworking
 import Foundation
 import Observation
 
-/// A presentation-owned gate, shared by initial play and episode/playlist advance.
-/// No stream or engine is opened while a choice is pending.
 @MainActor
 @Observable
 public final class PlaybackVersionChoiceModel {

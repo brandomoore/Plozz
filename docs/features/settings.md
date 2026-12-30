@@ -38,6 +38,9 @@ should leave the switch on. Turn it off and reopen Search with an empty
 query. Discover should be gone, but typing a library title should still
 find it. Turn the switch back on and check that Discover returns.
 
+On Mac, enable skipping, then search for **Anime**. Choose an intro
+rule. Its category should expand and reveal the control without editing it.
+
 For **Language**, change the app language. Reopen Settings and check
 the translated controls. Audio and subtitle choices should be unchanged.
 Restore the previous language.

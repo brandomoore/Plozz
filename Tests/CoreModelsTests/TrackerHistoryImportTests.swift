@@ -899,7 +899,8 @@ final class TrackerHistoryImportTests: XCTestCase {
         await replacement.updateSelection(accountIDs: ["account", "second"], categories: [.resume])
         XCTAssertNil(replacement.error)
         evidence.snapshot = try snapshot([observation(fact: .resume(seconds: 200, runtime: 1_000, updatedAt: nil))])
-        // The extra share isn't indexed in this fixture; check only the re-added destination.
+        // The extra share is not indexed in this fixture. Check only the re-added
+        // destination.
         evidence.failRead = true
         await replacement.updateSelection(accountIDs: ["account"], categories: [.resume])
         XCTAssertNil(replacement.error, "Removing a share needs no tracker read")
@@ -1293,7 +1294,6 @@ final class TrackerHistoryImportTests: XCTestCase {
                 .init(accountID: "account", itemID: resume.id, providerKind: .mediaShare, kind: .movie)
             ]
         ])
-        // Put the second real write beyond the 25-record batch.
         let watches = try (1...24).map { try record("missing-\($0)", String(1_000 + $0)) }
             + [record("first", "550"), record("z-last", "551")]
         let evidence = ImportEvidence(try snapshot(watches + [
@@ -1544,7 +1544,8 @@ final class TrackerHistoryImportTests: XCTestCase {
         evidence.snapshot = try snapshot([observation()])
         evidence.nextRead = { XCTFail("A legacy grant must not read the tracker, even for its share subset") }
         for selection: Set<String> in [["server"], ["account", "server"]] {
-            // Keep the valid baseline and receipts, changing only the persisted destination list.
+            // Vary only the persisted destination list, leaving the baseline and
+            // receipts valid.
             let legacy = TrackerHistorySyncGrant(
                 id: valid.id, identity: valid.identity, scope: try context.selectingAccounts(selection),
                 categories: valid.categories, createdAt: valid.createdAt, enabled: true, reviewCount: 0,

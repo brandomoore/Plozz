@@ -1,24 +1,5 @@
 #!/usr/bin/env python3
-"""Guard the UI loading-state conventions.
-
-Two rules, both from real regressions in this repository:
-
-1. **No time-gated loading states.** A skeleton or placeholder chosen by
-   `Task.sleep` produces behaviour nobody can reproduce: it appears whenever the
-   real work outruns the delay, and disappears when caching makes it faster. The
-   Home page shipped 250ms -> 2s -> 6s graces and every one of them failed the same
-   way; the detail rail shipped a 250ms grace and still painted a skeleton.
-
-2. **Reserve geometry, don't invent it.** A view that shows a skeleton while its
-   content loads must lay that skeleton out at the content's real height (use
-   `PlozzReservedPlaceholder` in CoreUI). Suppressing the skeleton instead of
-   hiding it removes the reservation and the page reflows when content lands —
-   the detail page's episode rail did exactly that.
-
-The rules are intentionally narrow: they look for the specific shapes that have
-already caused reflows, not for every use of a timer or a placeholder. Run with
-`--verbose` to see the evidence for each finding.
-"""
+"""Catch timer-driven loading visibility and missing placeholder geometry."""
 
 from __future__ import annotations
 
@@ -27,14 +8,19 @@ import pathlib
 import re
 import sys
 
+from lib.swift_source import SLEEP, code_lines
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-UI_DIRS = ["Sources/AppShelliOS", "Sources/CoreUI", "Sources/FeatureHome", "Sources/HeroUI"]
+UI_DIRS = ["Sources/AppShell", "Sources/AppShelliOS", "Sources/AppShellMac", "Sources/CoreUI",
+           "Sources/FeatureHome", "Sources/HeroUI", "Sources/FeatureMusic"]
 
 # A view that mints a "loading" flag by waiting is the anti-pattern.
-ARMED_PATTERN = re.compile(
-    r"(?i)\b(?:skeleton|placeholder|loading|spinner)\w*\s*=\s*(?:false|true)\b"
+LOADING_EVENTS = re.compile(
+    rf"(?P<sleep>{SLEEP.pattern})|(?P<open>\{{)|(?P<close>\}})"
+    r"|(?P<skeleton>\bstruct\s+\w*Skeleton\w*\s*:)"
+    r"|(?P<flag>\b\w*(?:skeleton|placeholder|spinner)\w*\s*=\s*(?:false|true)\b)"
+    r"|(?P<visible>\b(?:isVisible|visible)\s*=\s*true\b)", re.IGNORECASE
 )
-SLEEP_PATTERN = re.compile(r"Task\.sleep\(\s*for:\s*\.(milliseconds|seconds)\(")
 
 # Skeleton/placeholder views must be laid out, not swapped out entirely: a bare
 # `if isLoading { Skeleton } else { content }` deletes the reservation the moment
@@ -67,17 +53,28 @@ def check_time_gated_loading(path: pathlib.Path) -> list[str]:
     skeleton/placeholder/spinner is painted being set after a sleep.
     """
     text = path.read_text(encoding="utf-8", errors="replace")
-    if not SLEEP_PATTERN.search(text):
+    if "sleep" not in text:
         return []
-    loading_flag = re.compile(
-        r"(?i)\b\w*(?:skeleton|placeholder|spinner)\w*\s*=\s*(?:true|false)\b"
-    )
     findings: list[str] = []
-    if loading_flag.search(text) and re.search(r"(?i)\b\w*Armed\b", text):
-        findings.append(
-            f"{rel(path)}: a skeleton/placeholder flag is armed after a "
-            "sleep — derive it from state instead"
-        )
+    code = "\n".join(code_lines(text.splitlines()))
+    depth = 0
+    waits = set()
+    skeleton_depth = None
+    for event in LOADING_EVENTS.finditer(code):
+        if event.lastgroup == "open":
+            depth += 1
+        elif event.lastgroup == "close":
+            waits.discard(depth)
+            if depth == skeleton_depth:
+                skeleton_depth = None
+            depth -= 1
+        elif event.lastgroup == "skeleton":
+            skeleton_depth = depth + 1
+        elif event.lastgroup == "sleep":
+            waits.add(depth)
+        elif waits and (event.lastgroup == "flag" or skeleton_depth is not None):
+            number = code.count("\n", 0, event.start()) + 1
+            findings.append(f"{rel(path)}:{number}: loading visibility follows a sleep — derive it from state instead")
     return findings
 
 

@@ -9,9 +9,6 @@ struct HomeSkeletonView: View {
     var heroActive: Bool = false
     var continueWatchingShowsSeriesArtwork: Bool = true
     var continueWatchingLayout: ContinueWatchingCardLayout = .landscape
-    var appearDelay: Duration = .milliseconds(150)
-
-    @State private var visible = false
 
     @Environment(\.plozzMetrics) private var metrics
 
@@ -28,12 +25,6 @@ struct HomeSkeletonView: View {
             }
         }
         .allowsHitTesting(false)
-        .opacity(visible ? 1 : 0)
-        .animation(.easeOut(duration: 0.2), value: visible)
-        .task {
-            try? await Task.sleep(for: appearDelay)
-            visible = true
-        }
     }
 
     private var classicLayout: some View {

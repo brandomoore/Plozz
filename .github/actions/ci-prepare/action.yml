@@ -1,8 +1,8 @@
-name: Prepare isolated tvOS CI lane
+name: Prepare isolated Apple CI lane
 description: Generate the project and restore compatible, lane-private cache snapshots.
 inputs:
   lane:
-    description: app-build, package-tests, or hosted-focus
+    description: app-build, package-tests, hosted-focus, hosted-iphone, or hosted-mac
     required: true
 outputs:
   build-key:
@@ -30,18 +30,24 @@ runs:
       run: |
         python3 tools/ci-cache.py configure "$CI_LANE" >> "$GITHUB_ENV"
 
+    - name: Select release Xcode
+      shell: bash
+      run: python3 tools/select-ci-xcode.py >> "$GITHUB_ENV"
+
     - name: Show Xcode toolchain
       shell: bash
       run: |
         xcodebuild -version
         xcrun swift --version
 
-    - name: Select matching tvOS simulator
-      if: ${{ inputs.lane != 'app-build' }}
+    - name: Select simulator for test lane
+      if: ${{ inputs.lane != 'app-build' && inputs.lane != 'hosted-mac' }}
       shell: bash
+      env:
+        SDK: ${{ inputs.lane == 'hosted-iphone' && 'iphonesimulator' || 'appletvsimulator' }}
       run: |
-        sdk_version="$(xcrun --sdk appletvsimulator --show-sdk-version)"
-        simulator="$(python3 tools/select-ci-tvos-simulator.py --sdk-version "$sdk_version")"
+        sdk_version="$(xcrun --sdk "$SDK" --show-sdk-version)"
+        simulator="$(python3 tools/select-ci-simulator.py --sdk "$SDK" --sdk-version "$sdk_version")"
         printf 'PLOZZ_SIM_ID=%s\n' "$simulator" >> "$GITHUB_ENV"
 
     - name: Install XcodeGen

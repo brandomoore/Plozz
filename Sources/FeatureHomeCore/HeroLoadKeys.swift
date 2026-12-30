@@ -1,8 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Playback/root hydration follows routing changes even when a pinned catalog
-/// presentation keeps its display id. Status, artwork and copy are not inputs.
 public struct HeroPlaybackResolutionKey: Equatable, Sendable {
     private let id: String
     private let kind: MediaItemKind
@@ -59,15 +57,8 @@ public struct HeroResolutionCacheEntry: Sendable {
     }
 }
 
-/// Content-loading identity, independent of carousel presentation preferences.
-/// Keyed on account/item MEMBERSHIP, not full item values: re-aggregation folds
-/// (`ContentRefresh` reloads Home ~every 15 s while foreground) re-fetch the
-/// same titles with volatile status fields (resume position, availability,
-/// artwork/copy). Those must NOT restart hero curation — otherwise the
-/// `.task(id: heroLoadKey)` chain tears the settled hero, re-resolves it over
-/// the network, and re-warms artwork on every fold (the visible "hero leaves,
-/// art re-renders" flicker and the slow hero paint). Status-only changes have
-/// their own lane, like `HeroStatusRefreshKey` documents below.
+/// Key curation by account and item membership. Volatile progress, availability or artwork changes
+/// must not restart a settled hero.
 public struct HeroCurationLoadKey: Equatable, Sendable {
     public let isAwaitingSources: Bool
     public let openingSource: HeroSourceKind?
@@ -151,8 +142,8 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
     }
 }
 
-/// Restarts optional status work when published titles or request scope change,
-/// never when a response merely changes availability or download progress.
+/// A status response must not trigger its own refresh by changing availability or download
+/// progress.
 public struct HeroStatusRefreshKey: Equatable, Sendable {
     public let isActive: Bool
     private let configuration: HeroConfigurationKey

@@ -60,7 +60,10 @@ struct MacSettingsCatalog {
             add(.general, updateEntries.map(\.id))
             nativeEntries += updateEntries
         }
-        if session.canManageSync { add(.sync, ["icloud-sync"]) }
+        if session.canManageSync {
+            add(.sync, ["icloud-sync"])
+            if session.cloud.enabled { add(.sync, ["sync-channel-schedules"]) }
+        }
         add(.language, ["language"])
         add(.appearance, MacAppearanceSearch.targets(for: viewer))
         add(.appearance, ["artwork-preset"] + MacArtworkPreferences.areas.map { "artwork-view-\($0.rawValue)" })
@@ -72,6 +75,9 @@ struct MacSettingsCatalog {
         if viewer.discovery?.authorized == true {
             add(.navigation, ["discover-in-search"])
             add(.seerr, ["mac-seerr"])
+            if let discovery = viewer.discovery, discovery.seer.profileConnections.connections.count > 1 {
+                add(.seerr, ["seerr-profile-user"])
+            }
             nativeEntries.append(.init("mac-seerr", page: .seerr, title: .verbatim("Seerr"),
                                        keywords: "requests account connections quality server"))
         }
@@ -164,6 +170,18 @@ struct MacSettingsCatalog {
             if viewer.playback.settings.skipMarkersEnabled {
                 add(.playback, ["skip-default"])
                 if viewer.playback.settings.skipIntros == .autoDelay { add(.playback, ["skip-default-delay"]) }
+                let settings = viewer.playback.settings
+                for category in ContentCategory.allCases {
+                    add(.playback, ["skip-content-\(category.rawValue)"])
+                    guard settings.skipContentCategories.contains(category) else { continue }
+                    for kind in MediaSegment.Kind.skippable {
+                        add(.playback, ["skip-rule-\(kind.rawValue)-\(category.rawValue)"])
+                        if !settings.usesDefaultSkipRule(for: kind, category: category),
+                           settings.configuredSkipMode(for: kind, category: category) == .autoDelay {
+                            add(.playback, ["skip-rule-\(kind.rawValue)-\(category.rawValue)-delay"])
+                        }
+                    }
+                }
             }
             for category in ContentCategory.allCases where category != .other {
                 if !viewer.audioPolicy.overrides.isEmpty { add(.playback, ["audio-language-\(category.rawValue)"]) }
@@ -178,6 +196,14 @@ struct MacSettingsCatalog {
             add(.playback, PlayerOptionalTab.allCases.map(\.macSearchID))
             if library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
                 add(.playback, ["version-selection", "version-display", "remember-series-version"])
+            }
+            if canManage {
+                for owner in library.liveTVChoices {
+                    add(.liveTV, ["mac-live-source-\(owner.account.id)"])
+                    nativeEntries.append(.init("mac-live-source-\(owner.account.id)", page: .liveTVSources,
+                                               title: .verbatim(owner.sourceLabel),
+                                               keywords: "live television IPTV source M3U guide EPG XMLTV"))
+                }
             }
             if !library.liveTVAccounts.isEmpty {
                 if canManage { add(.liveTV, ["live-buffer"] + MacLiveGuideControls.searchIDs(for: library)) }
@@ -251,6 +277,10 @@ struct MacSettingsCatalog {
         guard let page = pages[entry.id] else { return Text(verbatim: "") }
         if let account = entry.page.trackerAccount { return page.title + Text(verbatim: " › \(account.name)") }
         let base = page.title
+        if let kind = entry.skipKind, let category = entry.contentCategory {
+            let marker = base + Text(verbatim: " › ") + Text(kind.settingsTitle)
+            return entry.id.hasSuffix("-delay") ? marker + Text(verbatim: " › ") + Text(category.displayName) : marker
+        }
         let section: LocalizedStringResource?
         switch entry.page {
         case .allScreens: section = nil

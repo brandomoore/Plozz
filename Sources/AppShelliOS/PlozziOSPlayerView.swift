@@ -24,8 +24,8 @@ extension PlozziOSAppModel {
             playbackPreferences: PlaybackPreferencesStore(namespace: profiles.activeNamespace),
             usesSystemVideoPresentation: systemVideoAdmission != nil
         )
-        // A system-only presentation cannot display the decoder's software output.
-        // Keep the normal provider negotiation, but never start a local fallback.
+        // System-only presentation cannot display software-decoded frames. Keep provider
+        // negotiation but disable local fallback.
         if systemVideoAdmission != nil { factory.makePlozzigen = nil }
         return PlayerViewModel(
             provider: provider, itemID: item.id, mediaSourceID: item.selectedVersionID,
@@ -78,8 +78,8 @@ struct PlozziOSPlaybackRequest: Identifiable {
     let playlist: VideoPlaylistPlaybackContext?
     let hasResolvedLinkSource: Bool
 
-    // The link resolver already validated this physical item and, when
-    // specified, its provider-native file ID. Do not rediscover alternatives.
+    // A resolved link already identifies the validated physical item and optional native file.
+    // Rediscovery could substitute another copy.
     init(resolvedLinkItem item: MediaItem) {
         self.item = item
         self.startPosition = item.resumePosition ?? 0
@@ -87,9 +87,6 @@ struct PlozziOSPlaybackRequest: Identifiable {
         self.hasResolvedLinkSource = true
     }
 
-    /// Resolves the show's remembered version HERE, so no play path can skip it.
-    /// See `PlayRequest` on tvOS — same reasoning, and the same four paths had
-    /// each forgotten to ask.
     init(
         item: MediaItem,
         startPosition: TimeInterval,
@@ -114,11 +111,7 @@ struct PlozziOSPlayerView: View {
     @Environment(PlozziOSAppModel.self) private var appModel
     @Environment(\.scenePhase) private var scenePhase
     let orientation: PlozziOSPlayerOrientation
-    /// Installed by the enclosing navigation stack. Used by the Cast card's
-    /// credit posters, which leave the film for a title's own page — the same
-    /// contract they have on tvOS.
     @Environment(\.mediaItemNavigator) private var navigateToItem
-    /// Likewise for "See more" on a cast member, which opens their own page.
     @Environment(\.mediaPersonSourceNavigator) private var navigateToPerson
     @State private var viewModel: PlayerViewModel?
     @State private var cinema = CinemaPreviewSession()
@@ -151,12 +144,9 @@ struct PlozziOSPlayerView: View {
     @State private var versionChoice = PlaybackVersionChoiceModel()
     @State private var versionChoiceFailed = false
     @State private var versionChoiceFailureMessage: LocalizedStringResource = "Please try playing this video again."
-    /// See the bisect note in `body`.
 
     let request: PlozziOSPlaybackRequest
     let initialProvider: any MediaProvider
-    /// A title from the Continue Watching tab can live on
-    /// another server, so the player follows it there.
     @State private var switchedProvider: (any MediaProvider)?
     @Environment(HomeViewModel.self) private var homeViewModel: HomeViewModel?
     private var provider: any MediaProvider { switchedProvider ?? initialProvider }
@@ -213,7 +203,6 @@ struct PlozziOSPlayerView: View {
                     .transition(.opacity)
             }
         }
-        // The portrait pre-play list fades to black before the player rotates.
         .animation(orientation.isPlaybackActive ? nil : .easeInOut(duration: 0.2), value: versionChoice.prompt?.id)
         .overlay { loadingOverlay }
         .onPreferenceChange(PlayerCloseHiddenKey.self) { controlsHideClose = $0 }
@@ -227,8 +216,6 @@ struct PlozziOSPlayerView: View {
             }
         }
         .observePlayerTabletop($tabletop)
-        // The fullscreen cover and the window can finish rotating on different
-        // frames. Keep preparation running behind the incoming black surface.
         .accessibilityHidden(orientation.isRotatingIntoPlayback)
         .allowsHitTesting(!orientation.isRotatingIntoPlayback)
         .overlay {
@@ -261,13 +248,8 @@ struct PlozziOSPlayerView: View {
             playbackStatus.dismiss()
             handoffTask?.cancel()
             handoffTask = nil
-            // Explicitly drop the player once the cover is gone. A
-            // `PlayerViewModel` owns an engine, decoders and buffers, so leaving
-            // it to whenever SwiftUI decides to release the view's `@State` is
-            // not good enough: device logs showed eight presentations produce
-            // eight inits and zero deinits, so every player ever opened was
-            // still resident. Releasing our reference here makes the lifetime
-            // match the presentation.
+            // SwiftUI can retain State after the cover disappears. Release the player
+            // explicitly to free its decoders and buffers.
             let outgoing = viewModel
             viewModel = nil
             let heroOwner = heroPlaybackOwner
@@ -304,7 +286,6 @@ struct PlozziOSPlayerView: View {
             guard !preparationSuperseded else { return }
             if showedPrePlayChooser {
                 showedPrePlayChooser = false
-                // Let the portrait chooser finish fading before the player rotates.
                 try? await Task.sleep(for: .milliseconds(220))
                 guard !Task.isCancelled, isPresented, isCurrentPlaybackSession else { return }
             }
@@ -431,9 +412,6 @@ struct PlozziOSPlayerView: View {
                 handoffTask = nil
             }
         }
-        // A title picked in the player's Continue Watching tab.
-        // Stopping the current title saves its position; the picked one starts
-        // at its own resume point, on its own server.
         .onChange(of: viewModel?.pendingContinueWatching?.stablePresentationID) { _, nextID in
             guard nextID != nil,
                   let outgoing = viewModel,
@@ -754,41 +732,22 @@ struct PlozziOSPlayerView: View {
             continuation: continuation, neighborResolver: makeNeighborResolver(for: item),
             playlist: activePlaylist, seriesIDResolver: makeSeriesIDResolver(for: item), adoptedResolved: adoptedResolved
         )
-        // Capture the settings store itself, NOT `appModel`. Reading `appModel`
-        // inside the closure would capture `self` — the view struct — and this
-        // view holds the player in `@State`, so the model would own a closure
-        // that owns the view that owns the model. That cycle is unbreakable, and
-        // it leaked every player ever opened (confirmed in the memory graph:
-        // PlayerViewModel → _onSubtitleStyleChanged.context →
-        // SwiftUI.StoredLocation<PlayerViewModel> → PlayerViewModel).
-        // The other callbacks above already hoist `model` for this reason.
+        // Capture settings directly. Capturing the view through appModel creates a cycle
+        // from the player through its callback and back through State.
         let settings = appModel.settings
         viewModel.controls.videoZoom.bindAutoCropFraming(to: settings.playback, platform: .current)
         viewModel.controls.circadian = settings.nightShift
         viewModel.onSubtitleStyleChanged = { style in
             settings.subtitleStyle.style = style
         }
-        // The Cast card's detail page, on the same ladder the tvOS player and
-        // the full person page use — the loader is shared rather than restated,
-        // so the three cannot drift. Without it the card showed faces and
-        // nothing behind them: tapping one opened a pane with no biography and
-        // no known-for row, because the loader lived in the tvOS-only shell.
         viewModel.controls.infoCard.castDetailLoader = makeCastDetailLoader(
             for: item,
             accounts: appModel.accountsProviders.resolvedActiveAccounts,
             metadataLanguage: { (appModel.appLanguage.language.locale ?? .current).identifier },
-            // See the tvOS shell: without this an owned show reached the row
-            // stamped "not in your library" by whichever provider supplied it.
             librarySources: { [identityIndex = appModel.identityIndex] item in
                 identityIndex.identitySnapshot.sourceRefs(for: item)
             }
         )
-        // Leaving the film is a NAVIGATION concern, so it is wired by the view
-        // that presented the player rather than by the factory that builds one —
-        // the same split the tvOS shell makes.
-        //
-        // Dismiss first, then navigate: the player is a full-screen cover, and
-        // pushing behind it would land the viewer on a page they cannot see.
         if let navigateToItem {
             viewModel.controls.infoCard.openTitlePage = { title in
                 dismiss()
@@ -798,8 +757,7 @@ struct PlozziOSPlayerView: View {
         if let navigateToPerson {
             viewModel.controls.infoCard.openPersonPage = { person in
                 dismiss()
-                // The account travels with them: the cast list came from this
-                // item's server, so that is whose person ids it holds.
+                // Person IDs are local to the server that supplied the cast.
                 navigateToPerson(person, item.sourceAccountID)
             }
         }
@@ -812,9 +770,6 @@ struct PlozziOSPlayerView: View {
     private func makeNeighborResolver(
         for item: MediaItem
     ) -> (@Sendable () async -> (previous: MediaItem?, next: MediaItem?))? {
-        // Downloaded episode: neighbors come from the pinned set (no network),
-        // so a full show plays through offline. Computed now on the main actor
-        // and captured as Sendable values for the resolver closure.
         if let offline = appModel.downloads.offlineNeighborItems(for: item) {
             let previous = offline.previous
             let next = offline.next
@@ -822,11 +777,8 @@ struct PlozziOSPlayerView: View {
         }
         guard item.kind == .episode, item.seasonID != nil else { return nil }
         let provider = self.provider
-        // Carry the show's remembered version onto the neighbours — see the tvOS
-        // shell's resolver for the reasoning. Both platforms need this: the
-        // neighbours arrive from the provider with no version selected, so
-        // auto-advance played the server default however deliberately the viewer
-        // had chosen otherwise.
+        // Provider neighbors have no version selected. Resolve the show's preference
+        // against each episode's own files before advancing.
         let versionPreferences = appModel.versionPreferences
         let deviceCapabilities = MediaCapabilities.detected()
         return {

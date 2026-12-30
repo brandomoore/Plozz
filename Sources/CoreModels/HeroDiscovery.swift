@@ -3,14 +3,13 @@ import Foundation
 public enum HeroDiscoverySource: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
     case tmdb, anilist, tvdb, tvmaze, mdbList
 
-    /// Selectable public Hero feeds only. A pinned list is attribution for
-    /// live-verified cards, never a public feed or a Featured preference.
+    /// A pinned list attributes verified cards but is not a public feed or a selectable
+    /// Featured preference.
     public static let allCases: [HeroDiscoverySource] = [.tmdb, .anilist, .tvdb, .tvmaze]
 
     public var id: String { rawValue }
     public var usesTitleSeeds: Bool { false }
 
-    /// Anime discovery is an explicit choice.
     public static let defaultSelection: [HeroDiscoverySource] = [.tmdb, .tvdb, .tvmaze]
 
     public var displayName: String {
@@ -67,11 +66,10 @@ public enum HeroDiscoverySource: String, CaseIterable, Codable, Hashable, Sendab
     }
 }
 
-/// Featured's release window is independent of library, Watchlist and resume rows.
-/// Providers may additionally admit older series with verified current airings.
+/// The Featured window does not filter library, Watchlist or resume rows. Verified current airings
+/// can qualify an older series.
 public struct HeroDiscoveryRecency: Hashable, Sendable {
     public static let `default` = HeroDiscoveryRecency()
-    /// Retires cached pools containing removed feeds or older eligibility policies.
     public static let contentVersion = 4
     public let years: Int
 
@@ -93,7 +91,6 @@ public struct HeroDiscoveryRecency: Hashable, Sendable {
             return releasedOn >= earliest && releasedOn <= today
         }
         guard let year = item.productionYear else { return false }
-        // Year-only records keep the boundary year without inventing a release day.
         return (calendar.component(.year, from: earliest)...calendar.component(.year, from: today))
             .contains(year)
     }
@@ -111,8 +108,8 @@ public struct HeroDiscoveryRecency: Hashable, Sendable {
     }
 }
 
-/// Public metadata inputs only. Providers never receive profile credentials or
-/// a complete watch history; a few locally selected titles can seed related picks.
+/// Discovery may send locally selected title seeds, never profile credentials or full watch
+/// history.
 public struct HeroDiscoveryRequest: Sendable {
     public struct SeedIdentity: Hashable, Sendable {
         public let kind: MediaItemKind
@@ -130,7 +127,6 @@ public struct HeroDiscoveryRequest: Sendable {
     public let seeds: [MediaItem]
     public let now: Date
     public let recency: HeroDiscoveryRecency
-    /// Consumer policy only. All passes share the same public provider reads.
     package enum Pass: Sendable { case publicPreload, opening, lineup }
     package var pass: Pass = .lineup
     public var seedIdentities: [SeedIdentity] {
@@ -180,7 +176,7 @@ public struct HeroDiscoveryRequest: Sendable {
 public protocol HeroDiscoveryProviding: Sendable {
     var source: HeroDiscoverySource { get }
     var isEnabled: Bool { get }
-    /// Opaque identity for provider configuration/credentials, never a raw key.
+    /// Use an opaque identifier for the provider configuration, never a raw credential.
     var cacheIdentifier: String { get }
     var usesTitleSeeds: Bool { get }
     func discover(_ request: HeroDiscoveryRequest) async throws -> [MediaItem]
@@ -194,15 +190,14 @@ public extension HeroDiscoveryProviding {
 public typealias HeroDiscoveryContentProviding =
     @Sendable (HeroDiscoveryRequest, [HeroDiscoverySource]) async -> [MediaItem]
 
-/// The same live identity proof applies when discovery resolves ownership and
-/// when an already-verified copy supplies a later watch-state update.
 public enum HeroDiscoveryIdentityVerification {
     public static func matches(_ expected: MediaItem, _ record: MediaItem) -> Bool {
         guard expected.kind == record.kind else { return false }
         let expectedIDs = strongIDs(expected)
         let actualIDs = strongIDs(record)
         let shared = Set(expectedIDs.keys).intersection(actualIDs.keys)
-        // Index membership alone cannot bless a sparse or title-only record.
+        // Index membership or a title match cannot establish ownership. Require at least
+        // one shared strong ID and no disagreement.
         return !shared.isEmpty && shared.allSatisfy { expectedIDs[$0] == actualIDs[$0] }
     }
 
@@ -223,7 +218,6 @@ public enum HeroDiscoveryIdentityVerification {
 }
 
 public extension MediaItem {
-    /// Retains the visible title while revoking library actions and watch state.
     func removingDiscoveryOwnership() -> MediaItem {
         var item = self
         item.locallyValidatedPlayableSource = false

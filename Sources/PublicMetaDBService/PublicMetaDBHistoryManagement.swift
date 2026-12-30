@@ -12,7 +12,8 @@ public extension PublicMetaDB {
 }
 
 public extension PublicMetaDBService {
-    /// Stops on the first unconfirmed result. Never replaces exact IDs with a title-wide reset.
+    /// Stop at the first unconfirmed deletion. Never replace exact play IDs with a title-wide
+    /// reset.
     func deleteHistoryPlays(
         _ records: [PublicMetaDB.Record<PublicMetaDB.Watch>], expectedConnectionID: UUID
     ) async throws {
@@ -88,7 +89,6 @@ public extension PublicMetaDBService {
         if date.matches(record.value.watchedAt) { return }
         do { _ = try await client.updateWatchDate(id: record.id, at: date) }
         catch PublicMetaDB.Failure.uncertainWrite {
-            // An exact record/date readback may establish an uncertain PATCH.
         }
         try await confirmHistoryChange(expectedConnectionID) {
             let after = try await client.completeHistory()
@@ -120,7 +120,8 @@ public extension PublicMetaDBService {
         _ = try confirmedTrackingClient(expectedConnectionID)
         do { try await client.deleteWatch(id: record.id) }
         catch PublicMetaDB.Failure.uncertainWrite {
-            // Only this play's absence, not a changed watched aggregate, confirms deletion.
+            // Confirm the selected play is absent. A changed watch aggregate is not
+            // enough.
         }
         try await confirmHistoryChange(expectedConnectionID) {
             let after = try await client.completeHistory()
@@ -154,7 +155,6 @@ public extension PublicMetaDBService {
         _ = try confirmedClient(expectedConnectionID)
         do { try await client.deleteResume(id: record.id) }
         catch PublicMetaDB.Failure.uncertainWrite {
-            // A replacement resume is new activity, not confirmation that progress is clear.
         }
         try await confirmHistoryChange(expectedConnectionID) {
             let after = try await self.resumeRecords(record.value.content, client: client)
@@ -178,7 +178,8 @@ public extension PublicMetaDBService {
         if !matches.isEmpty { return }
         do { try await client.drop(content) }
         catch PublicMetaDB.Failure.uncertainWrite {
-            // Dropping is idempotent; only a complete independent read can confirm a lost reply.
+            // Dropping is idempotent, but a lost reply needs confirmation from a
+            // complete independent read.
         }
         try await confirmHistoryChange(expectedConnectionID) {
             let after = try await client.completePages(maximumPages: 100) { try await client.dropped(page: $0, perPage: 500) }

@@ -2,38 +2,16 @@
 import Foundation
 import CoreModels
 
-/// Builds the concrete `VideoEngine`s the `PlayerViewModel` routes between.
-///
-/// This is the seam that keeps `FeaturePlayback` from depending on the heavy
-/// on-device decode binaries: `FeaturePlayback` knows only how to make the native
-/// (AVPlayer) engine, and the composition root (`AppShell`, which *can* depend on
-/// `EnginePlozzigen`) injects a `makePlozzigen` closure that constructs the
-/// Plozzigen (AetherEngine) engine. The view model picks a
-/// ``CoreModels/PlaybackEngineKind`` via `EngineSelection` and calls the
-/// matching closure here.
-///
-/// The default value (``native``) supplies only the native engine, so existing
-/// call sites that don't pass a factory keep their byte-for-byte current
-/// behaviour (always `NativeVideoEngine`).
+/// The app injects on-device decoding so native-only clients need not link the decoder binaries.
 public struct EngineFactory {
-    /// Builds the AVPlayer-backed engine. Always present.
     public var makeNative: @MainActor (SubtitleStyle) -> any VideoEngine
-    /// Builds the Plozzigen engine (FFmpeg demux → HLS-fMP4 → AVPlayer), or `nil`
-    /// when the engine isn't linked. This is the sole on-device decode engine:
-    /// it plays AVPlayer-incompatible sources (MKV, DoVi/Atmos MKV, HEVC `hev1`,
-    /// AV1, DTS/TrueHD, …) and decodes embedded + bitmap (PGS/DVB/DVD) subtitles
-    /// itself, so no server transcode/burn-in is needed for them.
     public var makePlozzigen: (@MainActor () -> (any VideoEngine)?)?
-    /// Bounded header probe for an already-resolved episode handoff target.
-    /// This gives handoff policy provider-independent range truth before stopping
-    /// the outgoing engine, without consulting catalogs or metadata APIs.
+    /// Probe the resolved source header before stopping the outgoing engine. Catalog metadata
+    /// alone cannot establish display range.
     public var probeSourceDynamicRange:
         (@Sendable (PlaybackRequest) async -> SourceDynamicRange?)?
-    /// Builds an on-device scrub-still extractor over an item's original file,
-    /// used when the server has no pre-generated previews. The closure argument
-    /// returns whichever engine is playing at extraction time, so the extractor
-    /// can share that engine's source and defer to it while playback is starved.
-    /// `nil` when no on-device decoder is linked (no generated previews).
+    /// When server previews are missing, look up the live engine at extraction time to share
+    /// its source and yield during starvation.
     public var makeScrubStillExtractor:
         (@MainActor (PlaybackSource, @escaping @MainActor () -> (any VideoEngine)?)
             -> (any ScrubStillExtracting)?)?
@@ -55,8 +33,6 @@ public struct EngineFactory {
 
     public var plozzigenAvailable: Bool { makePlozzigen != nil }
 
-    /// Native-only factory: the conservative default that preserves today's
-    /// behaviour everywhere the Plozzigen engine isn't injected.
     public static let native = EngineFactory()
 }
 #endif

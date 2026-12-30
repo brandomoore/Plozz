@@ -292,8 +292,8 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
     }
 
     private func leaveContainerPicker(in app: XCUIApplication) throws {
-        // A redrawn, single-label SwiftUI choice can retain visible native focus without its AX trait.
-        // The fixture's sole result is immediately above Done.
+        // A redrawn SwiftUI choice can keep native focus without its accessibility trait.
+        // This fixture's only result sits immediately above Done.
         XCUIRemote.shared.press(.down)
         try activateCollectionEditorButton("home-content-done", in: app)
     }
@@ -507,7 +507,6 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
             XCUIRemote.shared.press(.select)
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
             XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Saved")).firstMatch.exists)
-            // The native TV keyboard starts on "a"; select it through the remote.
             XCUIRemote.shared.press(.select)
             if useDone {
                 try focus(app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Done")).firstMatch, in: app)
@@ -1590,7 +1589,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(discord.exists)
         XCTAssertTrue(github.exists)
-        // The community cards share the panel's outer keylines and sit 12 points below it.
+        // Community cards share the panel's outer edges and sit 12 points below it.
         XCTAssertEqual(discord.frame.minY - 12 - privacy.frame.maxY,
                        privacy.frame.minX - discord.frame.minX, accuracy: 1)
         XCTAssertLessThanOrEqual(discord.frame.minY - version.frame.minY, 400,
@@ -1972,7 +1971,6 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         }
         let origin = section("screensNavigation", in: app)
         try focus(origin, in: app)
-        // The Top Bar and native sidebar indicator can scroll away with the root list.
         var originY = origin.frame.minY
         let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             let y = origin.frame.minY
@@ -2008,7 +2006,6 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
             && app.buttons["settings-profile-switch"].frame.minY < initialRootTop - 1
             ? "playback" : "screensNavigation"
         if style == "sidebar", !expectsNavigationOnReturn {
-            // Native Back first reveals the collapsed sidebar at the top of the list.
             XCUIRemote.shared.press(.menu)
             let returnedToTop = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 abs(app.buttons["settings-profile-switch"].frame.minY - initialRootTop) <= 1
@@ -2029,8 +2026,8 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
                       "Root Back focuses app navigation instead of dismissing Settings.")
         XCUIRemote.shared.press(.select)
         if style == "sidebar" {
-            // Native same-tab reentry may restore the row or choose the root's
-            // first action. Subpage Back above must still restore its exact row.
+            // Same-tab reentry may select the first action or restore the row. Back
+            // from a subpage must restore the exact row.
             let entered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 self.hasFocus(self.section("screensNavigation", in: app))
                     || self.hasFocus(app.buttons["settings-profile-switch"])
@@ -2159,7 +2156,6 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         }
         XCTAssertTrue(app.textFields["profile-name-input"].exists)
         XCTAssertFalse(revert.isEnabled)
-        // Cross into the editor column before the single-column vertical navigation helper.
         XCUIRemote.shared.press(.right)
         try focus(done, in: app)
         XCTAssertTrue(app.frame.contains(done.frame), "The editor actions must fit on screen.")
@@ -2935,7 +2931,6 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         }
 
         app.terminate()
-        // Use native top-bar entry after relaunch; the fixture leaves Hero preferences intact.
         app = try launchSettings(style: "tabBar")
         try openSources(in: app)
         for title in ["Random from Library", "Discovery"] {
@@ -3781,7 +3776,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         if skipSync.exists {
             try focus(skipSync, in: app)
             XCUIRemote.shared.press(.select)
-            // First-run setup enters the primary profile without the roster.
+            // First-run setup opens the primary profile without presenting the roster.
             if profile != "Alex" {
                 XCTAssertTrue(skipSync.waitForNonExistence(timeout: 5))
                 app.launch()
@@ -3995,7 +3990,6 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
             let arrived = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 self.hasFocus(target) || target.frame.width > restingWidth + 2
             }, object: nil)
-            // Native Edit can omit AX focus; its visible focus expansion still proves arrival.
             XCTAssertEqual(XCTWaiter.wait(for: [arrived], timeout: 5), .completed, app.debugDescription)
             return
         }
@@ -4013,7 +4007,8 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
                     XCUIRemote.shared.press(.menu)
                     requestedNavigation = true
                 } else {
-                    // Single-label SwiftUI buttons can highlight without exposing AX focus.
+                    // Single-label SwiftUI buttons can highlight without
+                    // exposing accessibility focus.
                     XCUIRemote.shared.press(lastDirection)
                 }
                 continue
@@ -4037,7 +4032,6 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
                 lastDirection = .left
             } else if min(to.maxY, from.maxY) > max(to.minY, from.minY),
                       abs(to.midX - from.midX) > abs(to.midY - from.midY) {
-                // Native focus scaling can overlap adjacent cards' horizontal frames.
                 lastDirection = to.midX > from.midX ? .right : .left
             } else {
                 lastDirection = to.midY < from.midY ? .up : .down
@@ -4051,12 +4045,13 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
     private func hasFocus(_ target: XCUIElement) -> Bool {
         guard target.exists, target.isEnabled else { return false }
         if target.identifier == "settings-profile-switch" {
-            // This native button can omit AX focus; its name moves only on actual native focus.
+            // The button may omit accessibility focus. Only actual native focus moves
+            // the profile name.
             let name = target.staticTexts["settings-profile-name"]
             if name.exists, abs(name.frame.midY - target.frame.midY + 17) < 1 { return true }
         }
-        // Category selection mirrors native FocusState, not the saved section.
-        // Nested UIKit hosts can omit AX hasFocus while still exposing this trait.
+        // Section selection reflects live FocusState, not the saved section. Nested UIKit
+        // hosts may omit the accessibility focus trait.
         if target.identifier.hasPrefix("settings-section-"), target.isSelected { return true }
         return target.hasFocus || target.descendants(matching: .any)
             .matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists
@@ -4068,7 +4063,6 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
     }
 
     private func capture(_ name: String, in app: XCUIApplication) {
-        // Behavior is asserted separately; let the native animation finish for the image.
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         let image = XCTAttachment(screenshot: app.screenshot())
         image.name = "settings-native-\(name)"

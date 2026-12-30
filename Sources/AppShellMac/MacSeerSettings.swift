@@ -61,6 +61,7 @@ struct MacSeerSettings: View {
                         }
                     }
                     .toggleStyle(.automatic)
+                    .macSetting("seerr-profile-user")
                     if state.offersChoice {
                         Text("Expand an account above to set its request options.").foregroundStyle(.secondary)
                     }

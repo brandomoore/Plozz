@@ -3,22 +3,17 @@ import Observation
 import CoreModels
 import CoreNetworking
 
-/// Connection phase for AniList.
-///
-/// AniList doesn't support device-code flow, so we use a "token entry" approach:
-/// show the user a URL/QR code to authorize, and they paste the resulting token
-/// back on the TV.
+/// AniList lacks device-code authorization, so the viewer brings the token back from the
+/// authorization page.
 public enum AniListConnectionPhase: Equatable, Sendable {
     case unknown
     case unavailable
     case disconnected
-    /// Waiting for the user to enter their token from the authorization page.
     case awaitingToken(authorizationURL: String)
     case connected(username: String)
     case error(LocalizedStringResource)
 }
 
-/// App-level façade for the AniList integration.
 @MainActor
 @Observable
 public final class AniListService: TrackerHistorySyncReading {
@@ -46,8 +41,6 @@ public final class AniListService: TrackerHistorySyncReading {
         }
     }
 
-    /// The universal watchlist's AniList destination — anime series only, and
-    /// `nil` when AniList is not configured in this build.
     @ObservationIgnored public let watchlistDestination:
         AniListWatchlistDestination?
 
@@ -178,9 +171,8 @@ public final class AniListService: TrackerHistorySyncReading {
             connected(user, tokens: tokens)
         } catch {
             guard generation == profileGeneration, tokenStore.load() == tokens else { return }
-            // A network blip is not evidence the token is bad; only the
-            // server rejecting it is. Discarding it here made a momentary
-            // failure a permanent sign-out.
+            // A transport failure says nothing about token validity. Only explicit
+            // rejection warrants deleting the credential.
             guard CredentialRejection.discardsStoredCredential(error) else {
                 phase = .unknown
                 return
@@ -189,18 +181,15 @@ public final class AniListService: TrackerHistorySyncReading {
         }
     }
 
-    /// Begins the connection flow: shows the authorization URL for the user to visit.
     public func connect() {
         guard config.isConfigured else { phase = .unavailable; return }
         guard let url = config.authorizationURL else { phase = .unavailable; return }
         profileGeneration &+= 1
-        // Mint a 32-char TV session so the short redeem code is bound to this TV.
         let session = Self.randomSession()
         pendingSession = session
         phase = .awaitingToken(authorizationURL: "\(url)?s=\(session)")
     }
 
-    /// Completes the connection by redeeming a short code from the auth relay.
     public func submitToken(_ input: String) async {
         profileGeneration &+= 1
         let generation = profileGeneration
@@ -248,20 +237,17 @@ public final class AniListService: TrackerHistorySyncReading {
         }
     }
 
-    /// 32-char URL-safe session id binding a redeem code to this TV.
     private static func randomSession() -> String {
         let chars = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
         return String((0..<32).map { _ in chars.randomElement()! })
     }
 
-    /// Cancels an in-flight connection attempt.
     public func cancelConnect() {
         profileGeneration &+= 1
         pendingSession = nil
         phase = config.isConfigured ? .disconnected : .unavailable
     }
 
-    /// Disconnects: clears the stored token.
     public func disconnect() async {
         profileGeneration &+= 1
         pendingSession = nil
@@ -281,7 +267,6 @@ public final class AniListService: TrackerHistorySyncReading {
     }
 }
 
-/// Factory for building AniListService.
 public enum AniListServiceFactory {
     @MainActor
     public static func make(
@@ -304,7 +289,6 @@ public enum AniListServiceFactory {
     }
 }
 
-/// Response from the auth relay's /api/redeem endpoint.
 private struct RelayRedeemResponse: Decodable {
     let service: String
     let accessToken: String

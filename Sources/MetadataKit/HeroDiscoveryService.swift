@@ -2,8 +2,8 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Coalesces public feed reads. Individual UI consumers can leave without
-/// cancelling another profile's identical read or waiting for a slow provider.
+/// Coalesce public feed reads across profiles. One consumer leaving must not cancel or wait for
+/// another's request.
 public actor HeroDiscoveryService {
     public static let shared = HeroDiscoveryService()
 
@@ -110,8 +110,6 @@ public actor HeroDiscoveryService {
         for await reply in channel.stream {
             replies[reply.index] = reply.items
             if replies.count == active.count { break }
-            // The full carousel joins the remaining loads. A poster alone
-            // isn't enough to start verifying a landscape opening slide.
             if request.pass == .opening, reply.items.contains(where: { $0.heroBackdropURL != nil || $0.backdropURL != nil }) {
                 hasOpeningCandidates = true
                 break

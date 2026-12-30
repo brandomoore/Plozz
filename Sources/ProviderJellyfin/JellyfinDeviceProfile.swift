@@ -1,11 +1,8 @@
 import CoreModels
 import Foundation
 
-/// Stable identity Plozz presents to a Jellyfin server.
-///
-/// `deviceID` must be stable for the lifetime of an install so the server can
-/// recognise the same device across sessions (and so Quick Connect/auth tokens
-/// stay bound to it). Generate once and persist (see `FeatureAuth.SessionStore`).
+/// Persist one device ID for the install. Quick Connect and authorization tokens depend on stable
+/// device identity.
 public struct JellyfinDeviceProfile: Sendable, Hashable {
     public var client: String
     public var device: String
@@ -28,10 +25,8 @@ public struct JellyfinDeviceProfile: Sendable, Hashable {
         self.version = version
     }
 
-    /// Builds the `Authorization: MediaBrowser …` header value Jellyfin expects.
-    ///
-    /// When `token` is present it's appended as `Token="…"`. The full value is
-    /// sensitive and must be redacted before logging (see `PlozzLog`).
+    /// The MediaBrowser authorization header may contain a token. Redact the entire value
+    /// before logging.
     public func authorizationHeaderValue(token: String? = nil) -> String {  // l10n:content — HTTP header value, not user-facing text
         var parts = [
             "Client=\(quoted(client))",

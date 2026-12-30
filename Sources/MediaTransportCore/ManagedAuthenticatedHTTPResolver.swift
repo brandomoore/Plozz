@@ -1,8 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Resolves secret-free managed-provider playback locators against the active
-/// account identity and app-held credential.
 @MainActor
 public final class ManagedAuthenticatedHTTPResolver: AuthenticatedHTTPResourceResolving {
     public struct Context: Sendable {
@@ -106,8 +104,8 @@ public final class ManagedAuthenticatedHTTPResolver: AuthenticatedHTTPResourceRe
             }
             return url
         case .jellyfin, .emby:
-            // Jellyfin disables legacy api_key authentication by default.
-            // Emby retains its existing query-token contract.
+            // Jellyfin disables legacy api_key authentication by default. Emby still
+            // uses that spelling.
             let tokenParameter = locator.provider == .jellyfin ? "ApiKey" : "api_key"
             queryItems.append(URLQueryItem(name: tokenParameter, value: token))
             if let playSessionID = locator.playSessionID, !locator.isJellyfinStaticVideo {
@@ -142,9 +140,8 @@ public final class ManagedAuthenticatedHTTPResolver: AuthenticatedHTTPResourceRe
 }
 
 private extension AuthenticatedHTTPPlaybackLocator {
-    /// Jellyfin only reads the session of a stream it is transcoding. Leaving it
-    /// off an original file keeps the URL the same on every play, so bytes
-    /// fetched before Play can be used. Live TV sends `Static` and keeps its session.
+    /// Omit session IDs on Jellyfin original files so pre-play reads remain reusable.
+    /// Transcoding and live TV retain their sessions.
     var isJellyfinStaticVideo: Bool {
         provider == .jellyfin && deliveryMode == .directFile && purpose == .mediaStream
             && resource.pathBase == .configuredBaseURL && resource.path.hasPrefix("Videos/")

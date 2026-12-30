@@ -1,8 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// Disposable evidence for readers with a server activity watermark. A disk hit
-/// is never authorization or a substitute for checking the current activity.
+/// A disk baseline is neither authorization nor proof that tracker activity is unchanged.
 package struct TrackerHistoryBaseline: Sendable, Equatable {
     private let file: URL
     private static let maximumBytes = 64 * 1_024 * 1_024

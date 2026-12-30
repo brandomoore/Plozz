@@ -2,7 +2,8 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Per authenticated provider. Long-lived presentation facts are never playback evidence.
+/// Scope presentation facts to the authenticated provider. Long-lived display metadata is not
+/// evidence for playback.
 private actor JellyfinFilePresentations {
     final class Facts: Sendable {
         let defaultSourceID: String
@@ -49,7 +50,7 @@ private actor JellyfinFilePresentations {
         prepared = (revision, facts, .now.advanced(by: .seconds(30)))
     }
 
-    /// Only a fresh catalog read may claim these facts, never negotiation itself.
+    /// Only a fresh catalog read can claim prepared facts, never negotiation alone.
     func preparedFacts(for revision: String) -> Facts? {
         guard let prepared, prepared.expires > .now else { prepared = nil; return nil }
         guard prepared.revision == revision else { return nil }
@@ -98,8 +99,8 @@ extension JellyfinProvider: PlaybackInventoryPreparing {
               dto.PlayAccess == nil || dto.PlayAccess == "Full",
               dto.IsPlaceHolder != true, dto.LocationType != "Virtual", !dto.isIndexedSingleVideoFile else { return nil }
         guard let revision = filePresentationRevision(dto) else {
-            // A pointer without an ETag can still report unavailability, but its
-            // files cannot be safely cached for a later Play.
+            // A pointer without an ETag can report unavailability but cannot safely
+            // cache its files for later playback.
             if kind == .movie, dto.Path?.lowercased().hasSuffix(".strm") == true {
                 _ = try await playbackSources(id: id, revision: nil, onlyIfIdle: true)
             }
@@ -117,7 +118,6 @@ extension JellyfinProvider: PlaybackInventoryPreparing {
     private func preparedFileLocator(
         itemID: String, sourceID: String, file: JellyfinFilePresentations.Facts.File
     ) -> AuthenticatedHTTPPlaybackLocator? {
-        // Negotiation reduces a list such as "mov,mp4,m4a" to one name.
         guard let container = file.container?.lowercased(), !container.isEmpty,
               !container.contains(","), !["iso", "hls", "m3u8"].contains(container) else { return nil }
         do {
@@ -138,11 +138,6 @@ extension JellyfinProvider: ServerProfilePhotoProviding {
     }
 }
 
-/// `MediaProvider` conformer for the shared Jellyfin/Emby MediaBrowser API.
-///
-/// Holds an authenticated `JellyfinClient` and maps Jellyfin DTOs onto the
-/// provider-agnostic `CoreModels` types. Feature modules depend only on
-/// `MediaProvider`; this is the single place Jellyfin specifics live.
 public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBatchProviding, LibraryCatalogCandidateProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, SeriesPremiereProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
     public var playbackInventoryRequiresEnrichment: Bool { true }
 
@@ -242,7 +237,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
 
     // MARK: Browsing
 
-    /// Locality belongs to the reachable route, not the saved primary address.
     public var connectionLocality: SourceLocality {
         if let resolver = client.addressResolver {
             return resolver.confirmed.map { SourceLocalityClassifier.classify(url: $0) } ?? .unknown
@@ -263,7 +257,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 id: dto.Id,
                 title: dto.Name ?? "Library",
                 kind: libraryKind(for: dto),
-                // A view with no name of its own gets ours, so it is copy.
                 synthesizedName: dto.Name == nil ? .generic : nil,
                 imageURL: Self.imageURL(for: dto, kind: .primary, maxWidth: 400, client: client),
                 isMusic: dto.CollectionType == "music"
@@ -361,7 +354,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 localizedTitle: localizedTitle,
                 items: Array(items.prefix(limit)),
                 isHomeDefault: forHome ? false : nil,
-                // Emby reshuffles this endpoint without a continuation cursor.
+                // Emby reshuffles recommendations without a continuation cursor, so
+                // they cannot back a stable browse page.
                 browseID: kind == .emby ? nil
                     : "\(recommendation.RecommendationType):\(recommendation.CategoryId ?? subject ?? "")"
             )
@@ -430,18 +424,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         return items.filter { !$0.isUnavailableCatalogEpisode }
     }
 
-    /// Continue Watching = in-progress items (`/Items/Resume`) followed by the
-    /// next unwatched episode of series the user has progressed through
-    /// (`/Shows/NextUp`). Jellyfin splits these across two endpoints, whereas
-    /// Plex's `/library/onDeck` returns both in one feed — fetching both here
-    /// restores parity so a series doesn't vanish from Continue Watching the
-    /// moment you finish an episode.
-    ///
-    /// Resume and NextUp run concurrently and fail independently: one successful
-    /// nonempty feed is still useful when the other endpoint is unavailable.
-    /// An empty companion feed must not hide a failed request. Results are deduped by id and
-    /// ordered by effective recency. `Int.max` drains both feeds through bounded
-    /// HTTP pages and deliberately applies no final cap.
+    /// Resume and Next Up fail independently. Keep a successful nonempty feed, but do not let
+    /// an empty one mask failure. Int.max drains both without a final cap.
     public func continueWatching(limit: Int) async throws -> [MediaItem] {
         try await continueWatching(limit: limit, includeSeriesRecency: true)
     }
@@ -461,10 +445,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         if includeSeriesRecency {
             seriesDates = try await seriesLastPlayedDatesBestEffort(for: merged)
         }
-        // Stamp NextUp recency BEFORE capping: a just-finished show's next episode
-        // must be able to survive the `limit` cut on its stamped recency rather than
-        // being dropped merely because in-progress Resume items filled the limit
-        // first (r6-jf-precap).
+        // Stamp series recency before capping so a recently finished show's next episode
+        // can outrank older in-progress items.
         let stamped = merged.map { stampingSeriesRecency(historyItem($0), using: seriesDates) }
         logContinueWatchingFeed(merged, endpoint: "Items/Resume + Shows/NextUp")
         let ordered = orderedByEffectiveRecency(forHome ? stamped.filter(ContinueWatchingPolicy.admits) : stamped)
@@ -481,8 +463,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             throw outcome.firstError ?? AppError.invalidResponse
         }
         let episodes = outcome.items.filter { $0.Type == "Episode" && $0.SeriesId == seriesID }
-        // Keep the same recency ordering as Home, including rewatching and
-        // servers that omit LastPlayedDate on their next-up episode.
         let dates = try await seriesLastPlayedDatesBestEffort(for: episodes)
         let stamped = episodes.map(map(item:)).map { stampingSeriesRecency($0, using: dates) }
         return orderedByEffectiveRecency(stamped).first
@@ -506,14 +486,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         )
     }
 
-    /// Records the resume feed exactly as Jellyfin returned it, before mapping.
-    ///
-    /// Continue Watching here is `Items/Resume` *plus* `Shows/NextUp`, so the row
-    /// deliberately contains titles that are not in progress at all — next-episode
-    /// suggestions with no playback position. That is by design, and it is also a
-    /// reason the row can look out of step with what another client shows. Only
-    /// the raw feed distinguishes "the server said so" from "we got it wrong".
-    /// Gated and free when off.
     private func logContinueWatchingFeed(_ items: [BaseItemDto], endpoint: String) {
         guard ContinueWatchingDiagnostics.isEnabled else { return }
         let rows = items.map { item in
@@ -545,14 +517,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         return formatter.date(from: value)
     }
 
-    /// Orders Continue Watching items by **effective recency** before any cap is
-    /// applied: timestamped items (in-progress Resume, plus NextUp suggestions the
-    /// provider stamped with their series' recency) first, most-recent first;
-    /// untimestamped items after, in arrival order (Resume before NextUp). The sort
-    /// is stable — equal timestamps and the untimestamped tail keep their original
-    /// order — so capping to `limit` keeps the genuinely most-recent items instead
-    /// of dropping a just-finished show's next episode just because Resume happened
-    /// to fill the limit first.
+    /// Preserve input order for equal dates and keep undated items last, with Resume ahead of
+    /// Next Up on ties.
     private func orderedByEffectiveRecency(_ items: [MediaItem]) -> [MediaItem] {
         items.enumerated().sorted { lhs, rhs in
             switch (lhs.element.lastPlayedAt, rhs.element.lastPlayedAt) {
@@ -575,7 +541,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         ContinueWatchingPolicy.serverMember(map(item: dto))
     }
 
-    /// Fetches the two server-owned Continue Watching feeds independently.
     /// When both feeds return an episode, keep Resume's saved position.
     private func continueWatchingDTOs(
         limit: Int,
@@ -670,10 +635,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         )
     }
 
-    /// Best-effort map of `seriesID → series last-played date`, used to stamp
-    /// NextUp episodes with their series' true recency. Only series referenced by
-    /// this feed are fetched, with at most four concurrent requests, so an exhaustive Continue
-    /// Watching load never becomes an exhaustive library scan.
+    /// Limit series lookups to the feed's own IDs so exhaustive history never becomes a library
+    /// scan.
     private func seriesLastPlayedDatesBestEffort(
         for items: [BaseItemDto]
     ) async throws -> [String: Date] {
@@ -746,13 +709,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }
     }
 
-    /// Stamps a Continue Watching item that carries no play timestamp of its own —
-    /// a next-episode suggestion whose `lastPlayedAt` is nil — with its series'
-    /// last-viewed date, so a just-finished show sorts by real recency in a merged
-    /// Continue Watching row instead of sinking to the bottom.
-    /// In-progress items (already timestamped) and non-episode items are returned
-    /// unchanged. The server remains authoritative about NextUp membership; this
-    /// timestamp only moves older suggestions farther back.
+    /// Series recency can order an undated suggestion, never establish Next Up membership or
+    /// replace a real play timestamp.
     private func stampingSeriesRecency(_ item: MediaItem, using seriesDates: [String: Date]) -> MediaItem {
         guard item.lastPlayedAt == nil,
               let seriesID = item.seriesID,
@@ -766,11 +724,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         try await mapCards(client.latestItems(userID: session.userID, limit: limit))
     }
 
-    /// The person themselves. In Jellyfin a person *is* an item, so their record
-    /// comes back through the ordinary item fetch and its `Overview` is the
-    /// biography — no third-party lookup, and no extra client method. A server
-    /// that has no record for the id simply throws, which surfaces as "no
-    /// biography" rather than as a failed page.
+    /// Jellyfin stores a person's biography in the item's Overview. Missing biography must not
+    /// fail the page.
     public func person(id: String) async throws -> MediaPerson? {
         guard let dto = try? await client.presentationItem(userID: session.userID, id: id) else { return nil }
         guard let name = dto.Name, !name.isEmpty else { return nil }
@@ -783,8 +738,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         )
     }
 
-    /// The same two lookups by name, used when this server is *not* the one the
-    /// person came from and therefore has never seen their id.
+    /// Use name lookup across servers because person IDs belong to the originating server.
     public func items(withPersonNamed name: String, limit: Int) async throws -> [MediaItem] {
         guard !name.isEmpty else { return [] }
         return try await mapCards(client.itemsWithPersonNamed(
@@ -807,9 +761,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         )
     }
 
-    /// Titles in this library featuring a person. The id is Jellyfin's own person
-    /// GUID — the same one `map(people:)` puts on `MediaPerson` — so no external
-    /// identity lookup is involved and the results are always playable.
     public func items(withPerson personID: String, limit: Int) async throws -> [MediaItem] {
         try await mapCards(client.itemsWithPerson(
             userID: session.userID,
@@ -818,12 +769,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         ))
     }
 
-    /// Library-scoped Continue Watching. Jellyfin's Resume/NextUp feeds don't
-    /// report each item's owning library (an episode's `ParentId` is its season),
-    /// so the only reliable way to attribute — and therefore Home-filter — items
-    /// is to fetch them **scoped to each visible library** via `ParentId` and
-    /// stamp the result. `nil` keeps the fast unscoped feed (used when the user
-    /// has hidden nothing on this account). An empty scope never fetches history.
+    /// Episode ParentId identifies a season, not a library. Fetch and tag each requested root.
+    /// Nil is unrestricted; an empty scope must fetch nothing.
     public func continueWatching(limit: Int, inLibraries libraryIDs: [String]?) async throws -> [MediaItem] {
         try await historyItems(limit: limit, inLibraries: libraryIDs, forHome: false)
     }
@@ -835,10 +782,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }
         guard !libraryIDs.isEmpty else { return [] }
 
-        // Cap concurrent per-library requests: a user with many libraries would
-        // otherwise fire 2×libraries requests (resume + next-up) in one burst,
-        // flooding the shared URLSession pool and the server. 4 in flight keeps
-        // Home load fast without swamping either.
+        // Each library issues both Resume and Next Up. Bound their combined load on the
+        // shared pool.
         let limiter = ConcurrencyLimiter(limit: 4)
         let perLibrary: [ContinueWatchingDTOOutcome] = try await withThrowingTaskGroup(
             of: (Int, ContinueWatchingDTOOutcome).self
@@ -870,8 +815,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             throw firstError ?? AppError.invalidResponse
         }
 
-        // Series play dates are user-global (not library-scoped), so fetch once and
-        // stamp every library's NextUp suggestions with their series' true recency.
         let seriesDates = try await seriesLastPlayedDatesBestEffort(
             for: perLibrary.flatMap(\.items)
         )
@@ -888,14 +831,11 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             perLibrary.flatMap(\.items),
             endpoint: "Items/Resume + Shows/NextUp (scoped to \(libraryIDs.count) libraries)"
         )
-        // Order by effective recency, then cap once — same rationale as the unscoped
-        // path: a just-finished show's stamped next episode must survive the cut.
+        // Apply a single cap after ordering all libraries by effective recency.
         let ordered = orderedByEffectiveRecency(result)
         return limit == Int.max ? ordered : Array(ordered.prefix(limit))
     }
 
-    /// Library-scoped Recently Added — see ``continueWatching(limit:inLibraries:)``
-    /// for why Jellyfin must scope the fetch to attribute each item's library.
     public func latest(limit: Int, inLibraries libraryIDs: [String]?) async throws -> [MediaItem] {
         guard let libraryIDs = libraryIDs?.filter({ $0 != collectionDirectoryID }) else {
             return try await latest(limit: limit)
@@ -904,7 +844,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
 
         let userID = session.userID
         let client = self.client
-        // Bound concurrent per-library fetches (see continueWatching above).
         let limiter = ConcurrencyLimiter(limit: 4)
         let perLibrary: [[BaseItemDto]] = await withTaskGroup(of: (Int, [BaseItemDto]).self) { group in
             for (index, libraryID) in libraryIDs.enumerated() {
@@ -999,16 +938,16 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     }
 
     public func playbackItem(id: String) async throws -> MediaItem {
-        // The inventory below supplies file facts. Asking for an all-fields
-        // Jellyfin DTO here would resolve the same STRM a second time.
+        // Inventory supplies file facts. Fetching all detail fields here would resolve the
+        // same STRM twice.
         let dto = try await HTTPResponseDiagnostics.$route.withValue(.itemDetail) {
             try await client.presentationItem(userID: session.userID, id: id, forPlayback: true)
         }
         guard dto.Id == id else { throw AppError.invalidResponse }
         var item = map(item: dto)
         if item.kind == .movie || item.kind == .episode {
-            // Version -> Play may repeat the same discovery. Recheck the viewer's
-            // catalog record and allow one handoff, never a sliding cache hit.
+            // Revalidate the viewer's catalog record before reusing version inventory
+            // for Play. Allow one handoff, not a sliding cache.
             if kind == .jellyfin, let previous = await filePresentations.take(id),
                previous.canReuseInventory, !previous.facts.versions.isEmpty,
                let revision = filePresentationRevision(dto), revision == filePresentationRevision(previous.detail),
@@ -1045,8 +984,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         return projectingWatchHistory(item)
     }
 
-    /// Share the mapping step as well as the GET: large lists can still be
-    /// processing when Play arrives. A skipped idle-only read is not a Play failure.
+    /// Share mapping as well as the request because Play may arrive during processing. A
+    /// skipped idle-only read is not a Play failure.
     private func inventoryFacts(
         id: String, revision: String, preparing: Bool
     ) async throws -> JellyfinFilePresentations.Facts? {
@@ -1059,8 +998,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             } catch is PlaybackInfoRequestCoordinator.ServerBusy {
                 return nil
             } catch AppError.rateLimited where preparing {
-                // An explicit reader joining a warm GET still owns its usual
-                // Retry-After policy. The preparer itself must not retry.
+                // Explicit readers joining a warm request retain Retry-After
+                // handling. The preparer must not retry.
                 return nil
             }
             try Task.checkCancellation()
@@ -1079,8 +1018,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             declaredAudioLanguages: declaredAudioLanguages(for: first)
         )
         var versions = versions(from: sources)
-        // Lazy inventories can mix inspected tracks with estimates derived
-        // from file size and title runtime. Keep every choice and its label.
         let measuredHeights = Set(versions.compactMap { version -> Int? in
             guard let info = version.sourceMetadata, (info.video?.frameRate ?? 0) > 0,
                   (info.audio?.sampleRate ?? 0) > 0 else { return nil }
@@ -1120,8 +1057,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             )
             throw AppError.invalidResponse
         }
-        // Placeholder item streams must not overwrite the real first
-        // source's language, codec, or quality facts.
+        // Do not let placeholder streams overwrite language, codec or quality facts from
+        // the first real source.
         let sources = inventory.MediaSources.filter { !Self.isUnavailablePlaceholder($0, itemID: id) }
         guard !sources.isEmpty else {
             if !onlyIfIdle, let revision { await filePresentations.remove(revision) }
@@ -1136,18 +1073,14 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     }
 
     public func trailers(for itemID: String) async throws -> [MediaItem] {
-        // Jellyfin's legacy extras routes ignore Fields. Use the catalog counts
-        // to avoid those routes for empty lists; absent counts are not zero.
+        // Legacy extras routes ignore Fields. Skip known-empty lists, but a missing count
+        // is not zero.
         let metadata = kind == .jellyfin ? try await client.extraMetadata(userID: session.userID, id: itemID) : nil
         try Task.checkCancellation()
         HandoffDiagnostics.emit("trailer CATALOG item=\(HandoffDiagnostics.correlationID(itemID)) localCount=\(metadata?.LocalTrailerCount ?? -1)")
         async let localTask = metadata?.canSkipLocalTrailers == true ? [] : client.localTrailers(userID: session.userID, id: itemID)
         async let remoteTask = kind == .jellyfin ? metadata?.RemoteTrailers ?? [] : client.embyRemoteTrailers(userID: session.userID, id: itemID)
 
-        // Local trailer files play through the normal provider path; server
-        // remote trailers are links that open in YouTube. Both are best-effort
-        // so one failing doesn't hide the
-        // other.
         let local: [MediaItem]
         do {
             local = try await localTask.map { map(item: $0).markingAsTrailer() }
@@ -1288,9 +1221,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         )
     }
 
-    /// A generated file path and PlayAccess=Full describe the catalog, not a resolved copy.
-    /// Some catalogs date an episode a day early. Check the exact series/season/episode
-    /// against the schedule on the release boundary, never by title or episode IMDb ID.
+    /// A path and full access do not prove availability. Near release, check the schedule by
+    /// series, season and episode, not title or episode IMDb ID.
     private func catalogPreviews(_ records: [BaseItemDto], refresh: Bool) async throws -> [String: UpcomingEpisode] {
         guard kind == .jellyfin else { return [:] }
         var result: [String: UpcomingEpisode] = [:]
@@ -1298,7 +1230,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         let now = Date()
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
-        // Yesterday's catalog date can still mean a timed premiere later today.
         let boundary = calendar.date(byAdding: .day, value: -1, to: today) ?? today
         for dto in records {
             guard dto.Type == "Episode", let remux = dto.Remux, remux.HasVerifiedSource != true,
@@ -1328,9 +1259,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         return result
     }
 
-    /// Emby and Jellyfin can apply `SortName` differently (e.g. Episode 10 before
-    /// Episode 2). Numbered seasons/episodes are always displayed in broadcast
-    /// order; unnumbered extras retain their original server order at the end.
+    /// Sort numbered children in broadcast order despite server SortName differences. Keep
+    /// unnumbered extras last in server order.
     static func canonicalChildOrder(_ children: [MediaItem]) -> [MediaItem] {
         children.enumerated().sorted { lhs, rhs in
             let left = hierarchyOrdinal(lhs.element)
@@ -1369,14 +1299,12 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 runtimeTicks: item?.RunTimeTicks
             )
         }
-        // Best-effort: servers without a media-segment provider 404 here, which
-        // should degrade to "no skip markers" rather than failing playback.
+        // Missing segment support must not prevent playback.
         let dtos = (try? await client.mediaSegments(itemID: itemID)) ?? []
         return dtos.compactMap(Self.map(segment:))
     }
 
-    /// Emby stores intro/credit markers in `Chapters` rather than Jellyfin's
-    /// `/MediaSegments` endpoint. Pair intro markers and extend credits to runtime.
+    /// Pair Emby's chapter-based intro markers and extend credits to runtime.
     private static func map(
         embyChapters chapters: [ChapterInfoDto],
         runtimeTicks: Int64?
@@ -1415,9 +1343,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         return result
     }
 
-    /// Maps a Jellyfin media-segment DTO onto the provider-agnostic
-    /// `MediaSegment`. Jellyfin calls the closing-credits segment `Outro`; Plozz
-    /// normalises that to `.credits`. Ticks are 100-nanosecond units.
+    /// Jellyfin's Outro maps to credits. Segment boundaries are in 100-nanosecond ticks.
     private static func map(segment dto: MediaSegmentDto) -> MediaSegment? {
         guard let startTicks = dto.StartTicks, let endTicks = dto.EndTicks, endTicks > startTicks else {
             return nil
@@ -1441,7 +1367,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     }
 
     public func tagCandidates(_ tag: String, in libraryID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
-        // A literal list separator must not turn one tag into a multi-tag query.
+        // A literal separator inside one tag must not become a multi-tag query.
         let singleTag = tag.contains("|") || tag.contains(",") ? nil : tag
         let response = try await client.items(
             userID: session.userID, parentID: libraryID, includeItemTypes: Self.query(forContainerKind: kind).includeItemTypes,
@@ -1637,16 +1563,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         )
     }
 
-    /// The alphabet fast-scroll index for a name-sorted library. For each of
-    /// A…Z it asks the server how many items sort before that letter
-    /// (`NameLessThan=L`, matched against `SortName` — the same key the browse
-    /// sorts by), which is exactly that letter's grid offset. The `"#"` bucket
-    /// (digits/symbols) is the count before "A". Non-name sorts have no letter
-    /// to jump to, so return empty and the rail stays hidden.
-    ///
-    /// The total first verifies count-only support, then two disjoint Z queries
-    /// detect ignored alphabet filters. Supported A…Y counts fan out concurrently
-    /// (bounded), once per browse session/sort.
+    /// Letter offsets count preceding SortNames; the symbol bucket precedes A. Verify
+    /// count-only and alphabet filters before requesting the full index.
     public func letterIndex(
         in containerID: String,
         kind: MediaItemKind,
@@ -1689,7 +1607,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             PlozzLog.networking.error("Library alphabet count-only support changed during predicate probes")
             throw AppError.invalidResponse
         }
-        // A nonempty library cannot be entirely before Z and entirely under Z.
+        // A nonempty library cannot be entirely before Z and entirely under Z. Both totals
+        // imply ignored filters.
         if total > 0, beforeLastLetter == total, lastLetterCount == total {
             PlozzLog.networking.info(
                 "Library alphabet index unavailable: server returned the full count for disjoint alphabet filters"
@@ -1744,9 +1663,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         return entries
     }
 
-    /// Picks the Jellyfin query strategy for a container kind. Typed libraries
-    /// use the fast recursive/indexed path; folders/collections list direct
-    /// children.
     static func query(forContainerKind kind: MediaItemKind) -> (recursive: Bool, includeItemTypes: [String]) {
         switch kind {
         case .movie: return (true, ["Movie"])
@@ -1780,7 +1696,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                     .map { map(item: $0).taggingLibrary(root) }
             } else {
                 // Jellyfin ignores Emby's ID filter. Share the server budget across
-                // rails, and let each rail refill only its own four pending slots.
+                // rails but refill each rail's own pending slots.
                 records += try await withThrowingTaskGroup(of: (Int, [MediaItem]).self) { group in
                     var iterator = items.indices.makeIterator()
                     func enqueue() {
@@ -1842,7 +1758,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                                                             limit: limit, parentID: parent, includeCredits: true)
                 for card in try await mapCards(page) {
                     let item = card.taggingLibrary(parent)
-                    // Person records alone don't prove membership in an enabled library.
+                    // Person records alone cannot prove membership in an
+                    // enabled library.
                     guard item.people.contains(where: { records[$0.id] != nil && term.matchesPerson($0.name) }) else { continue }
                     credits.append(item)
                 }
@@ -1852,7 +1769,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         } catch let error as AppError where !error.deniesLibraryAccess && !error.interruptsAccountReads {
             PlozzLog.networking.debug("MediaBrowser person search unavailable; retaining scoped title matches.")
         } catch {
-            // A concurrent title denial takes precedence over a transient credit failure.
             creditFailure = error
         }
         var candidates = try await titleLookup
@@ -1893,8 +1809,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         guard broad.count >= limit else { return broad }
         var candidates = broad
         var seen = Set(broad.map(\.id))
-        // A whole page of episodes (or one prolific kind) is not evidence that
-        // no film/series matches. Never widen a scoped request beyond its parent.
+        // A page dominated by episodes can hide matching movies or series. Retry missing
+        // kinds without widening the parent scope.
         for (kind, type) in [(MediaItemKind.movie, "Movie"), (.series, "Series")]
             where !broad.contains(where: {
                 $0.kind == kind && $0.title.localizedCaseInsensitiveCompare(query) == .orderedSame
@@ -1914,12 +1830,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         return Array(LibrarySearchQuery(query).ranked(candidates).prefix(limit))
     }
 
-    /// Jellyfin search can't exclude a library and its results carry no library
-    /// root, so app-wide disabled libraries are honoured by scoping the search to
-    /// the *remaining enabled* libraries (`ParentId`) and tagging each hit. Only
-    /// invoked when the account actually has a disabled library, so the common path
-    /// stays a single unscoped query. Per-library requests are bounded and the
-    /// merged result is deduped + capped.
+    /// Search hits lack library roots and the server cannot exclude a root. Query enabled
+    /// libraries separately and tag each hit.
     public func search(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> [MediaItem] {
         guard !disabledLibraryIDs.isEmpty else { return try await search(query: query, limit: limit) }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1957,8 +1869,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             return enabled.indices.compactMap { byIndex[$0] }
         }
 
-        // Round-robin interleave across libraries for fair representation, dedup by
-        // id, tag each hit with its owning library, then cap.
         var seen = Set<String>()
         var result: [MediaItem] = []
         let maxCount = perLibrary.map(\.count).max() ?? 0
@@ -2025,8 +1935,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             mode: forceTranscode || streaming?.forceTranscoding == true ? .transcode : .auto,
             streaming: streaming
         )
-        // Claim the decision before awaiting detail: detail failure must not
-        // discard a session that the concurrent PlaybackInfo request created.
+        // Claim the session before awaiting detail. Even if detail fails, the concurrent
+        // PlaybackInfo request may already have created a session.
         var pendingSessionID = info.PlaySessionId
         do {
             try Task.checkCancellation()
@@ -2035,7 +1945,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             if let handoff, info.streamingError == nil,
                let selected = Self.selectSource(mediaSourceID, for: itemID, in: info.MediaSources),
                !handoff.facts.covers(selected) {
-                // Sparse or changed decisions still need the legacy track fallback.
+                // Sparse or changed decisions still require the full detail track
+                // fallback.
                 detail = try await client.item(userID: session.userID, id: itemID, forPlayback: true)
                 facts = nil
             }
@@ -2135,11 +2046,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             )
         }
 
-        // Surface the server's direct-play-vs-transcode decision and, when it
-        // transcodes, *why* (e.g. `SubtitleCodecNotSupported`). Logged before any
-        // remux swap so it reflects the server's original `auto` decision —
-        // invaluable for diagnosing needless transcodes (an HDR remux with a
-        // default PGS subtitle forced a burn-in transcode that wouldn't play).
+        // Log the original server decision and reasons before a remux changes the evidence.
         if !forceTranscode, source.TranscodingUrl != nil {
             let reasons = source.TranscodeReasons?.joined(separator: ",") ?? "unknown"
             PlozzLog.playback.info(
@@ -2147,30 +2054,25 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             )
         }
 
-        // Capture the original source facts (true container + DoVi/HDR range)
-        // BEFORE any remux swap below, so diagnostics and the native engine's
-        // Dolby Vision display switch see the real source even if the server's
-        // remux response describes the output container instead.
+        // Preserve the original container and HDR facts for diagnostics and display
+        // matching. A remux response may describe only the output.
         let originalSource = source
         let originalContainer = source.Container
         let sourceRevision = Self.sourceRevision(itemID: itemID, source: originalSource)
         let detailSourceRevision = detail.MediaSources?
             .first { ($0.Id ?? itemID) == (originalSource.Id ?? itemID) }
             .map { Self.sourceRevision(itemID: itemID, source: $0) }
-        // Different-revision detail headers cannot supply playback or remux evidence.
+        // Never reuse detail streams from a different revision as playback or remux
+        // evidence.
         let canReuseDetailStreams = kind != .emby
             || detailSourceRevision == nil || detailSourceRevision == sourceRevision
         let fallbackStreams = canReuseDetailStreams ? detail.MediaStreams ?? [] : []
         let originalStreams = source.MediaStreams ?? fallbackStreams
 
-        // Track whether we deliberately swapped to a server **remux** (DirectStream,
-        // video stream-copied) so diagnostics can report it as a lossless remux
-        // rather than a quality-reducing re-encode.
         var didRemux = false
 
-        // Native-only hosts still need container repair for DoVi MKV / hev1.
-        // Aether owns that repair locally; overriding its direct-play decision
-        // needlessly introduces another server negotiation and encoding session.
+        // Native-only hosts need server container repair. Aether handles it locally without
+        // another negotiation or encoding session.
         let legacyRepair = !hybridEngineEnabled && streaming == nil
             && (Self.shouldRequestDoViRemux(source) || Self.shouldRequestHvc1Remux(source))
         let container = source.Container?.lowercased() ?? ""
@@ -2187,8 +2089,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 )
                 var candidate = Self.selectSource(selectedSourceID, for: itemID, in: remuxInfo.MediaSources)
                 var rejection: String?
-                // Jellyfin can advertise HLS through TranscodingUrl while setting
-                // SupportsDirectStream to false for its separate HTTP direct-stream path.
+                // Jellyfin may offer HLS via TranscodingUrl while denying its
+                // separate HTTP direct-stream path.
                 if remuxInfo.streamingError != nil {
                     rejection = "serverRejected"
                 } else if candidate == nil || candidate?.Id != source.Id {
@@ -2266,7 +2168,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             mappedItem.versions = facts.versions
             mappedItem.mediaInfo = facts.mediaInfo
         }
-        // A title's runtime may describe another cut, so it cannot validate this file.
+        // A title's runtime may describe another cut. Only this file's duration can
+        // validate it.
         mappedItem.runtime = JellyfinTicks.seconds(fromTicks: originalSource.RunTimeTicks)
             .flatMap { $0 > 0 ? $0 : nil }
 
@@ -2292,9 +2195,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 guard version.id == selectedSourceID else { return version }
                 var version = version
                 if detailSourceRevision != sourceRevision {
-                    // A stale detail response may describe the same file ID's
-                    // old representation. Its flattened facts are not evidence
-                    // for this playback revision, even when metadata is sparse.
                     version.width = selectedMetadata.video?.width
                     version.height = selectedMetadata.video?.height
                     version.bitrate = originalSource.Bitrate ?? selectedMetadata.video?.bitrate
@@ -2327,8 +2227,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         let subs = try streams.filter { $0.`Type` == "Subtitle" }.map { stream in
             try map(subtitleStream: stream, itemID: itemID, sourceID: sourceID)
         }
-        // Probe-only DOVI is a display fact, not a profile/compatibility proof.
-        // Keep the local-remux descriptor based on the original provider streams.
+        // A Dolby Vision probe establishes display range, not profile compatibility. Base
+        // local remux decisions on the original streams.
         let localRemuxSource = try? localRemuxSourceDescriptor(
             itemID: itemID,
             source: originalSource,
@@ -2376,7 +2276,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         request.burnedInSubtitleTrackID = source.burnedInSubtitleTrackID
         request.serverDecision = source.playbackServerDecision(clientMaxBitrate: streaming?.quality.maximumBitrate)
         request.chapters = MediaChapter.normalized((detail.Chapters ?? []).enumerated().compactMap { index, chapter -> MediaChapter? in
-            // Emby mixes skip boundaries into this array; those are not chapters.
+            // Emby mixes skip boundaries into the chapter list. They are not navigable
+            // chapters.
             let marker = chapter.MarkerType?.lowercased() ?? ""
             guard marker.isEmpty || marker == "chapter" || marker == "none" else { return nil }
             guard let ticks = chapter.StartPositionTicks else {
@@ -2420,7 +2321,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             .map(ScrubPreviewSource.tiled)
     }
 
-    /// Emby serves Roku BIF trickplay at `/Videos/{id}/index.bif`.
+    /// Emby exposes Roku BIF previews rather than Jellyfin's tile manifest.
     private func embyBIFPreview(
         itemID: String,
         mediaSourceID: String?
@@ -2456,10 +2357,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }
     }
 
-    /// Builds a provider-agnostic `TrickplayManifest` from Jellyfin's per-source,
-    /// per-width trickplay metadata, picking the highest-resolution thumbnail set
-    /// available and pre-resolving every tile-image URL. Returns `nil` whenever
-    /// the server hasn't generated usable trickplay for the item.
     func trickplayManifest(
         itemID: String,
         source: MediaSourceInfo,
@@ -2487,8 +2384,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             return nil
         }
         let widthMap = selectedSource.widthMap
-        // Highest available thumbnail width = best preview quality (servers
-        // usually generate just one, so this is a safe default).
         let chosen = widthMap
             .compactMap { key, info -> (width: Int, info: TrickplayInfoDto)? in
                 let width = Int(key) ?? Int(key.prefix(while: { $0.isNumber }))
@@ -2588,27 +2483,16 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         )
     }
 
-    /// Classifies how the server is delivering the stream for the diagnostics
-    /// overlay. We can only assert a **remux** (lossless, video stream-copied)
-    /// when we deliberately requested DirectStream and the server honored it with
-    /// a `TranscodingUrl` (`didRemux`). Any other `TranscodingUrl` came from the
-    /// server's own `auto`/forced decision, which may re-encode — so we
-    /// conservatively label it `transcode` rather than over-claiming "lossless".
+    /// Only a confirmed copy request proves a remux. An automatic TranscodingUrl may re-encode,
+    /// so do not label it lossless.
     static func deliveryMode(transcoding: Bool, didRemux: Bool) -> PlaybackDiagnostics.PlaybackMode {
         if !transcoding { return .directPlay }
         return didRemux ? .remux : .transcode
     }
 
-    /// Whether to ask the server to remux (rather than direct-play) this source so
-    /// it reaches AVPlayer for true Dolby Vision. True only for a **Dolby Vision
-    /// HEVC stream in a Matroska container with Apple-compatible audio** that the
-    /// server currently wants to direct-play (no `TranscodingUrl`). Those are the
-    /// sources where a container-only remux lets a native-only host open the file.
-    /// Decoder-backed hosts handle the container locally and do not use this path.
-    /// HEVC + Apple-compatible audio is required so the server can stream-copy both
-    /// tracks; otherwise forcing direct-play off would trigger a wasteful transcode.
+    /// Native-only Dolby Vision MKV playback needs container repair. Request remux only when
+    /// direct play was chosen and both tracks can be copied.
     static func shouldRequestDoViRemux(_ source: MediaSourceInfo) -> Bool {
-        // Only intervene when the server chose direct play (raw container).
         guard source.TranscodingUrl == nil else { return false }
 
         let container = (source.Container ?? "").lowercased()
@@ -2624,23 +2508,15 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
 
         let audio = streams.first { $0.`Type` == "Audio" && ($0.IsDefault ?? false) }
             ?? streams.first { $0.`Type` == "Audio" }
-        // No audio → still safe to remux video-only.
+        // Video-only sources need no audio conversion.
         guard let audioCodec = audio?.Codec?.lowercased() else { return true }
         let appleCompatibleAudio: Set<String> = ["aac", "ac3", "eac3", "alac", "mp3", "flac", "opus"]
         return appleCompatibleAudio.contains(audioCodec)
     }
 
-    /// Whether to ask the server to remux (rather than direct-play) an HEVC source
-    /// tagged `hev1` on a native-only host. AVPlayer's direct-file path can play
-    /// audio without video for in-band parameter sets. Jellyfin's
-    /// fMP4 HLS remux stream-copies the bitstream and re-tags it to `hvc1`
-    /// (`-c copy -tag:v hvc1`) — lossless, no re-encode — which AVPlayer then
-    /// renders. True only for a **`hev1` HEVC stream in an Apple/MP4-family
-    /// container** the server currently wants to direct-play. `hev1` in Matroska
-    /// is excluded: it routes to the on-device hybrid engine (which decodes `hev1`
-    /// directly), so no remux is needed.
+    /// On native hosts, direct hev1 in MP4 can play sound over black video. An fMP4 HLS remux
+    /// can retag it hvc1 without re-encoding.
     static func shouldRequestHvc1Remux(_ source: MediaSourceInfo) -> Bool {
-        // Only intervene when the server chose direct play (raw container).
         guard source.TranscodingUrl == nil else { return false }
 
         let container = (source.Container ?? "").lowercased()
@@ -2657,15 +2533,13 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
 
         let audio = streams.first { $0.`Type` == "Audio" && ($0.IsDefault ?? false) }
             ?? streams.first { $0.`Type` == "Audio" }
-        // No audio → still safe to remux video-only.
         guard let audioCodec = audio?.Codec?.lowercased() else { return true }
         let appleCompatibleAudio: Set<String> = ["aac", "ac3", "eac3", "alac", "mp3", "flac", "opus"]
         return appleCompatibleAudio.contains(audioCodec)
     }
 
-    /// Builds provider-agnostic source facts (codec/HDR/resolution/channels/…)
-    /// from the original file's media streams, so the diagnostics overlay stays
-    /// accurate even when the server transcodes to a metadata-poor HLS stream.
+    /// Describe the original streams even when the delivered HLS rendition lacks codec or range
+    /// metadata.
     static func sourceMetadata(
         container: String?,
         streams: [MediaStreamDto],
@@ -2739,8 +2613,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         return metadata.isEmpty ? nil : metadata
     }
 
-    /// Bridges Emby's `ExtendedVideoType` onto the canonical range tokens the
-    /// provider-agnostic badge and playback layers already consume for Jellyfin.
     static func normalizedVideoRangeType(for stream: MediaStreamDto) -> String? {
         switch (stream.ExtendedVideoType ?? "").uppercased() {
         case "DOLBYVISION":
@@ -2754,7 +2626,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             case 4: return "DOVIWithHLG"
             case 0: return "DOVI"
             default:
-                // Profile 8 alone does not distinguish HDR10, HLG and SDR bases.
                 if dovi.profile == 7 {
                     return "DOVIWithHDR10"
                 }
@@ -2790,9 +2661,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }
     }
 
-    /// Emby's subtype tokens are `DoviProfileXY`, where X is the Dolby Vision
-    /// profile and Y is the base-layer compatibility id (0 none, 1 HDR10,
-    /// 2 SDR, 4 HLG). Current Emby enum values are always two digits.
+    /// In Emby's DoviProfileXY, X is the profile and Y is base-layer compatibility: 0 none, 1
+    /// HDR10, 2 SDR, 4 HLG.
     private static func embyDolbyVisionInfo(
         _ extendedSubType: String?
     ) -> (profile: Int?, compatibilityID: Int?) {
@@ -2813,8 +2683,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
 
     private func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent, origin: String) async throws {
         try await client.reportPlaybackProgress(progress, event: event, origin: origin)
-        // On stop, also release any server-side transcode job for this session.
-        // Best-effort: cleanup failure must not surface as a playback error.
+        // Release the session's encoding job on stop without turning cleanup failure into a
+        // playback error.
         if event == .stop, let playSessionID = progress.playSessionID, !playSessionID.isEmpty {
             try? await client.stopActiveEncoding(playSessionID: playSessionID, origin: "playback-stop-report")
         }
@@ -2861,8 +2731,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         } ?? []
         if let maxWidth {
             query.removeAll { $0.name.lowercased() == "maxwidth" }
-            // Match itemImageURL's order so re-signing a tagged image keeps
-            // its credential-free URL (and artwork provenance) stable.
             query.insert(URLQueryItem(name: "maxWidth", value: String(maxWidth)), at: 0)
         }
         query.append(URLQueryItem(
@@ -2889,8 +2757,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
 
     // MARK: Subtitles
     public func remoteSubtitleSearch(itemID: String, language: String, preference: SubtitleSearchPreference) async throws -> [RemoteSubtitle] {
-        // Jellyfin's RemoteSearch endpoint takes only a language; the SDH/Forced
-        // preference is applied client-side over the returned candidates.
+        // RemoteSearch accepts only language. Apply SDH and forced preferences to the
+        // returned candidates locally.
         try await client.remoteSubtitleSearch(itemID: itemID, language: language).map(map(remoteSubtitle:))
     }
 
@@ -2898,9 +2766,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         try await client.downloadRemoteSubtitle(itemID: itemID, subtitleID: subtitleID)
     }
 
-    /// The item's current subtitle tracks (text sidecars get delivery sources),
-    /// fetched via a plain item lookup — no `PlaybackInfo`/transcode. Used to
-    /// observe a just-downloaded subtitle so it can be hot-loaded.
     public func subtitleTracks(forItemID itemID: String) async throws -> [MediaTrack] {
         try await subtitleTracks(context: .init(itemID: itemID))
     }
@@ -2926,11 +2791,10 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     // MARK: - Mapping
 
     private static func isUnavailablePlaceholder(_ source: MediaSourceInfo, itemID: String) -> Bool {
-        // Compatible servers can encode a negative lookup as a nominal MKV source
-        // with invented tracks instead of returning PlaybackInfo.ErrorCode.
+        // Some compatible servers report no match as a nominal MKV with invented tracks
+        // rather than a PlaybackInfo error.
         guard source.Id == itemID, let name = source.Name else { return false }
         if source.IsRemote == true, name.hasPrefix("No streams · ") { return true }
-        // Others offer a short "No streams found" clip at an address no library file has.
         return name == "No streams found"
             && (source.Path == "/videos/no-streams" || source.Path?.hasPrefix("/remux/") == true)
     }
@@ -3093,7 +2957,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     }
 
     func mapCards(_ records: [BaseItemDto]) async throws -> [MediaItem] {
-        // Emby already omits specials from the series unplayed count.
+        // Emby already excludes specials from series unplayed counts.
         guard kind == .jellyfin, SeriesSpecialsIndex.shouldLoad,
               trackerWatchHistory?.enabled != true else { return records.map(map(item:)) }
         let series = Set(records.compactMap { dto -> String? in
@@ -3128,12 +2992,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         let serverPlayed = dto.UserData?.Played ?? false
         let isRewatching = (resumePosition ?? 0) > 0
 
-        // A container — a series or a season — reports progress as a count of
-        // *unplayed* children, not a percentage: Jellyfin only sets
-        // `PlayedPercentage` on leaves that carry a playback position. Without
-        // reading the count, a part-watched season is indistinguishable from an
-        // untouched one, and "which season is the viewer on" falls through to
-        // "the first unwatched" — Season 1 — however far in they are.
+        // Derive season and series progress from child counts. A missing leaf-style
+        // percentage does not imply an untouched container.
         let isContainer = kind == .series || kind == .season
         let childCount = dto.ChildCount ?? 0
         let watchedChildren: Int? = {
@@ -3144,26 +3004,15 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }()
         let playedPercentage: Double? = {
             if let percentage = dto.UserData?.PlayedPercentage { return percentage / 100.0 }
-            // Only when something has actually been watched: a 0 would be a
-            // non-nil "no progress", which reads downstream as a progress bar
-            // pinned at empty on every untouched season.
+            // Untouched seasons need nil, not zero, to avoid drawing empty progress
+            // bars.
             guard let watched = watchedChildren, watched > 0 else { return nil }
             return min(1, Double(watched) / Double(childCount))
         }()
         let hasContainerHistory = isContainer
             && ((playedPercentage ?? 0) > 0 || (watchedChildren ?? 0) > 0)
-        // Jellyfin computes a leaf's `PlayedPercentage` as position ÷ runtime, so
-        // a response carrying both a playback position and a percentage has
-        // already told us the runtime even when it omits `RunTimeTicks`. Recover
-        // it rather than dropping it: the card draws its progress bar from the
-        // percentage alone, so without this it shows a bar it cannot label — which
-        // is how a Continue Watching card ended up reading "S1, E2" with no
-        // duration beside a bar showing real progress.
-        //
-        // Containers are untouched by design. A series' percentage is a count of
-        // watched episodes and comes with no position, so nothing is inferred and
-        // a series goes on having no runtime, which is correct — it doesn't have
-        // one.
+        // Only leaf progress relates elapsed time to runtime. A container's percentage
+        // describes watched children, not duration.
         let runtime = JellyfinTicks.seconds(fromTicks: dto.RunTimeTicks)
             .flatMap { $0 > 0 ? $0 : nil }
             ?? (trackerWatchHistory?.enabled == true ? nil : Self.runtimeInferredFromProgress(
@@ -3179,20 +3028,15 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             isTrailer: dto.Type == "Trailer" || MediaExtraKind(rawProviderValue: dto.ExtraType) == .trailer,
             overview: dto.Overview,
             parentTitle: dto.SeriesName ?? dto.SeasonName,
-            // A season's own ordinal is its `IndexNumber`; for an episode that field
-            // is the episode number and the season number is the parent's index.
-            // Populating `seasonNumber` for season items lets SeriesDetailView match a
-            // target season by NUMBER across servers (per-server season ids differ)
-            // instead of collapsing to the first season.
+            // Match seasons across servers by number, not local ID. A season uses its
+            // own index; an episode uses its parent's.
             seasonNumber: kind == .episode ? dto.ParentIndexNumber : (kind == .season ? dto.IndexNumber : nil),
             episodeNumber: kind == .episode ? dto.IndexNumber : nil,
             episodeNumberEnd: kind == .episode ? dto.IndexNumberEnd : nil,
             episodeOrdering: Self.episodeOrdering(dto.DisplayOrder),
             productionYear: dto.ProductionYear,
-            // Snapped, not taken at face value: Jellyfin transmits a bare premiere
-            // DAY as an instant already shifted by the server's own zone, so an
-            // eastern server's 14 April arrives as 13 April in UTC. See
-            // `MediaItem.calendarDayReleaseDate(snapping:)`.
+            // Jellyfin encodes a calendar day as a server-zone instant. Snap it back to
+            // the intended release day before display.
             releaseDate: MediaItem.calendarDayReleaseDate(
                 snapping: Self.parseDate(dto.PremiereDate)
             ),
@@ -3219,7 +3063,6 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             backdropURL: Self.imageURL(for: dto, kind: .backdrop, maxWidth: 1280, client: client),
             heroBackdropURL: Self.imageURL(for: dto, kind: .backdrop, maxWidth: 3840, client: client),
             fallbackArtworkURL: dto.SeriesId.flatMap { seriesID in
-                // Inherited images can belong to a season rather than the series.
                 let tag = dto.ParentBackdropItemId == seriesID ? dto.ParentBackdropImageTags?.first : nil
                 return client.imageURL(itemID: seriesID, kind: .backdrop, maxWidth: 1280, tag: tag)
             },
@@ -3288,22 +3131,15 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }.joined(separator: "|")
     }
 
-    /// Maps a detail item's `MediaSources` into provider-agnostic
-    /// `MediaVersion`s, deriving each version's resolution / HDR / audio facts
-    /// from its primary video and audio streams. Returns `[]` for items fetched
-    /// without source info (rows/cards) or with a single source, so the picker
-    /// only appears when there's a genuine choice. The server's first source is
-    /// flagged `isDefault`.
+    /// Expose versions only for a real choice. The server's first source is the default.
     static func versions(
         from sources: [MediaSourceInfo]?,
         defaultStreams: [MediaStreamDto]? = nil
     ) -> [MediaVersion] {
         guard let sources, sources.count > 1 else { return [] }
         return sources.enumerated().map { index, source in
-            // Emby's item-level `MediaStreams` is the authoritative metadata for
-            // the primary/default source; its nested source stream can be trimmed
-            // and omit ExtendedVideoType, which made a Dolby Vision version read
-            // as SDR in the detail hero. Non-default versions remain source-local.
+            // Emby may omit HDR details from nested streams. Item-level streams
+            // describe only the default source; keep other versions source-local.
             let streams = index == 0 && !(defaultStreams ?? []).isEmpty
                 ? defaultStreams ?? []
                 : source.MediaStreams ?? []
@@ -3386,9 +3222,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         return formatter
     }()
 
-    /// Parses a Jellyfin ISO-8601 timestamp (e.g. `LastPlayedDate`). Jellyfin
-    /// emits .NET-style 7-digit fractional seconds. Preserve millisecond
-    /// precision without running a regular expression for each library item.
+    /// Accept .NET's seven-digit fractional seconds while preserving millisecond precision.
     static func parseDate(_ raw: String?) -> Date? {
         guard var value = raw, !value.isEmpty else { return nil }
         if let dot = value.firstIndex(of: ".") {
@@ -3403,17 +3237,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         return iso8601Fractional.date(from: value) ?? iso8601Plain.date(from: value)
     }
 
-    /// Recovers a leaf's runtime from its own progress when the server omitted it.
-    ///
-    /// Only for items that report an actual playback position: that is what makes
-    /// the arithmetic exact rather than a guess, and it is also what keeps
-    /// containers out — a series' percentage counts watched episodes and carries
-    /// no position, so it infers nothing and correctly keeps no runtime.
-    ///
-    /// Bounded on both sides because dividing by a small fraction magnifies the
-    /// rounding in whatever the server rounded first, and a wildly wrong runtime
-    /// is worse than an absent one: a card that omits the duration looks
-    /// incomplete, but a card claiming "14h left" looks broken.
+    /// Infer seconds only from an actual position and partial progress. Small fractions amplify
+    /// rounding, so reject implausible runtimes.
     static func runtimeInferredFromProgress(
         position: TimeInterval?,
         fraction: Double?
@@ -3427,9 +3252,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     }
 
 
-    /// billing order. A headshot URL is built only when the person advertises a
-    /// `PrimaryImageTag`, so we never point an avatar at a guaranteed 404.
-    /// Entries without a usable id/name are dropped.
+    /// Preserve billing order. Only advertised headshots get URLs; absent tags would produce
+    /// guaranteed misses.
     private static func people(from dto: BaseItemDto, client: JellyfinClient) -> [MediaPerson] {
         guard let people = dto.People else { return [] }
         return people.compactMap { person in
@@ -3447,19 +3271,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }
     }
 
-    /// This title's wide artwork, ranked and split between the two hero screens.
-    ///
-    /// `BackdropImageTags` is an array — most movies and series carry several — but
-    /// every URL this provider built pointed at index 0, so Home and the detail page
-    /// drew the identical picture. Note that a *listing* asks the server for one tag
-    /// per image type (`ImageTypeLimit=1`, which keeps a grid's payload small), so a
-    /// card-level item legitimately has a pool of one; the single-item detail fetch
-    /// raises the limit and is where the second picture actually comes from.
-    ///
-    /// Movie and series Thumb images are landscape cards, not alternate backdrops.
-    ///
-    /// Ranking and the home/detail split are ``HeroArtworkPlanner``'s, shared with
-    /// Plex and the share so a title behaves the same way on every backend.
+    /// Listings may include only one backdrop; detail requests alternatives. Landscape Thumb
+    /// cards are not alternate backdrops.
     private static func heroArtworkSelections(
         for dto: BaseItemDto,
         client: JellyfinClient
@@ -3484,9 +3297,9 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 HeroArtworkCandidate(
                     reference: .remote(url),
                     origin: .server,
-                    // Nothing has looked at the pixels, and the server does not say.
+                    // Neither pixel inspection nor server metadata establishes
+                    // whether this image contains text.
                     text: .unknown,
-                    // The server's own order is its preference, so keep it.
                     score: -Double(index)
                 )
             )
@@ -3497,9 +3310,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 HeroArtworkCandidate(reference: .remote(url), origin: .server, text: .unknown, score: -1000)
             )
         }
-        // One picture is not a choice — say nothing and leave both heroes on the
-        // legacy ladder they already resolve, rather than restating it as an
-        // explicit selection.
+        // With one image there is no choice to make. Leave both heroes on their normal
+        // fallback paths.
         guard candidates.count >= 2 else {
             HeroArtDiagnostics.emitOnce(stage: "jf-pool", key: dto.Id) {
                 "jellyfin pool=\(candidates.count) backdropTags=\((dto.BackdropImageTags ?? []).count) "
@@ -3514,12 +3326,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         return HeroArtworkPlanner.selections(for: candidates) + landscape
     }
 
-    /// Builds an *item-owned* image URL only when the DTO actually advertises
-    /// that image, so a missing server image yields `nil` (letting the artwork
-    /// fallback chain run) instead of a URL that 404s into a blank card. The
-    /// item's own `Primary`/`Thumb`/`Logo` live in `ImageTags`; backdrops live in
-    /// `BackdropImageTags`. Series-level art (seriesPoster/fallback) is resolved
-    /// separately against `SeriesId` and intentionally not gated here.
+    /// Require an advertised tag for item-owned art so missing images fall through instead of
+    /// returning 404. Resolve series art separately.
     private static func imageURL(for dto: BaseItemDto, kind: ImageKind, maxWidth: Int, client: JellyfinClient) -> URL? {
         let tag: String?
         switch kind {
@@ -3532,12 +3340,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         return client.imageURL(itemID: dto.Id, kind: kind, maxWidth: maxWidth, tag: tag)
     }
 
-    /// Resolves the stylized title/logo art URL for the detail hero.
-    ///
-    /// For a series or movie we point at the item's own `Logo` image, but only
-    /// when it actually advertises one (`ImageTags["Logo"]`), avoiding a
-    /// guaranteed 404. For an episode or season the logo belongs to the owning
-    /// series. Keep the unversioned fallback when the feed omits its revision.
+    /// Episodes and seasons inherit the series logo. Keep an unversioned fallback when the feed
+    /// omits its revision.
     private static func logoURL(for dto: BaseItemDto, client: JellyfinClient) -> URL? {
         switch kind(forItemType: dto.`Type`) {
         case .episode, .season:
@@ -3551,27 +3355,14 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }
     }
 
-    /// Maps Jellyfin's native rating fields onto provider-agnostic ratings.
-    ///
-    /// `CommunityRating` genuinely has no knowable source. Two providers write it
-    /// — TMDb (`vote_average`) and OMDb (IMDb's user score) — and which one wins
-    /// is decided by the library's fetcher order, which only an admin can read.
-    /// So it stays an unattributed community score.
-    ///
-    /// `CriticRating` is different, and attributable. Exactly one provider in the
-    /// Jellyfin source writes it, and it takes the entry whose source is literally
-    /// `"Rotten Tomatoes"` from OMDb — the Tomatometer, never the audience score
-    /// (OMDb carries no audience figure at all, which is also why Jellyfin can
-    /// never produce a popcorn rating). The only other writer is a local NFO file.
+    /// CommunityRating depends on library fetcher order and cannot be attributed. CriticRating
+    /// represents the Tomatometer, not an audience score.
     private static func ratings(from dto: BaseItemDto) -> [ExternalRating] {
         var ratings: [ExternalRating] = []
         if let community = dto.CommunityRating {
             ratings.append(ExternalRating(source: .community, value: community, scale: .outOfTen))
         }
         if let critic = dto.CriticRating {
-            // `.percent`, not `.outOfHundred` — the Tomatometer is a percentage of
-            // positive reviews ("86%"), not a score out of 100 ("86/100"). Matches
-            // how the same score renders when it arrives via our own OMDb call.
             ratings.append(
                 ExternalRating(source: .rottenTomatoes, value: critic, scale: .percent)
             )
@@ -3604,10 +3395,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         )
     }
 
-    /// Maps a subtitle stream, attaching a delivery source for text-based
-    /// subtitles so the player can inject them into the native picker even on
-    /// direct play. Image-based subs (PGS/VOBSUB) get no text delivery source;
-    /// their engine-decoded bitmap cues keep their authored placement.
+    /// Only text subtitles get a delivery source. Engine-decoded bitmap cues retain their
+    /// authored placement.
     func map(
         subtitleStream dto: MediaStreamDto,
         itemID: String,
@@ -3642,16 +3431,13 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         )
     }
 
-    /// Fallback text-subtitle detection when the server omits
-    /// `IsTextSubtitleStream`, based on the codec token.
     private func isTextSubtitleCodec(_ codec: String?) -> Bool {
         guard let codec = codec?.lowercased() else { return false }
         return ["subrip", "srt", "ass", "ssa", "webvtt", "vtt", "mov_text", "text", "ttml", "subviewer", "sami", "smi"].contains(codec)
     }
 
-    /// Keep SubRip as SRT: Jellyfin's WebVTT conversion adds `line:90%` even to
-    /// plain dialogue, which falsely makes it source-positioned in our renderer.
-    /// Other text formats retain the existing WebVTT conversion.
+    /// Keep SubRip as SRT. Jellyfin's WebVTT conversion adds line:90% to ordinary dialogue,
+    /// falsely marking it as positioned.
     private func subtitleDeliverySource(
         itemID: String,
         sourceID: String,
@@ -3684,9 +3470,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     }
 
     private func map(remoteSubtitle dto: RemoteSubtitleInfoDto) -> RemoteSubtitle {
-        // Jellyfin's RemoteSubtitleInfo has no explicit SDH flag, so infer it from
-        // the subtitle name (word-boundary "SDH"/"HI"/"CC"/…) to feed the SDH
-        // accessibility preference client-side.
+        // Remote subtitle results lack an SDH flag. Infer it from whole-word markers in the
+        // name.
         let name = dto.Name ?? dto.ProviderName ?? "Subtitle"
         return RemoteSubtitle(
             id: dto.Id ?? "",
@@ -3812,8 +3597,6 @@ extension JellyfinProvider: WatchStateProviding {
         try await WatchMutationDeliveryAuthorization.check()
         try await setPlayed(played, itemID: itemID)
 
-        // A container/list summary can reflect the parent's new flag while the
-        // individual episode is unchanged. Confirm each leaf independently.
         for episode in before {
             let state = try await client.episodeWatchState(
                 userID: session.userID, itemID: episode.Id, parentID: itemID, kind: kind
@@ -3858,26 +3641,8 @@ extension JellyfinProvider: ContinueWatchingRemovable, ResumeStateWriting {
         }
     }
 
-    /// Writes a resume position **out-of-band** (convergence/durability path)
-    /// without disturbing any live now-playing session.
-    ///
-    /// Routes through the session-less user-data endpoint
-    /// (`POST /UserItems/{itemId}/UserData`, Jellyfin 10.9+), updating position
-    /// and recency while preserving watched state. The previous implementation reported a `stop` at
-    /// the position, which posts to `/Sessions/Playing/Stopped` and **terminates
-    /// the live session**, snapping the server's now-playing dashboard to 0:00 —
-    /// the bug this avoids. A position of `0` clears the resume point.
-    ///
-    /// On Jellyfin < 10.9 (no user-data endpoint → `404`) it falls back to the
-    /// legacy stop report so the position still converges rather than being
-    /// silently dropped (durability / never-drop). Documented caveat: on that
-    /// older-server fallback only, a convergence write can still disturb a
-    /// concurrent live session of the same title.
-    ///
-    /// Emby's user-scoped endpoint resets an omitted Played flag, so the client
-    /// reads and preserves it explicitly. A failed read or write must throw so
-    /// the outbox retries, never synthesize a stop that could terminate another
-    /// transcode on that device.
+    /// Zero clears resume. Only a Jellyfin 404 permits a legacy stop, which may disrupt live
+    /// playback. Propagate Emby failures for outbox retry.
     public func setResumePosition(_ seconds: TimeInterval, itemID: String, capturedAt: Date = Date()) async throws {
         do {
             try await client.updatePlaybackPosition(max(seconds, 0), userID: session.userID, itemID: itemID, lastPlayedAt: capturedAt)
@@ -3896,16 +3661,12 @@ extension JellyfinProvider: ContinueWatchingRemovable, ResumeStateWriting {
 // MARK: - Watchlist (Favorites)
 
 extension JellyfinProvider: WatchlistProviding {
-    /// Jellyfin has no separate "watchlist"; its first-class equivalent is the
-    /// per-user Favorites flag, which is exactly the unified Watchlist semantics
-    /// we want (a title the user marked to find again). Writes go to
-    /// `/Users/{uid}/FavoriteItems/{id}`.
+    /// The unified Watchlist maps to each user's Favorites flag.
     public func setWatchlisted(_ on: Bool, item: MediaItem) async throws {
         try await client.setFavorite(on, userID: session.userID, itemID: item.id)
     }
 
-    /// Returns the user's favourited movies & series as the Watchlist row.
-    /// Episodes are intentionally excluded so the row stays title-level.
+    /// Keep the Watchlist title-level even when individual episodes are favorites.
     public func watchlist() async throws -> [MediaItem] {
         try await mapCards(client.favorites(userID: session.userID))
     }
@@ -3914,9 +3675,6 @@ extension JellyfinProvider: WatchlistProviding {
 // MARK: - Metadata refresh
 
 extension JellyfinProvider: MetadataRefreshing {
-    /// Triggers a full server-side metadata + image refresh for the item,
-    /// replacing existing fields so corrected names/artwork propagate. Fire and
-    /// forget: the server processes it asynchronously.
     public func refreshMetadata(itemID: String) async throws {
         try await client.refreshMetadata(itemID: itemID)
     }

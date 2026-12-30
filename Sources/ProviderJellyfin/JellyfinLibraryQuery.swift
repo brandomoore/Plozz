@@ -2,14 +2,12 @@ import CoreModels
 import Foundation
 
 extension JellyfinProvider: TrackerEpisodeWindowProviding {
-    // Match the default session's per-host limit without increasing its connection pool.
+    // Match the default session's per-host limit without expanding its connection pool.
     package var trackerWindowConcurrency: Int? { 8 }
 
     package func trackerWindow(
         seriesID: String, at position: EpisodePresenceIndex.SeasonEpisode
     ) async throws -> [MediaItem] {
-        // Episode numbers are usually one-based offsets. Sparse and absolute-numbered
-        // seasons need a binary search, not a walk from the first episode.
         guard position.season >= 0, position.episode > 0 else { throw AppError.invalidResponse }
         var lower = 0
         var upper = Int.max
@@ -23,8 +21,6 @@ extension JellyfinProvider: TrackerEpisodeWindowProviding {
                   page.Items.allSatisfy({ $0.ParentIndexNumber == position.season }),
                   zip(page.Items, page.Items.dropFirst()).allSatisfy({ ($0.IndexNumber ?? 0) < ($1.IndexNumber ?? 0) })
             else { throw AppError.invalidResponse }
-            // An out-of-range offset can report zero even when a sparse season
-            // contains the requested episode. Confirm from its first page.
             if total == 0, offset > 0 {
                 guard lower == 0 else { throw AppError.invalidResponse }
                 upper = offset
@@ -63,9 +59,8 @@ extension JellyfinProvider: TrackerLibraryTitlesProviding, TrackerSeriesRosterPr
     package func trackerTitles(ids: [String], in libraryID: String) async throws -> [MediaItem] {
         let records = try await client.libraryItems(userID: session.userID, ids: ids, parentID: libraryID)
         var verified = Set(records.filter { $0.ParentId == libraryID }.map(\.Id))
-        // Some Jellyfin servers ignore ParentId when Ids is present. For virtual
-        // titles without a lineage, check that the same query excludes the view
-        // itself (a readable ID, but never its own descendant).
+        // Some servers ignore ParentId with Ids. For a title without lineage, verify the
+        // scoped query excludes the view itself, which cannot be its own child.
         if let title = records.first(where: { ($0.ParentId ?? "").isEmpty && $0.Id != libraryID }) {
             let control = [libraryID, title.Id]
             let root = try await client.libraryItems(userID: session.userID, ids: control)
@@ -76,7 +71,6 @@ extension JellyfinProvider: TrackerLibraryTitlesProviding, TrackerSeriesRosterPr
                 }
             }
         }
-        // Physical folders can differ from user views. Prove one lineage per parent.
         let groups = Dictionary(grouping: records.filter { !verified.contains($0.Id) }) { record in
             record.ParentId.flatMap { $0.isEmpty ? nil : "parent:\($0)" } ?? "item:\(record.Id)"
         }
@@ -185,7 +179,6 @@ extension JellyfinProvider: MediaLibraryQueryProviding {
     public func libraryQueryLetterIndex(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> [LibraryLetterIndexEntry] {
         if needsWatchProjection(in: containerID, kind: kind, page: page) { return [] }
         if page.usesServerCollections(for: kind) {
-            // Released servers can apply name predicates before collapsing into differently named box sets.
             return LibraryLetterIndex.deferredEntries(direction: page.sort.direction)
         }
         return try await filteredLetterIndex(in: containerID, kind: kind, sort: page.sort, filters: page.filters)

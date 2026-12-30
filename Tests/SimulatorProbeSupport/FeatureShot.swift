@@ -11,7 +11,7 @@ import FeatureHomeCore
 import FeaturePlayback
 #endif
 
-/// Test-only entry point for production views that have no navigation path yet.
+/// Test-only route into production views not yet reachable through navigation.
 struct FeatureShot: View {
     let name: String
     let mounted: () -> Void
@@ -323,7 +323,6 @@ struct FeatureShot: View {
         }
     }
 
-    // Decorative components may have neither a focus target nor an accessibility element.
     private func ready(_ content: some View) -> some View {
         content.onGeometryChange(for: Bool.self) { proxy in
             proxy.size.width > 0 && proxy.size.height > 0

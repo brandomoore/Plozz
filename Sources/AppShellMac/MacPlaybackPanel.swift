@@ -172,8 +172,6 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
     }
 }
 
-/// Identity follows the queue and spoiler policy. The engine owns elapsed time,
-/// playback state, remote command registration and cleanup on every route.
 struct MacSystemMediaUpdates: View {
     let session: MacSession
     let player: MacPlayer

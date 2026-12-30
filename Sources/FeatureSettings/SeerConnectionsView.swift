@@ -63,6 +63,7 @@ struct SeerConnectionsContent: View {
         }
         if seer.profileConnections.connections.isEmpty {
             SeerSignInForm(seer: seer)
+                .settingsSearchAnchor("seerr-profile-user")
                 #if os(iOS)
                 .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 16, trailing: 0))
                 .listRowBackground(Color.clear)
@@ -93,6 +94,7 @@ struct SeerConnectionsContent: View {
                         .settingsActionRow()
                 }
                 Button("Add account") { reconnectID = nil; adding = true }.settingsActionRow()
+                    .settingsSearchAnchor("seerr-add-account", fallbackFor: seer.profileConnections.connections.count == 1 ? ["seerr-profile-user"] : [])
             }
             .sheet(isPresented: $adding) {
                 SeerAccountEditor(seer: seer, replacing: reconnectID)
@@ -165,6 +167,7 @@ private struct SeerRequestSettings: ViewModifier {
                             }
                         }
                     }
+                    .settingsSearchAnchor("seerr-profile-user")
                 }
                 if let connection, let loaded {
                     rows(for: connection, isTV: false, options: loaded.movies, revision: revision)

@@ -17,6 +17,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import time
@@ -25,9 +26,20 @@ from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location("ci_cache", ROOT / "tools/ci-cache.py")
-CACHE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(CACHE)
+sys.path.insert(0, str(ROOT / "tools"))
+
+
+def load_tool(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / f"tools/{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+CACHE = load_tool("ci-cache")
+HOSTED = load_tool("ci-hosted")
+SHARDS = load_tool("ci-shards")
+XCODE = load_tool("select-ci-xcode")
 WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text()
 PREPARE = (ROOT / ".github/actions/ci-prepare/action.yml").read_text()
 SAVE = (ROOT / ".github/actions/ci-save/action.yml").read_text()
@@ -138,6 +150,44 @@ def run_block(source: str) -> str:
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_installed_release_wins_over_newer_rc_aliases_and_older_default(self):
+        scratch = ROOT / ".build/ci-pipeline-tests"
+        scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as directory:
+            applications = Path(directory)
+
+            def install(name):
+                app = applications / f"Xcode_{name}.app"
+                binary = app / "Contents/Developer/usr/bin/xcodebuild"
+                binary.parent.mkdir(parents=True)
+                binary.touch()
+                return app
+
+            (applications / "Xcode.app").symlink_to(install("26.6"))
+            (applications / "Xcode_27.3.app").symlink_to(install("27.3_Release_Candidate"))
+            install("27.4_beta")
+            with self.assertRaisesRegex(ValueError, "No release Xcode"):
+                XCODE.release_xcode(applications)
+            install("27.1")
+            current = install("27.2")
+            self.assertEqual(XCODE.release_xcode(applications), current / "Contents/Developer")
+
+    def test_empty_shards_and_failed_or_empty_selectors_cannot_run_the_default_suite(self):
+        with self.assertRaisesRegex(SystemExit, "empty shards"):
+            SHARDS.verify(["single"], 2)
+        with self.assertRaisesRegex(SystemExit, "empty shards"):
+            SHARDS.partition([], 1, 1)
+        for lane in ("package-tests", "hosted-focus"):
+            script = run_block(JOBS[lane]).replace("${{ matrix.shard }}", "1")
+            for selector in ("return 0", "echo incomplete; return 8"):
+                with self.subTest(lane=lane, selector=selector):
+                    result = subprocess.run(
+                        ["bash", "-e", "-c", f"python3() {{ {selector}; }}\n{script}"],
+                        cwd=ROOT / "tools/tests", capture_output=True, text=True,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn("Shard 1/", result.stdout)
+
     def test_existing_triggers_permissions_and_concurrency_are_preserved(self):
         self.assertIn(
             "on:\n  push:\n    branches: [ main ]\n  pull_request:\n  workflow_dispatch:",
@@ -149,8 +199,8 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertNotIn("pull_request_target", WORKFLOW)
         self.assertNotIn("secrets.", WORKFLOW + PREPARE + SAVE)
-        self.assertEqual(WORKFLOW.count("uses: actions/checkout@v5"), 4)
-        self.assertEqual(WORKFLOW.count("persist-credentials: false"), 4)
+        self.assertEqual(WORKFLOW.count("uses: actions/checkout@v5"), 6)
+        self.assertEqual(WORKFLOW.count("persist-credentials: false"), 6)
 
     def test_expensive_lanes_are_independent_after_preflight(self):
         self.assertEqual(set(JOBS), {"guards", *CACHE.LANES, "build-and-test"})
@@ -161,7 +211,8 @@ class WorkflowTests(unittest.TestCase):
                 self.assertIn("    needs: guards\n", block)
                 self.assertEqual(block.count("needs:"), 1)
                 self.assertIn("    runs-on: xcode-27\n", block)
-                timeout = {"app-build": 60, "package-tests": 80, "hosted-focus": 180}[lane]
+                timeout = {"app-build": 60, "package-tests": 80, "hosted-focus": 180,
+                           "hosted-iphone": 180, "hosted-mac": 180}[lane]
                 self.assertIn(f"    timeout-minutes: {timeout}\n", block)
                 self.assertIn(f"          lane: {lane}\n", block)
                 self.assertIn("uses: ./.github/actions/ci-prepare", block)
@@ -231,7 +282,7 @@ class WorkflowTests(unittest.TestCase):
             hosted_job_minutes * 60 - sum(hosted_deadlines), 10 * 60,
             "Keep setup, timeout teardown, and diagnostic uploads outside both hosted deadlines.",
         )
-        for lane in ("package-tests", "hosted-focus"):
+        for lane in ("package-tests", "hosted-focus", "hosted-iphone", "hosted-mac"):
             before_save = JOBS[lane].split("- name: Save successful trusted caches")[0]
             self.assertNotIn("if:", before_save)
         for unsafe in (
@@ -251,10 +302,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("-collect-test-diagnostics never", execution)
         self.assertIn('xcresult-summary.py verdict "$RUN_DIR/summary.json"', execution)
 
-    def test_all_macos_lanes_use_the_engine_supported_toolchain(self):
-        for lane in ("guards", *CACHE.LANES):
+    def test_only_engine_builds_require_xcode_27(self):
+        self.assertIn("    runs-on: macos-26\n", JOBS["guards"])
+        self.assertNotIn("select-ci-xcode.py", JOBS["guards"])
+        for lane in CACHE.LANES:
             with self.subTest(lane=lane):
                 self.assertIn("    runs-on: xcode-27\n", JOBS[lane])
+        self.assertLess(PREPARE.index('tools/select-ci-xcode.py >> "$GITHUB_ENV"'),
+                        PREPARE.index("xcodebuild -version"))
         for source in (JOBS["guards"], PREPARE):
             self.assertIn("xcodebuild -version", source)
             self.assertIn("xcrun swift --version", source)
@@ -263,7 +318,9 @@ class WorkflowTests(unittest.TestCase):
 
     def test_cache_hits_do_not_skip_generation_or_sdk_selection(self):
         self.assertLess(PREPARE.index("xcodebuild -version"), PREPARE.index("ci-cache.py keys"))
-        self.assertIn('tools/select-ci-tvos-simulator.py --sdk-version "$sdk_version"', PREPARE)
+        self.assertIn("inputs.lane != 'app-build' && inputs.lane != 'hosted-mac'", PREPARE)
+        self.assertIn("inputs.lane == 'hosted-iphone' && 'iphonesimulator' || 'appletvsimulator'", PREPARE)
+        self.assertIn('tools/select-ci-simulator.py --sdk "$SDK" --sdk-version "$sdk_version"', PREPARE)
         self.assertIn('PLOZZ_SIM_ID=%s\\n', PREPARE)
         self.assertLess(PREPARE.index("tools/generate-project.sh"), PREPARE.index("ci-cache.py keys"))
         self.assertLess(PREPARE.index("ci-cache.py keys"), PREPARE.index("actions/cache/restore"))
@@ -276,7 +333,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("PLOZZ_EXPERIMENTAL_BDJ", source)
 
     def test_cache_saves_are_successful_main_only_and_have_one_package_writer(self):
-        self.assertEqual(WORKFLOW.count("if: ${{ " + TRUST + " }}"), 3)
+        self.assertEqual(WORKFLOW.count("if: ${{ " + TRUST + " }}"), 5)
         self.assertEqual(SAVE.count("if: ${{ " + TRUST), 3)
         self.assertEqual(WORKFLOW.count("seed-packages: 'true'"), 1)
         self.assertIn("seed-packages: 'true'", JOBS["app-build"])
@@ -329,6 +386,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertIn(".build/test-results", JOBS["package-tests"])
         self.assertIn(".build/focus-test-results", JOBS["hosted-focus"])
+        for lane, platform in (("hosted-iphone", "ios"), ("hosted-mac", "macos")):
+            job = JOBS[lane]
+            self.assertIn(f'.build/ci-logs/{lane}\n            .build/xcresults/{platform}\n', job)
+            self.assertIn('shell: bash', job)  # Explicit bash gives Actions -eo pipefail.
+            self.assertIn(f'python3 tools/ci-hosted.py {platform} 2>&1 | tee "$PLOZZ_LOG_DIR/hosted.log"', job)
+            budget = int(re.search(r'PLOZZ_BUILD_TIMEOUT: "(\d+)"', job)[1])
+            minutes = int(re.search(r"timeout-minutes: (\d+)", job)[1])
+            self.assertGreaterEqual(minutes * 60 - 2 * budget, 15 * 60)
 
     def test_app_build_uses_explicit_private_storage_and_original_compile_flags(self):
         build = JOBS["app-build"]
@@ -377,8 +442,16 @@ class HostedRunnerTests(unittest.TestCase):
         (self.root / "tools/lib").mkdir(parents=True)
         (self.root / "Plozz.xcodeproj").mkdir()
         (self.root / "Plozz.xcodeproj/project.pbxproj").touch()
-        for name in ("run-focus-tests.sh", "run-bounded.py", "xcresult-summary.py", "lib/local-build.sh"):
-            shutil.copyfile(ROOT / "tools" / name, self.root / "tools" / name)
+        for name in ("run-focus-tests.sh", "run-bounded.py", "xcresult-summary.py", "lib/local-build.sh",
+                     "ci-hosted.py", "lib/swift_source.py", "xcbuild.sh"):
+            shutil.copy(ROOT / "tools" / name, self.root / "tools" / name)
+        for platform, folder in (("ios", "iOSPresentationTests"), ("macos", "MacPresentationTests")):
+            directory = self.root / "Tests" / folder
+            directory.mkdir(parents=True)
+            for name in HOSTED.HOSTS[platform][2]:
+                (directory / f"{name}.swift").write_text(
+                    f"class {name}: XCTestCase {{ func testFixture() {{}} }}\n// func testNotDiscovered()"
+                )
         (self.root / "tools/lib/apple-build-lease.sh").write_text(
             "acquire_apple_build_shared_lease() { :; }\ninstall_apple_build_lease_traps() { :; }\n"
         )
@@ -396,20 +469,39 @@ class HostedRunnerTests(unittest.TestCase):
             if action == "build-for-testing":
                 products = Path(sys.argv[sys.argv.index("-derivedDataPath") + 1], "Build/Products")
                 products.mkdir(parents=True, exist_ok=True)
-                (products / "PlozzFocusTests_fixture.xctestrun").touch()
+                scheme = sys.argv[sys.argv.index("-scheme") + 1]
+                (products / f"{scheme}_fixture.xctestrun").touch()
             code = "BUILD_EXIT" if action == "build-for-testing" else "TEST_EXIT"
             sys.exit(int(os.environ.get(code, "0")))
         """)
         self.executable("xcrun", """
             import json, os, sys
+            from pathlib import Path
             if sys.argv[1] == "simctl":
                 sys.exit(0)
             if os.environ.get("UNREADABLE_RESULT"):
                 sys.exit(1)
+            count = 1
+            if os.environ.get("PRESENTATION_FIXTURE"):
+                args = json.loads(Path("calls.jsonl").read_text().splitlines()[-1])
+                selected = [arg.split(":")[1].split("/") for arg in args if arg.startswith("-only-testing:")]
+                count = len(selected)
+                if sys.argv[4] == "tests":
+                    children = [dict(nodeType="Test Case", nodeIdentifier=name + "/testFixture()", result="Passed")
+                                for _, name in selected]
+                    if os.environ.get("MISSING_CLASS"):
+                        children.pop()
+                    if os.environ.get("SKIPPED_CASE"):
+                        children[0]["result"] = "Skipped"
+                    print(json.dumps(dict(testNodes=[dict(nodeType="Unit test bundle",
+                                         name=selected[0][0], children=children)])))
+                    sys.exit(0)
+                if os.environ.get("ZERO_TESTS"):
+                    count = 0
             failed = bool(os.environ.get("FAILED_RESULT"))
             print(json.dumps(dict(
-                result="Failed" if failed else "Passed", totalTestCount=1,
-                passedTests=0 if failed else 1, failedTests=1 if failed else 0,
+                result="Failed" if failed else "Passed", totalTestCount=count,
+                passedTests=0 if failed else count, failedTests=1 if failed else 0,
                 skippedTests=0, expectedFailures=0, testFailures=[]
             )))
         """)
@@ -427,6 +519,56 @@ class HostedRunnerTests(unittest.TestCase):
         path = self.bin / name
         path.write_text("#!/usr/bin/env python3\n" + textwrap.dedent(body))
         path.chmod(0o755)
+
+    def run_presentation(self, platform, **overrides):
+        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", CI="true", PRESENTATION_FIXTURE="1",
+                   PLOZZ_SIM_ID="owned-fixture-simulator" if platform == "ios" else "", **overrides)
+        return subprocess.run(
+            ["python3", "tools/ci-hosted.py", platform],
+            cwd=self.root, env=env, capture_output=True, text=True, timeout=30,
+        )
+
+    def test_presentation_suites_use_the_app_hosts_and_platform_storage_for_both_phases(self):
+        for platform, scheme, target, destination in (
+            ("ios", "PlozziOSPresentationTests", "PlozziOSPresentationTests", "platform=iOS Simulator,id=owned-fixture-simulator"),
+            ("macos", "PlozzMac", "PlozzMacTests", "platform=macOS,arch=arm64"),
+        ):
+            with self.subTest(platform=platform):
+                result = self.run_presentation(platform)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                build, execution = [json.loads(line) for line in (self.root / "calls.jsonl").read_text().splitlines()[-2:]]
+                self.assertEqual(build[build.index("-scheme") + 1], scheme)
+                self.assertEqual([build[0], execution[0]], ["build-for-testing", "test-without-building"])
+                lane = "hosted-iphone" if platform == "ios" else "hosted-mac"
+                storage = CACHE.environment(self.root, lane)
+                self.assertEqual(build[build.index("-derivedDataPath") + 1], storage["PLOZZ_DERIVED_DATA"])
+                self.assertEqual(build[build.index("-clonedSourcePackagesDirPath") + 1], storage["PLOZZ_CLONED_SOURCE_PACKAGES"])
+                for call in (build, execution):
+                    self.assertEqual(call[call.index("-destination") + 1], destination)
+                    selected = [arg for arg in call if arg.startswith("-only-testing:")]
+                    self.assertEqual(selected, [f"-only-testing:{target}/{name}" for name in HOSTED.HOSTS[platform][2]])
+                    self.assertTrue(selected)
+
+    def test_presentation_driver_failure_and_incomplete_evidence_never_pass(self):
+        for flag in ("BUILD_EXIT", "TEST_EXIT", "ZERO_TESTS", "UNREADABLE_RESULT", "MISSING_CLASS", "SKIPPED_CASE"):
+            with self.subTest(flag=flag):
+                result = self.run_presentation("macos", **{flag: "65"})
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                if flag.endswith("_EXIT"):
+                    self.assertEqual(result.returncode, 65)
+
+    def test_presentation_rejects_a_partially_executed_class_even_when_totals_agree(self):
+        source = self.root / "Tests/iOSPresentationTests/PlexPINPresentationTests.swift"
+        source.write_text(source.read_text() + "\nextension PlexPINPresentationTests { func testMissing() async {} }")
+        result = self.run_presentation("ios")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("PlexPINPresentationTests/testMissing()", result.stderr)
+
+    def test_presentation_runner_rejects_empty_selection_before_launch(self):
+        with patch.dict(HOSTED.HOSTS, macos=("PlozzMac", "PlozzMacTests", ())), patch.object(HOSTED.subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "Empty"):
+                HOSTED.run_hosted("macos")
+            run.assert_not_called()
 
     def run_runner(self, **overrides):
         env = dict(os.environ)
@@ -516,7 +658,7 @@ class AggregateTests(unittest.TestCase):
     def test_exact_compatibility_check_always_waits_for_every_lane(self):
         block = JOBS["build-and-test"]
         self.assertIn("    name: Build and test tvOS app\n", block)
-        self.assertIn("    needs: [guards, app-build, package-tests, hosted-focus]\n", block)
+        self.assertIn("    needs: [guards, app-build, package-tests, hosted-focus, hosted-iphone, hosted-mac]\n", block)
         self.assertIn("    if: ${{ always() }}\n", block)
         self.assertIn("NEEDS_JSON: ${{ toJSON(needs) }}", block)
         self.assertEqual(self.verdict(self.successes()).returncode, 0)
@@ -565,14 +707,15 @@ class CacheKeyTests(unittest.TestCase):
         self.toolchain = {
             "workspace": "/checkout/Plozz",
             "xcode": "Xcode 26.2\nBuild version 17C52",
-            "sdk": "26.2",
-            "sdk-build": "23K54",
-            "sdk-path": "/Applications/Xcode_26.2.app/SDKs/AppleTVSimulator26.2.sdk",
             "host-arch": "arm64",
             "os-build": "24G207",
             "developer": "/Applications/Xcode_26.2.app/Contents/Developer",
             "xcodegen": "Version: 2.44.1",
         }
+        for sdk in ("appletvsimulator", "iphonesimulator", "macosx"):
+            self.toolchain[f"{sdk}-version"] = "26.2"
+            self.toolchain[f"{sdk}-build-version"] = "23K54"
+            self.toolchain[f"{sdk}-path"] = f"/Applications/Xcode_26.2.app/SDKs/{sdk}26.2.sdk"
         self.revision = "a" * 40
 
     def keys(self, **overrides):
@@ -587,14 +730,18 @@ class CacheKeyTests(unittest.TestCase):
         seen = set()
         for lane in CACHE.LANES:
             paths = CACHE.build_paths(lane)
-            self.assertEqual(len(paths), len(CACHE.BUILD_PARTS))
+            self.assertEqual(len(paths), len(CACHE.DERIVED_PARTS) + 2)
             self.assertFalse(seen.intersection(paths))
             seen.update(paths)
+            private = {"hosted-iphone": ".build/xcbuild/ios-debug",
+                       "hosted-mac": ".build/xcbuild/macos-debug"}.get(lane, f".build/ci/{lane}")
             for path in paths:
-                self.assertTrue(path.startswith(f".build/ci/{lane}/"))
+                self.assertTrue(path.startswith(f"{private}/"))
                 for forbidden in ("Logs", "xcresult", "Keychain", "Provisioning", ".git", "swiftpm-cache"):
                     self.assertNotIn(forbidden, path)
-            self.assertIn(f".build/ci/{lane}/SourcePackages", paths)
+            self.assertIn(f"{private}/SourcePackages", paths)
+            self.assertIn(f"{private}/Build" if lane.startswith(("hosted-iphone", "hosted-mac"))
+                          else f"{private}/DerivedData/Build", paths)
         with self.assertRaises(ValueError):
             CACHE.build_paths("../outside")
 
@@ -640,21 +787,21 @@ class CacheKeyTests(unittest.TestCase):
     def test_key_cli_reads_toolchain_metadata_without_building_and_emits_cache_paths(self):
         values = {
             ("xcodebuild", "-version"): self.toolchain["xcode"],
-            ("xcode-select", "-p"): self.toolchain["developer"],
-            ("xcrun", "--sdk", "appletvsimulator", "--show-sdk-version"): self.toolchain["sdk"],
-            ("xcrun", "--sdk", "appletvsimulator", "--show-sdk-build-version"): self.toolchain["sdk-build"],
-            ("xcrun", "--sdk", "appletvsimulator", "--show-sdk-path"): self.toolchain["sdk-path"],
             ("uname", "-m"): self.toolchain["host-arch"],
             ("sw_vers", "-buildVersion"): self.toolchain["os-build"],
             ("xcodegen", "--version"): self.toolchain["xcodegen"],
             ("git", "rev-parse", "HEAD"): self.revision,
         }
+        for sdk in ("appletvsimulator", "iphonesimulator", "macosx"):
+            for field in ("version", "build-version", "path"):
+                values[("xcrun", "--sdk", sdk, f"--show-sdk-{field}")] = self.toolchain[f"{sdk}-{field}"]
         output = StringIO()
         with (
             patch.object(CACHE, "command", side_effect=lambda *args: values[args]) as command,
             patch.object(Path, "cwd", return_value=self.root),
             patch("sys.argv", ["ci-cache.py", "keys", "hosted-focus"]),
-            patch.dict(os.environ, GITHUB_ACTIONS="true", GITHUB_WORKSPACE=str(self.root)),
+            patch.dict(os.environ, GITHUB_ACTIONS="true", GITHUB_WORKSPACE=str(self.root),
+                       DEVELOPER_DIR=self.toolchain["developer"]),
             redirect_stdout(output),
         ):
             CACHE.main()
@@ -678,7 +825,7 @@ class CacheKeyTests(unittest.TestCase):
 
     def test_only_same_lane_configuration_can_be_a_compiled_fallback(self):
         before = self.keys()
-        for lane in ("package-tests", "hosted-focus"):
+        for lane in ("package-tests", "hosted-focus", "hosted-iphone", "hosted-mac"):
             after = self.keys(lane=lane)
             self.assertNotEqual(before["build-prefix"], after["build-prefix"])
             self.assertEqual(before["package-key"], after["package-key"])
@@ -706,6 +853,7 @@ class CacheKeyTests(unittest.TestCase):
         before = self.keys()
         names = (
             "project.yml", "tools/generate-project.sh", ".github/workflows/ci.yml",
+            "tools/ci-hosted.py", "tools/xcbuild.sh", ".github/actions/ci-prepare/mac-tests.xcconfig",
             "tools/run-tests.sh", "tools/run-focus-tests.sh", "tools/lib/swift-package-storage.sh", "tools/lib/local-build.sh",
             "Plozz.xcodeproj/project.pbxproj", "Plozz.xcodeproj/Plozz.xcscheme",
         )

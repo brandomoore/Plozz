@@ -15,8 +15,8 @@ enum TraktHistoryGroup: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// Independent files keep a pause from rewriting years of watches. Never persist
-/// authorization, username, or a closure captured by a previous sync.
+/// Separate files keep a pause from rewriting years of watches. Never persist credentials,
+/// usernames or prior sync closures.
 actor TraktHistoryCache {
     struct Entry: Sendable {
         let stamp: String
@@ -79,7 +79,7 @@ actor TraktHistoryCache {
     }
 
     func save(_ entries: [TraktHistoryGroup: Entry], scope: String, generation: UInt64) throws {
-        // A read started before a removal must not repopulate the invalidated file.
+        // A read started before removal must not repopulate an invalidated cache.
         guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
         if memoryScope == scope { memory.merge(entries) { _, new in new } }
         guard let folder = directory?.appendingPathComponent(scope, isDirectory: true), !entries.isEmpty else { return }

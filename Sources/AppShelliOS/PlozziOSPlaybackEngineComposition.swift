@@ -35,8 +35,8 @@ enum PlozziOSPlaybackEngineComposition {
                         request.playbackSource else {
                     return nil
                 }
-                // A probe reads headers; it must NOT preempt a library scan the way
-                // starting playback does.
+                // Header probes must not preempt a library scan as playback
+                // admission does.
                 let prober = PlozzigenNetworkFileStreamProber(
                     resolver: networkFileResolver.withoutPlaybackAdmission()
                 )

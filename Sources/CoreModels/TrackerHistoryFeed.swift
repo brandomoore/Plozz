@@ -1,7 +1,7 @@
 import Foundation
 
-/// A library's episode inventory and one show's roster are different endpoints
-/// (e.g. Plex section/all vs metadata/allLeaves).
+/// A library's full episode inventory and a single show's roster can use distinct endpoints, such
+/// as Plex section listings and allLeaves.
 package protocol TrackerSeriesRosterProviding: MediaProvider {
     var trackerRosterConcurrency: Int { get }
     func trackerEpisodes(seriesID: String, page: PageRequest) async throws -> MediaPage
@@ -12,16 +12,14 @@ extension TrackerSeriesRosterProviding {
 }
 
 package protocol TrackerEpisodeWindowProviding: LibraryItemBatchProviding {
-    /// Nil when the connected server does not support targeted episode reads.
+    /// Nil means the server cannot perform targeted episode reads.
     var trackerWindowConcurrency: Int? { get }
     var trackerWindowHints: TrackerWindowHints { get }
-    /// The requested episode and its immediate neighbors, or empty if the anchor is absent.
     func trackerWindow(seriesID: String, at position: EpisodePresenceIndex.SeasonEpisode) async throws -> [MediaItem]
     func trackerWindow(seriesID: String, startingAt episodeID: String, extended: Bool) async throws -> [MediaItem]
 }
 
-/// One authenticated provider's lookup hints. Never cache a missing successor:
-/// a gap or season boundary might have filled since the previous visit.
+/// Never cache a missing successor. A library gap or season boundary can fill between visits.
 package actor TrackerWindowHints {
     typealias Position = EpisodePresenceIndex.SeasonEpisode
     private var anchors: [String: (position: Position, id: String, adjacent: String?)] = [:]
@@ -55,12 +53,11 @@ package actor TrackerWindowHints {
 }
 
 package protocol TrackerLibraryTitlesProviding: MediaProvider {
-    /// Returns only titles proven to be in this viewer's requested library.
     func trackerTitles(ids: [String], in libraryID: String) async throws -> [MediaItem]
 }
 
-/// Only matching hints survive across Home refreshes. Live library permissions,
-/// episode matches and playable rows are verified again each time.
+/// Only matching hints survive refreshes. Recheck the viewer's library access, episode matches and
+/// playability on every read.
 actor TrackerFeedIndexHints {
     typealias Hints = [MediaItemKind: [String: Set<String>]]
     private weak var store: IdentityIndexSnapshotStore?
@@ -95,8 +92,8 @@ actor TrackerFeedIndexHints {
     }
 }
 
-/// One traversal of one authenticated catalog. Cache only verified rows, in memory, for
-/// this viewer and tracker revision. No tracker identifier is ever used as a playback ID.
+/// Tracker IDs identify evidence, not playable files. Verified rows belong to one authenticated
+/// catalog and tracker revision.
 public actor TrackerHistoryFeed {
     public enum Shelf: Sendable {
         case resume, nextUp, combined
@@ -140,7 +137,6 @@ public actor TrackerHistoryFeed {
         let latestActivity: Date
     }
 
-    /// Allow an isolated lookup to fail, but don't walk a whole catalogue of failing endpoints.
     private struct ReadFailures {
         private var hadFailure = false
         var libraryFailure: AppError?
@@ -177,8 +173,6 @@ public actor TrackerHistoryFeed {
         }
     }
 
-    /// Resolve a detail suggestion for just the opened series. Even an old cached
-    /// detail card has to prove it is still in this viewer's active catalogue.
     public func seriesEntry(for series: MediaItem) async throws -> MediaItem? {
         guard series.kind == .series, !series.id.isEmpty,
               series.sourceAccountID == nil || series.sourceAccountID == accountID else { return nil }
@@ -274,8 +268,8 @@ public actor TrackerHistoryFeed {
         }
         for library in eligible {
             let matches: LibraryRows
-            // Keep paging stable, but allow a retry when a partial library has no
-            // usable matches for this shelf (e.g. only Next Up finished).
+            // Preserve pagination once this shelf has usable rows. A partial read that
+            // completed only another shelf still needs a retry.
             if let cached = rows[library.id], cached.failure == nil || failures.stopped != nil
                 || cached.items.contains(where: shelf.includes) {
                 matches = cached
@@ -302,8 +296,6 @@ public actor TrackerHistoryFeed {
             collected[library.id] = matches
         }
         try await check()
-        // Every library has now contributed its movie pauses and unranked shows.
-        // Withhold ties and any card a pending show in *any* library could displace.
         if let onLeadingItems, failure == nil, let bound = remaining.map(\.latestActivity).max() {
             let visible = await history.visibleEntries(entries().filter { ($0.lastPlayedAt ?? .distantPast) > bound })
             try await check()
@@ -384,8 +376,8 @@ public actor TrackerHistoryFeed {
         }
         var candidates = Set(parents.keys)
         if hasEpisodeOnly {
-            // An episode-only ID has no indexed series key. A small catalogue discovery
-            // pass may find its actual parent; never rank successors from a partial roster.
+            // Episode-only IDs lack indexed series keys. A bounded scan can find the
+            // parent but cannot prove which episode comes next.
             do {
                 try await walk(.episode, in: library, maxPages: 5) { item in
                     guard let id = item.seriesID, !id.isEmpty else { return }
@@ -403,8 +395,6 @@ public actor TrackerHistoryFeed {
         let progress = windowWidth != nil && !hasEpisodeOnly
             ? parents.compactMapValues { history.episodeProgress(for: $0) } : [:]
         if candidates.count > 24, provider is any MediaLibraryQueryProviding, progress.isEmpty {
-            // In a small library a few pages replace dozens of show requests. Never
-            // download a large library's complete episode inventory to save requests.
             do {
                 var episodes: [String: [MediaItem]] = [:]
                 try await walk(.episode, in: library, maxTotal: 2_000) { item in
@@ -416,11 +406,8 @@ public actor TrackerHistoryFeed {
             } catch InventoryLimit.tooLarge {}
             catch AppError.notFound {}
             catch let error as AppError {
-                // Discard partial bulk pages and try the verified shows individually.
                 try failures.record(error)
                 if failures.stopped != nil { return nil }
-                // Count the failed optimization against the read budget, but a complete
-                // fallback can still prove that a shelf is empty.
                 failures.libraryFailure = nil
                 LibraryDiagnosticJournal.shared.record(.init(
                     provider: provider.kind, operation: .homeContinueWatching,
@@ -428,7 +415,6 @@ public actor TrackerHistoryFeed {
                 ))
             }
         }
-        // A mixed traversal can still fetch full 200-item pages.
         let rosterWidth = (provider as? any TrackerSeriesRosterProviding)?.trackerRosterConcurrency ?? 1
         let width = max(1, progress.count == candidates.count ? windowWidth ?? rosterWidth : rosterWidth)
         let leadingCount = candidates.count - progress.count + width * 2
@@ -505,7 +491,6 @@ public actor TrackerHistoryFeed {
             for _ in 0..<min(rosters.width, shows.count) { enqueue() }
             while let outcome = await group.nextResult() {
                 try await check()
-                // A concurrent denial still invalidates the whole shelf after a rate limit.
                 if failures.stopped != nil {
                     if case .failure(let error as AppError) = outcome, error.deniesLibraryAccess { throw error }
                     continue
@@ -533,12 +518,11 @@ public actor TrackerHistoryFeed {
                 return try await progressEntry(progress, parent: parent, in: library, history: history,
                                                using: windows, refreshed: refreshed)
             } catch AppError.invalidResponse, AppError.notFound, WindowFallback.needsRoster {
-                // A server may ignore a season or continuation cursor. Discard
-                // the window and resolve this show from its scoped roster.
                 try await check()
             }
         }
-        // A later page can change the successor. Never rank an incomplete roster.
+        // A later roster page can change the successor. Rank only after reading the
+        // complete roster.
         var projected: [MediaItem] = []
         try await roster(for: id, in: library) { item in
             projected.append(Self.enriched(item, parent: parent, history: history))
@@ -565,7 +549,9 @@ public actor TrackerHistoryFeed {
                     let page = try await windows.trackerWindow(seriesID: parent.id, startingAt: id, extended: false)
                     try await check()
                     if let first = page.first, first.seasonNumber == position.season, first.episodeNumber == position.episode {
-                        // A verified finale is not a missing anchor. Never backtrack from it.
+                        // A verified finale ends the series. Treating it as
+                        // a missing anchor would backtrack to an earlier
+                        // episode.
                         if page.count == 1, project(first)?.isPlayed == true { return nil }
                         return page
                     }
@@ -577,8 +563,6 @@ public actor TrackerHistoryFeed {
             await windows.trackerWindowHints.remember(series: parent.id, at: position, items: items)
             return items
         }
-        // A stale pause and a newer watch can point to the same episode. Use
-        // one live window for both, including a confirmed end of series.
         let targets = progress.watches.prefix(2)
         var resolved: [EpisodePresenceIndex.SeasonEpisode: [MediaItem]?] = [:]
         for position in progress.pauses {
@@ -588,7 +572,6 @@ public actor TrackerHistoryFeed {
             if let item = items?.first, item.seasonNumber == position.season, item.episodeNumber == position.episode,
                let resume = project(item), Self.resumes(resume) { return resume }
         }
-        // A newer watch on another server may not exist in this library.
         var anchor: MediaItem?
         var items: [MediaItem] = []
         for position in targets {
@@ -606,7 +589,6 @@ public actor TrackerHistoryFeed {
             break
         }
         guard let watched = anchor else {
-            // Bound sparse-library misses instead of issuing one request per watch.
             guard progress.watches.count > 2 else { return nil }
             throw WindowFallback.needsRoster
         }
@@ -626,7 +608,6 @@ public actor TrackerHistoryFeed {
                 return next
             }
             try await check()
-            // A rewatch can put many completed episodes after the latest play.
             let page = try await windows.trackerWindow(seriesID: parent.id, startingAt: cursor.id,
                                                        extended: cursor.id != watched.id)
             try await check()
@@ -667,7 +648,6 @@ public actor TrackerHistoryFeed {
                 && (child.seasonID == nil || child.seasonID == season.id) && belongs(child, to: library) {
                 var episode = child.taggingLibrary(library.id)
                 if season.seriesID == show {
-                    // A season can carry fuller series IDs than the catalog card.
                     episode.providerIDs.mergeSeriesProviderIDs(from: season.providerIDs, promotingBaseIDs: false)
                 }
                 visit(episode)
@@ -678,8 +658,6 @@ public actor TrackerHistoryFeed {
     private func titles(
         _ kind: MediaItemKind, in library: MediaLibrary, failures: inout ReadFailures, visit: (MediaItem) -> Void
     ) async throws {
-        // Cold Home is a preview, not a second background indexer. A newly
-        // published identity index triggers a fresh scoped read for later matches.
         do {
             guard let indexedIDs else { return try await walk(kind, in: library, maxPages: 5, visit: visit) }
             let hints = (indexedIDs[kind]?[library.id] ?? []).union(indexedIDs[kind]?[""] ?? [])
@@ -723,8 +701,8 @@ public actor TrackerHistoryFeed {
             }
             if !completed { return }
         }
-        // A nil library in a detail card cannot establish the index hint is still accurate.
-        // Verify against the scoped title listing, not against an account-wide history feed.
+        // Missing library metadata on a detail card cannot confirm membership. Verify
+        // against the scoped listing, not account-wide history.
         if !unresolved.isEmpty {
             try await walk(kind, in: library, until: { unresolved.isEmpty }) { item in
                 if unresolved.remove(item.id) != nil { visit(item) }
@@ -732,8 +710,8 @@ public actor TrackerHistoryFeed {
         }
     }
 
-    // Consume concurrent reads in catalog order. A denial in any in-flight
-    // batch must win over a partial result or a rate limit.
+    // Consume results in catalog order. Any in-flight denial takes precedence over partial
+    // success or rate limiting.
     @discardableResult
     private func readBatches<Input: Sendable, Output: Sendable>(
         _ inputs: [Input], fetch: @escaping @Sendable (Input) async throws -> Output,
@@ -814,8 +792,6 @@ public actor TrackerHistoryFeed {
             start = page.endIndex
             pageCount += 1
             if !page.hasMore || done() || pageCount == maxPages { return }
-            // Only speculate within the five-page cold title scan, and only
-            // once the server has confirmed both the page size and total.
             if pageCount == 1, maxPages == 5, kind != .episode, page.items.count == request.limit,
                let catalog = provider as? any MediaLibraryQueryProviding,
                (provider as? any TrackerEpisodeWindowProviding)?.trackerWindowConcurrency != nil {
@@ -832,7 +808,6 @@ public actor TrackerHistoryFeed {
     }
 
     private static func ranked(_ items: [MediaItem], limit: Int) -> [MediaItem] {
-        // Overlapping libraries can list the same playable item in this account.
         var seen = Set<String>()
         var result: [MediaItem] = []
         for item in items.sorted(by: recentFirst) where seen.insert(item.id).inserted {
@@ -856,8 +831,8 @@ public actor TrackerHistoryFeed {
         let order = EpisodeSequence.sorted(projectedRoster.filter {
             ($0.seasonNumber ?? -1) >= 0 && ($0.episodeNumber ?? 0) > 0
         })
-        // With no event dates, advance from the furthest watched ordinal. Never wrap
-        // a completed series back to its beginning or suggest another version of it.
+        // Without play dates, advance from the furthest watched ordinal. Never wrap a
+        // completed show to the start or another version.
         guard let watched = order.filter(\.isPlayed).max(by: {
             ($0.lastPlayedAt ?? .distantPast, $0.seasonNumber!, $0.episodeNumber!)
                 < ($1.lastPlayedAt ?? .distantPast, $1.seasonNumber!, $1.episodeNumber!)
@@ -871,8 +846,8 @@ public actor TrackerHistoryFeed {
 }
 
 public extension MediaProvider {
-    /// Keep server mode's native endpoint. Tracker mode has no history fallback, including
-    /// when signed out of all trackers or the catalog cannot be verified.
+    /// Tracker mode must not fall back to server history, even when signed out or unable to
+    /// verify the catalog.
     func viewerContinueWatching(
         accountID: String?, limit: Int, inLibraries libraryIDs: [String]?, separateNextUp: Bool,
         excluding excluded: Set<String> = [], traversal: TrackerHistoryFeed? = nil

@@ -29,6 +29,9 @@ simulator UUID in `PLOZZ_SIM_ID` for the selected platform. Serialize builds
 in a checkout. Keep playback muted.
 
 - `tools/check.sh` runs every fast guard without building.
+- `python3 tools/ratchet-guard.py --list timed-wait` locates production sleeps.
+  Use data or focus events for readiness. After removing delays, run
+  `python3 tools/ratchet-guard.py --update` to lower the limit.
 - Preview package selection with `tools/test-fast.sh --dry-run`. Pass named
   suites to `tools/run-tests.sh`; no names selects the full package matrix.
   Locally it runs built bundles directly, avoiding Xcode's test launcher,

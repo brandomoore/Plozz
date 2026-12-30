@@ -337,8 +337,6 @@ struct MacMusicTransport: View {
     private var large: Bool { expandedWidth != nil }
     @Environment(MacSession.self) private var session
 
-    // The three original slots are 40, 36 and 40 points wide. Keep their
-    // centers fixed and limit the circles to the nearest neighboring center.
     private var skipPitch: CGFloat { min(87, max(38, (expandedWidth ?? 0) * 0.1875)) }
     private var diameter: CGFloat? {
         guard let expandedWidth else { return nil }
@@ -384,7 +382,6 @@ struct MacMusicTransport: View {
         .disabled(player == nil)
     }
 
-    // Keep skip centers at most 87 points from Play. Wider rows grow only the outer gaps.
     private var transport: some View {
         let playing = player?.playing ?? true
         return HStack(spacing: 0) {
@@ -548,7 +545,7 @@ struct MacMiniPlayer: View {
         } label: {
             Label("Playback options", systemImage: "ellipsis").labelStyle(.iconOnly)
         }
-        // Sequoia also applies the dock's icon-only style to the menu items.
+        // macOS Sequoia propagates the dock's icon-only label style to menu items.
         .labelStyle(.titleAndIcon)
         .menuStyle(.button).menuIndicator(.hidden).help("Playback options")
     }
@@ -1550,7 +1547,8 @@ final class MacArtworkCache {
     }
 
     func rememberFallback(_ reference: ArtworkReference, in references: [ArtworkReference]) {
-        // A temporarily unreachable share must get another chance before a cached remote fallback.
+        // Retry higher-priority network shares before reusing a remote fallback cached
+        // during an outage.
         guard let index = references.firstIndex(of: reference),
               !references[..<index].contains(where: { if case .networkFile = $0 { true } else { false } }) else { return }
         fallbackChoices.setObject(NSNumber(value: index), forKey: references as NSArray)
@@ -1737,7 +1735,6 @@ final class MacArtworkCache {
         let images = await withTaskGroup(of: (Int, CGImage?).self) { group in
             for (index, candidate) in candidates.enumerated() {
                 group.addTask {
-                    // A cached cover remains visible when the viewer turns on spoiler protection.
                     let item = candidate.item.artworkLookupItem
                     let references = item.kind == .episode
                         ? item.protectedSeriesArtworkReferences(prefersPortrait: true) : candidate.references
@@ -1791,7 +1788,8 @@ final class MacArtworkCache {
             throw AppError.invalidResponse
         }
         guard blurred else { return image }
-        // Never hand the original still to a protected view, even while compositing or resizing.
+        // A spoiler-protected view must never receive the original still, even during
+        // resizing or compositing.
         let sourceImage = CIImage(cgImage: image)
         let softened = sourceImage.clampedToExtent().applyingGaussianBlur(sigma: 10)
         guard let result = blurContext.createCGImage(softened, from: sourceImage.extent) else { throw AppError.invalidResponse }
@@ -1823,7 +1821,6 @@ struct MacArtwork<Content: View>: View {
             guard prefersLandscape, let bitmap else { return (bitmap, first) }
             var choice = LandscapeChoice()
             if choice.accepts(bitmap, for: first) { return (bitmap, first) }
-            // A remembered fallback already skipped the failed references ahead of it.
             for reference in candidates.drop(while: { $0 != first }).dropFirst() {
                 guard let image = cache.cachedBitmap(reference, maxPixels: maxPixels, blurred: blurred) else { return (nil, nil) }
                 if choice.accepts(image, for: reference) { return (image, reference) }
@@ -1832,7 +1829,6 @@ struct MacArtwork<Content: View>: View {
         }
     }
 
-    // Prefer a real backdrop over the router's last-resort poster, including on a warm revisit.
     private struct LandscapeChoice {
         var poster: (image: CGImage, reference: ArtworkReference)?
 
@@ -1851,7 +1847,6 @@ struct MacArtwork<Content: View>: View {
                   retainWhileLoading: retainWhileLoading) { image, _ in content(image) }
     }
 
-    /// `unavailable` distinguishes a missing or failed logo from a pending one.
     init(url: URL?, maxPixels: Int = 560, blurred: Bool = false, fadeIn: Bool = false, retainWhileLoading: Bool = false,
          @ViewBuilder content: @escaping (_ image: Image?, _ unavailable: Bool) -> Content) {
         candidates = url.map { [.remote($0)] } ?? []
@@ -1898,8 +1893,7 @@ struct MacArtwork<Content: View>: View {
             (nil, nil)
         }
         let visible = bitmap.flatMap { prefersLandscape && selectingArtwork && $0.width <= $0.height ? nil : $0 }
-        // Keep the current library bitmap while a preferred provider image loads.
-        // Never carry it over to another source or across a spoiler-policy change.
+        // Retain artwork during an upgrade only for the same source and spoiler policy.
         let retained = resolved.flatMap { prior -> CGImage? in
             guard !current, prior.request.owner == request?.owner, prior.request.blurred == blurred,
                   prior.request.maxPixels == maxPixels, prior.request.prefersLandscape == prefersLandscape,
@@ -2008,7 +2002,6 @@ struct MacPosterReveal<Content: View>: View {
     }
 }
 
-/// Sample the clipped viewport only on delivery, without observing scrolling on every card.
 private struct MacPendingPoster: NSViewRepresentable {
     @MainActor final class Reference {
         weak var view: NSView?

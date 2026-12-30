@@ -7,7 +7,6 @@ import UIKit
 
 @testable import FeaturePlayback
 
-/// A Siri Remote press must act once, regardless of delivery route.
 @MainActor
 final class RemotePlayPauseInputTests: XCTestCase {
 
@@ -41,8 +40,6 @@ final class RemotePlayPauseInputTests: XCTestCase {
     }
 
     func testOtherPathAfterTheEchoWindowIsAFreshPress() {
-        // On device a pause arrives by command and the resume by press about a
-        // second later; that follow-up is the viewer's, not an echo.
         let clock = ManualUptime()
         let input = RemotePlayPauseInput(now: { clock.now })
         XCTAssertTrue(input.admit(.systemCommand))
@@ -158,8 +155,8 @@ final class RemotePlayPauseInputTests: XCTestCase {
     }
 
     func testContainerWithoutSharedTransportLeavesSystemPlayPauseToItsOverlay() {
-        // iOS mounts the container without the shared transport and draws its
-        // own overlay, which follows the paused intent directly.
+        // iOS uses its own overlay, which reads pause intent directly rather than mounting
+        // the shared transport.
         let model = PlayerControlsModel()
         let controller = PlayerInputViewController(
             engine: RemoteInputSpyEngine(), model: model, actions: PlayerActions()

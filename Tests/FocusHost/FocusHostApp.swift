@@ -88,8 +88,8 @@ struct FocusHostApp: App {
     var body: some Scene {
         WindowGroup {
             fixture
-                // Same process-constant tier RootView injects, so
-                // `-PlozzHardwareTier legacy` renders the legacy compositing path.
+                // Match RootView's process-wide hardware tier so the legacy launch
+                // argument exercises legacy compositing.
                 .environment(\.plozzHardwareTier, HardwarePerformanceTier.resolve())
         }
     }

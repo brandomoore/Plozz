@@ -11,17 +11,6 @@ import UIKit
 import AVKit
 #endif
 
-/// `AVPlayer`-backed implementation of `VideoEngine`.
-///
-/// This type contains all of the playback mechanics that `PlayerViewModel` used
-/// to own directly — `AVURLAsset`/`AVPlayerItem` construction, caption styling,
-/// resume seeking, the periodic time observer + report cadence, the
-/// `AVAudioSession` configuration + route-change handling, default subtitle
-/// selection, and the transcode-fallback *detection* hook — moved essentially
-/// verbatim. The orchestration around it (resolving a `PlaybackRequest`,
-/// reporting progress, deciding to re-resolve with a server transcode,
-/// downloading subtitles) stays in `PlayerViewModel`, which drives this engine
-/// through the `VideoEngine` protocol.
 @MainActor
 @Observable
 public final class NativeVideoEngine: VideoEngine {
@@ -30,10 +19,6 @@ public final class NativeVideoEngine: VideoEngine {
     public private(set) var status: VideoEngineStatus = .idle
     public private(set) var isPaused: Bool = false
 
-    /// Keep the display awake only while the player is genuinely advancing
-    /// frames. `timeControlStatus == .playing` is `false` when paused, ended, or
-    /// stalled waiting to buffer, so the screensaver/sleep is allowed in exactly
-    /// those cases — matching the cross-engine policy.
     public var preventsDisplaySleep: Bool {
         player?.timeControlStatus == .playing
     }
@@ -58,8 +43,6 @@ public final class NativeVideoEngine: VideoEngine {
 
     public private(set) var furthestObservedPosition: TimeInterval = 0
 
-    /// Furthest buffered position across the item's loaded ranges, for the scrub
-    /// bar's buffer fill. `0` when unknown.
     public var bufferedPosition: TimeInterval {
         guard let ranges = player?.currentItem?.loadedTimeRanges else { return 0 }
         var end: TimeInterval = 0
@@ -82,8 +65,6 @@ public final class NativeVideoEngine: VideoEngine {
     public var onProgress: (@MainActor () -> Void)?
     public var onFailure: (@MainActor (AppError) -> Void)?
     public var onEnded: (@MainActor () -> Void)?
-    /// Provider tracks are known synchronously; the playable audio choices are
-    /// discovered from the item. Native text emits cues; sidecars stay with the model.
     public var onTracksChanged: (@MainActor () -> Void)?
     public var onChaptersChanged: (@MainActor () -> Void)?
     public var onProbedSourceFactsChanged: (@MainActor (EngineProbedSourceFacts) -> Void)?
@@ -92,9 +73,6 @@ public final class NativeVideoEngine: VideoEngine {
 
     // MARK: Configuration
 
-    /// Subtitle appearance. The engine applies these style rules when building
-    /// the player item, and re-applies them live via ``updateSubtitleStyle(_:)``
-    /// when the viewer edits the look mid-playback.
     private var style: SubtitleStyle
     private let boostState: PlaybackVolumeBoost
     @ObservationIgnored private let gainReader: NativePlaybackGainReader?
@@ -118,39 +96,31 @@ public final class NativeVideoEngine: VideoEngine {
     @ObservationIgnored private let startsMuted: Bool
     @ObservationIgnored private let usesSystemVideoPresentation: Bool
     @ObservationIgnored private var timeObserver: (owner: AVPlayer, token: Any)?
-    /// Fences reentrant async loads. A newer load or stop invalidates every older
-    /// continuation before it can publish or start a stale player.
+    /// A newer load or stop invalidates suspended work before it can publish or start a stale
+    /// player.
     @ObservationIgnored private var loadGeneration: UInt = 0
     @ObservationIgnored private let reportInterval: TimeInterval = 10
     @ObservationIgnored private var lastReportedSecond: Int = -1
     @ObservationIgnored private var fallbackMonitorTask: Task<Void, Never>?
     @ObservationIgnored private var lifecycleDiagnostics: NativePlaybackLifecycleDiagnostics?
     @ObservationIgnored private var startupResume: NativeStartupResume?
-    /// Detects an item that decodes audio but renders **no video frames** (e.g.
-    /// HEVC AVPlayer can't display) so we can swap to the on-device engine.
     @ObservationIgnored private var missingVideoProbeTask: Task<Void, Never>?
     @ObservationIgnored private var missingVideoProbe: (item: AVPlayerItem, output: AVPlayerItemVideoOutput)?
-    /// Inspects the real container video format the moment it loads (concurrently
-    /// with playback start) so a known AVPlayer-hostile codec can swap instantly
-    /// instead of waiting out the no-frames probe.
     @ObservationIgnored private var formatInspectTask: Task<Void, Never>?
     @ObservationIgnored private var chapterMetadataTask: Task<Void, Never>?
     private var convertedVideoFormat: NativePlaybackFailure.VideoFormat?
     @ObservationIgnored private let activePictureAnalyzer: (any NativeVideoActivePictureAnalyzing)?
     @ObservationIgnored private var activePictureGeneration: UInt64 = 0
     @ObservationIgnored private var activePictureSeeks = 0
-    /// Retains the resource-loader delegate that serves injected subtitle
-    /// playlists; `AVAssetResourceLoader` holds it only weakly.
+    /// AVAssetResourceLoader retains its delegate weakly.
     @ObservationIgnored private var subtitleLoader: SubtitleInjectingResourceLoader?
     @ObservationIgnored private var streamingInitializationLoader: StreamingInitializationLoader?
     @ObservationIgnored private var nativeSubtitleOutput: NativeSubtitleCueOutput?
-    /// Off-critical-path default-subtitle pick. Runs concurrently with playback
-    /// startup so resolving the asset's `AVMediaSelectionGroup` never extends the
-    /// time-to-first-frame; cancelled on teardown so a stale selection never
-    /// applies to a replaced player item.
+    /// Resolve the selection group off the startup path and cancel on teardown so a late choice
+    /// cannot affect a replacement item.
     @ObservationIgnored private(set) var defaultSubtitleSelectionTask: Task<Void, Never>?
-    /// The legible track extracted into the owned overlay, or nil for Off/a
-    /// sidecar. Retained across item rebuilds when that track still exists.
+    /// Preserve a legible selection across rebuilds only if the track survives. Off and
+    /// sidecars use nil.
     @ObservationIgnored private var requestedLegibleTrack: MediaTrack?
     @ObservationIgnored private var audioDiscoveryTask: Task<Void, Never>?
     private enum AudioIntent { case preferred, manual(MediaTrack?) }
@@ -164,9 +134,8 @@ public final class NativeVideoEngine: VideoEngine {
     @ObservationIgnored private var endOfPlaybackObserver: NSObjectProtocol?
     #endif
     #if canImport(UIKit)
-    /// A single, stable `AVPlayerLayer`-backed surface fed by whichever
-    /// `AVPlayer` is live, so a transcode-fallback swap re-points the existing
-    /// surface instead of forcing the SwiftUI layer to rebuild it.
+    /// Rebind the same layer across player replacements so fallback does not rebuild the
+    /// SwiftUI surface.
     @ObservationIgnored private var videoOutputView: PlayerLayerView?
     #endif
     #if os(tvOS)
@@ -202,10 +171,7 @@ public final class NativeVideoEngine: VideoEngine {
 
     public let displayName = "AVPlayer"
 
-    /// The live `AVPlayer`, exposed for the AVFoundation-specific diagnostics
-    /// sampler. Engine-agnostic callers must not depend on this; a future
-    /// non-AVFoundation engine simply wouldn't offer it (diagnostics is
-    /// best-effort and non-fatal).
+    /// For AVFoundation diagnostics only. Playback callers use VideoEngine.
     public var underlyingPlayer: AVPlayer? { player }
     public var nowPlayingPlayer: AVPlayer? { player }
     public var needsBackgroundReload: Bool { false }
@@ -255,8 +221,7 @@ public final class NativeVideoEngine: VideoEngine {
         #endif
         status = .loading
         loadFailure = nil
-        // Tear down any previous player (e.g. a failed direct-play attempt being
-        // retried under a transcode) without reporting a stop.
+        // Replacing a player during fallback does not end the viewing session.
         teardownPlayer()
         #if os(tvOS)
         displayCriteria.invalidatePendingLoad()
@@ -311,8 +276,8 @@ public final class NativeVideoEngine: VideoEngine {
                 }
             } catch {
                 guard generation == loadGeneration, !Task.isCancelled else { return }
-                // Inspection is optional; let AVPlayer report the original
-                // stream's authoritative transport/format failure if it persists.
+                // Inspection is optional. Let AVPlayer report any failure of the
+                // original manifest.
                 PlozzLog.playback.error("Could not inspect the converted HLS playlist; retaining the original manifest.")
             }
             guard generation == loadGeneration, !Task.isCancelled else { return }
@@ -347,15 +312,8 @@ public final class NativeVideoEngine: VideoEngine {
             HandoffDiagnostics.emit("native ASSET route=provider-initialization-repair empty-sdtp-removed=true")
         } else if let audioURL = request.externalAudioURL {
             PlaybackTrace.note("trailer mux: extAudio present video=\(Self.itagOf(streamURL)) audio=\(Self.itagOf(audioURL))")
-            // Adaptive trailer: a video-only stream paired with a separate
-            // audio-only stream (the only way YouTube serves 1080p). AVPlayer can't
-            // take two bare URLs, and googlevideo's adaptive tracks are fragmented
-            // MP4 that AVPlayer won't play wrapped in a plain HLS segment — so mux
-            // them with an AVMutableComposition (a video track + an audio track),
-            // which AVFoundation reads natively and keeps in sync. If that fails,
-            // fall back to the plain video URL, whose failed (silent) decode
-            // re-resolves through the engine's transcode fallback to the
-            // progressive muxed (audible ~360p) stream.
+            // Adaptive trailers can supply separate picture and sound URLs. A failed
+            // composition leaves the normal playback fallback available.
             let muxItem = await makeTrailerMuxItem(videoURL: streamURL, audioURL: audioURL)
             guard generation == loadGeneration, !Task.isCancelled else { return }
             if let muxItem {
@@ -375,10 +333,7 @@ public final class NativeVideoEngine: VideoEngine {
             )
             item = AVPlayerItem(asset: asset)
         }
-        // Apply in-app subtitle styling overrides if the user set any.
         item.textStyleRules = style.textStyleRules() ?? []
-        // Drive the tvOS display into the right dynamic range (true Dolby
-        // Vision / HDR10 / HLG) for this source before playback begins.
         configureDynamicRange(for: request, item: item)
 
         let player = AVPlayer(playerItem: item)
@@ -443,22 +398,14 @@ public final class NativeVideoEngine: VideoEngine {
             return
         }
 
-        // Watch for a direct-play item that can't actually be decoded so we can
-        // transparently re-resolve via a server transcode.
         monitorForTranscodeFallback(item: item)
 
-        // Watch for an item that plays audio but renders no video (e.g. an HEVC
-        // stream AVPlayer can't display) so we can swap to the on-device engine.
-        // The system can render on HomeView without supplying decoded pixels on the phone.
+        // System presentation can render on HomeView without making decoded pixels
+        // available on the phone.
         if !usesSystemVideoPresentation { monitorForMissingVideo(item: item, request: request) }
 
-        // Auto-notify when this item plays through to its natural end so the
-        // owner can react (e.g. dismiss a finished trailer).
         observeEndOfPlayback(item: item)
 
-        // Inspect the *real* container video format as soon as it loads (in
-        // parallel — adds no startup delay) so a known AVPlayer-hostile codec can
-        // swap to the on-device engine near-instantly, before the no-frames probe.
         if !inspectsConvertedFormat && !usesSystemVideoPresentation {
             inspectVideoFormat(asset: asset, item: item, request: request)
         }
@@ -471,9 +418,7 @@ public final class NativeVideoEngine: VideoEngine {
             loadChapters(asset: item.asset, item: item, generation: generation)
         }
 
-        // The model owns selection; the suppressed native output supplies cues.
-        // Resolve the group off the startup path and retain only a selection
-        // that still exists in this request.
+        // The model owns selection. Native output supplies cues without drawing them.
         if let requested = requestedLegibleTrack,
            !request.subtitleTracks.contains(where: { $0.id == requested.id }) {
             requestedLegibleTrack = nil
@@ -525,11 +470,8 @@ public final class NativeVideoEngine: VideoEngine {
 
     // MARK: - Dynamic range / Dolby Vision display switch
 
-    /// Classifies the source's dynamic range and, on tvOS, requests the matching
-    /// display mode so the Apple TV negotiates true Dolby Vision / HDR10 / HLG
-    /// (or returns to SDR) with the panel. Per-frame metadata stays enabled even
-    /// when the provider omitted or misclassified HDR; AVFoundation applies only
-    /// metadata actually present in the stream.
+    /// Keep per-frame HDR metadata enabled even when provider classification is missing or
+    /// wrong. AVFoundation uses only stream metadata.
     private func configureDynamicRange(for request: PlaybackRequest, item: AVPlayerItem) {
         item.appliesPerFrameHDRDisplayMetadata = true
         #if os(tvOS)
@@ -540,23 +482,19 @@ public final class NativeVideoEngine: VideoEngine {
     }
 
     #if os(tvOS)
-    /// The bound surface identifies the display. A detached or not-yet-loaded
-    /// native surface must not clear another engine's display request.
+    /// Only the attached surface identifies the display. A detached engine must not clear
+    /// another engine's request.
     private func applyDisplayCriteria() {
         let window = videoOutputView?.window
         displayCriteria.attach(to: window.flatMap { Self.windowHasDisplayManager($0) ? $0 : nil })
     }
 
-    /// Clears any forced display mode so the TV isn't stranded in HDR/DoVi after
-    /// playback stops.
     private func clearDisplayCriteria() {
         displayCriteria.stop()
     }
 
-    /// Safety net: the `avDisplayManager` accessor comes from AVKit's
-    /// `UIWindow (AVAdditions)` category. If that framework somehow isn't linked,
-    /// the selector is unrecognized and calling it would crash — so verify it's
-    /// present first and degrade to a no-op (no display switch) instead.
+    /// AVKit supplies this UIWindow selector via a category. Calling it without that category
+    /// would crash.
     private static func windowHasDisplayManager(_ window: UIWindow) -> Bool {
         window.responds(to: Selector(("avDisplayManager")))
     }
@@ -564,9 +502,8 @@ public final class NativeVideoEngine: VideoEngine {
 
     // MARK: - Asset construction
 
-    /// tvOS sidecars use the owned overlay, leaving the video asset untouched.
-    /// Local files also stay native: the HLS wrapper cannot serve file segments.
-    /// Other remote sources retain subtitle injection; provider HLS stays unchanged.
+    /// tvOS renders sidecars in the overlay. Preserve provider HLS and local assets; the
+    /// injection wrapper cannot serve file segments.
     private func makeAsset(
         for request: PlaybackRequest,
         streamURL: URL,
@@ -596,20 +533,8 @@ public final class NativeVideoEngine: VideoEngine {
         return makeGainHLSAsset?(.subtitleWrapper(asset, progressive: streamURL)) ?? asset
     }
 
-    /// Builds an `AVPlayerItem` that muxes a **video-only** trailer stream with a
-    /// **separate audio-only** stream using an `AVMutableComposition` (one video
-    /// track + one audio track), so AVPlayer plays higher-quality (e.g. 1080p
-    /// H.264) YouTube trailers — which are only offered as adaptive video+audio
-    /// tracks — natively and in sync.
-    ///
-    /// Why a composition and not an HLS wrap: googlevideo's adaptive tracks are
-    /// *fragmented* MP4; wrapping the whole file as one plain HLS segment (no
-    /// `EXT-X-MAP` init segment) makes AVPlayer stall and fail to decode. As bare
-    /// `AVURLAsset`s the same fMP4 reads natively, and a composition is the
-    /// standard way to pair a picture track with a separate sound track.
-    ///
-    /// Returns `nil` if either track can't be loaded/composed, so the caller falls
-    /// back to the progressive (audible) stream rather than a broken item.
+    /// AVPlayer reads adaptive fragmented MP4 as separate assets, but can stall on a single HLS
+    /// segment without an initialization map. Compose the tracks instead.
     private func makeTrailerMuxItem(videoURL: URL, audioURL: URL) async -> AVPlayerItem? {
         subtitleLoader = nil
 
@@ -617,9 +542,6 @@ public final class NativeVideoEngine: VideoEngine {
         let videoAsset = AVURLAsset(url: videoURL)
         let audioAsset = AVURLAsset(url: audioURL)
         do {
-            // Load both assets' tracks concurrently — the unavoidable metadata
-            // (moov) fetch. Durations come from the track ranges / URL below, not
-            // the (doubled) asset duration, so we don't load `.duration` here.
             async let videoTracksLoad = videoAsset.loadTracks(withMediaType: .video)
             async let audioTracksLoad = audioAsset.loadTracks(withMediaType: .audio)
             let (videoTracks, audioTracks) = try await (videoTracksLoad, audioTracksLoad)
@@ -629,17 +551,9 @@ public final class NativeVideoEngine: VideoEngine {
                 return nil
             }
 
-            // Use each track's authoritative media `timeRange` (its real sample
-            // range) rather than the asset's container `duration`.
             let vTrackRange = try await videoTrack.load(.timeRange)
             let aTrackRange = try await audioTracks.first?.load(.timeRange)
 
-            // YouTube DASH fMP4 consistently reports ~2x the real duration in its
-            // moov (both the asset duration AND the track sample range are doubled
-            // — phantom time padded onto the end). That leaves the scrubber reading
-            // double-length and delays the natural-end auto-dismiss. The googlevideo
-            // URL carries the true length in its `dur=` query param, independent of
-            // the fMP4 metadata, so clamp every inserted range to it when present.
             let trueDuration = Self.googleVideoDurationSeconds(videoURL)
             let cap: CMTime = trueDuration.map { CMTime(seconds: $0, preferredTimescale: 600) }
                 ?? .positiveInfinity
@@ -662,8 +576,8 @@ public final class NativeVideoEngine: VideoEngine {
                     withMediaType: .audio,
                     preferredTrackID: kCMPersistentTrackID_Invalid
                 )
-                // Clamp the audio to the shorter of the real ranges so a small
-                // track-length mismatch can't extend the item past the picture.
+                // A slightly longer audio track must not extend playback past the
+                // picture.
                 let audioSpan = CMTimeMinimum(CMTimeMinimum(aTrackRange.duration, cap), videoSpan)
                 try compAudio?.insertTimeRange(
                     CMTimeRange(start: .zero, duration: audioSpan),
@@ -683,23 +597,17 @@ public final class NativeVideoEngine: VideoEngine {
         }
     }
 
-    /// Milliseconds elapsed since `start`, for diagnostic timing.
     private static func ms(since start: Date) -> Int {
         Int(Date().timeIntervalSince(start) * 1000)
     }
 
-    /// The `itag` query value of a googlevideo URL (e.g. `137`), for diagnostics;
-    /// `?` when absent.
     private static func itagOf(_ url: URL) -> String {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "itag" })?.value ?? "?"
     }
 
-    /// The true media length (seconds) from a googlevideo URL's `dur=` query
-    /// param, or `nil` when absent/unparseable. This is the authoritative video
-    /// duration YouTube stamps on the stream URL, independent of the fMP4 moov
-    /// (which YouTube DASH consistently reports at ~2x), so it's the reliable cap
-    /// for the muxed composition's length.
+    /// The googlevideo dur parameter is in seconds. Use it to cap the composition because DASH
+    /// movie headers can report twice the actual length.
     private static func googleVideoDurationSeconds(_ url: URL) -> Double? {
         guard let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "dur" })?.value,
@@ -713,8 +621,8 @@ public final class NativeVideoEngine: VideoEngine {
         for request: PlaybackRequest
     ) async -> [InjectableSubtitle] {
         #if os(tvOS)
-        // Track menus already use the provider tracks. Resolve sidecars only
-        // when the owned overlay selects them, never by repackaging the video.
+        // The provider already supplies the menu. Load sidecars on selection without
+        // repackaging the video.
         return []
         #else
         guard !request.isManifestStream else { return [] }
@@ -752,8 +660,8 @@ public final class NativeVideoEngine: VideoEngine {
 
     private func startPlayback(_ player: AVPlayer) {
         if request?.isTranscoding == true, request?.isManifestStream == true {
-            // A cold server encoder may not have the next segment ready yet.
-            // Normal rate-based playback honors AVPlayer's automatic buffering.
+            // A cold encoder may still be producing the next segment. Setting rate
+            // normally lets AVPlayer buffer.
             player.rate = Float(currentPlaybackRate)
         } else {
             player.playImmediately(atRate: Float(currentPlaybackRate))
@@ -768,10 +676,6 @@ public final class NativeVideoEngine: VideoEngine {
 
     // MARK: - Tunables
 
-    /// AVPlayer can change `rate` live with no reload, so we advertise speed.
-    /// Audio/subtitle delay are not exposed by AVPlayer in a useful way (it
-    /// owns the audio mix in the asset graph), so we honestly opt out instead
-    /// of pretending — the menu hides those rows for this engine.
     public var capabilities: PlayerEngineCapabilities { nativeGain.route.capabilities.union([.playbackSpeed, .videoZoom]) }
     public var volumeBoost: PlayerVolumeBoost { boostState.applied }
     public var spatialBoostPrompt: SpatialBoostPrompt? { boostState.prompt }
@@ -820,15 +724,13 @@ public final class NativeVideoEngine: VideoEngine {
         activePictureAnalyzer?.stop()
     }
 
-    /// Last requested speed, so a subsequent play() doesn't snap back to 1.0
-    /// (AVPlayer resets rate to 1.0 on pause and on some item transitions).
+    /// Remember the requested speed across pauses and item changes that reset AVPlayer's rate.
     @ObservationIgnored private var currentPlaybackRate: Double = 1.0
 
     public func setPlaybackSpeed(_ rate: Double) {
         let clamped = max(0.25, min(4.0, rate))
         currentPlaybackRate = clamped
-        // Only push to AVPlayer when playing — pausing then re-setting `rate`
-        // would silently un-pause the player.
+        // Writing a nonzero rate while paused would resume playback.
         if let player, !isPaused {
             player.rate = Float(clamped)
         }
@@ -886,10 +788,8 @@ public final class NativeVideoEngine: VideoEngine {
     }
 
     #if !os(macOS)
-    /// Logs audio route changes without mutating `AVAudioSession`. Calling
-    /// `setActive(true)` on an already-active session is a no-op off AirPlay,
-    /// and on AirPlay 2 (HomePods) firing it during `.routeConfigurationChange`
-    /// races tvOS's own route renegotiation and can silence playback.
+    /// Do not reactivate the session on route changes. On AirPlay 2 this can race tvOS
+    /// renegotiation and silence playback.
     private func observeAudioRouteChanges(_ session: AVAudioSession) {
         guard routeChangeObserver == nil else { return }
         routeChangeObserver = NotificationCenter.default.addObserver(
@@ -921,10 +821,6 @@ public final class NativeVideoEngine: VideoEngine {
 
     // MARK: - Transcode fallback detection
 
-    /// Polls the new player item's status; if it fails to load, notifies the
-    /// owner via `onFailure` with the classified error so it can decide whether to
-    /// surface it or re-resolve with a server transcode. Fires at most once per
-    /// load.
     private func monitorForTranscodeFallback(item: AVPlayerItem) {
         fallbackMonitorTask?.cancel()
         let monitorStart = Date()
@@ -988,17 +884,8 @@ public final class NativeVideoEngine: VideoEngine {
         return .unknown("")
     }
 
-    /// Reads the actual **video and audio** codec FourCCs from the asset's track
-    /// format descriptions and, if either is one AVPlayer can't handle (e.g. HEVC
-    /// `hev1` → black screen, Opus → silent), swaps to the on-device engine
-    /// immediately. Runs concurrently with playback start so it adds **no startup
-    /// delay**: the happy path keeps playing while this resolves (typically
-    /// sub-second, before the first frame paints), and a hostile codec swaps
-    /// near-instantly rather than after the slower no-frames probe.
-    ///
-    /// This asks the container itself rather than trusting server metadata.
-    /// Managed conversions retain actual codec/transfer evidence for error advice;
-    /// the original-file compatibility fallback remains scoped to SDR.
+    /// Inspect actual track formats alongside startup. Managed conversions use this evidence
+    /// for diagnostics; original-file codec fallback is SDR-only.
     private func inspectVideoFormat(asset: AVAsset, item: AVPlayerItem, request: PlaybackRequest) {
         formatInspectTask?.cancel()
         if request.isTranscoding, request.streamingOptions != nil {
@@ -1037,8 +924,6 @@ public final class NativeVideoEngine: VideoEngine {
         let expectsVideo = request.sourceMetadata?.video != nil
 
         formatInspectTask = Task { [weak self] in
-            // Video: an AVPlayer-hostile codec (e.g. HEVC `hev1`) plays audio over
-            // a black screen.
             if expectsVideo, let videoFourCC = await Self.firstCodecFourCC(of: asset, mediaType: .video) {
                 guard let self, !Task.isCancelled else { return }
                 PlozzLog.playback.info("Direct-play video codec FourCC: \(videoFourCC)")
@@ -1049,8 +934,8 @@ public final class NativeVideoEngine: VideoEngine {
                 }
             }
 
-            // Audio: a codec AVPlayer can't decode (Opus/Vorbis) plays video with
-            // no sound — the no-frames probe can't catch this, so check it here.
+            // Silent audio failures leave video intact, so the missing-frame probe
+            // cannot detect them.
             if let audioFourCC = await Self.firstCodecFourCC(of: asset, mediaType: .audio) {
                 guard let self, !Task.isCancelled else { return }
                 PlozzLog.playback.info("Direct-play audio codec FourCC: \(audioFourCC)")
@@ -1062,7 +947,6 @@ public final class NativeVideoEngine: VideoEngine {
         }
     }
 
-    /// Loads the first track of `mediaType`'s codec FourCC from the container.
     private static func firstCodecFourCC(of asset: AVAsset, mediaType: AVMediaType) async -> String? {
         do {
             let tracks = try await asset.loadTracks(withMediaType: mediaType)
@@ -1075,15 +959,12 @@ public final class NativeVideoEngine: VideoEngine {
         }
     }
 
-    /// HEVC tagged `hev1` (in-band parameter sets) in an MP4-family container
-    /// plays audio with a black screen on AVPlayer/VideoToolbox. `hvc1`/`avc1`
-    /// are fine. (DoVi is excluded upstream via the SDR gate.)
+    /// HEVC with in-band parameter sets (hev1) can play audio over black video on AVPlayer. Do
+    /// not reject hvc1.
     private static func isAVPlayerHostileVideoFourCC(_ fourCC: String) -> Bool {
         fourCC.lowercased() == "hev1"
     }
 
-    /// Audio FourCCs AVPlayer can't decode (Opus `Opus`, Vorbis). AAC `mp4a`,
-    /// AC-3 `ac-3`, E-AC-3 `ec-3`, ALAC, FLAC, LPCM etc. are all fine.
     private static func isAVPlayerHostileAudioFourCC(_ fourCC: String) -> Bool {
         let lowered = fourCC.lowercased()
         return lowered == "opus" || lowered.contains("vorbis")
@@ -1101,22 +982,11 @@ public final class NativeVideoEngine: VideoEngine {
     }
 
 
-    /// and decodes audio, but **no video frame ever decodes** (e.g. an HEVC stream
-    /// tagged `hev1`, or a profile VideoToolbox rejects). Because AVPlayer never
-    /// errors, the normal failure path never fires — so we attach a lightweight
-    /// `AVPlayerItemVideoOutput` and, if several seconds of playback advance with
-    /// zero decoded frames, hand off to the on-device hybrid engine (which decodes
-    /// these directly) via the standard engine-swap fallback.
-    ///
-    /// Scoped to **SDR** sources: HDR/Dolby Vision is the validated AVPlayer-only
-    /// path (and DoVi/HDR HEVC is always `hvc1`, so it never hits this), so it's
-    /// left completely untouched. The probe removes itself the moment a real frame
-    /// appears, so healthy playback pays almost nothing.
+    /// AVPlayer can advance audio without decoding video or reporting an error. Probe only
+    /// expected SDR video to avoid disturbing HDR playback.
     private func monitorForMissingVideo(item: AVPlayerItem, request: PlaybackRequest) {
         removeMissingVideoProbe()
-        // Only meaningful when the source is expected to have video.
         guard request.sourceMetadata?.video != nil else { return }
-        // Never probe HDR/Dolby Vision — protect the validated AVPlayer HDR path.
         guard HDRDisplayMode(request.sourceMetadata) == .sdr else { return }
 
         let output = AVPlayerItemVideoOutput(outputSettings: nil)
@@ -1124,9 +994,8 @@ public final class NativeVideoEngine: VideoEngine {
         missingVideoProbe = (item, output)
 
         missingVideoProbeTask = Task { [weak self] in
-            // Require this many seconds of *advancing* playback with no video frame
-            // before declaring the video undecodable (generous, to avoid tripping
-            // on slow starts / buffering).
+            // Count seconds of playback advance, not startup, buffering, pauses or seek
+            // jumps.
             let requiredAdvance: Double = 4
             var advanced: Double = 0
             var lastSeconds = Double.nan
@@ -1136,14 +1005,11 @@ public final class NativeVideoEngine: VideoEngine {
                 guard !Task.isCancelled, let self, let player = self.player,
                       player.currentItem === item else { return }
 
-                // A decoded frame appeared → video is fine; drop the probe.
                 if output.hasNewPixelBuffer(forItemTime: player.currentTime()) {
                     self.removeMissingVideoProbe()
                     return
                 }
 
-                // Only accrue progress while genuinely playing (ignore pause/seek/
-                // buffering), so the threshold reflects real played-through time.
                 guard player.timeControlStatus == .playing else { continue }
                 let now = player.currentTime().seconds
                 if now.isFinite, lastSeconds.isFinite, now > lastSeconds {
@@ -1170,11 +1036,8 @@ public final class NativeVideoEngine: VideoEngine {
         missingVideoProbe = nil
     }
 
-    /// Observes the natural end of `item` so the owner can react (e.g. dismiss a
-    /// finished trailer). `didPlayToEndTimeNotification` fires only on a clean
-    /// playthrough — never on a user-initiated stop or a failure — so it's a safe
-    /// auto-dismiss trigger. Scoped to this specific item; removed in
-    /// `teardownPlayer`.
+    /// Observe this item's natural end only. A stop or failure must not trigger automatic
+    /// dismissal.
     private func observeEndOfPlayback(item: AVPlayerItem) {
         if let endOfPlaybackObserver {
             NotificationCenter.default.removeObserver(endOfPlaybackObserver)
@@ -1191,8 +1054,6 @@ public final class NativeVideoEngine: VideoEngine {
         }
     }
 
-    /// Release media resources even when presentation or diagnostics still retain
-    /// the outgoing player. Dropping our reference alone does not stop its item.
     private func teardownPlayer() {
         nativeGain.stop()
         boostState.reset()
@@ -1225,8 +1086,8 @@ public final class NativeVideoEngine: VideoEngine {
         probedSourceFacts = nil
         subtitleLoader = nil
         streamingInitializationLoader = nil
-        // iOS 27 shows black for the next player if the item loses its subtitle
-        // output while this layer is still attached.
+        // On iOS 27, removing subtitle output before detaching the layer can leave the next
+        // player black.
         #if canImport(UIKit)
         videoOutputView?.player = nil
         #endif
@@ -1332,11 +1193,8 @@ public final class NativeVideoEngine: VideoEngine {
         }
         let target = seekTarget(seconds, item: player.currentItem)
         let time = CMTime(seconds: target, preferredTimescale: 600)
-        // `.fast` widens the tolerance so AVPlayer can snap to the nearest
-        // available keyframe and return immediately — the right behaviour for
-        // intermediate seeks in a rapid-skip burst that will be superseded by a
-        // later, exact seek. `.exact` keeps a tight 1s tolerance: exact (.zero)
-        // seeks can stall or fail on transcoded HLS, so 1s is the sweet spot.
+        // Fast seeks may snap to a nearby keyframe. Even final seeks allow one second
+        // because zero tolerance can stall transcoded HLS.
         let toleranceSeconds: Double = kind == .fast ? 5 : 1
         let tolerance = CMTime(seconds: toleranceSeconds, preferredTimescale: 600)
         if PlaybackTrace.enabled {
@@ -1352,8 +1210,6 @@ public final class NativeVideoEngine: VideoEngine {
         return clampToSeekableRange(seconds, item: item)
     }
 
-    /// Clamps a target time into the item's seekable range when one is known, so
-    /// a seek past the currently-available range doesn't error out.
     private func clampToSeekableRange(_ seconds: TimeInterval, item: AVPlayerItem?) -> TimeInterval {
         guard let ranges = item?.seekableTimeRanges, !ranges.isEmpty else { return max(0, seconds) }
         var lower = TimeInterval.greatestFiniteMagnitude
@@ -1367,8 +1223,8 @@ public final class NativeVideoEngine: VideoEngine {
         return min(max(seconds, lower), upper)
     }
 
-    /// Diagnostic: the merged [lower, upper] of the item's seekable ranges, or
-    /// [0, 0] when none are known yet. Used only by `PLZSEEK` tracing.
+    /// Diagnostic envelope of all seekable ranges, not a guarantee that every point between
+    /// them is seekable.
     private func seekableBounds(item: AVPlayerItem?) -> (Double, Double) {
         guard let ranges = item?.seekableTimeRanges, !ranges.isEmpty else { return (0, 0) }
         var lower = TimeInterval.greatestFiniteMagnitude
@@ -1405,8 +1261,6 @@ public final class NativeVideoEngine: VideoEngine {
 
     // MARK: - Subtitle / audio track selection
 
-    /// Selects the requested rendition for extraction. Replacing the output
-    /// fences the previous track's queued callbacks, including during a reload.
     private func applyLegibleSelection(for item: AVPlayerItem) {
         let track = requestedLegibleTrack
         defaultSubtitleSelectionTask?.cancel()
@@ -1424,8 +1278,8 @@ public final class NativeVideoEngine: VideoEngine {
                 return
             }
             if current?.mediaSubTypes.contains(NSNumber(value: kCMSubtitleFormatType_3GText)) == true {
-                // An active tx3g decoder can keep a removed output on tvOS 27.
-                // HLS switches must stay direct: an intermediate Off can lose paused cues.
+                // tvOS 27's tx3g decoder can retain a removed output. Switch HLS
+                // directly instead: passing through Off can lose paused cues.
                 item.select(nil, in: group)
                 await Task.yield()
                 guard !Task.isCancelled, self.player?.currentItem === item else { return }
@@ -1438,15 +1292,13 @@ public final class NativeVideoEngine: VideoEngine {
         }
     }
 
-    /// Finds the legible option AVPlayer exposes for a provider track. An
-    /// injected sidecar rendition carries the track's display title as its HLS
-    /// `NAME`, so match that first; otherwise fall back to canonicalised language
-    /// matching (`eng` ⇄ `en`) with the same forced and SDH classification.
+    /// Prefer rendition identity. Language fallback must normalize codes and preserve forced
+    /// and SDH distinctions.
     private static func legibleOption(
         for track: MediaTrack, in group: AVMediaSelectionGroup
     ) async -> AVMediaSelectionOption? {
-        // HLS displayName is localized from LANGUAGE, not the playlist NAME.
-        // Preserve same-language rendition identity before language fallback.
+        // HLS displayName localizes LANGUAGE, not NAME. Read NAME to distinguish
+        // same-language renditions.
         let nameIdentifier = AVMetadataIdentifier(rawValue: "m3u8/NAME")
         var namedOptions: [AVMediaSelectionOption] = []
         for option in group.options {
@@ -1496,7 +1348,6 @@ public final class NativeVideoEngine: VideoEngine {
             do {
                 guard let group = try await item.asset.loadMediaSelectionGroup(for: .audible),
                       !Task.isCancelled else { return }
-                // Managed renditions keep provider IDs: the model restarts the server stream.
                 let selection = request.isTranscoding ? nil : await NativeAudioSelection.read(
                     group: group, asset: item.asset, provider: request.audioTracks
                 )
@@ -1566,7 +1417,6 @@ public final class NativeVideoEngine: VideoEngine {
         try? await asset.loadMediaSelectionGroup(for: .legible)
     }
 
-    /// Selects the legible track for timed extraction, not in-app native drawing.
     public func selectSubtitleTrack(_ track: MediaTrack?) {
         requestedLegibleTrack = track
         guard let item = player?.currentItem else { return }
@@ -1577,14 +1427,12 @@ public final class NativeVideoEngine: VideoEngine {
         track.deliverySource != nil
     }
 
-    /// Retains native style rules for external presentation. In-app appearance
-    /// is applied by the shared overlay, not baked into extracted source text.
     public func updateSubtitleStyle(_ style: SubtitleStyle) {
         self.style = style
         nativeSubtitleOutput?.updateStyle(style)
     }
 
-    /// Keep a manual pick even if AVFoundation is still discovering options.
+    /// Preserve a manual choice made before AVFoundation finishes discovering tracks.
     public func selectAudioTrack(_ track: MediaTrack?) {
         guard let item = player?.currentItem else { return }
         audioIntent = .manual(track)
@@ -1625,8 +1473,6 @@ public final class NativeVideoEngine: VideoEngine {
         view.playerLayer.videoGravity = .resizeAspect
         view.player = player
         #if os(tvOS)
-        // Re-apply the pending display switch once the surface has a window
-        // (the criteria may have been computed in load() before attachment).
         view.onWindowChange = { [weak self] _ in
             self?.applyDisplayCriteria()
         }
@@ -1683,8 +1529,8 @@ extension NativeVideoEngine: PictureInPicturePresentingEngine {
 }
 #endif
 
-/// Startup resume is bounded by the owner's startup watchdog, not a timer that
-/// seeks an unready HLS item. All continuation and seek ownership stays on main.
+/// Keep continuations and seek ownership on the main actor. The startup watchdog bounds the wait;
+/// never time a seek into an unready HLS item.
 @MainActor
 final class NativeStartupResume {
     enum Result: Equatable, Sendable {
@@ -1759,8 +1605,6 @@ final class NativeStartupResume {
         return result
     }
 
-    /// A same-item transport seek replaces the startup target, not the load.
-    /// Its completion remains behind readiness and the owner's cancellation.
     func replaceSeek(
         with action: @escaping @MainActor (@escaping @Sendable (Bool) -> Void) -> Void
     ) -> Bool {
@@ -1787,7 +1631,7 @@ final class NativeStartupResume {
         guard !cancelled else { return }
         cancelled = true
         guard let revision = pendingSeekRevision else { return }
-        // This closure owns the old item, never the engine's mutable current item.
+        // Cancel the captured item's seek, never a replacement item's.
         cancelSeek()
         completeSeek(false, revision: revision)
     }
@@ -1801,8 +1645,8 @@ final class NativeStartupResume {
     }
 }
 
-/// Observes the whole item lifetime, including failures after startup's
-/// readyToPlay gate. Evidence only: notifications never stop, retry or resume.
+/// Observe failures even after readyToPlay. These notifications supply evidence only and must not
+/// drive recovery.
 final class NativePlaybackLifecycleDiagnostics {
     private let observations: [NSKeyValueObservation]
     private let notificationObservers: [NSObjectProtocol]
@@ -1893,9 +1737,6 @@ final class NativePlaybackLifecycleDiagnostics {
 }
 
 #if canImport(UIKit)
-/// A bare video surface whose backing layer is an `AVPlayerLayer`. Renders the
-/// live stream and nothing else; the shared player overlay sits above it and
-/// owns all transport UI and Siri Remote input.
 final class PlayerLayerView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
@@ -1904,8 +1745,7 @@ final class PlayerLayerView: UIView {
         set { playerLayer.player = newValue }
     }
     #if os(tvOS)
-    /// Invoked when the view moves to (or away from) a window, so the engine can
-    /// drive that window's `AVDisplayManager` for the Dolby Vision / HDR switch.
+    /// The window hosting the layer determines which display manager receives HDR criteria.
     var onWindowChange: ((UIWindow?) -> Void)?
     override func didMoveToWindow() {
         super.didMoveToWindow()

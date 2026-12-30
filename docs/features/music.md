@@ -26,6 +26,7 @@ you browse or open **Now Playing** for the full player.
    on Music Home. You can also browse **Genres** on Apple TV, iPhone and
    iPad or **Songs** on Mac.
 3. Select a song or choose **Play** or **Shuffle** on an album or playlist.
+   On Apple TV, **Play** takes focus when tracks become available.
 
 ### Keep browsing or open the full player
 

@@ -1,10 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Covers the per-profile "Autoplay next episode" toggle on `PlaybackSettings`
-/// (#22): the default is ON (the behaviour the player has always had), it
-/// round-trips per profile, an older payload decodes to ON so upgrades are
-/// unchanged, and it is genuinely independent of the Up Next card.
 final class AutoPlayNextEpisodeSettingsTests: XCTestCase {
 
     private func makeDefaults() -> (UserDefaults, String) {
@@ -44,9 +40,6 @@ final class AutoPlayNextEpisodeSettingsTests: XCTestCase {
                       "Missing field must default to ON so an upgrade behaves exactly as before")
     }
 
-    /// The point of the issue: these are two switches, not one. Every combination
-    /// has to be storable, including the previously impossible "advance, but don't
-    /// announce it" and "announce it, but don't advance".
     func testAutoPlayAndUpNextCardAreIndependent() {
         let (defaults, _) = makeDefaults()
         let store = PlaybackSettingsStore(defaults: defaults)

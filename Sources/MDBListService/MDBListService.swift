@@ -93,12 +93,12 @@ public final class MDBListService: TrackerHistorySyncReading {
     }
 
     package func homeModelKey(scope: String) -> String {
-        // A public-only reader must replace a model built before profile authorization.
+        // Replace a public-only reader when profile authorization changes.
         "\(scope)#mdblist:\(connectionRevision)"
     }
 
     public var hasSavedConnection: Bool { tokenStore.load() != nil }
-    /// A cheap render key, never an authorization check.
+    /// A render key, never proof of authorization.
     public var validatedConnectionRevision: UInt64? {
         let revision = connectionRevision
         return connection == nil ? nil : revision
@@ -255,7 +255,6 @@ public final class MDBListService: TrackerHistorySyncReading {
         ) async throws -> TrackerTokens
     ) {
         guard !disconnecting, permitsTracking() else { return }
-        // A device approval belongs to the profile, not a particular Settings view.
         switch phase {
         case .authorizing, .connecting, .savingConnection: return
         default: break
@@ -340,7 +339,8 @@ public final class MDBListService: TrackerHistorySyncReading {
                 if phase == .savingConnection { phase = .unknown }
                 return
             }
-            // A successful token exchange need not be repeated just because the display name is unavailable.
+            // A missing display name does not invalidate a successful token exchange.
+            // Reuse names only for the same identity.
             if case let .connected(username) = phase, connection?.identity == tokens.stableAccountIdentity {
                 name = username
             } else if phase == .savingConnection || (error as? AppError) == .serverUnreachable {
@@ -377,7 +377,8 @@ public final class MDBListService: TrackerHistorySyncReading {
     private func accepts(_ tokens: TrackerTokens, from store: any TrackerTokenStoring, version: UInt64) -> Bool {
         guard !Task.isCancelled, generation.current == version else { return false }
         guard store.load() == tokens else {
-            // A shared credential changed during the lookup. Never publish the previous user's name.
+            // The shared credential changed during lookup. Do not publish the previous
+            // user's name.
             invalidate()
             phase = .unknown
             onConnectionChanged?()

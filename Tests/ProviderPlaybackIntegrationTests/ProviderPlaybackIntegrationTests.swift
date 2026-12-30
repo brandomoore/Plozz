@@ -10,8 +10,8 @@ import ProviderPlex
 import ProviderSilo
 import XCTest
 
-/// Opt-in real services, real provider adapters, real authenticated resolver,
-/// and the production native engine. Normal package runs never contact servers.
+/// Real authenticated provider and engine tests require opt-in. Ordinary package runs must never
+/// contact live servers.
 @MainActor
 final class ProviderPlaybackIntegrationTests: XCTestCase {
     func testJellyfinPlayback() async throws { try await run(providerName: "jellyfin") }
@@ -23,7 +23,6 @@ final class ProviderPlaybackIntegrationTests: XCTestCase {
         guard let configPath = ProcessInfo.processInfo.environment["PLOZZ_PLAYBACK_E2E_CONFIG"] else {
             throw XCTSkip("Opt in using tools/run-provider-playback-tests.py and a private server configuration.")
         }
-        // Catch every error at this boundary: server errors/URLs can contain tokens.
         do {
             let configuration = try JSONDecoder().decode(
                 PlaybackTestConfiguration.self, from: Data(contentsOf: URL(fileURLWithPath: configPath))
@@ -70,7 +69,7 @@ final class ProviderPlaybackIntegrationTests: XCTestCase {
             }
 
             var evidence: [[String: Any]] = []
-            // Native-compatible fixture: this baseline must NOT become a transcode.
+            // This native-compatible baseline must not trigger transcoding.
             evidence.append(try await exercise(
                 provider: provider, resolver: resolver, http: http, server: server, configuration: configuration,
                 options: .init(quality: .original), resumeAt: 0, expectedCodec: nil, name: "maximum", deviceID: session.deviceID
@@ -224,14 +223,14 @@ final class ProviderPlaybackIntegrationTests: XCTestCase {
             let player = engine.underlyingPlayer
             engine.stop()
             player?.replaceCurrentItem(with: nil)
-            // Failed startup still owns a server encoding. Only this request is released.
+            // Failed startup can still own an encoding job. Release only this request's
+            // session.
             do {
                 try await provider.reportPlayback(.init(
                     itemID: request.item.id, playSessionID: request.playSessionID,
                     positionSeconds: position, isPaused: true
                 ), event: .stop)
             } catch {
-                // The lease remains until explicit encoding release is acknowledged.
                 HandoffDiagnostics.emit("e2e STOP_REPORT_FAILED provider=\(provider.kind.rawValue)")
             }
             await (provider as? any StreamingQualityProviding)?.releaseStreamingSession(request)
@@ -410,8 +409,8 @@ actor PlaybackTestHTTPClient: HTTPClient {
     }
 }
 
-/// Dedicated test login only. Refuse token rotation rather than spend a refresh
-/// token without persisting its replacement back into the owner's Keychain.
+/// Dedicated login only. Refuse rotation because the fixture cannot persist a replacement refresh
+/// token to the owner's Keychain.
 private struct PlaybackTestSiloCredentialStore: RotatingCredentialStoring {
     let raw: String
     let revision: CredentialRevision

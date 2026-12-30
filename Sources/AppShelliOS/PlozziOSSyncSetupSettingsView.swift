@@ -182,7 +182,8 @@ struct PlozziOSSyncSetupSettingsView: View {
                 )) {
                     Label("iCloud Sync", systemImage: "icloud")
                 }
-                .disabled(appModel.cloudSyncStatus.isRecovering).settingsSearchAnchor("icloud-sync")
+                .disabled(appModel.cloudSyncStatus.isRecovering)
+                .settingsSearchAnchor("icloud-sync", fallbackFor: appModel.syncSetup.isEnabled ? [] : ["sync-channel-schedules"])
                 if appModel.syncSetup.isEnabled {
                     HStack {
                         SyncStatusLine(provider: syncStatusProvider)

@@ -42,13 +42,6 @@ import MALService
 import TopShelfKit
 import UIKit
 
-/// The app's composition root and single source of truth for session state.
-///
-/// Owns the **multi-account** model: it persists a list of `Account`s through
-/// `AccountStore` (token per account in the Keychain), drives the
-/// `SessionStateMachine`, and resolves the right `MediaProvider` per account via
-/// a `ProviderRegistry`. `RootView` observes `state` and renders exactly one
-/// screen per case.
 @MainActor
 @Observable
 public final class AppState {
@@ -130,7 +123,7 @@ public final class AppState {
         viewer: { [weak self] in self?.topShelfViewer }
     )
 
-    /// Browsing locks suspend credentials, but don't select another shelf owner.
+    /// A browsing lock suspends credentials without changing which viewer owns Top Shelf.
     var topShelfDisplayOwner: Data? {
         let selected = accountsProviders.activeAccountIDs
         let accounts = accountsProviders.navigationAccounts.sorted { $0.id < $1.id }
@@ -140,8 +133,6 @@ public final class AppState {
                                trackerScope: accountsProviders.trackerWatchHistory.exportScope)
     }
 
-    /// Retire caches for deleted profiles, changed server identities and removed
-    /// credentials. An unresolved roster isn't evidence that a viewer was deleted.
     private var topShelfRetainedOwners: Set<Data>? {
         guard accountsProviders.hasResolvedAccounts, profilesModel.sourceMembershipsPrepared,
               profilesModel.unconfirmedAccountSelectionProfileIDs.isEmpty else { return nil }
@@ -169,12 +160,12 @@ public final class AppState {
         let selected = accountsProviders.activeAccountIDs
         guard !selected.isEmpty, selected == Set(accountsProviders.activeAccountIDs(forProfile: profileID))
         else { return nil }
-        // Observe the signal even when the effective Plex tokens (not observable)
-        // are still pending, so their eventual resolution reopens publication.
+        // Plex token resolution is not observable. Read the generation even while tokens
+        // are pending so publication can resume.
         let generation = plexHomeUsers.plexIdentityGeneration
         let resolved = accountsProviders.resolvedActiveAccounts.map(\.account)
-        // Home can temporarily render a partial account set while a credential is
-        // unavailable. Do not export cached titles or fall back to a household account.
+        // Home can render a partial account set, but exporting cached or household titles
+        // while a viewer credential is missing risks showing another user's library.
         guard Set(resolved.map(\.id)) == selected else { return nil }
         return .init(homeScope: HomeRuntimeScope.homeScopeKey(
             profileID: profileID, accounts: resolved, plexIdentityGeneration: generation,
@@ -212,8 +203,8 @@ public final class AppState {
         appAdmission.consumeLiveTVEntryIntent()
     }
 
-    /// Call only after a user-requested playlist/free-channel setup succeeds.
-    /// Records admission and reveals Live TV without changing the current destination.
+    /// Record standalone admission only after playlist or free-channel setup requested by the
+    /// viewer succeeds.
     @discardableResult
     public func recordSuccessfulIPTVSetup() -> Bool {
         let accepted = appAdmission.recordStandaloneChoice(isAvailable: Self.isStandalonePlaybackAvailable)
@@ -221,26 +212,13 @@ public final class AppState {
         return accepted
     }
 
-    /// Provider chosen for the add-account flow currently in progress, so that
-    /// cancelling Quick Connect returns to *that* provider's server picker
-    /// rather than the provider chooser. `nil` starts the flow at the chooser.
     public private(set) var pendingOnboardingProvider: ProviderKind?
     @ObservationIgnored public private(set) var pendingIPTVPlaylist: LiveTVPlaylistSource?
     @ObservationIgnored public private(set) var pendingIPTVAccount: Account?
-    /// Additional server identity being added from a profile's "Watching as"
-    /// page. Carries enough context to select the new account after persistence.
     private var pendingAdditionalUser: (serverKey: String, profileID: String)?
 
-    /// A Top Shelf deep link (`plozz://item/<id>`) waiting to be opened.
-    ///
-    /// Deliberately a **separate observable object handed down by reference**
-    /// rather than a property here threaded down as a `Binding`. A view that
-    /// stores such a binding is invalidated whenever its source publishes: on
-    /// device that re-ran `HomeTab.body` 1,619 times in 50 seconds while the
-    /// value never left `nil`, rebuilding the navigation stack and every pushed
-    /// detail page each time, until the watchdog killed the app. A `let`
-    /// reference is stable, so only the one leaf view that actually reads
-    /// ``PendingPlayRequest/itemID`` takes the invalidation.
+    /// Passing a binding through Home invalidates the navigation stack on unrelated updates.
+    /// Keep the request observable only at the consuming leaf.
     @ObservationIgnored public private(set) lazy var pendingPlay = PendingPlayRequest(
         currentScope: { [weak self] home in
             guard let scope = self?.mediaLinkScope, scope.home == home else { return nil }
@@ -265,50 +243,26 @@ public final class AppState {
                      hiddenLibraries: profileSettings.homeLibraryVisibilityModel.visibility.disabledKeys)
     }
 
-    /// Drives the app to a named screen for an automated capture run. Held by
-    /// reference for the same reason as ``pendingPlay``: only the leaf that
-    /// reads it should be invalidated when it changes. Inert outside DEBUG.
     public let screenshotDirector = ScreenshotDirector()
 
-    /// Per-profile settings facet. Owns the settings sub-models rebuilt when the
-    /// active profile changes so switching profiles swaps the active
-    /// theme/spoiler/caption/diagnostics state cleanly. Views depend on this
-    /// narrow collaborator (`appState.profileSettings.themeModel`) rather than
-    /// widening `AppState`'s observable surface. When the caller injects models
-    /// (tests), they're used as-is and not rebuilt.
     public let profileSettings: ProfileSettingsModel
 
-    /// Opt-in, off-by-default consent for sending anonymised crash reports.
-    /// Deliberately **app-wide** (created once, never rebuilt per profile) and
-    /// stored under an un-namespaced key — crash reporting is a device/app-level
-    /// choice, not a per-profile persona. See `CrashReportingSettings`.
+    /// Crash reporting consent belongs to the app on this device, not to the active profile.
     public let crashReportingModel = CrashReportingSettingsModel()
 
-    /// Household-wide (Step 6) user override of the metadata provider roles/order.
-    /// App-wide like the enrichment pipeline itself (a share and its scan are
-    /// household-global), so created once and stored under an un-namespaced key.
     public let metadataProviderSettingsModel = MetadataProviderSettingsModel()
 
-    /// Household-wide (Step 6) metadata/artwork cache byte budgets. Device-level,
-    /// created once.
     public let cacheBudgetSettingsModel = CacheBudgetSettingsModel()
 
-    /// Household-wide (Step 9) optional user-supplied TMDB API key (bring-your-own-key).
-    /// Created once and stored in the household Keychain; drives the Settings opt-in,
-    /// verify, and remove flow. App-wide like the provider settings it rides on.
     public let tmdbUserKeyModel: TMDBUserKeyModel
 
-    /// The household's profiles + active selection. Owned at the app level and
-    /// layered on top of the multi-account core.
     public let profilesModel: ProfilesModel
     @ObservationIgnored
     public private(set) lazy var familyGuidance = FamilyGuidanceService(
         accounts: accountsProviders, profiles: profilesModel, plexHome: plexHomeUsers
     )
-    /// Generic durable title identity for Plozz-owned profile state.
     public let mediaAliasLedger: MediaAliasLedgerModel
     public let transientStatusPresenter = TransientStatusPresenter()
-    /// Profile-scoped, local-first universal Watchlist source of truth.
     public let universalWatchlist: WatchlistModel
     public let runtimeFeatureFlags: RuntimeFeatureFlags
     @ObservationIgnored
@@ -342,68 +296,40 @@ public final class AppState {
     @ObservationIgnored
     public var universalWatchlistIdentityUpdateTask: Task<Void, Never>?
 
-    /// The app-scoped audio playback engine. Created **once** and shared across
-    /// profile switches so there's only ever a single `AVQueuePlayer` — otherwise
-    /// switching profiles (which rebuilds the tab subtree) would spin up a second
-    /// controller and leave the previous profile's track audibly playing. Stopped
-    /// on profile switch so a new profile starts silent.
+    /// Share one player across tab rebuilds and stop it on profile changes so the previous
+    /// viewer's audio cannot keep playing.
     public let audioController = AudioPlaybackController()
 
-    /// Accounts just added in the current add flow whose libraries the
-    /// "choose your libraries" step should offer. `RootView` renders that step
-    /// from this; empty when none is pending.
     public private(set) var pendingLibrarySelectionAccountIDs: [String] = []
 
-    /// How to continue onboarding once the library step is confirmed. Carries the
-    /// first-run decision (profile-setup detour vs. straight to the app) and
-    /// whether a freshly-picked Plex identity still needs applying afterward.
     private struct PendingOnboardingContinuation {
         var isFirstRun: Bool
         var applyPlexIdentity: Bool
     }
     private var pendingOnboardingContinuation: PendingOnboardingContinuation?
 
-    /// When a multi-server Plex sign-in needs a Home-user pick, the chosen
-    /// binding is applied to every one of these newly-added Plex accounts (they
-    /// share the same Home users). Empty for single-account / Jellyfin adds.
+    /// All servers added in one Plex sign-in share the same Home roster and must receive the
+    /// same viewer binding.
     private var pendingPlexUserApplyToAccountIDs: [String] = []
 
-    /// Provider-agnostic external-ratings enrichment (IMDb/RT/Metacritic via
-    /// OMDb when a key is configured; otherwise a no-op). Injected into item
-    /// detail so ratings are fetched async without blocking the screen.
     public let ratingsProvider: any ExternalRatingsProviding
 
-    /// Trakt sync: owns the connection lifecycle for Settings and exposes the
-    /// scrobbler the player uses to sync watches to the user's Trakt history.
-    /// A no-op when no Trakt client credentials are configured.
     let trackers: TrackerServices
     public let traktService: TraktService
 
-    /// Simkl sync: device-code OAuth + history scrobble. Mirrors Trakt's pattern.
     public let simklService: SimklService
     public let wetrakrService: WetrakrService
     public let mdbListService: MDBListService
     public let publicMetaDBService: PublicMetaDBService
 
-    /// Seerr (Overseerr / Jellyseerr) discovery: backs the Home hero's featured
-    /// seam (`trending`) and the Settings connect flow. Inert until the user
-    /// saves a server URL + API key.
     public let seerService: SeerService
 
-    /// AniList sync: token-entry OAuth + GraphQL list update (anime only).
     public let anilistService: AniListService
 
-    /// MyAnimeList sync: device-code OAuth + list update (anime only).
     public let malService: MALService
 
-    /// Last.fm music scrobbling: on-device desktop-auth poll + track.scrobble.
-    /// User-scoped (not tied to a media provider); its scrobbler is fanned into
-    /// the audio controller so listening in Plozz shows up on the user's Last.fm.
     public let lastfmService: LastFmService
 
-    /// The handler behind every card's press-and-hold context menu. Lazily
-    /// created so it can capture `self`; resolves the owning provider per item
-    /// and performs watched-state (and future) actions against the server.
     @ObservationIgnored
     public private(set) lazy var mediaItemActionHandler: any MediaItemActionHandling =
         MediaItemActionCoordinator(
@@ -497,11 +423,8 @@ public final class AppState {
             droppedShows: .shared
         )
 
-    /// Durable cross-server watch-state outbox + reconciler. Persists each watch
-    /// mutation's intent to disk before the network call and drains it on launch /
-    /// foreground / reachability so a watch made while a server was asleep (or the
-    /// app offline) still converges every server + Trakt. One reconciler is retained
-    /// per profile so a returning profile never creates a competing writer.
+    /// Keep one reconciler per profile so switching away and back cannot start competing
+    /// writers for the same durable outbox.
     @ObservationIgnored
     private var watchReconcilers: [String: WatchStateReconciler] = [:]
     @ObservationIgnored private var watchRetryIsActive = true
@@ -519,18 +442,12 @@ public final class AppState {
         return created
     }
 
-    /// Per-profile offline-download registries (durable, non-evictable), created
-    /// lazily and kept per profile so switching profiles never crosses catalogs —
-    /// the same isolation discipline as `watchReconcilers`.
     @ObservationIgnored
     private var offlineDownloadRegistries: [String: DownloadedMediaRegistry] = [:]
     @ObservationIgnored
     private let downloadStorageLocator: any DownloadStorageLocating =
         PlatformDownloadStorageLocator()
 
-    /// The offline-playback resolver for the active profile, injected into the
-    /// player so a completed download plays from disk. `nil` when durable state is
-    /// unavailable (the player then behaves exactly as if offline never existed).
     public var offlinePlaybackResolver: (any OfflinePlaybackResolving)? {
         guard let durableLocalStateStore else { return nil }
         let profileID = profilesModel.activeProfileID
@@ -564,8 +481,6 @@ public final class AppState {
         )
     }
 
-    /// Builds the reconciler with profile-scoped durable state and an applier that
-    /// resolves providers / tracker scrobblers live on the main actor.
     private func makeWatchReconciler(
         profileID: String
     ) -> WatchStateReconciler {
@@ -622,13 +537,8 @@ public final class AppState {
                 }
             },
             allAccountIDs: { [weak self] in
-                // The set the identity index actually warms and that Home/Search
-                // fan out over — `homeAccounts` (the active accounts, with the
-                // primary fallback). Using *all* signed-in accounts here would list
-                // inactive accounts the index never warms, so `notYetIndexed` could
-                // never empty (expansion perpetually "inconclusive" until the retry
-                // cap) and episode expansion would probe servers outside the active
-                // profile. Scope must match what gets indexed.
+                // Probe only accounts the index warms. Inactive accounts are
+                // outside this profile and would keep expansion inconclusive.
                 await MainActor.run {
                     guard let self, self.profilesModel.activeProfileID == profileID else { return [] }
                     if let scope = WatchMutationDeliveryAuthorization.current?.serverScope {
@@ -682,8 +592,6 @@ public final class AppState {
         )
     }
 
-    /// Drains the watch-state outbox. Safe to call repeatedly (no-op when empty);
-    /// invoked on launch, on foreground, and after a watch mutation is enqueued.
     public func drainWatchOutbox() {
         let reconciler = watchReconciler
         Task { await reconciler.drain() }
@@ -760,8 +668,6 @@ public final class AppState {
         drainWatchOutbox()
     }
 
-    /// The outbox's not-yet-confirmed mutations, so the Home Continue Watching row
-    /// can reflect in-app plays the servers haven't recorded yet (r8-cw-outbox-patch).
     public func pendingWatchMutations() async -> [WatchMutation] {
         let profileID = profilesModel.activeProfileID
         let pending = await watchReconciler.snapshot().pending
@@ -773,10 +679,6 @@ public final class AppState {
         }
     }
 
-    /// Recently-applied in-progress resume writes (keyed by `"accountID:itemID"`),
-    /// so Home's Continue Watching overlay can clamp a server's drain-time timestamp
-    /// inflation back down to the play's real time — the offline-drained-Plex-resume
-    /// re-float fix. Short-lived (see ``WatchStateReconciler`` `resumeRecencyTTL`).
     public func appliedWatchRecency() async -> [String: AppliedResumeRecord] {
         let profileID = profilesModel.activeProfileID
         let recency = await watchReconciler.snapshot().appliedRecency
@@ -788,10 +690,6 @@ public final class AppState {
         }
     }
 
-    /// Records a watch mutation's intent durably (stale-suppressed + coalesced) and
-    /// immediately attempts to drain it. The single entry point the action
-    /// coordinator and player use so every watch fans out to all servers + Trakt and
-    /// survives relaunch.
     public func enqueueWatchMutation(_ mutation: WatchMutation) {
         let reconciler = watchReconciler
         let mutation = reconciler.preparingSourceDelivery(mutation.bindingServerScope(accountsProviders.watchMutationServerScope))
@@ -801,9 +699,8 @@ public final class AppState {
         }
     }
 
-    /// Capture before playback starts, never after the player's asynchronous stop.
-    /// The outbox belongs to the launching viewer even if another profile now
-    /// occupies the same server account (for example a different Plex Home user).
+    /// Bind the outbox before playback. A delayed stop still belongs to the launching viewer,
+    /// even if another Plex Home user now shares the account.
     func makePlaybackWatchBridge() -> WatchOutboxBridge {
         let reconciler = watchReconciler
         let profileID = profilesModel.activeProfileID
@@ -873,16 +770,11 @@ public final class AppState {
         )
     }
 
-    /// Queues the final convergence mutation before ending the live session, so
-    /// an old progress checkpoint cannot drain over the just-finished episode.
-    /// Synchronous shell actions only; ordinary player callbacks use their captured
-    /// `makePlaybackWatchBridge()` instead of resolving the current viewer here.
+    /// Queue the final position before releasing the live session or an older checkpoint can
+    /// overwrite it. Asynchronous callbacks need the launch-time bridge.
     public func finishLiveWatchSession(accountID: String?, itemID: String, watchedPercent: Double, mutation: WatchMutation?, item: MediaItem? = nil) {
         let reconciler = watchReconciler
         let mutation = mutation.map { reconciler.preparingSourceDelivery($0.bindingServerScope(accountsProviders.watchMutationServerScope)) }
-        // (a) Index state captured at the moment of stop — the value the fan-out
-        // actually saw. If crossServer=0 here, the index never warmed a union for
-        // any title, so the stop's targets could only be origin-only.
         FanoutDiagnostics.emit(FanoutDiagnostics.indexStateLine(identityIndex.identitySnapshotStore.current, phase: "stop-index"))
         publishOptimisticWatchState(itemID: itemID, mutation: mutation, watchedPercent: watchedPercent, item: item)
         Task {
@@ -890,33 +782,14 @@ public final class AppState {
         }
     }
 
-    /// Optimistically reflect the just-ended playback across every visible surface
-    /// the instant the player dismisses, so the user never sees a stale card after
-    /// Back. The id set is every server's own item id in the shared source of truth
-    /// (the mutation's `targets`, already unioned from the eager identity index when
-    /// the stop mutation was built) plus the played item id itself. Routed through
-    /// the same optimistic ``MediaItemMutation`` path press-and-hold "Mark watched"
-    /// uses, so Home/Detail/Search all update immediately. Purely additive: it never
-    /// blocks or replaces the durable fan-out enqueued alongside.
-    ///
-    /// Two cases:
-    ///  - **Finish** (`played == true`): flip the watched badge everywhere and clear
-    ///    the resume bar (`resumePosition 0`, `playedPercentage 1`).
-    ///  - **Partial watch** (a resume position, no `played`): surface the new resume
-    ///    position + fraction so the detail "Resume" affordance and the row tile's
-    ///    progress bar update in place — the "watched 4 min, pressed Back, page still
-    ///    looks untouched" bug. `watchedPercent` (0...100) becomes the `0...1`
-    ///    fraction `PosterCardView` reads.
+    /// Playback reports 0–100; cards expect a 0–1 fraction. A finished play has zero resume
+    /// position but full progress.
     private func publishOptimisticWatchState(itemID: String, mutation: WatchMutation?, watchedPercent: Double, item: MediaItem? = nil) {
         if mutation?.played == true, let item { DroppedShowsModel.shared.noteEpisodeWatched(item) }
         guard let mutation, !mutation.targets.isEmpty,
               !profileSettings.playbackModel.settings.trackerOnlyWatchHistory else { return }
         var ids = Set(mutation.targets.map(\.itemID))
         ids.insert(itemID)
-        // Account-scope the optimistic post to the exact (account,item) copies the
-        // fan-out targeted. Without this the bare `itemID` set would false-match a
-        // different title that happens to share a Plex ratingKey on another server,
-        // flipping the wrong card's badge / resume bar / recency.
         let scoped = Set(mutation.targets.map(\.id))
         if mutation.played == true {
             MediaItemMutation(itemIDs: ids, scopedItemIDs: scoped, played: true, resumePosition: 0, playedPercentage: 1, item: item).post()
@@ -928,12 +801,6 @@ public final class AppState {
 
     // MARK: - Eager identity index (single source of truth for cross-server sources)
 
-    /// The eager cross-server identity index, extracted into its own
-    /// single-responsibility facet. Owns the `identity → sources` index, its warm
-    /// lifecycle, the persisted store, and the observed `identitySnapshot`. Depends
-    /// on `AppState` only through injected closures (active accounts, active
-    /// namespace, and a post-publish outbox re-drain). Lazily built so it can
-    /// capture `self` for those closures, mirroring `mediaItemActionHandler`.
     @ObservationIgnored
     public private(set) lazy var identityIndex: IdentityIndexModel = IdentityIndexModel(
         activeAccounts: { [weak self] in self?.accountsProviders.homeAccounts ?? [] },
@@ -948,14 +815,10 @@ public final class AppState {
         }
     )
 
-    /// Coordinates non-critical post-launch background work until Home's
-    /// initial live rows settle (or a bounded fallback timer expires).
     @ObservationIgnored public let startupBackgroundWorkGate: StartupBackgroundWorkGate
     @ObservationIgnored private var isBootstrapping = false
     @ObservationIgnored private nonisolated(unsafe) var deferredBootstrapTasks: [Task<Void, Never>] = []
 
-    /// App-lifetime main-thread responsiveness probe (dev-only; nil unless
-    /// `PLZXMEM=1`). Held so it lives as long as the app state.
     @ObservationIgnored
     private var perfHitchProbeTask: Task<Void, Never>?
     @ObservationIgnored
@@ -963,24 +826,12 @@ public final class AppState {
 
     private var machine = SessionStateMachine()
 
-    /// The accounts + providers hub — owns the account store, provider registry,
-    /// signed-in `accounts`, the active-account subset, and all provider
-    /// resolution. The Plex-home-user / media-share / profile-flow / household
-    /// concerns sit downstream of this hub. Its Plex-override token/credential
-    /// seams and media-share preferred-keys hook are wired in `init`.
     public let accountsProviders: AccountsProvidersModel
 
-    /// Cross-device Sync & Setup (feature-flagged; OFF by default).
     public let syncSetup: SyncSetupService
 
-    /// CloudKit "Stage 1" auto-sync of the NON-SECRET household config (server
-    /// descriptors, profiles, per-profile settings + membership) across one Apple
-    /// ID's devices, multiplexed with the durable media identity/state channel onto
-    /// the SAME `CKSyncEngine` (Apple permits exactly one active engine per private
-    /// database — see `CloudConfigSyncService`'s multiplexing doc comment). Lazily
-    /// built so its config<->apply closures can capture `self`. Gated at runtime on
-    /// `SyncSetupFeatureFlag`; a no-op until enabled. `nil` only if no writable
-    /// state location can be resolved. See `AppState+CloudSync`.
+    /// Household configuration and media state share one CKSyncEngine per private database.
+    /// Pairing secrets stay out of CloudKit records.
     @ObservationIgnored
     public private(set) lazy var cloudSync: CloudConfigSyncService? = Self.makeCloudSync(for: self)
 
@@ -1005,55 +856,38 @@ public final class AppState {
     @ObservationIgnored
     var liveTVPortableSyncLifecycle: LiveTVPortableSyncLifecycle?
 
-    /// Debounces bursts of local config edits into a single cloud publish.
     @ObservationIgnored
     var cloudPublishTask: Task<Void, Never>?
 
     @ObservationIgnored
     var launchCloudTask: Task<Void, Never>?
 
-    /// Suppresses automatic offers while the user owns a device-setup flow.
     @ObservationIgnored
     var isPresentingSyncSetup = false
 
-    /// Rendezvous offers the user declined this session, so they aren't re-prompted.
     @ObservationIgnored
     var dismissedSyncSetupOfferKeys: Set<String> = []
 
-    /// Repeating check that surfaces a same-Apple-ID device asking to be set up, so the
-    /// TV prompts promptly while it's open (iCloud rendezvous delivery is best-effort).
     @ObservationIgnored
     var syncSetupOfferPollTask: Task<Void, Never>?
 
-    /// Observable CloudKit sync status for the iCloud Sync settings page.
     public let cloudSyncStatus = CloudSyncStatus()
     public let initialSetupRestoration = InitialSetupRestoration()
 
-    /// Observable facet for the CloudKit "needs sign-in" server UI, kept off
-    /// `AppState` itself so its @Observable mutable-property budget stays flat.
     public let cloudSyncUI = CloudSyncUIModel()
 
-    /// Persist a setup received over pairing: import profiles, create accounts from
-    /// the descriptors, store their transferred tokens in the Keychain, refresh
-    /// providers, and enter the app — so the device is fully set up and signed in
-    /// with no typing.
     @MainActor
     @discardableResult
     public func applyReceivedSetup(_ received: SyncSetupService.ReceivedSetup) -> SyncSetupService.ApplyOutcome {
         let store = accountsProviders.accountStore
-        // Captured BEFORE markFirstRunProfileSetupComplete: guards the receiver's
-        // own default-profile membership from being clobbered by the incoming one.
         let receiverWasConfigured = profilesModel.firstRunProfileSetupComplete
         var pendingStore = PendingSyncedServersStore()
         received.retainPendingServers(in: &pendingStore)
 
-        // 1. Import profiles (merge by id; existing ids preserved).
         let incomingProfiles = received.config.profiles.map(\.profile)
         if !incomingProfiles.isEmpty {
             profilesModel.importProfiles(incomingProfiles)
         }
-        // Reinstall each transferred profile's per-profile settings under the
-        // matching namespace on this device (default profile → nil namespace).
         for snap in received.config.profileSettings {
             guard let profile = profilesModel.profiles.first(where: { $0.id == snap.profileID }) else { continue }
             ProfileSettingsTransfer.apply(
@@ -1062,15 +896,9 @@ public final class AppState {
             )
         }
 
-        // 2. Create accounts from descriptors + transferred credentials. Managed
-        // accounts (Jellyfin/Plex/Emby) restore from a bearer token; media shares
-        // (WebDAV/SMB/NFS/SFTP/FTP) restore from their credential envelope. Track
-        // attempted-vs-persisted so we can gate completion and report failures.
         let descByID = Dictionary(received.config.accounts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let secretByID = Dictionary((received.secrets?.accounts ?? []).map { ($0.accountID, $0) }, uniquingKeysWith: { a, _ in a })
         let shareByID = Dictionary((received.secrets?.shares ?? []).map { ($0.accountID, $0) }, uniquingKeysWith: { a, _ in a })
-        // The household Seerr connection isn't tied to any one account, so it isn't
-        // gated on an authorization — it travels with the bundle the user approved.
         if let seerr = received.secrets?.seerr {
             Self.installSeerrSecretIfAbsent(seerr)
             if let url = URL(string: seerr.baseURL) {
@@ -1081,8 +909,6 @@ public final class AppState {
                     )
                 } catch { PlozzLog.auth.error("Seerr legacy pairing could not restore profile connections") }
             }
-            // The service cached its config at init; reload so a connection that
-            // arrived with this pairing is live now, not after the next launch.
             Task { [seerService] in await seerService.reloadConnection() }
         }
         if let seerrProfiles = received.secrets?.seerrProfiles {
@@ -1124,8 +950,9 @@ public final class AppState {
                     continue
                 }
                 if case .generatedKey = envelope.authentication {
-                    // The SSH key never travelled — don't restore a share that can't
-                    // authenticate; the user re-adds it here (not counted as expected).
+                    // Generated SSH keys stay on the source device. A share
+                    // that requires one must be added locally and does not
+                    // count as an attempted restore.
                     PlozzLog.auth.error("Sync setup: share \(desc.id) uses a device-local SSH key — skipping (re-add it on this device)")
                     continue
                 }
@@ -1152,8 +979,6 @@ public final class AppState {
             failedAccountIDs: failedAccountIDs, importedProfiles: incomingProfiles.count
         )
         accountsProviders.reloadAccounts()
-        // Transactional gate: if credentialed accounts were expected but NONE stuck,
-        // don't complete setup — surface the failure and let the user retry.
         if outcome.isTotalCredentialFailure {
             apply(.accountsChanged(accountsProviders.accounts))
             PlozzLog.auth.error("Sync setup: all \(expected) credentialed account(s) failed to persist — not completing setup")
@@ -1162,41 +987,24 @@ public final class AppState {
 
         profilesModel.applySetupMemberships(from: received.config, receiverWasConfigured: receiverWasConfigured)
 
-        // Complete first-run and enter the app.
         profilesModel.markFirstRunProfileSetupComplete()
         accountsProviders.refreshActiveAccountSelection()
         rebuildSettingsModels()
         apply(.accountsChanged(accountsProviders.accounts))
-        // Pairing is an explicit consent to share this household, so turn on
-        // cross-device CloudKit sync (idempotent; a no-op if already on).
         setSyncSetupEnabled(true)
-        // Signing in via pairing may clear some pending "needs sign-in" servers.
         refreshPendingSyncedServers()
         return outcome
     }
 
-    /// The Plex Home users ("Who's watching?") facet — owns per-account Plex
-    /// token overrides, the PIN-prompt state, `plexIdentityGeneration`, and the
-    /// profile↔Home-user switching. It resolves the accounts hub's token/credential
-    /// seams. Lazily built so it can capture `self` for the PIN-cancel
-    /// `switchProfile` fallback, mirroring `identityIndex`.
     @ObservationIgnored
     public private(set) lazy var plexHomeUsers: PlexHomeUsersModel = PlexHomeUsersModel(
         accountsProviders: accountsProviders,
         profilesModel: profilesModel,
         runtimeFeatureFlags: runtimeFeatureFlags,
         switchProfile: { [weak self] id in self?.profileFlow.switchProfile(to: id) },
-        // Watching as someone else changes whose library, watch state and
-        // watchlist this is — but neither the profile nor the account set moves,
-        // so nothing else asks anything to reload.
         onIdentityChanged: { [weak self] in self?.refreshForPlexIdentityChange() }
     )
 
-    /// The profile-flow + household facet — owns the launch-picker state and the
-    /// profile switch/create/edit/remove + household-membership orchestration. The
-    /// Plex facet's PIN-cancel fallback (above) wires into its `switchProfile`.
-    /// Lazily built so it can capture `self` for the tracker-rescope and
-    /// watch-reconciler-discard closures (those domains still live on `AppState`).
     @ObservationIgnored
     public private(set) lazy var profileFlow: ProfileFlowModel = ProfileFlowModel(
         profilesModel: profilesModel,
@@ -1215,10 +1023,6 @@ public final class AppState {
     )
     public let authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
 
-    /// The media-share runtime facet — owns the share runtime/coordinator, its
-    /// network-file resolver, the account-lifecycle service, the app-wide scan
-    /// status, the active-share set, and the "Scan now" entry point. Built in
-    /// `init` once the accounts hub exists (it depends into the hub for rescans).
     public let mediaShare: MediaShareRuntimeFacet
 
     @ObservationIgnored
@@ -1238,8 +1042,6 @@ public final class AppState {
         }
     )
     private let durableLocalStateStore: DurableLocalStateStore?
-    /// Optional tvOS system-user seam (default app-owned no-op). See
-    /// `SystemProfileBridging`.
     private let systemBridge: SystemProfileBridging
 
 
@@ -1337,25 +1139,15 @@ public final class AppState {
         let resolvedProfilesModel = profilesModel ?? Self.makeDefaultProfilesModel()
         self.profilesModel = resolvedProfilesModel
         DroppedShowsModel.shared.bind(profiles: resolvedProfilesModel)
-        // The accounts + providers hub. Its Plex-override token/credential seams
-        // and media-share preferred-keys hook are wired below, once `self` is
-        // fully initialized (phase 2).
         self.accountsProviders = AccountsProvidersModel(
             accountStore: resolvedAccountStore,
             registry: resolvedRegistry,
             profilesModel: resolvedProfilesModel
         )
-        // The media-share runtime facet, built once the hub exists (it depends
-        // into the hub for the rescan path). Owns the runtime, account service,
-        // scan status, and the scan-reporter wiring.
         self.mediaShare = MediaShareRuntimeFacet(
             runtime: resolvedRuntime,
             accountsProviders: self.accountsProviders
         )
-        // Step 9: the household TMDB BYOK key model. Reads/writes the same
-        // household-global Keychain item the media-share pipeline reads for its
-        // provider config, and drives verification + credential-change invalidation
-        // through the media-share facet.
         let tmdbKeyMediaShare = self.mediaShare
         self.tmdbUserKeyModel = TMDBUserKeyModel(
             store: TMDBUserKeyStore(secureStore: KeychainStore(service: "com.plozz.app.household")),
@@ -1364,19 +1156,15 @@ public final class AppState {
         )
         self.systemBridge = systemBridge ?? Self.makeDefaultSystemBridge()
 
-        // Cross-device Sync & Setup facade. Captures locals (not self) so it can be
-        // initialized here in phase 1, before any self-capturing closures.
         let syncAccounts = self.accountsProviders
         let syncProfiles = resolvedProfilesModel
         let syncStore = resolvedAccountStore
         self.syncSetup = SyncSetupService(
             deviceID: { syncStore.deviceID() },
             deviceName: {
-                // UIDevice.name is a generic model name on tvOS 16+ without a special
-                // entitlement, so recover the owner-given name from the host name
-                // ("Brando TV" → host "brando-tv") — shared with iOS. Non-blocking:
-                // never reads ProcessInfo.hostName on the main thread (see
-                // DeviceDisplayName — that reverse-DNS call hangs launch + prompts LAN).
+                // Without the device-name entitlement tvOS may return only the
+                // model. Never resolve the host name on the main thread; reverse
+                // DNS can block launch.
                 DeviceDisplayName.current(
                     fallback: UIDevice.current.name.isEmpty ? "Apple TV" : UIDevice.current.name
                 )
@@ -1392,11 +1180,6 @@ public final class AppState {
             }
         )
 
-        // If the caller supplied any settings model, treat them all as injected
-        // (test path) and don't rebuild them on profile switch. Otherwise build
-        // them scoped to the active profile's namespace. Ownership of the
-        // per-profile settings sub-models + this rebuild lifecycle lives in
-        // `ProfileSettingsModel`.
         let ns = (profilesModel ?? self.profilesModel).activeNamespace
         let resolvedSeerService = seerService ?? Self.makeDefaultSeerService()
         self.profileSettings = ProfileSettingsModel(
@@ -1419,8 +1202,6 @@ public final class AppState {
             transparencyModel: transparencyModel,
             nightShiftModel: nightShiftModel
         )
-        // Seed Trakt with the active profile's namespace so its scrobbler and the
-        // Settings connection model read that profile's own Trakt tokens.
         TraktSharedRefreshBootstrap.install()
         let musicTracker = lastfmService ?? LastFmServiceFactory.make(namespace: ns)
         let trackers = TrackerServices(namespace: ns, music: true, trakt: traktService, simkl: simklService,
@@ -1433,12 +1214,9 @@ public final class AppState {
         self.mdbListService = trackers.mdbList
         self.publicMetaDBService = trackers.publicMetaDB
         self.ratingsProvider = ratingsProvider ?? RatingsServiceFactory.make()
-        // Seerr uses ONE shared household connection (user-independent Keychain);
-        // profiles differ only by which Seerr user they request as (per request).
         self.seerService = resolvedSeerService
-        // A Kids Profile with no mapped Seerr user would otherwise request as the
-        // unrestricted admin. Live closure so it always reflects the CURRENT
-        // profile — see `SeerService.refusesAdminRequests`.
+        // Check the active profile on each request so an unmapped restricted Kids profile
+        // cannot fall back to Seerr admin privileges.
         self.seerService.refusesAdminRequests = { [weak resolvedProfilesModel] in
             guard let profiles = resolvedProfilesModel else { return false }
             return profiles.activeProfile.isKids && profiles.enforcesKidsRestrictions
@@ -1452,16 +1230,10 @@ public final class AppState {
         )
         self.anilistService = trackers.anilist
         self.malService = trackers.mal
-        // Last.fm is user-scoped like the trackers; seed it with the active
-        // profile's namespace so each profile links its own Last.fm account.
         self.lastfmService = musicTracker
 
-        // Fan the Last.fm scrobbler into the audio controller's reporting seam.
-        // The scrobbler is a stable handle (never rebuilt on profile switch — only
-        // its token store's namespace changes), so capturing it once here is safe
-        // across profile changes. It runs alongside the provider-bound reporter;
-        // the scrobbler itself applies Last.fm's own eligibility rule and no-ops
-        // when Last.fm is unconfigured/disconnected.
+        // The Last.fm scrobbler survives profile changes; its token namespace changes in
+        // place.
         let lastfmScrobbler = self.lastfmService.scrobbler
         self.audioController.scrobbleObserver = { track, event, position, duration in
             await lastfmScrobbler.handle(
@@ -1472,10 +1244,6 @@ public final class AppState {
         accountsProviders.configureAuthenticatedArtwork()
         if let defaultAuthenticatedHTTPResolver { accountsProviders.configureAuthenticatedHTTP(defaultAuthenticatedHTTPResolver) }
 
-        // Wire the accounts hub's Plex-override token/credential seams and its
-        // media-share preferred-keys hook now that `self` is fully initialized.
-        // These keep Plex-home-user and media-share state out of the hub while
-        // preserving exact resolution behavior.
         accountsProviders.activePlaybackSettings = { [weak self] in self?.profileSettings.playbackModel }
         accountsProviders.trackerLibraryIndex = identityIndex.identitySnapshotStore
         accountsProviders.tokenResolver = { [weak self] accountID in
@@ -1497,8 +1265,6 @@ public final class AppState {
             self?.universalWatchlistProfileID = nil
             self?.universalWatchlistRetryScheduler = nil
             self?.universalWatchlistShouldResumeAuthentication = true
-            // During launch bootstrap, `prepareMediaAliasLedger()` owns the
-            // single initial `prepareUniversalWatchlist()` call.
             if self?.isBootstrapping != true {
                 Task { await self?.prepareUniversalWatchlist() }
             }
@@ -1522,25 +1288,20 @@ public final class AppState {
         }
     }
 
-    /// The household Keychain store backing the shared Seerr connection. One
-    /// definition so the read/write/transfer paths can't drift on service or key.
     @MainActor
     private static func seerrConnectionStore() -> HouseholdSeerConnectionStore {
         HouseholdSeerConnectionStore(secureStore: KeychainStore(service: "com.plozz.app.household"))
     }
 
-    /// This device's Seerr connection as a transferable secret, or nil if Seerr
-    /// isn't set up here. The API key is a credential, so it rides ONLY the sealed
-    /// pairing channel — never a CloudKit record.
+    /// The Seerr API key travels only through sealed pairing, never in CloudKit configuration.
     @MainActor
     static func currentSeerrSecret() -> SeerrSecret? {
         guard let connection = seerrConnectionStore().load() else { return nil }
         return SeerrSecret(baseURL: connection.baseURL.absoluteString, apiKey: connection.apiKey)
     }
 
-    /// Install a Seerr connection received from a paired device. Never clobbers a
-    /// connection this device already has — the local one may be the reachable URL
-    /// for this network, and a pairing shouldn't silently repoint it.
+    /// Preserve a local Seerr connection because its URL may be the only one reachable from
+    /// this network.
     @MainActor
     static func installSeerrSecretIfAbsent(_ secret: SeerrSecret) {
         let store = seerrConnectionStore()
@@ -1554,10 +1315,6 @@ public final class AppState {
         }
     }
 
-    /// Builds the shared-household `SeerService`. The connection (URL + admin key)
-    /// is persisted via the **user-independent household Keychain** (same store as
-    /// the profile set) so every Apple TV system user shares one Seerr connection;
-    /// the acting Seerr user is per-profile and applied per request.
     @MainActor
     private static func makeDefaultSeerService() -> SeerService {
         #if canImport(Security)
@@ -1568,9 +1325,8 @@ public final class AppState {
         #endif
     }
 
-    /// Builds the household profiles model, backing the shared profile set with
-    /// the user-independent Keychain on Apple platforms so every Apple TV system
-    /// user sees the same profiles (the active selection stays per-user).
+    /// Apple TV system users share the household profile set, but each keeps a separate active
+    /// selection.
     private static func makeDefaultProfilesModel() -> ProfilesModel {
         #if canImport(Security)
         return ProfilesModel(store: ProfileStore(secureStore: KeychainStore(service: "com.plozz.app.household")))
@@ -1587,9 +1343,6 @@ public final class AppState {
         #endif
     }
 
-    /// Registers the providers this build links. Jellyfin/Emby/Plex are each a
-    /// single `register(kind, …)` line; the media-share provider is registered
-    /// by the runtime, which owns the transport composition and coordinator.
     private static func makeDefaultRegistry(
         runtime: any MediaShareRuntime,
         authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving,
@@ -1659,7 +1412,6 @@ public final class AppState {
         await Self.prepareAccounts(accountsProviders.accountStore)
         guard case .launching = state, !Task.isCancelled,
               namespace == profilesModel.activeNamespace else { return }
-        // Consume the generation-checked cache, not a roster captured across the await.
         finishBootstrap(usePreparedSession: true)
     }
 
@@ -1669,8 +1421,6 @@ public final class AppState {
     }
 
     private func finishBootstrap(usePreparedSession: Bool) {
-        // Dev-only: start the main-thread responsiveness probe (no-op unless
-        // PLZXMEM=1) so we can measure whether background share scans stall the UI.
         if perfHitchProbeTask == nil {
             perfHitchProbeTask = BrowseDiagnostics.startMainThreadHitchProbe()
         }
@@ -1683,9 +1433,6 @@ public final class AppState {
         deferredBootstrapTasks.forEach { $0.cancel() }
         deferredBootstrapTasks.removeAll()
         startupBackgroundWorkGate.armFallbackTimerIfNeeded()
-        // Self-heal any stale server names (older accounts stored the placeholder
-        // provider name instead of the server's real name). Deferred until Home's
-        // initial live rows settle (or the fallback timer fires).
         deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self] in
             guard let self else { return }
             do { try await self.startupBackgroundWorkGate.waitForLaunchWindow() }
@@ -1695,8 +1442,8 @@ public final class AppState {
         })
         accountsProviders.refreshProfilePhotos()
         PlozzLog.boot("bootstrap accountsProviders.accounts=\(accountsProviders.accounts.count) activeIDs=\(accountsProviders.activeAccountIDs.count)")
-        // Only a trusted automatic sign-in skips the normal profile/PIN gates.
-        // A remembered selection alone sets the picker's focus, not permission.
+        // Remembered selection grants picker focus, not permission to bypass the profile or
+        // PIN gate.
         profileFlow.prepareLaunchPicker()
         if allowsStandalonePlayback,
            accountsProviders.accounts.isEmpty,
@@ -1705,9 +1452,6 @@ public final class AppState {
         } else {
             apply(.restored(accountsProviders.accounts))
         }
-        // Honor a remembered/auto-landed profile's Plex Home-user mapping at
-        // launch. When the picker is shown, the switch happens once the user
-        // picks instead.
         if !profileFlow.isChoosingProfile {
             plexHomeUsers.ensurePlexIdentityForActiveProfile()
         }
@@ -1716,8 +1460,6 @@ public final class AppState {
             service: self.seerService, profiles: profilesModel,
             accounts: accountsProviders, plex: plexHomeUsers
         )
-        // The reachability probe waits until Home's initial live rows settle
-        // (or the startup fallback expires) so it does not compete with Home.
         deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self, seerService] in
             guard let self else { return }
             do { try await self.startupBackgroundWorkGate.waitForLaunchWindow() }
@@ -1726,8 +1468,6 @@ public final class AppState {
             await seerService.refreshStatus()
         })
 
-        // Bring up CloudKit config auto-sync (no-op unless the Sync & Setup flag is
-        // on) and start observing local config changes to publish them.
         for tracker in historySyncReaders {
             accountsProviders.bindTrackerHistorySync(tracker, store: durableLocalStateStore)
         }
@@ -1785,17 +1525,10 @@ public final class AppState {
         startCloudSyncIfEnabled(deferForHome: HardwarePerformanceTier.resolve().isLegacy && isActiveProfileAuthorized)
     }
 
-    /// The system's preference-storage hint, not automatic sign-in authorization.
     public var mayRememberProfileSelection: Bool { systemBridge.mayRememberProfileSelection }
 
     public var lastServerStore: LastServerStoring { UserDefaultsLastServerStore() }
 
-    /// Maps a household **profile** to a Seerr user (or clears the mapping when
-    /// `user` is `nil`, reverting to requesting as admin). Non-secret metadata,
-    /// persisted on the profile — mirrors `setPlexHomeUserForActiveProfile`, but
-    /// operates on any profile by id so the Settings list can map every member.
-    /// No re-probe needed: the acting user is read per-request from the active
-    /// profile, so a mapping change takes effect on the next request.
     public func setSeerrUserForProfile(profileID: String, user: SeerUser?) {
         guard let profile = profilesModel.profiles.first(where: { $0.id == profileID }) else { return }
         if let user {
@@ -1820,8 +1553,8 @@ public final class AppState {
 
     // MARK: Events
 
-    /// Explicit, device-wide opt-in; never inferred from imported sources.
-    /// Profile confirmation and all existing access gates remain in place.
+    /// Standalone playback requires explicit device-wide consent and does not bypass profile or
+    /// access checks.
     @discardableResult
     public func enterStandalonePlayback() -> Bool {
         guard Self.isStandalonePlaybackAvailable else { return false }
@@ -1841,10 +1574,8 @@ public final class AppState {
         return true
     }
 
-    /// Media and legacy Top Shelf links wait for an authorized viewer.
     public func handle(url: URL) {
         if ExternalPlaybackRuntime.shared.receive(url) { return }
-        // The DEBUG capture rig shares the URL scheme with public links.
         if screenshotDirector.handle(url: url) { return }
         if let link = MediaDeepLink.parse(url) {
             pendingPlay.enqueue(link, scope: mediaLinkScope)
@@ -1903,21 +1634,12 @@ public final class AppState {
     }
 
     public func selectServer(_ server: MediaServer) {
-        // Remember which provider's flow we're in so a later cancel returns to
-        // this picker instead of the chooser.
         pendingOnboardingProvider = server.provider
         apply(.serverSelected(server))
     }
 
-    /// Starts the ordinary add-account flow from inside profile setup's
-    /// "Watching as" page.
-    ///
-    /// The old callback called `selectServer` directly while the session machine
-    /// was `.ready`. `serverSelected` is intentionally illegal from `.ready`, so
-    /// the reducer ignored it and the button did exactly nothing. Enter the
-    /// add-account state first, then jump straight to credentials for
-    /// Jellyfin/Emby. Plex stays on the provider step, seeded to `.plex`, because
-    /// its account link flow resolves the server after authentication.
+    /// The session rejects server selection from ready. Enter account setup first; Plex
+    /// resolves its server only after authentication.
     public func beginAddingUser(on server: MediaServer) {
         pendingAdditionalUser = (
             serverKey: server.identityKey,
@@ -1929,12 +1651,6 @@ public final class AppState {
         }
     }
 
-    /// Persists a freshly-authenticated account and advances the machine.
-    ///
-    /// On a brand-new install (no prior accounts and the one-time first-run
-    /// setup not yet done) this seeds the always-present default profile from
-    /// the sign-in identity and detours through the profile confirm step;
-    /// otherwise it enters the app directly.
     @discardableResult
     public func didAuthenticate(_ session: UserSession, activateIPTVAccount: Bool = false) -> Bool {
         let isFirstRun: Bool
@@ -1965,10 +1681,6 @@ public final class AppState {
         return true
     }
 
-    /// Shared onboarding tail once an account has been persisted: retire the old
-    /// credential revision if it actually rotated, refresh state, and hand off to
-    /// the library-selection / first-run continuation. Kept separate so the SMB
-    /// (token) and WebDAV (credential-envelope) persistence paths converge here.
     private func finalizeAddedAccount(
         session: UserSession,
         account: Account,
@@ -1978,30 +1690,21 @@ public final class AppState {
         let completesAdditionalIdentity =
             (account.server.provider.usesMediaBrowserAPI || account.server.provider == .silo)
                 && pendingAdditionalUser?.serverKey == account.server.identityKey
-        // Tear down the OLD credential revision's transport sessions only when the
-        // store actually moved to a new revision (a real credential change). An
-        // identical re-add is a no-op that keeps the existing revision, so read the
-        // persisted revision back rather than trusting the freshly-minted one.
+        // An identical re-add retains the stored revision. Retire sessions only against the
+        // persisted change, not a newly minted candidate.
         if let previousAccount,
            let persisted = accountsProviders.accountStore.loadAccounts().first(where: { $0.id == account.id }),
            previousAccount.credentialRevision != persisted.credentialRevision {
             mediaShare.accountService.retireCredential(for: previousAccount)
         }
-        // A (re)added server clears any household-removal tombstone for it, so its
-        // descriptor syncs again and peers stop treating it as removed.
         clearRemovalTombstone(for: account.id)
         accountsProviders.didAuthenticateLocally(accountID: account.id)
         accountsProviders.reloadAccounts()
         if completesAdditionalIdentity { pendingAdditionalUser = nil }
-        // Flow finished — next add-account starts at the chooser.
         pendingOnboardingProvider = nil
         pendingIPTVPlaylist = nil
         pendingIPTVAccount = nil
         if completesAdditionalIdentity {
-            // "Add Another User" is an identity change on an existing server,
-            // not a new-server onboarding. The existing Libraries screen will
-            // refresh for the newly selected account; return directly to the
-            // still-mounted Watching as page.
             pendingLibrarySelectionAccountIDs = []
             pendingPlexUserApplyToAccountIDs = []
             apply(.accountAuthenticated)
@@ -2012,10 +1715,6 @@ public final class AppState {
         finishAuthentication(session: session, isFirstRun: isFirstRun)
     }
 
-    /// Batch sibling of `didAuthenticate` for a multi-server Plex sign-in: adds
-    /// one account per selected server, then runs the onboarding continuation a
-    /// single time so the library step / profile setup happen once for the whole
-    /// batch. The first server drives the identity used downstream.
     @discardableResult
     public func didAuthenticatePlexMany(_ sessions: [UserSession]) -> Bool {
         guard let first = sessions.first, sessions.allSatisfy({ $0.server.provider == .plex }) else { return false }
@@ -2055,15 +1754,10 @@ public final class AppState {
         return true
     }
 
-    /// An empty profile must choose its own Plex viewer even for a known server.
-    /// Ordinary reauthentication restores the existing connections unchanged.
+    /// A profile adding its first source must choose its own Plex viewer even on a known
+    /// server. Reauthentication keeps existing bindings.
     private func finishAuthentication(session: UserSession, isFirstRun: Bool) {
         let isFirstRun = isFirstRun && !isConnectingFirstProfileSource
-        // A media share exposes exactly one browsable "library" (its root
-        // folder), so the "choose your libraries" opt-out step is pure friction —
-        // there's nothing to choose between. Skip straight past it (the single
-        // library stays visible by default) while still doing the first-run
-        // profile seeding the step would have done.
         if session.server.provider == .mediaShare {
             beginLibrarySelection(
                 isFirstRun: isFirstRun,
@@ -2150,11 +1844,6 @@ public final class AppState {
         }
     }
 
-    /// Enters the "choose your libraries" step. On first run this also seeds the
-    /// always-present default profile from the signed-in identity so the later
-    /// confirm screen shows who's watching. `applyPlexIdentity` records whether a
-    /// freshly-picked Plex Home user should be reconciled again on completion.
-    /// The library step owns initial authentication before it can discover libraries.
     private func beginLibrarySelection(
         isFirstRun: Bool, seedName: String, seedAvatar: String?, applyPlexIdentity: Bool,
         skipSelectionStep: Bool = false, seedIdentity: Bool = true
@@ -2174,8 +1863,6 @@ public final class AppState {
             setupCheckpoints.clearStagedPlexAccounts(for: firstProfileSource.id)
             profileFlow.showSetupStep(.libraries, for: firstProfileSource.id)
         }
-        // Providers with a single implicit library (media shares) skip the
-        // "choose your libraries" screen and go straight to the continuation.
         if skipSelectionStep {
             confirmLibrarySelection()
         } else {
@@ -2184,9 +1871,6 @@ public final class AppState {
         }
     }
 
-    /// Completes the "choose your libraries" step and continues onboarding: a
-    /// first-ever account detours through the profile confirm step, a later add
-    /// drops straight into the app (applying any freshly-picked Plex identity).
     public func confirmLibrarySelection() {
         guard plexHomeUsers.pendingPlexPINRequest == nil else { return }
         let profileSource = isConnectingFirstProfileSource ? firstProfileSource : nil
@@ -2251,7 +1935,6 @@ public final class AppState {
             profileFlow.resumeSetupIfNeeded()
             return
         }
-        // The library step authenticates the selected viewer before discovery.
         beginLibrarySelection(
             isFirstRun: pending.isFirstRun,
             seedName: user.name,
@@ -2261,9 +1944,6 @@ public final class AppState {
         )
     }
 
-    /// Completes the one-time first-run profile confirm step and continues to the
-    /// one-time theme picker. Marks the setup done so re-adding a server later
-    /// never re-runs it.
     public func confirmFirstRunProfile() {
         profilesModel.markFirstRunProfileSetupComplete()
         identityIndex.warmIdentityIndex()
@@ -2272,17 +1952,14 @@ public final class AppState {
             : .profileConfirmed)
     }
 
-    /// Completes the first profile's Seerr connection/acting-user step.
     public func completeFirstRunSeerrSetup() {
         apply(.seerrSelected)
     }
 
-    /// Completes the one-time first-run theme picker and advances to navigation.
     public func finishThemeSelection() {
         apply(.themeSelected)
     }
 
-    /// Completes appearance setup and reconciles the selected identity.
     public func finishNavigationSelection() {
         profileFlow.completeAppearanceSetup(for: profilesModel.activeProfileID)
         apply(.navigationSelected)
@@ -2291,28 +1968,16 @@ public final class AppState {
         continueManualICloudSetupIfReady()
     }
 
-    /// Sets or clears (`nil`) a profile's PIN gate.
-    ///
-    /// Takes an already-derived `ProfileLock` — the raw PIN is turned into a
-    /// salted verifier in the entry view and never reaches this layer, so it
-    /// can't be logged or persisted by accident on the way through.
-    ///
-    /// Also drops any "already unlocked this run" credit for the profile: after
-    /// changing or removing a PIN, the next open should be judged against the new
-    /// state rather than an unlock the old one granted.
+    /// Only the derived verifier reaches this layer. Changing a lock revokes prior unlocks;
+    /// setting a new PIN proves knowledge of that PIN.
     public func setLock(_ lock: ProfileLock?, forProfile id: String) {
         guard var profile = profilesModel.profiles.first(where: { $0.id == id }) else { return }
         profile.replaceLock(with: lock)
         profilesModel.update(profile)
-        // Drop any unlock the OLD PIN granted, then re-grant it when a new PIN
-        // was just chosen: whoever typed it demonstrably knows it, and asking for
-        // it back a second later would be theatre.
         profileFlow.forgetUnlock(for: id)
         if lock != nil { profileFlow.noteUnlocked(id) }
     }
 
-    /// Creates a profile from the picker and switches into it for setup.
-    /// - Returns: the created profile so the caller can run setup on it.
     @discardableResult
     public func createProfileForSetup(_ draft: ProfileDraft, isKids: Bool) -> Profile {
         let profile = profileFlow.createProfileForSetup(draft, isKids: isKids)
@@ -2346,8 +2011,8 @@ public final class AppState {
     }
 
     func stagedPlexSourceAccounts(for id: String, visit: UUID) -> [Account] {
-        // The source receipt needs only published display metadata. Opening its
-        // chooser and committing a viewer both revalidate the actual credentials.
+        // Display metadata suffices for the receipt, not for authorization. Opening the
+        // chooser and committing the viewer both require live credentials.
         guard reviewingStagedPlexVisit == visit, profileFlow.ownsSetup(for: id, visit: visit),
               profileFlow.canEditSetupSource else { return [] }
         let refs = setupCheckpoints.stagedPlexAccounts(for: id)
@@ -2516,7 +2181,6 @@ public final class AppState {
         }
     }
 
-    /// Marks a profile's setup finished, releasing its watchlist import.
     public func completeProfileSetup(for id: String) {
         profileFlow.completeSetup(for: id)
         if profilesModel.activeProfileID == id { identityIndex.warmIdentityIndex() }
@@ -2541,38 +2205,21 @@ public final class AppState {
         profileFlow.completeAppearanceSetup(for: id)
     }
 
-    /// Marks a profile as restricted, or lifts the restriction.
     public func setKidsProfile(_ isKids: Bool, forProfile id: String) {
         guard var profile = profilesModel.profiles.first(where: { $0.id == id }) else { return }
         profile.isKids = isKids
         profilesModel.update(profile)
     }
 
-    /// Dismisses the one-time appearance flow shown after creating a profile and
-    /// applies the active profile's Plex identity. Guarded so Continue and the
-    /// cover binding cannot complete it twice.
     public func finishNewProfileAppearanceSelection() {
         guard profileFlow.finishPickingAppearanceForNewProfile() else { return }
         plexHomeUsers.ensurePlexIdentityForActiveProfile()
     }
 
-    /// Completes a Plex sign-in started from the provider chooser.
-    ///
-    /// The Plex PIN-link flow resolves the chosen server inside the provider
-    /// picker. Keep that picker onscreen while the account and Home users resolve,
-    /// then transition directly to the real next step; materialising the generic
-    /// `.authenticating` page here produced two rapid full-page transitions.
     public func didAuthenticatePlex(_ session: UserSession) {
         didAuthenticate(session)
     }
 
-    /// Persist a newly-configured local media share as an account. Builds a
-    /// synthetic `MediaServer` (`smb://host[:port]/share`) + `UserSession` whose
-    /// `accessToken` carries the SMB password (Keychain-backed like any other
-    /// account) and runs it through the normal authenticated-account path, so a
-    /// share joins the multi-account list and the library-selection step exactly
-    /// like Plex/Jellyfin. There's no network round-trip — the share is validated
-    /// lazily when its library is first scanned.
     public func didConfigureShare(
         host: String,
         port: Int?,
@@ -2624,15 +2271,8 @@ public final class AppState {
         )
     }
 
-    /// The stable identity for a media share, used as BOTH the `MediaServer.id`
-    /// and (via `didAuthenticate`) the `Account.id`, so re-adding the same share
-    /// — e.g. to update its password — updates the existing account in place
-    /// instead of creating a duplicate.
-    ///
-    /// Identity = host + non-default port + share + exact selected subpath + user.
-    /// Host, share, and username are case-folded because SMB treats those values as
-    /// case-insensitive; the subpath keeps its case for Samba shares backed by a
-    /// case-sensitive filesystem. An empty username folds to `guest`.
+    /// SMB folds host, share and user, but preserve subpath case for Samba on case-sensitive
+    /// filesystems. An empty user identifies the guest.
     static func mediaShareServerID(
         host: String,
         port: Int?,
@@ -2649,16 +2289,10 @@ public final class AppState {
         )
     }
 
-    /// The credential a WebDAV share is being added with. Mirrors the vault's
-    /// `MediaShareAuthentication` cases WebDAV permits, kept as a small onboarding
-    /// input type so the UI (Phase 3) doesn't depend on FeatureAuth internals.
     public typealias WebDAVShareAuth = MediaShareWebDAVAuth
 
-    /// Stable identity for a WebDAV share. Unlike SMB, WebDAV paths are
-    /// case-sensitive and http vs https are genuinely different origins, so both
-    /// the scheme and the exact-case path are part of the identity; the host is
-    /// folded (DNS is case-insensitive) and the port is explicit. The principal
-    /// distinguishes different users on the same URL.
+    /// WebDAV identities distinguish scheme, port, principal and exact path case. Only the DNS
+    /// host is case-insensitive.
     static func webDAVShareID(
         scheme: String,
         host: String,
@@ -2675,8 +2309,8 @@ public final class AppState {
         )
     }
 
-    /// Secret-safe persistence failure identity for device diagnostics. Never
-    /// includes URLs, account ids, usernames, or credential values.
+    /// Diagnostics must not include URLs, account IDs, usernames or credentials from the
+    /// underlying error.
     static func mediaSharePersistenceDiagnostic(_ error: any Error) -> String {
         if let error = error as? AccountStoreError {
             return "AccountStoreError.\(error)"
@@ -2716,11 +2350,8 @@ public final class AppState {
         )
     }
 
-    /// Adds (or updates in place) a WebDAV media share. Persists through the
-    /// credential-envelope path — NOT the SMB token path — because a single
-    /// access-token string can't carry a bearer token plus a TLS leaf pin, and
-    /// `AccountStore`'s legacy token path is SMB-only. The credential bytes live
-    /// only in the vault; the account record stays secret-free.
+    /// A bearer token and TLS pin cannot share the legacy SMB token field. Keep the credential
+    /// envelope in the vault, not the account record.
     public func didConfigureWebDAVShare(
         baseURL: URL,
         auth: WebDAVShareAuth,
@@ -2770,12 +2401,6 @@ public final class AppState {
 
     // MARK: - NFS / SFTP / FTP media shares (unified onboarding)
 
-    /// The default share name when the user leaves the nickname blank: the last
-    /// meaningful path component (the folder/share they picked) with the transport
-    /// label appended, e.g. "Media (SFTP)" or "appledemo (WebDAV)". Far more
-    /// readable than the raw `host/path`, and the transport suffix disambiguates
-    /// the same folder added over two protocols. Falls back to the host when the
-    /// path is the root.
     static func defaultShareName(
         path: String,
         host: String,
@@ -2788,13 +2413,6 @@ public final class AppState {
         )
     }
 
-    /// Stable identity for a filesystem media share whose paths are case-sensitive
-    /// (NFS/SFTP/FTP run over POSIX servers, unlike SMB). Scheme, host (folded —
-    /// DNS is case-insensitive), explicit port, exact-case path, and principal all
-    /// participate so `sftp://h/a` and `sftp://h/b`, or two different users on one
-    /// server, are distinct accounts, while re-adding the same share updates it in
-    /// place. No default-port folding: NFS/SFTP/FTP have no http-style implicit
-    /// default that changes the origin.
     static func mediaShareFilesystemID(
         scheme: String,
         host: String,
@@ -2811,9 +2429,6 @@ public final class AppState {
         )
     }
 
-    /// Adds (or updates in place) an NFS export as a media share. NFS is
-    /// credential-free (`AUTH_UNIX`, no password), so the vault stores
-    /// `.noCredentials`; the export path is the share root.
     public func didConfigureNFSShare(
         host: String,
         port: Int?,
@@ -2861,9 +2476,7 @@ public final class AppState {
         )
     }
 
-    /// Adds (or updates in place) an SFTP media share. Password auth (SSH requires
-    /// a username); the vault mandates a host-key pin, captured during onboarding
-    /// and passed here.
+    /// SFTP password authentication still requires the host-key pin captured during setup.
     public func didConfigureSFTPShare(
         host: String,
         port: Int?,
@@ -2915,9 +2528,7 @@ public final class AppState {
         )
     }
 
-    /// Adds (or updates in place) an FTP/FTPS media share. `baseURL` carries the
-    /// real scheme (`ftp` plaintext / `ftps` implicit TLS); a TLS pin requires
-    /// `ftps`.
+    /// Only implicit TLS on ftps supports a pin here; ftp denotes plaintext.
     public func didConfigureFTPShare(
         baseURL: URL,
         auth: MediaShareFTPAuth,
@@ -2963,14 +2574,12 @@ public final class AppState {
         )
     }
 
-    /// Begins adding another account from inside the signed-in app.
     public func addAccount(
         provider: ProviderKind? = nil, playlist: LiveTVPlaylistSource? = nil, iptvAccount: Account? = nil
     ) {
         if let iptvAccount, !accountsProviders.navigationAccounts.contains(iptvAccount) { return }
         plexHomeUsers.clearUserSelection()
         if case .ready = state { accountSetupOriginProfileID = profilesModel.activeProfileID }
-        // A fresh add-account flow always starts at the provider chooser.
         pendingOnboardingProvider = provider
         pendingIPTVPlaylist = playlist
         pendingIPTVAccount = iptvAccount
@@ -2987,9 +2596,6 @@ public final class AppState {
         pendingIPTVPlaylist = nil
         pendingIPTVAccount = nil
         if pendingAdditionalUser != nil {
-            // This auth screen was opened from Watching as, not from the server
-            // picker. The Libraries navigation stack remains mounted underneath;
-            // remove the overlay and return straight to it.
             pendingAdditionalUser = nil
             pendingOnboardingProvider = nil
             pendingLibrarySelectionAccountIDs = []
@@ -2998,8 +2604,6 @@ public final class AppState {
             apply(.cancelOnboardingToApp)
             return
         }
-        // Stepping back from Quick Connect keeps the provider so we land on that
-        // provider's server list; any other cancel backs out to the chooser.
         let wasAuthenticating: Bool
         if case .onboarding(.authenticating, _) = state {
             wasAuthenticating = true
@@ -3018,7 +2622,6 @@ public final class AppState {
         pendingPlexUserApplyToAccountIDs = []
     }
 
-    /// Removes one account; the last removal onboards only server-only installs.
     public func removeAccount(id: String) {
         let removedAccount = accountsProviders.accounts.first { $0.id == id }
         let shareAccountKey = mediaShare.accountService.mediaShareAccountKey(for: removedAccount)
@@ -3043,10 +2646,8 @@ public final class AppState {
             mediaShare.accountService.invalidate(shareAccountKey: shareAccountKey)
         }
         plexHomeUsers.forgetAccount(id)
-        // The "who are you here?" question is persisted and gates the watchlist
-        // import. With the account gone nothing can ask it, so an entry left
-        // behind would defer every future import forever. See
-        // `withdrawIdentityQuestions(forAccount:)`.
+        // An unanswered identity question persists and blocks watchlist imports. Removing
+        // its account leaves nobody able to answer it.
         if profilesModel.withdrawIdentityQuestions(forAccount: id) {
             universalWatchlistRetryScheduler = nil
             Task { await prepareUniversalWatchlist() }
@@ -3054,14 +2655,12 @@ public final class AppState {
         apply(.accountsChanged(accountsProviders.accounts))
     }
 
-    /// Signs out of the primary active account (the one Settings currently shows).
     public func signOut() {
         if let account = accountsProviders.primaryActiveAccount {
             removeAccount(id: account.id)
         }
     }
 
-    /// Removes every media account without revoking standalone admission.
     public func signOutAll() {
         let removedAccounts = accountsProviders.accounts
         let shareAccountKeys = mediaShare.accountService.mediaShareAccountKeys(in: removedAccounts)
@@ -3089,10 +2688,6 @@ public final class AppState {
         var releasedIdentityGate = false
         for account in confirmedRemovedAccounts {
             plexHomeUsers.forgetAccount(account.id)
-            // Same reason as single-account removal: the identity question is
-            // persisted and gates the import, and with the account gone nothing
-            // can ask it. Omitted here, signing out of everything left every
-            // future import deferred forever.
             releasedIdentityGate = profilesModel
                 .withdrawIdentityQuestions(forAccount: account.id) || releasedIdentityGate
         }
@@ -3110,10 +2705,6 @@ public final class AppState {
         )
     }
 
-    /// Debug-only: wipes everything that gates the first-run experience —
-    /// accounts, profiles (collapsed to a single pristine default), the
-    /// first-run flag, and the recent-servers list — so the next server add
-    /// reproduces a genuine first run. Surfaced from a DEBUG-only Settings row.
     @discardableResult
     public func resetToFirstRunForDebugging(afterSyncErasure: Bool = false) -> Bool {
         let removedAccounts = accountsProviders.accounts
@@ -3179,9 +2770,6 @@ public final class AppState {
 
     // MARK: Internals
 
-    /// Rebuilds the settings models scoped to the active profile's
-    /// namespace. Delegates to `profileSettings`; a no-op there when settings
-    /// models were injected (tests).
     func rebuildSettingsModels() {
         seerService.synchronizeProfile()
         HandoffDiagnostics.emit(
@@ -3191,37 +2779,13 @@ public final class AppState {
         profileSettings.rebuild(namespace: profilesModel.activeNamespace)
     }
 
-    /// Repoints Trakt (and its shared scrobbler) at the active profile's own
-    /// connection so each household profile scrobbles to its own Trakt account.
-    /// Also repoints Simkl, AniList, and MAL. Fire-and-forget: the status refresh
-    /// is async and best-effort.
-    /// Re-points every tracker at the active profile's namespace.
-    ///
-    /// `async` rather than fire-and-forget on purpose. Each `setActiveProfile`
-    /// suspends (it re-reads the namespaced token and refreshes status over the
-    /// network), so when this spawned its own detached `Task` the namespaces
-    /// flipped one at a time with real suspension points between them — and the
-    /// universal watchlist import, spawned moments later, could read a tracker
-    /// that still pointed at the PROFILE YOU JUST LEFT and write its watchlist
-    /// into the new profile's store. Callers that care about that ordering now
-    /// await this before preparing the watchlist.
-    /// The namespace every tracker is currently pointed at, once scoped.
-    /// `.some(nil)` is a real value — the default profile uses a `nil` namespace.
+    /// Await every tracker switch before importing or a suspended tracker can supply the
+    /// previous profile's list. A scoped nil namespace denotes the default profile.
     private let trackerScope = TrackerViewerScope()
 
-    /// The profile AND Plex identity the index was last flushed for. See
-    /// `updateTraktForActiveProfile()` — re-scoping to the SAME viewer must not
-    /// throw the library index away, but switching Plex user must.
     @ObservationIgnored private var indexScopeKey: String?
 
-    /// See `UniversalWatchlistHost.ensureTrackersScopedToActiveProfile()`.
     public var trackersAreScopedToActiveProfile: Bool {
-        // Scoped by the Plex identity as well as the profile. Switching
-        // "watching as" changes who the app is reading for without changing the
-        // profile, so a namespace-only check reported "already scoped" and
-        // returned — leaving Home, Continue Watching and the watchlist showing
-        // the PREVIOUS user's world until the viewer switched profiles away and
-        // back, which is the only thing that moved the namespace.
         guard let scoped = trackerScope.namespace else { return false }
         return scoped == profilesModel.activeNamespace
             && trackerScope.identityGeneration == plexHomeUsers.plexIdentityGeneration
@@ -3242,38 +2806,15 @@ public final class AppState {
             trackerScope.namespace = nil
             accountsProviders.trackerWatchHistory.requestRefresh()
         }
-        // Only a real change of WHO IS WATCHING invalidates the library index.
-        // This runs on every profile-flow event and on every watchlist prepare,
-        // and flushing the index cancels the library scan that was filling it —
-        // so re-scoping trackers to the identity that is already active
-        // destroyed the scan and started it over, indefinitely. The scan takes
-        // minutes; the events arrive far more often than that, so it never once
-        // finished, and every title in the library kept resolving to no owned
-        // copy.
-        //
-        // Keyed by the profile AND the Plex identity, because switching "watching
-        // as" changes which library and watch state the index should hold
-        // WITHOUT changing the profile — gating on the profile alone left Home
-        // and the watchlist showing the previous user's world until the viewer
-        // switched profiles away and back. `plexIdentityGeneration` bumps on
-        // exactly that event, which is why the watchlist reconciler is keyed by
-        // it too.
-        //
-        // Tracker re-scoping itself is cheap and idempotent, so it still runs
-        // unconditionally below; it is only the index flush that is gated.
+        // Changing Plex Home users changes the viewer without changing profiles. Reset only
+        // on viewer changes or repeated preparation cancels the running library scan.
         let indexScope = "\(ns ?? "")#\(plexHomeUsers.plexIdentityGeneration)"
         let viewerChanged = indexScopeKey != indexScope
         let firstScope = indexScopeKey == nil
         if viewerChanged {
             indexScopeKey = indexScope
-            // Emptying the index is only half of it. `reset()` is deliberately
-            // pure — it must leave the snapshot empty so an in-flight scan from
-            // the PREVIOUS viewer can't repopulate it — which means nothing
-            // refills it unless the caller asks. The usual trigger
-            // (`.task(id: accounts)`) doesn't re-fire when the account set is
-            // unchanged, and switching Plex user doesn't change it, so without
-            // this the index stayed empty until something else happened to move
-            // the accounts.
+            // Reset leaves the index empty. Explicitly warm it again because a Plex
+            // viewer switch need not change the account set.
             identityIndex.reset()
         }
         guard await trackers.selectProfile(
@@ -3284,14 +2825,8 @@ public final class AppState {
         trackerScope.identityGeneration = identityGeneration
         if changedViewer { accountsProviders.trackerWatchHistory.requestRefresh() }
         Task { await self.synchronizeTrackerHistoryOnForeground() }
-        // Refill what the reset emptied, now that the trackers are actually
-        // scoped to this viewer. Last, not inline with the reset: an index warmed
-        // before the re-scope finished would be built for whoever was watching a
-        // moment ago.
         if viewerChanged {
             if firstScope && HardwarePerformanceTier.resolve().isLegacy {
-                // MainTabView can already be waiting to warm this viewer.
-                // Join that work rather than restarting the index on first input.
                 deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self, startupBackgroundWorkGate] in
                     do { try await startupBackgroundWorkGate.waitForLaunchWindow() }
                     catch is CancellationError { return }
@@ -3306,17 +2841,7 @@ public final class AppState {
         }
     }
 
-    /// Re-reads everything scoped to the Plex identity after "watching as"
-    /// changes.
-    ///
-    /// The token override is installed synchronously, so the providers already
-    /// answer as the new user; what was missing was anyone asking them again.
-    /// Invalidating the account caches is what makes Home and Continue Watching
-    /// re-aggregate, and the watchlist prepare re-reads the native list and
-    /// rebuilds its reconciler against the new identity.
     private func refreshForPlexIdentityChange() {
-        // Rebuilds the providers against the new token, which is what makes Home
-        // and Continue Watching re-aggregate as the person now watching.
         accountsProviders.reloadAccounts()
         Task { [weak self] in
             await self?.ensureTrackersScopedToActiveProfile()

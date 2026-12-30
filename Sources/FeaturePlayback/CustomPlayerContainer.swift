@@ -6,18 +6,13 @@ import CoreModels
 import CoreNetworking
 import CoreUI
 
-/// Callbacks the input controller invokes on the owning view model. Kept as a
-/// plain value of closures so the UIKit layer never imports the view model.
 @MainActor
 struct PlayerActions {
-    /// Request a *committed* seek to `target`. The view model coalesces rapid
-    /// calls into a single in-flight seek that always targets the latest
-    /// requested time, so rapid left/right skips can NEVER race or snap back.
+    /// Commits a seek. The view model serializes requests and keeps the latest target.
     var seek: (TimeInterval) -> Void = { _ in }
     var togglePlayPause: () -> Void = {}
     var selectAudio: (Int) -> Void = { _ in }
     var selectSubtitle: (Int) -> Void = { _ in }
-    /// Pick the second (dual) subtitle track by option id, or `offID` for off.
     var selectSecondarySubtitle: (Int) -> Void = { _ in }
     var setPlaybackSpeed: (Double) -> Void = { _ in }
     var setDolbyVisionFELConversion: (Bool) -> Void = { _ in }
@@ -27,42 +22,24 @@ struct PlayerActions {
     var setAudioDelayLive: (TimeInterval) -> Bool = { _ in false }
     var setSubtitleDelay: (TimeInterval) -> Void = { _ in }
     var setDialogEnhance: (Bool) -> Void = { _ in }
-    /// Apply an edited subtitle appearance (in-player Style screen), for live
-    /// preview + persistence.
     var setSubtitleStyle: (SubtitleStyle) -> Void = { _ in }
-    /// Search the server's subtitle source for the given language (nil = preferred).
+    /// Pass nil to search in the preferred subtitle language.
     var searchRemoteSubtitles: (String?) -> Void = { _ in }
-    /// Re-run the last subtitle search (e.g. after a per-search preference change).
     var refreshRemoteSubtitleSearch: () -> Void = {}
-    /// Download the chosen remote subtitle and hot-load it into the player.
     var downloadRemoteSubtitle: (RemoteSubtitle) -> Void = { _ in }
-    /// Advance to the next episode (Info card → Next Episode).
     var playNextEpisode: () -> Void = {}
-    /// Return to the previous episode (Info card → Previous).
     var playPreviousEpisode: () -> Void = {}
-    /// Restart the current item from the beginning (Info card → Restart).
     var restart: () -> Void = {}
-    /// Seek past the active intro/credits segment (Skip button Select).
     var skipSegment: () -> Void = {}
-    /// Auto-seek past the active segment (no button) when Auto-skip is enabled.
     var autoSkipSegment: () -> Void = {}
-    /// Dismiss the skip button without seeking (Menu / swipe away).
     var dismissSkip: () -> Void = {}
-    /// Advance to the next episode when the viewer selects Up Next. Routed
-    /// through an in-place VM swap so the full-screen cover never flashes.
+    /// Swap episodes in place so the full-screen player stays presented.
     var playUpNext: () -> Void = {}
-    /// Dismiss the Up Next card without advancing (Menu / swipe away).
     var dismissUpNext: () -> Void = {}
     var dismiss: () -> Void = {}
 }
 
-/// The shared, **engine-agnostic** custom player UI: it hosts whatever bare video
-/// surface the active `VideoEngine` vends (`makeVideoOutputView()`), layers a
-/// SwiftUI controls overlay on top, and handles all Siri Remote input in UIKit
-/// (the only reliable way to get analog touch-surface scrubbing on tvOS). It
-/// drives playback purely through the `VideoEngine` protocol and the
-/// `PlayerActions` closures, so any engine (AVPlayer or Plozzigen)
-/// reuses it without change.
+/// Both engines use UIKit for analog Siri Remote scrubbing over the engine's video surface.
 struct CustomPlayerContainer: UIViewControllerRepresentable {
     @Environment(PlaybackSettingsModel.self) private var playbackSettings: PlaybackSettingsModel?
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -147,9 +124,6 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
     }
 }
 
-/// Minimal, controls-free host for an engine's bare video surface. Used during
-/// loading so engines that require an attached/windowed render target
-/// can initialize before playback reaches `.ready`.
 struct VideoSurfaceContainer: UIViewRepresentable {
     #if os(iOS)
     @Environment(\.playerTabletopLayout) private var tabletop
@@ -208,8 +182,8 @@ struct VideoSurfaceContainer: UIViewRepresentable {
     }
 }
 
-/// Place behind a subtitle overlay to map authored cues into that overlay's
-/// actual coordinate space, including when only the video ignores safe areas.
+/// Place behind the subtitles to measure their coordinate space when only the video ignores safe
+/// areas.
 struct VideoSubtitleViewportReader: UIViewRepresentable {
     let viewport: VideoSubtitleViewport
 
@@ -241,27 +215,14 @@ final class VideoSubtitleViewportView: UIView {
     }
 }
 
-/// A lightweight box so the SwiftUI `ThemePalette` (a CoreUI type) can cross the
-/// representable boundary without FeaturePlayback's UIKit layer depending on it
-/// structurally; the overlay uses it directly.
 struct ThemePaletteBox {
     let makeControls: (PlayerControlsModel, PlayerOptionsActions, @escaping () -> Void) -> AnyView
-    /// Builds the focusable Skip Intro/Credits button. `onSkip` seeks past the
-    /// active segment; `onDismiss` hides it without seeking; `onPlayPause` toggles
-    /// playback while the button holds focus (so Play/Pause still works there, and
-    /// the countdown ring freezes in place because it tracks playback position).
-    /// Down dismisses into Info; Menu and Up dismiss to the scrub surface.
     let makeSkipButton: (PlayerControlsModel, @escaping () -> Void, @escaping (PlaybackOverlayDestination) -> Void, @escaping () -> Void) -> AnyView
-    /// Builds the focusable Up Next card shown during the closing credits when a
-    /// next episode is queued. `onPlayNext` advances to it (in-place VM swap);
-    /// `onDismiss` hides the card without advancing; `onPlayPause` toggles playback
-    /// while the card holds focus. The controller handles focus transfers.
     let makeUpNextCard: (PlayerControlsModel, @escaping () -> Void, @escaping (PlaybackOverlayDestination) -> Void, @escaping () -> Void) -> AnyView
 }
 
-/// The playback focus surface. Controls must be siblings, not descendants:
-/// TVUIKit artwork projects whenever an ancestor receives focus, even when its
-/// cell is disabled. Returning to playback must not focus every parked card.
+/// Keep controls beside this surface, not inside it. TVUIKit projects even disabled artwork when an
+/// ancestor gains focus.
 final class PlayerInputView: UIView {
     var allowsFocus = true
     override var canBecomeFocused: Bool {
@@ -273,12 +234,7 @@ final class PlayerInputView: UIView {
     }
 }
 
-/// Owns the focusable input surface, hosts the engine's bare video output view,
-/// the SwiftUI controls overlay, and every Siri Remote gesture. Scrubbing is
-/// preview-only: movement updates the timeline independently of a committed
-/// engine seek, including when an earlier seek is still settling. All
-/// playback is driven through the `VideoEngine` protocol + `PlayerActions`, never
-/// a concrete player, so this UI is reused verbatim by every engine.
+/// Scrubbing previews the timeline without seeking the engine, even while a previous seek settles.
 final class PlayerInputViewController: UIViewController, UIGestureRecognizerDelegate {
     var actions: PlayerActions
     var fitsInsideSafeArea: Bool {
@@ -306,24 +262,14 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private var swipePreviewTask: Task<Void, Never>?
     private var swipePreviewDeadline: TimeInterval?
     private var selectHoldRecognizer: UILongPressGestureRecognizer?
-    /// Interprets Siri-Remote pan samples into scrub decisions (axis lock,
-    /// pause-to-seek gate, velocity smoothing, flick-vs-land commit). Owns the
-    /// per-gesture state that used to live inline in `handlePan`; the point→
-    /// seconds math stays in ``ScrubGeometry`` and the side effects stay here.
     private var scrubGesture = ScrubGestureInterpreter()
     private var lastPanSampleTimestamp: TimeInterval?
     private var resumeAfterScrub = false
 
-    /// Pending debounced commit for a *flick*-ended scrub. A fast flick lift
-    /// keeps the scrub session alive instead of seeking immediately, so a quick
-    /// follow-up swipe can cancel this and continue the same session — turning a
-    /// multi-swipe traversal into one fluid scrub that seeks (and resumes) only
-    /// once, instead of fighting a seek + rebuffer + play/pause on every swipe.
+    /// Delay a flick's commit so another swipe can extend the same scrub without seeking,
+    /// buffering and resuming between swipes.
     private var scrubCommitTask: Task<Void, Never>?
 
-    /// Env-gated (`SCRUB_DIAG=1`) per-scrub smoothness probe — measures display
-    /// hitches, pan-sample cadence, per-sample handler cost, and thumbnail cache
-    /// hit/miss, emitting one `PLZSCRUB` line per scrub for off-device capture.
     private let scrubDiag = ScrubDiagnostics()
 #if os(tvOS)
     private let remoteTouchInput = RemoteTouchInput()
@@ -332,21 +278,16 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private var selectRecognizer: UIGestureRecognizer?
 
     #if !os(iOS)
-    /// Suppresses the tvOS screensaver / Apple TV sleep while video is actively
-    /// playing, and releases it the instant playback pauses, ends, or this host
-    /// goes away. Driven every refresh tick off `engine.preventsDisplaySleep`, so
-    /// it behaves identically for every engine/decoder (AVPlayer *and* Plozzigen).
-    /// iOS owns its lease at the presentation level, including startup/buffering.
+    /// tvOS follows the engine's sleep policy. On iOS the presentation owns the lease through
+    /// startup and buffering.
     private let idleSleepGuard = DisplayWakeLease()
     #endif
 
-    /// Whether the Siri Remote currently drives the scrub surface or the bottom
-    /// control bar. In `.controlBar` the surface gesture recognizers are disabled
-    /// so the SwiftUI focus engine owns navigation.
+    /// Disable surface gestures while the control bar owns focus so SwiftUI receives
+    /// navigation.
     private enum FocusContext {
         case surface, controlBar, skipButton, upNext
 
-        /// Bridge to the pure auto-hide policy's focus mirror.
         var policyFocus: ControlsAutoHidePolicy.Focus {
             switch self {
             case .surface: return .surface
@@ -358,43 +299,25 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
     private var focusContext: FocusContext = .surface
 
-    /// Last `model.controlBarActivity` value the refresh loop acted on. While
-    /// focus is in the control bar, a change means the viewer moved between
-    /// buttons or toggled a menu, so the idle auto-hide countdown restarts.
     private var lastControlBarActivity: Int = 0
 
-    /// The always-attached, focusable bottom control bar. It only takes focus
-    /// while `focusContext == .controlBar`.
     private var controlBarHost: UIHostingController<AnyView>?
 
-    /// The always-attached Skip Intro/Credits button overlay. Interactive (and
-    /// focused) only while `focusContext == .skipButton`; collapses to nothing
-    /// when no segment is active. Tracked so presentation only flips on change.
     private var skipButtonHost: UIHostingController<AnyView>?
     private var presentingSkipButton = false
-    /// The always-attached Up Next card overlay (closing-credits next-episode
-    /// affordance). Interactive/focused only while `focusContext == .upNext`;
-    /// collapses to nothing when no next episode is available.
     private var upNextHost: UIHostingController<AnyView>?
     private var presentingUpNext = false
-    /// In `.autoDelay`, the playback position (seconds) at which the presented
-    /// Skip button auto-skips. Tied to playback position (not wall-clock) so the
-    /// countdown pauses with the video. `nil` outside an active delay.
+    /// Playback seconds, not wall time, so pausing also freezes the countdown.
     private var autoSkipAtSeconds: TimeInterval?
     private var presentedSkipSegmentID: String?
 
-    /// Surface gesture recognizers we toggle off while the control bar owns focus.
     private var surfaceRecognizers: [UIGestureRecognizer] = []
 
-    /// Hosts the owned subtitle overlay above the video surface and below the
-    /// transport controls. Present for the player's lifetime; renders nothing
-    /// until the view model loads a cue stream into `subtitleModel`.
     private var subtitleOverlayHost: UIHostingController<LiveSubtitleOverlay>?
     private var subtitleModel: LiveSubtitleModel?
     private let scheduledArtwork = ScheduledASSArtworkView()
     private var hasArtworkSink = false
-    /// Drives the subtitle timeline off the engine clock every frame. The model
-    /// only republishes on cue-boundary crossings, so this stays cheap.
+    /// Sample the engine clock every frame but publish only when the active cues change.
     private var subtitleClock: CADisplayLink?
 
     private let playerInputView = PlayerInputView()
@@ -490,7 +413,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         resetSwipePreviewCadence()
         if ScrubDiagnostics.forceScrubRefresh { engine.setScrubRefreshBoost(false) }
         #if !os(iOS)
-        // Leaving playback: let the screensaver / Apple TV sleep resume.
         idleSleepGuard.allowSleep()
         #endif
 #if os(tvOS)
@@ -544,10 +466,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         prefetchThumbnailsSoon()
     }
 
-    /// Warms the trickplay source (e.g. downloads the Plex BIF blob) a beat after
-    /// it's configured, so the first scrub already has previews instead of feeling
-    /// like it's fighting an empty timeline while the data loads. Delayed slightly
-    /// so initial video buffering gets first claim on bandwidth.
+    /// Give initial video buffering priority over downloading trickplay previews.
     private func prefetchThumbnailsSoon() {
         let coordinator = scrubPreviewCoordinator
         guard coordinator != nil else { return }
@@ -558,14 +477,11 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
-    /// Hosts the engine's bare video surface as the backmost, non-interactive
-    /// layer. The engine keeps it fed across reloads, so we add it once.
     func attachVideoSurface() {
         model.videoZoom.supportsActivePicture = engine.supportsActivePictureAnalysis
         videoPresentation.frame = view.bounds
         videoPresentation.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         #if os(iOS)
-        // A returning host can be reused after another window took the renderer.
         videoPresentation.attach(engine, deferringOffscreenAttachment: true)
         #else
         videoPresentation.attach(engine)
@@ -574,10 +490,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         view.insertSubview(videoPresentation, at: 0)
     }
 
-    /// Mounts the owned subtitle overlay directly above the video surface (and
-    /// below the transport controls, which are attached afterwards). The overlay
-    /// is non-interactive so Siri Remote pans still reach the scrub surface. A
-    /// display-link then drives the cue timeline off the engine clock.
     func attachSubtitleOverlay(_ model: LiveSubtitleModel) {
         subtitleModel = model
         let host = UIHostingController(rootView: LiveSubtitleOverlay(
@@ -588,8 +500,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addChild(host)
-        // Index 1: above the video surface (index 0), below the controls/skip
-        // hosts that `attachControls` adds on top afterwards.
         view.insertSubview(host.view, at: 1)
         host.didMove(toParent: self)
         subtitleOverlayHost = host
@@ -616,8 +526,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
-    /// Starts the per-frame subtitle clock. Cheap when no cues are loaded (the
-    /// model no-ops) and when a line is held (no boundary crossing → no publish).
     private func startSubtitleClock() {
         subtitleClock?.invalidate()
         let link = CADisplayLink(target: self, selector: #selector(tickSubtitleClock))
@@ -659,31 +567,22 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         subtitleModel?.tick(time)
     }
 
-    /// Hosts the combined transport + focusable control bar. It stays attached
-    /// for the player's lifetime; the scrubber/title render whenever the controls
-    /// are visible, while focus only drops into the button row (and the host
-    /// becomes interactive) when `focusContext == .controlBar`. Otherwise its
-    /// interaction is off so indirect-touch scrub pans flow to the surface and it
-    /// can't steal focus.
+    /// Keep the controls mounted but noninteractive outside the bar so they cannot intercept
+    /// indirect touches or take focus.
     func attachControls(
         themePalette: ThemePaletteBox,
         hardwareTier: HardwarePerformanceTier = .standard,
         reduceTransparency: Bool = false
     ) {
-        // A disc menu can replace this host while retaining the controls model.
-        // Focus and panel state belong to this new host, not the retired one.
         model.controlBarVisible = false
         model.isPanelOpen = false
         model.controlBar.focusArmed = false
         model.controlBar.settled = false
         model.controlBar.infoCardOpen = false
         model.controlBar.episodeBrowserOpen = false
-        // The remote's Play/Pause reaches the view model as a Now Playing command
-        // while video plays; this is where it becomes the same input as a press.
         model.remotePlayPause.onSystemCommand = { [weak self] in
             guard let self else { return }
             if self.remoteScanActive {
-                // Now Playing has already applied this command's playback intent.
                 self.resumeAfterScrub = false
                 self.commitScrub()
             }
@@ -717,7 +616,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 self.requestControlBarFocusUpdate()
             }
         )
-        // None of the three independent hosts inherit the shell's presentation preferences.
         func overlayHost(_ content: AnyView) -> UIHostingController<AnyView> {
             #if os(tvOS)
             UIHostingController(rootView: AnyView(content
@@ -731,15 +629,9 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
         let host = overlayHost(themePalette.makeControls(model, actions, exitToSurface))
         host.view.backgroundColor = .clear
-        // Off until the viewer drops focus into the bar (swipe-down / Down).
         host.view.isUserInteractionEnabled = false
-        // Do NOT let UIKit restore this region's last-focused item when it becomes
-        // focusable again. That restoration is what made an Up entry land on the
-        // Info tab: the tab was the last thing focused during a previous *Down*
-        // entry, and the remembered item beats both SwiftUI's preferred focus and
-        // our own @FocusState write. With restoration off the engine asks for the
-        // preferred environment instead, so each entry is decided by the direction
-        // the viewer actually pressed (see `enterControlBar(entry:)`).
+        // UIKit's remembered item overrides SwiftUI's preferred focus. Let the entry
+        // direction choose the target each time.
         host.restoresFocusAfterTransition = false
         addChild(host)
         host.view.frame = view.bounds
@@ -748,8 +640,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         host.didMove(toParent: self)
         controlBarHost = host
 
-        // Skip Intro/Credits overlay on top of the control bar. Off until a
-        // segment becomes active and the viewer is on the scrub surface.
         let skipHost = overlayHost(
             themePalette.makeSkipButton(
                 model,
@@ -767,7 +657,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         skipHost.didMove(toParent: self)
         skipButtonHost = skipHost
 
-        // The card and segment button can coexist. Only the focused host accepts input.
+        // Skip and Up Next can coexist. Only the focused host accepts input.
         let upNextCardHost = overlayHost(
             themePalette.makeUpNextCard(
                 model,
@@ -794,19 +684,13 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: Engine state refresh
 
-    /// Polls the engine on a light cadence and mirrors its live state into the
-    /// observable `controls` model the overlay reads. Engine-agnostic: it only
-    /// touches the `VideoEngine` protocol, so it works for any engine.
     private func startRefreshLoop() {
         refreshTask?.cancel()
         refreshTask = Task { [weak self] in
             while !Task.isCancelled {
                 self?.refreshFromEngine()
-                // Poll fast while a committed seek is settling so the bar
-                // releases its optimistic pin and resumes mirroring engine time
-                // the instant the seek lands — that's what makes a seek feel like
-                // it "sticks" immediately. Relax to a cheaper cadence during
-                // steady playback, where a tighter loop buys nothing.
+                // Poll faster during a seek to release the optimistic timeline
+                // position as soon as the engine catches up.
                 let settling = (self?.model.pendingSeekTarget != nil)
                 let interval: UInt64 = settling ? 60_000_000 : 250_000_000
                 try? await Task.sleep(nanoseconds: interval)
@@ -816,7 +700,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     private func refreshFromEngine() {
         #if !os(iOS)
-        // An advancing preview is active transport even though its video is paused.
         idleSleepGuard.keepAwake(engine.preventsDisplaySleep || model.skipGesture.scanLevel != 0)
         #endif
         let resolution = PlaybackClockReconciler.reconcile(
@@ -838,10 +721,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
         if resolution.shouldEvaluateSkip { evaluateSkipPresentation() }
 
-        // While focus lives in the control bar, treat any focus/menu activity as a
-        // reason to restart the idle countdown so the transport never hides mid-
-        // navigation. Ended (or never-scheduled) auto-hide is fine to re-arm here —
-        // scheduleAutoHide() cancels any in-flight task first.
+        // Navigation counts as activity even without a playback command.
         if focusContext == .controlBar, model.controlBarActivity != lastControlBarActivity {
             lastControlBarActivity = model.controlBarActivity
             scheduleAutoHide()
@@ -850,21 +730,10 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: Skip intro/credits presentation
 
-    /// Presents, auto-skips, or hides the Skip affordance as the live position
-    /// enters / leaves a skippable segment, per the active `skipMode`:
-    ///  * `.on` — present the focusable button (manual skip).
-    ///  * `.autoDelay` — present the button, then skip once playback advances
-    ///    `autoSkipDelay` seconds (the button's ring counts the wait down; the
-    ///    viewer can skip now or swipe-up to cancel).
-    ///  * `.autoInstant` — skip immediately with only a brief notice, no button.
-    ///  * `.off` (for the active segment's kind) — no button; tears one down.
-    /// Only auto-presents from the scrub surface so it never yanks focus out of
-    /// the control bar or a scrub; returns focus to the surface once the segment
-    /// passes or is dismissed.
+    /// Automatic offers must not take focus from an active scrub or the control bar.
     func evaluateSkipPresentation() {
-        // Clear a stale seek-landing once the live position leaves its segment, so
-        // a later NATURAL re-entry into the same segment isn't still treated as a
-        // seek (which would otherwise keep suppressing it / forcing manual-only).
+        // A later natural entry into the same segment must not inherit this seek's
+        // restrictions.
         if let landing = model.skipSegments.seekLanding,
            model.skipSegments.segments.activeSkippable(at: model.currentSeconds)?.id != landing.segmentID {
             model.skipSegments.seekLanding = nil
@@ -887,12 +756,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
         if presentingSkipButton, presentedSkipSegmentID != segment.id { exitSkipButton() }
 
-        // A seek that landed in the segment's opening grace window offers a manual
-        // button only — never auto-skip, never a countdown, never a focus-steal —
-        // so a deliberate seek is never hijacked. (A *deep* seek already cleared
-        // `activeSkipSegment` above.) Skip OFF suppresses it, and scrubbing / an
-        // off-surface focus always defers. The branching lives in the pure
-        // `SkipPresentationDecision` so those rules are unit-tested directly.
         let deadlineReached = autoSkipAtSeconds.map { model.currentSeconds >= $0 } ?? false
         switch SkipPresentationDecision.action(
             skipMode: model.skipMode,
@@ -924,19 +787,13 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         presentingSkipButton = true
         model.skipSegments.presentation = stealFocus && skipButtonHost != nil ? .focused : .passive
         guard stealFocus, skipButtonHost != nil else {
-            // Passive present (a grace-window seek landed here): the button is
-            // visible but the scrub surface keeps focus and stays fully
-            // interactive, so the seek is never hijacked. An Up press grabs the
-            // button (see `handleUp`) for viewers who do want to skip.
             return
         }
         focusContext = .skipButton
         if presentingUpNext { model.upNextCard.presentation = .passive }
         upNextHost?.view.isUserInteractionEnabled = false
-        // Clear the transport so the skip button floats on its own — it must stay
-        // visible even when the scrub bar / controls are hidden, not ride on top
-        // of them. (Auto-hide otherwise can't fire here: it only hides while the
-        // surface owns focus, and the skip button has taken focus.)
+        // Auto-hide needs surface focus, so hide the transport before the button takes
+        // focus.
         hideControls()
         setSurfaceRecognizers(enabled: false)
         skipButtonHost?.view.isUserInteractionEnabled = true
@@ -945,8 +802,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         updateFocusIfNeeded()
     }
 
-    /// Returns focus to the scrub surface after the skip button is used,
-    /// dismissed, or its segment window passes.
     private func exitSkipButton() {
         presentedSkipSegmentID = nil
         presentingSkipButton = false
@@ -954,8 +809,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         autoSkipAtSeconds = nil
         model.autoSkipAtSeconds = nil
         skipButtonHost?.view.isUserInteractionEnabled = false
-        // The control bar may have taken over in the meantime; only restore the
-        // surface if the skip button was the focus owner.
+        // The control bar may have taken focus while the button was visible.
         if focusContext == .skipButton {
             focusContext = .surface
             playerInputView.allowsFocus = true
@@ -965,23 +819,17 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
-    /// Skip button Select: seek past the active segment, then return to surface.
     private func performSkip() {
         actions.skipSegment()
         exitSkipButton()
         flashControls()
     }
 
-    /// Play/Pause pressed while the Skip button or Up Next card holds focus.
-    /// Toggle playback in place — do NOT leave the focus context or reveal the
-    /// transport bar — so the affordance stays put. The countdown ring freezes on
-    /// its own because it's driven by playback position, which stops while paused.
+    /// Play/Pause must leave the focused overlay in place without revealing the transport.
     private func togglePlayPauseFromOverlay() {
         togglePlayPauseFromPress()
     }
 
-    /// `.autoDelay` deadline reached: seek past the segment (no notice — the
-    /// button was already visible) and return to the surface.
     private func autoSkipFromDelay() {
         actions.skipSegment()
         exitSkipButton()
@@ -1010,9 +858,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         presentingUpNext = true
         model.upNextCard.presentation = stealFocus && upNextHost != nil ? .focused : .passive
         guard stealFocus, upNextHost != nil else {
-            // Passive present (a grace-window seek landed in credits): the card is
-            // visible but the scrub surface keeps focus, so the seek is never
-            // hijacked. An Up press grabs the card (see `handleUp`).
             return
         }
         focusContext = .upNext
@@ -1026,10 +871,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         updateFocusIfNeeded()
     }
 
-    /// SwiftUI disables the player behind modal choices, but UIKit owns its remote
-    /// input. A card that still holds focus (the episode ended while Up Next was up)
-    /// would pin it there, so the modal's choices could never take it; release it to
-    /// the surface first, as Select on the card already does.
+    /// SwiftUI disabling the player does not release UIKit remote focus. Return it to the
+    /// surface before a modal needs it.
     func setSuspendedByModal(_ suspended: Bool) {
         guard view.isUserInteractionEnabled == suspended else { return }
         if suspended {
@@ -1039,8 +882,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         view.isUserInteractionEnabled = !suspended
     }
 
-    /// Returns focus to the scrub surface after the Up Next card is used,
-    /// dismissed, or its credits window passes.
     private func exitUpNext() {
         presentingUpNext = false
         model.upNextCard.presentation = .hidden
@@ -1059,7 +900,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         exitUpNext()
     }
 
-    /// Up Next card Menu / swipe-up: hide without advancing, return to surface.
     private func dismissUpNextCard() {
         actions.dismissUpNext()
         exitUpNext()
@@ -1069,10 +909,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
 #if os(tvOS)
-        // While the bottom control bar is active, hand focus to it so the Siri
-        // Remote drives its native buttons; the skip button likewise grabs focus
-        // while it's presented; otherwise the input surface owns focus so
-        // pans/presses reach our gesture recognizers.
         if focusContext == .skipButton, let skipButtonHost {
             return [skipButtonHost.view]
         }
@@ -1128,8 +964,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private func addPress(_ type: UIPress.PressType, _ action: Selector) -> UIGestureRecognizer {
         let recognizer = UITapGestureRecognizer(target: self, action: action)
         recognizer.allowedPressTypes = [NSNumber(value: type.rawValue)]
-        // These recognize physical/synthesized presses, not an additional tap of
-        // the touch surface. Touch movement belongs exclusively to the pan.
         recognizer.allowedTouchTypes = []
         recognizer.delegate = self
         view.addGestureRecognizer(recognizer)
@@ -1192,7 +1026,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        // A click must still complete if its contact had already started a pan.
+        // A click must still complete if its contact already started a pan.
         (gestureRecognizer === surfacePan
             && (otherGestureRecognizer === selectRecognizer || otherGestureRecognizer is UILongPressGestureRecognizer))
             || (otherGestureRecognizer === surfacePan
@@ -1202,16 +1036,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     // MARK: Scrubbing
 
     private var scrubTuning: ScrubGeometry.Tuning {
-        // Base seconds-per-point scales with runtime so the *fraction* of the
-        // content a swipe covers stays consistent across lengths — a fast flick
-        // crosses the same percentage of a 5-min clip as a 2h film. The reference
-        // is a 2h film (scale 1.0 → ~0.18 s/pt). The floor is kept very low (0.05,
-        // ≈ a 6-min runtime) purely to stop sub-minute clips from scrubbing
-        // imperceptibly; above that it's pure fraction-consistency. Lowering the
-        // base on short content also makes fine drags there *finer*, never
-        // coarser, so the precise slow-finger feel is preserved everywhere. A fast
-        // flick accelerates up to maxAccelMultiplier via a smoothstep curve (see
-        // ScrubGeometry); the ceiling is modest so flicks stay controllable.
+        // Scale seconds per point against a two-hour runtime to keep swipe distance
+        // proportional. The floor keeps very short clips scrubbable.
         let durationScale = min(max(model.timelineDuration / 7200, 0.05), 1.6)
         return ScrubGeometry.Tuning(
             baseSecondsPerPoint: 0.18 * durationScale,
@@ -1220,10 +1046,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             maxAccelMultiplier: 5)
     }
 
-    /// Whether scrub or skip input may act. A loading engine (bring-up, or the
-    /// rebuild after tvOS suspended the app) has no playhead to seek from, and the
-    /// model's kept duration must not let new input seek it mid-rebuild (issue
-    /// #61). A scrub already under way may still move, commit or cancel.
+    /// A duration retained during engine rebuild is not a usable playhead. Block new seeks
+    /// without stranding an existing scrub.
     private var canSeekFromPosition: Bool {
         let duration = model.timelineDuration
         return duration.isFinite && duration > 0 && (model.isScrubbing || engine.status != .loading)
@@ -1243,13 +1067,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         case .changed:
             advanceScrub(using: gesture)
         case .ended, .cancelled, .failed:
-            // A coalesced flick can arrive as began/ended with no changed event.
             if gesture.state == .ended { advanceScrub(using: gesture) }
             ScrubDiagnostics.note("remote-pan end state=\(gesture.state.rawValue) axis=\(scrubGesture.axis)")
-            // Auto-commit a horizontal scrub on lift, like Apple's own
-            // AVPlayerViewController — but distinguish a deliberate landing
-            // (commit + resume now) from a fast flick (keep the session alive and
-            // bridge to the next swipe so we don't seek + rebuffer between swipes).
             let outcome = scrubGesture.ended(
                 gestureEnded: gesture.state == .ended,
                 velocityX: Double(gesture.velocity(in: view).x),
@@ -1272,9 +1091,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
-    /// Records a swipe that left the scrub surface in the persistent playback
-    /// trace, so a right swipe that opened the controls instead of scrubbing can
-    /// be diagnosed from the device afterwards, without a console capture.
     private func traceVerticalSwipe(
         _ direction: String, phase: UIGestureRecognizer.State, translation: CGPoint
     ) {
@@ -1353,7 +1169,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         model.isScrubbing = true
         model.scrubSeconds = model.timelineSeekOrigin
         model.controlsVisible = true
-        // Pause the underlying stream while previewing; we resume on commit.
         if !model.isPaused { actions.togglePlayPause() }
         ScrubDiagnostics.note("boost-call engine=\(type(of: engine)) force=\(ScrubDiagnostics.forceScrubRefresh)")
         if ScrubDiagnostics.forceScrubRefresh { engine.setScrubRefreshBoost(true) }
@@ -1365,30 +1180,17 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         guard model.isScrubbing else { return }
         stopRemoteScan()
         resetSwipePreviewCadence()
-        // Any pending flick bridge is now resolved by this commit.
         cancelScrubCommit()
         let target = model.scrubSeconds
-        // A cross-clip seek captures intent for the incoming player. Do not
-        // transfer the temporary pause used to preview a playing clip.
+        // Restore playback intent before a cross-clip seek so the incoming player does not
+        // inherit the preview pause.
         if resumeAfterScrub, model.isPaused, model.currentClipTime(at: target) == nil {
             actions.togglePlayPause()
             resumeAfterScrub = false
         }
-        // Commit the optimistic target BEFORE leaving scrub mode. While
-        // scrubbing, `displaySeconds` reads `scrubSeconds` (== target); once
-        // `isScrubbing` clears it reads `currentSeconds`. Seeking first makes
-        // `requestSeek` set `currentSeconds = target` up front, so the handoff is
-        // scrubSeconds(target) → currentSeconds(target) with no one-frame dip
-        // back to the stale pre-scrub position.
         model.seekOnTimeline(to: target, localSeek: actions.seek)
-        // Resolve playback intent BEFORE clearing `isScrubbing`. Clearing
-        // `isScrubbing` un-hides the status glyph; if the resume ran *after* that
-        // there'd be a frame where the overlay is visible while the begin-scrub
-        // preview-pause is still in effect (isPaused && intendsPause), mounting the
-        // pause glyph for one beat — it would animate in (scale+opacity) then
-        // vanish as the resume + seek spinner took over (the flicker). Resuming
-        // first means the pause branch never mounts: a seek-without-pausing shows
-        // only the loading spinner.
+        // Clearing isScrubbing reveals the status glyph. Resume first to avoid flashing the
+        // preview pause.
         if resumeAfterScrub, model.isPaused { actions.togglePlayPause() }
         model.isScrubbing = false
         scrubPreviewCoordinator?.clear()
@@ -1398,10 +1200,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         scheduleAutoHide()
     }
 
-    /// Defers a flick-ended scrub's commit. If a
-    /// follow-up swipe arrives first it cancels this (continuing the session);
-    /// otherwise the timer fires and the scrub commits — seeking + resuming once
-    /// the traversal has actually settled.
     private func scheduleScrubCommit() {
         scrubCommitTask?.cancel()
         scrubCommitTask = Task { [weak self] in
@@ -1422,8 +1220,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         stopRemoteScan()
         resetSwipePreviewCadence()
         cancelScrubCommit()
-        // Resolve playback intent before un-hiding the overlay (same ordering
-        // rationale as commitScrub) so the pause glyph never flickers in.
+        // Restore playback intent before revealing the status glyph, as on commit.
         if resumeAfterScrub, model.isPaused { actions.togglePlayPause() }
         model.isScrubbing = false
         scrubPreviewCoordinator?.clear()
@@ -1463,8 +1260,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
 
         let deadline = now + delay
-        // Keep a trailing update anchored to the last request, not the latest
-        // input. Slowing down can bring that deadline forward immediately.
         if deadline < (swipePreviewDeadline ?? .infinity) - 0.001 {
             swipePreviewTask?.cancel()
             swipePreviewDeadline = deadline
@@ -1519,7 +1314,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 try? await Task.sleep(for: .milliseconds(33))
                 guard !Task.isCancelled else { return }
                 let now = CACurrentMediaTime()
-                // Do not turn a suspended main thread into a huge timeline jump.
+                // Bound elapsed time so a main-thread stall cannot jump the
+                // timeline.
                 let elapsed = min(0.25, max(0, now - previous))
                 previous = now
                 guard let self, self.remoteScanActive else { return }
@@ -1616,22 +1412,17 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         revealAfterPlayPause()
     }
 
-    /// Play/Pause while focus is in the control bar. The transport is already up;
-    /// restarting its countdown here is what lets a resume time out again.
     private func togglePlayPauseFromControlBar() {
         togglePlayPauseFromPress()
         revealAfterPlayPause()
     }
 
-    /// Every Play/Pause press toggles through here, unless the same press already
-    /// reached the view model as a Now Playing command (`RemotePlayPauseInput`).
+    /// The same physical press may already have arrived as a Now Playing command.
     private func togglePlayPauseFromPress() {
         guard model.remotePlayPause.admit(.press) else { return }
         actions.togglePlayPause()
     }
 
-    /// A Play/Pause the view model has already applied, from whichever path
-    /// delivered it: reveal the transport and count the idle timeout from now.
     private func revealAfterPlayPause() {
         guard ControlsAutoHidePolicy.playPauseRevealsTransport(focus: focusContext.policyFocus) else { return }
         flashControls(after: .playPause)
@@ -1662,20 +1453,13 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         skip(by: forward ? model.skipGesture.forwardInterval.seconds : -model.skipGesture.backwardInterval.seconds)
     }
 
-    /// A Down press from the scrub surface reveals the controls and brings the Info
-    /// card into view with its tab focused — the same destination as swipe-down.
     @objc private func handleDown() {
         guard focusContext == .surface, !model.isScrubbing else { return }
         enterControlBar(entry: .info)
     }
 
-    /// An Up press from the scrub surface reveals the transport and lands focus in
-    /// the track-control row above the scrubber (Subtitles · Audio · More); nothing
-    /// sits above that row, so a further Up is a no-op and Menu is the way back to
-    /// the video. If a Skip button is
-    /// currently showing passively (a grace-window seek landed in a segment), Up
-    /// grabs it instead so the viewer can act on the affordance they chose not to
-    /// have steal focus.
+    /// Up can focus a passive Skip or Up Next offer without forcing focus on the viewer when a
+    /// seek lands.
     @objc private func handleUp() {
         guard focusContext == .surface, !model.isScrubbing else { return }
         if presentingSkipButton, model.activeSkipSegment != nil {
@@ -1686,8 +1470,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             enterUpNext(stealFocus: true)
             return
         }
-        // Falls back to a plain transport flash when this source has no track
-        // controls to focus (see `hasControlBarContent(for:)`).
         enterControlBar(entry: .trackControls)
     }
 
@@ -1698,12 +1480,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             model.scrubSeconds = min(max(0, model.scrubSeconds + seconds), model.timelineDuration)
             updatePreviewThumbnail()
         } else {
-            // The crucial bit: stack on the LAST requested target, not on the
-            // engine's possibly-stale `currentTime`. Without this, two fast
-            // right presses both compute the same pre-seek position and
-            // produce a single skip — exactly the "I pressed twice but
-            // nothing extra happened" bug. The view model coalesces all of
-            // them into one final seek.
+            // Stack skips on the last requested target. Engine time may still precede
+            // the entire burst.
             let base = model.timelineSeekOrigin
             let target = min(max(0, base + seconds), model.timelineDuration)
             let timelineOnly = model.skipGesture.jumpWithoutShowingControls && !model.controlsVisible
@@ -1716,9 +1494,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: Skip hint
 
-    /// Pops the transient skip indicator and schedules its quick fade. Re-arming
-    /// the timer + bumping the token on each press makes rapid skips re-pop
-    /// rather than sit static, matching Apple's player feel.
     private func flashSkipHint(forward: Bool) {
         model.skipGesture.hintForward = forward
         model.skipGesture.indicatorOnLeft = !forward
@@ -1755,20 +1530,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         let inputAt = Date()
         let waitForLoad = delay > 0 && !model.intendsPause && (trigger == .initialPresentation || engine.status == .loading)
         autoHideTask = Task { [weak self] in
-            // Anchor the idle countdown to the playhead ACTUALLY ADVANCING, not to
-            // the reveal request, the engine's .ready status, or a single
-            // `preventsDisplaySleep` sample. The container only mounts at .ready,
-            // and on the native engine `preventsDisplaySleep` is just
-            // `timeControlStatus == .playing`, which can blip true during the
-            // pre-roll / resume-seek a few seconds before the picture is genuinely
-            // progressing — so a one-shot gate starts the count early and the
-            // transport vanishes only ~6-7s after a ~10s intent, however long the
-            // load took. Requiring several consecutive ticks of real forward motion
-            // (a plausible playback delta, so a resume seek's jump doesn't count)
-            // is the unambiguous cross-engine "video is really playing" signal. A
-            // wall-clock cap keeps a stalled/paused-through load from pinning the
-            // transport forever. All reads go through a weak self so a torn-down
-            // container isn't retained by the loop.
+            // AVPlayer can report playing during preroll. Wait for sustained forward
+            // motion, ignoring resume jumps, but bound the wait on stalls.
             @MainActor func awaitPlaybackPresenting() async -> Bool {
                 let deadline = Date().addingTimeInterval(45)
                 let requiredTicks = 4            // ~0.8s of confirmed forward motion
@@ -1809,9 +1572,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 let wait = hideAt.timeIntervalSinceNow
                 if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
                 if Task.isCancelled { return }
-                // A re-resolve / transcode reload dropped frames mid-window:
-                // re-anchor to the re-presented playback rather than hiding over
-                // a spinner. Checked weakly so a torn-down container isn't held.
                 if delay > 0, self?.model.intendsPause == false, self?.engine.preventsDisplaySleep == false, self?.engine.status == .loading {
                     guard await awaitPlaybackPresenting() else { return }
                     loadDoneAt = Date()
@@ -1827,8 +1587,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                     mode: self.autoHideMode
                 ) {
                 case .stayVisible:
-                    // Mid-interaction (scrub in flight, paused, or a menu open);
-                    // each re-arms auto-hide when it ends, so ending here is safe.
                     return
                 case .hide:
                     self.hideControls(automatically: true)
@@ -1851,27 +1609,16 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: Control bar focus
 
-    /// Reveals the transport and drops Siri-Remote focus into the control layer.
-    /// `entry` picks the destination: **Down** opens the Info card with its tab
-    /// focused, **Up** lands in the track-control row above the scrubber. Surface scrub/skip
-    /// recognizers are disabled so the SwiftUI focus engine owns navigation.
-    /// Playback keeps running so track/speed/sync tweaks apply live (Infuse-style).
     private func enterControlBar(entry: ControlBarEntryModel.Entry) {
         guard focusContext == .surface else { return }
         ScrubDiagnostics.note("remote-control-entry requested=\(entry)")
         guard hasControlBarContent(for: entry) else {
-            // Nothing to configure for this engine/source — just flash the
-            // transport instead of dropping focus into an empty row.
             flashControls()
             return
         }
         cancelAutoHide()
-        // A passively-presented Up Next card / Skip button shares the lower-right
-        // slot while nothing is focused there. Entering the control bar opens a
-        // menu, and the two must never co-exist (an unfocusable card over an open
-        // menu is exactly what let Back exit the whole player). Tear the passive
-        // present down here; it re-presents from `evaluateSkipPresentation` once
-        // the bar closes back to the surface — "show it after the menus close".
+        // Remove passive offers while a menu is open. An unfocusable card can send Back to
+        // the player instead of dismissing the card.
         if presentingUpNext { exitUpNext() }
         if presentingSkipButton { exitSkipButton() }
         focusContext = .controlBar
@@ -1881,30 +1628,16 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         setSurfaceRecognizers(enabled: false)
         controlBarHost?.view.isUserInteractionEnabled = true
         playerInputView.allowsFocus = false
-        // Hand UIKit its focus update only once the controls have applied the focus
-        // this entry direction asks for. The engine picks from whatever SwiftUI last
-        // RENDERED, and none of the controls' entry logic — the target itself, or
-        // gating the Info tab out of the focus order — exists in the render that's on
-        // screen at this point. Asking synchronously let the engine choose its own
-        // control (Up landing on Info, or on Speed then jumping to Subtitles as our
-        // write arrived); waiting for the arm flag means it finds the intended target
-        // already in place.
+        // UIKit chooses from the last SwiftUI render, so arm the directional target before
+        // requesting focus.
         model.controlBar.focusArmed = false
         model.controlBar.settled = false
         requestControlBarFocusUpdate()
-        // The control bar participates in auto-hide too: navigating its buttons
-        // restarts the countdown (see refreshFromEngine) and an open menu pins it,
-        // but once the viewer stops interacting the transport times out and focus
-        // returns to the surface — it no longer stays up forever just because focus
-        // is in the bar.
         lastControlBarActivity = model.controlBarActivity
         scheduleAutoHide()
     }
 
-    /// Poll the main queue until the controls report they've applied the entry focus
-    /// (see `ControlBarEntryModel.focusArmed`), then run the focus update.
-    /// Capped so a controls layer that never arms — e.g. it was torn down mid-entry —
-    /// still gets focus rather than leaving the viewer with a dead remote.
+    /// Bound retries so the remote remains usable even if the controls never arm their target.
     private func requestControlBarFocusUpdate(attempt: Int = 0) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.focusContext == .controlBar else { return }
@@ -1914,26 +1647,19 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             }
             self.setNeedsFocusUpdate()
             self.updateFocusIfNeeded()
-            // The engine has now made its pick from a hierarchy holding exactly one
-            // focusable control. Release the narrowing a turn later, so the rest of
-            // the row (and the Info tab) come back for ordinary navigation.
             DispatchQueue.main.async { [weak self] in
                 self?.model.controlBar.settled = true
             }
         }
     }
 
-    /// Returns focus to the scrub surface (Up / Menu from the control-bar root),
-    /// re-enabling scrub gestures and letting the transport auto-hide.
     private func exitToSurface() {
         guard focusContext == .controlBar else { return }
         returnFocusToSurface()
         scheduleAutoHide()
     }
 
-    /// The focus-teardown half of `exitToSurface`, without re-arming auto-hide.
-    /// Used directly when the idle timer itself is hiding the bar (it must not
-    /// schedule a fresh countdown for a transport that's about to disappear).
+    /// The idle timer must return focus without scheduling another countdown.
     private func returnFocusToSurface() {
         guard focusContext == .controlBar else { return }
         ScrubDiagnostics.note("remote-control-exit")
@@ -1956,7 +1682,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         for recognizer in surfaceRecognizers { recognizer.isEnabled = enabled }
     }
 
-    /// A trailer or intro always offers a skip action, even without track options.
+    /// Trailers and intros can offer Skip even without track controls.
     private func hasControlBarContent(for entry: ControlBarEntryModel.Entry) -> Bool {
         switch entry {
         case .info: return true

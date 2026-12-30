@@ -54,8 +54,8 @@ extension TraktClient {
         let selection = try TraktWatchSelection(records)
         let group = selection.group, mediaID = selection.mediaID
         var expected = selection.expected
-        // Both full and summary-assisted snapshots contain individual plays. Never
-        // expand the selection to a catalog ID: that would also delete later plays.
+        // Full and summary-assisted snapshots both identify individual plays. A
+        // catalog-wide deletion would also remove later watches.
         let kind = group.movies ? "movies" : "episodes"
         let plays: [TraktHistoryRecord] = try await paginatedGET(
             path: "/users/me/history/\(kind)/\(mediaID)", accessToken: token, requiresCompleteEvidence: true,
@@ -81,7 +81,6 @@ extension TraktClient {
         do {
             result = try await http.sendRaw(request, baseURL: config.apiBaseURL)
         } catch {
-            // A lost acknowledgement does not prove that the write failed.
             await cache.remove(scope: scope, group: group)
             throw error
         }

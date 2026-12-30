@@ -1112,7 +1112,8 @@ public struct SettingsView: View {
                         ))
                         .toggleStyle(SettingsSwitchToggleStyle())
                         .settingsWorkspaceEntry()
-                        .modifier(SyncRecoveryDisabled(provider: syncStatusSummary)).settingsSearchAnchor("icloud-sync")
+                        .modifier(SyncRecoveryDisabled(provider: syncStatusSummary))
+                        .settingsSearchAnchor("icloud-sync", fallbackFor: syncEnabled ? [] : ["sync-channel-schedules"])
 
                         if syncEnabled, let syncStatusSummary {
                             HStack(spacing: 24) {

@@ -1,6 +1,5 @@
 import Foundation
 
-/// The order of the Playback form is shared; each platform supplies its native controls.
 public enum PlaybackFormSection: CaseIterable, Hashable, Sendable {
     case autoplay, skipMarkers, resuming, streaming, seeking, player
     case audio, video, versions, discs, advanced
@@ -38,11 +37,6 @@ public enum PlaybackControlsAutoHide: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// Per-profile playback preferences.
-///
-/// Covers skip-intro behaviour, remote skip intervals, and cross-server watch
-/// sync. Modelled as data so defaults can move with real feedback and
-/// finer-grained toggles can be added later without a rewrite.
 public struct PlaybackSettings: Codable, Equatable, Sendable {
     public struct SkipMarkerRule: Codable, Equatable, Sendable {
         public var mode: SkipIntrosMode
@@ -66,14 +60,10 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         }
     }
 
-    /// How skip markers are handled: one mode for intros, credits, recaps,
-    /// previews and commercials alike, unless ``skipModeOverrides`` sets a kind
-    /// separately. On (a Skip button) by default, and a no-op on items without
-    /// markers. Named for the intros it once covered alone.
+    /// Despite the name, this is the default for every skip marker kind without its own
+    /// override.
     public var skipIntros: SkipIntrosMode
 
-    /// The kinds the viewer set separately from ``skipIntros``. Empty unless they
-    /// asked for different settings per kind.
     public var skipModeOverrides: [MediaSegment.Kind: SkipIntrosMode]
 
     public var skipMarkersEnabled: Bool
@@ -84,23 +74,16 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     public var skipAutomaticDelayOverrides: [MediaSegment.Kind: Int] {
         didSet { skipAutomaticDelayOverrides = skipAutomaticDelayOverrides.mapValues(Self.boundedSkipDelay) }
     }
-    /// Content-specific choices fall back to the existing per-kind/base rules until edited.
     public var skipMarkerRules: [ContentCategory: [MediaSegment.Kind: SkipMarkerRule]]
 
-    /// Whether to look up community markers (IntroDB, then TheIntroDB) for items
-    /// whose server has no intro or credits marker. Sends the title's IMDb or TMDB
-    /// id to those databases. The server's own markers always win.
+    /// Community lookup sends IMDb or TMDB identifiers externally. Server markers take
+    /// precedence.
     public var useCommunityMarkers: Bool
 
-    /// How many seconds a remote left-press or mobile backward gesture skips.
     public var skipBackwardInterval: SkipInterval
 
-    /// How many seconds a remote right-press or mobile forward gesture skips.
     public var skipForwardInterval: SkipInterval
 
-    /// How many seconds *earlier* than the saved resume point a partially-watched
-    /// title starts when you return to it ("resume rewind"). A gentle nudge to
-    /// re-establish context. `.five` by default; `.off` restores exact resume.
     public var resumeRewindInterval: ResumeRewindInterval
 
     public var askBeforeResuming: Bool
@@ -110,133 +93,65 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         askBeforeResuming && !fromBeginning && (position ?? 0) > 1
     }
 
-    /// iOS only. Keep video audio playing on lock/app background without PiP.
-    /// Opt-in so existing profiles retain pause-on-lock behavior.
     public var backgroundAudio: Bool
-    /// iOS only. Move a playing video into a Picture in Picture window when the
-    /// app is left (Home swipe, app switcher), the way the Apple TV app does.
-    /// iOS's own Settings > General > Picture in Picture > Start PiP Automatically
-    /// still applies on top of this, so the system switch can veto it.
+    /// The system's automatic Picture in Picture setting can veto this iOS preference.
     public var automaticPictureInPicture: Bool
-    /// iPhone/iPad vertical swipes: brightness on the left, system volume on the right.
     public var volumeBrightnessGestures: Bool
     public var controlsAutoHide: PlaybackControlsAutoHide = .whilePlaying
-    /// iPhone full-screen player preference. iPad follows system rotation.
     public var orientation: PlaybackOrientation
     public var videoZoom: VideoZoomDefaults
     public var ambientMode = false
     public var streaming: StreamingQualitySettings
-    /// Legacy profile selection, decoded only for migration to device settings.
+    /// Decode the per-profile value only to migrate it to device settings.
     public var externalPlayer: ExternalPlayerSettings
 
-    /// Nil until the profile answers the first multi-version playback prompt
-    /// or explicitly chooses a mode in Settings.
+    /// Nil means the viewer has not answered the first multi-version prompt or chosen a mode in
+    /// Settings.
     public var versionSelectionMode: PlaybackVersionSelectionMode?
     public var useServerVersionFormatting: Bool
 
-    /// Reuse explicit version choices across episodes, independently of whether the picker is shown.
     public var rememberVersionPerSeries: Bool
 
-    /// Whether finishing/resuming/marking a title converges your watch state on
-    /// **every** server that holds it (the default), or only the server you
-    /// actually watched on. ON (default) preserves today's cross-server fan-out;
-    /// OFF scopes writes to the origin server and suppresses all cross-server
-    /// probing/expansion. Independent of Trakt, which is an account-level
-    /// integration and keeps scrobbling either way.
+    /// Disabling cross-server sync also suppresses probing for copies. It does not disable
+    /// tracker scrobbling.
     public var syncWatchAcrossServers: Bool
     public var trackerOnlyWatchHistory: Bool
 
-    /// Whether a horizontal scrub gesture works **while playing** (the default),
-    /// or only after you pause. ON (default) keeps today's faster "seek without
-    /// pausing" feel — swipe to scrub mid-playback and it auto-resumes on
-    /// landing. OFF makes a swipe during playback a no-op for the timeline (it
-    /// neither seeks nor pauses): you must pause the video yourself first (remote
-    /// Play/Pause, or a center-press on the scrub timeline), then scrub while
-    /// paused; it stays paused on landing until you explicitly resume. This makes
-    /// accidental seeks impossible while playing.
     public var seekWithoutPausing: Bool
-    /// A light tap on the Apple TV remote controls transport visibility.
     public var showsControlsOnTap: Bool
-    /// A fixed-time jump on Apple TV leaves an already-hidden transport hidden.
     public var jumpWithoutShowingControls: Bool
 
-    /// Whether finishing an episode automatically starts the next one.
-    ///
-    /// ON by default — that is what the player has always done, and it is what
-    /// most people want from a series. OFF stops **every** automatic advance: the
-    /// player simply closes at the end of an episode, returning you to whatever
-    /// you launched it from (Home, a series page, search — the player is a
-    /// full-screen cover over that screen, not a destination of its own). The Up
-    /// Next card's Play Next button, and the next-episode control in the info
-    /// panel, still work, because those are you asking rather than the player
-    /// deciding.
-    ///
-    /// Independent of ``showUpNextCard`` on purpose. The two were tangled before:
-    /// the card was the only visible thing about advancing, so turning it off read
-    /// as "stop advancing" — but the natural-end path never consulted it and the
-    /// next episode started anyway (#22). One switch now answers "does it
-    /// advance", the other "does it tell me first", and either can be set without
-    /// disturbing the other.
+    /// Automatic advance, Up Next visibility and manual episode selection are independent.
     public var autoPlayNextEpisode: Bool
 
-    /// Whether a natural end advances to the next entry in the active video
-    /// playlist. Independent of episode autoplay; playlist order takes priority
-    /// when the viewer launched playback from a playlist.
     public var autoPlayNextPlaylistItem: Bool
 
-    /// Offers the next queued video independently of marker skipping and autoplay.
     public var showUpNextCard: Bool
 
-    /// How far before the end to offer Up Next unless the final credits start sooner.
     public var upNextLeadSeconds: Int
     public var cinemaPreviews: CinemaPreviewSettings
 
-    /// The profile's default audio-language preference: original spoken language
-    /// (e.g. Japanese for anime), the viewer's device language (dub-friendly), or
-    /// an explicit language. `.original` by default — the maintainer's primary
-    /// user watches mostly anime and wants subbed originals. Per-content-type
-    /// overrides ("original for anime, device for everything else") live in
-    /// `AudioPolicy`; this is the base they fall back to.
-    ///
-    /// Replaces the legacy `preferOriginalLanguageAudio` boolean (`true` →
-    /// `.original`, `false` → `.device`), migrated in the decoder below.
     public var audioLanguagePreference: AudioLanguagePreference
 
-    /// Remember a manual soundtrack choice per series and profile; match the next
-    /// episode by language, role and mix rather than a file-local stream index.
     public var rememberAudioTrackPerSeries: Bool
 
-    /// Remember the chosen **subtitle language (or Off)** per series, the subtitle
-    /// counterpart to `rememberAudioTrackPerSeries`. ON by default.
     public var rememberSubtitleTrackPerSeries: Bool
 
-    /// Listen to the playing audio with ShazamKit and show the song in the
-    /// player's Info card (#351). Per profile, ON by default.
     public var identifySongs: Bool
     public var dolbyVisionFELConversion: Bool
     public var videoUpscaling: VideoUpscaling
     public var localLiveRewind: Bool
 
-    /// Optional player tabs, per profile. Availability still depends on content.
     public var chaptersInPlayer: Bool
     public var castInPlayer: Bool
     public var episodesInPlayer: Bool
     public var playlistInPlayer: Bool
     public var continueWatchingInPlayer: Bool
 
-    /// Fade to black around the HDMI handshake the TV performs when the **dynamic
-    /// range** changes (SDR ⇄ HDR10 / HLG / Dolby Vision) — i.e. what tvOS calls
-    /// *Match Dynamic Range*. ON by default: entering and leaving an HDR/DV title
-    /// hides the panel's mode switch behind black instead of flashing. Turn OFF
-    /// if you don't use Match Dynamic Range and prefer the snappiest transitions.
     public var fadeOnDynamicRangeChange: Bool
 
-    /// Fade to black when opening or leaving playback whose dynamic range *isn't*
-    /// changing, to cover tvOS's *Match Frame Rate* switch between the content's
-    /// rate (23.976/24/25 Hz) and the UI's. There's no API that reports whether
-    /// Match Frame Rate is on, so this is ON by default and OFF is the
-    /// escape hatch for anyone who has frame-rate matching disabled and would
-    /// rather return to Home instantly.
+    /// tvOS does not expose whether Match Frame Rate is enabled. Even unchanged dynamic range
+    /// can require a fade during the HDMI switch.
     public var fadeOnFrameRateChange: Bool
 
     public init(
@@ -345,7 +260,6 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
 
     public static let `default` = PlaybackSettings()
 
-    /// The skip mode for each marker kind, as the player consumes them.
     public var skipMarkerModes: SkipMarkerModes {
         guard skipMarkersEnabled else { return .allOff }
         return SkipMarkerModes(
@@ -410,8 +324,8 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     }
 
     public mutating func useDefaultSkipRule(for kind: MediaSegment.Kind, category: ContentCategory) {
-        // A legacy per-kind exception covers every category. Preserve its siblings
-        // as content rules before removing it for just this category.
+        // A legacy override covers every category. Preserve its effect on siblings before
+        // removing it for one category.
         if skipModeOverrides[kind] != nil || skipAutomaticDelayOverrides[kind] != nil {
             for other in ContentCategory.allCases where other != category && skipMarkerRules[other]?[kind] == nil {
                 skipMarkerRules[other, default: [:]][kind] = SkipMarkerRule(
@@ -468,9 +382,6 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         min(30, max(0, value))
     }
 
-    /// Selectable values (seconds) for ``upNextLeadSeconds`` in Settings. A small,
-    /// curated set — err late (never interrupt real content) with room to go
-    /// earlier for shows with long credits. `default`'s 30s must be a member.
     public static let upNextLeadSecondsOptions: [Int] = [15, 20, 30, 45, 60]
 }
 
@@ -514,8 +425,6 @@ public extension PlaybackSettings {
         case upNextLeadSeconds
         case cinemaPreviews
         case audioLanguagePreference
-        /// Legacy boolean predecessor of `audioLanguagePreference`, still read for
-        /// migration (`true` → `.original`, `false` → `.device`).
         case preferOriginalLanguageAudio
         case rememberAudioTrackPerSeries
         case rememberSubtitleTrackPerSeries
@@ -532,22 +441,6 @@ public extension PlaybackSettings {
         case fadeOnFrameRateChange
     }
 
-    /// Decodes leniently so a payload written before a field existed (or in the
-    /// older boolean shape) still loads instead of resetting to defaults. The
-    /// legacy `{"skipIntros": true/false}` boolean maps to `.on` / `.off`, and a
-    /// stored mode is kept as is: only a profile with none gets the `.on` default.
-    /// `syncWatchAcrossServers` defaults to `true` when absent so installs that
-    /// predate the toggle keep today's cross-server sync behaviour.
-    /// `seekWithoutPausing` likewise defaults to `true` so existing installs keep
-    /// today's scrub-while-playing behaviour.
-    /// `showUpNextCard` defaults to `true` so existing installs get the Up Next
-    /// card during episode credits.
-    /// `skipBackwardInterval` / `skipForwardInterval` default to `.ten` when
-    /// absent so existing installs keep the original 10-second skip behaviour.
-    /// `resumeRewindInterval` defaults to `.five` when absent — the maintainer
-    /// wants the resume-rewind nudge on for upgrading installs too, not just fresh
-    /// ones (`.off` is available for anyone who prefers exact resume).
-    /// Retired height-conversion and FEL preferences are ignored in older payloads.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = PlaybackSettings.default
@@ -558,7 +451,6 @@ public extension PlaybackSettings {
         } else {
             self.skipIntros = defaults.skipIntros
         }
-        // Keyed by kind name; a kind this build doesn't know is dropped.
         let storedOverrides =
             (try? container.decodeIfPresent([String: SkipIntrosMode].self, forKey: .skipModeOverrides))
             .flatMap { $0 } ?? [:]
@@ -645,8 +537,6 @@ public extension PlaybackSettings {
             ?? defaults.showsControlsOnTap
         self.jumpWithoutShowingControls = try container.decodeIfPresent(Bool.self, forKey: .jumpWithoutShowingControls)
             ?? defaults.jumpWithoutShowingControls
-        // Defaults ON for upgrading installs, which is the behaviour they already
-        // had — this setting only ever takes something away.
         self.autoPlayNextEpisode =
             (try? container.decodeIfPresent(Bool.self, forKey: .autoPlayNextEpisode))
             .flatMap { $0 } ?? defaults.autoPlayNextEpisode
@@ -659,16 +549,14 @@ public extension PlaybackSettings {
         self.upNextLeadSeconds =
             (try? container.decodeIfPresent(Int.self, forKey: .upNextLeadSeconds))
             .flatMap { $0 } ?? defaults.upNextLeadSeconds
-        // Only a missing preference inherits autoplay. Preserve saved Off and fail closed on unknown formats.
+        // Only a missing preview preference inherits autoplay. Unknown stored formats must
+        // not turn playback on.
         if container.contains(.cinemaPreviews) {
             self.cinemaPreviews = (try? container.decode(CinemaPreviewSettings.self, forKey: .cinemaPreviews))
                 ?? .init(isEnabled: false)
         } else {
             self.cinemaPreviews = defaults.cinemaPreviews
         }
-        // Prefer the new preference; fall back to the legacy boolean (true →
-        // original, false → device) so installs that predate the dropdown keep
-        // their prefer-original choice; default to `.original` when neither is set.
         if let preference = try? container.decodeIfPresent(AudioLanguagePreference.self, forKey: .audioLanguagePreference) {
             self.audioLanguagePreference = preference
         } else if let legacy = try? container.decodeIfPresent(Bool.self, forKey: .preferOriginalLanguageAudio) {
@@ -707,8 +595,6 @@ public extension PlaybackSettings {
         self.continueWatchingInPlayer =
             (try? container.decodeIfPresent(Bool.self, forKey: .continueWatchingInPlayer))
             .flatMap { $0 } ?? defaults.continueWatchingInPlayer
-        // Both fades default to `true` when absent so installs that predate the
-        // toggles keep (dynamic range) / gain (frame rate) the smooth transition.
         self.fadeOnDynamicRangeChange =
             (try? container.decodeIfPresent(Bool.self, forKey: .fadeOnDynamicRangeChange))
             .flatMap { $0 } ?? defaults.fadeOnDynamicRangeChange
@@ -717,10 +603,6 @@ public extension PlaybackSettings {
             .flatMap { $0 } ?? defaults.fadeOnFrameRateChange
     }
 
-    /// Explicit encoder so the legacy-only `preferOriginalLanguageAudio` coding
-    /// key (kept for decode-time migration) doesn't break Encodable synthesis and
-    /// is never written back — only the current `audioLanguagePreference` is
-    /// persisted.
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(skipIntros, forKey: .skipIntros)

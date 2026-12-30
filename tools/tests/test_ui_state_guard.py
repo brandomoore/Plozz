@@ -6,9 +6,11 @@ and a skeleton suppressed without reserving its geometry (detail episode rail).
 """
 import importlib.util
 import pathlib
+import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
 SPEC = importlib.util.spec_from_file_location("ui_state_guard", ROOT / "tools" / "ui-state-guard.py")
 guard = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(guard)
@@ -46,6 +48,43 @@ class UILoadingStateGuardTests(unittest.TestCase):
         """)
         self.assertEqual(guard.check_time_gated_loading(path), [])
 
+    def test_visibility_in_a_skeleton_cannot_wait_for_a_named_delay(self) -> None:
+        path = self.write("Home.swift", """
+        struct HomeSkeletonView: View {
+            var body: some View {
+                rows.task {
+                    try? await Task.sleep(for: appearDelay)
+                    visible = true
+                }
+            }
+        }
+        """)
+        self.assertEqual(len(guard.check_time_gated_loading(path)), 1)
+
+    def test_unrelated_wait_and_placeholder_in_different_scopes_are_allowed(self) -> None:
+        path = self.write("Rows.swift", """
+        func retry() {
+            try await Task.sleep(for: .seconds(1))
+        }
+        func render() {
+            placeholderArmed = true
+            // Task.sleep(for: .seconds(1))
+            spinnerVisible = false
+        }
+        """)
+        self.assertEqual(guard.check_time_gated_loading(path), [])
+
+    def test_waits_do_not_leak_between_inline_closures(self) -> None:
+        path = self.write("Rail.swift", """
+        func configure() {
+            poll { try await Task.sleep(for: interval) }
+            load { spinnerVisible = true }
+            show { try await Task
+                .sleep(nanoseconds: delay); placeholderVisible = true }
+        }
+        """)
+        self.assertEqual(len(guard.check_time_gated_loading(path)), 1)
+
     def test_flags_conditionally_shown_skeleton(self) -> None:
         path = self.write("Rail.swift", """
         struct Rail: View {
@@ -66,7 +105,7 @@ class UILoadingStateGuardTests(unittest.TestCase):
         # the detail hero sizes from its own layout and freezes its pull-stretch
         # while the interactive pop is active, so every title route opts in.
         for name in [
-            "PlozziOSHomeView.swift",
+            "PlozziOSHomeRows.swift",
             "PlozziOSItemNavigation.swift",
             "PlozziOSLibraryView.swift",
             "PlozziOSLibraryRoute.swift",
@@ -99,7 +138,7 @@ class UILoadingStateGuardTests(unittest.TestCase):
         self.assertIn("logoReferencesOverride: frozenLogoChoice ? frozenLogoReferences : nil", hero)
         # A slow horizontal wiggle must not swap the incoming slide between the
         # previous/next item while the finger is still down.
-        home = (ROOT / "Sources/AppShelliOS/PlozziOSHomeView.swift").read_text()
+        home = (ROOT / "Sources/AppShelliOS/PlozziOSHomeHeroCarousel.swift").read_text()
         self.assertIn("if swipeTarget == nil,", home)
         self.assertIn("swipeTarget = SwipeTarget(id: neighbor.id, forward: forward)", home)
         # The production detail page must not prefetch the opening season's

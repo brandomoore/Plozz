@@ -14,20 +14,12 @@ struct ExtrasRowView: View {
     var onRetry: () -> Void
 
     @Environment(\.plozzMetrics) private var metrics
-    @State private var showsLoadingPlaceholders = false
 
     var body: some View {
         content
             .environment(\.plozzCardCaptionView, .extras)
             .padding(.top, -metrics.railTopPadding)
             .padding(.bottom, -metrics.railVerticalPadding)
-            .task(id: state.diagnosticName) {
-                showsLoadingPlaceholders = false
-                guard state.isLoading else { return }
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled, state.isLoading else { return }
-                showsLoadingPlaceholders = true
-            }
     }
 
     @ViewBuilder
@@ -52,7 +44,7 @@ struct ExtrasRowView: View {
                     onSelect(extra)
                 }
             )
-        } else if state.isLoading && showsLoadingPlaceholders {
+        } else if state.isLoading {
             MediaRowView(title: Text("Extras"), items: [], style: .landscape, leadingInset: leadingInset,
                          loadingPlaceholderCount: 5, onSelect: { _ in })
                 .allowsHitTesting(false)

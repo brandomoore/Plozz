@@ -238,7 +238,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
                 if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
                 let page: SiloCollection<SiloProgressEntry> = try await client.request("/progress", query: query)
                 // Progress is newest-first. Fill each library's window without
-                // hydrating the rest of a page or refetching overlapping entries.
+                // hydrating the remaining page or refetching overlapping entries.
                 var start = 0
                 while start < page.items.count, scopeCount < limit {
                     try Task.checkCancellation()
@@ -311,7 +311,8 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
             }
         }
         for index in result.indices {
-            // /progress also contains dismissed titles. Only a Home section confirms membership.
+            // Progress includes dismissed titles. Only a Home section confirms
+            // membership.
             result[index].isServerWatchHistoryMember = serverMembers.contains(result[index].id)
             guard let seriesID = result[index].seriesID, let parent = parentSeries[seriesID] else { continue }
             result[index] = inheritingSeriesArtwork(result[index], from: parent)
@@ -373,8 +374,8 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
                  URLQueryItem(name: "q", value: query)],
                 limit: limit, libraryID: library.id)
             if shortTitle {
-                // Native q is exact-title-only for a token under four characters.
-                // Keep its episode matches; supplement only movie and series titles.
+                // Short tokens get exact-title matches only. Retain native episode
+                // hits and supplement movie and series titles.
                 let kinds: [MediaItemKind] = library.kind == .video ? [.movie, .series] : [library.kind]
                 for kind in kinds {
                     try Task.checkCancellation()
@@ -520,8 +521,8 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
 
     func mapCatalogItem(_ dto: SiloItem, libraryID: String?) -> MediaItem {
         var item = map(dto, libraryID: libraryID)
-        // Native catalog ID fields carry the same available IDs as detail.
-        // An encoded content-ID anchor alone still needs the legacy fallback.
+        // Native catalog IDs are as complete as detail. An encoded content-ID anchor alone
+        // still needs fallback.
         item.catalogIdentityIsComplete = [dto.imdb_id, dto.tmdb_id, dto.tvdb_id].contains {
             $0?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         }
@@ -532,7 +533,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         _ query: [URLQueryItem], limit: Int, stoppingAtID: String? = nil
     ) async throws -> [SiloItem] {
         guard limit > 0 else { return [] }
-        // Silo binds the page size into its cursor scope, including the final page.
+        // Silo binds page size to the cursor scope. Keep it constant even on the last page.
         let pageLimit = min(200, limit)
         var result: [SiloItem] = []
         var cursor: String?
@@ -609,7 +610,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
                 PlozzLog.networking.error("Silo returned an invalid file duration.")
             }
         }
-        // A single file's seconds are more precise than catalog runtime in whole minutes.
+        // Prefer single-file duration in seconds to catalog runtime in whole minutes.
         let runtime = dto.duration_seconds ?? dto.user_data?.duration_seconds ?? fileRuntime ?? dto.runtime.map { $0 * 60 }
         let position = dto.position_seconds ?? dto.user_data?.position_seconds
         let played = dto.user_state?.played ?? dto.user_data?.played ?? false
@@ -625,7 +626,6 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         }
         let progress: Double?
         if isContainer {
-            // unplayed_count already includes in-progress episodes.
             if let watchedCount, let unwatchedCount, watchedCount > 0 {
                 progress = Double(watchedCount) / (Double(watchedCount) + Double(unwatchedCount))
             } else {
@@ -783,8 +783,8 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         if hasPlus { return "DOVIWithHDR10Plus" }
         if explicitDV, normalized != "DOVI", normalized != "DOLBYVISION" { return explicit }
 
-        // A present zero can be omitted from Silo's JSON. A false presence
-        // flag must not turn legacy/default numeric fields into evidence.
+        // A present zero can be omitted from JSON. An explicit false presence flag
+        // overrides any default numeric value.
         if video.dv_bl_compat_id_present == true
             || (video.dv_bl_compat_id_present == nil && video.dv_bl_compat_id != nil) {
             switch video.dv_bl_compat_id ?? 0 {
@@ -849,7 +849,6 @@ extension SiloProvider: ContinueWatchingRemovable, WatchStateProviding, ResumeSt
             )
             return
         }
-        // Already absent from both native surfaces (including a retried delivery).
     }
 
     public func setPlayed(_ played: Bool, itemID: String) async throws {

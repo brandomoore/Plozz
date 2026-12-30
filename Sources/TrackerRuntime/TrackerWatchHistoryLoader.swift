@@ -4,8 +4,8 @@ import Foundation
 import Observation
 import TraktService
 
-/// Observes the same profile/connection grants as tracker delivery. Reading
-/// tracker-only history never creates a history-import session or server grant.
+/// Tracker-only reads honor existing profile and connection grants. They do not start imports or
+/// grant server access.
 @MainActor
 package final class TrackerWatchHistoryLoader {
     private struct Connection: Hashable {
@@ -85,7 +85,6 @@ package final class TrackerWatchHistoryLoader {
         cache = cache.filter { next.connections.contains($0.key) }
         retryAfter = retryAfter.filter { next.connections.contains($0.key) && $0.value > Date() }
         if cache.count != previousCount {
-            // Withdraw disconnected identities before suspending for another read.
             history.replace(snapshots: Array(cache.values))
             installedRevision = nil
         }
@@ -142,8 +141,8 @@ package final class TrackerWatchHistoryLoader {
             }.value
             guard !Task.isCancelled, current()?.0 == next else { return }
             if inputs.changed || installedRevision != history.revision {
-                // Use local mappings before publishing. Never hold up ordinary
-                // watches for the first network download.
+                // Apply cached anime mappings before publication, but never delay
+                // ordinary watches for the initial download.
                 let local = inputs.anime ? await mappingStore.cachedMappings() : nil
                 guard !Task.isCancelled, current()?.0 == next else { return }
                 let index = await Self.index(Array(fresh.values), mappings: local)
@@ -195,8 +194,8 @@ package final class TrackerWatchHistoryLoader {
             }
             try validate()
             guard let self else { throw TrackerHistoryError.scopeChanged }
-            // Recheck even non-contributors before the first destructive request:
-            // another service may have acquired a play since the menu opened.
+            // Recheck every service before deleting. Even a noncontributor may have
+            // gained a play since the menu opened.
             let fresh = await self.read(request, refreshing: false)
             try validate()
             guard fresh.count == request.connections.count else { throw TrackerHistoryError.incompleteSnapshot }
@@ -214,8 +213,8 @@ package final class TrackerWatchHistoryLoader {
         }
     }
 
-    // Each service owns its own paging, rate limits and credentials. Only publish
-    // the union, so a late completion cannot briefly resurrect an older pause.
+    // Publish the combined snapshot only. A late service response must not briefly restore an
+    // older pause.
     private func read(_ next: Request, refreshing: Bool) async -> [Connection: TrackerHistorySnapshot] {
         await withTaskGroup(of: (Connection, TrackerHistorySnapshot?).self) { group in
             for connection in next.connections {
@@ -272,8 +271,8 @@ package final class TrackerWatchHistoryLoader {
     private func snapshot(
         for connection: Connection, reader: any TrackerHistorySyncReading, request: Request, refreshing: Bool
     ) async throws -> TrackerHistorySnapshot {
-        // A scrobble receipt can precede both the activity stamp and consistent
-        // pagination. Retry reads only; never replay the mutation.
+        // Trakt receipts may precede activity stamps and consistent pagination. Retry reads
+        // only, never the mutation.
         if refreshing, connection.tracker == "trakt", let prior = cache[connection] {
             for delay in [Duration.seconds(1), .seconds(3), .seconds(6)] {
                 do {
@@ -281,7 +280,6 @@ package final class TrackerWatchHistoryLoader {
                     guard result.connectionID == connection.connection, result.trackerID == connection.tracker,
                           result.observations == prior.observations else { return result }
                 } catch TrackerHistoryError.incompleteSnapshot {
-                    // The activity stamp can change while the post-write pages are in flight.
                     HandoffDiagnostics.emit("TRAKT_HISTORY retry=post-write-incomplete")
                 }
                 try await Task.sleep(for: delay)

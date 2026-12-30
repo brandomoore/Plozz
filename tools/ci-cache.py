@@ -15,16 +15,10 @@ import subprocess
 import time
 
 
-LANES = ("app-build", "package-tests", "hosted-focus")
+XCBUILD_PLATFORMS = {"hosted-iphone": "ios", "hosted-mac": "macos"}
+LANES = ("app-build", "package-tests", "hosted-focus", *XCBUILD_PLATFORMS)
 SCHEMA = "plozz-ci-v2-trusted-main"
-BUILD_PARTS = (
-    "DerivedData/Build",
-    "DerivedData/ModuleCache.noindex",
-    "DerivedData/SDKStatCaches.noindex",
-    "DerivedData/CompilationCache.noindex",
-    "SourcePackages",
-    "source-timestamps.json",
-)
+DERIVED_PARTS = ("Build", "ModuleCache.noindex", "SDKStatCaches.noindex", "CompilationCache.noindex")
 SOURCE_DIRECTORIES = ("Sources", "Tests", "App", "TopShelf", "Widgets", "Config")
 SOURCE_FILES = ("Package.swift", "Package.resolved", "project.yml")
 CONFIG_INPUTS = (
@@ -33,13 +27,18 @@ CONFIG_INPUTS = (
     "project.yml",
     ".github/workflows/ci.yml",
     ".github/actions/ci-prepare/action.yml",
+    ".github/actions/ci-prepare/mac-tests.xcconfig",
     ".github/actions/ci-save/action.yml",
     "tools/ci-cache.py",
+    "tools/ci-hosted.py",
+    "tools/ci-shards.py",
     "tools/generate-project.sh",
     "tools/run-tests.sh",
     "tools/run-focus-tests.sh",
     "tools/run-bounded.py",
-    "tools/select-ci-tvos-simulator.py",
+    "tools/select-ci-simulator.py",
+    "tools/select-ci-xcode.py",
+    "tools/xcbuild.sh",
     "tools/lib/swift-package-storage.sh",
     "tools/lib/local-build.sh",
 )
@@ -54,16 +53,27 @@ def digest(values: dict[str, str]) -> str:
 def lane_root(lane: str) -> Path:
     if lane not in LANES:
         raise ValueError(f"Unknown CI lane: {lane}")
+    # xcbuild.sh owns these locations via plozz_debug_storage.
+    if lane in XCBUILD_PLATFORMS:
+        return Path(".build/xcbuild") / f"{XCBUILD_PLATFORMS[lane]}-debug"
     return Path(".build/ci") / lane
 
 
+def derived_root(lane: str) -> Path:
+    return lane_root(lane) if lane in XCBUILD_PLATFORMS else lane_root(lane) / "DerivedData"
+
+
 def build_paths(lane: str) -> list[str]:
-    return [str(lane_root(lane) / part) for part in BUILD_PARTS]
+    return [
+        *(str(derived_root(lane) / part) for part in DERIVED_PARTS),
+        str(lane_root(lane) / "SourcePackages"),
+        timestamp_manifest(lane),
+    ]
 
 
 def environment(root: Path, lane: str) -> dict[str, str]:
     private = root / lane_root(lane)
-    derived = str(private / "DerivedData")
+    derived = str(root / derived_root(lane))
     packages = str(private / "SourcePackages")
     return {
         "PLOZZ_DERIVED_DATA": derived,
@@ -334,14 +344,15 @@ def main() -> None:
     toolchain = {
         "workspace": str(root),
         "xcode": command("xcodebuild", "-version"),
-        "developer": command("xcode-select", "-p"),
-        "sdk": command("xcrun", "--sdk", "appletvsimulator", "--show-sdk-version"),
-        "sdk-build": command("xcrun", "--sdk", "appletvsimulator", "--show-sdk-build-version"),
-        "sdk-path": command("xcrun", "--sdk", "appletvsimulator", "--show-sdk-path"),
+        "developer": os.environ.get("DEVELOPER_DIR") or command("xcode-select", "-p"),
         "host-arch": command("uname", "-m"),
         "os-build": command("sw_vers", "-buildVersion"),
         "xcodegen": command("xcodegen", "--version"),
     }
+    # All lanes restore the same compressed packages from the tvOS writer.
+    for sdk in ("appletvsimulator", "iphonesimulator", "macosx"):
+        for field in ("version", "build-version", "path"):
+            toolchain[f"{sdk}-{field}"] = command("xcrun", "--sdk", sdk, f"--show-sdk-{field}")
     revision = command("git", "rev-parse", "HEAD")
     for name, value in cache_keys(args.lane, toolchain, packages, configuration, revision).items():
         print(f"{name}={value}")

@@ -3,7 +3,6 @@ import Observation
 import CoreModels
 import CoreNetworking
 
-/// Connection phase for Simkl (mirrors Trakt's pattern).
 public enum SimklConnectionPhase: Equatable, Sendable {
     case unknown
     case unavailable
@@ -13,7 +12,6 @@ public enum SimklConnectionPhase: Equatable, Sendable {
     case error(LocalizedStringResource)
 }
 
-/// App-level façade for the Simkl integration.
 @MainActor
 @Observable
 public final class SimklService: TrackerHistorySyncReading {
@@ -41,8 +39,6 @@ public final class SimklService: TrackerHistorySyncReading {
               grant: historySyncIdentity?.connectionID, admission: historyActivationID, apiBaseURL: config.apiBaseURL)
     }
 
-    /// The universal watchlist's Simkl destination, or `nil` when Simkl is not
-    /// configured in this build. Mirrors `TraktService.watchlistDestination`.
     @ObservationIgnored public let watchlistDestination:
         SimklWatchlistDestination?
 
@@ -112,8 +108,8 @@ public final class SimklService: TrackerHistorySyncReading {
         return snapshot
     }
 
-    // An unqualified Simkl title removal also removes its list entry. Only
-    // original, individually identified TV episodes are safe to send.
+    // Unqualified Simkl removals also delete list entries. Submit only the original,
+    // individually identified TV episode.
     private func removalBody(_ records: [TrackerHistoryObservation], for item: MediaItem) -> SimklHistoryBody? {
         guard records.count == 1, let watch = records.first, case .watched = watch.fact,
               watch.kind == .episode, watch.matches(item), let season = watch.season, let number = watch.episode,
@@ -221,9 +217,8 @@ public final class SimklService: TrackerHistorySyncReading {
             phase = .connected(username: settings.displayName)
         } catch {
             guard generation == profileGeneration, tokenStore.load() == tokens else { return }
-            // A network blip is not evidence the token is bad; only the
-            // server rejecting it is. Discarding it here made a momentary
-            // failure a permanent sign-out.
+            // Clear credentials only on explicit rejection. A transient network failure
+            // leaves connection status unknown.
             guard CredentialRejection.discardsStoredCredential(error) else {
                 phase = .unknown
                 return
@@ -276,7 +271,6 @@ public final class SimklService: TrackerHistorySyncReading {
                     }
                 }
             } catch is CancellationError {
-                // Cancelled by user.
             } catch let error as AppError {
                 if error == .cancelled { return }
                 guard generation == self.profileGeneration else { return }
@@ -316,7 +310,6 @@ public final class SimklService: TrackerHistorySyncReading {
     }
 }
 
-/// Factory for building SimklService.
 public enum SimklServiceFactory {
     @MainActor
     public static func make(

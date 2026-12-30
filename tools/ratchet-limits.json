@@ -9,7 +9,8 @@
   "one-value-onChange": 0,
   "test-detection": 7,
   "print": 4,
-  "long-comment": 749,
+  "timed-wait": 381,
+  "long-comment": 0,
   "source-text-test": 2,
-  "long-doc": 8
+  "long-doc": 2
 }

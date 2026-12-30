@@ -12,6 +12,8 @@ import re
 import subprocess
 import sys
 
+from lib.swift_source import SLEEP, code_lines
+
 ROOT = Path(__file__).resolve().parents[1]
 LIMITS = ROOT / "tools/ratchet-limits.json"
 APP = ("Sources/", "App/", "Widgets/", "TopShelf/")
@@ -29,6 +31,7 @@ SWIFT_RULES = {
     "print": (r"^\s*print\(", "Use PlozzLog, which keeps secrets out."),
 }
 FIXES = {name: fix for name, (_, fix) in SWIFT_RULES.items()} | {
+    "timed-wait": "Use a readiness event for UI work. Keep real deadlines and debounces explicit.",
     "long-comment": "Keep comments to three lines. State only what the code can't show.",
     "source-text-test": "Test what the app does, not what its source says.",
     "long-doc": "Keep docs under 300 lines. Delete what the code, feature map or tests already say.",
@@ -54,6 +57,10 @@ def count(files):
             continue
         if not name.endswith(".swift") or not name.startswith(APP):
             continue
+        if "sleep" in text:
+            waits = len(SLEEP.findall("\n".join(code_lines(lines))))
+            if waits:
+                found["timed-wait"][name] = waits
         for rule, (pattern, _) in SWIFT_RULES.items():
             total = sum(len(re.findall(pattern, strip_comment(line))) for line in lines)
             if total:

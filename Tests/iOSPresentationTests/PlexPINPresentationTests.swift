@@ -170,7 +170,8 @@ final class PlexPINPresentationTests: XCTestCase {
         )
         let accountID = "PlexPINPresentationTests.\(UUID())"
         let previousProfileID = app.profiles.activeProfileID
-        let profile = app.profiles.add(name: "PIN source fixture", avatarSymbol: "person", colorIndex: 1)
+        let profile = app.profiles.add(name: "PIN source fixture", avatarSymbol: "person", colorIndex: 1,
+                                       activeAccountIDs: [accountID], isAwaitingSetup: false)
         app.profiles.select(profile.id)
         defer {
             app.plexHomeUsers.forgetAccount(accountID)
@@ -189,6 +190,7 @@ final class PlexPINPresentationTests: XCTestCase {
             ), userID: "owner", userName: "Owner", deviceID: "fixture"
         ), token: "FIXTURE-OWNER")
         app.accountsProviders.reloadAccounts()
+        XCTAssertTrue(app.accountsProviders.activeAccountIDs.contains(accountID))
         app.plexHomeUsers.plexHomeUsersFetch = { _, _ in
             [PlexHomeUser(id: "protected", name: "Protected", requiresPIN: afterCredentialReplacement)]
         }

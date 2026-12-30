@@ -2,12 +2,6 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Low-level Trakt API calls, built on the shared `HTTPClient`.
-///
-/// Centralises Trakt's required headers (`trakt-api-version`, `trakt-api-key`,
-/// and the bearer `Authorization`) and the OAuth + scrobble endpoints. All
-/// request bodies are JSON; tokens are never logged (the `HTTPClient` redacts
-/// `Authorization`).
 struct TraktClient: Sendable {
     let config: TraktConfig
     let http: HTTPClient
@@ -21,8 +15,7 @@ struct TraktClient: Sendable {
 
     private var baseURL: URL { config.apiBaseURL }
 
-    /// Headers required on every Trakt request. The bearer token is optional —
-    /// OAuth endpoints are unauthenticated.
+    /// OAuth endpoints use client headers without a bearer token.
     func headers(accessToken: String? = nil) -> [String: String] {
         var headers = [
             "Content-Type": "application/json",
@@ -37,15 +30,13 @@ struct TraktClient: Sendable {
 
     // MARK: - OAuth (device code)
 
-    /// `POST /oauth/device/code` — begins the device-code flow.
     func requestDeviceCode() async throws -> TraktDeviceCode {
         let endpoint = try Endpoint(method: .post, path: "/oauth/device/code", headers: headers())
             .jsonBody(["client_id": config.clientID ?? ""])
         return try await http.decode(TraktDeviceCode.self, from: endpoint, baseURL: config.authBaseURL)
     }
 
-    /// `POST /oauth/device/token` — exchanges a device code for tokens once the
-    /// user approves. Throws (HTTP 4xx) while still pending; the caller polls.
+    /// Pending approval can return a client-error status. Poll until approval or expiry.
     func requestToken(deviceCode: String) async throws -> TraktTokenResponse {
         let body = [
             "code": deviceCode,
@@ -80,7 +71,6 @@ struct TraktClient: Sendable {
         ])
     }
 
-    /// `POST /oauth/token` — refreshes an expired access token.
     func refreshToken(_ refreshToken: String) async throws -> TraktTokenResponse {
         let body = [
             "refresh_token": refreshToken,
@@ -91,7 +81,6 @@ struct TraktClient: Sendable {
         return try await tokenRequest(body)
     }
 
-    /// `POST /oauth/revoke` — invalidates the token server-side on disconnect.
     func revoke(accessToken: String) async throws {
         let body = [
             "token": accessToken,
@@ -148,8 +137,8 @@ struct TraktClient: Sendable {
         _ pause: TrackerHistoryObservation, token: String, validate: @escaping @Sendable () async throws -> Void
     ) async throws {
         guard case .pausedPercentage = pause.fact else { throw TrackerHistoryError.invalidSelection }
-        // A playback ID can survive another device advancing the same title.
-        // Never delete a newer pause or substitute a catalog/history ID.
+        // Another device can advance a pause without changing its playback ID. Verify
+        // freshness and never substitute catalog or history IDs.
         let records: [TraktHistoryRecord] = try await paginatedGET(
             path: "/sync/playback", accessToken: token, requiresCompleteEvidence: true, validateScope: validate
         )
@@ -165,7 +154,6 @@ struct TraktClient: Sendable {
 
     // MARK: - User
 
-    /// `GET /users/settings` — the connected user's profile (for display).
     func userSettings(accessToken: String) async throws -> TraktUserSettings {
         let endpoint = Endpoint(method: .get, path: "/users/settings", headers: headers(accessToken: accessToken))
         return try await http.decode(TraktUserSettings.self, from: endpoint, baseURL: baseURL)
@@ -173,15 +161,8 @@ struct TraktClient: Sendable {
 
     // MARK: - Scrobble
 
-    /// `POST /scrobble/{action}` — records playback state. A `stop` past Trakt's
-    /// watched threshold (80%) adds the item to the user's history.
-    ///
-    /// A `409 Conflict` is **success, not failure**: Trakt returns it when the
-    /// item was already scrobbled within its cooldown window (account-scoped,
-    /// client-agnostic self-dedupe), which is exactly the "already recorded"
-    /// outcome we want. Swallowing it here means a duplicate scrobble (e.g. a
-    /// server-side Trakt plugin beat us, or our own outbox retried) is treated as
-    /// confirmed — no phantom error, no retry.
+    /// A stop at Trakt's 80% threshold records a watch. A 409 means the account already
+    /// scrobbled within the cooldown, even from another client.
     func scrobble(action: String, body: TraktScrobbleBody, accessToken: String) async throws {
         let endpoint = try Endpoint(method: .post, path: "/scrobble/\(action)", headers: headers(accessToken: accessToken))
             .jsonBody(body)
@@ -189,7 +170,6 @@ struct TraktClient: Sendable {
             let (data, _) = try await http.send(endpoint, baseURL: baseURL)
             recordScrobbleResponse(action: action, body: body, data: data)
         } catch AppError.conflict {
-            // 409 = already scrobbled = success.
         }
     }
 
@@ -209,7 +189,8 @@ struct TraktClient: Sendable {
             PlozzLog.playback.info(message)
             HandoffDiagnostics.emit(message)
         } catch {
-            // Receipt diagnostics must not retry an already accepted write.
+            // An unreadable diagnostic receipt must not trigger a retry of an accepted
+            // write.
             let message = "\(request) response=unreadable"
             PlozzLog.playback.error(message)
             HandoffDiagnostics.emit(message)
@@ -301,7 +282,7 @@ struct TraktClient: Sendable {
         try validateWatchlistStatus(response, idempotentMutation: true)
     }
 
-    /// Shows the account dropped: Trakt keeps them as the hidden `dropped` section.
+    /// Trakt stores dropped shows in the hidden dropped section.
     func droppedShows(accessToken: String) async throws -> [(title: TraktWatchlistTitle, droppedAt: Date)] {
         let entries: [TraktDroppedShowEntry] = try await paginatedGET(
             path: "/users/hidden/dropped", accessToken: accessToken, requiresCompleteEvidence: false,
@@ -350,8 +331,6 @@ struct TraktClient: Sendable {
                     }
                     continue
                 } catch is TraktFilteredPaginationChanged {
-                    // Discard the filtered read. Rebuild both groups from the same
-                    // verified endpoint used on first sync, under the original activity fence.
                     HandoffDiagnostics.emit("TRAKT_HISTORY retry=unfiltered playback=\(playback)")
                 }
             }
@@ -455,7 +434,7 @@ struct TraktClient: Sendable {
         while page <= maximumPages {
             try Task.checkCancellation()
             try await validateScope()
-            // Only fan out after page one proves the bounds. Consume in page
+            // Wait for page one to establish bounds. Consume concurrent results in page
             // order so corrections and duplicate checks see the exact prefix.
             if fullHistory, pending.isEmpty, let last = expectedPageCount, page < last {
                 pending = try await withThrowingTaskGroup(of: (Int, Data, HTTPURLResponse).self) { group in
@@ -497,7 +476,8 @@ struct TraktClient: Sendable {
                 throw AppError.decoding
             }
             if requiresCompleteEvidence {
-                // Log only fixed labels, not the request path, account, headers or media records.
+                // Log only fixed labels, never paths, accounts, headers or media
+                // records.
                 let source: StaticString = path == "/users/me/history" ? "watches" : path == "/sync/playback" ? "playback" : "other"
                 guard response.value(forHTTPHeaderField: "X-Pagination-Page").flatMap(Int.init) == page,
                       response.value(forHTTPHeaderField: "X-Pagination-Limit").flatMap(Int.init) == limit,
@@ -505,8 +485,8 @@ struct TraktClient: Sendable {
                       let pages = response.value(forHTTPHeaderField: "X-Pagination-Page-Count").flatMap(Int.init) else {
                     throw TraktHistoryDiagnostics.incomplete(source, "pagination-headers")
                 }
-                // Some unfiltered watch histories advertise a larger total until the last page.
-                // Never return that read. Supply only its IDs for a separately verified read.
+                // Watch totals can shrink on the final page. Use only the IDs for
+                // independent verification; never publish that read.
                 if reportCorrectedWatchTotal, let original = expectedItemCount, count < original,
                    expectedPageCount == pages, page == pages, page > 1,
                    !entries.isEmpty, entries.count <= limit, seenIDs.count + entries.count == count {
@@ -521,8 +501,9 @@ struct TraktClient: Sendable {
                       (expectedPageCount == nil || expectedPageCount == pages) else {
                     if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
                     if reportCorrectedWatchTotal, historyRead != nil, let original = expectedItemCount, count < original {
-                        // Page one can reflect the new watch before older pages do.
-                        // Rebuild independently; never append the stale page.
+                        // Page one may see a new watch before older pages
+                        // do. Rebuild independently rather than appending
+                        // stale results.
                         throw TraktCorrectedWatchTotal(ids: seenIDs, count: original)
                     }
                     throw TraktHistoryDiagnostics.incomplete(source, "pagination-totals")
@@ -535,7 +516,6 @@ struct TraktClient: Sendable {
                 guard Set(entries.map(\.id)).count == entries.count else {
                     throw TraktHistoryDiagnostics.incomplete(source, "duplicate-record")
                 }
-                // Removing a play can shift a page boundary before the totals change.
                 guard entries.allSatisfy({ !seenIDs.contains($0.id) }) else {
                     if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
                     throw TraktHistoryDiagnostics.incomplete(source, "duplicate-record")

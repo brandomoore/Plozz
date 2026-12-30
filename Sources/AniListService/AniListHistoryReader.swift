@@ -21,7 +21,7 @@ extension AniListClient {
         var entries = Set<Int>()
         var previousMediaID: Int?
         let size = 500
-        // At an exact multiple AniList can report one more, empty chunk.
+        // At an exact page multiple AniList can advertise one more empty chunk.
         for chunk in 1...101 {
             let response: HistoryCollectionResponse = try await historyQuery(
                 """
@@ -45,8 +45,8 @@ extension AniListClient {
             guard response.Viewer.id == ownerID, collection.user.id == ownerID else {
                 throw TrackerHistoryError.scopeChanged
             }
-            // A title can appear in both a status group and custom lists. Only
-            // identical evidence in distinct groups represents the same entry.
+            // A title can belong to both a status group and a custom list. Only
+            // identical evidence across distinct groups counts as one entry.
             var byMedia: [Int: TrackerHistoryObservation] = [:]
             for list in collection.lists {
                 var seen = Set<Int>()

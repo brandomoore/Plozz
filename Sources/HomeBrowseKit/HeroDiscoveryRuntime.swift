@@ -5,8 +5,8 @@ import Foundation
 import HeroKit
 import MetadataKit
 
-/// Public discovery is cached upstream. Ownership and watch state are resolved
-/// per active account/profile and never written back to that public cache.
+/// Cache only public discovery upstream. Resolve ownership and watch state per active account and
+/// profile without writing them back.
 public struct HeroDiscoveryRuntime: Sendable {
     private let library: HeroLibraryResolver
     private let discovery: HeroDiscoveryContentProviding
@@ -75,8 +75,7 @@ public struct HeroDiscoveryRuntime: Sendable {
         })
     }
 
-    /// The small seam keeps synchronous secure-store access off MainActor and
-    /// lets tests verify that boundary without touching the real Keychain.
+    /// Keep synchronous secure-store reads off the main actor.
     package static func productionCandidates(
         _ request: HeroDiscoveryRequest,
         sources: [HeroDiscoverySource],

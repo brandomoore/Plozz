@@ -138,6 +138,16 @@ final class MacSettingsPolishTests: XCTestCase {
         viewer.downloadSettings.policy.quality = .hd720
         XCTAssertTrue(ids().contains("downloads-bitrate"))
         XCTAssertTrue(ids().contains("subtitle-remember"))
+        viewer.playback.settings.setSkipMarkersEnabled(true)
+        viewer.playback.settings.skipContentCategories.insert(.anime)
+        viewer.playback.settings.setConfiguredSkipMode(.autoDelay, for: .intro, category: .anime)
+        XCTAssertTrue(ids().isSuperset(of: ["skip-content-anime", "skip-content-other", "skip-rule-intro-anime",
+                                           "skip-rule-intro-anime-delay"]))
+        viewer.playback.settings.skipContentCategories.remove(.anime)
+        XCTAssertTrue(ids().contains("skip-content-anime"))
+        XCTAssertFalse(ids().contains("skip-rule-intro-anime"))
+        viewer.playback.settings.setSkipMarkersEnabled(false)
+        XCTAssertFalse(ids().contains("skip-content-anime"))
         XCTAssertTrue(ids().isSuperset(of: ["audio-separate", "subtitle-separate", "quality-local", "quality-remote",
                                            "quality-codec", "quality-force", "external-player", "hero-trailers-muted"]))
         XCTAssertFalse(ids().contains("theme-music-volume"))
@@ -221,6 +231,8 @@ final class MacSettingsPolishTests: XCTestCase {
         try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
         defer { session.library?.deactivate() }
         let viewer = try XCTUnwrap(session.viewer)
+        viewer.playback.settings.setSkipMarkersEnabled(true)
+        viewer.playback.settings.skipContentCategories.insert(.anime)
         let playback = viewer.playback.settings
         let captions = viewer.cards.captions
         for theme in [AppTheme.dark, .light, .pureBlack] {
@@ -333,6 +345,7 @@ final class MacSettingsPolishTests: XCTestCase {
             if theme == .pureBlack { continue }
             try command("f", 3)
             for (query, id) in [("rewind on resume", "resume-rewind"), ("search results labels", "card-label-view-search"),
+                                ("anime intros behavior", "skip-rule-intro-anime"),
                                 ("related titles", "mac-related"), ("movie show logo size", "detail-logo-size"),
                                 ("ratings spoilers IMDb", "detail-rating-source-imdb"), ("show content ratings", "content-ratings"),
                                 ("show release notes on startup", "release-notes-startup")] {
@@ -621,7 +634,6 @@ final class MacSettingsPolishTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
             let frames = switches(in: host).map { $0.convert($0.bounds, to: nil) }.sorted { $0.midY > $1.midY }
-            // Font is the first row below Remember subtitles per series.
             let remember = try XCTUnwrap(frames.dropFirst().first)
             return .init(x: remember.midX, y: remember.midY - 38)
         }
@@ -761,8 +773,8 @@ final class MacSettingsPolishTests: XCTestCase {
             return force.convert(force.bounds, to: nil)
         }
         let frame = try await forceFrame()
-        // The local and remote rows precede both warnings. Recover remote first
-        // so the codec row returns to its original location before opening it.
+        // Recover the remote warning first so the codec row returns to its original
+        // coordinates.
         let remote = CGPoint(x: frame.midX, y: frame.midY + 76)
         let codec = CGPoint(x: frame.midX, y: frame.midY + 38)
         let low = "240p · 500 Kbps"
@@ -862,8 +874,6 @@ final class MacSettingsPolishTests: XCTestCase {
             await Task.yield()
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            // The audio switches bracket one or four pickers. Measure their row spacing
-            // again after each expansion and profile change.
             let controls = switches(in: host).map { (frame: $0.convert($0.bounds, to: nil), state: $0.state) }
                 .sorted { $0.frame.midY > $1.frame.midY }
             guard controls.count == 3 else {
@@ -1158,7 +1168,7 @@ final class MacSettingsPolishTests: XCTestCase {
         defer { window.close() }
         let disclosure = try await renderedPoint("Unavailable", in: host, capture: "Ratings-collapsed")
         let collapsedSpoilers = try await renderedPoint("Hide spoilers", in: host)
-        // The red marks spread out for scores without leaving the disclosure's title line.
+        // Score marks spread horizontally but must stay on the disclosure title line.
         func firstRedMark(in frame: NSBitmapImageRep) throws -> Int? {
             let scale = CGFloat(frame.pixelsWide) / host.bounds.width
             let top = Int(host.bounds.height - disclosure.y)
@@ -1293,7 +1303,6 @@ final class MacSettingsPolishTests: XCTestCase {
             func previewChroma() throws -> CGFloat {
                 host.layoutSubtreeIfNeeded()
                 window.displayIfNeeded()
-                // The shared thumbnail's lit window settles near 0.32 in sRGB.
                 let rect = CGRect(x: 440, y: host.isFlipped ? 138 : 438, width: 4, height: 4)
                 let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
                 host.cacheDisplay(in: rect, to: bitmap)
@@ -1372,8 +1381,6 @@ final class MacSettingsPolishTests: XCTestCase {
                         XCTAssertTrue(viewer.playback.settings.autoPlayNextEpisode)
                     }
                     let name = "Autoplay\(enabled ? "On" : "Off")-\(active ? "active" : "inactive")-\(theme.rawValue)-760"
-                    // An occluded window can freeze the native thumb mid-animation. Check
-                    // the rendered steady state separately from the interaction in that case.
                     let offscreen = enabled && !window.occlusionState.contains(.visible)
                     if offscreen {
                         host = NSHostingView(rootView: host.rootView)
@@ -1381,7 +1388,6 @@ final class MacSettingsPolishTests: XCTestCase {
                         window.contentView = host
                     }
                     let track = try await captureAutoplaySwitch(in: host, enabled: enabled, name: offscreen ? "\(name)-offscreen" : name)
-                    // Graphite is itself neutral.
                     if !enabled || accent.saturationComponent < 0.15 {
                         XCTAssertLessThan(track.saturationComponent, 0.18, name)
                     } else {
@@ -1405,7 +1411,6 @@ final class MacSettingsPolishTests: XCTestCase {
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
             let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
-            // Wait for the thumb to reach the requested side before sampling the exposed track.
             var samples: [NSColor] = []
             for y in 90...145 {
                 func pixel(_ x: CGFloat) throws -> NSColor {
@@ -1466,8 +1471,8 @@ final class MacSettingsPolishTests: XCTestCase {
         func rendersDelayThumb() throws -> Bool {
             let bitmap = try renderedShelf(host)
             let scale = CGFloat(bitmap.pixelsWide) / size.width
-            // At 3.75 seconds the thumb sits between the labels and menu values
-            // in the row immediately below the auto-hide mode.
+            // At 3.75 seconds the thumb lies between labels and menu values in the row
+            // below auto-hide mode.
             for y in stride(from: row + 24, through: row + 50, by: 3) {
                 var run = 0
                 for x in stride(from: 430, through: 530, by: 2) {

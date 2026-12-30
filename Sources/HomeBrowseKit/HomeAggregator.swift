@@ -2,13 +2,8 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Fans out over every active account's provider and merges the results into the
-/// unified Home/Settings content, tagging each item/library with its owning
-/// account so callers can route a selection back to the right provider.
-///
-/// Each row family has a bounded queue and publishes completed rows independently.
-/// Each merged row retains deterministic cross-server ordering; unrelated rows
-/// never wait for its slowest source. Queries remain indexed and limited.
+/// Publish row families independently while preserving deterministic cross-server order and the
+/// owning account needed for selection.
 public struct HomeAggregator: Sendable {
     package typealias PrepareCovers = @Sendable ([MediaItem]) async throws -> [MediaItem]
     private let prepareCovers: PrepareCovers
@@ -24,24 +19,17 @@ public struct HomeAggregator: Sendable {
         includesServerRows = true
     }
 
-    /// For clients that schedule their own library shelves and request only the
-    /// global feeds needed by visible rows, custom sections or the hero.
     package init(globalRows: Set<HomeRowKind>, includesServerRows: Bool = false) {
         self.globalRows = globalRows
         self.includesServerRows = includesServerRows
         prepareCovers = { $0 }
     }
 
-    /// The merged Home content across all active accounts.
     public struct Content: Equatable, Sendable {
         public var continueWatching: [MediaItem]
         public var latest: [MediaItem]
         public var recentlyAddedCandidates: [MediaItem]?
-        /// The unified Watchlist row, merged across every `WatchlistProviding`
-        /// account (Jellyfin Favorites today). Empty when nothing is saved or no
-        /// active account supports a watchlist — the UI then hides the row.
         public var watchlist: [MediaItem]
-        /// Every discovered library (unfiltered); callers apply Home-visibility.
         public var libraries: [AggregatedLibrary]
 
         public init(
@@ -69,12 +57,6 @@ public struct HomeAggregator: Sendable {
         package var sourceFailures: [HomeRowKind: [String: AppError]] = [:]
     }
 
-    /// Loads and merges Continue Watching, Recently Added, and Libraries across
-    /// `accounts`. Per-account results keep their server order; Recently Added and
-    /// Watchlist rows from different servers are round-robin interleaved so every
-    /// server gets fair top-of-row representation, while Continue Watching is
-    /// additionally sorted by ``MediaItem/lastPlayedAt`` (most-recent-wins across
-    /// servers) so it reflects what was actually watched last.
     public func content(
         from accounts: [ResolvedAccount],
         policy: ContinueWatchingPolicy = .default,
@@ -117,8 +99,6 @@ public struct HomeAggregator: Sendable {
         )
     }
 
-    /// Discovers every library across `accounts`, tagged with account/provider
-    /// metadata — used by the Settings checklist. Resilient per account.
     public func libraries(from accounts: [ResolvedAccount]) async -> [AggregatedLibrary] {
         await libraryDiscovery(from: accounts).libraries
     }
@@ -136,11 +116,8 @@ public struct HomeAggregator: Sendable {
         return (libraries, accountIDs)
     }
 
-    /// The result of a cross-account library discovery: the flattened library list
-    /// plus the set of accounts whose fetch **failed** (server offline /
-    /// unreachable). The failure set lets Settings tell a genuinely-empty server
-    /// ("no libraries") apart from one it simply couldn't reach ("offline"),
-    /// instead of showing both as "No libraries found".
+    /// Track failed accounts separately so Settings can distinguish an unreachable server from
+    /// an empty one.
     public struct LibraryDiscovery: Sendable {
         public let libraries: [AggregatedLibrary]
         public let unreachableAccountIDs: Set<String>
@@ -157,9 +134,6 @@ public struct HomeAggregator: Sendable {
         }
     }
 
-    /// Like ``libraries(from:)`` but also reports which accounts were unreachable,
-    /// so callers can surface a "server offline" state rather than folding a
-    /// connection failure into an empty library list.
     public func libraryDiscovery(
         from accounts: [ResolvedAccount], expectedAccountIDs: Set<String> = []
     ) async -> LibraryDiscovery {
@@ -190,10 +164,7 @@ public struct HomeAggregator: Sendable {
     }
 
     private enum AccountLibraryOutcome: Sendable {
-        /// Reachable — carries this server's libraries (possibly empty).
         case libraries([AggregatedLibrary])
-        /// The library fetch threw (server offline / unreachable). Carries the
-        /// account id so the UI can mark that server offline.
         case unreachable(String, AppError)
     }
 
@@ -215,29 +186,14 @@ public struct HomeAggregator: Sendable {
 
     // MARK: - Unmerged (per-library) content
 
-    /// The Home content when the profile has turned **off** "Merge libraries on
-    /// Home": the global Continue Watching + Watchlist rows stay cross-server merged
-    /// at the top (built by the merged ``content(from:)`` path so they behave
-    /// identically), the full library inventory feeds the Libraries tiles (browse
-    /// entry points), and each library the user has opted rows into contributes a
-    /// block of those rows.
+    /// Disabling library merging leaves Continue Watching and Watchlist global. Keep the full
+    /// library inventory even when a library contributes no shelves.
     public struct UnmergedContent: Equatable, Sendable {
-        /// Global, cross-server merged Continue Watching (unfiltered; the view
-        /// applies Home-visibility just like the merged layout).
         public var continueWatching: [MediaItem]
-        /// Global, cross-server merged Recently Added — the same feed merged mode
-        /// shows. Rendered as the global "Recently Added" row when the user has
-        /// that row enabled (independent of the opt-in per-library "Recently Added
-        /// in X" rows).
         public var latest: [MediaItem]
         public var recentlyAddedCandidates: [MediaItem]?
-        /// Global, cross-server merged Watchlist.
         public var watchlist: [MediaItem]
-        /// Full (Home-eligible, music-excluded) library inventory — feeds the
-        /// Libraries tiles so the user can browse into any library's grid.
         public var libraries: [AggregatedLibrary]
-        /// Per-library section blocks for libraries the user opted rows into, in
-        /// inventory order. Empty blocks (no enabled/non-empty rows) are dropped.
         public var librarySections: [HomeLibrarySectionGroup]
         public var serverRows: [HomeServerRow]
         public var collectionRows: [HomeCollectionRow]
@@ -268,18 +224,8 @@ public struct HomeAggregator: Sendable {
         }
     }
 
-    /// Builds unmerged Home with the same global rows. Opted-in library requests
-    /// enter the bounded queue as soon as their library inventory arrives:
-    ///  - **Recently Added** — the provider's library-scoped shelf when enabled.
-    ///  - **Recommended rows** — the provider's native discovery hubs
-    ///    (`libraryHubs(...)`, Plex only: "More in Drama", "Because you watched…") —
-    ///    when the user enabled them.
-    ///
-    /// Per-library Continue Watching is intentionally not built here: Continue
-    /// Watching is always the single global row (a per-library duplicate is
-    /// redundant). A library the user hasn't opted any rows into contributes no
-    /// block, so Home stays lean by default. `merged.libraries` still carries the
-    /// full inventory for the Libraries tiles (browse entry points).
+    /// Queue opted-in shelves as each inventory arrives. Do not duplicate global Continue
+    /// Watching within library blocks.
     public func unmergedContent(
         from accounts: [ResolvedAccount],
         policy: ContinueWatchingPolicy = .default,
@@ -319,8 +265,8 @@ public struct HomeAggregator: Sendable {
         func isReady(_ row: HomeRowKind, progressive: Bool) -> Bool {
             guard completed.contains(row) else { return false }
             if row == .watchlist || completed.contains(.libraries) { return true }
-            // Progressive feeds also use inventory failures to revoke source access.
-            // Ordinary rows need inventory only to exclude music by library ID.
+            // Progressive feeds use inventory failures to revoke access. Ordinary rows
+            // need inventory only to exclude music by library ID.
             guard !progressive else { return false }
             switch row {
             case .continueWatching:
@@ -334,15 +280,10 @@ public struct HomeAggregator: Sendable {
         }
     }
 
-    /// Bounded account-level fan-out for Home aggregation so launch-time network
-    /// and decoding work can't swamp the UI and image pipeline when many accounts
-    /// are active. Sized to a typical multi-server household so the last accounts
-    /// don't wait behind the first few (a slow/asleep server in the first slots
-    /// would otherwise ~double the time the remaining accounts take to surface).
+    /// Limit launch-time network and decode work without leaving most accounts queued behind
+    /// one sleeping server.
     private static let accountFanoutLimit = 5
 
-    /// Executes per-account work preserving account order while capping how many
-    /// accounts run concurrently.
     private static func loadPerAccount<T: Sendable>(
         _ accounts: [ResolvedAccount],
         maxConcurrentAccounts: Int = accountFanoutLimit,
@@ -362,10 +303,6 @@ public struct HomeAggregator: Sendable {
             var byIndex: [Int: T] = [:]
             while let (index, value) = await group.next() {
                 byIndex[index] = value
-                // Stop spooling up the remaining accounts once the aggregation has
-                // been cancelled (Home dismissed / re-triggered). Without this the
-                // window keeps refilling and fires a fetch for every remaining
-                // account even though nobody is waiting for the result.
                 if nextIndex < accounts.count, !Task.isCancelled {
                     let queuedIndex = nextIndex
                     nextIndex += 1
@@ -377,10 +314,7 @@ public struct HomeAggregator: Sendable {
         }
     }
 
-    /// Generic bounded, order-preserving fan-out over any element list — used by
-    /// the unmerged per-library builder so many libraries don't storm the network
-    /// at once. Mirrors ``loadPerAccount(_:maxConcurrentAccounts:operation:)`` but
-    /// over arbitrary `Element`s, and stops queueing once cancelled.
+    /// Bound concurrent work while preserving input order. Stop admitting work on cancellation.
     private static func loadBounded<Element: Sendable, T: Sendable>(
         _ elements: [Element],
         maxConcurrent: Int = accountFanoutLimit,
@@ -755,8 +689,8 @@ public struct HomeAggregator: Sendable {
                     case let .collection(row):
                         collectionRows[row.definition.id] = row
                     }
-                    // Refill before publication so drawing a completed row never stalls
-                    // the request queue for the remaining libraries.
+                    // Refill before publication so drawing a completed row
+                    // cannot stall pending requests.
                     enqueueAvailable()
 
                     let merging = PerformanceDiagnostics.shared.begin(
@@ -792,8 +726,7 @@ public struct HomeAggregator: Sendable {
                             let history = accounts.indices.map { index in
                                 let id = accounts[index].account.id
                                 let feed = perAccount[index]
-                                // A faster peer's response says nothing about this server's
-                                // membership. Only a completed read can confirm an empty feed.
+                                // A faster peer's response cannot prove this server's feed is empty.
                                 if accounts[index].provider.trackerWatchHistory?.enabled != true,
                                    !feed.failures.values.contains(where: \.deniesLibraryAccess),
                                    !feed.completed.contains(.continueWatching) || feed.failures[.continueWatching] != nil {
@@ -1220,10 +1153,6 @@ public struct HomeAggregator: Sendable {
         }
     }
 
-    /// Resolves each distinct parent series once so episode rows carry explicit
-    /// show IDs. Managed providers expose episode IDs while filesystem enrichment
-    /// exposes series IDs; stamping both under `Series*` gives Home one safe shared
-    /// identity when combined with exact season/episode numbers.
     private static func seriesProviderIDs(
         for items: [MediaItem],
         provider: any MediaProvider
@@ -1277,8 +1206,6 @@ public struct HomeAggregator: Sendable {
         AggregatedLibrary(library: library, account: resolved.account)
     }
 
-    /// Names every next-up suggestion the policy retired, so a title vanishing from
-    /// the row is an observation rather than a mystery. Gated; free when off.
     private static func logContinueWatchingCuration(_ raw: [[MediaItem]], curated: [[MediaItem]]) {
         guard ContinueWatchingDiagnostics.isEnabled else { return }
         let keptIDs = Set(curated.flatMap { $0 }.map(\.id))
@@ -1328,8 +1255,8 @@ public struct HomeAggregator: Sendable {
         return Array(merged.prefix(limit))
     }
 
-    /// Only actual feed rows establish membership. The index and peer rows
-    /// can identify playable copies, but cannot vote an absent origin back in.
+    /// Only origin feed rows establish membership. Index and peer matches can supply playable
+    /// copies but cannot restore an absent origin.
     public static func mergedHistory(
         _ items: [MediaItem], origin: ContinueWatchingOrigin,
         serverInfo: (String) -> SourceServerInfo?,
@@ -1364,25 +1291,8 @@ public struct HomeAggregator: Sendable {
         return result.filter(ContinueWatchingPolicy.admits)
     }
 
-    /// Stable descending sort of a merged Continue Watching row by `lastPlayedAt`.
-    ///
-    /// Each card's recency is its own `lastPlayedAt`: the playback origin's timestamp
-    /// when known, otherwise the merged timestamp. Providers stamp "Next Up" from
-    /// the series' recency before the feed reaches here. Cards we still can't timestamp (a suggestion whose series
-    /// recency lookup failed) sort *after* the timestamped ones in their incoming
-    /// order — they are never handed a neighbouring show's timestamp.
-    ///
-    /// The sort is stable (equal `lastPlayedAt` breaks by the original offset) and
-    /// idempotent, so re-sorting an already-ordered row leaves it unchanged.
-    ///
-    /// > Note: an earlier version manufactured recency for untimestamped cards by
-    /// > carrying the previous card's timestamp forward through each feed. Because a
-    /// > feed is ordered "timestamped first, untimestamped tail" (not
-    /// > in-progress/next-up pairs), that let an unrelated show's next episode
-    /// > inherit the feed's oldest real timestamp and jump ahead of another server's
-    /// > genuine progress — the reported "Continue Watching keeps shifting / isn't
-    /// > what I watched last" symptom. Provider-side series stamping now handles the
-    /// > legitimate case correctly, so the positional carry-forward was removed.
+    /// Use each card's own recency, never a neighboring show's. Keep ties stable and
+    /// untimestamped suggestions last in incoming order.
     public static func sortedByRecency(_ items: [MediaItem]) -> [MediaItem] {
         items.enumerated().sorted { lhs, rhs in
             switch (lhs.element.lastPlayedAt, rhs.element.lastPlayedAt) {
@@ -1400,18 +1310,12 @@ public struct HomeAggregator: Sendable {
 
     // MARK: - Merge
 
-    /// Round-robin interleave: take the first item of every group, then the
-    /// second of every group, and so on. Preserves each group's internal order
-    /// and gives every account fair top-of-row placement.
     public static func interleave<T>(_ groups: [[T]]) -> [T] {
         HomeContentPager.interleave(groups)
     }
 
-    /// Whole milliseconds between two `ContinuousClock` instants, for PLZBOOT
-    /// timing. Env-gated logging only — never on a user-visible path.
     private static func elapsedMS(from start: ContinuousClock.Instant, to end: ContinuousClock.Instant) -> Int {
         let comps = (end - start).components
-        // 1 ms = 1e15 attoseconds.
         return Int(comps.seconds * 1000 + comps.attoseconds / 1_000_000_000_000_000)
     }
 }

@@ -23,7 +23,7 @@ struct SimklHistoryActivity: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
-        // Simkl sends explicit nulls for activity that has never occurred; omitted keys aren't evidence.
+        // Explicit null means activity never occurred. Missing keys do not establish that.
         all = try fields.decode(String?.self, forKey: .all)
         tvShows = try fields.decode([String: String?].self, forKey: .tvShows)
         movies = try fields.decode([String: String?].self, forKey: .movies)
@@ -54,8 +54,8 @@ struct SimklHistoryActivity: Codable, Equatable, Sendable {
         guard let all, let stamp = previous.all else { return false }
         let since = try SimklHistoryDate.parse(stamp)
         guard try SimklHistoryDate.parse(all) > since else { return false }
-        // A newer global stamp can mask a reset of one category. A date_from
-        // request would omit the affected titles instead of replacing them.
+        // A newer global stamp can mask a category reset. A date-filtered delta would miss
+        // the affected titles.
         for kind in SimklHistoryKind.allCases {
             let current = self[kind]
             let old = previous[kind]
@@ -201,7 +201,7 @@ struct SimklHistoryPlayback: Decodable, Sendable {
         guard id > 0 else { throw TrackerHistoryError.invalidObservation }
         let paused = try pausedAt.map(SimklHistoryDate.parse)
         if let watchedAt { _ = try SimklHistoryDate.parse(watchedAt) }
-        // Older schema examples call a timestamp watched_at. Do not relabel it as a pause.
+        // A legacy watched_at timestamp is not evidence of a pause.
         let fact = TrackerHistoryObservation.Fact.pausedProgress(progress, at: paused)
         if let movie {
             guard show == nil, anime == nil, episode == nil, type == nil || type == "movie", let ids = movie.ids else {

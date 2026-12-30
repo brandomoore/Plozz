@@ -74,7 +74,6 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
         XCTAssertEqual(sut.prefetchedNext?.itemID, "next-1")
         XCTAssertEqual(host.resolveCallCount, 1)
 
-        // One-shot: a second call must NOT re-resolve.
         sut.startNextEpisodePrefetch(trigger: "eager")
         await Task.yield()
         XCTAssertEqual(host.resolveCallCount, 1, "prefetch is one-shot per player")
@@ -86,7 +85,7 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
         sut.startNextEpisodePrefetch(trigger: "eager")
         await waitUntil { host.resolveCallCount == 1 }
         XCTAssertNil(sut.prefetchedNext)
-        // A failed prefetch must not re-arm (would re-POST + orphan a Jellyfin session).
+        // Retrying a failed prefetch could create and orphan another Jellyfin session.
         sut.startNextEpisodePrefetch(trigger: "eager")
         await Task.yield()
         XCTAssertEqual(host.resolveCallCount, 1, "a failed prefetch must not re-arm")
@@ -500,12 +499,8 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
         XCTAssertFalse(sut.awaitingFirstFrame, "Later seek/buffer delays must not rearm the startup overlay")
     }
 
-    /// Regression: on the Plozzigen/custom-source path the engine reports
-    /// `state == .playing` (preventsDisplaySleep) the instant the play command is
-    /// issued, ~20s before a cold SMB/WebDAV source renders its first frame. The
-    /// rendered clock stays PINNED at the resume position while AVPlayer buffers,
-    /// so the spinner MUST stay up (not drop to a black screen) until the clock
-    /// actually advances.
+    /// A cold SMB or WebDAV source can report playing while buffering at the resume position.
+    /// That state alone cannot dismiss the spinner.
     func testFirstFrameHoldsWhilePlayingButClockPinned() async {
         let (sut, _, engine, _) = makeSUT()
         engine.preventsDisplaySleep = true    // engine claims "playing" immediately

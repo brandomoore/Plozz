@@ -59,6 +59,8 @@
     "LiveTVGuidePreferences",
     "LiveTVPlaylistGuideSettings",
     "LiveTVPlaylistSourceDetails",
+    "MacPlaybackSettings",
+    "MacSettingsCatalog",
     "MetadataDiagnosticsCachePanel",
     "MetadataSettingsDetailView",
     "MobileSubtitleBackgroundView",
@@ -120,11 +122,14 @@
     "TopShelfStylePicker"
   ],
   "directories": [
-    "Sources/FeatureSettings/"
+    "Sources/FeatureSettings/",
+    "Sources/TrackerSettingsUI/"
   ],
   "traversable_directories": [
+    "Sources/AppShellMac/",
     "Sources/FeatureSettings/",
-    "Sources/FeatureProfiles/"
+    "Sources/FeatureProfiles/",
+    "Sources/TrackerSettingsUI/"
   ],
   "files": [
     "Sources/AppShelliOS/AddServerView.swift",
@@ -152,9 +157,9 @@
     "Sources/CoreModels/SubtitlePolicy.swift",
     "Sources/CoreUI/CollectionCoverLayoutPicker.swift",
     "Sources/CoreUI/DetailHeaderMetadataRow.swift",
-    "Sources/CoreUI/LiveTVPortableSyncSettings.swift",
-    "Sources/CoreUI/PlaybackVersionPreferencePicker.swift",
-    "Sources/CoreUI/ProfileSettingsCategory.swift",
+    "Sources/SharedRendering/PlaybackVersionPreferencePicker.swift",
+    "Sources/SharedRendering/ProfileSettingsCategory.swift",
+    "Sources/FeatureAuth/PlexMobileLinkView.swift",
     "Sources/FeatureAuth/ServerAddressesView.swift",
     "Sources/FeatureLiveTV/LibraryChannelEditorView.swift",
     "Sources/FeatureLiveTV/LiveTVAutomaticChannelsState.swift",
@@ -235,8 +240,23 @@
     "HDMIAudioPassthroughControl",
     "LivePlaybackBufferControl",
     "LiveTVGuideDaysPicker",
+    "LocalLiveRewindControl",
     "LosslessAudioControl",
+    "MacAudioPreferences.language",
+    "MacContentRatingToggle",
+    "MacContinueWatchingArtworkChoices",
+    "MacControlsDelay",
+    "MacHeaderControls.sizeControl",
+    "MacLogoPicker",
+    "MacMetadataDiagnostics.limitPicker",
+    "MacPreviewPicker",
+    "MacSkipPreferences.delay",
+    "MacSubtitlePreferences.mode",
+    "MacSubtitleSettings.color",
+    "MacSubtitleSettings.percentage",
+    "MacSubtitleSettings.points",
     "MobileSubtitleSliderRow",
+    "OpenSubtitlesSettingsLink",
     "PlaybackControlsDelayControl",
     "PlaybackReadAheadControl",
     "PlaybackVersionPreferencePicker",
@@ -246,13 +266,14 @@
     "SettingsCheckableRow",
     "SettingsControlMenu",
     "SettingsMenuRow",
-    "SettingsOptionList",
     "SettingsOptionPicker",
     "SettingsRevealSection",
     "SettingsSegmentedPicker",
     "SettingsStepper",
     "SettingsSwitchButton",
     "StreamingQualityPicker",
+    "SubtitleLanguagePicker",
+    "VersionDisplayPicker",
     "ViewCustomizationMenu",
     "ViewCustomizationRow",
     "ViewPreferenceChoiceRow",
@@ -272,7 +293,7 @@
       "kind": "input",
       "reason": "Reusable preference input; coverage belongs to each configured call site. Its internal control contract is checked separately.",
       "controls": {
-        "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsLanguagePicker|body|Menu|if dynamicTypeSize.isAccessibilitySize { VStack(alignment: .leading, spacing: 8) { Label(\"Language\", systemImage: \"globe\") currentLanguage } } else { LabeledContent { currentLanguage } label: { Label(\"Language\", systemImage: \"globe\") } }": 1,
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsLanguagePicker|body|SettingsControlMenu|\"Language\"": 1,
         "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsLanguagePicker|body|Picker|\"Language\"": 1
       }
     },
@@ -280,7 +301,7 @@
       "kind": "input",
       "reason": "Reusable preference input; coverage belongs to each configured call site. Its internal control contract is checked separately.",
       "controls": {
-        "Sources/FeatureSettings/CardAppearanceControls.swift|CardCaptionPicker|compactPicker|SettingsControlMenu|SettingsMenuLabel(\"Labels\", value: settings.selectedPreset?.displayName ?? \"Custom\")": 1,
+        "Sources/FeatureSettings/CardAppearanceControls.swift|CardCaptionPicker|compactPicker|SettingsControlMenu|\"Labels\"": 1,
         "Sources/FeatureSettings/CardAppearanceControls.swift|CardCaptionPicker|compactPicker|Picker|EmptyView()": 1
       }
     },
@@ -288,7 +309,7 @@
       "kind": "input",
       "reason": "Reusable preference input; coverage belongs to each configured call site. Its internal control contract is checked separately.",
       "controls": {
-        "Sources/FeatureSettings/CompactWatchIndicatorPicker.swift|CompactWatchIndicatorPicker|compactPicker|SettingsControlMenu|SettingsMenuLabel(\"Watch indicators\", value: selection.displayName)": 1,
+        "Sources/FeatureSettings/CompactWatchIndicatorPicker.swift|CompactWatchIndicatorPicker|compactPicker|SettingsControlMenu|\"Watch indicators\"": 1,
         "Sources/FeatureSettings/CompactWatchIndicatorPicker.swift|CompactWatchIndicatorPicker|compactPicker|Picker|EmptyView()": 1
       }
     },
@@ -303,8 +324,8 @@
       "kind": "input",
       "reason": "Reusable preference input; coverage belongs to each configured call site. Its internal control contract is checked separately.",
       "controls": {
-        "Sources/FeatureSettings/CrashReportingConsentView.swift|CrashReportingConsentChoices|shareButton|Button|Text(SettingsCopy.shareDiagnostics)": 1,
-        "Sources/FeatureSettings/CrashReportingConsentView.swift|CrashReportingConsentChoices|declineButton|Button|\"Don't Share\"": 1
+        "Sources/FeatureSettings/CrashReportingConsentView.swift|CrashReportingConsentChoices|buttons|Button|Text(SettingsCopy.shareDiagnostics).plozzPageActionLabel()": 1,
+        "Sources/FeatureSettings/CrashReportingConsentView.swift|CrashReportingConsentChoices|buttons|Button|Text(\"Don't Share\").plozzPageActionLabel()": 1
       }
     },
     "LivePlaybackBufferControl": {
@@ -347,12 +368,9 @@
     },
     "HDMIAudioPassthroughControl": {
       "kind": "input",
-      "reason": "The Apple TV Playback row owns the search anchor. The picker and confirmation actions edit one receiver preference.",
+      "reason": "Playback owns the search anchor on the button that opens the HDMI listening room. Room controls are checked separately.",
       "controls": {
-        "Sources/FeatureSettings/LosslessAudioControl.swift|HDMIAudioPassthroughControl|body|SettingsMenuRow|\"HDMI audio passthrough\"": 1,
-        "Sources/FeatureSettings/LosslessAudioControl.swift|HDMIAudioPassthroughControl|body|Picker|\"HDMI audio passthrough\"": 1,
-        "Sources/FeatureSettings/LosslessAudioControl.swift|HDMIAudioPassthroughControl|body|Button|\"Cancel\"": 1,
-        "Sources/FeatureSettings/LosslessAudioControl.swift|HDMIAudioPassthroughControl|body|Button|\"Enable\"": 1
+        "Sources/FeatureSettings/LosslessAudioControl.swift|HDMIAudioPassthroughControl|body|Button|SettingsSectionLabel(title: Text(\"HDMI audio passthrough\"), icon: nil, assetIcon: nil, value: value, subtitle: nil, isExperimental: true)": 1
       }
     },
     "LosslessAudioControl": {
@@ -366,7 +384,7 @@
       "kind": "input",
       "reason": "Reusable preference input; coverage belongs to each configured call site. Its internal control contract is checked separately.",
       "controls": {
-        "Sources/AppShelliOS/PlozziOSStreamingQuality.swift|StreamingQualityPicker|body|Menu|SettingsMenuLabel(title, value: selection.title)": 1,
+        "Sources/AppShelliOS/PlozziOSStreamingQuality.swift|StreamingQualityPicker|body|SettingsControlMenu|title": 1,
         "Sources/AppShelliOS/PlozziOSStreamingQuality.swift|StreamingQualityPicker|body|Picker|Text(title)": 1,
         "Sources/AppShelliOS/PlozziOSStreamingQuality.swift|StreamingQualityPicker|body|Button|\"Custom…\"": 1
       }
@@ -382,22 +400,15 @@
       "kind": "input",
       "reason": "Native menu trigger with shared mobile hit geometry; configured call sites and their picker contents remain independently inventoried.",
       "controls": {
-        "Sources/CoreUI/SettingsSectionSurface.swift|SettingsControlMenu|body|Menu|label .frame(maxWidth: .infinity, alignment: .leading) .settingsControlTarget()": 1
+        "Sources/CoreUI/SettingsSectionSurface.swift|SettingsControlMenu|body|Menu|SettingsMenuValue(value) .padding(.trailing, margin) .settingsControlTarget() .accessibilityHidden(true)": 1
       }
     },
     "SettingsMenuRow": {
       "kind": "input",
       "reason": "Reusable preference input; coverage belongs to each configured call site. Its internal control contract is checked separately.",
       "controls": {
-        "Sources/FeatureSettings/SettingsMenuRow.swift|SettingsMenuRow|body|Menu|SettingsSectionLabel( title: Text(title), icon: icon, assetIcon: nil, value: value, subtitle: subtitle.map(Text.init), accessorySymbol: \"chevron.up.chevron.down\" )": 1,
-        "Sources/FeatureSettings/SettingsMenuRow.swift|SettingsMenuRow|body|Menu|VStack(alignment: .leading, spacing: 4) { LabeledContent { HStack { if let icon { Image(systemName: icon) } SettingsMenuValue(value) } } label: { Text(title) } if let subtitle { Text(subtitle) .font(SettingsRowMetrics.descriptionFont) .plozzForeground(.secondary) .fixedSize(horizontal: false, vertical: true) } } .frame(minHeight: minimumContentHeight)": 1
-      }
-    },
-    "SettingsOptionList": {
-      "kind": "input",
-      "reason": "Reusable preference input; coverage belongs to each configured call site. Its internal control contract is checked separately.",
-      "controls": {
-        "Sources/FeatureSettings/SettingsOptionList.swift|SettingsOptionList|list|SettingsCheckableRow|title(option)": 1
+        "Sources/CoreUI/SettingsMenuRow.swift|SettingsMenuRow|body|Menu|SettingsSectionLabel( title: Text(title), icon: icon, assetIcon: nil, value: value, subtitle: subtitle.map(Text.init), accessorySymbol: \"chevron.up.chevron.down\", isExperimental: isExperimental )": 1,
+        "Sources/CoreUI/SettingsMenuRow.swift|SettingsMenuRow|body|SettingsControlMenu|title": 1
       }
     },
     "SettingsCheckList": {
@@ -433,7 +444,7 @@
       "kind": "input",
       "reason": "Reusable preference input; coverage belongs to each configured call site. Its internal control contract is checked separately.",
       "controls": {
-        "Sources/FeatureSettings/ViewCustomizationControls.swift|ViewCustomizationMenu|body|SettingsControlMenu|ViewCustomizationMenuLabel(id: id, title: title) { SettingsMenuValue(Text(value)) }": 1,
+        "Sources/FeatureSettings/ViewCustomizationControls.swift|ViewCustomizationMenu|body|SettingsControlMenu|title": 1,
         "Sources/FeatureSettings/ViewCustomizationControls.swift|ViewCustomizationMenu|body|Picker|EmptyView()": 1
       }
     },
@@ -441,7 +452,7 @@
       "kind": "presentation",
       "reason": "Search query results navigate to registered settings; they are not preference controls.",
       "controls": {
-        "Sources/FeatureSettings/SettingsSearchResults.swift|SettingsSearchResults|body|Button|resultLabel(entry)": 1
+        "Sources/FeatureSettings/SettingsSearchResults.swift|SettingsSearchResults|content|Button|resultLabel(entry)": 1
       }
     },
     "SettingsSearchTelevisionView": {
@@ -536,14 +547,14 @@
       "kind": "presentation",
       "reason": "Explicit diagnostic submission, not a preference; opening search must not send a report.",
       "controls": {
-        "Sources/FeatureSettings/DiagnosticsSendButton.swift|DiagnosticsSendButton|body|Button|Label { if isSubmitted { Text(\"Submitted\") } else if isConfigured && !sharingEnabled { Text(SettingsCopy.enableDiagnosticSharing) } else { Text(\"Send to Developer\") } } icon: { Image(systemName: isSubmitted ? \"checkmark.circle.fill\" : \"paperplane\") }": 1
+        "Sources/FeatureSettings/DiagnosticsSendButton.swift|DiagnosticsSendButton|body|Button|Label { if isSending { Text(\"Sending…\") } else if isSubmitted { Text(\"Sent\") } else if isConfigured && !sharingEnabled { Text(SettingsCopy.enableDiagnosticSharing) } else { Text(\"Send\") } } icon: { if isSending { ProgressView().controlSize(.small).accessibilityHidden(true) } else { Image(systemName: isSubmitted ? \"checkmark\" : \"paperplane\") } }": 1
       }
     },
     "DiagnosticsInfoButton": {
       "kind": "presentation",
       "reason": "Opens explanatory content, not a preference.",
       "controls": {
-        "Sources/FeatureSettings/DiagnosticsInfoButton.swift|DiagnosticsInfoButton|body|Button|Label(\"About Diagnostic Sharing\", systemImage: \"info\") .labelStyle(.iconOnly) .modifier(DiagnosticsControlLabelSize())": 1
+        "Sources/FeatureSettings/DiagnosticsInfoButton.swift|DiagnosticsInfoButton|body|Button|Label(\"About Diagnostic Sharing\", systemImage: \"info\")": 1
       }
     },
     "DiagnosticsInformationView": {
@@ -676,7 +687,8 @@
         "Sources/FeatureSettings/ParentalPINDetailView.swift|ParentalPINDetailView|body|Button|SettingsRowLabel( icon: hasPIN ? \"lock.fill\" : \"lock.open\", title: hasPIN ? KidsProfileCopy.parentalPINChange : KidsProfileCopy.parentalPINCreate ) { Text(hasPIN ? ProfileLockCopy.on : ProfileLockCopy.off) .settingsRowSecondary() }": 1,
         "Sources/FeatureSettings/ParentalPINDetailView.swift|ParentalPINDetailView|body|Button|Label { Text(KidsProfileCopy.parentalPINRemove) } icon: { Image(systemName: \"lock.slash\") } .frame(maxWidth: .infinity, alignment: .leading)": 1,
         "Sources/FeatureSettings/ParentalPINDetailView.swift|ParentalPINDetailView|body|Button|Text(KidsProfileCopy.parentalPINRemove)": 1,
-        "Sources/FeatureSettings/ParentalPINDetailView.swift|ParentalPINDetailView|body|Button|\"Cancel\"": 1
+        "Sources/FeatureSettings/ParentalPINDetailView.swift|ParentalPINDetailView|body|Button|\"Cancel\"": 1,
+        "Sources/FeatureSettings/ParentalPINDetailView.swift|ParentalPINDetailView|body|Button|\"OK\"": 1
       }
     },
     "SettingsStepper": {
@@ -727,7 +739,7 @@
       "kind": "input",
       "reason": "Reusable input renderer; configured call sites must carry coverage. The renderer's exact internal controls are separately checked.",
       "controls": {
-        "Sources/CoreUI/PlaybackVersionPreferencePicker.swift|PlaybackVersionPreferencePicker|body|Picker|\"Version selection\"": 1
+        "Sources/SharedRendering/PlaybackVersionPreferencePicker.swift|PlaybackVersionPreferencePicker|body|Picker|\"Version selection\"": 1
       }
     },
     "LiveTVGuideDaysPicker": {
@@ -793,29 +805,6 @@
         "Sources/FeaturePlayback/PlayerZoomSettings.swift|PlayerZoomSettingsRows|body|Stepper|<dynamic>": 1
       }
     },
-    "LiveTVChannelPreferencesView": {
-      "kind": "presentation",
-      "reason": "Individual channel metadata editing, not an app/profile setting; do not invent a current channel for search.",
-      "controls": {
-        "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVChannelPreferencesView|body|TextField|\"Name\"": 1,
-        "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVChannelPreferencesView|body|TextField|\"Category\"": 1,
-        "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVChannelPreferencesView|body|TextField|\"Language\"": 1,
-        "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVChannelPreferencesView|body|TextField|\"Country\"": 1,
-        "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVChannelPreferencesView|body|Button|\"Save metadata\"": 1,
-        "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVChannelPreferencesView|body|Button|\"Use source metadata\"": 1,
-        "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVChannelPreferencesView|body|Button|\"Move earlier\"": 1,
-        "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVChannelPreferencesView|body|Button|\"Move later\"": 1
-      }
-    },
-    "LiveTVFavoriteRecoveryPicker": {
-      "kind": "presentation",
-      "reason": "Explicit repair of a selected unavailable favorite, not a preference.",
-      "controls": {
-        "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVFavoriteRecoveryPicker|body|TextField|\"Find the same channel\"": 1,
-        "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVFavoriteRecoveryPicker|body|Button|VStack(alignment: .leading, spacing: 8) { Text(channel.name) if let country = channel.country { Text(country).font(.caption).settingsRowSecondary() } }": 1,
-        "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVFavoriteRecoveryPicker|body|Button|\"Restore favorite\"": 1
-      }
-    },
     "LibraryChannelLibraryFields": {
       "kind": "presentation",
       "reason": "Inputs for a specific custom-channel recipe draft, not app/profile preferences.",
@@ -828,12 +817,12 @@
       "reason": "Custom-channel creation/editing draft, not app/profile preferences.",
       "controls": {
         "Sources/FeatureLiveTV/LibraryChannelEditorView.swift|LibraryChannelRecipeFields|body|TextField|\"Channel name\"": 1,
-        "Sources/FeatureLiveTV/LibraryChannelEditorView.swift|LibraryChannelRecipeFields|body|Menu|SettingsMenuLabel(\"Icon\", value: iconTitle)": 1,
         "Sources/FeatureLiveTV/LibraryChannelEditorView.swift|LibraryChannelRecipeFields|body|Picker|\"Icon\"": 1,
-        "Sources/FeatureLiveTV/LibraryChannelEditorView.swift|LibraryChannelRecipeFields|body|Menu|SettingsMenuLabel(\"Order\", value: recipe.ordering.title)": 1,
         "Sources/FeatureLiveTV/LibraryChannelEditorView.swift|LibraryChannelRecipeFields|body|Picker|\"Order\"": 1,
         "Sources/FeatureLiveTV/LibraryChannelEditorView.swift|LibraryChannelRecipeFields|body|Toggle|\"Movies\"": 1,
-        "Sources/FeatureLiveTV/LibraryChannelEditorView.swift|LibraryChannelRecipeFields|body|Toggle|\"Episodes\"": 1
+        "Sources/FeatureLiveTV/LibraryChannelEditorView.swift|LibraryChannelRecipeFields|body|Toggle|\"Episodes\"": 1,
+        "Sources/FeatureLiveTV/LibraryChannelEditorView.swift|LibraryChannelRecipeFields|channelMenu|SettingsControlMenu|title": 1,
+        "Sources/FeatureLiveTV/LibraryChannelEditorView.swift|LibraryChannelRecipeFields|channelMenu|Menu|SettingsMenuLabel(title, value: value)": 1
       }
     },
     "LibraryChannelRuleFields": {
@@ -892,7 +881,8 @@
         "Sources/AppShelliOS/PlozziOSParentalPINSettingsView.swift|PlozziOSParentalPINSettingsView|body|Button|HStack { Label { Text(hasPIN ? KidsProfileCopy.parentalPINChange : KidsProfileCopy.parentalPINCreate) } icon: { Image(systemName: hasPIN ? \"lock.fill\" : \"lock.open\") } Spacer() Text(hasPIN ? ProfileLockCopy.on : ProfileLockCopy.off) .foregroundStyle(.secondary) } .contentShape(Rectangle())": 1,
         "Sources/AppShelliOS/PlozziOSParentalPINSettingsView.swift|PlozziOSParentalPINSettingsView|body|Button|Label { Text(KidsProfileCopy.parentalPINRemove) } icon: { Image(systemName: \"lock.slash\") }": 1,
         "Sources/AppShelliOS/PlozziOSParentalPINSettingsView.swift|PlozziOSParentalPINSettingsView|body|Button|Text(KidsProfileCopy.parentalPINRemove)": 1,
-        "Sources/AppShelliOS/PlozziOSParentalPINSettingsView.swift|PlozziOSParentalPINSettingsView|body|Button|\"Cancel\"": 1
+        "Sources/AppShelliOS/PlozziOSParentalPINSettingsView.swift|PlozziOSParentalPINSettingsView|body|Button|\"Cancel\"": 1,
+        "Sources/AppShelliOS/PlozziOSParentalPINSettingsView.swift|PlozziOSParentalPINSettingsView|body|Button|\"OK\"": 1
       }
     },
     "LastFmListeningHistoryView": {
@@ -1058,13 +1048,13 @@
       "kind": "presentation",
       "reason": "Chooses a one-time export mode and selected titles, previews them, and confirms the account mutation. No persistent sync preference.",
       "controls": {
-        "Sources/FeatureSettings/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|SettingsMenuRow|\"History to export\"": 1,
-        "Sources/FeatureSettings/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|Picker|\"History to export\"": 1,
-        "Sources/FeatureSettings/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|Button|\"Preview export\"": 1,
-        "Sources/FeatureSettings/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|Button|\"Review \\(selected.count) selected\"": 1,
-        "Sources/FeatureSettings/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|Toggle|\"Export this title\"": 1,
-        "Sources/FeatureSettings/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|Button|\"Export selected titles\"": 1,
-        "Sources/FeatureSettings/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|Button|\"Cancel\"": 1
+        "Sources/TrackerSettingsUI/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|SettingsMenuRow|\"History to export\"": 1,
+        "Sources/TrackerSettingsUI/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|Picker|\"History to export\"": 1,
+        "Sources/TrackerSettingsUI/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|Button|\"Preview export\"": 1,
+        "Sources/TrackerSettingsUI/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|Button|\"Review \\(selected.count) selected\"": 1,
+        "Sources/TrackerSettingsUI/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|Toggle|\"Export this title\"": 1,
+        "Sources/TrackerSettingsUI/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|Button|\"Export selected titles\"": 1,
+        "Sources/TrackerSettingsUI/PublicMetaDBHistoryExportView.swift|PublicMetaDBHistoryExportContent|body|Button|\"Cancel\"": 1
       }
     },
     "PublicMetaDBHistoryRecordView": {
@@ -1086,11 +1076,11 @@
       "kind": "presentation",
       "reason": "Manual secret entry, pairing retry and submission are explicit steps of this profile's authorization flow.",
       "controls": {
-        "Sources/FeatureSettings/PublicMetaDBSettingsContent.swift|PublicMetaDBKeyEntryView|body|Button|\"Enter API key manually\"": 1,
-        "Sources/FeatureSettings/PublicMetaDBSettingsContent.swift|PublicMetaDBKeyEntryView|websiteEntry|Button|\"Try again\"": 1,
-        "Sources/FeatureSettings/PublicMetaDBSettingsContent.swift|PublicMetaDBKeyEntryView|keyField|SecureField|\"API key\"": 1,
-        "Sources/FeatureSettings/PublicMetaDBSettingsContent.swift|PublicMetaDBKeyEntryView|actions|Button|\"Connect\"": 1,
-        "Sources/FeatureSettings/PublicMetaDBSettingsContent.swift|PublicMetaDBKeyEntryView|cancelButton|Button|\"Cancel\"": 1
+        "Sources/TrackerSettingsUI/PublicMetaDBSettingsContent.swift|PublicMetaDBKeyEntryView|body|Button|\"Enter API key manually\"": 1,
+        "Sources/TrackerSettingsUI/PublicMetaDBSettingsContent.swift|PublicMetaDBKeyEntryView|websiteEntry|Button|\"Try again\"": 1,
+        "Sources/TrackerSettingsUI/PublicMetaDBSettingsContent.swift|PublicMetaDBKeyEntryView|keyField|SecureField|\"API key\"": 1,
+        "Sources/TrackerSettingsUI/PublicMetaDBSettingsContent.swift|PublicMetaDBKeyEntryView|actions|Button|\"Connect\"": 1,
+        "Sources/TrackerSettingsUI/PublicMetaDBSettingsContent.swift|PublicMetaDBKeyEntryView|cancelButton|Button|\"Cancel\"": 1
       }
     },
     "PublicMetaDBListItemActionsView": {
@@ -1172,21 +1162,6 @@
         "Sources/FeatureSettings/PublicMetaDBAccountView.swift|PublicMetaDBPagedRecords|body|Button|\"Refresh\"": 1
       }
     },
-    "PublicMetaDBPickItemsView": {
-      "kind": "presentation",
-      "reason": "Navigates to a title in the selected remote pick.",
-      "controls": {
-        "Sources/FeatureSettings/PublicMetaDBAccountView.swift|PublicMetaDBPickItemsView|body|NavigationLink|VStack(alignment: .leading) { Text(verbatim: item.title) if let year = item.year { Text(verbatim: year).foregroundStyle(.secondary) } }": 1
-      }
-    },
-    "PublicMetaDBPicksView": {
-      "kind": "presentation",
-      "reason": "Opens or refreshes remote picks for the current connection.",
-      "controls": {
-        "Sources/FeatureSettings/PublicMetaDBAccountView.swift|PublicMetaDBPicksView|body|NavigationLink|VStack(alignment: .leading) { Text(verbatim: pick.name) if let description = pick.description { Text(verbatim: description).foregroundStyle(.secondary) } }": 1,
-        "Sources/FeatureSettings/PublicMetaDBAccountView.swift|PublicMetaDBPicksView|body|Button|\"Refresh\"": 1
-      }
-    },
     "PublicMetaDBRatingRecordView": {
       "kind": "presentation",
       "reason": "Reviews and confirms deletion of the current account's title rating.",
@@ -1246,57 +1221,58 @@
       "kind": "presentation",
       "reason": "Repeats a comparison or confirms its selected changes for the current server user and tracker.",
       "controls": {
-        "Sources/FeatureSettings/TrackerHistoryImportView.swift|TrackerHistoryComparisonContent|body|Button|\"Review \\(selected.count) selected\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryImportView.swift|TrackerHistoryComparisonContent|body|Button|\"Compare again\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryImportView.swift|TrackerHistoryComparisonContent|body|Button|\"Apply selected changes\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryImportView.swift|TrackerHistoryComparisonContent|body|Button|\"Cancel\"": 1
+        "Sources/TrackerSettingsUI/TrackerHistoryImportView.swift|TrackerHistoryComparisonContent|body|Button|\"Review \\(selected.count) selected\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryImportView.swift|TrackerHistoryComparisonContent|body|Button|\"Compare again\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryImportView.swift|TrackerHistoryComparisonContent|body|Button|\"Apply selected changes\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryImportView.swift|TrackerHistoryComparisonContent|body|Button|\"Cancel\"": 1
       }
     },
     "TrackerHistoryComparisonRow": {
       "kind": "presentation",
       "reason": "Selects a single difference in the current comparison.",
       "controls": {
-        "Sources/FeatureSettings/TrackerHistoryImportView.swift|TrackerHistoryComparisonRow|body|Toggle|<dynamic>": 1
+        "Sources/TrackerSettingsUI/TrackerHistoryImportView.swift|TrackerHistoryComparisonRow|body|Toggle|<dynamic>": 1
       }
     },
     "TrackerHistoryExportContent": {
       "kind": "presentation",
       "reason": "Previews, reviews and confirms a one-time export of selected server history to one tracker account.",
       "controls": {
-        "Sources/FeatureSettings/TrackerHistoryExportView.swift|TrackerHistoryExportContent|body|Button|\"Preview export\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryExportView.swift|TrackerHistoryExportContent|body|Button|\"Review \\(selected.count) selected\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryExportView.swift|TrackerHistoryExportContent|body|Button|\"Export selected titles\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryExportView.swift|TrackerHistoryExportContent|body|Button|\"Cancel\"": 1
+        "Sources/TrackerSettingsUI/TrackerHistoryExportView.swift|TrackerHistoryExportContent|body|Button|\"Preview export\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryExportView.swift|TrackerHistoryExportContent|body|Button|\"Review \\(selected.count) selected\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryExportView.swift|TrackerHistoryExportContent|body|Button|\"Export selected titles\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryExportView.swift|TrackerHistoryExportContent|body|Button|\"Cancel\"": 1
       }
     },
     "TrackerHistoryExportRow": {
       "kind": "presentation",
       "reason": "Selects one title in the pending export; no persistent preference.",
       "controls": {
-        "Sources/FeatureSettings/TrackerHistoryExportView.swift|TrackerHistoryExportRow|body|Toggle|\"Export this title\"": 1
+        "Sources/TrackerSettingsUI/TrackerHistoryExportView.swift|TrackerHistoryExportRow|body|Toggle|\"Export this title\"": 1
       }
     },
     "TrackerHistoryExportSourceRows": {
       "kind": "presentation",
       "reason": "Server user and library select the source of a single export; search may not choose either.",
       "controls": {
-        "Sources/FeatureSettings/TrackerHistoryReviewResults.swift|TrackerHistoryExportSourceRows|body|SettingsMenuRow|\"Server user\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryReviewResults.swift|TrackerHistoryExportSourceRows|body|Picker|\"Server user\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryReviewResults.swift|TrackerHistoryExportSourceRows|body|SettingsMenuRow|\"Library\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryReviewResults.swift|TrackerHistoryExportSourceRows|body|Picker|\"Library\"": 1
+        "Sources/TrackerSettingsUI/TrackerHistoryReviewResults.swift|TrackerHistoryExportSourceRows|body|SettingsMenuRow|\"Server user\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryReviewResults.swift|TrackerHistoryExportSourceRows|body|Picker|\"Server user\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryReviewResults.swift|TrackerHistoryExportSourceRows|body|SettingsMenuRow|\"Library\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryReviewResults.swift|TrackerHistoryExportSourceRows|body|Picker|\"Library\"": 1
       }
     },
     "TrackerHistoryReviewResults": {
       "kind": "presentation",
       "reason": "Filters, title search and pagination apply only to the current review snapshot; user titles never enter Settings search.",
       "controls": {
-        "Sources/FeatureSettings/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|SettingsMenuRow|\"Show\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|Picker|\"Show\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|TextField|\"Title\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|SettingsMenuRow|\"Page\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|Picker|\"Page\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|Button|\"Previous page\"": 1,
-        "Sources/FeatureSettings/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|Button|\"Next page\"": 1
+        "Sources/TrackerSettingsUI/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|SettingsMenuRow|\"Show\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|Picker|\"Show\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|TextField|\"Find a title\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|TextField|\"Title\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|SettingsMenuRow|\"Page\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|Picker|\"Page\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|Button|\"Previous page\"": 1,
+        "Sources/TrackerSettingsUI/TrackerHistoryReviewResults.swift|TrackerHistoryReviewResults|body|Button|\"Next page\"": 1
       }
     }
   },
@@ -1317,82 +1293,114 @@
     "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|body|Button|if draft.sources.count == 1 { let choice = HomeRowChoice(collectionSection: draft) HomeEditorRowLabel( title: Text(\"Sources\"), subtitle: sourceDescription(choice), value: draft.sources.first?.mdbList == nil ? nil : Text(verbatim: \"MDBList\"), subtitleProvider: choice.homeEditorProvider(in: accounts) ) } else { SettingsDisclosureLabel { Text(\"Sources\") } value: { if !draft.sources.isEmpty { Text(\"\\(draft.sources.count) selected\") } } }": {
       "count": 1,
       "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
-      "covered_by": ["home-row-arrangement"]
+      "covered_by": [
+        "home-row-arrangement"
+      ]
     },
     "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|listVisibility|Picker|\"Show\"": {
       "count": 1,
       "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
-      "covered_by": ["home-row-arrangement"]
+      "covered_by": [
+        "home-row-arrangement"
+      ]
     },
     "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|listVisibility|SettingsMenuRow|\"Show\"": {
       "count": 1,
       "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
-      "covered_by": ["home-row-arrangement"]
+      "covered_by": [
+        "home-row-arrangement"
+      ]
     },
     "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|sourceDisplay|Button|HomeEditorRowLabel( title: Text(\"Preview next source\"), value: Text(\"\\(index + 1) of \\(eligible.count)\"), accessory: \"arrow.clockwise\" )": {
       "count": 1,
       "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
-      "covered_by": ["home-row-arrangement"]
+      "covered_by": [
+        "home-row-arrangement"
+      ]
     },
     "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|sourceDisplay|Picker|\"Display\"": {
       "count": 1,
       "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
-      "covered_by": ["home-row-arrangement"]
+      "covered_by": [
+        "home-row-arrangement"
+      ]
     },
     "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|sourceDisplay|SettingsMenuRow|\"Display\"": {
       "count": 1,
       "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
-      "covered_by": ["home-row-arrangement"]
+      "covered_by": [
+        "home-row-arrangement"
+      ]
     },
     "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|body|SettingsPageLink|HomeEditorRowLabel(title: Text(\"MDBList\"))": {
       "count": 1,
       "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
-      "covered_by": ["home-row-add"]
+      "covered_by": [
+        "home-row-add"
+      ]
     },
     "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|body|SettingsPageLink|HomeEditorRowLabel(title: Text(\"Selected\"), value: Text(selections.count, format: .number))": {
       "count": 1,
       "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
-      "covered_by": ["home-row-add"]
+      "covered_by": [
+        "home-row-add"
+      ]
     },
     "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|choice|Button|HomeEditorRowLabel( title: title, subtitle: subtitle, accessory: nil, selectionNumber: index.map { $0 + 1 }, subtitleProvider: account?.provider.kind )": {
       "count": 1,
       "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
-      "covered_by": ["home-row-add"]
+      "covered_by": [
+        "home-row-add"
+      ]
     },
     "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|choice|SettingsPageLink|HomeEditorRowLabel(title: title, subtitle: subtitle, subtitleProvider: account?.provider.kind)": {
       "count": 1,
       "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
-      "covered_by": ["home-row-add"]
+      "covered_by": [
+        "home-row-add"
+      ]
     },
     "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|containers|SettingsPageLink|HomeEditorRowLabel(title: playlists ? Text(\"Playlists\") : Text(\"Collections\"))": {
       "count": 1,
       "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
-      "covered_by": ["home-row-add"]
+      "covered_by": [
+        "home-row-add"
+      ]
     },
     "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentSelectionSummary|body|Button|HomeEditorRowLabel( title: title, subtitle: subtitle(for: source), accessory: \"minus.circle\", subtitleProvider: accounts.first(where: source.matches)?.provider.kind )": {
       "count": 1,
       "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
-      "covered_by": ["home-row-add"]
+      "covered_by": [
+        "home-row-add"
+      ]
     },
     "Sources/FeatureSettings/HomeOptionsView.swift|HomeOptionsView|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Continue Watching settings\") }": {
       "count": 1,
       "reason": "Shortcut from Home options to an existing setting or its dependent editor.",
-      "covered_by": ["continue-action"]
+      "covered_by": [
+        "continue-action"
+      ]
     },
     "Sources/FeatureSettings/HomeOptionsView.swift|HomeOptionsView|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Customize hero\") }": {
       "count": 1,
       "reason": "Shortcut from Home options to an existing setting or its dependent editor.",
-      "covered_by": ["hero-enabled"]
+      "covered_by": [
+        "hero-enabled"
+      ]
     },
     "Sources/FeatureSettings/HomeOptionsView.swift|HomeOptionsView|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Pinned rows\") }": {
       "count": 1,
       "reason": "Shortcut from Home options to an existing setting or its dependent editor.",
-      "covered_by": ["home-row-order"]
+      "covered_by": [
+        "home-row-order"
+      ]
     },
     "Sources/FeatureSettings/HomeRowChoices.swift|HomeExistingRowsView|body|Button|HomeSectionChoiceLabel( choice: choice, accessory: \"plus\", accounts: accounts, visibility: settings )": {
       "count": 1,
       "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
-      "covered_by": ["home-row-add"]
+      "covered_by": [
+        "home-row-add"
+      ]
     },
     "Sources/FeatureSettings/HomeRowChoices.swift|HomeRowSearchField|body|TextField|<dynamic>": {
       "count": 1,
@@ -1402,232 +1410,170 @@
     "Sources/FeatureSettings/HomeRowOrderView.swift|HomeRowPins|body|Toggle|<dynamic>": {
       "count": 1,
       "reason": "Shuffle is anchored at its call site. Pinning requires choosing one of the current profile’s rows.",
-      "covered_by": ["home-row-order"]
+      "covered_by": [
+        "home-row-order"
+      ]
     },
     "Sources/FeatureSettings/HomeRowOrderView.swift|HomeShuffleToggle|body|Toggle|<dynamic>": {
       "count": 1,
       "reason": "Shuffle is anchored at its call site. Pinning requires choosing one of the current profile’s rows.",
-      "covered_by": ["home-row-order"]
-    },
-    "Sources/FeatureSettings/HomeRowsSettingsView.swift|HomeSectionsSettingsView|addSectionButton|Button|addSectionLabel": {
-      "count": 1,
-      "reason": "The shared Add row group anchors both platform-specific actions.",
-      "covered_by": ["home-row-add"]
-    },
-    "Sources/FeatureSettings/HomeRowsSettingsView.swift|HomeSectionsSettingsView|addSectionButton|SettingsPageLink|addSectionLabel": {
-      "count": 1,
-      "reason": "The shared Add row group anchors both platform-specific actions.",
-      "covered_by": ["home-row-add"]
+      "covered_by": [
+        "home-row-order"
+      ]
     },
     "Sources/FeatureSettings/HomeRowsSettingsView.swift|HomeSectionsSettingsView|editor|Button|\"Pin row\"": {
       "count": 1,
       "reason": "Pinning is a contextual action for the selected Home row.",
-      "covered_by": ["home-row-order"]
+      "covered_by": [
+        "home-row-order"
+      ]
     },
     "Sources/FeatureSettings/HomeRowsSettingsView.swift|HomeSectionsSettingsView|editor|Button|\"Unpin row\"": {
       "count": 1,
       "reason": "Pinning is a contextual action for the selected Home row.",
-      "covered_by": ["home-row-order"]
+      "covered_by": [
+        "home-row-order"
+      ]
     },
     "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeAddSectionView|body|SettingsPageLink|HomeExistingRowLabel(choices: choices, accounts: accounts, settings: visibility.visibility) .padding(.horizontal, 20) .padding(.vertical, 16) #if os(iOS) .settingsGroupSurface(cornerRadius: MobileSettingsMetrics.groupCornerRadius) #endif .contentShape(Rectangle())": {
       "count": 1,
       "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
-      "covered_by": ["home-row-add"]
+      "covered_by": [
+        "home-row-add"
+      ]
     },
     "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeAddSectionView|body|SettingsPageLink|HomeRowFanLabel(visibility: visibility.visibility)": {
       "count": 1,
       "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
-      "covered_by": ["home-row-add"]
+      "covered_by": [
+        "home-row-add"
+      ]
     },
     "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowPresetPicker|control|SettingsMenuRow|\"Row preset\"": {
       "count": 1,
       "reason": "The inline and page presentations share the preset search destination.",
-      "covered_by": ["home-row-preset"]
+      "covered_by": [
+        "home-row-preset"
+      ]
     },
     "Sources/FeatureSettings/LibraryPresentationSettingsView.swift|LibraryCoverPreview|body|Button|\"Retry\"": {
       "count": 1,
       "reason": "Retry reloads preview artwork for the selected library.",
-      "covered_by": ["library-covers"]
+      "covered_by": [
+        "library-covers"
+      ]
     },
     "Sources/FeatureSettings/LibraryPresentationSettingsView.swift|LibraryDisplaySettingsView|rowEditor|Button|\"Reset\"": {
       "count": 1,
       "reason": "Reset applies to the selected library’s Recommended rows.",
-      "covered_by": ["recommended-row-layout"]
+      "covered_by": [
+        "recommended-row-layout"
+      ]
     },
     "Sources/FeatureSettings/LibraryPresentationSettingsView.swift|LibraryPresentationSettingsView|body|Button|\"Close\"": {
       "count": 1,
       "reason": "Chooses a library or dismisses its chooser before editing it.",
-      "covered_by": ["edit-library"]
+      "covered_by": [
+        "edit-library"
+      ]
     },
     "Sources/FeatureSettings/LibraryPresentationSettingsView.swift|LibraryPresentationSettingsView|libraryChoices|Button|HomeEditorRowLabel( title: library.library.displayName, subtitle: Text(verbatim: library.serverName), subtitleProvider: library.providerKind )": {
       "count": 1,
       "reason": "Chooses a library or dismisses its chooser before editing it.",
-      "covered_by": ["edit-library"]
+      "covered_by": [
+        "edit-library"
+      ]
     },
     "Sources/FeatureSettings/LibraryPresentationSettingsView.swift|LibraryTabControls|body|Button|\"Reset\"": {
       "count": 1,
       "reason": "Reset acts on the library tabs group.",
-      "covered_by": ["library-tab-layout"]
-    },
-    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|Button|\"Load more\"": {
-      "count": 1,
-      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
-      "covered_by": ["home-row-add"]
-    },
-    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|Button|\"Retry\"": {
-      "count": 1,
-      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
-      "covered_by": ["home-row-add"]
-    },
-    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|Button|\"Search\"": {
-      "count": 1,
-      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
-      "covered_by": ["home-row-add"]
-    },
-    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|Button|\"Use link\"": {
-      "count": 1,
-      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
-      "covered_by": ["home-row-add"]
-    },
-    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|Button|likedRead.failure == nil ? \"Load more\" : \"Retry\"": {
-      "count": 1,
-      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
-      "covered_by": ["home-row-add"]
-    },
-    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|TextField|\"Filter lists\"": {
-      "count": 1,
-      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
-      "covered_by": ["home-row-add"]
-    },
-    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|TextField|\"List name\"": {
-      "count": 1,
-      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
-      "covered_by": ["home-row-add"]
-    },
-    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|TextField|\"MDBList URL\"": {
-      "count": 1,
-      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
-      "covered_by": ["home-row-add"]
-    },
-    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|rows|Button|SettingsDisclosureLabel { Text(verbatim: entry.name) } value: { if entry.isPrivate == true { Image(systemName: \"lock\").accessibilityLabel(\"Private\") } if source == .link, entry.mediaType == \"movie\" { Text(\"Movies\") } else if source == .link, entry.mediaType == \"show\" { Text(\"TV Shows\") } else if let owner = entry.owner { Text(verbatim: owner) } }": {
-      "count": 1,
-      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
-      "covered_by": ["home-row-add"]
+      "covered_by": [
+        "library-tab-layout"
+      ]
     },
     "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|body|Button|\"Cancel\"": {
       "count": 2,
       "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
-      "covered_by": ["mdblist-account"]
+      "covered_by": [
+        "mdblist-account"
+      ]
     },
     "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|body|Button|\"Disconnect\"": {
       "count": 1,
       "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
-      "covered_by": ["mdblist-account"]
-    },
-    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|body|Button|\"Open MDBList\"": {
-      "count": 1,
-      "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
-      "covered_by": ["mdblist-account"]
+      "covered_by": [
+        "mdblist-account"
+      ]
     },
     "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|body|Button|\"Reconnect MDBList\"": {
       "count": 1,
       "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
-      "covered_by": ["mdblist-account"]
+      "covered_by": [
+        "mdblist-account"
+      ]
     },
     "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|cancelButton|Button|\"Cancel\"": {
       "count": 1,
       "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
-      "covered_by": ["mdblist-account"]
+      "covered_by": [
+        "mdblist-account"
+      ]
     },
     "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|disconnectButton|Button|\"Disconnect\"": {
       "count": 1,
       "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
-      "covered_by": ["mdblist-account"]
+      "covered_by": [
+        "mdblist-account"
+      ]
     },
     "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|recoveryRows|Button|\"Reconnect MDBList\"": {
       "count": 1,
       "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
-      "covered_by": ["mdblist-account"]
+      "covered_by": [
+        "mdblist-account"
+      ]
     },
     "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListConnectedSettings|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Compare watch history\") }": {
       "count": 1,
       "reason": "History comparison and export require a connected account and an explicit review.",
-      "covered_by": ["mdblist-account"]
+      "covered_by": [
+        "mdblist-account"
+      ]
     },
     "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListConnectedSettings|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Export server history\") }": {
       "count": 1,
       "reason": "History comparison and export require a connected account and an explicit review.",
-      "covered_by": ["mdblist-account"]
-    },
-    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListWatchlistSettings|body|Button|\"Cancel\"": {
-      "count": 1,
-      "reason": "Confirms or cancels the anchored watchlist toggle.",
-      "covered_by": ["mdblist-watchlist"]
-    },
-    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListWatchlistSettings|body|Button|\"Enable sync\"": {
-      "count": 1,
-      "reason": "Confirms or cancels the anchored watchlist toggle.",
-      "covered_by": ["mdblist-watchlist"]
-    },
-    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListPersonalRatingSection|body|Button|\"Refresh\"": {
-      "count": 1,
-      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListPersonalRatingSection|body|Button|\"Remove rating\"": {
-      "count": 1,
-      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListPersonalRatingSection|body|Button|if state.personalRating == rating { Label { score(rating) } icon: { Image(systemName: \"checkmark\") } } else { score(rating) }": {
-      "count": 1,
-      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListPersonalRatingSection|body|Button|included ? \"Remove from MDBList watchlist\" : \"Add to MDBList watchlist\"": {
-      "count": 1,
-      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListPersonalRatingSection|body|SettingsMenuRow|\"Your rating\"": {
-      "count": 1,
-      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListSourceRatingsSection|body|Button|\"Show ratings\"": {
-      "count": 1,
-      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListTitleView|body|Button|\"Done\"": {
-      "count": 1,
-      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
-      "covered_by": []
+      "covered_by": [
+        "mdblist-account"
+      ]
     },
     "Sources/FeatureSettings/NavigationLibrariesDetailView.swift|NavigationLibrariesDetailView|content|Button|\"Reset app tabs\"": {
       "count": 1,
       "reason": "Reset applies to the app navigation order.",
-      "covered_by": ["navigation-order"]
+      "covered_by": [
+        "navigation-order"
+      ]
     },
     "Sources/FeatureSettings/NavigationLibrariesDetailView.swift|NavigationTabPicker|body|Button|\"Close\"": {
       "count": 1,
       "reason": "Tab selection and dismissal are part of the Add tab picker.",
-      "covered_by": ["navigation-add-tab"]
+      "covered_by": [
+        "navigation-add-tab"
+      ]
     },
     "Sources/FeatureSettings/NavigationLibrariesDetailView.swift|NavigationTabPicker|body|Button|\"Done\"": {
       "count": 1,
       "reason": "Tab selection and dismissal are part of the Add tab picker.",
-      "covered_by": ["navigation-add-tab"]
+      "covered_by": [
+        "navigation-add-tab"
+      ]
     },
     "Sources/FeatureSettings/NavigationLibrariesDetailView.swift|NavigationTabPicker|choice|Button|HStack(spacing: 12) { if let symbol = row.symbolName { Image(systemName: symbol).frame(width: 26).accessibilityHidden(true) } row.title Spacer() Image(systemName: included ? \"checkmark\" : \"plus.circle\").accessibilityHidden(true) }": {
       "count": 1,
       "reason": "Tab selection and dismissal are part of the Add tab picker.",
-      "covered_by": ["navigation-add-tab"]
-    },
-    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerHistorySyncNavigationRow|body|SettingsPageLink|SettingsDisclosureLabel { ExperimentalSettingsLabel(title: Text(\"2-way sync\")) }": {
-      "count": 1,
-      "reason": "Opens the current connection’s sync details in the history review flow.",
-      "covered_by": []
+      "covered_by": [
+        "navigation-add-tab"
+      ]
     },
     "Sources/AppShelliOS/AddServerView.swift|AddServerView|body|Button|\"Cancel\"": {
       "count": 1,
@@ -1662,36 +1608,6 @@
     "Sources/AppShelliOS/AddServerView.swift|ManagedServerSignInView|body|Button|\"Back\"": {
       "count": 1,
       "reason": "Returns from authentication to connection setup; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/AddServerView.swift|PlexServerSignInView|body|Button|Label(\"Open Plex to link\", systemImage: \"safari\") .plozzPageActionLabel()": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/AddServerView.swift|PlexServerSignInView|body|Button|Text(\"Continue\").plozzPageActionLabel()": {
-      "count": 1,
-      "reason": "Confirms the selected servers during explicit Plex account setup.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/AddServerView.swift|PlexServerSignInView|body|Button|Text(\"Try Again\").plozzPageActionLabel()": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/AddServerView.swift|PlexServerSignInView|body|Button|if isNavigationRoot { Label(\"Cancel\", systemImage: \"xmark\") } else { Label(\"Back\", systemImage: \"chevron.backward\").labelStyle(.iconOnly) }": {
-      "count": 1,
-      "reason": "Leaves the current Plex setup step, retaining its existing cancellation confirmation.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/AddServerView.swift|PlexServerSignInView|body|Button|\"Start Over\"": {
-      "count": 1,
-      "reason": "Confirms discarding the incomplete Plex connection setup; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/AddServerView.swift|PlexServerSignInView|body|Button|\"Keep Going\"": {
-      "count": 1,
-      "reason": "Dismisses the cancellation confirmation without abandoning Plex setup.",
       "covered_by": []
     },
     "Sources/AppShelliOS/AddServerView.swift|PlozziOSAccountReauthenticationView|recoveryContent|Button|\"Cancel\"": {
@@ -1852,31 +1768,9 @@
         "watcher-plex-user"
       ]
     },
-    "Sources/AppShelliOS/PlozziOSPlexHomeUserSettingsView.swift|PlozziOSPlexHomeUserSettingsView|userButton|Button|HStack(spacing: 12) { AsyncImage(url: user.avatarURL) { image in image.resizable().scaledToFill() } placeholder: { Image(systemName: \"person.crop.circle.fill\") .resizable() .plozzForeground(.secondary) } .frame(width: 40, height: 40) .clipShape(Circle()) Text(verbatim: user.name) .foregroundStyle(.primary) if user.requiresPIN { Image(systemName: \"lock.fill\") .font(.caption) .plozzForeground(.secondary) } Spacer() if pendingSelection?.homeUserID == user.id { if appModel.plexHomeUsers.plexPINEntryAvailability == .checking { ProgressView().accessibilityHidden(true) } } else if isSelected(user) { Image(systemName: \"checkmark\").foregroundStyle(.tint).accessibilityHidden(true) } } .frame(maxWidth: .infinity) .contentShape(Rectangle())": {
-      "count": 1,
-      "reason": "Existing choice/confirmation within an indexed editor. Search reaches the editor without selecting a runtime value or bypassing confirmation.",
-      "covered_by": [
-        "watcher-plex-user"
-      ]
-    },
     "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSMyLibrariesContent|body|Button|<dynamic>": {
       "count": 1,
       "reason": "Explicit navigation, confirmation, reset, connection or diagnostic action; not a preference input.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSMyLibrariesContent|libraryFailure|Button|\"Sign In Again\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSMyLibrariesContent|libraryFailure|Button|\"Edit connection\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSMyLibrariesContent|libraryFailure|Button|Label(\"Retry\", systemImage: \"arrow.clockwise\")": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
     "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSMyLibrariesContent|addUserButton|Button|Label( group.providerKind == .plex ? \"Add Another Plex Account\" : \"Add Another User\", systemImage: \"person.badge.plus\" )": {
@@ -1944,7 +1838,11 @@
     "Sources/FeatureSettings/RatingSourcesView.swift|RatingSourcesLink|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Rating sources\") }": {
       "count": 1,
       "reason": "Shared navigation to the source picker from Home, Showcase and detail settings.",
-      "covered_by": ["hero-rating-count", "showcase-rating-count", "detail-rating-count"]
+      "covered_by": [
+        "hero-rating-count",
+        "showcase-rating-count",
+        "detail-rating-count"
+      ]
     },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSDetailPageSettingsView|body|SettingsPageLink|SettingsDisclosureLabel { Text(SettingsCopy.trailersAndThemeMusic) }": {
       "count": 1,
@@ -1972,17 +1870,23 @@
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSPlaybackSettingsView|sectionView|Toggle|\"Volume and brightness gestures\"": {
       "count": 1,
       "reason": "The described row owns the gesture anchor.",
-      "covered_by": ["volume-brightness"]
+      "covered_by": [
+        "volume-brightness"
+      ]
     },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSPlaybackSettingsView|sectionView|Toggle|\"Automatic Picture in Picture\"": {
       "count": 1,
       "reason": "The described row owns the automatic Picture in Picture anchor.",
-      "covered_by": ["automatic-pip"]
+      "covered_by": [
+        "automatic-pip"
+      ]
     },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSPlaybackSettingsView|sectionView|Toggle|\"Identify songs\"": {
       "count": 1,
       "reason": "The described row owns the song identification anchor.",
-      "covered_by": ["identify-songs"]
+      "covered_by": [
+        "identify-songs"
+      ]
     },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSPlaybackSettingsView|sectionView|Button|SettingsDisclosureLabel { Text(\"Advanced\") }": {
       "count": 1,
@@ -1992,17 +1896,24 @@
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSPlaybackSettingsView|sectionView|Button|SettingsDisclosureLabel { Text(\"Player tabs\") }": {
       "count": 1,
       "reason": "Navigation to independently searchable tab visibility switches.",
-      "covered_by": ["player-tab-chapters", "player-tab-cast", "player-tab-episodes", "player-tab-playlist", "continue-watching-in-player"]
+      "covered_by": [
+        "player-tab-chapters",
+        "player-tab-cast",
+        "player-tab-episodes",
+        "player-tab-playlist",
+        "continue-watching-in-player"
+      ]
     },
     "Sources/FeatureSettings/PreferenceDetailViews.swift|PlaybackDetailView|playerTabsLink|SettingsPageLink|SettingsDisclosureLabel { Text(\"Player tabs\") }": {
       "count": 1,
       "reason": "Navigation to independently searchable tab visibility switches.",
-      "covered_by": ["player-tab-chapters", "player-tab-cast", "player-tab-episodes", "player-tab-playlist", "continue-watching-in-player"]
-    },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSProfilesView|body|Button|HStack { PlozziOSProfileAvatar( profile: profile, size: 34 ) Text(profile.name) Spacer() // Glance the access state so the list answers // \"who's locked?\" without opening each one. if profile.isKids { Image(systemName: \"figure.and.child.holdinghands\") .plozzForeground(.secondary) } if profile.isLocked { Image(systemName: \"lock.fill\") .plozzForeground(.secondary) } if isEditingProfiles { Image(systemName: \"chevron.right\") .font(.caption.weight(.semibold)) .plozzForeground(.tertiary) } } .frame(maxWidth: .infinity, alignment: .leading) .contentShape(Rectangle())": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
+      "covered_by": [
+        "player-tab-chapters",
+        "player-tab-cast",
+        "player-tab-episodes",
+        "player-tab-playlist",
+        "continue-watching-in-player"
+      ]
     },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSProfilesView|body|Button|\"Edit Profile\"": {
       "count": 1,
@@ -2010,11 +1921,6 @@
       "covered_by": []
     },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSProfilesView|body|Button|\"Add Profile\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSProfilesView|body|Button|Label( isEditingProfiles ? \"Done Editing\" : \"Edit Profiles\", systemImage: isEditingProfiles ? \"checkmark.circle\" : \"pencil\" )": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
@@ -2169,13 +2075,6 @@
       "reason": "Navigation to an existing editor; its controls are independently discovered.",
       "covered_by": []
     },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSubtitleSettingsView|body|TextField|\"Preferred language code\"": {
-      "count": 1,
-      "reason": "The enclosing SettingsInputRow owns the subtitle-language anchor and row highlight.",
-      "covered_by": [
-        "subtitle-language"
-      ]
-    },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSubtitleSettingsView|body|Picker|\"SDH subtitles\"": {
       "count": 1,
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
@@ -2204,7 +2103,7 @@
       "covered_by": []
     },
     "Sources/AppShelliOS/PlozziOSSyncSetupSettingsView.swift|PlozziOSSyncSetupSettingsView|body|Button|\"Try Again\"": {
-      "count": 1,
+      "count": 2,
       "reason": "Explicit navigation, confirmation, reset, connection or diagnostic action; not a preference input.",
       "covered_by": []
     },
@@ -2271,126 +2170,6 @@
     "Sources/AppShelliOS/PlozziOSSyncSetupSettingsView.swift|PlozziOSSyncTroubleshootingView|body|Button|\"Cancel\"": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|AniListSettingsContent|connectButton|Button|\"Connect AniList\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|AniListSettingsContent|authorizationForm|Button|openButtonTitle": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|AniListSettingsContent|authorizationForm|TextField|\"Authorization code\"": {
-      "count": 1,
-      "reason": "credential: OAuth exchange.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|AniListSettingsContent|authorizationForm|Button|submitButtonTitle": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|AniListSettingsContent|authorizationForm|Button|\"Cancel\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|MALSettingsContent|connectButton|Button|\"Connect MyAnimeList\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|SimklSettingsContent|connectButton|Button|\"Connect Simkl\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|TraktSettingsContent|body|Button|\"Reconnect Trakt\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|TraktSettingsContent|body|Button|\"Cancel\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|TraktSettingsContent|content|Button|\"Cancel\"": {
-      "count": 2,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|TraktSettingsContent|content|Button|\"Open Trakt\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|TraktSettingsContent|content|Button|\"Disconnect\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|TraktSettingsContent|content|Button|\"Retry\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|TraktSettingsContent|content|Button|\"Reconnect Trakt\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|TraktSettingsContent|connectButton|Button|\"Connect Trakt\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|WetrakrSettingsContent|body|Button|\"Reconnect WeTrakr\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|WetrakrSettingsContent|body|Button|\"Cancel\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|WetrakrSettingsContent|content|Button|\"Connect WeTrakr\"": {
-      "count": 2,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|WetrakrSettingsContent|content|Button|\"Cancel\"": {
-      "count": 2,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|WetrakrSettingsContent|content|Button|\"Open WeTrakr\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|WetrakrSettingsContent|content|Button|\"Disconnect\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|WetrakrSettingsContent|content|Button|\"Retry\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|WetrakrSettingsContent|content|Button|\"Reconnect WeTrakr\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/ServerOnboardingViews.swift|PlexServerSelection|body|Button|HStack(spacing: 16) { VStack(alignment: .leading, spacing: 4) { Text(verbatim: server.name).font(.headline) Text(server.isOwned ? \"Owned\" : \"Shared\") .font(.subheadline).foregroundStyle(.secondary) } .fixedSize(horizontal: false, vertical: true) Spacer(minLength: 8) Image(systemName: selected.contains(server.id) ? \"checkmark.circle.fill\" : \"circle\") .font(.title2) .accessibilityHidden(true) } .frame(minHeight: 44)": {
-      "count": 1,
-      "reason": "Selects server connections during explicit Plex account setup; not a saved preference or a search shortcut into credentials.",
       "covered_by": []
     },
     "Sources/AppShelliOS/ServerOnboardingViews.swift|ServerProviderChoices|body|Button|HStack(spacing: 16) { ProviderBrandMark(provider: provider, size: 40) .accessibilityHidden(true) Text(verbatim: provider.displayName) .font(.headline) .fixedSize(horizontal: false, vertical: true) Spacer(minLength: 8) Image(systemName: \"chevron.forward\") .font(.footnote.weight(.semibold)) .foregroundStyle(.secondary) .accessibilityHidden(true) } .frame(minHeight: 44)": {
@@ -2474,21 +2253,6 @@
       "covered_by": []
     },
     "Sources/FeatureLiveTV/LiveTVAutomaticChannelsState.swift|LiveTVAutomaticChannelsSection|body|Button|if state.status == .ready { SettingsRowLabel(icon: nil, title: \"Refresh Plozz channels\") } else { SettingsRowLabel(icon: nil, title: \"Retry Plozz channels\") }": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVUnavailableFavoritesView|body|NavigationLink|\"Link to an imported channel\"": {
-      "count": 1,
-      "reason": "Navigation to an existing editor; its controls are independently discovered.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVUnavailableFavoritesView|body|Button|\"Remove favorite\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVChannelPreferencesView.swift|LiveTVUnavailableFavoritesView|body|Button|\"Review sources\"": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
@@ -2990,34 +2754,10 @@
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
-    "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|headerRow|Button|\"Cancel\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|headerRow|Button|isEditing ? \"Save\" : \"Create\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
     "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|deleteButton|Button|Label(\"Delete Profile\", systemImage: \"trash\")": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
-    },
-    "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|symbolTile|Button|ZStack { // Theme-aware resting surface (never a stray white material): // the selected tile fills with the chosen avatar colour exactly // as it will render, otherwise a subtle themed card circle. Circle().fill(isSelected ? AnyShapeStyle(ProfileTileColor.color(forIndex: colorIndex)) : AnyShapeStyle(palette.cardSurface)) Image(systemName: symbol) .font(.system(size: 46, weight: .semibold)) // On the selected coloured disc the glyph adapts to the // colour (dark on white/yellow, white on dark) so it stays // legible; unselected uses the theme's primary text. .foregroundStyle(isSelected ? ProfileTileColor.legibleForeground(forIndex: colorIndex) : palette.primaryText) } .frame(width: diameter, height: diameter) .overlay { Circle().strokeBorder(palette.cardBorder, lineWidth: 1) } .overlay(alignment: .bottomTrailing) { selectionBadge(isSelected) }": {
-      "count": 1,
-      "reason": "Existing choice/confirmation within an indexed editor. Search reaches the editor without selecting a runtime value or bypassing confirmation.",
-      "covered_by": [
-        "profile-symbol"
-      ]
-    },
-    "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|emojiTile|Button|ZStack { // The picker keeps a calm neutral disc; the actual background // (neutral or a chosen colour) is set in the Colour section and // shown live in the preview. Circle().fill(palette.cardSurface) Text(emoji) .font(.system(size: 44)) } .frame(width: diameter, height: diameter) .overlay { Circle().strokeBorder(palette.cardBorder, lineWidth: 1) } .overlay(alignment: .bottomTrailing) { selectionBadge(isSelected) }": {
-      "count": 1,
-      "reason": "Existing choice/confirmation within an indexed editor. Search reaches the editor without selecting a runtime value or bypassing confirmation.",
-      "covered_by": [
-        "profile-emoji"
-      ]
     },
     "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|photoSection|Button|Label(\"Use a symbol instead\", systemImage: \"face.smiling\") .font(.headline)": {
       "count": 1,
@@ -3034,11 +2774,6 @@
       ]
     },
     "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|iOSBody|Button|\"Cancel\"": {
-      "count": 2,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|iOSBody|Button|isEditing ? \"Save\" : \"Create\"": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
@@ -3131,34 +2866,6 @@
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|body|SettingsMenuRow|\"Layout\"": {
-      "count": 1,
-      "reason": "Layout of the explicitly selected collection row within the indexed Home row editor.",
-      "covered_by": [
-        "home-row-arrangement"
-      ]
-    },
-    "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|body|Picker|\"Layout\"": {
-      "count": 1,
-      "reason": "Configured renderer or contextual choice for the indexed control family; the containing editor owns reveal and selection.",
-      "covered_by": [
-        "home-row-arrangement"
-      ]
-    },
-    "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|body|SettingsMenuRow|\"Logo\"": {
-      "count": 1,
-      "reason": "Logo style of the explicitly selected landscape collection row within the indexed Home row editor.",
-      "covered_by": [
-        "home-row-arrangement"
-      ]
-    },
-    "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|body|Picker|\"Logo\"": {
-      "count": 1,
-      "reason": "Logo choices for the selected collection row; search does not select or create a row.",
-      "covered_by": [
-        "home-row-arrangement"
-      ]
-    },
     "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|body|Button|\"Retry\"": {
       "count": 1,
       "reason": "Retries saving the selected collection row's preferences after an error.",
@@ -3175,11 +2882,6 @@
       "covered_by": []
     },
     "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|body|Button|\"Keep Editing\"": {
-      "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|nameInput|TextField|\"Name\"": {
       "count": 1,
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
       "covered_by": []
@@ -3249,13 +2951,6 @@
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/HeroCollectionPickerView.swift|HeroCollectionChoice|body|Button|HStack { VStack(alignment: .leading, spacing: 6) { Text(verbatim: choice.title).multilineTextAlignment(.leading) if isSummary { if let source { if let libraryTitle = source.libraryTitle { Text(verbatim: \"\\(libraryTitle) / \\(source.serverName) / \\(source.accountName)\") .font(.caption) } else { Text(\"Personal collections\").font(.caption) Text(verbatim: \"\\(source.serverName) / \\(source.accountName)\").font(.caption) } } else { Text(\"Unavailable source\").font(.caption) } } } Spacer() if selected { Image(systemName: \"checkmark\") } } .frame(maxWidth: .infinity, alignment: .leading) #if os(tvOS) .padding(.horizontal, 16) .padding(.vertical, 12) #endif": {
-      "count": 1,
-      "reason": "Existing choice/confirmation within an indexed editor. Search reaches the editor without selecting a runtime value or bypassing confirmation.",
-      "covered_by": [
-        "hero-choose-collections"
-      ]
-    },
     "Sources/FeatureSettings/HeroCollectionPickerView.swift|HeroCollectionListView|body|Button|\"Retry\"": {
       "count": 1,
       "reason": "Explicit navigation, confirmation, reset, connection or diagnostic action; not a preference input.",
@@ -3292,11 +2987,6 @@
         "detail-logo-size",
         "detail-text-size"
       ]
-    },
-    "Sources/FeatureSettings/HeroSettingsControls.swift|HeroSettingsLink|body|Button|label": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
     },
     "Sources/FeatureSettings/HeroSettingsControls.swift|HeroSettingsScreen|randomLibraries|Toggle|<dynamic>": {
       "count": 1,
@@ -3407,39 +3097,6 @@
       "count": 1,
       "reason": "Dismisses the current editor's save-error alert.",
       "covered_by": []
-    },
-    "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowNameEditor|body|Button|\"Save changes\"": {
-      "count": 1,
-      "reason": "Confirms the selected Home row's name; search must never submit the draft.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowNameEditor|nameField|TextField|\"Row name\"": {
-      "count": 1,
-      "reason": "Renames the explicitly selected Home row within the indexed row editor.",
-      "covered_by": [
-        "home-row-arrangement"
-      ]
-    },
-    "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowPresetPicker|body|Button|if preset == .matchServer { Text(\"Match server\") } else { Text(\"Combined rows\") }": {
-      "count": 1,
-      "reason": "Existing choice/confirmation within an indexed editor. Search reaches the editor without selecting a runtime value or bypassing confirmation.",
-      "covered_by": [
-        "home-row-preset"
-      ]
-    },
-    "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowPresetPicker|body|Button|\"Cancel\"": {
-      "count": 1,
-      "reason": "Existing choice/confirmation within an indexed editor. Search reaches the editor without selecting a runtime value or bypassing confirmation.",
-      "covered_by": [
-        "home-row-preset"
-      ]
-    },
-    "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowPresetPicker|selectionPicker|Picker|\"Preset\"": {
-      "count": 1,
-      "reason": "Configured renderer or contextual choice for the indexed control family; the containing editor owns reveal and selection.",
-      "covered_by": [
-        "home-row-preset"
-      ]
     },
     "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowRemoveAction|body|Button|<dynamic>": {
       "count": 1,
@@ -3765,31 +3422,12 @@
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/PlexLinkedUserDetailView.swift|PlexLinkedUserDetailView|ownerRow|Button|if let admin { // Same shared row as the managed users, flagged as the owner. PlexHomeUserRow( user: admin, showsOwnerBadge: true, accessory: isOwnerSelected(admin) ? .selected : .none ) } else { HStack(spacing: 16) { ZStack { Circle().fill(ProviderIcon.tint(.plex).opacity(0.18)) Image(systemName: \"person.crop.circle.fill\") .font(.title2) .foregroundStyle(ProviderIcon.tint(.plex)) } .frame(width: 52, height: 52) .overlay(Circle().strokeBorder(ProviderIcon.tint(.plex).opacity(0.45), lineWidth: 1.5)) VStack(alignment: .leading, spacing: 2) { HStack(spacing: 6) { Text(\"Account owner\").font(.headline) Text(\"Account owner\") .font(.caption2.weight(.semibold)) .padding(.horizontal, 6) .padding(.vertical, 2) .background(Capsule().fill(ProviderIcon.tint(.plex).opacity(0.18))) .foregroundStyle(ProviderIcon.tint(.plex)) } } Spacer() if isOwnerSelected(admin) { Image(systemName: \"checkmark.circle.fill\") .font(.title3) .settingsRowGreenIndicator() } } .padding(.vertical, 12) .padding(.horizontal, 14) .contentShape(Rectangle()) }": {
-      "count": 1,
-      "reason": "Existing choice/confirmation within an indexed editor. Search reaches the editor without selecting a runtime value or bypassing confirmation.",
-      "covered_by": [
-        "watcher-plex-user"
-      ]
-    },
-    "Sources/FeatureSettings/PlexLinkedUserDetailView.swift|PlexLinkedUserDetailView|userRow|Button|PlexHomeUserRow(user: user, accessory: isSelected ? .selected : .none)": {
-      "count": 1,
-      "reason": "Existing choice/confirmation within an indexed editor. Search reaches the editor without selecting a runtime value or bypassing confirmation.",
-      "covered_by": [
-        "watcher-plex-user"
-      ]
-    },
     "Sources/FeatureSettings/PreferenceDetailViews.swift|AppearanceDetailView|themeAndTransparency|DescribedSegmentedPicker|{ $0.displayName }": {
       "count": 1,
       "reason": "Configured renderer or contextual choice for the indexed control family; the containing editor owns reveal and selection.",
       "covered_by": [
         "theme"
       ]
-    },
-    "Sources/FeatureSettings/PreferenceDetailViews.swift|AppearanceDetailView|metadataProviderLink|Button|<dynamic>": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
     },
     "Sources/FeatureSettings/PreferenceDetailViews.swift|DetailPageDetailView|heroRows.rows|SettingsPageLink|SettingsDisclosureLabel { Text(SettingsCopy.trailersAndThemeMusic) }": {
       "count": 1,
@@ -3853,7 +3491,7 @@
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/VideoUpscalingControl.swift|DolbyVisionFELConversionControl|body|Toggle|\"P7 FEL \u2192 P8.1 conversion\"": {
+    "Sources/FeatureSettings/VideoUpscalingControl.swift|DolbyVisionFELConversionControl|body|Toggle|\"P7 FEL → P8.1 conversion\"": {
       "count": 1,
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
       "covered_by": []
@@ -3961,31 +3599,6 @@
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/SeerConnectionsView.swift|SeerConnectionsContent|body|Button|\"Add account\"": {
-      "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/SeerConnectionsView.swift|SeerConnectionsContent|body|SettingsMenuRow|\"Default account\"": {
-      "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/SeerConnectionsView.swift|SeerConnectionsContent|body|Picker|\"Default account\"": {
-      "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/SeerConnectionsView.swift|SeerConnectionsContent|body|Toggle|\"Use last account\"": {
-      "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/SeerConnectionsView.swift|SeerConnectionsContent|body|Toggle|\"Ask each time\"": {
-      "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
-    },
     "Sources/FeatureSettings/SeerSignInForm.swift|SeerPlexSignInView|body|Button|<dynamic>": {
       "count": 1,
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
@@ -4081,86 +3694,14 @@
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/ServerDetailView.swift|ServerDetailView|body|Button|\"Remove Everywhere\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/ServerDetailView.swift|ServerDetailView|body|Button|\"Remove from This Apple TV\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/ServerDetailView.swift|ServerDetailView|body|Button|signOutPrimaryLabel(pending)": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/ServerDetailView.swift|ServerDetailView|body|Button|\"Cancel\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/ServerDetailView.swift|ServerDetailView|accountRow|Button|\"Sign In Again\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/ServerDetailView.swift|ServerDetailView|accountRow|Button|\"Edit connection\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/ServerDetailView.swift|ServerDetailView|accountRow|Button|Label(removeButtonTitle(isCredentialFree: isCredentialFree, isLast: isLast), systemImage: isCredentialFree ? \"trash\" : \"rectangle.portrait.and.arrow.right\") .labelStyle(.titleAndIcon) .font(.callout.weight(.semibold))": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/ServerDetailView.swift|ServerDetailView|removeServerPanel|Button|Label(\"Remove Server\", systemImage: \"trash\") .font(.callout.weight(.semibold))": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/ServerDetailView.swift|ServerDetailView|removeServerPanel|Button|\"Remove Everywhere\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/ServerDetailView.swift|ServerDetailView|removeServerPanel|Button|\"Remove from This Apple TV\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/ServerDetailView.swift|ServerDetailView|removeServerPanel|Button|\"Remove Server\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/ServerDetailView.swift|ServerDetailView|removeServerPanel|Button|\"Cancel\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
     "Sources/FeatureSettings/ServerDetailView.swift|ShareLibraryStatusPanel|body|Button|Label(\"Scan now\", systemImage: \"arrow.clockwise\")": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/ServerUserDetailView.swift|ServerUserDetailView|usersPanel|Button|HStack(spacing: 16) { AccountAvatar( name: account.userName, imageURL: resolvedAvatarURL(for: account), size: 52 ) Text(verbatim: account.userName) .font(.callout.weight(.medium)) Spacer(minLength: 12) if account.id == selectedAccountID(in: group) { SettingsSelectionIndicator() } } .padding(.vertical, 12) .padding(.horizontal, 12) .contentShape(Rectangle())": {
-      "count": 1,
-      "reason": "Existing choice/confirmation within an indexed editor. Search reaches the editor without selecting a runtime value or bypassing confirmation.",
-      "covered_by": [
-        "watcher-server-user"
-      ]
-    },
     "Sources/FeatureSettings/ServerUserDetailView.swift|ServerUserDetailView|addUserPanel|Button|Label(\"Add Another User\", systemImage: \"person.badge.plus\") .frame(maxWidth: .infinity, alignment: .leading) .padding(.vertical, 14) .padding(.horizontal, 14) .contentShape(Rectangle())": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/ServersAndLibrariesDetailView.swift|ServersAndLibrariesDetailView|addSourceButton|Button|<dynamic>": {
-      "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
       "covered_by": []
     },
     "Sources/FeatureSettings/SettingsView.swift|SettingsView|body|Button|\"Sign Out\"": {
@@ -4260,11 +3801,6 @@
       "reason": "Navigation to an existing editor; its controls are independently discovered.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/ThemeMusicVolumeControl.swift|ThemeMusicVolumeControl|body|Button|if ownsPreview { Label(\"Stop preview\", systemImage: \"stop.fill\") } else { Label(\"Play preview\", systemImage: \"play.fill\") }": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
     "Sources/FeatureSettings/VideoUpscalingControl.swift|VideoUpscalingControl|body|SettingsMenuRow|\"Video upscaling\"": {
       "count": 1,
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
@@ -4273,71 +3809,6 @@
     "Sources/FeatureSettings/VideoUpscalingControl.swift|VideoUpscalingControl|picker|Picker|\"Video upscaling\"": {
       "count": 1,
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|AniListSettingsContent|body|Button|\"Disconnect\"": {
-      "count": 1,
-      "reason": "Explicit navigation, confirmation, reset, connection or diagnostic action; not a preference input.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|MALSettingsContent|body|Button|\"Cancel\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|MALSettingsContent|body|Button|\"Disconnect\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|MALSettingsContent|body|Button|\"Open MyAnimeList\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|MALSettingsContent|body|Button|\"Redeem Code\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|MALSettingsContent|body|TextField|\"Authorization code\"": {
-      "count": 1,
-      "reason": "credential: OAuth exchange.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|SimklSettingsContent|body|Button|\"Cancel\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|SimklSettingsContent|body|Button|\"Disconnect\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|SimklSettingsContent|body|Button|\"Open Simkl\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/PublicMetaDBSettingsContent.swift|PublicMetaDBSettingsContent|body|Button|\"Cancel\"": {
-      "count": 2,
-      "reason": "Connection removal, key replacement and their dialogs require explicit interaction with the current profile's saved connection.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/PublicMetaDBSettingsContent.swift|PublicMetaDBSettingsContent|body|Button|\"Disconnect\"": {
-      "count": 2,
-      "reason": "Connection removal, key replacement and their dialogs require explicit interaction with the current profile's saved connection.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/PublicMetaDBSettingsContent.swift|PublicMetaDBSettingsContent|body|Button|\"OK\"": {
-      "count": 1,
-      "reason": "Connection removal, key replacement and their dialogs require explicit interaction with the current profile's saved connection.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/PublicMetaDBSettingsContent.swift|PublicMetaDBSettingsContent|body|Button|\"Replace API key\"": {
-      "count": 1,
-      "reason": "Connection removal, key replacement and their dialogs require explicit interaction with the current profile's saved connection.",
       "covered_by": []
     },
     "Sources/FeatureSettings/PublicMetaDBWatchlistSettingsView.swift|PublicMetaDBWatchlistSettingsView|body|Button|\"Stop syncing\"": {
@@ -4350,65 +3821,1106 @@
       "reason": "Deferred watchlist controls have no v1 destination or search entry.",
       "covered_by": []
     },
-    "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|PlozziOSTrackerSettingsView|body|Button|SettingsDisclosureLabel { Text(verbatim: account.name) }": {
+    "Sources/TrackerSettingsUI/MDBListControls.swift|MDBListWatchlistSettings|body|Button|\"Cancel\"": {
       "count": 1,
-      "reason": "Opens one named tracker account. Search routes to that account directly.",
+      "reason": "Confirms or cancels the anchored watchlist toggle.",
+      "covered_by": [
+        "mdblist-watchlist"
+      ]
+    },
+    "Sources/TrackerSettingsUI/MDBListControls.swift|MDBListWatchlistSettings|body|Button|\"Enable sync\"": {
+      "count": 1,
+      "reason": "Confirms or cancels the anchored watchlist toggle.",
+      "covered_by": [
+        "mdblist-watchlist"
+      ]
+    },
+    "Sources/TrackerSettingsUI/TrackerHistoryImportView.swift|TrackerHistorySyncNavigationRow|body|SettingsPageLink|SettingsDisclosureLabel { ExperimentalSettingsLabel(title: Text(\"2-way sync\")) }": {
+      "count": 1,
+      "reason": "Opens the current connection’s sync details in the history review flow.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerHistorySyncNavigationRow|body|SettingsPageLink|SettingsDisclosureLabel { TrackerTwoWaySyncLabel() }": {
+    "Sources/FeatureAuth/PlexMobileLinkView.swift|PlexServerSelection|body|Button|HStack(spacing: 16) { VStack(alignment: .leading, spacing: 4) { Text(verbatim: server.name).font(.headline) Text(server.isOwned ? \"Owned\" : \"Shared\") .font(.subheadline).foregroundStyle(.secondary) } .fixedSize(horizontal: false, vertical: true) Spacer(minLength: 8) Image(systemName: selected.contains(server.id) ? \"checkmark.circle.fill\" : \"circle\") .font(.title2) .accessibilityHidden(true) } .frame(minHeight: 44)": {
       "count": 1,
-      "reason": "Ongoing sync is a destination for one connected tracker with eligible shares or an existing grant. Global search has no account selection.",
+      "reason": "Selects server connections during explicit Plex account setup; not a saved preference or a search shortcut into credentials.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerTwoWaySyncRows|body|Button|\"Remove previous permission\"": {
+    "Sources/TrackerSettingsUI/PublicMetaDBSettingsContent.swift|PublicMetaDBSettingsContent|body|Button|\"Cancel\"": {
+      "count": 2,
+      "reason": "Connection removal, key replacement and their dialogs require explicit interaction with the current profile's saved connection.",
+      "covered_by": []
+    },
+    "Sources/TrackerSettingsUI/PublicMetaDBSettingsContent.swift|PublicMetaDBSettingsContent|body|Button|\"Disconnect\"": {
+      "count": 2,
+      "reason": "Connection removal, key replacement and their dialogs require explicit interaction with the current profile's saved connection.",
+      "covered_by": []
+    },
+    "Sources/TrackerSettingsUI/PublicMetaDBSettingsContent.swift|PublicMetaDBSettingsContent|body|Button|\"OK\"": {
+      "count": 1,
+      "reason": "Connection removal, key replacement and their dialogs require explicit interaction with the current profile's saved connection.",
+      "covered_by": []
+    },
+    "Sources/TrackerSettingsUI/PublicMetaDBSettingsContent.swift|PublicMetaDBSettingsContent|body|Button|\"Replace API key\"": {
+      "count": 1,
+      "reason": "Connection removal, key replacement and their dialogs require explicit interaction with the current profile's saved connection.",
+      "covered_by": []
+    },
+    "Sources/TrackerSettingsUI/TrackerHistorySyncSettingsView.swift|TrackerTwoWaySyncRows|body|Button|\"Remove previous permission\"": {
       "count": 1,
       "reason": "Revokes a stale device-local permission for the selected connection.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerTwoWaySyncRows|controls|Button|\"Sync now\"": {
+    "Sources/TrackerSettingsUI/TrackerHistorySyncSettingsView.swift|TrackerTwoWaySyncRows|controls|Button|\"Sync now\"": {
       "count": 1,
       "reason": "Runs the selected tracker grant now; not a scheduling preference.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerTwoWaySyncRows|controls|Toggle|<dynamic>": {
+    "Sources/TrackerSettingsUI/TrackerHistorySyncSettingsView.swift|TrackerTwoWaySyncRows|controls|Toggle|<dynamic>": {
       "count": 1,
       "reason": "Enrollment or revocation is bound to this device, profile, tracker connection and eligible media shares; there is no global sync switch.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerSyncLibraryChooser|body|Button|\"Cancel\"": {
+    "Sources/TrackerSettingsUI/TrackerHistorySyncSettingsView.swift|TrackerSyncLibraryChooser|body|Button|\"Cancel\"": {
       "count": 2,
       "reason": "Dismisses the current connection's library chooser without enrolling.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerSyncLibraryChooser|body|Button|if selected == eligible { Text(\"Deselect all\") } else { Text(\"Select all\") }": {
+    "Sources/TrackerSettingsUI/TrackerHistorySyncSettingsView.swift|TrackerSyncLibraryChooser|body|Button|if selected == eligible { Text(\"Deselect all\") } else { Text(\"Select all\") }": {
       "count": 1,
       "reason": "Changes the draft selection inside the library chooser only.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerSyncLibraryChooser|body|Button|HStack { label Spacer() SettingsCheckmark(isChecked: checked) }": {
+    "Sources/TrackerSettingsUI/TrackerHistorySyncSettingsView.swift|TrackerSyncLibraryChooser|body|Button|HStack { label Spacer() SettingsCheckmark(isChecked: checked) }": {
       "count": 1,
       "reason": "Chooses an eligible library in a profile- and account-specific enrollment.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerSyncLibraryChooser|startButton|Button|\"Start sync\"": {
+    "Sources/TrackerSettingsUI/TrackerHistorySyncSettingsView.swift|TrackerSyncLibraryChooser|startButton|Button|\"Start sync\"": {
       "count": 1,
       "reason": "Confirms only the libraries reviewed for this connection.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerLastSyncRows|body|Button|disclosure": {
+    "Sources/TrackerSettingsUI/TrackerHistorySyncSettingsView.swift|TrackerLastSyncRows|body|Button|disclosure": {
       "count": 1,
       "reason": "Shows the last completed check for this tracker connection and library selection. Not a preference.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerTwoWaySyncRows|activeLibraries|Button|librarySummary": {
+    "Sources/TrackerSettingsUI/TrackerHistorySyncSettingsView.swift|TrackerTwoWaySyncRows|activeLibraries|Button|librarySummary": {
       "count": 1,
       "reason": "Expands the active connection's eligible library selection.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerTwoWaySyncRows|activeLibraries|Toggle|<dynamic>": {
+    "Sources/TrackerSettingsUI/TrackerHistorySyncSettingsView.swift|TrackerTwoWaySyncRows|activeLibraries|Toggle|<dynamic>": {
       "count": 1,
       "reason": "Selects one eligible media share in this connection's grant; a share or user name cannot be a global result.",
       "covered_by": []
     }
-  }
+  },
+  "reviewed_groups": [
+    {
+      "reason": "The profile picker selects a viewer; it is not an editable default.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSProfilesView|body|Button|HStack { PlozziOSProfileAvatar( profile: profile, size: 34 ) Text(profile.name) Spacer() if profile.isKids { Image(systemName: \"figure.and.child.holdinghands\") .plozzForeground(.secondary) } if profile.isLocked { Image(systemName: \"lock.fill\") .plozzForeground(.secondary) } if isEditingProfiles { Image(systemName: \"chevron.right\") .font(.caption.weight(.semibold)) .plozzForeground(.tertiary) } } .frame(maxWidth: .infinity, alignment: .leading) .contentShape(Rectangle())": 1,
+        "Sources/AppShellMac/MacBrowser.swift|MacProfilePicker|body|Picker|\"Profile\"": 1,
+        "Sources/AppShellMac/MacSettingsSearch.swift|MacSettingsIdentity|body|Menu|HStack { identity Image(systemName: \"chevron.up.chevron.down\").font(.caption).accessibilityHidden(true) } .contentShape(.rect)": 1
+      }
+    },
+    {
+      "reason": "Save or dismiss the selected profile draft.",
+      "covered_by": [],
+      "controls": {
+        "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|headerRow|Button|cancelTitle": 1,
+        "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|headerRow|Button|saveTitle": 1,
+        "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|iOSBody|Button|cancelTitle": 1,
+        "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|iOSBody|Button|saveTitle": 1
+      }
+    },
+    {
+      "reason": "Select a symbol inside the profile picture chooser.",
+      "covered_by": [
+        "profile-symbol"
+      ],
+      "controls": {
+        "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|symbolTile|Button|ZStack { Circle().fill(isSelected ? AnyShapeStyle(ProfileTileColor.color(forIndex: colorIndex)) : AnyShapeStyle(palette.cardSurface)) Image(systemName: symbol) .font(.system(size: 46, weight: .semibold)) .foregroundStyle(isSelected ? ProfileTileColor.legibleForeground(forIndex: colorIndex) : palette.primaryText) } .frame(width: diameter, height: diameter) .overlay { Circle().strokeBorder(palette.cardBorder, lineWidth: 1) } .overlay(alignment: .bottomTrailing) { selectionBadge(isSelected) }": 1
+      }
+    },
+    {
+      "reason": "Select an emoji inside the profile picture chooser.",
+      "covered_by": [
+        "profile-emoji"
+      ],
+      "controls": {
+        "Sources/FeatureProfiles/ProfileEditorView.swift|ProfileEditorView|emojiTile|Button|ZStack { Circle().fill(palette.cardSurface) Text(emoji) .font(.system(size: 44)) } .frame(width: diameter, height: diameter) .overlay { Circle().strokeBorder(palette.cardBorder, lineWidth: 1) } .overlay(alignment: .bottomTrailing) { selectionBadge(isSelected) }": 1
+      }
+    },
+    {
+      "reason": "Connection setup requires a server selection and an explicit sign-in.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShelliOS/AddServerView.swift|AddServerView|connectionContent|Button|\"Sign in with Emby Connect\"": 1,
+        "Sources/FeatureAuth/PlexMobileLinkView.swift|PlexMobileLinkView|body|Button|Text(\"Continue\").plozzPageActionLabel()": 1,
+        "Sources/FeatureAuth/PlexMobileLinkView.swift|PlexMobileLinkView|body|Button|Text(\"Try Again\").plozzPageActionLabel()": 1,
+        "Sources/FeatureAuth/PlexMobileLinkView.swift|PlexMobileLinkView|body|Button|if isNavigationRoot { Label(\"Cancel\", systemImage: \"xmark\") } else { Label(\"Back\", systemImage: \"chevron.backward\").labelStyle(.iconOnly) }": 1,
+        "Sources/FeatureAuth/PlexMobileLinkView.swift|PlexMobileLinkView|body|Button|\"Start Over\"": 1,
+        "Sources/FeatureAuth/PlexMobileLinkView.swift|PlexMobileLinkView|body|Button|\"Keep Going\"": 1
+      }
+    },
+    {
+      "reason": "Retry discovery or repair an existing connection after an error.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSMyLibrariesContent|libraryFailureActions|Button|\"Sign In Again\"": 1,
+        "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSMyLibrariesContent|libraryFailureActions|Button|\"Edit connection\"": 1,
+        "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSMyLibrariesContent|libraryFailureActions|Button|Label(\"Retry\", systemImage: \"arrow.clockwise\")": 1,
+        "Sources/FeatureSettings/LocalNetworkRecovery.swift|PlozziOSLocalNetworkRecovery|body|Button|\"Open Settings\"": 1
+      }
+    },
+    {
+      "reason": "Select or confirm the server user in the indexed Plex Home chooser.",
+      "covered_by": [
+        "watcher-plex-user"
+      ],
+      "controls": {
+        "Sources/AppShelliOS/PlozziOSPlexHomeUserSettingsView.swift|PlozziOSPlexHomeUserSettingsView|body|Button|\"Done\"": 1,
+        "Sources/AppShelliOS/PlozziOSPlexHomeUserSettingsView.swift|PlozziOSPlexHomeUserSettingsView|userButton|Button|HStack(spacing: 12) { FallbackAsyncImage(urls: [account.homePhotoURL(userID: user.id, fallback: user.avatarURL)].compactMap { $0 }, variant: .musicThumbnail) { Image(systemName: \"person.crop.circle.fill\") .resizable() .plozzForeground(.secondary) } .frame(width: 40, height: 40) .clipShape(Circle()) Text(verbatim: user.name) .foregroundStyle(.primary) if user.requiresPIN { Image(systemName: \"lock.fill\") .font(.caption) .plozzForeground(.secondary) } Spacer() if pendingSelection?.homeUserID == user.id { if appModel.plexHomeUsers.plexPINEntryAvailability == .checking { ProgressView().accessibilityHidden(true) } } else if isSelected(user) { Image(systemName: \"checkmark\").foregroundStyle(.tint).accessibilityHidden(true) } } .frame(maxWidth: .infinity) .contentShape(Rectangle())": 1,
+        "Sources/FeatureSettings/PlexLinkedUserDetailView.swift|PlexLinkedUserDetailView|ownerRow|Button|if let admin { PlexHomeUserRow( user: admin, account: account, showsOwnerBadge: true, accessory: isOwnerSelected(admin) ? .selected : .none ) } else { HStack(spacing: 16) { ZStack { Circle().fill(ProviderIcon.tint(.plex).opacity(0.18)) Image(systemName: \"person.crop.circle.fill\") .font(.title2) .foregroundStyle(ProviderIcon.tint(.plex)) } .frame(width: 52, height: 52) .overlay(Circle().strokeBorder(ProviderIcon.tint(.plex).opacity(0.45), lineWidth: 1.5)) VStack(alignment: .leading, spacing: 2) { HStack(spacing: 6) { Text(\"Account owner\").font(.headline) Text(\"Account owner\") .font(.caption2.weight(.semibold)) .padding(.horizontal, 6) .padding(.vertical, 2) .background(Capsule().fill(ProviderIcon.tint(.plex).opacity(0.18))) .foregroundStyle(ProviderIcon.tint(.plex)) } } Spacer() if isOwnerSelected(admin) { Image(systemName: \"checkmark.circle.fill\") .font(.title3) .settingsRowGreenIndicator() } } .padding(.vertical, 12) .padding(.horizontal, 14) .contentShape(Rectangle()) }": 1,
+        "Sources/FeatureSettings/PlexLinkedUserDetailView.swift|PlexLinkedUserDetailView|userRow|Button|PlexHomeUserRow(user: user, account: account, accessory: isSelected ? .selected : .none)": 1
+      }
+    },
+    {
+      "reason": "Select a user for the server currently being edited.",
+      "covered_by": [
+        "watcher-server-user"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/ServerUserDetailView.swift|ServerUserDetailView|usersPanel|Button|HStack(spacing: 16) { AccountAvatar( name: account.userName, imageURL: account.displayPhotoURL, size: 52 ) Text(verbatim: account.userName) .font(.callout.weight(.medium)) Spacer(minLength: 12) if account.id == selectedAccountID(in: group) { SettingsSelectionIndicator() } } .padding(.vertical, 12) .padding(.horizontal, 12) .contentShape(Rectangle())": 1
+      }
+    },
+    {
+      "reason": "Acknowledge a failed logo change.",
+      "covered_by": [],
+      "controls": {
+        "Sources/FeatureSettings/PlozzLogoPicker.swift|PlozzLogoPicker|body|Button|\"OK\"": 1
+      }
+    },
+    {
+      "reason": "Navigate the new profile setup flow.",
+      "covered_by": [],
+      "controls": {
+        "Sources/FeatureSettings/ProfileSetupLibrariesView.swift|ProfileSetupLibrariesView|doneBar|Button|\"Back\"": 1,
+        "Sources/FeatureSettings/ProfileSetupLibrariesView.swift|ProfileSetupLibrariesView|doneBar|Button|\"Close\"": 1
+      }
+    },
+    {
+      "reason": "Copy the code for the submitted diagnostics report.",
+      "covered_by": [],
+      "controls": {
+        "Sources/FeatureSettings/SendDiagnosticsCard.swift|DiagnosticSubmissionStatus|body|Button|Label(copied ? \"Copied\" : \"Copy code\", systemImage: copied ? \"checkmark\" : \"doc.on.doc\")": 1,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacDiagnosticResult|body|Button|Text(copied ? \"Copied\" : \"Copy code\")": 1
+      }
+    },
+    {
+      "reason": "Choose a tracker account page from the list of available services.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|PlozziOSTrackerSettingsView|body|Button|SettingsDisclosureLabel { HStack(spacing: 12) { TrackerMark(page: page, size: markSize) Text(verbatim: account.name) } }": 1,
+        "Sources/AppShellMac/MacTrackerSettings.swift|MacTrackerSettings|body|Button|MacTrackerRow(page: page, name: account.name, phase: runtime.services.rowPhase(for: page))": 1
+      }
+    },
+    {
+      "reason": "Choose a library collection for the current hero source.",
+      "covered_by": [
+        "hero-choose-collections"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/HeroCollectionPickerView.swift|HeroCollectionChoice|body|Button|HStack { VStack(alignment: .leading, spacing: 6) { Text(verbatim: choice.title).multilineTextAlignment(.leading) if isSummary { if let source { if let libraryTitle = source.libraryTitle { Text(verbatim: \"\\(libraryTitle) / \\(source.serverName) / \\(source.accountName)\") .font(.caption) } else { Text(\"Personal collections\").font(.caption) Text(verbatim: \"\\(source.serverName) / \\(source.accountName)\").font(.caption) } } else { Text(\"Unavailable source\").font(.caption) } } } Spacer() if selected { Image(systemName: \"checkmark\") } } .frame(maxWidth: .infinity, alignment: .leading) #if os(tvOS) .padding(.horizontal, 16) .padding(.vertical, 12) #endif .contentShape(Rectangle())": 1
+      }
+    },
+    {
+      "reason": "Name, layout, logo and filters depend on the row selected in Customize Home.",
+      "covered_by": [
+        "home-row-arrangement"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowLayoutFields|body|SettingsMenuRow|\"Layout\"": 1,
+        "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowLayoutFields|body|Picker|\"Layout\"": 1,
+        "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowLayoutFields|body|SettingsMenuRow|\"Logo\"": 1,
+        "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowLayoutFields|body|Picker|\"Logo\"": 1,
+        "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowNameField|field|TextField|\"Name\"": 1,
+        "Sources/FeatureSettings/HomeSectionSettingsViews.swift|UpcomingRowFilters|body|Toggle|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "Save the current row draft.",
+      "covered_by": [
+        "home-row-arrangement"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowFieldsEditor|body|Button|\"Save changes\"": 1
+      }
+    },
+    {
+      "reason": "Alternate switch for the same Home hero ratings preference.",
+      "covered_by": [
+        "hero-ratings"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/PreferenceDetailViews.swift|SharedRatingControls|body|Toggle|\"Show on Home\"": 1,
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSAllScreensSettingsView|body|Toggle|\"Show on Home\"": 1,
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacScreenPreferences|body|Toggle|\"Show on Home\"": 1
+      }
+    },
+    {
+      "reason": "Alternate switch for the same detail header ratings preference.",
+      "covered_by": [
+        "detail-ratings"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/PreferenceDetailViews.swift|SharedRatingControls|body|Toggle|\"Show on details\"": 1,
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSAllScreensSettingsView|body|Toggle|\"Show on details\"": 1,
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacScreenPreferences|body|Toggle|\"Show on details\"": 1
+      }
+    },
+    {
+      "reason": "Additional link to the indexed rating sources editor.",
+      "covered_by": [
+        "detail-rating-count"
+      ],
+      "controls": {
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSAllScreensSettingsView|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Rating sources\") }": 1
+      }
+    },
+    {
+      "reason": "TV uses the Rating sources editor for the shared limit and detail ordering; only mobile routes directly to individual rows.",
+      "covered_by": [
+        "detail-rating-count",
+        "hero-rating-count"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/RatingSourcesView.swift|RatingSourceChoices|body|SettingsStepper|\"Maximum ratings shown\"": 1,
+        "Sources/FeatureSettings/RatingSourcesView.swift|RatingSourceChoices|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Rating order\") }": 1
+      }
+    },
+    {
+      "reason": "Expand the unavailable sources list; this does not enable any provider.",
+      "covered_by": [],
+      "controls": {
+        "Sources/FeatureSettings/RatingSourcesView.swift|RatingSourceChoices|body|Button|HStack(spacing: 12) { UnavailableRatingSourcesLabel(ratings: shown, assets: RatingSourceIcon.assets, expanded: expanded) Image(systemName: \"chevron.down\") .font(.caption.weight(.semibold)).settingsRowSecondary() .rotationEffect(.degrees(expanded ? 0 : (direction == .rightToLeft ? 90 : -90))) .accessibilityHidden(true) }": 1
+      }
+    },
+    {
+      "reason": "This menu and its expanded language list edit the single anchored SubtitleLanguagePicker selection.",
+      "requires_inputs": [
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSubtitleSettingsView|body|SubtitleLanguagePicker|<dynamic>"
+      ],
+      "covered_by": [
+        "subtitle-language"
+      ],
+      "controls": {
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|SubtitleLanguagePicker|body|SettingsControlMenu|\"Subtitle language\"": 1,
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|SubtitleLanguagePicker|body|Picker|\"Subtitle language\"": 1,
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|SubtitleLanguagePicker|body|Button|\"More languages\"": 1,
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|SubtitleLanguageList|body|Button|HStack { Text(verbatim: language.name) Spacer() if selection == language.code { Image(systemName: \"checkmark\").accessibilityHidden(true) } }": 1
+      }
+    },
+    {
+      "reason": "The picker renders the indexed version display menu; TV indexes the outer menu row.",
+      "requires_inputs": [
+        "Sources/FeatureSettings/PreferenceDetailViews.swift|PlaybackDetailView|versionSelectionRows|SettingsMenuRow|\"Version display\"",
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSPlaybackSettingsView|sectionView|VersionDisplayPicker|<dynamic>",
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacPlaybackSection|body|VersionDisplayPicker|<dynamic>"
+      ],
+      "covered_by": [
+        "version-display"
+      ],
+      "controls": {
+        "Sources/SharedRendering/PlaybackVersionPreferencePicker.swift|VersionDisplayPicker|body|Picker|\"Version display\"": 1,
+        "Sources/FeatureSettings/PreferenceDetailViews.swift|PlaybackDetailView|versionSelectionRows|VersionDisplayPicker|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "LocalLiveRewindControl is indexed at its configured playback call sites.",
+      "requires_inputs": [
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSPlaybackSettingsView|sectionView|LocalLiveRewindControl|<dynamic>",
+        "Sources/FeatureSettings/PreferenceDetailViews.swift|PlaybackDetailView|bufferRows|LocalLiveRewindControl|<dynamic>"
+      ],
+      "covered_by": [
+        "local-live-rewind"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/PlaybackReadAheadControl.swift|LocalLiveRewindControl|body|Toggle|\"Local live rewind\"": 1
+      }
+    },
+    {
+      "reason": "The volume slider shares its row with the percentage readout.",
+      "covered_by": [
+        "theme-music-volume"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/ThemeMusicVolumeControl.swift|ThemeMusicVolumeControl|body|Slider|<dynamic>": 1,
+        "Sources/AppShellMac/MacAmbientPlayback.swift|MacAmbientSettings|body|Slider|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "Play or stop a temporary audio sample.",
+      "covered_by": [
+        "theme-music-volume"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/ThemeMusicVolumeControl.swift|ThemeMusicVolumeControl|preview|Button|if ownsPreview { Label(\"Stop preview\", systemImage: \"stop.fill\") } else { Label(\"Play preview\", systemImage: \"play.fill\") }": 1,
+        "Sources/AppShellMac/MacAmbientPlayback.swift|MacAmbientSettings|body|Button|playing ? \"Stop preview\" : \"Play preview\"": 1
+      }
+    },
+    {
+      "reason": "Source, count, playback and watched filters are conditional choices within Cinema previews. Search opens the editor without enabling previews or choosing a source.",
+      "covered_by": [
+        "cinema-previews"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/CinemaPreviewSettingsControl.swift|CinemaPreviewSettingsControl|controls|Toggle|<dynamic>": 1,
+        "Sources/FeatureSettings/CinemaPreviewSettingsControl.swift|CinemaPreviewSettingsControl|controls|SettingsMenuRow|\"Source\"": 1,
+        "Sources/FeatureSettings/CinemaPreviewSettingsControl.swift|CinemaPreviewSettingsControl|controls|Picker|\"Source\"": 1,
+        "Sources/FeatureSettings/CinemaPreviewSettingsControl.swift|CinemaPreviewSettingsControl|controls|SettingsMenuRow|\"Play before\"": 1,
+        "Sources/FeatureSettings/CinemaPreviewSettingsControl.swift|CinemaPreviewSettingsControl|controls|Picker|\"Play before\"": 1,
+        "Sources/FeatureSettings/CinemaPreviewSettingsControl.swift|CinemaPreviewSettingsControl|controls|SettingsMenuRow|title": 1,
+        "Sources/FeatureSettings/CinemaPreviewSettingsControl.swift|CinemaPreviewSettingsControl|controls|Picker|Text(title)": 1,
+        "Sources/FeatureSettings/CinemaPreviewSettingsControl.swift|CinemaPreviewSettingsControl|controls|Toggle|\"Hide watched movies\"": 1,
+        "Sources/FeatureSettings/CinemaPreviewSettingsControl.swift|CinemaPreviewSettingsControl|controls|Toggle|\"Hide watched trailers\"": 1,
+        "Sources/AppShellMac/MacCinemaPreviews.swift|MacCinemaSettings|body|Picker|\"Source\"": 1,
+        "Sources/AppShellMac/MacCinemaPreviews.swift|MacCinemaSettings|body|Picker|\"Play before\"": 1,
+        "Sources/AppShellMac/MacCinemaPreviews.swift|MacCinemaSettings|body|Picker|if settings.source == .server { Text(\"Plex trailers\") } else { Text(\"Trailers\") }": 1,
+        "Sources/AppShellMac/MacCinemaPreviews.swift|MacCinemaSettings|body|Toggle|\"Hide watched movies\"": 1,
+        "Sources/AppShellMac/MacCinemaPreviews.swift|MacCinemaSettings|body|Toggle|\"Hide watched trailers\"": 1
+      }
+    },
+    {
+      "reason": "Choose the trailer libraries, network folder and recursion for the selected Cinema previews source.",
+      "covered_by": [
+        "cinema-previews"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/CinemaPreviewSettingsControl.swift|CinemaPreviewSettingsControl|controls|SettingsPageLink|TrailerSettingsDisclosure( title: CinemaPreviewLibrariesPage.title, detail: \"Choose which libraries Plozz uses and in what order.\" )": 1,
+        "Sources/FeatureSettings/CinemaPreviewSettingsControl.swift|CinemaPreviewSettingsControl|folderPicker|SettingsPageLink|label": 1,
+        "Sources/FeatureSettings/CinemaPreviewSettingsControl.swift|CinemaPreviewSettingsControl|folderPicker|Button|label": 1,
+        "Sources/AppShellMac/MacCinemaPreviews.swift|MacCinemaSettings|libraryToggle|Toggle|<dynamic>": 1,
+        "Sources/FeatureSettings/TrailerFolderBrowser.swift|TrailerFolderBrowser|body|Button|Label(\"Use this folder\", systemImage: \"checkmark.circle\")": 1,
+        "Sources/FeatureSettings/TrailerFolderBrowser.swift|TrailerFolderBrowser|body|Toggle|\"Include subfolders\"": 1,
+        "Sources/FeatureSettings/TrailerFolderBrowser.swift|TrailerFolderBrowser|body|SettingsPageLink|SettingsDisclosureLabel { Label { Text(verbatim: child.title) } icon: { Image(systemName: \"folder\") } }": 1,
+        "Sources/FeatureSettings/TrailerFolderBrowser.swift|TrailerFolderBrowser|body|Button|\"Retry\"": 1,
+        "Sources/FeatureSettings/TrailerFolderBrowser.swift|TrailerFolderBrowser|body|Button|\"Show more\"": 1,
+        "Sources/FeatureSettings/TrailerFolderBrowser.swift|TrailerFolderSources|body|SettingsCheckableRow|Text(\"None\")": 1,
+        "Sources/FeatureSettings/TrailerFolderBrowser.swift|TrailerFolderSources|body|SettingsPageLink|SettingsDisclosureLabel { Label { Text(verbatim: root.trailerPath([])) } icon: { Image(systemName: \"externaldrive.connected.to.line.below\") } } value: { if selection?.libraryKey == root.key { Image(systemName: \"checkmark\") } }": 1
+      }
+    },
+    {
+      "reason": "Receiver format selection and test signals belong to the HDMI passthrough editor; search must not start a trial or enable a format.",
+      "covered_by": [
+        "hdmi-audio-passthrough"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMIListeningRoom|body|Button|\"Done\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMIListeningRoom|body|Button|\"Standard (5.1 test)\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMIListeningRoom|body|Button|\"High bitrate (7.1 test)\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMIListeningRoom|body|Button|\"Cancel\"": 2,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMIListeningRoom|body|Button|\"Standard\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMIListeningRoom|body|Button|\"High bitrate\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMIListeningRoom|body|Button|\"Enable\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMIListeningRoom|actions|Menu|Image(systemName: \"ellipsis\")": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMIListeningRoom|actions|Button|\"Turn all off\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMIListeningRoom|formatRow|SettingsSwitchButton|title": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMIListeningRoom|formatRow|Button|\"Test\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMIListeningRoom|speakerTest|Button|SettingsDisclosureLabel { if sample == .height { Text(\"Height speakers\") } else { Text(\"Surround speakers\") } } value: { Text(verbatim: \"\\(sample.name) · \\(sample.layout.rawValue)\") }": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMISetupButton|body|Button|\"Troubleshooting\"": 1
+      }
+    },
+    {
+      "reason": "These actions start, stop, retry or confirm a listening test for the selected receiver format.",
+      "covered_by": [
+        "hdmi-audio-passthrough"
+      ],
+      "controls": {
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMITrialControls|body|Button|\"Not now\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMITrialControls|body|Button|\"Start test\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMITrialControls|body|Button|\"Stop\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMITrialControls|body|Button|enabled ? \"Turn off\" : \"Leave off\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMITrialControls|body|Button|enabled ? \"Keep enabled\" : \"Enable\"": 1,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMITrialControls|body|Button|\"Done\"": 2,
+        "Sources/FeatureSettings/HDMIListeningRoom.swift|HDMITrialControls|body|Button|\"Try again\"": 1
+      }
+    },
+    {
+      "reason": "OpenSubtitles account authentication, optional credential entry and disconnect require explicit viewer action.",
+      "covered_by": [],
+      "controls": {
+        "Sources/FeatureSettings/OpenSubtitlesControls.swift|SignInPage|body|TextField|<dynamic>": 1,
+        "Sources/FeatureSettings/OpenSubtitlesControls.swift|SignInPage|body|SecureField|<dynamic>": 1,
+        "Sources/FeatureSettings/OpenSubtitlesControls.swift|SignInPage|body|Button|if submitting { ProgressView() } else { Text(\"Sign In\").frame(maxWidth: .infinity).plozzPageActionLabel() }": 1,
+        "Sources/FeatureSettings/OpenSubtitlesControls.swift|ViewerAccount|body|Button|\"Disconnect OpenSubtitles\"": 1,
+        "Sources/FeatureSettings/OpenSubtitlesControls.swift|ViewerAccount|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Sign in to OpenSubtitles\") }": 1
+      }
+    },
+    {
+      "reason": "Search must reveal the visible OpenSubtitles link on both platforms, not a switch inside the unopened destination.",
+      "requires_inputs": [
+        "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSubtitleSettingsView|body|OpenSubtitlesSettingsLink|<dynamic>",
+        "Sources/FeatureSettings/PreferenceDetailViews.swift|PlaybackDetailView|subtitleRows|OpenSubtitlesSettingsLink|<dynamic>"
+      ],
+      "covered_by": [],
+      "controls": {
+        "Sources/FeatureSettings/OpenSubtitlesControls.swift|ProviderPage|body|Toggle|\"Use OpenSubtitles\"": 1,
+        "Sources/FeatureSettings/OpenSubtitlesControls.swift|OpenSubtitlesSettingsLink|body|SettingsPageLink|SettingsDisclosureLabel { Text(verbatim: \"OpenSubtitles\") } value: { enabled ? Text(\"On\") : Text(\"Off\") }": 1
+      }
+    },
+    {
+      "reason": "The account choices live inside the visible Requests menu. Search must reveal the menu without choosing a user.",
+      "requires_inputs": [
+        "Sources/FeatureSettings/SeerConnectionsView.swift|SeerRequestSettings|body|SettingsMenuRow|\"Account\""
+      ],
+      "covered_by": [],
+      "controls": {
+        "Sources/FeatureSettings/SeerConnectionsView.swift|SeerRequestSettings|body|Picker|\"Account\"": 1
+      }
+    },
+    {
+      "reason": "Server and quality options depend on the edited Seerr connection, media kind and permissions; search cannot choose a connection.",
+      "covered_by": [],
+      "controls": {
+        "Sources/FeatureSettings/SeerConnectionsView.swift|SeerRequestSettings|menu|SettingsMenuRow|title": 1,
+        "Sources/FeatureSettings/SeerConnectionsView.swift|SeerRequestSettings|menu|Picker|Text(title)": 1,
+        "Sources/FeatureSettings/SeerConnectionsView.swift|SeerChoicePopover|choices|Button|Text(verbatim: option.label) .fixedSize(horizontal: false, vertical: true) .padding(.horizontal, 22) .frame(maxWidth: .infinity, minHeight: 32) .overlay(alignment: .trailing) { if selected == option.id { ProgressView().controlSize(.small).accessibilityHidden(true) } }": 1
+      }
+    },
+    {
+      "reason": "Retry loading the current Seerr account or change its credentials.",
+      "covered_by": [],
+      "controls": {
+        "Sources/FeatureSettings/SeerConnectionsView.swift|SeerRequestSettings|body|Button|\"Try again\"": 1,
+        "Sources/AppShellMac/MacSeerSettings.swift|MacSeerSettings|body|Button|\"Try again\"": 2,
+        "Sources/AppShellMac/MacSeerSettings.swift|MacSeerConnection|body|Button|\"Try again\"": 1,
+        "Sources/AppShellMac/MacSeerSettings.swift|MacSeerConnection|body|Button|\"Sign in again\"": 1,
+        "Sources/AppShellMac/MacSeerSettings.swift|MacSeerConnection|body|Button|\"Remove connection\"": 1,
+        "Sources/AppShellMac/MacSeerSettings.swift|MacSeerConnection|body|Button|\"Remove\"": 1
+      }
+    },
+    {
+      "reason": "Request user, server and quality choices are scoped to a specific connected Seerr account.",
+      "covered_by": [
+        "mac-seerr"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacSeerSettings.swift|MacSeerConnection|requestUserMenu|Menu|label(connection.configuredUserID)": 1,
+        "Sources/AppShellMac/MacSeerSettings.swift|MacSeerDefaults|picker|Menu|label(selection)": 1
+      }
+    },
+    {
+      "reason": "Sign in, pair, retry or revoke a tracker connection. Activation and watchlist preferences are checked independently.",
+      "covered_by": [],
+      "controls": {
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|AniListSettingsContent|body|Button|\"Disconnect\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|AniListSettingsContent|connectButton|Button|\"Connect AniList\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|AniListSettingsContent|authorizationForm|Button|openButtonTitle": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|AniListSettingsContent|authorizationForm|TextField|\"Authorization code\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|AniListSettingsContent|authorizationForm|Button|submitButtonTitle": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|AniListSettingsContent|authorizationForm|Button|\"Cancel\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|LastFmSettingsContent|body|Button|\"Cancel\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|LastFmSettingsContent|body|Button|\"Disconnect\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|LastFmSettingsContent|connect|Button|\"Connect Last.fm\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|MALSettingsContent|body|Button|\"Open MyAnimeList\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|MALSettingsContent|body|TextField|\"Authorization code\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|MALSettingsContent|body|Button|\"Redeem Code\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|MALSettingsContent|body|Button|\"Cancel\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|MALSettingsContent|body|Button|\"Disconnect\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|MALSettingsContent|connectButton|Button|\"Connect MyAnimeList\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|SimklSettingsContent|body|Button|\"Open Simkl\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|SimklSettingsContent|body|Button|\"Cancel\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|SimklSettingsContent|body|Button|\"Disconnect\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|SimklSettingsContent|connectButton|Button|\"Connect Simkl\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|TraktSettingsContent|body|Button|\"Reconnect Trakt\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|TraktSettingsContent|body|Button|\"Cancel\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|TraktSettingsContent|content|Button|\"Cancel\"": 2,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|TraktSettingsContent|content|Button|\"Open Trakt\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|TraktSettingsContent|content|Button|\"Disconnect\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|TraktSettingsContent|content|Button|\"Retry\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|TraktSettingsContent|content|Button|\"Reconnect Trakt\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|TraktSettingsContent|connectButton|Button|\"Connect Trakt\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|WetrakrSettingsContent|body|Button|\"Reconnect WeTrakr\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|WetrakrSettingsContent|body|Button|\"Cancel\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|WetrakrSettingsContent|content|Button|\"Connect WeTrakr\"": 2,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|WetrakrSettingsContent|content|Button|\"Cancel\"": 2,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|WetrakrSettingsContent|content|Button|\"Open WeTrakr\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|WetrakrSettingsContent|content|Button|\"Disconnect\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|WetrakrSettingsContent|content|Button|\"Retry\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|WetrakrSettingsContent|content|Button|\"Reconnect WeTrakr\"": 1,
+        "Sources/TrackerSettingsUI/TrackerPairing.swift|MacTrackerPairing|actions|Button|Label { Text(action) } icon: { Image(systemName: \"safari\") }": 1,
+        "Sources/TrackerSettingsUI/TrackerPairing.swift|MacTrackerPairing|actions|Button|\"Cancel\"": 1
+      }
+    },
+    {
+      "reason": "Retry or confirm disconnect for the current MDBList account.",
+      "covered_by": [
+        "mdblist-account"
+      ],
+      "controls": {
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|MacMDBListAccount|body|Button|\"Retry\"": 1,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|MacMDBListAccount|disconnect|Button|\"Disconnect\"": 2,
+        "Sources/TrackerSettingsUI/TrackerAccountContent.swift|MacMDBListAccount|disconnect|Button|\"Cancel\"": 1
+      }
+    },
+    {
+      "reason": "Choose a remote MDBList list for the new Home row. Queries and pagination are local to this picker.",
+      "covered_by": [
+        "home-row-add"
+      ],
+      "controls": {
+        "Sources/TrackerSettingsUI/MDBListListPickerView.swift|MDBListPickerContent|body|TextField|\"MDBList URL\"": 1,
+        "Sources/TrackerSettingsUI/MDBListListPickerView.swift|MDBListPickerContent|body|Button|\"Use link\"": 1,
+        "Sources/TrackerSettingsUI/MDBListListPickerView.swift|MDBListPickerContent|body|TextField|\"List name\"": 1,
+        "Sources/TrackerSettingsUI/MDBListListPickerView.swift|MDBListPickerContent|body|Button|\"Search\"": 1,
+        "Sources/TrackerSettingsUI/MDBListListPickerView.swift|MDBListPickerContent|body|Button|\"Retry\"": 3,
+        "Sources/TrackerSettingsUI/MDBListListPickerView.swift|MDBListPickerContent|body|Button|\"Load more\"": 2,
+        "Sources/TrackerSettingsUI/MDBListListPickerView.swift|MDBListPickerContent|body|TextField|\"Filter lists\"": 1,
+        "Sources/TrackerSettingsUI/MDBListListPickerView.swift|MDBListPickerContent|rows|Button|SettingsDisclosureLabel { Text(verbatim: entry.name) } value: { if entry.isPrivate == true { Image(systemName: \"lock\").accessibilityLabel(\"Private\") } if source == .link, entry.mediaType == \"movie\" { Text(\"Movies\") } else if source == .link, entry.mediaType == \"show\" { Text(\"TV Shows\") } else if let owner = entry.owner { Text(verbatim: owner) } }": 1
+      }
+    },
+    {
+      "reason": "Retries a failed history load without changing tracker-only mode.",
+      "covered_by": [
+        "tracker-only-watch-history"
+      ],
+      "controls": {
+        "Sources/TrackerSettingsUI/TrackerHistorySyncSettingsView.swift|TrackerOnlyWatchHistoryControl|body|Button|\"Retry loading tracker history\"": 1
+      }
+    },
+    {
+      "reason": "Open or close a one-time history comparison or export; no ongoing sync is enabled.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShellMac/MacTrackerSettings.swift|MacMDBListTransfers|body|Button|\"Compare watch history\"": 1,
+        "Sources/AppShellMac/MacTrackerSettings.swift|MacMDBListTransfers|body|Button|\"Export server history\"": 1,
+        "Sources/AppShellMac/MacTrackerSettings.swift|MacMDBListTransfers|body|Button|\"Done\"": 1
+      }
+    },
+    {
+      "reason": "Change sidebar pages or dismiss search, not a preference.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShellMac/MacSettingsSearch.swift|MacSettingsHeader|body|Button|\"Back\"": 1,
+        "Sources/AppShellMac/MacSettingsSearch.swift|MacSettingsHeader|body|Button|\"Forward\"": 1,
+        "Sources/AppShellMac/MacSettingsSearch.swift|MacSettingsHeader|body|Button|\"Done\"": 1,
+        "Sources/AppShellMac/MacSettingsSearch.swift|MacSettingsMatches|result|Button|HStack(spacing: 12) { Image(systemName: entry.page.symbol).frame(width: 22).accessibilityHidden(true) VStack(alignment: .leading, spacing: 2) { Text(verbatim: entry.title.resolved(locale: locale)).font(.headline) catalog.location(for: entry).font(.subheadline).foregroundStyle(.secondary) } Spacer() Image(systemName: \"chevron.forward\").foregroundStyle(.secondary).accessibilityHidden(true) } .padding(10).contentShape(.rect) .background(.primary.opacity(active ? 0.11 : hovered == entry.id ? 0.06 : 0), in: .rect(cornerRadius: 10))": 1,
+        "Sources/AppShellMac/MacSettingsSearch.swift|MacSettingsNavigation|body|Button|HStack(spacing: 8) { Image(systemName: page.icon).frame(width: 21).accessibilityHidden(true) page.title.fixedSize(horizontal: false, vertical: true) } .padding(.horizontal, 8) .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading) .contentShape(.rect) .background(.primary.opacity(visible?.page == page ? 0.12 : 0), in: .rect(cornerRadius: 8))": 1
+      }
+    },
+    {
+      "reason": "Disclosure and icon button chrome for enclosing rows.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShellMac/MacPlaybackSettings.swift|Header|body|Button|MacSettingsRowLabel { Image(systemName: \"chevron.down\") .font(.caption.weight(.semibold)) .foregroundStyle(.secondary) .rotationEffect(.degrees(configuration.isExpanded ? 0 : (direction == .rightToLeft ? 90 : -90))) } title: { configuration.label }": 1,
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacSettingsIconButton|body|Button|<dynamic>": 1,
+        "Sources/AppShellMac/MacPageHeader.swift|MacSheetNavigationButton|body|Button|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "Switch style forwards its configuration; the original Toggle is inventoried independently.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacSettingsSwitchStyle|makeBody|Toggle|configuration": 1
+      }
+    },
+    {
+      "reason": "Choices inside the preview picker; the configured control is checked at every call site.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShellMac/MacAppearanceControls.swift|MacPreviewPicker|body|Button|VStack(spacing: MacAppearanceMetrics.inset) { preview(option) .frame(maxWidth: .infinity) .accessibilityHidden(true) HStack(spacing: MacAppearanceMetrics.inset) { Image(systemName: selected ? \"checkmark.circle.fill\" : \"circle\") .accessibilityHidden(true) ZStack { ForEach(options, id: \\.rawValue) { candidate in Text(candidate[keyPath: title]).hidden().accessibilityHidden(true) } name } .font(.body.weight(.medium)) .multilineTextAlignment(.center) .lineLimit(nil) .fixedSize(horizontal: false, vertical: true) } } .frame(minWidth: 0, maxWidth: .infinity)": 1
+      }
+    },
+    {
+      "reason": "Logo preview tiles use the anchored MacLogoPicker row.",
+      "requires_inputs": [
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacAppearanceSettings|body|MacLogoPicker|<dynamic>"
+      ],
+      "covered_by": [
+        "plozz-logo"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacAppearanceControls.swift|MacLogoPicker|body|MacPreviewPicker|\\.title": 1
+      }
+    },
+    {
+      "reason": "Artwork preview tiles use the anchored Continue Watching artwork row.",
+      "requires_inputs": [
+        "Sources/AppShellMac/MacContinueWatchingSettings.swift|MacContinueWatchingSettings|body|MacContinueWatchingArtworkChoices|<dynamic>"
+      ],
+      "covered_by": [
+        "continue-artwork-layout"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacContinueWatchingSettings.swift|MacContinueWatchingArtworkChoices|body|MacPreviewPicker|\\.displayName": 1
+      }
+    },
+    {
+      "reason": "Temporary strength preview and schedule simulation do not change circadian preferences.",
+      "covered_by": [
+        "circadian"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacAppearancePreferences.swift|MacCircadianPreview|body|Toggle|\"Preview at Full Strength\"": 1,
+        "Sources/AppShellMac/MacAppearancePreferences.swift|MacCircadianPreview|body|Button|if playing { Label(\"Stop Preview\", systemImage: \"stop.fill\") } else { Label(\"Preview a Day\", systemImage: \"sun.and.horizon\") }": 1
+      }
+    },
+    {
+      "reason": "Select or filter an avatar in the profile editor; no default picture is changed outside the draft.",
+      "covered_by": [
+        "manage-profiles"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacAvatarPicker.swift|MacAvatarColors|body|Button|Image(systemName: index == nil ? \"checkmark.circle.fill\" : \"circle.slash\") .font(.title2).frame(width: 24, height: 24)": 1,
+        "Sources/AppShellMac/MacAvatarPicker.swift|MacAvatarColors|body|Button|Circle().fill(ProfileTileColor.color(forIndex: color)) .overlay { if index == color { Image(systemName: \"checkmark\").font(.caption.bold()) .foregroundStyle(ProfileTileColor.legibleForeground(forIndex: color)) } } .frame(width: 22, height: 22).padding(1).contentShape(.rect)": 1,
+        "Sources/AppShellMac/MacAvatarPicker.swift|MacAvatarGrid|body|Picker|\"Category\"": 1,
+        "Sources/AppShellMac/MacAvatarPicker.swift|MacAvatarGrid|cell|Button|<dynamic>": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacManagedAvatar|body|Button|MacProfileAvatar(profile: avatar, size: 100, photo: choice == nil ? photo : nil) .overlay(alignment: .bottom) { if hovering || focused || editing { Text(editing ? \"Done\" : \"Edit\") .font(.headline).foregroundStyle(.white) .lineLimit(1).minimumScaleFactor(0.75) .frame(maxWidth: .infinity, minHeight: 32) .background(.black.opacity(opaque ? 1 : 0.6)) } } .clipShape(.circle) .contentShape(.circle)": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacManagedAvatar|body|TextField|\"Name\"": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacManagedAvatar|body|Picker|\"Picture\"": 1
+      }
+    },
+    {
+      "reason": "Profile name, Kids status and selected accounts belong to the new profile, not the active viewer.",
+      "covered_by": [
+        "add-profile"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacProfileManagement.swift|MacNewProfile|body|TextField|\"Name\"": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacNewProfile|body|Toggle|<dynamic>": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacNewProfile|body|Button|\"Cancel\"": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacNewProfile|body|Button|\"Add\"": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileAccount|body|Toggle|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "Edit the chosen profile and its library membership, confirm removal or manage household PIN access. Search does not select a profile or unlock it.",
+      "covered_by": [
+        "manage-profiles"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileDraft|body|Button|\"Close\"": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileDraft|body|Button|\"Save\"": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileDraft|draft|Toggle|<dynamic>": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileDraft|draft|Button|\"Delete Profile\"": 2,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileDraft|draft|Button|\"Cancel\"": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileManagement|body|Picker|\"Profile\"": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileManagement|body|Button|Text(KidsProfileCopy.parentalPINCreate)": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileManagement|body|Button|Text(KidsProfileCopy.parentalPINChange)": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileManagement|body|Button|Text(KidsProfileCopy.parentalPINRemove)": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileManagement|body|Button|\"Add Profile\"": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileManagement|body|Button|\"Close\"": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfileLibraries|body|Toggle|<dynamic>": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacProfilesSettings|body|Button|\"Edit Profile\"": 1,
+        "Sources/AppShellMac/MacSourcesSettings.swift|MacSourcesSettings|body|Button|MacSourceAction(title: \"Manage Profiles\", symbol: \"person.2\")": 1
+      }
+    },
+    {
+      "reason": "Enter or confirm a PIN in the selected profile security flow.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShellMac/MacRootView.swift|MacPINField|body|SecureField|<dynamic>": 1,
+        "Sources/AppShellMac/MacRootView.swift|MacProfilePIN|form|Button|\"Cancel\"": 1,
+        "Sources/AppShellMac/MacRootView.swift|MacProfilePIN|form|Button|removing ? \"Remove\" : \"Save\"": 1
+      }
+    },
+    {
+      "reason": "Retry Plex Home discovery or select a Plex user in the managed profile flow.",
+      "covered_by": [
+        "manage-profiles"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacPlexHome.swift|MacPlexUserChoices|body|Button|HStack(spacing: 12) { MacServerPortrait(name: user.name, url: account.homePhotoURL(userID: user.id, fallback: user.avatarURL), source: .init(accountID: account.id, homeUserID: user.id)) Text(verbatim: user.name).font(.headline).lineLimit(2) Spacer(minLength: 4) if user.requiresPIN { Image(systemName: \"lock.fill\").foregroundStyle(.secondary) } Image(systemName: \"chevron.forward\").foregroundStyle(.tertiary) } .padding(.horizontal, 4) .contentShape(.rect)": 1,
+        "Sources/AppShellMac/MacProfileManagement.swift|MacPlexProfilePicker|body|Button|\"Retry\"": 1
+      }
+    },
+    {
+      "reason": "The Sources section expands the indexed rows for a particular source before the viewer can edit its name or libraries.",
+      "covered_by": [
+        "profile-library-inclusion"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacOnboarding.swift|MacSourceLibraries|body|Toggle|<dynamic>": 1,
+        "Sources/AppShellMac/MacSourcesSettings.swift|MacSourceRow|body|Button|MacSourceAction(title: \"Rename source\", symbol: \"pencil\")": 1,
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacSourceNameEditor|body|TextField|\"Source name\"": 1,
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacSourceNameEditor|body|Button|\"Cancel\"": 1,
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacSourceNameEditor|body|Button|\"Save\"": 1
+      }
+    },
+    {
+      "reason": "Dismiss a provider setup sheet.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShellMac/MacSignIn.swift|MacProviderSheet|body.cancel|Button|\"Cancel\"": 1
+      }
+    },
+    {
+      "reason": "Choose an account, discover a server or enter credentials during explicit Seerr sign-in.",
+      "covered_by": [
+        "mac-seerr"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|body|Button|\"Use this account\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|body|Button|\"Use another account\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|body|TextField|\"Server address\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|body|Button|\"Continue\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|body|Button|\"Find servers\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|body|Button|\"Change server\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|body|Button|HStack { Text(verbatim: server.baseURL.absoluteString) Spacer() Image(systemName: \"chevron.forward\").foregroundStyle(.secondary) .accessibilityHidden(true) } .frame(minHeight: 24) .contentShape(.rect)": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|body|Button|\"Cancel\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|signIn|Button|HStack { MacProviderMark(kind: .emby) .accessibilityLabel(Text(verbatim: ProviderKind.emby.displayName)) Text(\"Continue as \\(option.name)\") }": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|signIn|Button|\"Continue as \\(option.name) · \\(option.serverName ?? \"\")\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|signIn|Button|\"Sign in with Plex\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|signIn|Picker|\"Sign in with\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|signIn|TextField|local ? \"Email\" : \"Username\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|signIn|SecureField|\"Password\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|signIn|Button|\"Sign in\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|signIn|SecureField|\"API key\"": 1,
+        "Sources/AppShellMac/MacSeerSignIn.swift|MacSeerSignIn|signIn|Button|\"Connect\"": 1
+      }
+    },
+    {
+      "reason": "Choose a custom resolution and bitrate in the selected local or remote streaming quality sheet.",
+      "covered_by": [
+        "quality-local",
+        "quality-remote"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacCustomQualityEditor.swift|MacCustomQualityEditor|body|Menu|Text(verbatim: \"\\(draft.maximumHeight)p\")": 1,
+        "Sources/AppShellMac/MacCustomQualityEditor.swift|MacCustomQualityEditor|body|TextField|\"Total bitrate (Kbps)\"": 1,
+        "Sources/AppShellMac/MacCustomQualityEditor.swift|MacCustomQualityEditor|body|Button|\"Apply\"": 1
+      }
+    },
+    {
+      "reason": "Browse and select collections for the active hero source; names and directory pages come from the connected library.",
+      "covered_by": [
+        "hero-choose-collections"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacCustomRowSources.swift|MacCustomRowSources|body|Button|\"Back\"": 2,
+        "Sources/AppShellMac/MacCustomRowSources.swift|MacCustomRowSources|body|Button|\"Done\"": 1,
+        "Sources/AppShellMac/MacCustomRowSources.swift|MacRowDirectoryList|body|Button|\"Retry\"": 1,
+        "Sources/AppShellMac/MacCustomRowSources.swift|MacRowDirectoryList|body|Button|\"Load more\"": 1,
+        "Sources/AppShellMac/MacCustomRowSources.swift|MacRowSourceList|body|Button|Label { Text(verbatim: \"MDBList\") } icon: { Image(systemName: \"chevron.forward\") }": 1,
+        "Sources/AppShellMac/MacCustomRowSources.swift|MacRowSourceList|body|Button|Label { Text(target.title) } icon: { Image(systemName: \"chevron.forward\") }": 1,
+        "Sources/AppShellMac/MacCustomRowSources.swift|MacRowSourceList|body|Button|\"Retry\"": 1,
+        "Sources/AppShellMac/MacCustomRowSources.swift|MacRowSourceToggle|body|Toggle|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "The URL field and save action are inside the automatically expanded custom player disclosure.",
+      "covered_by": [
+        "external-template"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacExternalPlayer.swift|MacCustomPlayerEditor|body|TextField|\"Player URL template\"": 1,
+        "Sources/AppShellMac/MacExternalPlayer.swift|MacCustomPlayerEditor|body|Button|\"Save and use custom player\"": 1
+      }
+    },
+    {
+      "reason": "Slider for the anchored logo and text size inputs on both headers.",
+      "covered_by": [
+        "hero-logo-size",
+        "detail-logo-size",
+        "hero-text-size",
+        "detail-text-size"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacHeaderControls.swift|MacHeaderControls|sizeControl|Slider|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "Choose which category to edit; the selection is temporary.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShellMac/MacHeaderControls.swift|MacRatingSources|body|Picker|\"Show for\"": 1
+      }
+    },
+    {
+      "reason": "Each provider switch sits in the corresponding indexed reorder row; a server-specific provider requires actual sample data.",
+      "covered_by": [
+        "detail-rating-source-community"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacHeaderControls.swift|MacRatingSources|switches|Toggle|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "The caller anchors the configured content rating switch.",
+      "requires_inputs": [
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacScreenPreferences|body|MacContentRatingToggle|<dynamic>"
+      ],
+      "covered_by": [
+        "content-ratings"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacHeroBadges.swift|MacContentRatingToggle|body|Toggle|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "The annotated stepper rows include a separate textual value.",
+      "covered_by": [
+        "hero-items",
+        "hero-advance-seconds"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacHomeCarousel.swift|MacHomeHeroSettings|body|Stepper|\"Items to show\"": 1,
+        "Sources/AppShellMac/MacHomeCarousel.swift|MacHomeHeroSettings|body|Stepper|\"Seconds per item\"": 1
+      }
+    },
+    {
+      "reason": "Select individual libraries after choosing a subset for the random hero source.",
+      "covered_by": [
+        "hero-all-libraries"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacHomeCarousel.swift|MacHomeHeroSettings|body|Toggle|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "Refresh the diagnostics snapshot or confirm clearing the current cache.",
+      "covered_by": [
+        "metadata-diagnostics"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacMetadataSettings.swift|MacMetadataDiagnostics|body|Button|\"Refresh\"": 1,
+        "Sources/AppShellMac/MacMetadataSettings.swift|MacMetadataDiagnostics|body|Button|\"Clear Cache\"": 2
+      }
+    },
+    {
+      "reason": "The two cache limits use the same picker renderer.",
+      "covered_by": [
+        "artwork-cache-budget",
+        "lookup-cache-budget"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacMetadataSettings.swift|MacMetadataDiagnostics|limitPicker|Picker|Text(title)": 1
+      }
+    },
+    {
+      "reason": "Credential entry, verification, replacement and removal within the TMDB key section.",
+      "covered_by": [
+        "metadata-tmdb-key"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacMetadataSettings.swift|MacMetadataKeySection|body|SecureField|\"TMDB v4 API Read Access Token\"": 1,
+        "Sources/AppShellMac/MacMetadataSettings.swift|MacMetadataKeySection|body|Button|\"Verify Key\"": 1,
+        "Sources/AppShellMac/MacMetadataSettings.swift|MacMetadataKeySection|body|Button|editor.isConfigured ? \"Replace Key\" : \"Save Key\"": 1,
+        "Sources/AppShellMac/MacMetadataSettings.swift|MacMetadataKeySection|body|Button|\"Remove Key\"": 2
+      }
+    },
+    {
+      "reason": "Enable or reset providers inside the indexed priority list.",
+      "covered_by": [
+        "metadata-provider-priority-enabled"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacMetadataSettings.swift|MacMetadataProviderEditor|body|Button|\"Reset to Recommended\"": 2,
+        "Sources/AppShellMac/MacMetadataSettings.swift|MacMetadataSourceRow|body|Toggle|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "The lyrics toggle carries its native anchor on the visible label.",
+      "covered_by": [
+        "mac-lyrics"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacMusicSettings.swift|MacLyricsSettings|body|Toggle|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "Rename, hide or reset individual destinations inside the indexed navigation editor.",
+      "covered_by": [
+        "navigation-order"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacNavigationSettings.swift|MacNavigationEditor|body|Button|\"Reset Navigation\"": 2,
+        "Sources/AppShellMac/MacNavigationSettings.swift|MacNavigationEditor|body|TextField|\"Name\"": 1,
+        "Sources/AppShellMac/MacNavigationSettings.swift|MacNavigationEditor|body|Button|\"Cancel\"": 1,
+        "Sources/AppShellMac/MacNavigationSettings.swift|MacNavigationEditor|body|Button|\"Save\"": 1,
+        "Sources/AppShellMac/MacNavigationSettings.swift|MacNavigationEditor|row|Toggle|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "Language picker renderer for the indexed default and category-specific audio controls.",
+      "covered_by": [
+        "audio-language",
+        "audio-language-movie"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacPlaybackPreferences.swift|MacAudioPreferences|language|Picker|Text(title)": 1
+      }
+    },
+    {
+      "reason": "Subtitle mode picker renderer for the indexed default and category-specific controls.",
+      "covered_by": [
+        "subtitle-default",
+        "subtitle-default-movie"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacPlaybackPreferences.swift|MacSubtitlePreferences|mode|Picker|Text(title)": 1
+      }
+    },
+    {
+      "reason": "Delay picker renderer. The default and rule-specific delay calls are checked separately.",
+      "covered_by": [
+        "skip-default-delay"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacPlaybackPreferences.swift|MacSkipPreferences|delay|Picker|\"Skip after\"": 1
+      }
+    },
+    {
+      "reason": "Delay slider renderer for the indexed auto-hide control.",
+      "requires_inputs": [
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacPlaybackSection|body|MacControlsDelay|<dynamic>",
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacPlayerSettings|body|MacControlsDelay|<dynamic>"
+      ],
+      "covered_by": [
+        "auto-hide-delay"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacControlsDelay|body|Slider|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "Retry discovering which connected sources support Live TV.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShellMac/MacPlaybackSettings.swift|MacLiveTVSettings|body|Button|\"Retry\"": 1
+      }
+    },
+    {
+      "reason": "Select which subtitle style or tab to edit, dismiss the player sheet, or confirm resetting the current style.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShellMac/MacSubtitleSettings.swift|MacPlayerSubtitleEditor|body|Button|\"Done\"": 1,
+        "Sources/AppShellMac/MacSubtitleSettings.swift|MacSubtitleSettings|body|Picker|\"Style for\"": 1,
+        "Sources/AppShellMac/MacSubtitleSettings.swift|MacSubtitleSettings|body.picker|Picker|\"Subtitle appearance\"": 1,
+        "Sources/AppShellMac/MacSubtitleSettings.swift|MacSubtitleSettings|body|Button|\"Reset to App Default\"": 1,
+        "Sources/AppShellMac/MacSubtitleSettings.swift|MacSubtitleSettings|body|Button|\"Reset Style\"": 1
+      }
+    },
+    {
+      "reason": "System and bundled font choices inside the anchored Font menu.",
+      "covered_by": [
+        "subtitle-font"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacSubtitleSettings.swift|MacSubtitleSettings|textControls|Picker|\"Font\"": 1,
+        "Sources/AppShellMac/MacSubtitleSettings.swift|MacSubtitleSettings|textControls|Menu|\"System Fonts\"": 1,
+        "Sources/AppShellMac/MacSubtitleSettings.swift|MacSubtitleSettings|textControls|Toggle|<dynamic>": 1
+      }
+    },
+    {
+      "reason": "Reusable color, percentage and point renderers. The guard checks each configured input at its call site.",
+      "covered_by": [
+        "subtitle-color",
+        "style-text-opacity",
+        "outline-width"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacSubtitleSettings.swift|MacSubtitleSettings|color|ColorPicker|title": 1,
+        "Sources/AppShellMac/MacSubtitleSettings.swift|MacSubtitleSettings|percentage|Slider|<dynamic>": 1,
+        "Sources/AppShellMac/MacSubtitleSettings.swift|MacSubtitleSettings|points|Stepper|title": 1
+      }
+    },
+    {
+      "reason": "Close credits or refresh, copy and dismiss the activity snapshot.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShellMac/MacSupportSettings.swift|MacAttributions|body|Button|\"Done\"": 1,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacRecentActivity|body|Button|\"Refresh\"": 1,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacRecentActivity|body|Button|\"Copy\"": 1,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacRecentActivity|body|Button|\"Done\"": 1
+      }
+    },
+    {
+      "reason": "Filter release notes, close the sheet or confirm the same startup preference as About.",
+      "covered_by": [
+        "release-notes-startup"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacSupportSettings.swift|MacReleaseNotes|body|Button|\"Done\"": 1,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacReleaseNotes|body|Button|\"Don’t Show Again\"": 2,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacReleaseNotes|body|Button|\"Cancel\"": 1,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacReleaseNotes|body|Picker|\"Platform\"": 1
+      }
+    },
+    {
+      "reason": "Confirm sharing, describe a single incident and submit the report.",
+      "covered_by": [
+        "diagnostic-sharing",
+        "send-diagnostics"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacSupportSettings.swift|MacDiagnosticSubmission|body|Button|Text(SettingsCopy.enableDiagnosticSharing)": 1,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacDiagnosticSubmission|body|Button|\"Cancel\"": 1,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacDiagnosticSubmission|body|TextField|<dynamic>": 1,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacDiagnosticSubmission|body|Button|if sending { ProgressView().controlSize(.small) } else { Text(\"Send\") }": 1
+      }
+    },
+    {
+      "reason": "Accept, decline or retry the onboarding restore offer; the persistent sync switch is checked on the Sync page.",
+      "covered_by": [
+        "icloud-sync"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacSyncSettings.swift|MacCloudOnboarding|body|Button|\"Not now\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacCloudOnboarding|body|Button|\"Retry\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacCloudOnboarding|body|Button|\"Enable iCloud Sync\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacCloudRestoration|body|Button|\"Set up manually\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacCloudRestoration|body|Button|\"Retry\"": 1
+      }
+    },
+    {
+      "reason": "Initiate a one-time setup transfer, enter a code or invitation and confirm pairing and import.",
+      "covered_by": [],
+      "controls": {
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSender|body|Button|\"Refresh Code\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSender|body|Button|\"Send\"": 2,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSender|body|Button|Text(verbatim: \"\\(device.displayName) · \\(SyncPairingCode.grouped(device.serviceName))\")": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSender|body|TextField|\"Enter Code\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|body|Button|\"Continue\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|body|Button|\"Send\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|body|Button|\"Doesn’t Match\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|body|Button|\"Matches\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|body|Button|\"Import\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|body|Button|\"Close\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|invitationEntry|TextField|\"Setup Link\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|invitationEntry|Button|\"Open QR Image…\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|invitationEntry|Button|\"Continue\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|invitationEntry|Button|\"Show Setup Code\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Import Setup\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Open Setup Invitation…\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Send Setup\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Review\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Ignore\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Use Another Device\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Sign In\"": 1
+      }
+    },
+    {
+      "reason": "Manual sync, recovery and destructive reset confirmations are actions, not sync preferences.",
+      "covered_by": [
+        "icloud-sync"
+      ],
+      "controls": {
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Retry\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Sync Now\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Refresh Breakdown\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Reload From iCloud\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Reset Sync\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Erase Sync Data\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Reset & Re-upload From This Device\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Cancel\"": 2,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Erase Sync Data…\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Erase Data\"": 1
+      }
+    }
+  ]
 }

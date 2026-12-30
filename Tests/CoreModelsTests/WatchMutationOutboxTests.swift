@@ -3,8 +3,6 @@ import XCTest
 
 // MARK: - Test applier
 
-/// Records writes and lets a test fail specific accounts (offline servers) or
-/// Trakt, so we can assert the reconciler retries instead of dropping a watch.
 private final class FakeWatchApplier: WatchMutationApplying, @unchecked Sendable {
     struct PlayedWrite: Equatable { let played: Bool; let accountID: String; let itemID: String }
     struct ResumeWrite: Equatable { let seconds: TimeInterval; let accountID: String; let itemID: String }
@@ -22,11 +20,9 @@ private final class FakeWatchApplier: WatchMutationApplying, @unchecked Sendable
     var wetrakrFails = false
     var beforeWetrakrCompletion: (@Sendable () async -> Void)?
 
-    /// Accounts whose writes currently fail (simulating an offline / asleep server).
     var failingAccounts: Set<String> = []
     var failingResumeAccounts: Set<String> = []
     var failure: AppError = .serverUnreachable
-    /// When true, Trakt mirroring throws (simulating an offline tracker).
     var traktFails = false
     var targetExpansion: WatchTargetExpansion = .none
 
@@ -311,7 +307,7 @@ final class WetrakrWatchMutationTests: XCTestCase {
         let reconciler = WatchStateReconciler(store: store, applier: applier)
         for viewing in 0..<3 {
             await reconciler.beginLiveSession(accountID: "server", itemID: "movie")
-            // Repeated start notifications must not create a second viewing.
+            // A duplicate start notification must not create another viewing.
             await reconciler.beginLiveSession(accountID: "server", itemID: "movie")
             for minute in 90...100 {
                 var completed = mutation()
@@ -631,9 +627,6 @@ final class WatchOutboxColdStartTests: XCTestCase {
         )
     }
 
-    /// A brand-new install: an empty file store must load `.empty` without throwing
-    /// or force-unwrapping, the reconciler must start at zero pending, and a drain on
-    /// an empty queue must be a safe no-op.
     func testFreshStoreIsEmptyAndDrainIsNoOp() async throws {
         let durable = try DurableLocalStateStore(
             secureStore: WatchOutboxMemoryStore()
@@ -721,7 +714,6 @@ final class WatchOutboxColdStartTests: XCTestCase {
         XCTAssertEqual(confirmations.value, 1, "A failed save cannot update a local download as acknowledged.")
     }
 
-    /// A new user's very first watch must enqueue and converge end-to-end.
     func testFirstEverWatchEnqueuesAndConverges() async throws {
         let store = InMemoryWatchMutationStore()
         let applier = FakeWatchApplier()
@@ -913,16 +905,14 @@ final class WatchOutboxDurabilityTests: XCTestCase {
         XCTAssertEqual(applier.playedWrites, [.init(played: true, accountID: "server", itemID: "owned")])
     }
 
-    /// An offline write must survive an app relaunch: the intent is persisted before
-    /// the (failing) network call, reloaded from disk by a fresh reconciler, and then
-    /// applied once the server is reachable — never silently dropped.
+    /// Persist intent before the network attempt so a fresh reconciler can retry after
+    /// relaunch.
     func testOfflineWriteSurvivesRelaunchThenConverges() async throws {
         let clock = WatchOutboxTestClock()
         let durable = try DurableLocalStateStore(
             secureStore: WatchOutboxMemoryStore()
         )
 
-        // Session 1: enqueue while the server is unreachable; drain fails to apply.
         let applier1 = FakeWatchApplier()
         applier1.failingAccounts = ["plex"]
         do {
@@ -938,7 +928,6 @@ final class WatchOutboxDurabilityTests: XCTestCase {
             XCTAssertTrue(applier1.playedWrites.isEmpty)
         }
 
-        // Session 2 ("relaunch"): a brand-new reconciler reads the persisted intent.
         let applier2 = FakeWatchApplier() // server now reachable
         let store2 = try DurableWatchMutationStore(
             store: durable,
@@ -972,9 +961,6 @@ final class WatchOutboxDurabilityTests: XCTestCase {
         XCTAssertEqual(decoded.optimisticTargets, original.targets)
     }
 
-    /// "Fail toward writing": if one of two servers is down, the reachable one
-    /// converges immediately and the unreachable target stays queued (the watch is
-    /// never dropped), then lands on the next drain.
     func testPartialFanOutKeepsOnlyTheFailedTarget() async throws {
         let clock = WatchOutboxTestClock()
         let store = InMemoryWatchMutationStore()
@@ -1035,8 +1021,6 @@ final class WatchOutboxDurabilityTests: XCTestCase {
 // MARK: - Stale-write suppression
 
 final class WatchOutboxStaleWriteTests: XCTestCase {
-    /// A late offline write (older `capturedAt`) for a title that already has a newer
-    /// accepted action must be DROPPED so it can't rewind state.
     func testOlderWriteAfterNewerAcceptedIsDropped() async throws {
         let store = InMemoryWatchMutationStore()
         let applier = FakeWatchApplier()
@@ -1045,10 +1029,8 @@ final class WatchOutboxStaleWriteTests: XCTestCase {
         let t1 = Date(timeIntervalSince1970: 1_000)
         let t2 = Date(timeIntervalSince1970: 2_000)
 
-        // Newer action accepted first.
         let acceptedNewer = await reconciler.enqueue(playedMutation(canonical: "imdb:tt9", played: true, capturedAt: t2, targets: [target("a", "x")]))
         XCTAssertTrue(acceptedNewer)
-        // A late, older write for the same title — must be suppressed.
         let acceptedOlder = await reconciler.enqueue(playedMutation(canonical: "imdb:tt9", played: false, capturedAt: t1, targets: [target("a", "x")]))
         XCTAssertFalse(acceptedOlder)
 
@@ -1057,8 +1039,6 @@ final class WatchOutboxStaleWriteTests: XCTestCase {
                        "Only the newer action is applied; the stale one never rewinds it")
     }
 
-    /// A newer action for a title that already had an older queued write supersedes
-    /// it (latest-wins), so the older value is never written.
     func testNewerWriteSupersedesOlderQueued() async throws {
         let store = InMemoryWatchMutationStore()
         let applier = FakeWatchApplier()
@@ -1300,8 +1280,6 @@ final class WatchOutboxTraktTests: XCTestCase {
         TraktScrobbleIntent(kind: .movie, title: "Dune", year: 2021, seasonNumber: nil, episodeNumber: nil, providerIDs: ["imdb": "tt1160419"], progress: 100)
     }
 
-    /// Trakt is mirrored exactly once even across repeated drains (idempotency
-    /// ledger), and a finished watch still scrobbles.
     func testTraktMirroredOnceAcrossDrains() async throws {
         let store = InMemoryWatchMutationStore()
         let applier = FakeWatchApplier()
@@ -1370,8 +1348,6 @@ final class WatchOutboxTraktTests: XCTestCase {
         XCTAssertTrue(applier.malScrobbles.isEmpty)
     }
 
-    /// A Trakt failure keeps the mirror pending (server target may already be done)
-    /// so it retries — never silently dropped.
     func testTraktFailureRetriesWithoutDroppingServerWrite() async throws {
         let store = InMemoryWatchMutationStore()
         let applier = FakeWatchApplier()
@@ -1394,11 +1370,8 @@ final class WatchOutboxTraktTests: XCTestCase {
 
 // MARK: - Live-session guard (never clobber the now-playing session)
 
-/// The bug these tests pin: a convergence drain that lands on the exact
-/// `(account,item)` currently streaming in-app must NOT write to that server
-/// while it plays (an out-of-band write — even a session-less one — could race
-/// the live now-playing session). The reconciler defers such a target until the
-/// live session ends, then converges it. Deferral is never a drop.
+/// Even session-less writes can race live playback. Defer the exact account and item until playback
+/// ends, without dropping the mutation.
 final class WatchOutboxLiveSessionTests: XCTestCase {
     func testFinishReplacesDeferredCheckpointBeforeAnyServerWrite() async {
         let applier = FakeWatchApplier()
@@ -1434,15 +1407,11 @@ final class WatchOutboxLiveSessionTests: XCTestCase {
         )
     }
 
-    /// A drain while item X is the live-playing session emits NO write to X; the
-    /// mutation stays queued (deferred, not dropped) and converges once the live
-    /// session ends.
     func testDrainDuringLiveSessionDefersWriteToThatItemThenConverges() async throws {
         let store = InMemoryWatchMutationStore()
         let applier = FakeWatchApplier()
         let reconciler = WatchStateReconciler(store: store, applier: applier)
 
-        // X is the server currently streaming in-app.
         await reconciler.beginLiveSession(accountID: "jellyfin", itemID: "j1")
         await reconciler.enqueue(resumeMutation(capturedAt: Date(), targets: [target("jellyfin", "j1")]))
         await reconciler.drain()
@@ -1452,7 +1421,6 @@ final class WatchOutboxLiveSessionTests: XCTestCase {
         let deferred = await reconciler.pendingCount
         XCTAssertEqual(deferred, 1, "The write is deferred, not dropped")
 
-        // Playback ends → the deferred write converges.
         await reconciler.endLiveSession(accountID: "jellyfin", itemID: "j1")
         XCTAssertEqual(
             applier.resumeWrites,
@@ -1463,9 +1431,6 @@ final class WatchOutboxLiveSessionTests: XCTestCase {
         XCTAssertEqual(done, 0)
     }
 
-    /// A drain during a live session still converges the OTHER servers holding the
-    /// title immediately — only the live server is deferred. This is the real
-    /// cross-server case: keep converging Plex while Jellyfin is the live stream.
     func testDrainDuringLiveSessionStillConvergesOtherServers() async throws {
         let store = InMemoryWatchMutationStore()
         let applier = FakeWatchApplier()
@@ -1496,8 +1461,6 @@ final class WatchOutboxLiveSessionTests: XCTestCase {
         XCTAssertEqual(done, 0)
     }
 
-    /// The guard is item-scoped: a live session for one item never defers writes
-    /// for a *different* item on the same account.
     func testLiveSessionGuardIsScopedToTheExactItem() async throws {
         let store = InMemoryWatchMutationStore()
         let applier = FakeWatchApplier()
@@ -1519,11 +1482,8 @@ final class WatchOutboxLiveSessionTests: XCTestCase {
 
 // MARK: - Actor reentrancy during apply (r8-reconciler-reentrancy)
 
-/// An applier whose FIRST write parks in-flight until the test releases it, so we
-/// can drive the actor-reentrancy race: while a drain is suspended writing the
-/// older action, a NEWER action for the same coalesce key is enqueued (and
-/// coalesces onto the same pending entry). Without the drain-time guard the newer
-/// action was silently lost; this fixture proves it now converges.
+/// Suspend the first write so actor reentrancy can coalesce a newer action onto the same pending
+/// entry before the drain resumes.
 private final class GatedWatchApplier: WatchMutationApplying, @unchecked Sendable {
     struct ResumeWrite: Equatable { let seconds: TimeInterval; let accountID: String; let itemID: String }
 
@@ -1536,7 +1496,6 @@ private final class GatedWatchApplier: WatchMutationApplying, @unchecked Sendabl
     private var releaser: CheckedContinuation<Void, Never>?
     private var releaseSignalled = false
 
-    /// Suspends until the first gated write is parked in-flight.
     func waitUntilFirstWriteInFlight() async {
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             lock.lock()
@@ -1545,7 +1504,6 @@ private final class GatedWatchApplier: WatchMutationApplying, @unchecked Sendabl
         }
     }
 
-    /// Releases the parked first write so the drain resumes.
     func releaseFirstWrite() {
         lock.lock()
         if let r = releaser { releaser = nil; lock.unlock(); r.resume() }
@@ -1587,10 +1545,6 @@ final class WatchOutboxReentrancyTests: XCTestCase {
                       resumePosition: seconds, targets: [t])
     }
 
-    /// A newer action that coalesces onto the pending entry *while the drain is
-    /// suspended applying the older one* must still converge — the drain must not
-    /// write its stale in-flight copy back over the coalesced newer state (or, if
-    /// the older copy finished, drop the newer entry entirely).
     func testCoalesceDuringApplyDoesNotLoseNewerWrite() async throws {
         let store = InMemoryWatchMutationStore()
         let applier = GatedWatchApplier()
@@ -1600,11 +1554,9 @@ final class WatchOutboxReentrancyTests: XCTestCase {
         let t1 = Date()
         await reconciler.enqueue(resume(100, at: t1, target: t))
 
-        // Drain parks inside the first setResumePosition(100).
         let drainTask = Task { await reconciler.drain() }
         await applier.waitUntilFirstWriteInFlight()
 
-        // While parked, a NEWER resume for the same title coalesces in.
         await reconciler.enqueue(resume(250, at: t1.addingTimeInterval(5), target: t))
 
         applier.releaseFirstWrite()

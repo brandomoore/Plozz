@@ -107,8 +107,8 @@ struct MacContinueWatchingTarget {
     init?(item: MediaItem, root: MacLibrary, isCurrent: @escaping @MainActor () -> Bool) {
         guard isCurrent(), let id = item.sourceAccountID, !id.isEmpty, !item.id.isEmpty,
               let owner = root.source(id), owner.profileID == root.profileID else { return nil }
-        // Merged Home cards combine progress and favorite flags across accounts.
-        // The menu edits only the provider backing this particular card.
+        // Home merges flags across servers, but the menu edits only this backing copy. Read
+        // its own progress and favorite state.
         if let source = item.sources.first(where: { $0.accountID == id && $0.itemID == item.id }),
            item.locallyValidatedPlayableSource, !item.opensExternalSource {
             self.item = item.selectingSource(source)

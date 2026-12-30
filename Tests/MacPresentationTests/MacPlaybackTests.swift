@@ -157,7 +157,6 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertTrue(library.loaded)
         XCTAssertEqual(library.homeLibraries.filter { $0.library.id == "films" }.count, 2)
         let hidden = await listener.requests.map(\.target)
-        // Each inventory checks the availability of the synthetic Collections directory.
         XCTAssertEqual(hidden.filter { $0.contains("BoxSet") }.count, 2)
         XCTAssertEqual(hidden.filter { !$0.contains("BoxSet") }.map { String($0.prefix { $0 != "?" }) }.sorted(),
                        ["/Users/cinema/Views", "/Users/family/Views"])
@@ -565,8 +564,8 @@ final class MacPlaybackTests: XCTestCase {
         }
     }
 
-    // Keep the open HTTP transfer alive until the producer host exits, without
-    // stopping the server, retiring the library or cancelling the queue first.
+    // Simulate process interruption by keeping the transfer open through host exit. Do not
+    // first stop the server, retire the library or cancel the queue.
     private static var interruptedDownload: RestartFixture?
 
     private func restartFixture(producing: Bool, offline: Bool = false) async throws -> RestartFixture {
@@ -593,7 +592,6 @@ final class MacPlaybackTests: XCTestCase {
         let listener = try LoopbackHTTPServer { request in
             guard request.target.hasPrefix("/Videos/") else { return await endpoint.response(request, media: media) }
             if producing {
-                // Advertise the whole file but hold the connection after the first few writes.
                 return .init(headers: ["Content-Type": "video/mp4", "ETag": "\"restart\"",
                                        "Content-Length": String(media.count)],
                              body: media.prefix(256 * 1024), liveDuration: .seconds(60))
@@ -1299,8 +1297,6 @@ final class MacPlaybackTests: XCTestCase {
         let outputs = items.map { _ in AVPlayerItemVideoOutput(outputSettings: nil) }
         for (item, output) in zip(items, outputs) { item.add(output) }
         defer { for (item, output) in zip(items, outputs) { item.remove(output) } }
-        // The two outputs publish at different cadences. Require fresh frames in the
-        // same 100 ms window, not two new buffers on the exact same polling tick.
         var frames = [(time: Double, observed: ContinuousClock.Instant)?](repeating: nil, count: players.count)
         func sample() -> [Double] {
             for index in players.indices {
@@ -1543,7 +1539,6 @@ final class MacPlaybackTests: XCTestCase {
         let page = try await music.musicItems(in: "", kind: .track, page: .init(limit: 12), libraryIDs: [library.id])
         let tracks = page.tracks.prefix(6).map { $0.taggingSource(root.account.id) }
         guard tracks.count == 6 else { return XCTFail("Six music tracks are required") }
-        // One warm-up and five retained bursts, as in the iPad performance lab.
         for sample in 0...5 {
             scope.play(tracks, startingAt: 2, in: session)
             try await eventually("Seed song did not advance") {
@@ -1556,7 +1551,6 @@ final class MacPlaybackTests: XCTestCase {
         }
     }
 
-    /// Same rapid handoff and readiness/clock gates as MusicPlaybackPerformanceTests.
     static func checkRapidSelection(session: MacSession, label: String, expectedID: String,
                                     select: (Int) throws -> Void, release: () -> Void = {}) async throws {
         let old = try XCTUnwrap(session.player)
@@ -1665,7 +1659,7 @@ final class MacPlaybackTests: XCTestCase {
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as AppError {
-            // Keep live test failures diagnostic without exposing account or server details.
+            // Keep live failures diagnostic without exposing account or server details.
             switch error {
             case .unknown: throw AppError.invalidResponse
             case .profilePINRequired: throw AppError.accessRestricted
@@ -1703,7 +1697,8 @@ final class MacPlaybackTests: XCTestCase {
             stage = "share account"
             let prepared = try config.prepareShare("webdav", service: .init(accountStore: store),
                                                    library: .init(name: "Fixture", contentType: .movies))
-            // The catalog is keyed by account, not viewer. Never open an installed viewer's index.
+            // Catalogs are keyed by account, not viewer. Isolate the test account to
+            // avoid opening an installed viewer's index.
             var account = prepared.account
             account.id = suite
             try store.addMediaShare(account, credential: prepared.credential, generatedPrivateKey: nil)
@@ -2125,7 +2120,8 @@ final class MacPlaybackTests: XCTestCase {
             }
             XCTAssertEqual(video.startPosition, position, accuracy: 0.5)
             XCTAssertEqual(replacement.engine.volume, 0)
-            // A remote HLS conversion may need the engine's 45-second first-segment budget.
+            // Remote HLS conversion may need the engine's full 45-second first-segment
+            // budget.
             var slow = false
             try await eventually("\(label) \(quality.diagnosticName) replacement did not advance",
                                  timeout: video.isTranscoding ? .seconds(55) : .seconds(12)) {
@@ -2467,7 +2463,8 @@ final class MacPlaybackTests: XCTestCase {
     func testPictureInPictureRoundTrip() async throws {
         try XCTSkipUnless(AVPictureInPictureController.isPictureInPictureSupported())
         let session = try localSession()
-        // AVKit adds its transition view to the window content, alongside the SwiftUI root.
+        // AVKit inserts its transition view alongside the SwiftUI root in the window
+        // content.
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 540),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         let content = try XCTUnwrap(window.contentView)
@@ -2531,7 +2528,6 @@ final class MacPlaybackTests: XCTestCase {
 
     func testAdvancingHebrewCaptionsChangeDirectionallyAndClear() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".srt")
-        // The wide word is logically last in the first line, so it should paint on the left.
         let lines = """
         1
         00:00:02,000 --> 00:00:04,000
@@ -2611,7 +2607,6 @@ final class MacPlaybackTests: XCTestCase {
         let off = try await sample(at: 10)
         for (wide, narrow) in [(first.left, first.right), (replacement.right, replacement.left), (returned.left, returned.right)] {
             if sidecar == nil {
-                // The yellow 128x36 PGS block occupies 2% of the 640x360 picture.
                 XCTAssertEqual(Double(wide) / Double(sampleWidth * sampleHeight), 0.02, accuracy: 0.002)
                 XCTAssertEqual(narrow, 0, "Previous bitmap still present")
             } else {
@@ -2705,7 +2700,7 @@ final class MacPlaybackTests: XCTestCase {
         weak var player: MacPlayer?
     }
 
-    // Return from the async frame holding the player before checking its lifetime.
+    // Return from the async frame retaining the player before checking deallocation.
     private func exercisePlayer(_ session: MacSession, url: URL, cycle: Int) async throws -> PlayerProbe {
         let probe = PlayerProbe()
         let start = ContinuousClock.now

@@ -753,10 +753,6 @@ final class PlayerViewModelEOFTests: XCTestCase {
             let suite = "MovieAutoCrop-\(UUID().uuidString)"
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
-            // Normal cropping is the shared default for every platform. A title
-            // preference saved after the opt-in schema keeps its choice and is
-            // applied before the first frame; a profile with no preference gets
-            // the shared default.
             let visits: [(id: String, namespace: String?, expectedMode: VideoZoomPreference.Mode,
                           expectedSafe: Bool, pinchToEdges: Bool?)] = [
                 ("first", nil, .fit, false, false),
@@ -1141,9 +1137,8 @@ final class PlayerViewModelEOFTests: XCTestCase {
 
     func testAutoSkipNeverChainsIntoABogusMarkerAtTheLanding() async throws {
         let item = MediaItem(id: "episode", title: "Episode", kind: .episode, runtime: 2_400)
-        // The server's outro starts at the intro's end and covers the rest of the
-        // item. It is not closing credits and must be absent entirely, so an
-        // automatic intro skip has nothing to chain into.
+        // An outro covering everything after the intro is not closing credits. Exclude it
+        // so an automatic intro skip cannot chain into it.
         let provider = RecordingPlaybackProvider(
             request: .init(item: item, streamURL: URL(string: "https://fixture.invalid/video.mp4")!),
             segments: [
@@ -1182,7 +1177,6 @@ final class PlayerViewModelEOFTests: XCTestCase {
 
     func testOneSkipPressSeeksToTheWholeSegmentEndOnceAndRemovesTheButton() async throws {
         let item = MediaItem(id: "episode", title: "Episode", kind: .episode, runtime: 1_800)
-        // TheIntroDB's shape for The Paper S02E02: a finite 28-second intro.
         let intro = MediaSegment(
             id: "theintrodb-intro-0", kind: .intro, start: 54.346, end: 82.5
         )
@@ -2503,9 +2497,8 @@ final class PlayerViewModelEOFTests: XCTestCase {
     }
 
     func testSystemPlayPauseRevealsTransportWithTheIntentAlreadyApplied() async {
-        // tvOS delivers the Siri Remote's Play/Pause here while video plays. The
-        // transport reacts synchronously, so its countdown must already read the
-        // new intent rather than wait for the engine mirror's next tick.
+        // tvOS delivers remote presses through Now Playing. The transport countdown reads
+        // intent synchronously, before the next engine poll.
         let publisher = VideoNowPlayingPublisherSpy()
         let (viewModel, engine, _) = makeViewModel(nowPlayingPublisher: publisher)
         await viewModel.load()
@@ -2528,11 +2521,9 @@ final class PlayerViewModelEOFTests: XCTestCase {
         await viewModel.load()
         var reveals = 0
         viewModel.controls.remotePlayPause.onSystemCommand = { reveals += 1 }
-        // The input surface applies the press...
         XCTAssertTrue(viewModel.controls.remotePlayPause.admit(.press))
         viewModel.togglePlayPause()
         XCTAssertTrue(engine.isPaused)
-        // ...and the same press then arrives as a Now Playing toggle.
         publisher.command?(.togglePlayPause)
         XCTAssertTrue(engine.isPaused, "One press must not pause and then resume")
         XCTAssertEqual(reveals, 0, "The press already revealed the transport")
@@ -2737,7 +2728,7 @@ final class PlayerViewModelEOFTests: XCTestCase {
         XCTAssertFalse(engine.isPaused, "Pausing on inactive leaves AVKit nothing to start PiP with")
         XCTAssertFalse(viewModel.controls.intendsPause)
 
-        // AVKit's will-start arrives before the scene reaches the background.
+        // AVKit signals PiP startup before the scene enters the background.
         engine.setPictureInPictureActive(true)
         viewModel.didEnterBackground()
         XCTAssertFalse(engine.isPaused)
@@ -2765,7 +2756,6 @@ final class PlayerViewModelEOFTests: XCTestCase {
     }
 
     func testArmedInactivityWithoutBackgroundKeepsPlayingAndSavesPosition() async {
-        // Control Center or Notification Center: inactive, then active again.
         let item = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 120)
         let provider = RecordingPlaybackProvider(
             request: PlaybackRequest(item: item, streamURL: URL(string: "https://example.test/movie.m3u8")!)
@@ -2801,9 +2791,8 @@ final class PlayerViewModelEOFTests: XCTestCase {
     }
 
     func testArmedInactivityRoundTripIsNotTreatedAsAClockReset() async {
-        // Control Center, then the Now Playing scrubber is moved back to the
-        // start before it closes: the inactive-only round trip must not pause
-        // the player or reload it to the saved position.
+        // A Control Center rewind is an inactive-only round trip. Do not pause or reload
+        // the old position on return.
         let (viewModel, engine, _) = makeViewModel()
         await viewModel.load()
         engine.duration = 120
@@ -2829,7 +2818,6 @@ final class PlayerViewModelEOFTests: XCTestCase {
         viewModel.didEnterBackground()
         XCTAssertFalse(engine.isPaused)
 
-        // The window failed to start, timed out or was closed.
         engine.setPictureInPictureActive(false)
         viewModel.externalPlaybackChanged(continuing: false, whileAppInBackground: true)
         XCTAssertTrue(engine.isPaused)
@@ -3237,8 +3225,6 @@ final class PlayerViewModelEOFTests: XCTestCase {
             viewModel.effectiveDynamicRange,
             .resolved(.sdr, authority: .engineProbe)
         )
-        // SDR now takes the frame-rate exit veil (Match Frame Rate hands the
-        // display back on the way out); it is no longer a bare dismiss.
         XCTAssertEqual(viewModel.exitVeilKind, .frameRate)
         XCTAssertFalse(viewModel.controls.subtitlesRenderHDR)
         await viewModel.stop()
@@ -3265,7 +3251,6 @@ final class PlayerViewModelEOFTests: XCTestCase {
     }
 
     func testExitVeilKindFollowsTheProfilesFadeToggles() async throws {
-        // Both off: the player uses the fast fade without a handshake hold.
         let request = try makeNetworkFileRequest(
             metadata: MediaSourceMetadata(video: .init(videoRangeType: "HDR10"))
         )
@@ -3289,8 +3274,8 @@ final class PlayerViewModelEOFTests: XCTestCase {
         XCTAssertNil(bothOff.exitVeilKind)
         await bothOff.stop()
 
-        // Dynamic-range fade off but frame-rate fade on: HDR content still gets a
-        // veil, just the cheaper frame-rate one.
+        // Even HDR content can need a frame-rate veil when dynamic-range fading is
+        // disabled.
         let frameRateOnly = makeViewModel(PlaybackSettings(
             fadeOnDynamicRangeChange: false,
             fadeOnFrameRateChange: true
@@ -4456,15 +4441,12 @@ private final class SpyVideoEngine: VideoEngine {
     #endif
 
     #if os(iOS)
-    /// Stands in for the host's PiP delegate marking a window as started.
     var pictureInPictureActive = false
     var onPresentationLayerChanged: (() -> Void)?
     #endif
 }
 
 #if os(iOS)
-// Neutral for the other tests here: nothing continues in the background and no
-// AirPlay route is named until a test sets `pictureInPictureActive`.
 extension SpyVideoEngine: PictureInPicturePresentingEngine {
     func pictureInPicturePlayerLayer() -> AVPlayerLayer? { nil }
     func setPictureInPictureActive(_ active: Bool) { pictureInPictureActive = active }

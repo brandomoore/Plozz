@@ -235,8 +235,8 @@ struct PlayerRotationFixture: View {
     private func playbackRate(in layer: CALayer) -> Double? {
         if let player = (layer as? AVPlayerLayer)?.player { return Double(player.rate) }
         if let display = layer as? AVSampleBufferDisplayLayer {
-            // Plozzigen's software route renders against its synchronizer, not an AVPlayer.
-            // The renderer's own rate can remain 1 while its source timebase runs at 2.
+            // Plozzigen software playback follows its synchronizer. The renderer can
+            // report 1× while its source timebase runs at 2×.
             let rate = CMTimebaseGetEffectiveRate(display.sampleBufferRenderer.timebase)
             return rate.isFinite ? rate : nil
         }
@@ -353,9 +353,7 @@ private struct RotationProvider: MediaProvider, StreamingQualityProviding {
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
 
-    /// A real server-shaped intro window for `PlayerSkipInteractionTests`: the
-    /// production overlay shows "Skip Intro" and the press must seek past the
-    /// WHOLE window, not a ±skip interval.
+    /// Skip Intro must clear the full segment rather than applying a fixed transport interval.
     func mediaSegments(for itemID: String) async throws -> [MediaSegment] {
         if itemID == "rotation", ProcessInfo.processInfo.arguments.contains("--up-next-with-preview") {
             return [.init(kind: .credits, start: 135, end: 165)]

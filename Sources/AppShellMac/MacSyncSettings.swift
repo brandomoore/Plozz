@@ -172,7 +172,7 @@ struct MacSyncSettings: View {
                         DeviceSyncCategory.channelSchedules.setEnabled(enabled, defaults: cloud.defaults)
                         cloud.liveTV?.refreshParticipation()
                         Task { await cloud.syncNow() }
-                    })).disabled(busy)
+                    })).disabled(busy).macSetting("sync-channel-schedules")
                     if let bridge = cloud.liveTV {
                         Text(bridge.statusSummary(profileID: session.profileID)).foregroundStyle(.secondary)
                     }

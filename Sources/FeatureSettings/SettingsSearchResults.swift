@@ -1,6 +1,7 @@
 import CoreModels
 import CoreUI
 import MDBListService
+import OpenSubtitlesService
 import SwiftUI
 
 struct SettingsSearchScope: Equatable, Sendable {
@@ -17,6 +18,7 @@ struct SettingsSearchScope: Equatable, Sendable {
             .filter { $0.page != .wetrakr || wetrakrConfigured }
             .filter { $0.page != .mdbList || hasMDBList }
             .filter { $0.id != "cinema-previews" || supportsCinemaPreviews }
+            .filter { $0.id != "subtitle-opensubtitles" || OpenSubtitlesClient.configured != nil }
     }
 }
 

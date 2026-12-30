@@ -2,10 +2,6 @@ import CoreModels
 import Foundation
 
 // MARK: - Jellyfin API DTOs
-//
-// Minimal Codable mirrors of the Jellyfin REST shapes Plozz consumes. Field
-// names match Jellyfin's PascalCase JSON. Only fields we actually use are
-// modelled; unknown fields are ignored by the decoder.
 
 struct PublicSystemInfo: Decodable {
     let Id: String?
@@ -16,8 +12,6 @@ struct PublicSystemInfo: Decodable {
 
 // MARK: Media segments
 
-/// `GET /MediaSegments/{itemId}` response envelope. Each item is a structural
-/// segment (intro, outro, recap, …) the server detected. Times are 100-ns ticks.
 struct MediaSegmentsResponse: Decodable {
     let Items: [MediaSegmentDto]?
 }
@@ -86,8 +80,8 @@ struct MovieRecommendationsResponse: Decodable {
             recommendations = try [MovieRecommendationDto](from: decoder)
             return
         }
-        // The compatible bridge returns this exact empty query-result envelope.
-        // A populated query result has no established recommendation-category contract.
+        // Accept only the bridge's exact empty result envelope. Populated item queries have
+        // no known recommendation-category mapping.
         let values = try decoder.container(keyedBy: EnvelopeKey.self)
         guard Set(values.allKeys.map(\.stringValue)) == ["Items", "TotalRecordCount", "StartIndex"] else {
             throw DecodingError.dataCorrupted(.init(
@@ -124,7 +118,8 @@ struct MovieRecommendationDto: Decodable {
         do {
             CategoryId = try values.decodeIfPresent(String.self, forKey: .CategoryId)
         } catch DecodingError.typeMismatch {
-            // Emby uses Int64 IDs; Jellyfin uses strings. Preserve exact row identity.
+            // Preserve exact row identity across Emby's Int64 category IDs and
+            // Jellyfin's strings.
             CategoryId = String(try values.decode(Int64.self, forKey: .CategoryId))
         }
     }
@@ -164,19 +159,15 @@ struct BaseItemDto: Decodable {
     }
     let Id: String
     let Name: String?
-    /// The original-language title (Jellyfin's `OriginalTitle`), present when it
-    /// differs from the localised `Name`. Requested via `Fields=OriginalTitle`.
     let OriginalTitle: String?
     let Status: String?
     let `Type`: String?
-    /// Open-ended server classification for local bonus material.
     let ExtraType: String?
     let LocationType: String?
     let MediaType: String?
     let PlayAccess: String?
     let IsPlaceHolder: Bool?
     let IsFolder: Bool?
-    /// Provider-native playback capability for this item.
     let SupportsResume: Bool?
     let CollectionType: String?
     let Overview: String?
@@ -190,9 +181,7 @@ struct BaseItemDto: Decodable {
     let ParentIndexNumber: Int?
     let DisplayOrder: String?
     let ProductionYear: Int?
-    /// Original release / first-air timestamp (ISO-8601, UTC). Jellyfin returns
-    /// it by default — it is not one of the optional `Fields` — so every item
-    /// fetch carries it when the server has a date.
+    /// Original release or first-air timestamp in ISO 8601, not the library creation date.
     let PremiereDate: String?
     let DateCreated: String?
     let SortName: String?
@@ -201,14 +190,10 @@ struct BaseItemDto: Decodable {
     let CommunityRating: Double?
     let CriticRating: Double?
     let ProviderIds: [String: String]?
-    /// Cast & crew. Present only when `People` is requested in `Fields`. Each
-    /// entry is an actor/director/writer/etc.; for anime the `Actor` entries are
-    /// the voice cast with `Role` holding the character voiced.
+    /// Request People explicitly. For voice cast, Actor entries carry the character in Role.
     let People: [BaseItemPersonDto]?
-    /// Production studios (e.g. `MAPPA`, `Wit Studio`). Present only when
-    /// `Studios` is requested in `Fields`.
     let Studios: [NamedReferenceDto]?
-    /// Emby can return named references instead of, or alongside, flat tags.
+    /// Emby can return named references instead of or alongside flat tags.
     let Tags: [String]?
     let TagItems: [NamedReferenceDto]?
 
@@ -222,8 +207,6 @@ struct BaseItemDto: Decodable {
         }
     }
 
-    /// Short marketing taglines. Present only when `Taglines` is requested in
-    /// `Fields`.
     let Taglines: [String]?
     let UserData: UserItemDataDto?
     let MediaSources: [MediaSourceInfo]?
@@ -237,8 +220,6 @@ struct BaseItemDto: Decodable {
     let Path: String?
     let Etag: String?
 
-    /// A STRM can report FileSystem and VideoFile even after being probed. Check
-    /// the catalog entry itself, not the resolved container or location alone.
     var isIndexedSingleVideoFile: Bool {
         guard ["Movie", "Episode", "Video"].contains(`Type` ?? ""),
               LocationType == "FileSystem", VideoType == "VideoFile",
@@ -258,60 +239,41 @@ struct BaseItemDto: Decodable {
     let ParentBackdropImageTags: [String]?
     let ParentLogoItemId: String?
     let ParentLogoImageTag: String?
-    /// Emby exposes intro and credits markers as chapter entries.
+    /// Emby includes intro and credit markers among chapters.
     let Chapters: [ChapterInfoDto]?
-    /// Trickplay (scrubbing-thumbnail) manifests, keyed by media-source id then
-    /// by thumbnail width. Present only when `Trickplay` is requested in `Fields`
-    /// and the server has generated trickplay images for the item.
+    /// Trickplay is keyed first by media source ID, then thumbnail width. Request it explicitly
+    /// when generated previews are needed.
     let Trickplay: [String: [String: TrickplayInfoDto]]?
 
     // MARK: Music fields (additive, all optional)
-    //
-    // Present on `MusicArtist`/`MusicAlbum`/`Audio`/`Playlist`/`MusicGenre`
-    // responses; absent (and ignored) for video items.
-    /// The album title an `Audio` track belongs to.
     let Album: String?
-    /// The id of the album an `Audio` track belongs to.
     let AlbumId: String?
-    /// The primary album artist (for an album or a track).
     let AlbumArtist: String?
-    /// The id of the album's primary artist, when reported via `AlbumArtists`.
     let AlbumArtists: [NameGuidPairDto]?
-    /// Performing artists for a track/album.
     let Artists: [String]?
-    /// Artist items with ids, used to link a track/album back to its artist.
     let ArtistItems: [NameGuidPairDto]?
-    /// Genre names for an artist/album/track.
     let Genres: [String]?
-    /// Number of children (e.g. albums for an artist, tracks for an album).
     let ChildCount: Int?
     let RecursiveItemCount: Int?
-    /// Online trailer links the server resolved from its own metadata provider
-    /// (e.g. YouTube watch URLs). Present only when `RemoteTrailers` is requested
-    /// in `Fields`. These let Plozz surface official trailers with no client-side
-    /// metadata key — the key lives on the user's own server.
+    /// Request RemoteTrailers for online links resolved using the server's metadata provider.
     let RemoteTrailers: [MediaUrlDto]?
     let LocalTrailerCount: Int?
-    /// Remux can expose generated trailer rows even when the parent reports zero.
     var canSkipLocalTrailers: Bool { Remux == nil && LocalTrailerCount == 0 }
     let SpecialFeatureCount: Int?
 }
 
-/// A named external media link from `BaseItemDto.RemoteTrailers` — typically a
-/// YouTube watch URL for an official trailer.
 struct MediaUrlDto: Decodable {
     let Url: String?
     let Name: String?
 }
 
-/// A Jellyfin `{ Name, Id }` reference pair (used for artists, genres, …).
 struct NameGuidPairDto: Decodable {
     let Name: String?
     let Id: String?
 }
 
-/// Jellyfin uses GUID strings; Emby can return the same studio ID as a string
-/// in `/Studios` and an integer on the movie. Never round-trip it through Double.
+/// Emby can return a studio ID as a string in listings and an integer on titles. Never pass IDs
+/// through Double.
 struct NamedReferenceDto: Decodable {
     let Name: String?
     let Id: String?
@@ -334,10 +296,8 @@ struct JellyfinStudioPage<Row: Decodable>: Decodable {
     let StartIndex: Int?
 }
 
-/// One cast/crew member from `BaseItemDto.People`. `Type` is the role kind
-/// (`Actor`, `GuestStar`, `Director`, `Writer`, `Producer`, …) and `Role` is the
-/// character name for actors (the voiced character, for anime). `PrimaryImageTag`
-/// is present only when the person has a headshot on the server.
+/// Type identifies the credit category; Role is the character for actors. PrimaryImageTag indicates
+/// a headshot is available.
 struct BaseItemPersonDto: Decodable {
     let Id: String?
     let Name: String?
@@ -351,23 +311,15 @@ struct UserItemDataDto: Decodable {
     let PlayCount: Int?
     let PlayedPercentage: Double?
     let Played: Bool?
-    /// Episodes in this container the user has not watched. Jellyfin reports
-    /// container progress with this count rather than `PlayedPercentage`, which
-    /// it only sets for leaves that carry a playback position. Without it a
-    /// part-watched season looks identical to an untouched one.
+    /// Container progress uses the unplayed child count. PlayedPercentage alone cannot
+    /// distinguish a partly watched season from an untouched one.
     let UnplayedItemCount: Int?
-    /// Whether the user has favourited the item — surfaced as the unified
-    /// Watchlist state.
     let IsFavorite: Bool?
-    /// ISO-8601 timestamp of the user's last playback, used as the
-    /// most-recent-wins tiebreaker when unifying watch-state across servers.
     let LastPlayedDate: String?
 }
 
-/// Jellyfin trickplay tile-group metadata (`BaseItemDto.Trickplay[srcId][width]`).
-/// Geometry for the pre-generated scrubbing thumbnails: each tile image packs
-/// `TileWidth × TileHeight` thumbnails of `Width × Height` px, one thumbnail per
-/// `Interval` ms.
+/// Each tile contains TileWidth × TileHeight thumbnails of Width × Height pixels. Interval is
+/// milliseconds per thumbnail.
 struct TrickplayInfoDto: Decodable {
     let Width: Int?
     let Height: Int?
@@ -411,29 +363,19 @@ struct MediaSourceInfo: Decodable {
     let VideoType: String?
     let IsInfiniteStream: Bool?
     let Container: String?
-    /// Human-readable source name, e.g. `Movie (2009) Bluray-2160p`. Surfaced in
-    /// the version picker when a title has several sources.
     let Name: String?
-    /// Server filesystem path of the selected source, when Jellyfin exposes it.
-    /// Used only for its basename in diagnostics; the full path is never shown.
+    /// Server filesystem path. Display only its basename, never the full path.
     let Path: String?
-    /// File size in bytes, used to show "12.4 GB" per version.
+    /// File size in bytes.
     let Size: Int64?
-    /// Overall declared bitrate in bits/sec.
     let Bitrate: Int?
-    /// Per-source runtime in 100-nanosecond ticks.
     let RunTimeTicks: Int64?
     let DefaultAudioStreamIndex: Int?
     let MediaStreams: [MediaStreamDto]?
-    /// Why the server chose to transcode this source rather than direct-play it
-    /// (e.g. `["SubtitleCodecNotSupported"]`, `["VideoRangeTypeNotSupported"]`,
-    /// `["AudioChannelsNotSupported"]`). Empty/absent when direct-playing. We log
-    /// this so "why did Jellyfin transcode?" is answerable from device logs.
     let TranscodeReasons: [String]?
 }
 
-/// Body of `POST /Items/{id}/PlaybackInfo`. Carrying a `DeviceProfile` is what
-/// lets the server choose DirectPlay vs a seekable HLS transcode for this device.
+/// The device profile drives the server's choice between direct play and a seekable HLS conversion.
 struct PlaybackInfoBody: Encodable {
     let UserId: String
     let MaxStreamingBitrate: Int?
@@ -451,7 +393,6 @@ struct MediaStreamDto: Decodable {
     let Index: Int
     let `Type`: String       // "Audio", "Subtitle", "Video"
     let Codec: String?
-    /// Container codec FourCC (`codec_tag_string`), e.g. `hvc1`/`hev1` for HEVC.
     let CodecTag: String?
     let Profile: String?
     let IsInterlaced: Bool?
@@ -461,12 +402,10 @@ struct MediaStreamDto: Decodable {
     let IsForced: Bool?
     let IsHearingImpaired: Bool?
     let Title: String? // l10n:content — container track title
-    /// Whether this subtitle stream is text-based (SRT/ASS/embedded text) and so
-    /// can be delivered/converted to WebVTT for the player. Image-based subs
-    /// (PGS/VOBSUB) report `false` and need server burn-in instead.
+    /// Text streams can be delivered as text cues. Bitmap subtitles cannot be converted to
+    /// WebVTT this way.
     let IsTextSubtitleStream: Bool?
     let IsExternal: Bool?
-    // Video facts
     let Width: Int?
     let Height: Int?
     let AspectRatio: VideoRatio?
@@ -477,19 +416,16 @@ struct MediaStreamDto: Decodable {
     let VideoRange: String?
     let VideoRangeType: String?
     let ColorTransfer: String?
-    /// Emby's authoritative HDR classification. Jellyfin uses `VideoRangeType`;
-    /// Emby instead emits `Hdr10`, `Hdr10Plus`, `HyperLogGamma`, or
-    /// `DolbyVision` here and may leave the coarse `VideoRange` as `SDR`.
+    /// Emby's ExtendedVideoType is authoritative even if VideoRange says SDR. Jellyfin uses
+    /// VideoRangeType instead.
     let ExtendedVideoType: String?
     let ExtendedVideoSubType: String?
     let ExtendedVideoSubTypeDescription: String?
-    // Audio facts
     let Channels: Int?
     let SampleRate: Int?
     let ChannelLayout: String?
 }
 
-/// One result from `GET /Items/{id}/RemoteSearch/Subtitles/{language}`.
 struct RemoteSubtitleInfoDto: Decodable {
     let Id: String?
     let Name: String?
@@ -505,7 +441,7 @@ struct RemoteSubtitleInfoDto: Decodable {
 // MARK: - Ticks helpers
 
 enum JellyfinTicks {
-    /// Jellyfin expresses time in 100-nanosecond "ticks".
+    /// Each Jellyfin tick is 100 nanoseconds.
     static let perSecond: Int64 = 10_000_000
 
     static func seconds(fromTicks ticks: Int64?) -> TimeInterval? {
@@ -518,11 +454,8 @@ enum JellyfinTicks {
     }
 }
 
-/// Encodes dates for Jellyfin request bodies (e.g. `UserData.LastPlayedDate`).
-/// Jellyfin accepts ISO 8601 with a `Z` zone; we emit fractional seconds to match
-/// the server's own `DateTime` precision. Kept separate from the *decoding*
-/// formatters in `JellyfinProvider` (which must also tolerate .NET 7-digit
-/// fractional seconds) because encoding only needs one canonical form.
+/// Emit fractional ISO 8601 seconds in UTC. Response parsing separately accepts .NET's seven-digit
+/// fractions.
 enum JellyfinDate {
     private static let iso8601: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
@@ -537,9 +470,6 @@ enum JellyfinDate {
 
 // MARK: - Lyrics
 
-/// `GET /Audio/{itemId}/Lyrics` response. `Lyrics` carries one entry per line;
-/// `Start` (when present) is the line's offset in 100ns ticks. Plain-text
-/// lyrics omit `Start`.
 struct LyricDto: Decodable {
     let Lyrics: [LyricLineDto]?
 }

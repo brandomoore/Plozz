@@ -21,17 +21,20 @@ struct SearchComponent: Codable {
     let anchors: [String]
     let anchorResolutions: [String: [String]]
     let registrations: [SearchRegistration]
+    let macRoutes: [String]?
 }
 
 struct SearchRegistration: Codable {
     let id: String
     let anchor: String
     let page: String
+    var routeGroup: String? = nil
 }
 
 private final class SearchAnchorStrings: SyntaxVisitor {
     var values: [String] = []
     var references: Set<String> = []
+    var members: Set<String> = []
 
     init() { super.init(viewMode: .sourceAccurate) }
 
@@ -47,6 +50,7 @@ private final class SearchAnchorStrings: SyntaxVisitor {
 
     override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
         references.insert(node.declName.baseName.text)
+        members.insert(node.trimmedDescription)
         return .visitChildren
     }
 }
@@ -61,6 +65,7 @@ final class SearchInventory: SyntaxVisitor {
     private var controls: [String: [SearchControl]] = [:]
     private var anchors: [String: Set<String>] = [:]
     private var registrations: [String: [SearchRegistration]] = [:]
+    private var macRoutes: [String: Set<String>] = [:]
     private var definitions: [String: [String: [Syntax]]] = [:]
     private var anchorExpressions: [String: [Syntax]] = [:]
     private var inputKinds: Set<String> = [
@@ -81,7 +86,7 @@ final class SearchInventory: SyntaxVisitor {
     }
 
     var components: [SearchComponent] {
-        calls.keys.sorted().map { owner in
+        Set(calls.keys).union(macRoutes.keys).sorted().map { owner in
             var resolved = anchors[owner, default: []]
             var resolutions: [String: [String]] = [:]
             for expression in anchorExpressions[owner, default: []] {
@@ -93,7 +98,8 @@ final class SearchInventory: SyntaxVisitor {
                 name: owner, file: file, calls: calls[owner, default: []].sorted(),
                 controls: controls[owner, default: []],
                 anchors: resolved.sorted(), anchorResolutions: resolutions,
-                registrations: registrations[owner, default: []]
+                registrations: registrations[owner, default: []],
+                macRoutes: macRoutes[owner]?.sorted()
             )
         }
     }
@@ -182,6 +188,13 @@ final class SearchInventory: SyntaxVisitor {
         if let owner = owners.last, let name = node.pattern.as(IdentifierPatternSyntax.self) {
             if let initializer = node.initializer {
                 definitions[owner, default: [:]][name.identifier.text, default: []].append(Syntax(initializer.value))
+                if owner == "MacMetadataSettings", name.identifier.text == "searchIDs" {
+                    let strings = SearchAnchorStrings()
+                    strings.walk(initializer.value)
+                    if strings.references.contains("searchEntries") {
+                        macRoutes[owner, default: []].insert("MacMetadataSettings.searchEntries")
+                    }
+                }
             } else if let accessor = node.accessorBlock {
                 definitions[owner, default: [:]][name.identifier.text, default: []].append(Syntax(accessor))
             }
@@ -192,6 +205,44 @@ final class SearchInventory: SyntaxVisitor {
 
     override func visitPost(_ node: PatternBindingSyntax) { contexts.removeLast() }
 
+    private var isMac: Bool { file.hasPrefix("Sources/AppShellMac/") }
+
+    private func isAnchor(_ name: String) -> Bool {
+        name == "settingsSearchAnchor" || (isMac && name == "macSetting")
+    }
+
+    override func visit(_ node: StringLiteralExprSyntax) -> SyntaxVisitorContinueKind {
+        guard isMac, let owner = owners.last else { return .visitChildren }
+        switch (owner, contexts.last) {
+        case ("MacAppearanceSearch", "base"), ("MacLiveGuideControls", "searchIDs"),
+             ("MacMetadataSettings", "searchIDs"), ("PlayerOptionalTab", "macSearchID"):
+            macRoutes[owner, default: []].insert(node.trimmedDescription)
+        case ("MacAppearanceSearch", "targets") where node.parent?.is(LabeledExprSyntax.self) == true:
+            macRoutes[owner, default: []].insert(node.trimmedDescription)
+        default: break
+        }
+        return .visitChildren
+    }
+
+    // A wrapper is transparent only for a single view in each compilation branch.
+    // Never inherit a menu's anchor inside its choices or a sibling's anchor.
+    private func enclosingGroup(_ item: CodeBlockItemSyntax) -> Syntax? {
+        var current: Syntax? = Syntax(item)
+        while let list = current?.parent?.as(CodeBlockItemListSyntax.self), list.count == 1 {
+            if let closure = list.parent?.as(ClosureExprSyntax.self),
+               let call = closure.parent?.as(FunctionCallExprSyntax.self),
+               call.calledExpression.trimmedDescription == "Group"
+                || (isMac && call.calledExpression.trimmedDescription == "LabeledContent") {
+                return Syntax(call)
+            }
+            guard let clause = list.parent?.as(IfConfigClauseSyntax.self),
+                  let declaration = clause.parent?.parent?.as(IfConfigDeclSyntax.self),
+                  let outer = declaration.parent?.as(CodeBlockItemSyntax.self) else { break }
+            current = Syntax(outer)
+        }
+        return nil
+    }
+
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
         guard let owner = owners.last else { return .visitChildren }
         let kind: String
@@ -201,7 +252,7 @@ final class SearchInventory: SyntaxVisitor {
             kind = member.declName.baseName.text
         } else { return .visitChildren }
         calls[owner, default: []].insert(kind)
-        if kind == "settingsSearchAnchor", let value = node.arguments.first?.expression {
+        if isAnchor(kind), let value = node.arguments.first?.expression {
             anchorExpressions[owner, default: []].append(Syntax(value))
             anchors[owner, default: []].insert(value.trimmedDescription)
             let strings = SearchAnchorStrings()
@@ -212,15 +263,55 @@ final class SearchInventory: SyntaxVisitor {
             }
             anchors[owner, default: []].formUnion(strings.values)
         }
-        if owner == "SettingsSearchCatalog", ["init", "SettingsSearchEntry"].contains(kind),
+        if owner == "MacSettingsCatalog", kind == "add", let ids = node.arguments.last?.expression {
+            let strings = SearchAnchorStrings()
+            strings.walk(ids)
+            macRoutes[owner, default: []].formUnion(strings.values)
+            macRoutes[owner, default: []].formUnion(strings.members)
+            if strings.references.contains("macSearchID") { macRoutes[owner, default: []].insert("macSearchID") }
+            if strings.references.contains("updateEntries") { macRoutes[owner, default: []].insert("updateEntries") }
+        }
+        if owner == "MacAppearanceSearch", kind == "targets",
+           let page = node.arguments.first?.expression {
+            macRoutes[owner, default: []].insert(page.trimmedDescription)
+        }
+        if owner == "MacSettingsCatalog", kind == "addRatingSources" {
+            macRoutes[owner, default: []].insert("addRatingSources")
+        }
+        if isMac, kind == "MacRatingSources",
+           let prefix = node.arguments.first(where: { $0.label?.text == "prefix" })?.expression {
+            definitions[kind, default: [:]]["prefix", default: []].append(Syntax(prefix))
+        }
+        if isMac, kind == "MacReorderRows",
+           let id = node.arguments.first(where: { $0.label?.text == "settingID" })?.expression,
+           let value = id.as(ClosureExprSyntax.self)?.statements.first?.item {
+            anchorExpressions[owner, default: []].append(Syntax(value))
+        }
+        let nativeCatalog = isMac && (owner == "MacSettingsCatalog" || ["searchEntries", "helpEntries"].contains(contexts.last))
+        if (owner == "SettingsSearchCatalog" || nativeCatalog), ["init", "SettingsSearchEntry"].contains(kind),
            let id = node.arguments.first?.expression,
+           !(nativeCatalog && id.trimmedDescription == "entry.id"),
            let page = node.arguments.first(where: { $0.label?.text == "page" })?.expression {
             let anchor = node.arguments.first(where: { $0.label?.text == "anchorID" })?.expression ?? id
+            var key = id.trimmedDescription
+            var group: String?
+            if nativeCatalog, let context = contexts.last {
+                if owner != "MacSettingsCatalog" {
+                    group = "\(owner).\(context)"
+                } else if context == "updateEntries" || context == "addRatingSources" {
+                    group = context
+                }
+                if let definition = definitions[owner]?[key]?.first?.as(StringLiteralExprSyntax.self) {
+                    key = definition.trimmedDescription
+                }
+            }
             registrations[owner, default: []].append(.init(
-                id: id.trimmedDescription, anchor: anchor.trimmedDescription, page: page.trimmedDescription
+                id: key, anchor: anchor == id ? key : anchor.trimmedDescription, page: page.trimmedDescription,
+                routeGroup: group
             ))
         }
-        guard inputKinds.contains(kind) else { return .visitChildren }
+        guard inputKinds.contains(kind) || (node.calledExpression.is(DeclReferenceExprSyntax.self)
+            && inputKinds.contains("\(owner).\(kind)")) else { return .visitChildren }
         let title = node.arguments.first { ["title", "label"].contains($0.label?.text ?? "") }
             ?? node.arguments.first { $0.label == nil }
         let label = title?.expression.trimmedDescription ?? node.additionalTrailingClosures
@@ -234,11 +325,24 @@ final class SearchInventory: SyntaxVisitor {
             anchorExpressions[owner, default: []].append(Syntax(fallback.expression))
         }
         var ancestor: Syntax? = Syntax(node)
-        while let current = ancestor, !current.is(CodeBlockItemSyntax.self),
-              !current.is(PatternBindingSyntax.self) {
+        while let current = ancestor, !current.is(PatternBindingSyntax.self) {
+            if let item = current.as(CodeBlockItemSyntax.self) {
+                ancestor = enclosingGroup(item)
+                continue
+            }
+            if let conditional = current.as(PostfixIfConfigExprSyntax.self) {
+                for clause in conditional.config.clauses {
+                    if let call = clause.elements?.as(FunctionCallExprSyntax.self),
+                       let member = call.calledExpression.as(MemberAccessExprSyntax.self),
+                       isAnchor(member.declName.baseName.text),
+                       let value = call.arguments.first?.expression {
+                        anchors.append(value.trimmedDescription)
+                    }
+                }
+            }
             if let call = current.as(FunctionCallExprSyntax.self),
                let member = call.calledExpression.as(MemberAccessExprSyntax.self),
-               member.declName.baseName.text == "settingsSearchAnchor",
+               isAnchor(member.declName.baseName.text),
                let value = call.arguments.first?.expression {
                 anchors.append(value.trimmedDescription)
                 if let fallback = call.arguments.first(where: { $0.label?.text == "fallbackFor" }) {

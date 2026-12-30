@@ -14,36 +14,16 @@ import PlaybackSelectionKit
 import UIKit
 #endif
 
-/// Orchestrates a single playback session over a `VideoEngine`.
-///
-/// The view model owns the provider-facing concerns — resolving a
-/// `PlaybackRequest`, reporting progress so resume points stay in sync, the
-/// automatic transcode fallback policy, and auto subtitle download — and drives a
-/// `VideoEngine` (a `NativeVideoEngine` by default) for the actual playback
-/// mechanics. The engine knows nothing about the provider; it reports *when*
-/// something happens (a report-cadence tick, a playback failure) and the view
-/// model decides what to do about it.
-///
-/// Responsibilities:
-///  * resolve a `PlaybackRequest` via the provider;
-///  * seek to the saved resume position on start (delegated to the engine);
-///  * report progress to the server periodically + on pause/stop so resume
-///    points stay in sync (Phase 1 requirement);
-///  * surface a graceful error state instead of a blank screen.
+/// The engine reports playback events. The view model owns provider resolution, progress reporting
+/// and recovery decisions.
 @MainActor
 @Observable
 public final class PlayerViewModel {
     @ObservationIgnored public private(set) weak var cinemaSession: CinemaPreviewSession?
-    // Stay isolated even if the presentation goes away before negotiation returns.
+    // Preview isolation must survive the presentation disappearing during negotiation.
     let isCinemaPreview: Bool
-    /// The app's effective language, pushed in from the view layer's
-    /// `@Environment(\.locale)`. Kept here because the track controller is not a
-    /// View and so cannot read the environment itself.
-    ///
-    /// Deliberately not observed: nothing should re-render merely because this
-    /// changed. The language change is handled explicitly by rebuilding the
-    /// track menus, and making it tracked would add a redraw dependency to every
-    /// view reading this model for no benefit.
+    /// The view supplies its locale to non-view track code. Menu labels are rebuilt explicitly
+    /// rather than through observation.
     @ObservationIgnored public var appLocale: Locale = .current
 
     public enum Phase: Equatable {
@@ -65,79 +45,10 @@ public final class PlayerViewModel {
         }
     }
 
-    /// A fully-resolved, engine-routed playback ready to be adopted verbatim —
-    /// no `playbackInfo` re-resolve needed. Produced by the next-episode prefetch
-    /// (``prefetchedNext``) on the outgoing player and injected into the incoming
-    /// player (``adoptedResolved``) so an episode hand-off skips the network
-    /// resolve, commits the right engine immediately, and reuses the already-open
-    /// server session (Jellyfin) rather than minting a second one.
-    public struct PrefetchedPlayback: Sendable {
-        public let itemID: String
-        public let request: PlaybackRequest
-        public let engineKind: PlaybackEngineKind
-        /// Authoritative header-probed range for an upcoming direct file. Used
-        /// only to decide whether identical criteria can survive the handoff.
-        public let prefetchedDynamicRange: SourceDynamicRange?
-        public let inheritedPreservedDynamicRange: SourceDynamicRange?
-        public let keptDisplayRange: SourceDynamicRange?
-        public init(
-            itemID: String,
-            request: PlaybackRequest,
-            engineKind: PlaybackEngineKind,
-            prefetchedDynamicRange: SourceDynamicRange? = nil,
-            inheritedPreservedDynamicRange: SourceDynamicRange? = nil,
-            keptDisplayRange: SourceDynamicRange? = nil
-        ) {
-            self.itemID = itemID
-            self.request = request
-            self.engineKind = engineKind
-            self.prefetchedDynamicRange = prefetchedDynamicRange
-            self.inheritedPreservedDynamicRange = inheritedPreservedDynamicRange
-            self.keptDisplayRange = keptDisplayRange
-        }
-
-        public func withPrefetchedDynamicRange(
-            _ range: SourceDynamicRange?
-        ) -> Self {
-            Self(
-                itemID: itemID,
-                request: request,
-                engineKind: engineKind,
-                prefetchedDynamicRange: range,
-                inheritedPreservedDynamicRange: inheritedPreservedDynamicRange,
-                keptDisplayRange: keptDisplayRange
-            )
-        }
-
-        public func inheritingPreservedDisplayMode(_ inherits: Bool, keepingRange: Bool = false) -> Self {
-            Self(
-                itemID: itemID,
-                request: request,
-                engineKind: engineKind,
-                prefetchedDynamicRange: prefetchedDynamicRange,
-                inheritedPreservedDynamicRange: inherits ? handoffRange : nil,
-                keptDisplayRange: keepingRange || inherits ? handoffRange : nil
-            )
-        }
-
-        public var handoffRange: SourceDynamicRange? {
-            prefetchedDynamicRange
-                ?? SourceDynamicRange.providerHint(from: request.sourceMetadata)
-        }
-    }
-
-    /// True from bring-up until the engine is genuinely presenting moving frames.
-    /// While it's set (and we're not in `.failed`), the bring-up spinner stays up,
-    /// so the viewer sees ONE continuous loading indicator from tap → first frame
-    /// instead of a spinner that vanishes the instant `engine.load()` returns and
-    /// then a black gap / second in-player spinner while the picture actually
-    /// Driven by ``NextEpisodeCoordinator/beginAwaitingFirstFrame(resumeClock:)``.
+    /// Engine load can finish before any picture appears. Keep one startup indicator through
+    /// first presentation.
     public var awaitingFirstFrame: Bool { nextEpisodeCoordinator.awaitingFirstFrame }
 
-    /// Whether the full-screen bring-up spinner should be shown: while resolving/
-    /// loading, and while `.ready` but the first frame hasn't been presented yet.
-    /// Off once frames advance (or on failure). Lets the view keep a single
-    /// spinner across the `.loading` → `.ready` boundary.
     public var showBringUpSpinner: Bool {
         #if canImport(UIKit)
         if isDiscMenuPlayback, let state = engine.discMenu {
@@ -148,8 +59,8 @@ public final class PlayerViewModel {
         switch phase {
         case .loading: return !engine.hasPresentedVideoFrame
         case .ready:
-            // A paused cross-clip seek may need Play before the decoder can
-            // present a frame. Keep the preview transport available meanwhile.
+            // A paused cross-clip seek may need Play to render a frame. Keep the
+            // preview transport accessible.
             if isCinemaPreview && controls.intendsPause { return false }
             return (pendingNextEpisode != nil || awaitingFirstFrame || isRecoveringAfterForeground)
                 && !engine.hasPresentedVideoFrame
@@ -157,9 +68,6 @@ public final class PlayerViewModel {
         }
     }
 
-    /// Mobile presentation keeps the screen awake while playback is requested,
-    /// including startup and buffering when the engine is not advancing frames.
-    /// Visibility and scene activity are separate gates owned by the view.
     var wantsForegroundDisplayAwake: Bool {
         #if os(iOS)
         if controls.presentation.externalDisplayAllowsSleep { return false }
@@ -171,31 +79,21 @@ public final class PlayerViewModel {
         }
     }
 
-    /// Set to `true` when playback reaches its natural end *and* this player was
-    /// configured to auto-dismiss on completion (currently trailers). The view
-    /// observes this and dismisses itself. Ignored for regular library playback,
-    /// which keeps the finished frame on screen as before.
     public private(set) var shouldDismiss = false
 
-    /// Best available source range for this playback. Provider metadata is only
-    /// an early hint for Plozzigen; its demux probe replaces it authoritatively.
-    /// Native AVPlayer keeps its historical metadata-or-SDR behavior.
+    /// Plozzigen's demux probe supersedes provider hints. Native playback uses metadata or
+    /// defaults to SDR.
     public private(set) var effectiveDynamicRange: EffectiveDynamicRange =
         .native(metadata: nil)
 
-    /// Range whose Plozzigen criteria intentionally remain applied across this
-    /// probe (same-range handoff or fresh-engine retry). A matching probe needs no
-    /// settle callback; a correction still waits behind black for the real switch.
     public private(set) var inheritedPreservedDynamicRange: SourceDynamicRange?
     public var inheritsPreservedDisplayMode: Bool {
         inheritedPreservedDynamicRange != nil
     }
 
-    /// Changes for every load even when two consecutive loads have the same
-    /// pending-range value, allowing the view to restart its pre-probe veil.
     public private(set) var dynamicRangeTransitionToken = UUID()
 
-    /// With both tvOS matching settings off, fade without waiting for a handshake.
+    /// With both tvOS matching settings off, fade without waiting for a display handshake.
     @ObservationIgnored var displayMatchesContent = true
     @ObservationIgnored var onDemandVeil: HDRTransitionModel?
 
@@ -223,21 +121,8 @@ public final class PlayerViewModel {
 
     public var isDismissingForDisplayTransition: Bool { onDemandVeil?.exitDestination == .dismissal }
 
-    /// Which display handshake leaving this playback has to hide, or `nil` for
-    /// none (a quick on-demand fade without a display-settle wait).
-    ///
-    /// tvOS only. The veil exists to cover an HDMI mode switch, and only tvOS
-    /// drives one — `makeDisplayCriteria` is `#if os(tvOS)`, and the
-    /// mode-switch-end notification the veil waits on doesn't exist elsewhere. On
-    /// iOS a veil would be black held over nothing, and since nothing would ever
-    /// report a settle it would run to its full timeout on every single exit.
-    ///
-    /// An unknown/HDR Plozzigen probe counts as a dynamic-range exit because the
-    /// engine may already have begun a display switch before publishing facts. Everything
-    /// else falls through to the frame-rate case: tvOS exposes no way to ask
-    /// whether *Match Frame Rate* is on, so when the viewer leaves that fade
-    /// enabled we cover the exit unconditionally — with the tighter frame-rate
-    /// hold, so an SDR title still returns to Home promptly.
+    /// Only tvOS reports HDMI settling. An unresolved probe may already have triggered HDR;
+    /// otherwise cover possible frame-rate changes with the shorter hold.
     var exitVeilKind: DisplayTransitionKind? {
         #if os(tvOS)
         let isDynamicRangeExit = effectiveDynamicRange.bestAvailable?.isHDR
@@ -250,8 +135,6 @@ public final class PlayerViewModel {
         #endif
     }
 
-    /// Whether the enter-path dynamic-range veil is allowed for this profile.
-    /// tvOS only, for the same reason as ``exitVeilKind``.
     var fadesOnDynamicRangeChange: Bool {
         #if os(tvOS)
         displayMatchesContent && playbackSettings.fadeOnDynamicRangeChange
@@ -268,9 +151,6 @@ public final class PlayerViewModel {
         #endif
     }
 
-    /// Shared, observable transport state for the custom player overlay. The
-    /// view model writes live playback facts here; the input controller writes
-    /// scrub state; the SwiftUI overlay reads.
     public let controls = PlayerControlsModel()
 
     public func updateArtworkPolicy(_ policy: ArtworkPresentationPolicy) {
@@ -280,33 +160,18 @@ public final class PlayerViewModel {
         nowPlaying?.artworkPolicyChanged()
     }
 
-    /// Drives Plozz's **owned** subtitle overlay during playback. The view model
-    /// parses a selected text sidecar into cues, loads them here, and suppresses
-    /// the engine's own subtitle draw — so our renderer (full styling, HDR
-    /// luminance, live offset) owns every text-subtitle pixel. Image-based
-    /// subtitles still route to the hybrid engine.
+    /// Suppress duplicate engine drawing when the overlay owns the cues so style, HDR
+    /// brightness and timing share one renderer.
     public let liveSubtitles = LiveSubtitleModel()
 
-    /// Invoked when the viewer edits the subtitle **appearance** in the in-player
-    /// Style screen, so the host (AppShell) can persist the new look to the
-    /// profile's appearance store. Set by whoever constructs the view model;
-    /// defaults to a no-op (e.g. previews / tests). See ``applySubtitleStyle(_:)``.
     public var onSubtitleStyleChanged: (SubtitleStyle) -> Void = { _ in }
-    /// Owns the subtitle-overlay cue-load pipeline (primary + secondary sidecar
-    /// fetch/parse/apply and their one-at-a-time task lifecycle). Set at the end of
-    /// `init`; the view model keeps ownership of subtitle *selection* and drives
-    /// this collaborator to (re)load or clear the overlay streams.
     @ObservationIgnored private var subtitleOverlay: SubtitleOverlayLoader!
 
     private let provider: any MediaProvider
-    /// Optional offline-download seam. When it reports a completed local copy for
-    /// the item, `resolveAndRoute` rewrites the request to play that `file://`
-    /// asset. `nil` (the default) makes offline resolution a strict no-op.
     private let offlinePlaybackResolver: (any OfflinePlaybackResolving)?
     private let itemID: String
     private let playbackSourceAccountID: String?
-    /// The item already selected by the UI. When it has a completed local copy,
-    /// playback can start without first contacting the provider.
+    /// A completed local copy of the UI selection can start without contacting the provider.
     private let offlineItem: MediaItem?
     private let initialPlaybackItem: MediaItem?
     @ObservationIgnored private var discEntryOverride: DiscPlaybackBehavior?
@@ -368,8 +233,6 @@ public final class PlayerViewModel {
         discRegionOverride = region
         restartStreamingRendition(resumeOverride: 0)
     }
-    /// Short id used only to pair a construction with its deallocation in the
-    /// lifecycle log.
     private let instanceID = String(UUID().uuidString.prefix(4))
     @ObservationIgnored let diagnosticSession = UUID()
     @ObservationIgnored private var diagnosticAttempt = UUID()
@@ -380,28 +243,18 @@ public final class PlayerViewModel {
     @ObservationIgnored private var diagnosticFirstFrameAttempt: UUID?
     @ObservationIgnored private var diagnosticServerAttempts: [String: UUID] = [:]
     @ObservationIgnored private let diagnosticJournal: PlaybackDiagnosticJournal
-    /// The chosen `MediaVersion.id` (Jellyfin `MediaSourceId` / Plex `Media` id)
-    /// to play when the title has multiple versions; `nil` plays the default.
+    /// Selected version ID (Jellyfin MediaSourceId or Plex Media ID), not the title ID. Nil
+    /// requests the default.
     private let mediaSourceID: String?
     private let behavior: SubtitleBehavior
     private let subtitleProfileID: String?
     private var style: SubtitleStyle
-    /// The resolved per-content-type subtitle policy for this profile (design
-    /// §5.0/§5.3): base mirrors `behavior`, with optional per-category
-    /// overrides ("forced-only on movies, full subs on anime"). Read-only here —
-    /// the Settings UI owns edits — and resolved once per playback, so it's a
-    /// value, not a live store. Defaults to inheriting the caption settings, so a
-    /// profile that set no overrides behaves exactly as before.
+    /// Snapshot per-category subtitle overrides for this playback. Unspecified categories
+    /// inherit the profile's caption settings.
     private let subtitlePolicy: SubtitlePolicy
-    /// The resolved per-content-type audio-language policy for this profile: base
-    /// preference mirrors `playbackSettings.audioLanguagePreference`, with optional
-    /// per-category overrides ("original audio for anime, device language for
-    /// everything else"). Read-only here — the Settings UI owns edits — and
-    /// resolved once per playback. Defaults to inheriting the playback settings, so
-    /// a profile that set no overrides behaves exactly as before.
+    /// Snapshot per-category audio overrides for this playback. Unspecified categories inherit
+    /// the profile's language preference.
     private let audioPolicy: AudioPolicy
-    /// Per-profile playback prefs, including the per-kind skip modes and which
-    /// community marker sources to consult.
     private let playbackSettings: PlaybackSettings
     public var volumeBrightnessGesturesEnabled: Bool { playbackSettings.volumeBrightnessGestures }
     @ObservationIgnored private var dolbyVisionFELOverride: Bool?
@@ -436,7 +289,6 @@ public final class PlayerViewModel {
                 controls.upscaling.selection = selection
                 controls.engineCapabilities = currentEngine.capabilities
             } catch is CancellationError {
-                // A new load or player teardown owns the session.
             } catch {
                 guard !didStop, !Task.isCancelled, engineToken == token,
                       dynamicRangeLoadGeneration == generation else { return }
@@ -511,7 +363,6 @@ public final class PlayerViewModel {
         guard case .failed = phase, streamingQuality.forceTranscodingSelected,
               streamingOptions?.forceTranscoding == true else { return false }
         if let request { return request.isTranscoding }
-        // A conversion can be refused before the server supplies a stream.
         switch streamingQuality.error {
         case .unavailable, .unsupported, .noCompatibleStream, .conversionUnavailable, .codecUnavailable, .plexDecision:
             return true
@@ -570,82 +421,48 @@ public final class PlayerViewModel {
     @ObservationIgnored private var streamingTrackSnapshot: SubtitleTrackController.StreamSnapshot?
     @ObservationIgnored private var streamingSessionCleanups: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var streamingMediaSourceID: String?
-    /// Per-profile spoiler protection, used to mask the Up Next card's thumbnail
-    /// and title for an unwatched next episode (the common case). Pure value type.
     let spoilerSettings: SpoilerSettings
-    /// Owns per-profile per-series audio/subtitle memory (key derivation, gated
-    /// reads/writes, cross-server reconciliation). Constructed from the injected
-    /// store, fallback account id, and the profile toggles; a `nil` store disables
-    /// the feature (tests, previews).
+    /// Track memory is profile- and series-scoped, with account fallback until cross-server
+    /// identity is known. A nil store disables it.
     private let seriesMemory: SeriesTrackMemory
     #if canImport(UIKit)
     @ObservationIgnored private var manuallySelectedVideoZoom: PlayerVideoZoom?
     #endif
-    /// Loads server-detected skip segments once playback is ready; cancelled on
-    /// stop. Best-effort — a failure leaves the skip button simply unavailable.
     private var segmentsTask: Task<Void, Never>?
-    /// Clears the transient "Skipping…" auto-skip notice after a short delay.
     private var autoSkipNoticeTask: Task<Void, Never>?
-    /// Best-effort Trakt scrobbler. Receives the same start/pause/stop lifecycle
-    /// as the in-app progress report so watches sync to Trakt. A no-op when Trakt
-    /// is unconfigured or disconnected.
     private let scrobbler: any TraktScrobbling
-    /// Community skip-marker databases (IntroDB / TheIntroDB), consulted as a
-    /// backup to the server's own markers when enabled in settings.
     private let communitySkipMarkers: any CommunitySkipMarkerFetching
-    /// Explicit start position (seconds) that overrides the provider's resume
-    /// point when set. `nil` keeps the default behaviour (derive from the
-    /// `PlaybackRequest`); `0` forces "start over"; a positive value resumes.
+    /// Start in seconds. Nil uses provider resume, zero restarts and a positive value overrides
+    /// resume.
     private let requestedStartPosition: TimeInterval?
     private var startPositionOverride: TimeInterval? {
         if isCinemaPreview { return requestedStartPosition ?? 0 }
         guard let requestedStartPosition, requestedStartPosition > 0,
               let initialPlaybackItem, initialPlaybackItem.resumePosition == requestedStartPosition,
               let history = provider.trackerWatchHistory, history.enabled else { return requestedStartPosition }
-        // A cached card's resume is not a user-selected seek or a continuation.
         return history.project(request?.item ?? initialPlaybackItem).resumePosition
     }
 
-    /// Builds the engine for a routed ``PlaybackEngineKind``. Injected by the
-    /// composition root so this module never depends on the VLCKit engine.
     private let engineFactory: EngineFactory
     let authenticatedHTTPResolver:
         (any AuthenticatedHTTPResourceResolving)?
-    /// Device/display/audio policy the router uses to pick an engine.
     private let capabilities: MediaCapabilities
 
-    /// Owns the active engine instance and everything about swapping it:
-    /// construction, the re-host token, the stall watchdog, and the cross-engine
-    /// failure fallback chain. Built at the end of `init` (needs `self` as host).
     @ObservationIgnored private var engineHandoff: EngineHandoffCoordinator!
 
-    /// The active engine. Owned by ``engineHandoff``; read here through a thin
-    /// forwarder so the rest of the view model is unchanged.
     private var engine: any VideoEngine { engineHandoff.engine }
-    /// Which engine ``engine`` currently is, so swaps know the alternate. Owned by
-    /// ``engineHandoff``; read here through a thin forwarder.
     private var currentEngineKind: PlaybackEngineKind { engineHandoff.currentEngineKind }
-    /// Bumped whenever ``engine`` is swapped, so the SwiftUI player re-hosts the
-    /// new engine's bare video surface (`.id(engineToken)`). Owned by
-    /// ``engineHandoff``; read here through a thin forwarder.
+    /// SwiftUI uses this identity to rehost the video surface when the engine changes.
     public var engineToken: UUID { engineHandoff.engineToken }
-    /// Fences probe updates when the same engine instance is asked to load a new
-    /// request. Engine swaps are additionally fenced by `engineToken`.
     private var dynamicRangeLoadGeneration: UInt = 0
-    // A subtitle-triggered reload can leave phase/engine ready through the pre-commit yield.
     @ObservationIgnored private var readySpeedBoostLoadGeneration: UInt?
-    /// Run-loop yield that lets SwiftUI paint the pre-probe veil before an engine
-    /// swap. Internal so lifecycle tests can suspend this exact race window.
+    /// Let SwiftUI paint the veil before replacing the engine. Tests can suspend precisely at
+    /// this handoff.
     @ObservationIgnored var preEngineCommitYield:
         @MainActor @Sendable () async -> Void = {
             await PlayerViewModel.yieldToRunLoop()
         }
 
-    /// Bumped the moment a request resolves and the engine is committed (before
-    /// the engine's `load()` is even awaited), so the diagnostics overlay can
-    /// populate its Engine / Source / codec rows during loading and on failure —
-    /// not just once playback reaches `.ready`. Lets the user see *why* a file is
-    /// stuck instead of an opaque spinner.
     public private(set) var diagnosticsToken = UUID()
 
     private var request: PlaybackRequest? {
@@ -665,28 +482,13 @@ public final class PlayerViewModel {
     #if os(iOS)
     public let automaticPiP = AutomaticPictureInPictureHandoff()
     #endif
-    /// Owns manual + automatic remote-subtitle acquisition (search / download /
-    /// post-download poll). Set at the end of `init` (needs `self` as its host).
     private var subtitleAcquisition: RemoteSubtitleAcquisition!
-    /// Owns the in-player audio/subtitle **track selection** state machine (menu
-    /// building, per-pick routing across engines/id-spaces, load-time default,
-    /// dual line, hot-loaded downloads). Built at the end of `init`.
     @ObservationIgnored private var subtitleController: SubtitleTrackController!
 
-    /// Seek pipeline (request coalescing, deferred commit debounce, drain loop,
-    /// post-seek resume confirmation). Owned by a dedicated collaborator so the
-    /// fragile `isSeeking` clear-on-return and `intendsPause` phantom-`.playing`
-    /// gate live in one testable place. The view model forwards `requestSeek` /
-    /// `seek(to:)` to it and drives its teardown from `stop()`.
     private var seekCoordinator: SeekScrubCoordinator!
 
-    /// The single source of truth for "should the video be playing right now",
-    /// driven by transport commands and scene suspension through `applyPaused`. Unlike
-    /// `engine.isPaused` / `controls.isPaused`, it is never written by the engine
-    /// state mirror, so it stays correct even while the engine transiently
-    /// settles to rate-0 after a seek. All post-seek resume and transport
-    /// decisions key off this, not the (mirror-polluted) paused flags. Defaults
-    /// true because load auto-plays.
+    /// Transport commands and suspension own intent. Never infer it from transient rate zero
+    /// while a seek settles.
     private var intendsPlayback = true
 
     private struct TemporarySpeedBoost {
@@ -696,7 +498,7 @@ public final class PlayerViewModel {
     }
     private var temporarySpeedBoost: TemporarySpeedBoost?
 
-    /// The effective hold speed, never the selected or persisted preference.
+    /// Effective hold speed only. Do not change the selected or persisted rate.
     public var temporarySpeedBoostRate: Double? {
         guard let boost = temporarySpeedBoost,
               boost.engineToken == engineToken,
@@ -704,51 +506,28 @@ public final class PlayerViewModel {
         return boost.rate
     }
 
-    /// Keeps the existing full-screen loading indicator visible while a suspended
-    /// engine rebuilds its media pipeline at the preserved position. Owned by
-    /// ``ForegroundReloadCoordinator``; forwarded so `showBringUpSpinner` reads it.
     public var isRecoveringAfterForeground: Bool { foregroundReload.isRecovering }
 
-    /// Persisted player preferences (e.g. last-used playback speed).
     private let preferencesStore: PlaybackPreferencesStoring
 
-    /// When `true`, the player dismisses itself once playback reaches the natural
-    /// end of the stream. Used for trailers, which should close when finished;
-    /// regular library playback leaves this `false`.
     private let autoDismissOnEnd: Bool
 
-    /// Episode the player will advance to when this one ends, and the neighbor
-    /// behind it — both `nil` for movies/trailers/last episode. Resolved once via
-    /// ``neighborResolver`` after load so the controls can offer next/previous
-    /// mid-playback and so a clean playthrough auto-advances instead of dismissing.
     public private(set) var nextEpisode: MediaItem?
     public private(set) var previousEpisode: MediaItem?
 
-    /// A resolved, engine-routed playback for the NEXT episode, prefetched during
-    /// this episode so the hand-off is near-instant. Owned by
-    /// ``nextEpisodeCoordinator``; surfaced here for the hand-off callers.
     public var prefetchedNext: PrefetchedPlayback? { nextEpisodeCoordinator.prefetchedNext }
 
-    /// A prefetched playback injected at init by the OUTGOING episode's player, to
-    /// be adopted by ``startPlayback`` instead of re-resolving over the network.
     private var adoptedResolved: PrefetchedPlayback?
     private var pendingPreservedDynamicRange: SourceDynamicRange?
     @ObservationIgnored private var pendingKeptDisplayRange: SourceDynamicRange?
 
-    /// Resolves the surrounding episodes (previous, next) for the playing item,
-    /// off the main actor. `nil` for non-episode playback.
+    /// Resolve neighbors off the main actor without holding up playback.
     private let neighborResolver: (@Sendable () async -> (previous: MediaItem?, next: MediaItem?))?
 
-    /// Resolves the playing episode's *series-level* external IDs (off the main
-    /// actor) and merges them into the scrobble item so trackers that need the
-    /// show's ids — Simkl — can match an episode whose metadata only carries
-    /// episode-level ids. `nil` for non-episode playback.
     private let seriesIDResolver: (@Sendable () async -> [String: String]?)?
 
-    /// Set when the player wants to advance to a different episode — either at
-    /// natural end (auto-advance) or from a manual next/previous jump. The
-    /// ``PlayerPresentation`` observes this and swaps the VM in-place so the
-    /// full-screen cover never dismisses (no series-page flash).
+    /// Presentation swaps the player in place for manual and automatic transitions, keeping the
+    /// full-screen cover mounted.
     public var pendingNextEpisode: MediaItem? {
         willSet {
             if newValue != nil { endTemporarySpeedBoost() }
@@ -759,14 +538,13 @@ public final class PlayerViewModel {
 
     // MARK: Continue Watching tab (#388)
 
-    /// Home's Continue Watching row, supplied by the shell that presents the player.
     @ObservationIgnored public var continueWatchingSnapshot: @MainActor () -> [MediaItem] = { [] } {
         didSet { observeContinueWatching() }
     }
     private let continueWatching = PlayerContinueWatchingModel()
 
-    /// The row as the player shows it: without what is playing now, nor other
-    /// episodes of the same show (Apple's TV app leaves those out too).
+    /// Exclude the playing item and other episodes of the same series from the player's
+    /// Continue Watching row.
     public var continueWatchingItems: [MediaItem] { continueWatching.items }
 
     private func observeContinueWatching() {
@@ -793,8 +571,6 @@ public final class PlayerViewModel {
         }
     }
 
-    /// A title picked in the Continue Watching tab. ``PlayerPresentation``
-    /// observes it and swaps the player in place, at that title's resume point.
     public private(set) var pendingContinueWatching: MediaItem? {
         willSet {
             if newValue != nil { endTemporarySpeedBoost() }
@@ -810,8 +586,6 @@ public final class PlayerViewModel {
     public func cancelContinueWatchingSelection() {
         pendingContinueWatching = nil
     }
-    /// The member requested for an in-place playlist handoff. Index, not ID,
-    /// distinguishes repeated entries in a saved playlist.
     public struct PlaylistSelection: Equatable {
         public let index: Int
         public let item: MediaItem
@@ -824,68 +598,34 @@ public final class PlayerViewModel {
     @ObservationIgnored private var playlistAdvanceTask: Task<Void, Never>?
     @ObservationIgnored private var playlistCardTask: Task<Void, Never>?
 
-    /// Durable cross-server convergence hook, called once on `stop()` with the final
-    /// position and watched percentage. The AppShell wires this to enqueue a
-    /// ``WatchMutation`` so the watch fans out (resume / played+Trakt) to **every**
-    /// server holding the title and survives relaunch — independent of the live
-    /// per-report path, which only touches the launch server. Defaults to a no-op so
-    /// the player is usable standalone / in tests.
+    /// On stop, enqueue final seconds and watched percentage once for durable cross-server
+    /// sync. Live reports target only the launch server.
     private let onPlaybackStopped: @Sendable (_ position: TimeInterval, _ watchedPercent: Double) -> Void
     private let onPlaybackStoppedWithoutProgress: @Sendable () -> Void
     @ObservationIgnored private var suppressesShellProgress = false
 
-    /// Called once the live playback session has actually begun (right after the
-    /// first `.start` report). The AppShell wires this to register the streaming
-    /// server as a live session so the convergence reconciler defers out-of-band
-    /// writes against it until playback ends — a mid-play drain can never disturb
-    /// the now-playing session. Idempotent on the receiver. Defaults to a no-op.
+    /// Register the live session after the first start report so background reconciliation
+    /// defers writes to the streaming server.
     private let onPlaybackStarted: @Sendable (MediaItem) -> Void
     private let scrobblesLibraryItem: Bool
 
-    /// Periodic mid-playback convergence hook, called roughly every
-    /// ``checkpointInterval`` seconds of continuous play with the current position
-    /// and watched percentage. The AppShell wires this to enqueue a ``WatchMutation``
-    /// into the durable outbox so progress fans out to **other** servers within a
-    /// minute *without* the user pressing Back (a "walk away" mid-movie still
-    /// converges). The launch server stays deferred by the live-session guard until
-    /// `stop()`, so its now-playing session is never disturbed. Enqueue is a local
-    /// actor + small disk write — never a network round-trip on this path. Defaults
-    /// to a no-op so the player is usable standalone / in tests.
+    /// Checkpoints enqueue progress locally for other servers without awaiting network I/O or
+    /// disturbing the active server.
     private let onPlaybackCheckpoint: @Sendable (_ position: TimeInterval, _ watchedPercent: Double) -> Void
 
-    /// How often (seconds) the periodic convergence checkpoint fires during
-    /// continuous play. ~60s is the agreed compromise: a casual "walk away"
-    /// propagates to other servers within a minute, while servers and their Trakt
-    /// plugins aren't spammed. Tunable; `0` (or non-positive) disables the loop.
+    /// Seconds of continuous playback between checkpoints. A nonpositive interval disables the
+    /// loop.
     private let checkpointInterval: TimeInterval
 
-    /// Owns progress reporting (provider + Trakt lifecycle fan-out) and the
-    /// periodic convergence-checkpoint loop. Set at the end of `init` (needs
-    /// `self` as its host). Driven from playback start / setPaused / stop / the
-    /// engine progress callback / background lifecycle.
     private var progressReporter: WatchProgressReporter!
 
-    /// Owns the fast-hand-off next-episode machinery: the one-shot next-episode
-    /// prefetch (eager for idempotent providers, windowed for Jellyfin), the
-    /// spoiler-aware Up Next card, and the single bring-up first-frame gate. Set
-    /// at the end of `init` (needs `self` as its host).
     private var nextEpisodeCoordinator: NextEpisodeCoordinator!
 
-    /// Owns the background → foreground lifecycle reconciliation (generation
-    /// bookkeeping + engine rebuild + paused-state restore). Set at the end of
-    /// `init` (needs `self` as its host). Not `@ObservationIgnored` so
-    /// `isRecoveringAfterForeground` observes its `isRecovering` for the spinner.
     private var foregroundReload: ForegroundReloadCoordinator!
 
-    /// Optional playback bring-up started eagerly in `init` so the (network-bound)
-    /// `playbackInfo` resolution and engine warm-up overlap the SwiftUI fullscreen
-    /// navigation transition instead of starting only once the view appears. The
-    /// view's `load()` adopts (awaits) this task rather than starting a second
-    /// bring-up; `stop()` cancels it so a Back during the transition tears down
-    /// cleanly via the cancellation checks in `startPlayback`.
+    /// Overlap startup with presentation. Load adopts this task rather than opening a second
+    /// session, and Back cancels it.
     private var prefetchTask: Task<Void, Never>?
-    /// When the current bring-up began, for hand-off latency telemetry
-    /// (``HandoffDiagnostics``). `nil` until ``startPlayback`` runs.
     private var bringUpStartedAt: Date?
     private var enrichTask: Task<Void, Never>?
 
@@ -996,17 +736,11 @@ public final class PlayerViewModel {
         self.pendingPreservedDynamicRange =
             adoptedResolved?.inheritedPreservedDynamicRange
         self.pendingKeptDisplayRange = adoptedResolved?.keptDisplayRange
-        // The adopted-prefetch engine boot (skip the native→Plozzigen swap) lives
-        // in ``EngineHandoffCoordinator``'s init, built at the end of this init.
         PlaybackInstrumentation.increment(.viewModel)
-        // Pair every construction with its deinit in the log. The live-instance
-        // counter tells us models are leaking but not which construction never
-        // died; matching INIT/DEINIT ids does.
         HandoffDiagnostics.emit(
             "vm LIFECYCLE init id=\(instanceID) live=\(PlaybackInstrumentation.count(.viewModel))"
         )
         self.controls.cinemaSession = cinemaSession
-        // A preview always starts at normal speed, independent of the feature.
         self.controls.playbackSpeed = cinemaSession == nil ? preferencesStore.loadPlaybackSpeed() : 1
         self.controls.skipGesture.backwardInterval = playbackSettings.skipBackwardInterval
         self.controls.skipGesture.forwardInterval = playbackSettings.skipForwardInterval
@@ -1014,11 +748,7 @@ public final class PlayerViewModel {
         self.controls.skipGesture.showsControlsOnTap = playbackSettings.showsControlsOnTap
         self.controls.skipGesture.jumpWithoutShowingControls = playbackSettings.jumpWithoutShowingControls
         self.controls.upNextCard.leadSeconds = TimeInterval(playbackSettings.upNextLeadSeconds)
-        // Seed the overlay with the profile's persisted subtitle appearance so a
-        // selected subtitle renders in the user's style from the first cue.
         self.liveSubtitles.style = style
-        // Seed the controls mirror so the in-player appearance editor opens on the
-        // viewer's current style rather than the bare default.
         self.controls.subtitleStyle = style
         self.subtitleAcquisition = RemoteSubtitleAcquisition(
             provider: provider, itemID: itemID, host: self,
@@ -1045,11 +775,6 @@ public final class PlayerViewModel {
             engineFactory: engineFactory
         )
         self.foregroundReload = ForegroundReloadCoordinator(host: self)
-        // Boot the engine the hand-off already resolved (adopted prefetch) or a
-        // fresh native engine. Owning this in the coordinator keeps the "know the
-        // engine before it even starts" path — no mid-bring-up native→Plozzigen
-        // swap, one loading indicator — alongside the swap/watchdog/fallback it
-        // drives later.
         self.engineHandoff = EngineHandoffCoordinator(
             host: self,
             engineFactory: engineFactory,
@@ -1079,12 +804,6 @@ public final class PlayerViewModel {
         streamingQuality.forceTranscodingSelected = streamingOptions != nil
             && streamingQuality.options?.forceTranscoding == true
 
-        // Kick off bring-up now so playbackInfo + engine warm-up run *during* the
-        // navigation transition. `load()` (from the view's `.task`) adopts this
-        // task; `stop()` cancels it on an early Back.
-        // `itemKind` is worth its width: a mismatch between it and `item` (an
-        // "episode" carrying a series id) is unplayable, and is invisible from
-        // the id alone.
         HandoffDiagnostics.emit(
             "viewModel INIT item=\(itemID) provider=\(provider.kind.rawValue) "
                 + "itemKind=\(offlineItem?.kind.rawValue ?? "unknown")"
@@ -1093,8 +812,6 @@ public final class PlayerViewModel {
             await self?.startPlayback(forceTranscode: false, resumeOverride: continuation?.position)
         }
         if streamingOptions != nil || isCinemaPreview { streamingInitialLoad = prefetchTask }
-        // Resolve next/previous episodes in the background so a clean playthrough
-        // auto-advances and controls can offer a mid-play jump. Never blocks bring-up.
         if neighborResolver != nil {
             Task { @MainActor [weak self] in await self?.resolveNeighbors() }
         }
@@ -1137,8 +854,6 @@ public final class PlayerViewModel {
                 return
             }
             guard self.request?.usesUnidentifiedDiscTimeline != true else { return }
-            // Jellyfin (non-idempotent) next-episode prefetch fires once the
-            // hand-off window opens; idempotent providers prefetch eagerly instead.
             self.nextEpisodeCoordinator.maybeStartWindowedNextPrefetch()
             self.nextEpisodeCoordinator.logUpNextStateIfNearEnd()
             self.progressReporter.reportProgress()
@@ -1153,14 +868,8 @@ public final class PlayerViewModel {
             self.recordPlaybackFailure(
                 Self.streamingFailure(error, evidence: failureEvidence) ?? .playback(.init(kind: .unknown))
             )
-            // Re-weaken for the Task. The enclosing closure is [weak self], but
-            // `guard let self` makes it strong again, and a bare `Task { self }`
-            // then keeps the whole player alive for as long as the task lives —
-            // which, if the failure handling awaits something that never
-            // completes, is forever. This is the only strongly-captured task in
-            // the model, and engine failures are routine (a codec the engine
-            // can't read, a cancelled connection), so it fires on ordinary
-            // playback rather than only in exotic cases.
+            // The outer guard strengthened self. Capture weakly again so a queued
+            // failure cannot retain a dismissed player.
             Task { [weak self] in
                 guard let self, self.engineToken == callbackEngineToken,
                       self.streamingLoadGeneration == failureGeneration else { return }
@@ -1182,11 +891,8 @@ public final class PlayerViewModel {
             self.recordPlayback(.ended)
             self.handlePlaybackEnded()
         }
-        // Engines that discover tracks asynchronously (Plozzigen) tell us to
-        // rebuild the options menu once their lists arrive — otherwise the menu,
-        // built once at playResolved, stays empty for the whole session. This is
-        // also the moment Plozzigen's tracks first become known, so it's where we
-        // route its load-time default subtitle through the overlay.
+        // Late track discovery must refresh menus and retry initial subtitle selection once
+        // the engine's inventory is known.
         engine.onTracksChanged = { [weak self] in
             guard let self, !self.didStop, self.engineToken == callbackEngineToken,
                   !self.engine.isSessionReloading else { return }
@@ -1200,10 +906,6 @@ public final class PlayerViewModel {
             }
             self.restoreStreamingTracks()
         }
-        // Engines that decode subtitles themselves (Plozzigen) push their active
-        // cues here; the live overlay model draws them on the same SDR renderer as
-        // native. Guarded by live-feed mode inside the model, so it's inert unless
-        // a Plozzigen subtitle is actually selected.
         engine.onSubtitleCues = { [weak self] cues in
             guard let self, self.engineToken == callbackEngineToken else { return }
             self.liveSubtitles.tick(self.engine.subtitlePresentationTime)
@@ -1214,11 +916,8 @@ public final class PlayerViewModel {
             }
             #endif
         }
-        // Same as above but for the engine's SECONDARY (dual) subtitle stream. This
-        // is the dual-subtitle path for embedded tracks that have no fetchable
-        // sidecar URL (e.g. Plex direct-play MKV): AetherEngine/Plozzigen decodes
-        // the second track itself and pushes its cues here. Inert unless
-        // `beginSecondaryLiveFeed()` has been called (guarded inside the model).
+        // Embedded second tracks may lack sidecar URLs. Accept decoded cues only while the
+        // secondary live feed is active.
         engine.onSecondarySubtitleCues = { [weak self] cues in
             guard let self, self.engineToken == callbackEngineToken else { return }
             self.liveSubtitles.tick(self.engine.subtitlePresentationTime)
@@ -1275,17 +974,7 @@ public final class PlayerViewModel {
         diagnosticsToken = UUID()
     }
 
-    /// Called when the active engine reports a clean playthrough to the end of the
-    /// stream. Auto-advances to the next episode when one is queued and the
-    /// profile allows it, otherwise dismisses so the player never freezes on the
-    /// final frame — closing the full-screen cover back onto whatever presented
-    /// it (a detail page, Home, search), which is where "returns to detail" in the
-    /// older note here actually came from.
-    ///
-    /// This path used to advance unconditionally, which is what made "turn the Up
-    /// Next card off and the next episode still plays" (#22) — the card was the
-    /// only thing that looked like it governed advancing, and it never reached
-    /// here. Autoplay is its own setting now, and this is the path it governs.
+    /// Natural completion consults autoplay independently of Up Next card visibility.
     private func handlePlaybackEnded() {
         PlaybackTrace.note("handlePlaybackEnded curr=\(String(format: "%.2f", engine.currentTime)) furthest=\(String(format: "%.2f", engine.furthestObservedPosition)) dur=\(String(format: "%.2f", engine.duration)) hasNext=\(nextEpisode != nil) autoPlay=\(playbackSettings.autoPlayNextEpisode) isSeeking=\(controls.isSeeking) isScrubbing=\(controls.isScrubbing) intendsPlayback=\(intendsPlayback)")
         didReachNaturalEnd = true
@@ -1337,16 +1026,11 @@ public final class PlayerViewModel {
         }
     }
 
-    /// Requests a swap to another episode mid-playback (or at end). The
-    /// ``PlayerPresentation`` observes ``pendingNextEpisode`` and handles the
-    /// actual VM swap so the full-screen cover stays up.
     public func playEpisode(_ episode: MediaItem) {
         guard !didStop, pendingNextEpisode == nil, pendingContinueWatching == nil, pendingPlaylistSelection == nil else { return }
         pendingNextEpisode = episode
     }
 
-    /// Loads the surrounding episodes so controls can offer next/previous and a
-    /// clean end auto-advances. Best-effort; silent on failure.
     private func resolveNeighbors() async {
         guard let neighborResolver else { return }
         let (prev, next) = await neighborResolver()
@@ -1362,18 +1046,12 @@ public final class PlayerViewModel {
             return
         }
         if playlistContext == nil { nextEpisodeCoordinator.updateUpNextCard(for: nextEpisode) }
-        // Eagerly prefetch the next episode's resolved stream when the provider's
-        // `playbackInfo` is idempotent (Plex, SMB share) — safe to resolve the
-        // moment it's known, for a near-instant hand-off. Jellyfin (a
-        // session-minting POST) defers to the hand-off window instead; see
-        // ``NextEpisodeCoordinator/maybeStartWindowedNextPrefetch(trigger:)``.
         if nextEpisode != nil, playlistContext == nil {
             if provider.kind.playbackInfoIsIdempotent {
                 nextEpisodeCoordinator.startNextEpisodePrefetch(trigger: "eager")
             } else {
-                // Playback may already be inside the hand-off window if neighbor
-                // resolution completed after a seek/progress tick. Re-evaluate
-                // here so that ordering cannot strand the prefetch until EOF.
+                // A seek or progress tick may have opened the window before
+                // neighbor resolution finished.
                 nextEpisodeCoordinator.maybeStartWindowedNextPrefetch(
                     trigger: "neighbor-windowed")
             }
@@ -1382,17 +1060,12 @@ public final class PlayerViewModel {
 
     // MARK: - Next-episode hand-off (forwarders to NextEpisodeCoordinator)
 
-    /// Hands the prefetched next-episode resolution to the incoming player.
-    /// Returns `nil` when there's no prefetch or it doesn't match `itemID` (the
-    /// hand-off then resolves normally). Call this synchronously BEFORE `stop()`.
-    /// Public: the ``PlayerPresentation`` advance path (AppShell) drives it.
+    /// Consume synchronously before stop can release the session. A missing or mismatched item
+    /// requires normal resolution.
     public func consumePrefetchedNext(matching itemID: String) -> PrefetchedPlayback? {
         nextEpisodeCoordinator.consumePrefetchedNext(matching: itemID)
     }
 
-    /// Keeps the current display criteria alive while preparing any episode,
-    /// not just the eagerly prefetched next one. The caller owns the returned
-    /// session until an incoming player adopts it or `discardEpisodeHandoff` runs.
     public func prepareEpisodeHandoff(to episode: MediaItem) async -> PrefetchedPlayback? {
         guard !didStop, !Task.isCancelled else { return nil }
         let prepared = await nextEpisodeCoordinator.prepareHandoff(to: episode)
@@ -1403,28 +1076,21 @@ public final class PlayerViewModel {
         return prepared
     }
 
-    /// A dismissed presentation must release its unadopted server session and
-    /// clear any display criteria intentionally retained by the outgoing stop.
+    /// A dismissed handoff must release the unadopted session and clear any display mode
+    /// retained by the outgoing player.
     public func discardEpisodeHandoff(_ prepared: PrefetchedPlayback?) async {
         if didStop { engine.stop() }
         if let prepared { await nextEpisodeCoordinator.releaseSession(prepared.request) }
     }
 
-    /// Whether the panel's display mode should be kept across this hand-off.
-    /// Public: the advance path (AppShell) reads it to decide whether to preserve
-    /// the display mode across the VM swap.
     public func shouldPreserveDisplayMode(forNext next: PrefetchedPlayback?) -> Bool {
         nextEpisodeCoordinator.shouldPreserveDisplayMode(forNext: next)
     }
 
-    /// Whether a kept display mode needs no further switch for `next`, so the
-    /// incoming player can inherit it instead of waiting out a frame-rate change.
     public func expectsUnchangedDisplayMode(forNext next: PrefetchedPlayback?) -> Bool {
         nextEpisodeCoordinator.expectsUnchangedDisplayMode(forNext: next)
     }
 
-    /// Advances to the resolved next episode from the player's episode controls.
-    /// Routes through ``playEpisode`` so the full-screen cover stays up (no flash).
     public func playNextEpisode() {
         guard let next = nextEpisode else { return }
         playEpisode(next)
@@ -1444,13 +1110,12 @@ public final class PlayerViewModel {
         controls.upNextCard.disposition = .advancing
     }
 
-    /// Dismisses the Up Next card for the current video without advancing
-    /// (card Menu / swipe-up), so it won't keep grabbing focus during credits.
     public func dismissUpNextCard() {
         controls.upNextCard.dismissed = true
     }
 
-    /// Back from a version choice can return to the card until the outgoing video ends.
+    /// Cancelling version choice can restore the offer only while the outgoing video is still
+    /// playing or paused.
     public func restoreUpNextAfterCancelledChoice() -> Bool {
         guard !didStop, !didReachNaturalEnd, pendingNextEpisode != nil || pendingPlaylistSelection != nil,
               controls.upNextCard.disposition == .advancing else { return false }
@@ -1460,10 +1125,8 @@ public final class PlayerViewModel {
         return true
     }
 
-    /// Fetches the playing episode's series-level ids and folds them into the
-    /// item's `providerIDs` under the `Series*` namespace, so scrobblers that
-    /// need the show's id (Simkl) can match an episode that only carried
-    /// episode-level ids. Best-effort: a miss leaves scrobble behavior unchanged.
+    /// Keep show IDs in the Series namespace. Trackers such as Simkl need them to match
+    /// episodes without confusing episode and series IDs.
     private func enrichSeriesIDs() async {
         if let seriesIDResolver, var current = request,
            let raw = await seriesIDResolver(), !raw.isEmpty {
@@ -1485,32 +1148,19 @@ public final class PlayerViewModel {
             current.item.providerIDs = merged
             request = current
         }
-        // Now that the series' cross-server ids are resolved (or were already
-        // present), reconcile per-series memory so a choice made on another
-        // server transfers to this episode.
         reconcileSeriesMemoryAcrossServers()
     }
 
     // MARK: - Engine selection / swapping
-    //
-    // Engine construction, swapping, the re-host token, the stall watchdog, and
-    // the cross-engine failure fallback chain all live in `EngineHandoffCoordinator`
-    // (`engineHandoff`). The view model keeps the bring-up orchestration
-    // (`playResolved` / `startPlayback`) and hands the mechanics there.
 
-    /// Yields one main-runloop turn so SwiftUI can reconcile engine-swap state
-    /// (including the loading-phase video surface host) before `engine.load()`.
+    /// Give SwiftUI one main-loop turn to attach the replacement surface before engine load.
     private static func yieldToRunLoop() async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             DispatchQueue.main.async { continuation.resume() }
         }
     }
 
-    /// Loads stream info, configures the player, and seeks to resume.
     public func load() async {
-        // Adopt the eager bring-up started in `init` (so we never resolve/bring up
-        // twice). If it already ran (or was cancelled), fall through to a normal
-        // load on a later, explicit call.
         if let task = prefetchTask {
             prefetchTask = nil
             await task.value
@@ -1519,10 +1169,8 @@ public final class PlayerViewModel {
         await startPlayback(forceTranscode: false, resumeOverride: nil)
     }
 
-    /// Resolves a stream and brings up the player. `forceTranscode` asks the
-    /// provider to bypass direct play (used by the automatic fallback); when set,
-    /// `resumeOverride` carries the position the failed attempt reached so the
-    /// retry resumes there instead of the provider's stale resume point.
+    /// A transcode retry bypasses direct play and resumes at the failure position rather than a
+    /// stale provider checkpoint.
     private func startPlayback(forceTranscode: Bool, resumeOverride: TimeInterval?) async {
         controls.audioSyncAdjustment.cancel()
         beginDiagnosticAttempt()
@@ -1566,12 +1214,6 @@ public final class PlayerViewModel {
             }
             let reusedPrefetch: Bool
             if !forceTranscode, let adopted = adoptedResolved, adopted.itemID == itemID {
-                // Adopt the request the previous episode prefetched for us. Skips
-                // the network `playbackInfo` resolve entirely (near-instant
-                // hand-off) and REUSES its already-open session (Jellyfin) so
-                // exactly one server session ever exists. The engine is already
-                // routed, so it commits correctly on the first commit — no
-                // native→Plozzigen swap, one continuous loading spinner.
                 adoptedResolved = nil
                 resolved = adopted
                 reusedPrefetch = true
@@ -1587,9 +1229,8 @@ public final class PlayerViewModel {
                     }, attempt: attempt)
                 HandoffDiagnostics.emit("bringup RESOLVED on-demand item=\(itemID) engine=\(resolved.engineKind.rawValue) playbackInfo=\(HandoffDiagnostics.ms(resolveStart)) provider=\(provider.kind.rawValue) transcode=\(forceTranscode)")
             }
-            // A user-initiated Back during playbackInfo resolution should NOT
-            // proceed to bring up an engine that will immediately be torn down —
-            // short-circuit cleanly without going through the failure path.
+            // A cancelled or superseded resolution may already own a session. Do not
+            // start its engine or treat dismissal as failure.
             if let sessionID = resolved.request.streamingSessionID { diagnosticServerAttempts[sessionID] = attempt }
             if Task.isCancelled || didStop || streamingGeneration != streamingLoadGeneration {
                 await releaseStreamingSession(resolved.request, reason: .superseded)
@@ -1605,7 +1246,6 @@ public final class PlayerViewModel {
                 request.item = history.project(request.item)
                 request.startPosition = request.item.resumePosition ?? 0
             }
-            // A direct next episode may have been prefetched before the viewer changed mixes.
             if reusedPrefetch, request.item.kind == .episode,
                request.rememberedSeriesAudio != seriesMemory.rememberedSeriesAudio(for: request.item) {
                 let originalLanguage = request.streamURL?.isFileURL == true
@@ -1697,22 +1337,14 @@ public final class PlayerViewModel {
             }
             configureControls(for: request)
 
-            // Enrich the episode with its series-level ids in the background so the
-            // first scrobble can identify the show on trackers that require it, then
-            // reconcile cross-server per-series memory. Runs for any episode: even
-            // without a resolver the item may already carry series ids to reconcile.
+            // Reconcile series memory even without a resolver: the item may already
+            // contain the required series IDs.
             if !isCinemaPreview, request.item.kind == .episode && !request.usesUnidentifiedDiscTimeline {
                 enrichTask = Task { @MainActor [weak self] in await self?.enrichSeriesIDs() }
             }
 
-            // An explicit override wins over the provider's resume point so the
-            // caller can force "start over" (0) or resume from a chosen second.
-            // Apply the profile's "resume rewind" nudge so returning to a
-            // partially-watched title starts a few seconds earlier — but only for
-            // a genuine resume (base > 0; "start over" stays 0) and never on the
-            // engine/transcode fallback retry (`resumeOverride`), which must land
-            // exactly where the failed attempt was so the nudge can't compound
-            // across retries.
+            // Apply resume rewind once to a genuine resume, never to Start Over or a
+            // retry. Retries must keep the failure position.
             let startPosition: TimeInterval
             if request.discPlayback == .openMenu {
                 startPosition = 0
@@ -1728,7 +1360,6 @@ public final class PlayerViewModel {
             try Task.checkCancellation()
             await playResolved(request, engineKind: resolved.engineKind, startPosition: startPosition)
         } catch is CancellationError {
-            // Leave `phase` as `.loading`; the view is dismissing.
             return
         } catch let error as StreamingQualityError {
             guard !didStop, streamingGeneration == streamingLoadGeneration else { return }
@@ -1760,12 +1391,6 @@ public final class PlayerViewModel {
         }
     }
 
-    /// Resolves a stream via the provider and picks its engine — the pure,
-    /// network half of bring-up, with NO engine mutation or side effects on
-    /// `self`. Shared by the current-item load (``startPlayback``) and the
-    /// next-episode prefetch (``startNextEpisodePrefetch``) so both route
-    /// identically. The returned ``PrefetchedPlayback`` carries everything the
-    /// engine commit needs, so a prefetched result can be adopted verbatim.
     private func resolveAndRoute(
         itemID: String,
         mediaSourceID: String?,
@@ -1799,10 +1424,8 @@ public final class PlayerViewModel {
                 request.sourceMetadata = metadata
                 request.item.mediaInfo = metadata
             }
-            // The entire point of this path is zero-network local playback. Anime
-            // has a trustworthy local answer; other content defers to remembered,
-            // explicit, device, or embedded/default track policy rather than waiting
-            // for TMDb while offline.
+            // Keep downloaded playback network-free. Use locally inferred original
+            // language or fall back to the other track preferences.
             let originalLanguage =
                 ContentClassifier.originalAudioLanguage(for: offlineItem)
             request.preferredAudioLanguages =
@@ -1883,7 +1506,8 @@ public final class PlayerViewModel {
                 let declinedHEVCAttempt: Bool
                 switch error as? StreamingQualityError {
                 case .serverHTTP(400) where provider.kind == .plex && options.codec == .automatic:
-                    // Some Plex servers reject the combined offer but accept H.264 alone.
+                    // Some Plex servers reject the combined codec offer but
+                    // accept H.264 alone.
                     declinedHEVCAttempt = supportsHEVC
                 case .plexDecision, .serverHTTP(400), .serverHTTP(415), .serverHTTP(422):
                     declinedHEVCAttempt = options.codec == .preferHEVC
@@ -1927,12 +1551,8 @@ public final class PlayerViewModel {
             }
             throw CancellationError()
         }
-        // Offline choke point: if a completed download exists for this item,
-        // rewrite the request to play the local `file://` asset so BOTH engines
-        // play it with zero engine changes. Strictly additive — a no-op when no
-        // resolver is injected or no local copy exists (proven byte-identical by
-        // `OfflineRequestRewriteTests`).
-        // The provider returns catalog metadata, not the viewer's transient file choice.
+        // Match downloads using the viewer's explicit file selection. Provider catalog
+        // metadata may omit that transient choice.
         let lookupItem = opened.flatMap { $0.explicitVersionSelection ? $0 : nil } ?? request.item
         let local = await offlinePlaybackResolver?
             .localPlaybackAsset(for: lookupItem, versionID: mediaSourceID)
@@ -1952,12 +1572,8 @@ public final class PlayerViewModel {
                 request.item.mediaInfo = metadata
             }
         }
-        // Steer the engine's INITIAL active audio track by language (no reload)
-        // from the prefer-original-language policy. Computed here so every
-        // playResolved entry (initial, adopted prefetch, and cross-engine
-        // fallback, which reuse self.request) inherits it. Subtitle language
-        // steering is intentionally left empty — Plozz owns subtitle selection
-        // via the SDR overlay, so the engine must not activate its own track.
+        // Set audio preferences before engine load so adopted requests and retries inherit
+        // them. Leave subtitle selection to the overlay.
         let originalLanguage = await resolvedOriginalAudioLanguage(
             for: request.item
         )
@@ -1981,18 +1597,8 @@ public final class PlayerViewModel {
         offlineItem.id == requestedItemID
     }
 
-    /// Rewrites a resolved request to play a local `file://` asset when a completed
-    /// offline download exists (`localURL != nil`), otherwise returns the request
-    /// UNCHANGED (byte-identical) so default behavior is preserved.
-    ///
-    /// The rewrite swaps only the *source*: it moves the local file into the legacy
-    /// `streamURL` field — the direct-play field BOTH engines already consume —
-    /// clears every network/managed source (`playbackSource`, `originalFileSource`,
-    /// `externalAudioURL`, `localRemuxSource`), and marks it a non-manifest direct
-    /// play. All other
-    /// resolved facts (item, tracks, start position, source metadata used for
-    /// engine routing) are preserved, so engine selection stays consistent with a
-    /// direct-played copy of the same media.
+    /// A completed download replaces network sources with direct file playback. Preserve item,
+    /// tracks, start position and engine-routing metadata.
     nonisolated static func applyingOfflineRewrite(
         to request: PlaybackRequest,
         localURL: URL?
@@ -2025,7 +1631,8 @@ public final class PlayerViewModel {
         }
     }
 
-    /// Replaces only the rendition, not the title, account, file, or playback intent.
+    /// Replace only the rendition, preserving title, account, selected file and playback
+    /// intent.
     public func changeStreamingOptions(_ options: StreamingPlaybackOptions) {
         guard streamingQualityAvailable, !didStop else { return }
         let failed: Bool
@@ -2070,8 +1677,6 @@ public final class PlayerViewModel {
             streamingResumePosition = max(0, controls.pendingSeekTarget ?? currentResumePosition())
             streamingTrackSnapshot = replacesTimeline ? nil : tracks ?? subtitleController.streamSnapshot()
         }
-        // No player clock exists after an initial negotiation refusal. Leave the resume
-        // intent unset so the next successful decision can supply the server's position.
         let position = resumeOverride ?? streamingResumePosition ?? (request == nil ? nil : startPositionOverride ?? controls.currentSeconds)
         streamingResumePosition = position
         let outgoing = request
@@ -2088,7 +1693,6 @@ public final class PlayerViewModel {
         progressReporter.cancel()
         seekCoordinator.cancelAll()
         subtitleOverlay.cancelAll()
-        // Stop the old byte stream immediately, especially when leaving Wi-Fi.
         stopSongWatch()
         engine.stop()
         streamingSwitchTask = Task { @MainActor [self] in
@@ -2106,8 +1710,8 @@ public final class PlayerViewModel {
             }
             await self.nextEpisodeCoordinator.releaseOrphanedPrefetchIfNeeded()
             guard !Task.isCancelled, !self.didStop, generation == self.streamingLoadGeneration else { return }
-            // A codec retry must encode the replacement, not stream-copy the
-            // same compatible-looking bitstream that just failed.
+            // A codec retry must re-encode rather than copy the same bitstream that
+            // just failed.
             await self.startPlayback(
                 forceTranscode: forceTranscode || self.streamingQuality.fallbackCodec != nil, resumeOverride: position
             )
@@ -2125,8 +1729,8 @@ public final class PlayerViewModel {
               case .authenticatedHTTP(let locator) = request.playbackSource,
               locator.provider == .plex, locator.deliveryMode == .directFile, locator.purpose == .mediaStream,
               let sourceID = locator.mediaSourceID, engineHandoff.takeServerTranscodeFallback() else { return false }
-        // A Plex relay can refuse original-file bytes while serving authorized HLS for the same part.
-        // Switching decoders would just open that file again. Ask Plex for a fresh streaming decision.
+        // Plex relay can deny original bytes but serve HLS for the same part. A decoder
+        // swap would just reopen the denied file.
         streamingMediaSourceID = sourceID
         if streamingQuality.options == nil { streamingQuality.options = .init(quality: .original) }
         recordPlayback(.compatibilityRetry)
@@ -2141,8 +1745,8 @@ public final class PlayerViewModel {
         if let selected = streamingOptions {
             options = selected
         } else {
-            // Ordinary TV playback can receive server HLS without a quality selection.
-            // Enter managed conversion only for recovery, never for the initial resolve.
+            // TV can receive server HLS without a quality selection. Enter managed
+            // conversion for recovery, not the initial resolve.
             guard provider is any StreamingQualityProviding, request.isManifestStream,
                   [.movie, .episode].contains(request.item.kind) else { return false }
             options = .init(quality: .original)
@@ -2193,9 +1797,6 @@ public final class PlayerViewModel {
         if subtitleController.restoreStreamSnapshot(snapshot) { streamingTrackSnapshot = nil }
     }
 
-    /// Picks the engine for a resolved request — the pure routing decision, no
-    /// engine mutation or network. Extracted so the current-item load and the
-    /// next-episode prefetch pick the engine the same way.
     private func routeEngine(for request: PlaybackRequest) -> PlaybackEngineKind {
         EngineSelection.route(
             request: request,
@@ -2203,9 +1804,6 @@ public final class PlayerViewModel {
         )
     }
 
-    /// Resolves the ordered audio-language preference for a load from per-series
-    /// memory (when enabled) and the per-content-type audio policy. A remembered
-    /// per-series language takes precedence ahead of the policy preference.
     private func preferredAudioLanguages(
         for item: MediaItem,
         originalLanguage: String?
@@ -2213,27 +1811,14 @@ public final class PlayerViewModel {
         seriesMemory.preferredAudioLanguages(for: item, policy: audioPolicy, originalLanguage: originalLanguage)
     }
 
-    /// Resolves original language only when it can affect the decision.
-    ///
-    /// A remembered per-series language and an explicit/device preference both
-    /// outrank original language, so a metadata request there would add latency
-    /// for information we throw away. Original-language lookups are cached by
-    /// `ArtworkRouter` at show/movie scope, so only the first episode pays.
+    /// Avoid fetching original language when remembered, explicit or device preferences already
+    /// outrank it.
     private func resolvedOriginalAudioLanguage(
         for item: MediaItem
     ) async -> String? {
         await seriesMemory.resolvedOriginalAudioLanguage(for: item, policy: audioPolicy)
     }
 
-    /// TEMPORARY playback-language trace. One line per resolved load, never per
-    /// frame, and intentionally free of URLs/tokens.
-    ///
-    /// "Original" currently has no original-language metadata for ordinary TV:
-    /// `ContentClassifier` only knows anime → Japanese, so every other title
-    /// emits no preference and lets the container's default track win. Futurama
-    /// selecting Portuguese could therefore be correct execution of a bad proxy
-    /// (Portuguese marked default), or a downstream language-selection bug. The
-    /// available tracks and their default flags distinguish those cases.
     private func traceAudioLanguageDecision(
         _ request: PlaybackRequest,
         originalLanguage: String?
@@ -2272,24 +1857,17 @@ public final class PlayerViewModel {
         )
     }
 
-    /// The audio-language preference that applies to `item`: the profile's
-    /// per-content-type override for the item's category if set, else the profile
-    /// base preference.
     private func effectiveAudioPreference(for item: MediaItem) -> AudioLanguagePreference {
         audioPolicy.effectivePreference(for: ContentClassifier.audioCategory(for: item))
     }
 
-    /// The subtitle rule that applies to `item` (design §5.0): the profile's
-    /// per-content-type override for the item's category if set, else the profile
-    /// base. Feeds the on-load default selection, the image-sub engine-routing
-    /// prediction, and the auto-download decision so all three agree.
     private func effectiveSubtitleRule(for item: MediaItem) -> SubtitlePolicy.Rule {
         subtitlePolicy.effectiveRule(for: ContentClassifier.subtitleCategory(for: item))
     }
 
     // MARK: - Remembered title preferences
 
-    /// Downloads and shares may have no provider inventory until the decoder opens the file.
+    /// Downloads and shares may have no track inventory until the decoder opens the file.
     @ObservationIgnored private var awaitsDiscoveredAudio = false
     @ObservationIgnored private var lastDiscoveredAudioInventory: [MediaTrack]?
 
@@ -2309,26 +1887,23 @@ public final class PlayerViewModel {
         seriesMemory.resolveAudioTrack(in: &request)
     }
 
-    /// Remembered movie/series language; only series memory is gated by its toggle.
+    /// The series-memory toggle does not disable remembered movie language.
     private func rememberedAudioLanguage(for item: MediaItem) -> String? {
         seriesMemory.rememberedAudioLanguage(for: item)
     }
 
-    /// The remembered subtitle decision for this item's series (gated on the toggle).
     private func rememberedSubtitle(for item: MediaItem) -> RememberedSubtitleSelection? {
         seriesMemory.rememberedSubtitle(for: item)
     }
 
-    /// Records the viewer's manual subtitle pick (a language, or Off) for the series.
     private func recordSeriesSubtitleSelection(_ selection: RememberedSubtitleSelection?) {
         guard let request, !request.usesUnidentifiedDiscTimeline else { return }
         let item = request.item
         seriesMemory.recordSubtitleSelection(selection, for: item)
     }
 
-    /// Reconciles per-series memory across servers once `enrichSeriesIDs` has folded
-    /// the series' external ids onto the item, then applies any imported choice to
-    /// live playback (the engine/subtitle side effects the memory can't do itself).
+    /// Reconcile only after series IDs are available, then apply imported choices to live
+    /// playback.
     private func reconcileSeriesMemoryAcrossServers() {
         guard !didStop, let request, !request.usesUnidentifiedDiscTimeline else { return }
         let item = request.item
@@ -2355,9 +1930,6 @@ public final class PlayerViewModel {
             subtitleController.queueImportedAudio(choice)
         }
         if outcome.shouldReapplyInitialSubtitle {
-            // Re-route the load-time subtitle now that the remembered value
-            // resolves. Works for native (tracks present → applies now) and
-            // Plozzigen (tracks arrive later → onTracksChanged re-applies).
             subtitleController.applyInitialSubtitleForNewLoad(for: request)
         }
         #if canImport(UIKit)
@@ -2384,7 +1956,7 @@ public final class PlayerViewModel {
     }
     #endif
 
-    /// A cancelled metadata lookup returns nil rather than admitting another load.
+    /// Nil on cancellation prevents a stale metadata lookup from starting another load.
     private func resolvedVideoUpscaling(
         for request: PlaybackRequest, preference: VideoUpscaling? = nil
     ) async -> PlaybackVideoUpscaling? {
@@ -2424,10 +1996,6 @@ public final class PlayerViewModel {
         }
     }
 
-    /// Loads an already-resolved request on the routed engine and finishes the
-    /// bring-up (ready state, start report, track menu). Shared by the initial
-    /// load and the cross-engine fallback (which re-uses the same request on the
-    /// other engine without re-resolving).
     private func playResolved(
         _ request: PlaybackRequest,
         engineKind: PlaybackEngineKind,
@@ -2476,9 +2044,8 @@ public final class PlayerViewModel {
                 + "hint=\(effectiveDynamicRange.bestAvailable?.rawValue ?? "unknown") "
                 + "generation=\(rangeLoadGeneration) subtitlesHDR=\(hintedHDR)"
         )
-        // Publish the transition state before replacing/stopping the old engine.
-        // SwiftUI gets one run-loop turn to raise black before either criteria
-        // owner clears or applies its display mode.
+        // Raise the veil before either engine changes display criteria. Recheck ownership
+        // after yielding to SwiftUI.
         await preEngineCommitYield()
         guard !Task.isCancelled, !didStop, dynamicRangeLoadGeneration == rangeLoadGeneration else { return }
         if let onDemandVeil {
@@ -2516,8 +2083,8 @@ public final class PlayerViewModel {
         onDemandVeil?.didPrepareOnDemandEntry()
         configureSourceFactsCallback(loadGeneration: rangeLoadGeneration)
         configureChaptersCallback(for: request, loadGeneration: rangeLoadGeneration)
-        // Arm the stall watchdog around load() so a hang that never reports an
-        // error still triggers the fallback chain instead of spinning forever.
+        // Arm before awaiting load: an engine that hangs without an error still needs
+        // recovery.
         if request.discPlayback != .openMenu {
             engineHandoff.armPlaybackWatchdog(startPosition: startPosition)
         }
@@ -2544,8 +2111,6 @@ public final class PlayerViewModel {
         guard !Task.isCancelled, dynamicRangeLoadGeneration == rangeLoadGeneration, !didStop else {
             return
         }
-        // The engine's failure callback is reconciled asynchronously; its status
-        // can already be failed before that task updates the view-model phase.
         if case .failed = engine.status { return }
         if case .failed = phase { return }
         if let systemVideoAdmission, !systemVideoAdmission(request.item) || engine.nowPlayingPlayer == nil {
@@ -2563,9 +2128,6 @@ public final class PlayerViewModel {
             applyEngineProbedSourceFacts(facts)
         }
         HandoffDiagnostics.emit("engine.load returned engine=\(engineKind.rawValue) took=\(HandoffDiagnostics.ms(loadStart))")
-        // Apply the actual supported speed before reporting ready/Now Playing,
-        // not after an awaited provider report. System elapsed time extrapolates
-        // from this rate, so advertising a rate the engine clamps would drift.
         controls.engineCapabilities = engine.capabilities
         controls.upscaling.isAvailable = engine.canChangeVideoUpscaling
         controls.upscaling.selection = videoUpscalingOverride ?? playbackSettings.videoUpscaling
@@ -2576,9 +2138,6 @@ public final class PlayerViewModel {
         } else {
             controls.playbackSpeed = 1.0
         }
-        // A background transition or user transport command can arrive while
-        // load() is suspended. Reconcile that current intent before publishing
-        // ready or reporting start so the engine and provider agree.
         if intendsPlayback {
             engine.play()
         } else {
@@ -2590,27 +2149,18 @@ public final class PlayerViewModel {
         readySpeedBoostLoadGeneration = rangeLoadGeneration
         phase = .ready
         awaitsDiscoveredAudio = actualEngineKind == .plozzigen
-            // A cross-server import during load now owns track selection.
             && request.rememberedSeriesAudio == self.request?.rememberedSeriesAudio
             && request.needsDiscoveredAudio
         restoreDiscoveredAudio()
         startSongWatch()
         streamingQuality.preparation = .waitingForVideo
-        // Hold the bring-up spinner until the engine actually presents its first
-        // frame, so `.loading` → `.ready` is one continuous indicator rather than
-        // a spinner that vanishes here (before the picture is up) and then a black
-        // gap / second in-player spinner while frames arrive.
         nextEpisodeCoordinator.beginAwaitingFirstFrame(resumeClock: startPosition)
         restoreStreamingTracks()
         subtitleController.applyImportedAudioIfPossible()
         guard !didStop, dynamicRangeLoadGeneration == rangeLoadGeneration, !Task.isCancelled else { return }
-        // Publish diagnostics after the engine load attempt returns, so the
-        // diagnostics sampler doesn't churn SwiftUI layout during Plozzigen init.
+        // Delay diagnostics refresh until load returns to avoid SwiftUI layout churn during
+        // engine initialization.
         diagnosticsToken = UUID()
-        // Report the *resolved* start position explicitly (not engine.currentTime,
-        // which can still read 0 before the seek settles). When best-source routing
-        // resumed a position learned from another server, this converges the chosen
-        // server to that unified furthest-progress point on entry.
         let startWasPaused = !intendsPlayback
         streamingSessionMaintenance.start(request: request, provider: provider)
         if isCinemaPreview {
@@ -2622,16 +2172,11 @@ public final class PlayerViewModel {
             positionOverride: startPosition > 0 ? startPosition : nil
         )
         guard !didStop, dynamicRangeLoadGeneration == rangeLoadGeneration, !Task.isCancelled else { return }
-        // Register the live session (idempotent) now that the server has a real
-        // now-playing session, so convergence writes against this server defer
-        // until stop() ends it.
         if !request.usesUnidentifiedDiscTimeline { onPlaybackStarted(self.request?.item ?? request.item) }
-        // Begin periodic mid-play convergence checkpoints from the resumed point so
-        // progress fans out to other servers without waiting for Back. Seeded so the
-        // first checkpoint only fires after real forward progress past the resume.
+        // Seed checkpoints at the resume position so only new forward progress triggers a
+        // write.
         progressReporter.startCheckpointLoop(seedPosition: startPosition)
 
-        // Load skip markers once playback is live (opt-in, best-effort).
         if !request.usesUnidentifiedDiscTimeline {
             loadSkipSegmentsIfEnabled()
             loadPlaylistCardIfEnabled()
@@ -2657,12 +2202,8 @@ public final class PlayerViewModel {
     }
 
     private func configureTracksAfterLoad(for request: PlaybackRequest) {
-        // Seed the in-player track menu from the engine's track lists (the
-        // engine has already applied the user's default subtitle selection).
         subtitleController.loadTrackOptions()
 
-        // Delays + dialog enhance reset on every load: they're per-stream and
-        // carrying a previous file's −500ms offset onto a fresh one is awful.
         controls.audioDelaySeconds = 0
         controls.audioEffects.refreshVolumeBoost(from: engine)
         controls.subtitleDelaySeconds = 0
@@ -2670,42 +2211,25 @@ public final class PlayerViewModel {
         engine.setAudioDelay(0)
         engine.setSubtitleDelay(0)
         engine.setDialogEnhanceEnabled(false)
-        // Drop any overlay cues from a previous stream/engine and reset the sync
-        // offset; a fresh selection re-seeds them. This is a full reset (new media
-        // or engine), so the dual-subtitle selection is dropped too.
         subtitleOverlay.cancelAll()
         subtitleController.resetForNewLoad()
         liveSubtitles.offset = 0
         liveSubtitles.clear()
         refreshSubtitleDelayAvailability()
 
-        // Route the load-time DEFAULT subtitle through Plozz's own overlay (same
-        // as a manual pick) instead of letting AVPlayer / the engine draw it, so
-        // the default lane gets identical HDR-safe styling + live offset. Native
-        // tracks are ready now; Plozzigen's arrive later via `onTracksChanged`,
-        // which calls this again. The per-load flag makes it fire exactly once.
-        // (the primary selection id is intentionally NOT reset in the controller:
-        // the image-sub resolve path seeds it before playResolved so the menu
-        // reflects the bitmap track Plozzigen draws; routing sets it otherwise.)
+        // Route defaults through the same overlay as manual picks, once per load. Late
+        // inventory retries selection; preserve any preselected bitmap track ID.
         subtitleController.applyInitialSubtitleForNewLoad(for: request)
 
-        // Apply any cross-server audio import that reconcile queued before the
-        // engine's audio tracks were known. Native populates `audioTracks` only
-        // after `engine.load` (here) and never fires `onTracksChanged`, so this is
-        // its retry point; a no-op when nothing is pending or already correct.
+        // Retry imported audio after load in case reconciliation ran before the engine had
+        // tracks.
         subtitleController.applyImportedAudioIfPossible()
     }
 
     // MARK: - Skip markers
 
-    /// Fetches skip segments when any kind's skip mode is on, **or** when the Up
-    /// Next card is enabled (the card triggers off the closing-credits marker, so
-    /// we need the markers even with skip off). Publishes the server's markers as
-    /// soon as they arrive. Then, only when skipping is on, community markers are
-    /// enabled and the server has no intro or credits marker, looks those up and
-    /// publishes again with the kinds the server lacks filled in; the server's own
-    /// markers always win. Failures degrade silently to fewer markers. Runs once
-    /// per load.
+    /// Up Next needs credits even with Skip off. Publish server markers first; community
+    /// lookups only fill missing kinds when skipping is enabled.
     private func loadSkipSegmentsIfEnabled() {
         let category = request.map { ContentClassifier.classify($0.item).subtitleCategory } ?? .other
         let modes = playbackSettings.skipMarkerModes(for: category)
@@ -2741,9 +2265,8 @@ public final class PlayerViewModel {
         }
     }
 
-    /// Community markers for `item`, or none when no source is enabled or the item
-    /// lacks the ids the databases key on. The owning provider's series supplies
-    /// missing identity and numbering context without changing the playable item.
+    /// Use the owning provider's series to fill missing IDs and numbering without replacing the
+    /// playable item.
     static func communitySegments(
         for item: MediaItem?,
         sources: CommunitySkipMarkerSources,
@@ -2786,9 +2309,6 @@ public final class PlayerViewModel {
         return await service.segments(for: query, sources: sources)
     }
 
-    /// Seeks past the currently-active skip segment (intro/credits) to its end,
-    /// then clears it so the button dismisses. Invoked by the in-player Skip
-    /// button. No-op when no segment is active.
     public func skipActiveSegment() {
         guard let segment = controls.activeSkipSegment else { return }
         controls.skipSegments.dismissedSegmentID = segment.id
@@ -2797,8 +2317,6 @@ public final class PlayerViewModel {
         requestSeek(to: segment.end, origin: "skip-segment")
     }
 
-    /// Dismisses the skip button for the active segment without seeking (Menu /
-    /// swipe-away), so it won't keep stealing focus for the rest of the window.
     public func dismissActiveSkipSegment() {
         if let segment = controls.activeSkipSegment {
             controls.skipSegments.dismissedSegmentID = segment.id
@@ -2806,10 +2324,6 @@ public final class PlayerViewModel {
         }
     }
 
-    /// Auto-skips the active segment when the per-profile Auto-skip setting is on:
-    /// seeks past it (like the Skip button) and flashes a brief "Skipping…"
-    /// notice so the jump isn't jarring. Marks the segment dismissed first so the
-    /// per-tick evaluation fires this exactly once per segment.
     public func autoSkipActiveSegment() {
         guard let segment = controls.activeSkipSegment else { return }
         controls.skipSegments.dismissedSegmentID = segment.id
@@ -2826,50 +2340,22 @@ public final class PlayerViewModel {
     }
 
     // MARK: - Stall watchdog / cross-engine fallback
-    //
-    // The stall watchdog and the cross-engine failure fallback chain live in
-    // `EngineHandoffCoordinator` (`engineHandoff`), with the fallback *decision*
-    // pinned by `EngineFailurePolicy`. `playResolved` arms the watchdog via
-    // `engineHandoff.armPlaybackWatchdog`; `stop()`/pause cancel it via
-    // `engineHandoff.cancelWatchdog()`.
 
     // MARK: - Progress reporting / convergence checkpoints
-    //
-    // Progress reporting (provider + Trakt lifecycle) and the periodic
-    // convergence-checkpoint loop live in `WatchProgressReporter`. The view model
-    // keeps only the public `checkpointNow()` entry point (used by the background
-    // lifecycle path below) as a thin forwarder.
 
-    /// Forces an immediate convergence checkpoint regardless of the timer — used
-    /// when the app is about to be backgrounded/suspended (the TV Home button or
-    /// sleep path, which never fires the view's `onDisappear`/`stop()`), so the
-    /// latest position is durably captured before the process can be killed.
+    /// TV Home and sleep can suspend without disappearance or stop. Persist the latest position
+    /// before suspension.
     public func checkpointNow() {
         progressReporter.checkpointNow()
     }
 
-    /// What the scene going inactive does to playback.
     enum SceneInactivityAction: Equatable {
-        /// Checkpoint and keep playing; `didEnterBackground` decides if the app
-        /// really leaves.
         case hold
-        /// Checkpoint and pause now (`suspendForBackground`).
         case suspend
     }
 
-    /// tvOS: Control Center and Siri make the scene inactive without the viewer
-    /// pausing or leaving, so it holds.
-    ///
-    /// iOS pauses at once, except while automatic Picture in Picture is armed.
-    /// Swiping to the Home Screen makes the scene inactive first, and AVKit opens
-    /// the window only for a player still playing as the app leaves the
-    /// foreground; pausing here left it nothing to carry. Holding is safe because
-    /// the background step still pauses unless a window (or AirPlay) took over.
-    ///
-    /// The iPad app on a Mac never holds: its window goes inactive whenever
-    /// another app is in front and reaches the background only when hidden, so
-    /// a hold there would keep playing behind other apps with no background step
-    /// to stop it.
+    /// Siri can briefly deactivate tvOS. iOS auto-PiP needs playback until backgrounding; an
+    /// inactive iPad window on Mac may never background.
     nonisolated static func sceneInactivityAction(
         isTV: Bool, automaticPictureInPictureArmed: Bool, isiOSAppOnMac: Bool
     ) -> SceneInactivityAction {
@@ -2897,10 +2383,9 @@ public final class PlayerViewModel {
                 endTemporarySpeedBoost()
                 HandoffDiagnostics.emit("session SUSPEND_DEFERRED vm=\(instanceID) reason=automatic-pip")
             }
-            // No pause, so the engine's audio-interruption resume stays armed.
             progressReporter.emitCheckpoint(includingPaused: true)
-            // The clock-reset snapshot is a tvOS engine-teardown recovery; on iOS
-            // an inactive-only round trip must not be mistaken for one.
+            // Capture clock reset only on tvOS. Inactivity alone on iOS does not imply
+            // engine teardown.
             if isTV { foregroundReload.captureBeforeInactivity() }
         case .suspend:
             suspendForBackground()
@@ -2924,14 +2409,8 @@ public final class PlayerViewModel {
     }
     #endif
 
-    /// Handles the app leaving the foreground (TV Home button, sleep, or app
-    /// switcher) — a path that never fires the view's `onDisappear`/`stop()`. It
-    /// first takes a durable checkpoint at the **live** position (while still
-    /// playing, so the checkpoint guard passes), then **pauses** the engine so audio
-    /// doesn't keep decoding/playing in the background until the OS suspends the
-    /// process. Deliberately one-way: returning to the foreground leaves playback
-    /// paused so the user resumes intentionally, rather than audio springing back
-    /// to life on its own.
+    /// Checkpoint even when background playback can continue. Otherwise pause until the viewer
+    /// explicitly resumes.
     public func suspendForBackground() {
         #if os(iOS)
         automaticPiP.cancel()
@@ -2939,11 +2418,6 @@ public final class PlayerViewModel {
         endTemporarySpeedBoost()
         progressReporter.emitCheckpoint(includingPaused: true)
         #if os(iOS)
-        // A PiP window or an AirPlay receiver is still showing this video, so
-        // leaving the foreground is not a reason to stop. Pausing here froze the
-        // PiP window the instant it became useful and stopped an AirPlay stream
-        // the moment the phone was put down. The checkpoint above still runs, so
-        // resume position stays correct either way.
         if (playbackSettings.backgroundAudio && phase == .ready)
             || controls.externalDisplayActive
             || pictureInPictureEngine?.continuesPlaybackInBackground == true {
@@ -2957,19 +2431,15 @@ public final class PlayerViewModel {
         }
         #endif
         foregroundReload.captureBeforeSuspension()
-        // Key off intent, not `engine.isPaused`: if we mean to be playing (even
-        // while the engine is mid post-seek settle), pause for real — this also
-        // routes through `cancelResumeConfirm()` so a recovery loop can't wake the
-        // engine back up as the app suspends.
+        // Pause by intent even at transient rate zero so post-seek recovery cannot wake
+        // playback during suspension.
         if intendsPlayback {
             applyPaused(true, origin: .sceneSuspension)
         }
     }
 
-    /// Marks a genuine tvOS background entry. AetherEngine intentionally tears
-    /// down its AVPlayer item, loopback HLS server, demuxer, and decode session on
-    /// this transition, so a later `.active` phase must rebuild rather than call
-    /// `play()` on the empty player shell.
+    /// A real tvOS background transition tears down AetherEngine's media pipeline. Returning
+    /// requires a rebuild, not just Play.
     public func didEnterBackground() {
         isInBackground = true
         #if os(iOS)
@@ -2991,7 +2461,6 @@ public final class PlayerViewModel {
         }
         endTemporarySpeedBoost()
         progressReporter.emitCheckpoint(includingPaused: true)
-        // The deadline belongs to the scene, even if the playing rendition changes.
         automaticPiP.waitForStart { [weak self] in
             guard let self, self.isInBackground, !self.didStop else { return }
             self.suspendForBackground()
@@ -3001,17 +2470,15 @@ public final class PlayerViewModel {
     public func externalPlaybackChanged(continuing: Bool, whileAppInBackground: Bool) {
         controls.presentation.systemPresentationActive = continuing
         automaticPiP.cancel()
-        // Restoration also ends the window, but must not pause the returning player.
+        // Restoring the app also ends the PiP window but must not pause the returning
+        // player.
         guard !continuing, whileAppInBackground, isInBackground, !didStop else { return }
         suspendForBackground()
     }
     #endif
 
-    /// Restores an engine after a real background round-trip while preserving the
-    /// user's paused state. No provider re-resolve or playback lifecycle report is
-    /// emitted: Plex, Jellyfin, and file-share sources all recover through the same
-    /// engine seam at their existing position and session URL. Driven by
-    /// ``ForegroundReloadCoordinator``.
+    /// Recover the existing playback session and pause intent, without a fresh provider
+    /// resolution or duplicate lifecycle report.
     public func resumeAfterBackground() async {
         #if os(iOS)
         automaticPiP.cancel()
@@ -3039,10 +2506,8 @@ public final class PlayerViewModel {
         requestSeek(to: chapter.start, origin: "chapter")
     }
 
-    /// Listens to the playing audio (the engine's decoded-audio tap, not
-    /// the microphone) and keeps the song card on the song Shazam hears, so
-    /// the Info card can show it. Restarts its tap when a reload ends the old one,
-    /// and starts over on every seek (see `requestSeek`).
+    /// Use decoded playback audio, never the microphone. Restart after seeks and replace taps
+    /// that end on reload.
     @ObservationIgnored private lazy var songWatch = SongRecognitionLifecycle(model: controls.songRecognition)
 
     private func startSongWatch() {
@@ -3060,10 +2525,6 @@ public final class PlayerViewModel {
         songWatch.stop(clear: clear, preserveAvailability: preserveAvailability)
     }
 
-    /// Requests a committed seek. Coalesces rapid presses and defers the engine
-    /// commit; owned by ``SeekScrubCoordinator``. See that type for the full
-    /// coalescing / resume-confirm semantics. `origin` names the caller in the
-    /// persistent playback trace, so an unexpected jump (issue #61) is traceable.
     public func requestSeek(to seconds: TimeInterval, origin: String = "transport") {
         requestSeek(to: seconds, origin: origin, immediately: false)
     }
@@ -3080,13 +2541,12 @@ public final class PlayerViewModel {
         )
         seekCoordinator.requestSeek(to: seconds, immediately: immediately)
         foregroundReload.noteUserSeek(to: controls.pendingSeekTarget ?? seconds)
-        // What was heard before the jump belongs to another part of the film.
         stopSongWatch(preserveAvailability: true)
         nowPlaying?.refresh()
     }
 
-    /// Legacy direct-seek path retained for callers (e.g. resume on load) that
-    /// want a one-shot await. New transport input goes through `requestSeek`.
+    /// Await a single seek here. Transport input uses requestSeek to coalesce repeated
+    /// commands.
     public func seek(to seconds: TimeInterval) async {
         resumeRewindTarget = nil
         endTemporarySpeedBoost()
@@ -3099,8 +2559,8 @@ public final class PlayerViewModel {
 
     // MARK: Live tunables (engine fan-out)
 
-    /// Starts a nonpersisting, at-most-2× hold override only on moving playback.
-    /// Returns the supported effective rate, or nil when no speedup is possible.
+    /// Hold temporarily speeds up moving playback to at most 2×. Return the actual rate or nil
+    /// if no boost is possible.
     @discardableResult
     public func beginTemporarySpeedBoost() -> Double? {
         guard phase == .ready, intendsPlayback, !didStop, !didReachNaturalEnd,
@@ -3124,7 +2584,7 @@ public final class PlayerViewModel {
         return rate
     }
 
-    /// Idempotent cancellation. Never restores a rate onto a replacement load.
+    /// Never restore the old rate onto a replacement load.
     public func endTemporarySpeedBoost() {
         guard let boost = temporarySpeedBoost else { return }
         temporarySpeedBoost = nil
@@ -3141,7 +2601,6 @@ public final class PlayerViewModel {
     }
 
     public func setPlaybackSpeed(_ rate: Double) {
-        // An explicit selection supersedes the hold; its later release is inert.
         temporarySpeedBoost = nil
         let clamped = max(0.25, min(engine.maximumPlaybackSpeed, rate))
         controls.playbackSpeed = clamped
@@ -3190,18 +2649,12 @@ public final class PlayerViewModel {
         let clamped = max(-10, min(10, seconds))
         controls.subtitleDelaySeconds = clamped
         engine.setSubtitleDelay(clamped)
-        // The overlay applies the same offset to its cue timeline. AVPlayer can't
-        // shift an injected sidecar, so when our overlay owns the track this is
-        // what actually makes "Subtitle delay" work for text subtitles.
+        // AVPlayer cannot shift an injected sidecar. Apply the offset to the overlay's cue
+        // timeline.
         liveSubtitles.offset = clamped
     }
 
-    /// Mirrors whether the overlay owns the active *primary* subtitle into the
-    /// controls model. The in-player "Sync" control is gated on this: app-side
-    /// ``LiveSubtitleModel/offset`` only shifts the on-screen track when the
-    /// overlay drives it (sidecar timeline or engine live-feed), so the chip is
-    /// hidden for subtitles-off and player-drawn embedded text. Call after any
-    /// change to the primary overlay stream.
+    /// Recheck Sync availability whenever the primary overlay stream changes.
     private func refreshSubtitleDelayAvailability() {
         controls.subtitleDelayAdjustable = liveSubtitles.supportsPrimaryTimingOffset
     }
@@ -3211,13 +2664,8 @@ public final class PlayerViewModel {
         engine.setDialogEnhanceEnabled(enabled)
     }
 
-    /// Applies a subtitle **appearance** edit from the in-player Style screen.
-    /// Updates the live overlay for instant preview, keeps the controls mirror
-    /// (which the editor binds) in sync, pushes the look to the engine so a
-    /// natively-drawn embedded track (AVPlayer `textStyleRules`) restyles live too,
-    /// and notifies the host so the new look is persisted to the profile's
-    /// appearance store. Kept as the single funnel so live preview and persistence
-    /// can never drift apart.
+    /// Route edits through one path so live overlay, native style, editor and saved profile
+    /// stay in sync.
     public func applySubtitleStyle(_ newStyle: SubtitleStyle) {
         style = newStyle
         liveSubtitles.style = newStyle
@@ -3226,17 +2674,12 @@ public final class PlayerViewModel {
         onSubtitleStyleChanged(newStyle)
     }
 
-    /// Toggles play/pause from the custom transport, keeping `controls` and the
-    /// server report in sync.
     public func togglePlayPause() {
-        // Toggle from our own intent, NOT `engine.isPaused`: during the post-seek
-        // recovery window the engine can transiently report paused while we're
-        // actively driving it back to playing. Reading the engine here would make
-        // a user's "pause" press compute `setPaused(false)` and re-play instead.
+        // Toggle intent, not engine state. During seek recovery a transient pause would
+        // invert the viewer's command.
         applyPaused(intendsPlayback, origin: .transport)
     }
 
-    /// Presentation-driven pauses (for example, the version chooser) aren't viewer pauses.
     public func setPaused(_ paused: Bool) {
         applyPaused(paused, origin: .presentation)
     }
@@ -3273,9 +2716,6 @@ public final class PlayerViewModel {
                 + " fromPaused=\(!intendsPlayback) paused=\(paused) loading=\(phase == .loading)"
                 + " engineReady=\(engine.status == .ready) enginePaused=\(engine.isPaused)"
         )
-        // This is the one funnel for genuine play/pause intent — record it before
-        // anything else so every resume/transport decision has a truthful signal
-        // that the engine's transient post-seek pause can't corrupt.
         let viewerCommand = origin == .transport || origin == .systemCommand
         if !viewerCommand || !canRewindOnResume {
             resumeRewindTarget = nil
@@ -3297,16 +2737,14 @@ public final class PlayerViewModel {
             engine.pause()
             stopSongWatch(clear: false)
         } else if let target = resumeRewindTarget {
-            // Keep the engine paused until the seek lands. The coordinator resumes
-            // only if Play is still the latest intent.
+            // Stay paused through the rewind. Resume only if Play is still the latest
+            // intent when the seek lands.
             requestSeek(to: target, origin: "resume-rewind", immediately: true)
         } else {
             engine.play()
             startSongWatch()
         }
-        // A user pause means "no progress" is expected — don't let the stall
-        // watchdog misfire, and stop any post-seek resume nudging so we don't
-        // race the pause back to playing.
+        // An intentional pause is neither a stall nor a reason to retry resume.
         if paused {
             engineHandoff.cancelWatchdog()
             seekCoordinator.cancelResumeConfirm()
@@ -3323,15 +2761,12 @@ public final class PlayerViewModel {
         return true
     }
 
-    /// Guards against a double teardown: `PlayerView` may call `stop()` itself on
-    /// an HDR-aware dismiss (to start the SDR switch behind the veil) and then the
-    /// view's `onDisappear` fires a second `stop()` once it's torn down. Without
-    /// this the server would get two `.stop` reports for one playback.
+    /// HDR dismissal and disappearance can both call stop. They must share teardown and send
+    /// only one server stop report.
     private var didStop = false
     private var stopTask: Task<Void, Never>?
-    /// Natural EOF can zero an engine's current time before dismissal. Only that
-    /// path falls back to the furthest observed point; manual exits save the actual
-    /// current position so rewinding intentionally moves the resume point backward.
+    /// Natural EOF can reset the clock to zero. Only then use the furthest position; manual
+    /// exits must preserve intentional rewinds.
     private var didReachNaturalEnd = false
 
     private func currentResumePosition() -> TimeInterval {
@@ -3344,8 +2779,6 @@ public final class PlayerViewModel {
         return max(0, engine.furthestObservedPosition)
     }
 
-    /// Call when leaving playback: report a final stop so the server records the
-    /// resume point, then tear the engine down.
     public func stop(preserveDisplayMode: Bool = false, advancingTo episode: MediaItem? = nil) async {
         controls.audioSyncAdjustment.cancel()
         if let stopTask {
@@ -3353,9 +2786,6 @@ public final class PlayerViewModel {
             return
         }
         guard !didStop else { return }
-        // A committed handoff during the final credits finishes the outgoing
-        // episode even when long credits begin before the percentage cutoff.
-        // The provider stop and tracker samples still carry the real clock.
         let finishedAtCredits = playlistContext == nil && episode != nil && episode?.id == nextEpisode?.id
             && episode?.sourceAccountID == nextEpisode?.sourceAccountID && controls.isInTerminalCredits
         stopSongWatch()
@@ -3369,10 +2799,6 @@ public final class PlayerViewModel {
                 + " session=\(HandoffDiagnostics.correlationID(request?.playSessionID))"
                 + " naturalEnd=\(didReachNaturalEnd) shouldDismiss=\(shouldDismiss) pendingNext=\(pendingNextEpisode != nil)"
         )
-        // How many references are outstanding as the player shuts down. 1 means
-        // only the caller holds it (it will deallocate); a higher number counts
-        // the extra owners keeping it alive, which is what the lifecycle log
-        // shows happening on iOS.
         PlaybackTrace.note("stop() teardown curr=\(String(format: "%.2f", engine.currentTime)) shouldDismiss=\(shouldDismiss) pendingNext=\(pendingNextEpisode != nil) isSeeking=\(controls.isSeeking)")
         didStop = true
         #if os(iOS)
@@ -3398,9 +2824,7 @@ public final class PlayerViewModel {
         engine.onChaptersChanged = nil
         prefetchTask?.cancel()
         prefetchTask = nil
-        // Cancel the next-episode prefetch; its session (if any) is released
-        // below, after the current engine is silenced, so cleanup never delays
-        // stopping playback.
+        // Cancel prefetch now, but release its session only after the engine is silent.
         nextEpisodeCoordinator.cancelPrefetch()
         nextEpisodeCoordinator.clearFirstFrameWait()
         progressReporter.cancel()
@@ -3412,10 +2836,8 @@ public final class PlayerViewModel {
         seekCoordinator.cancelAll()
         subtitleAcquisition.cancelAll()
         subtitleOverlay.cancelAll()
-        // Silence the engine *before* the final server report. The report is a
-        // network round-trip that can take a second or two; stopping first means
-        // leaving the player never keeps playing audio while it completes. Grab
-        // the resume position up front since the engine is torn down here.
+        // Capture the position before teardown and silence the engine before awaiting the
+        // final server report.
         let finalPosition = didReachNaturalEnd
             ? max(engine.furthestObservedPosition, engine.currentTime)
             : suspendedPosition ?? currentResumePosition()
@@ -3424,17 +2846,13 @@ public final class PlayerViewModel {
             position: finalPosition, engineDuration: finalDuration ?? 0, itemRuntime: nil
         )
         engine.stop(preserveDisplayMode: preserveDisplayMode)
-        // Network-file engines retain their resolved source so teardown can await
-        // every SMB cursor/session close. Without this, leaving playback releases
-        // the source only when the engine deinitializes; a quick second playback
-        // can race that asynchronous cleanup and fail until the app restarts.
-        // Teardown is owned by the player, not the presentation task that may be
-        // cancelled during an episode handoff. Repeated callers join this task.
+        // The player owns teardown across presentation cancellation. Join repeated stops
+        // and await SMB cursor and session closure before another playback can race
+        // cleanup.
         let task = Task { @MainActor [self] in
             await engine.drainTransport()
             await maintenance?.value
             await streamingSwitchTask?.value
-            // Drain orphaned prefetches after silencing the outgoing engine.
             await nextEpisodeCoordinator.releaseOrphanedPrefetchIfNeeded()
             if let unadopted = adoptedResolved {
                 adoptedResolved = nil
@@ -3469,39 +2887,29 @@ public final class PlayerViewModel {
 
     // MARK: - View / diagnostics access
 
-    /// The live `AVPlayer` backing the active (native) engine, exposed for the
-    /// AVFoundation-specific diagnostics sampler and the system player view.
-    /// Returns `nil` for a non-AVFoundation engine (diagnostics is best-effort).
     public var player: AVPlayer? { (engine as? NativeVideoEngine)?.underlyingPlayer }
     public var diagnosticsPlayer: AVPlayer? { player ?? engine.nowPlayingPlayer }
 
     #if os(iOS)
-    /// The active engine when it can present Picture in Picture, else nil.
-    /// Re-read after an engine hand-off: routing can swap engines mid-session,
-    /// and a PiP controller bound to the previous one presents nothing.
+    /// Rebind PiP after an engine swap. A controller attached to the old engine presents
+    /// nothing.
     public var pictureInPictureEngine: (any PictureInPicturePresentingEngine)? {
         engine as? any PictureInPicturePresentingEngine
     }
 
-    /// The AirPlay receiver showing this video, when one is.
     public var externalPlaybackRouteName: String? {
         pictureInPictureEngine?.externalPlaybackRouteName
     }
     #endif
 
-    /// Live engine telemetry (dropped frames / FPS / bitrate) for diagnostics.
-    /// `nil` on the native engine (the sampler uses the AVPlayer access log); the
-    /// Plozzigen engines vend it so those fields aren't blank.
+    /// Native playback supplies telemetry through AVPlayer's access log rather than this engine
+    /// feed.
     public var engineLiveTelemetry: EngineLiveTelemetry? { engine.liveTelemetry }
 
-    /// Engine-probed source facts (real dynamic range / audio / dimensions),
-    /// authoritative for sources with no provider metadata (SMB). Native
-    /// playback can supply the confirmed audible option's facts independently.
+    /// Engine probes supply facts missing from provider metadata on shares. Native playback can
+    /// confirm the audible option independently.
     public var engineProbedFacts: EngineProbedSourceFacts? { engine.probedSourceFacts }
 
-    /// A stable identity for the active player instance, so views can restart
-    /// player-bound work (e.g. the diagnostics sampler) when the transcode
-    /// fallback swaps in a new player.
     public var playerInstanceID: ObjectIdentifier? {
         player.map(ObjectIdentifier.init)
     }
@@ -3509,36 +2917,23 @@ public final class PlayerViewModel {
     public var availableSubtitleTracks: [MediaTrack] { request?.subtitleTracks ?? [] }
     public var availableAudioTracks: [MediaTrack] { request?.audioTracks ?? [] }
 
-    /// Whether the active stream is being transcoded by the server (vs direct
-    /// play). Read by the playback diagnostics overlay.
     public var isTranscoding: Bool { request?.isTranscoding ?? false }
 
-    /// How the server is delivering the active stream (direct play / remux /
-    /// transcode). When Plozzigen is the active engine, it overrides the provider's
-    /// mode since Plozzigen reads original bytes directly (not a server transcode).
     public var deliveryMode: PlaybackDiagnostics.PlaybackMode {
         if currentEngineKind == .plozzigen { return .plozzigen }
         return request?.deliveryMode ?? .unknown
     }
 
-    /// Provider source facts (codec/HDR/channels/…) for the playing item, used
-    /// to populate the playback diagnostics overlay.
     public var sourceMetadata: MediaSourceMetadata? { request?.sourceMetadata }
 
-    /// Which backend (Plex / Jellyfin) resolved the active playback.
     public var sourceProvider: ProviderKind? { request?.sourceProvider }
     public var serverName: String? { request?.serverName }
 
-    /// The URL AVPlayer is actually playing, used for the diagnostics "Stream"
-    /// transport row.
     public var diagnosticsStreamURL: URL? { request?.streamURL }
-    /// Provider-supplied basename of the selected source media file.
     public var diagnosticsSourceFileName: String? { request?.sourceFileName }
 
-    /// Device/display/audio capabilities used for routing and diagnostics.
     public var mediaCapabilities: MediaCapabilities { capabilities }
 
-    /// Scrubbing-preview source for the playing item, if the server has previews.
     public var scrubPreview: ScrubPreviewSource? { request?.scrubPreview }
 
     public func makeScrubPreviewCoordinator() -> ScrubPreviewCoordinator? {
@@ -3549,13 +2944,8 @@ public final class PlayerViewModel {
         )
     }
 
-    /// On-device scrub stills for an item whose server supplied no usable
-    /// previews (e.g. Plex with "Generate video preview thumbnails" off), decoded
-    /// from the original file the way Infuse does. The server's own previews
-    /// still win; these are also the fallback when an advertised Plex BIF turns
-    /// out to be missing. `nil` when the stream is a reduced-quality rendition
-    /// (extra ranged reads would compete with it) or the item is playing from a
-    /// local download with no remote original to read.
+    /// Prefer server previews. Fall back to original-file stills if unavailable, but avoid
+    /// competing range reads on reduced-quality streams or local downloads.
     public func makeGeneratedScrubStills() -> (any ScrubStillExtracting)? {
         guard let request,
               request.streamingOptions.map({ $0.quality == .original }) ?? true,
@@ -3568,17 +2958,12 @@ public final class PlayerViewModel {
         return makeExtractor(source) { [weak self] in self?.engine }
     }
 
-    /// The active engine, exposed so the shared transport overlay can drive
-    /// playback (play/pause/seek/state/tracks) and host the engine's bare video
-    /// surface — without knowing the concrete engine type.
     public var videoEngine: any VideoEngine { engine }
 
     public var engineDisplayName: String { engine.displayName }
 
     // MARK: - Custom transport configuration
 
-    /// Seeds the transport overlay with title/subtitle/duration facts when a
-    /// stream resolves, so the controls are correct from the first frame.
     private func configureControls(for request: PlaybackRequest) {
         let subject = cinemaSession?.current?.advertised ?? request.item
         let lines = Self.titleLines(for: subject)
@@ -3608,10 +2993,6 @@ public final class PlayerViewModel {
         controls.intendsPause = false
     }
 
-    /// The transport's two title lines, Apple-TV style. For episodes the SERIES
-    /// is the prominent (primary) line and the episode rides above it as the
-    /// secondary line "S1, E2 • Episode Title". For movies (and anything without
-    /// a parent series) the item's own title is primary with no secondary line.
     private static func titleLines(for item: MediaItem) -> (primary: String, secondary: String) {
         guard let series = item.parentTitle, !series.isEmpty else {
             return (item.title, "")
@@ -3634,8 +3015,6 @@ public final class PlayerViewModel {
         return (series, secondary)
     }
 
-    /// Compact season/episode tag for the Info card metadata row (e.g. "S2 · E7").
-    /// Empty for movies and anything without episode numbering.
     private static func episodeTag(for item: MediaItem) -> String {
         if let season = item.seasonNumber, let episode = item.episodeNumber {
             return "S\(season) · E\(episode)"
@@ -3648,7 +3027,6 @@ public final class PlayerViewModel {
 
     // MARK: - Track selection (custom player menu)
 
-    /// Selects an audio track from the menu. Owned by ``SubtitleTrackController``.
     public func selectAudioOption(id: Int) {
         if streamingOptions != nil, let request, request.serverRenditionAudioOptions != nil,
            let track = request.audioTracks.first(where: { $0.id == id }) {
@@ -3659,10 +3037,6 @@ public final class PlayerViewModel {
         subtitleController.selectAudioOption(id: id)
     }
 
-    /// Selects a subtitle track, or turns subtitles off (`PlayerTrackOption.offID`).
-    /// `userInitiated` is `true` for a real menu pick (remembered for the series)
-    /// and `false` for the programmatic load-time default. Owned by
-    /// ``SubtitleTrackController``.
     public func selectSubtitleOption(id: Int, userInitiated: Bool = true) {
         let burned = request?.burnedInSubtitleTrackID
         if request?.isTranscoding == true, burned != id,
@@ -3670,15 +3044,15 @@ public final class PlayerViewModel {
             var snapshot = subtitleController.streamSnapshot()
             let chosen = subtitleController.subtitleTrack(id: id)
             guard id == PlayerTrackOption.offID || chosen != nil else { return }
-            // Plex prepares the selected embedded text rendition at session start.
-            // Sidecars and an already-prepared rendition can still switch locally.
+            // Plex prepares embedded text at session start. Sidecars and an
+            // already-prepared rendition can switch locally.
             let needsPlexTextRendition = request?.sourceProvider == .plex
                 && chosen != nil && chosen?.deliverySource == nil
                 && request?.streamingOptions?.subtitleTrack?.id != chosen?.id
             if burned != nil || snapshot.primary?.isBitmapSubtitle == true || chosen?.isBitmapSubtitle == true
                 || needsPlexTextRendition {
-                // A legacy server fallback has no quality policy yet. Keep it
-                // transcoding rather than retrying the original that just failed.
+                // A server fallback may have no quality policy yet. Preserve
+                // transcoding rather than retrying the failed original.
                 if streamingOptions == nil {
                     streamingQuality.options = .init(quality: .original, forceTranscoding: true)
                 }
@@ -3697,17 +3071,14 @@ public final class PlayerViewModel {
 
     // MARK: - Dual (secondary) subtitle
 
-    /// Selects the second (dual) subtitle track, or turns the second line off
-    /// (`PlayerTrackOption.offID`). Owned by ``SubtitleTrackController``.
     public func selectSecondarySubtitleOption(id: Int) {
         subtitleController.selectSecondarySubtitleOption(id: id)
     }
 
     // MARK: - Subtitle search & download (manual + auto)
 
-    /// Manually search the server's subtitle source for the given language (or the
-    /// profile's preferred language when `nil`), honouring the SDH/Forced
-    /// preference. Publishes results to `controls.subtitleDownload.state`.
+    /// Nil uses the profile's preferred language. Manual search honors SDH and forced
+    /// preferences.
     public func searchRemoteSubtitles(language: String? = nil) {
         guard !didStop, phase == .ready, request != nil, !OfflineMode.shared.isEnabled else { return }
         subtitleAcquisition.search(
@@ -3717,8 +3088,6 @@ public final class PlayerViewModel {
         )
     }
 
-    /// Re-runs the last manual search (used after the viewer flips the per-search
-    /// SDH/Forced toggle so the results reflect the new preference).
     public func refreshRemoteSubtitleSearch() {
         guard !didStop, phase == .ready, request != nil, !OfflineMode.shared.isEnabled else { return }
         subtitleAcquisition.refreshSearch(
@@ -3727,37 +3096,26 @@ public final class PlayerViewModel {
         )
     }
 
-    /// Downloads the chosen remote subtitle onto the server, then hot-loads it into
-    /// the running player so it appears immediately (no replay needed).
     public func downloadAndLoadRemoteSubtitle(_ subtitle: RemoteSubtitle) {
         guard !didStop, phase == .ready, request != nil, !OfflineMode.shared.isEnabled else { return }
         subtitleAcquisition.download(subtitle, preference: behavior.searchPreference)
     }
 
-    /// If auto-download is enabled and the item lacks a suitable subtitle in the
-    /// preferred language, kicks off a detached background search+download so the
-    /// server fetches one — then hot-loads it into the running session if it
-    /// arrives in time. Best-effort; never blocks play.
+    /// Missing-subtitle lookup must not delay playback. Apply a late result only to the active
+    /// session.
     private func startAutoSubtitleDownloadIfNeeded(request: PlaybackRequest) {
         guard !didStop, phase == .ready, !request.usesUnidentifiedDiscTimeline,
               !request.suppressOrdinaryWatchReporting, !OfflineMode.shared.isEnabled,
               subtitleAcquisition.canSearch else { return }
-        // Per-content-type rule decides whether to auto-download, the language to
-        // fetch, and forced-vs-full preference — so "auto-download a missing match
-        // for anime only" works. For un-overridden categories the rule already
-        // mirrors the caption base (`autoDownloadSubtitles`), so gate solely on the
-        // resolved rule: ORing the global flag back in would make a category
-        // override that sets `autoDownloadIfMissing: false` (e.g. movies) unable to
-        // turn the behaviour off while the profile-wide toggle is on.
+        // The resolved category rule already includes profile defaults. Reapplying the
+        // global toggle would defeat explicit opt-outs.
         let rule = effectiveSubtitleRule(for: request.item)
-        // No point fetching a subtitle the viewer won't see: "Off" suppresses the
-        // background download just as it suppresses the on-load selection.
         guard rule.mode != .off, rule.autoDownloadIfMissing else { return }
         let language = rule.preferredLanguage ?? behavior.resolvedPreferredLanguage
         guard let language, !language.isEmpty else { return }
         guard stillNeedsSubtitle(language: language, mode: rule.mode, preference: behavior.searchPreference) else { return }
-        // The SDH/Forced accessibility preference applies to auto-download too, with
-        // the content-type mode as the source of truth for the forced-only gate.
+        // Apply the SDH preference to auto-download while leaving forced-only eligibility
+        // to the category mode.
         subtitleAcquisition.autoDownload(
             language: language, mode: rule.mode, preference: behavior.searchPreference
         )
@@ -3877,10 +3235,8 @@ extension PlayerViewModel: SubtitleOverlayLoaderHost {
         subtitleController.loadTrackOptions()
     }
 
-    /// Rebuilds the track menus after an in-app language change. Their rows name
-    /// languages ("Japanese", "Japonés"), and those names are baked in when the
-    /// menu is built — so unlike ordinary SwiftUI copy they do not re-resolve on
-    /// their own.
+    /// Track language names are resolved when menus are built. SwiftUI cannot relocalize them
+    /// on its own.
     public func refreshTrackMenusForLanguageChange() {
         subtitleController.loadTrackOptions()
     }
@@ -3974,9 +3330,8 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
     var handoffRequest: PlaybackRequest? { request }
     var handoffItemID: String { itemID }
     var handoffStartPositionOverride: TimeInterval? { startPositionOverride }
-    /// The HDR range whose Plozzigen criteria a fresh-engine retry should keep
-    /// applied across the swap (only when the authoritative range is HDR), so the
-    /// panel doesn't flap out of HDR/DV between the failed attempt and its retry.
+    /// Preserve only confirmed HDR criteria across a retry to prevent the panel switching to
+    /// SDR and back.
     var handoffPreservedRetryRange: SourceDynamicRange? {
         effectiveDynamicRange.authoritativeRange?.isHDR == true
             ? effectiveDynamicRange.authoritativeRange
@@ -4129,7 +3484,7 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
             : engine.hasPresentedVideoFrame ? .playback : .opening
         let route = stage == .preparation ? nil : engine.diagnosticRoute
         let pipeline = stage == .preparation ? nil : PlaybackPipelineSnapshot(engine.liveTelemetry)
-        // Pin the failing item and attempt before a retry or teardown replaces either.
+        // Capture the failed item and attempt before retry or teardown replaces either.
         let item = stage == .preparation ? nil : engine.nowPlayingPlayer?.currentItem
         let initialEvidence = PlaybackFailureEvidence(
             route: route, firstFrameReady: stage == .playback,
@@ -4155,8 +3510,8 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
 
     func upNextDidPresentFirstFrame() {
         guard !didStop, let request else { return }
-        // Demux can report zero embedded tracks before Plozzigen is ready. No
-        // further track-change event is guaranteed for a sidecar-only title.
+        // Demux may report no embedded tracks before readiness. A sidecar-only title may
+        // never send another track event.
         if currentEngineKind == .plozzigen {
             subtitleController.applyInitialSubtitleSelectionIfReady(for: request)
         }
@@ -4269,10 +3624,8 @@ extension PlayerViewModel: VideoNowPlayingHost {
     }
 
     func nowPlayingSetPaused(_ paused: Bool) {
-        // On tvOS this is where the Siri Remote's Play/Pause lands while video
-        // plays, so it is viewer input like a press: drop it if it echoes a press
-        // already applied, and let the transport reveal and restart its countdown
-        // once the intent is in place (see `RemotePlayPauseInput`).
+        // A tvOS remote press can also arrive as a system command. Apply it once and reveal
+        // the transport only after intent changes.
         guard controls.remotePlayPause.admit(.systemCommand) else { return }
         if applyPaused(paused, origin: .systemCommand) {
             controls.remotePlayPause.onSystemCommand?()
@@ -4289,8 +3642,8 @@ extension PlayerViewModel: VideoNowPlayingHost {
         #endif
     }
 
-    /// Another session took Now Playing. Not viewer input, so it never reveals
-    /// the transport or counts as a press's echo.
+    /// Losing Now Playing to another session is not viewer input. Do not reveal controls or
+    /// count it as a duplicate press.
     func nowPlayingResigned() { applyPaused(true, origin: .systemResign) }
 
     func nowPlayingSeek(to seconds: TimeInterval) { requestSeek(to: seconds, origin: "now-playing") }

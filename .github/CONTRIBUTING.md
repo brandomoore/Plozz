@@ -277,8 +277,16 @@ tools/run-focus-tests.sh -only-testing:PlozzFocusTests/DetailPrimaryFocusHostedT
 ```
 
 The package runner takes test target names; omitting them runs its full matrix.
-Both examples target tvOS simulators. iOS presentation coverage is separate;
-see the [testing policy](../docs/testing-policy.md) for runners and selection.
+Both examples target tvOS simulators. CI also requires fixture-backed tests
+in the iPhone and Mac app hosts. Run those selections locally with:
+
+```bash
+PLOZZ_SIM_ID="$IPHONE_UDID" python3 tools/ci-hosted.py ios
+XCODE_XCCONFIG_FILE="$PWD/.github/actions/ci-prepare/mac-tests.xcconfig" python3 tools/ci-hosted.py macos
+```
+
+These selections exclude live accounts and interactive desktop checks. See
+the [testing policy](../docs/testing-policy.md) for other runners and selection.
 Do not use desktop `swift test` for this Apple-platform package.
 
 Report exact commands and pass/fail/skip results, plus a short manual recipe:

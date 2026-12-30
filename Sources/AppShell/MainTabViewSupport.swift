@@ -21,8 +21,8 @@ import AniListService
 import MALService
 import LastFmService
 
-/// An empty enabled-source set is valid. Only genuinely untagged items may use
-/// the primary account; a missing explicit source must never change servers.
+/// Only an untagged item may fall back to the primary account. A missing explicit source must never
+/// redirect to another server.
 func resolveProvider(_ accountID: String?, in accounts: [ResolvedAccount]) throws -> any MediaProvider {
     let account: ResolvedAccount?
     if let accountID {
@@ -37,20 +37,10 @@ func resolveProvider(_ accountID: String?, in accounts: [ResolvedAccount]) throw
     return account.provider
 }
 
-/// Resolves a specific account id to its provider, or `nil` when that account is
-/// no longer signed in. Used by the detail page to fetch a merged title's
-/// *alternate* servers' versions/watch-state for the server picker — a missing
-/// account simply drops that source rather than falling back to another server.
 func resolveOptionalProvider(_ accountID: String, in accounts: [ResolvedAccount]) -> (any MediaProvider)? {
     accounts.first(where: { $0.account.id == accountID })?.provider
 }
 
-/// Legacy Seerr-only provider. Production Featured uses `makeHeroDiscoveryProvider`.
-/// Builds trending
-/// titles (movies + TV) that may live outside the user's library. Returns `[]`
-/// when Seerr is unconfigured or the fetch fails, so the `.featured` hero source
-/// stays inert until a server is connected — exactly the seam `HeroCurator`
-/// expects.
 func makeHeroFeaturedProvider(
     seer: SeerService,
     accounts: [ResolvedAccount],
@@ -109,10 +99,6 @@ func makeHeroDiscoveryProvider(
     }
 }
 
-/// Maps a `SeerRequestOutcome` to the provider-agnostic `MediaRequestActionResult`
-/// the detail page consumes, translating failure reasons into TV-friendly copy
-/// (with the acting user's name where it clarifies *whose* limit/permission).
-/// `actingName` is the mapped Seerr user, or `nil` when requesting as admin.
 func seerRequestResult(_ outcome: SeerRequestOutcome, actingName: String?) -> MediaRequestActionResult {
     switch outcome {
     case let .successElsewhere(message):
@@ -164,18 +150,11 @@ func seerRequestResult(_ outcome: SeerRequestOutcome, actingName: String?) -> Me
                 message: .copy("Couldn’t reach the Seerr server. Check your connection and try again.")
             )
         case let .unknown(message):
-            // `map`, not `?? ""`: with no server message the alert should have no
-            // body at all, rather than an empty one under the title.
             return .failure(title: "Request Failed", message: message.map { .serverText($0) })
         }
     }
 }
 
-/// Builds the Home hero's provider-agnostic Random source fetcher: given a set of
-/// already-resolved library descriptors (selected from Home's loaded catalog), it
-/// fetches randomly sorted pages through each source with bounded concurrency.
-/// Home carries each library's kind into this seam, so Random no longer repeats a
-/// `provider.libraries()` request before it can issue the typed item query.
 func makeHeroRandomProvider(
     accounts: [ResolvedAccount],
     hideWatched: Bool,
@@ -239,14 +218,8 @@ private func makeHeroWatchStateFetcher(
     }
 }
 
-/// A light re-enrichment of an already-curated hero set's watch-state — bounded
-/// per-item provider lookups, no Seerr/random re-fetch and no artwork re-validation.
-/// Backs `HomeView`'s external-refresh fast path so a warmed identity index or a
-/// cross-device watch drops a now-seen title without the full re-curate that
-/// profiling showed drove multi-second stalls while browsing. A no-op passthrough
-/// when Hide Watched is off (nothing to re-check). The enricher consults
-/// `identitySources` only for ordinary library/legacy candidates; discovery-tagged
-/// items retain the verified-copy boundary established by `HeroDiscoveryRuntime`.
+/// Discovery cards may use only live-verified copies, not additional matches from the identity
+/// index.
 func makeHeroWatchStateRefresher(
     accounts: [ResolvedAccount],
     hideWatched: Bool,
@@ -295,13 +268,8 @@ func makeHeroMetadataEnricher(
     return { await enricher.enrich($0) }
 }
 
-/// Builds the provider that backs a Library-browse grid for `library`. When the
-/// Home aggregator merged the same library across several servers
-/// (`allSourceAccountIDs.count > 1`) it returns an ``AggregatedLibraryProvider``
-/// that pages and de-duplicates every server's copy into one grid (criterion 1
-/// for Library browse); otherwise it returns the single owning provider. The
-/// returned `sourceAccountID` is `nil` for the aggregated case so the browse
-/// view-model doesn't re-tag items and clobber their per-source identity.
+/// Return no account ID for a merged grid or the browse model will overwrite each item's source
+/// with one server.
 func resolveLibraryBrowse(
     for library: MediaLibrary,
     in accounts: [ResolvedAccount],
@@ -328,7 +296,6 @@ func resolveLibraryBrowse(
                 nil
             )
         }
-        // Only one source still resolves (others signed out): browse it directly.
         if let only = sources.first {
             return (only.provider, only.accountID)
         }
@@ -338,12 +305,7 @@ func resolveLibraryBrowse(
     return (try resolveProvider(library.sourceAccountID, in: accounts), library.sourceAccountID)
 }
 
-/// The same signature for ONE library, so a single-library grid also rebuilds when
-/// its cross-server source set changes.
 func librarySourceSignature(_ library: MediaLibrary) -> String {
-    // The KIND is part of it too: `LibraryBrowseViewModel` captures it once as
-    // `containerKind` and pages with it forever, so a library whose kind is
-    // re-classified under the same id would keep being asked for the old one.
     let sources = library.allSourceAccountIDs
         .map { "\($0)/\(library.containerID(forSourceAccountID: $0) ?? "")" }
         .sorted()
@@ -351,56 +313,8 @@ func librarySourceSignature(_ library: MediaLibrary) -> String {
     return "\(library.kind.rawValue)|\(sources)"
 }
 
-/// Retargets a cross-server-merged card to the **locality-best** copy before it
-/// is handed to the player, mirroring the detail page's best-source routing.
-///
-/// Home "Continue Watching" and Search play items directly (`requestPlay`)
-/// instead of opening the detail page, so without this they'd launch the
-/// arbitrary merge-primary source — which is why the server a card played from
-/// felt random. Routing through ``CrossSourceSelector/bestSelection(from:capabilities:)``
-/// makes a merged title stream from the copy on the same LAN when one exists
-/// (a remote/Tailscale copy only wins when it's the sole source), and
-/// ``MediaItem/retargetedForPlayback(item:sources:activeAccountID:versionID:)``
-/// reconciles resume to the cross-server furthest progress so switching to the
-/// local copy never rewinds. Single-source items pass through untouched.
-///
-/// Locality is refreshed **live** from each owning provider right here, at the
-/// moment of selection, rather than trusting the value the merge/index captured
-/// earlier. Locality is a runtime property — it flips the instant you leave the
-/// LAN, and a Plex server advertises its own LAN address even to remote clients,
-/// so a value sampled before the connection resolver had probed (and then
-/// persisted in the identity index) can wrongly read `.local`. By play time every
-/// provider has been exercised, so its resolver has settled on the truly-reachable
-/// connection; reading `provider.connectionLocality` now and overriding each
-/// source's stale locality is what makes "play from the local server" actually
-/// hold instead of feeling random.
-///
-/// `accounts` are the currently signed-in accounts. A merged card's `sources`
-/// can still list a server the user has since removed (the eager index snapshot
-/// lags an account sign-out). Selecting a dead source would fail even when a
-/// reachable copy remains. Pruning to live accounts before
-/// selection guarantees we only ever pick a server we can actually resolve, and
-/// drops the stale refs from the item handed to the player.
-///
-/// `identitySources` folds in cross-server twins the **live** identity index
-/// knows but this card's own `sources` don't yet carry. Home "Continue Watching"
-/// and Search play directly (no detail-page resolver runs), so a card that was
-/// merged before a local twin finished indexing lists only the server(s) known
-/// then — often the remote merge-primary. By play time the index has usually
-/// warmed the local copy; unioning it here (deduped by `account:item`, the
-/// card's own refs winning on collision because they carry live versions and
-/// watch-state) lets the locality selection route to the LAN copy instead of
-/// streaming remotely. This is the direct-play counterpart to the detail page's
-/// cross-server resolver.
-///
-/// Episodes are a deliberate exception: the identity index only ingests movies
-/// and series, so `identitySources` returns nothing for an episode and a
-/// Continue-Watching episode keeps its single CW-feed source. That is by design —
-/// resume progress lives on the specific server the episode was watched on, so
-/// continuity (resume where you left off) beats locality for a mid-episode card.
-/// Local-first for episodic content is instead achieved by navigating into the
-/// series (whose detail page retargets to the most-local source once its
-/// cross-server twins are discovered).
+/// Direct play bypasses detail. Recheck live locality because Plex advertises LAN addresses even to
+/// remote clients; an episode's resume belongs to its actual copy.
 func bestSourcePlayItem(
     _ item: MediaItem,
     accounts: [ResolvedAccount],
@@ -413,22 +327,8 @@ func bestSourcePlayItem(
     )
 }
 
-/// Re-selects the next-best playable source after the server a card was already
-/// routed to failed to start playback, so a dead/unreachable copy transparently
-/// falls through to another server's copy instead of dead-ending on an error
-/// screen (r8-play-failover). `tried` is the set of source account IDs already
-/// attempted (the just-failed one included); the function returns `nil` once every
-/// live source has been exhausted, letting the caller surface the graceful player
-/// error rather than loop forever.
-///
-/// It mirrors ``bestSourcePlayItem``'s live-locality refresh and identity-index
-/// union so failover still prefers a same-LAN copy, but differs in two ways that
-/// matter only on the failure path: it does **not** honor an explicit user pick
-/// (that pick is exactly what just failed, so it must be allowed to fall through),
-/// and it does **not** pass a single source through untouched — a lone source that
-/// failed has no alternative, so an empty untried set is a real dead end. Resume
-/// is still reconciled across the full live source set (not just the untried
-/// subset) so switching servers mid-title never rewinds.
+/// Exclude attempted servers even after an explicit pick fails, but reconcile resume across all
+/// live copies so switching servers cannot rewind.
 private func failoverPlayItem(
     _ item: MediaItem,
     accounts: [ResolvedAccount],
@@ -458,8 +358,6 @@ private func failoverPlayItem(
         : unioned.filter { activeAccountIDs.contains($0.accountID) })
         .map(withLiveLocality)
 
-    // Delegate the exclusion + exhaustion decision to the (tested) selector: it
-    // drops every already-tried server and returns nil when none remain.
     guard let selection = CrossSourceSelector.bestSelection(
         from: liveSources,
         capabilities: .detected(),
@@ -469,9 +367,6 @@ private func failoverPlayItem(
         return nil
     }
 
-    // Retarget against the FULL live source set so resume reconciliation still sees
-    // every server's progress (furthest-wins), while the chosen account comes from
-    // the untried subset the selector picked.
     return MediaItem.retargetedForPlayback(
         item: item,
         sources: liveSources,
@@ -480,7 +375,6 @@ private func failoverPlayItem(
     )
 }
 
-/// Builds the player for server-owned media. YouTube trailers open externally.
 @MainActor
 private func makePlayerViewModel(
     for request: PlayRequest,
@@ -510,35 +404,19 @@ private func makePlayerViewModel(
         PlozzLog.playback.error("External YouTube trailer was incorrectly routed to the built-in player.")
         throw AppError.invalidResponse
     }
-    // The player can invoke convergence off-main. Its bound bridge selects the
-    // identity snapshot on the main actor, atomically with profile validation,
-    // after the index has had the full playback window to warm.
+    // Convergence may run off-main. Read the latest identity snapshot on the main actor
+    // together with validation of the launching profile.
     let convergingItem = request.item
     let primaryAccountID = accounts.first?.account.id
-    // The live session key must match the origin target the factory derives for
-    // the streaming server, so the reconciler defers writes against exactly that
-    // (account,item) while it plays. `sourceAccountID` falls back to the primary
-    // account for single-source items, mirroring WatchMutationFactory.targets(for:).
+    // The live guard must use the same origin as the mutation factory, including its
+    // primary-account fallback, or a drain can disturb the streaming session.
     let liveAccountID = request.item.sourceAccountID ?? primaryAccountID
     let liveItemID = request.item.id
-    // For an episode, resolve its neighbours off the main actor so a clean
-    // playthrough auto-advances and controls can offer a mid-play jump. The
-    // provider is captured (a value-type session). Movies/trailers pass no resolver.
     let episodeProvider = try resolveProvider(request.item.sourceAccountID, in: accounts)
     let neighborResolver: (@Sendable () async -> (previous: MediaItem?, next: MediaItem?))?
     if convergingItem.kind == .episode, convergingItem.seasonID != nil {
-        // Carry the show's remembered version onto the neighbours.
-        //
-        // They arrive straight from the provider with no version selected, so
-        // auto-advance and the Up Next card both played whatever the server
-        // considers default — the viewer picks the 4K cut on one episode and the
-        // next one silently drops to 1080p. The detail page already resolves
-        // this; the player's own advance path never asked.
-        //
-        // Resolved per episode rather than copied from the current one, because
-        // the remembered preference is a SHAPE: episodes have their own files,
-        // and the match has to be made against the files that episode actually
-        // has (see `MediaVersionDescriptor`).
+        // Resolve the remembered version against each neighbor's files. A show's preferred
+        // format carries across episodes; file IDs do not.
         let deviceCapabilities = MediaCapabilities.detected()
         neighborResolver = {
             guard let (previous, next) = try? await EpisodeSequence.playbackNeighbors(
@@ -561,8 +439,7 @@ private func makePlayerViewModel(
     } else {
         neighborResolver = nil
     }
-    // Resolve the series' external ids once so an episode that only carries
-    // episode-level ids can still identify its show to Simkl.
+    // Simkl needs show IDs even when the provider supplies only episode IDs.
     let seriesIDResolver: (@Sendable () async -> [String: String]?)?
     if convergingItem.kind == .episode, let seriesID = convergingItem.seriesID {
         seriesIDResolver = {
@@ -612,8 +489,6 @@ private func makePlayerViewModel(
             }
         },
         onPlaybackStarted: { resolved in
-            // Guard the streaming server while it plays: a mid-play drain can't
-            // disturb/zero its now-playing session. Deferred, not dropped.
             if let liveAccountID {
                 Task { @MainActor in
                     watchBridge.beginLiveSession(liveAccountID, resolved.taggingSource(liveAccountID))
@@ -633,37 +508,20 @@ private func makePlayerViewModel(
     )
     episodeViewModel.enableOnDemandDisplayTransitions()
     episodeViewModel.onSubtitleStyleChanged = onSubtitleStyleChanged
-    // What the in-player Cast tab can say about a person beyond their face.
-    //
-    // Built here because it needs the signed-in accounts and their provider
-    // sessions, which `FeaturePlayback` has no access to and should not: the
-    // player declares what it wants and stays ignorant of where it comes from.
-    //
-    // Deliberately the SAME ladder as the full person page, by reusing its view
-    // model outright rather than restating it: own server by its own person id,
-    // every other server by name, biography from whichever server has one and
-    // Wikipedia only if none does. Two implementations of that would drift.
     episodeViewModel.controls.infoCard.castDetailLoader = makeCastDetailLoader(
         for: request.item,
         accounts: accounts,
         metadataLanguage: metadataLanguage,
-        // So a credit the viewer owns isn't marked absent. A server's person
-        // query only returns titles whose own People list names the person, and
-        // a series records its main cast rather than a guest voice part — so
-        // owned shows arrive from TMDb flagged `.unknown` and nothing else in
-        // this row can tell otherwise.
+        // A series cast list can omit guest roles. Missing person credits do not prove the
+        // viewer lacks the show.
         librarySources: identitySources
     )
     return episodeViewModel
 }
 
 
-/// Builds the periodic mid-play convergence hook. Mirrors
-/// ``makePlaybackStoppedHandler`` but **enqueue-only**: it does NOT end the live
-/// session (the launch server keeps playing/deferred) and does NOT publish an
-/// optimistic UI flip (the user is in the fullscreen player). Its sole job is to
-/// fan the latest position out to the **other** servers so a "walk away" mid-movie
-/// converges within ~60s without pressing Back.
+/// Checkpoints update other servers without ending the live session or changing the visible card.
+/// The streaming server remains deferred until stop.
 func makePlaybackCheckpointHandler(
     convergingItem: MediaItem,
     primaryAccountID: String?,
@@ -723,9 +581,6 @@ func makePlaybackStoppedHandler(
                 crossServerSync: watchBridge.crossServerSync(),
                 capturedAt: capturedAt
             )
-            // (b)+(c) Make the stop event visible: the played item's resolved identity,
-            // the index union found for it, and the final mutation target set. Pure
-            // string building + fire-and-forget os_log — never delays the durable write.
             FanoutDiagnostics.emit(FanoutDiagnostics.stopLine(
                 title: convergingItem.title,
                 kind: convergingItem.kind,
@@ -738,8 +593,6 @@ func makePlaybackStoppedHandler(
                 resumePosition: mutation?.resumePosition,
                 watchedPercent: percent
             ))
-            // Queue the final write before lifting the live-session guard. `percent` rides
-            // along so the surface the user returns to can flip its resume bar in place.
             watchBridge.finishPlayback(liveAccountID, liveItemID, percent, mutation, convergingItem)
         }
     }
@@ -749,9 +602,6 @@ func makePlaybackStoppedHandler(
 
 
 extension View {
-    /// Shared player presentation host: the full-screen player + resume prompt.
-    /// HomeTab and SearchTab were byte-identical here, so both route through this
-    /// one modifier — auto-advance and player wiring live in a single place.
     func playerHost(
         playRequest: Binding<PlayRequest?>,
         resumePrompt: Binding<PlaybackResumeIntent?>,
@@ -780,13 +630,10 @@ extension View {
         showDiagnostics: Bool,
         themePalette: ThemePalette,
         onSubtitleStyleChanged: @escaping (SubtitleStyle) -> Void,
-        /// Leave the film for a person's own page (in-player Cast card).
         onOpenPerson: @escaping (MediaPerson, String?) -> Void,
-        /// Leave the film for one of a person's credits (in-player Cast card).
         onOpenTitle: @escaping (MediaItem) -> Void,
         seer: SeerService,
         cinemaActions: @escaping CinemaPreviewSession.Actions,
-        /// Home's Continue Watching row, for the player's tab.
         continueWatching: @escaping @MainActor () -> [MediaItem] = { [] }
     ) -> some View {
         playbackPresentation(playRequest: playRequest, resumePrompt: resumePrompt, onResume: { intent, startPosition in
@@ -853,10 +700,6 @@ extension View {
                     )
                     model.controls.videoZoom.bindAutoCropFraming(to: playbackSettingsModel, platform: .current)
                     model.controls.circadian = circadian
-                    // Set here rather than inside the factory: leaving the film
-                    // is a navigation concern, and navigation lives with the
-                    // shell that presented the player, not with the code that
-                    // builds one.
                     model.controls.infoCard.openPersonPage = { person in
                         onOpenPerson(person, request.item.sourceAccountID)
                     }

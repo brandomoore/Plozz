@@ -26,7 +26,6 @@ struct PlozzMacApp: App {
         }
     }
 
-    // Hosted tests can exercise the real scene without restoring the signed-in account.
     @MainActor @Observable
     final class HostedWindow {
         var session: MacSession?
@@ -110,8 +109,6 @@ struct PlozzMacApp: App {
     }
     #endif
 
-    // Suppressing the sole Window scene terminates the test runner when a fixture
-    // closes. Keep it alive but invisible until a real window test supplies a session.
     private struct EmptyTestScene: NSViewRepresentable {
         final class Placeholder: NSView {
             override func viewWillMove(toWindow window: NSWindow?) {

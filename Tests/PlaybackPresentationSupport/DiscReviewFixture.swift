@@ -11,7 +11,7 @@ import FeatureAuth
 @testable import FeatureHome
 #endif
 
-/// Real production views with deterministic, local-only disc data for visual review.
+/// Production views use deterministic local disc data for review.
 @MainActor
 struct DiscReviewFixture: View {
     @State private var fixture = DiscReviewState()

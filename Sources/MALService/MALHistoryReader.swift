@@ -100,7 +100,8 @@ extension MALClient {
         let offsets = items.filter { $0.name == "offset" }
         guard offsets.count == 1, let raw = offsets.first?.value,
               raw == String(expected) else { throw TrackerHistoryError.incompleteSnapshot }
-        // Only the checked offset is reused. Credentials never follow the supplied URL.
+        // Reuse only the validated offset. Never send credentials to a supplied pagination
+        // URL.
         return expected
     }
 }

@@ -19,6 +19,7 @@ public struct ChannelScheduleSyncToggle: View {
         #if os(tvOS)
         .toggleStyle(SettingsSwitchToggleStyle())
         #endif
+        .settingsSearchAnchor("sync-channel-schedules")
     }
 }
 

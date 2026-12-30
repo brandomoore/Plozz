@@ -1,7 +1,9 @@
 @testable import AppShell
+import AVFoundation
 import CoreModels
 @testable import CoreUI
 import FeatureMusic
+import MediaPlayer
 import SwiftUI
 import UIKit
 import XCTest
@@ -68,7 +70,7 @@ final class MusicDetailLayoutHostedTests: XCTestCase {
         let navigation = MusicNavigation()
         if openAlbum { navigation.open(.album(library.album)) }
         let chrome = NavigationChromeModel()
-        let controller = AudioPlaybackController()
+        let controller = AudioPlaybackController(nowPlayingPublisher: AlbumLayoutPublisher())
         let music = MusicTabView(
             accounts: [ResolvedAccount(account: Account(id: "music", from: library.session), provider: library)],
             profileID: "album-layout", controller: controller, authenticatedHTTPResolver: AlbumOfflineResolver(),
@@ -175,6 +177,16 @@ final class MusicDetailLayoutHostedTests: XCTestCase {
         _ = try XCTUnwrap(decoded)
         return url
     }
+}
+
+// Show the queued track without asking the simulator to acquire the system audio route.
+private final class AlbumLayoutPublisher: NowPlayingPublishing {
+    let isActive = true
+    func bind(player: AVPlayer?) {}
+    func activate(onCommand: @escaping @MainActor (NowPlayingCommand) -> Void,
+                  onResigned: @escaping @MainActor () -> Void) {}
+    func publish(_ info: [String: Any], state: MPNowPlayingPlaybackState, transport: NowPlayingTransport) {}
+    func invalidate() {}
 }
 
 private struct MusicDetailShell: View {
