@@ -3763,9 +3763,9 @@ final class SettingsInteractionTests: XCTestCase {
         if app.buttons["Cancel"].exists {
             app.buttons["Cancel"].tap()
         } else {
-            let dismissRegion = app.otherElements["PopoverDismissRegion"]
-            XCTAssertTrue(dismissRegion.exists, app.debugDescription)
-            dismissRegion.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.95)).tap()
+            // The editor and Home options also expose dismissal regions, some larger than the window.
+            XCTAssertTrue(app.otherElements["PopoverDismissRegion"].exists, app.debugDescription)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.95)).tap()
         }
         XCTAssertTrue(app.staticTexts["Replace your row arrangement?"].waitForNonExistence(timeout: 3))
         XCTAssertTrue(preset.label.contains("Match server") || preset.value as? String == "Match server")

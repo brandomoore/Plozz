@@ -12,7 +12,7 @@ titles in different layouts. The arrangement follows the profile through
 - `home-see-all` Browse past a row's preview, sort or filter the full row and return to your place on Home.
 - `home-hero` Choose what gets featured, how often it changes and whether trailers play automatically.
 - `home-showcase` On Apple TV, browse Classic rows or see a large Showcase preview as you move between cards.
-- `home-presets` Follow the server's Home layout or start with shared rows across libraries.
+- `home-presets` Follow the profile's sources automatically or start with just the shared rows.
 - `home-arrange` Add, move, hide and restore rows. Mix rows from different servers in any order.
 - `home-custom` Build a row from libraries, collections, video playlists, recommendations or shared feeds like Watchlist.
 - `home-query` Preview a mix of sources, filter by media and watch status, and save the order titles appear in.
@@ -48,9 +48,8 @@ Back from a title returns to the row, then Back returns to Home.
   a 21st title must qualify. A duplicate or a watched title hidden from
   Recently Added doesn't count. Custom rows also preview up to 20. They
   can expand with fewer cards if a source still has another page to load.
-- **Continue Watching:** The combined row shows the full available queue
+- **Continue Watching:** The shared row shows the full available queue
   by default, so you can keep scrolling across it without **See all**.
-  A server's own row can have more pages.
 - **Mac:** With 11 or more loaded titles, even a complete media row such
   as Continue Watching gets a chevron. This doesn't shorten the row.
   A custom row can also expand with fewer cards.
@@ -104,14 +103,33 @@ Collections. Set how many items appear, how often they advance and which
 ratings to show. For trailer sources and Home autoplay, open **Settings →
 Trailers & theme music**.
 
-### Arrange rows
+### Choose a starting layout
 
 Find **Row preset** in **Customize Home** on Apple TV or **Home options**
-on mobile and Mac. New profiles start with **Match server**. It follows
-supported server layouts, combining common rows but keeping each server's
-recommendations. **Combined rows** starts with cross-library rows even on
-one server. Moving or hiding rows switches to **Custom**. Confirming a new
-preset replaces the arrangement, not your saved row names or layouts.
+on mobile and Mac. New profiles start with **Match server**. It adapts
+as you add or remove sources from that profile.
+
+- **One media server:** Plozz follows the supported rows in the server's
+  order. Plex supplies its promoted rows, not another Plex app's sidebar
+  pins. Jellyfin uses the server user's web Home settings. Emby and Silo
+  use their Home sections when available.
+- **Several sources:** No server takes priority. Shared rows such as
+  **Continue Watching** and **Recently Added** can include titles from
+  all of them. Each server can still contribute its own recommendations
+  and library-specific rows below them.
+- **One SMB share:** There's no server Home to copy. Plozz uses its own
+  **Continue Watching** and **Watchlist**, plus **Recently Added** for
+  each indexed video library as titles become available. With both Plex
+  and SMB, you get the shared rows, Plex's own rows and the share's
+  library rows.
+
+**Combined rows** starts with just the shared rows, even with one server.
+Both presets put **Libraries** last when shown. Moving or hiding rows
+switches to **Custom** and stops automatic rearrangement. Renaming a row
+doesn't. Choose **Match server** again to resume. Confirming a new preset
+replaces the arrangement, not your saved row names or card layouts.
+
+### Arrange rows
 
 **Add row → Existing row** (**Available rows** on Mac) brings back a
 hidden row or adds one from a particular library or server. **Shuffle
@@ -173,6 +191,13 @@ Preconditions: Use a [test profile](README.md#live-test-setup) with populated
 Continue Watching and Watchlist rows, in that order. Note the preset and
 Hero setting and turn off shuffle. Use a disposable profile if changing presets.
 
+On a fresh profile with one indexed SMB share, check **Match server** is
+selected. Find a newly indexed movie in its library's **Recently Added**
+row. Add a media server with a recognizable recommendation. Expect the
+library row, the recommendation and a new shared **Recently Added** row.
+Choose **Combined rows**: only the shared row should remain of those three.
+Switch back to restore the source rows.
+
 Move **Watchlist** above **Continue Watching**. Check Home, then reopen
 the editor. Both should show Watchlist above Continue Watching, with Hero
 unchanged. On touch devices, dragging should move the preview without
@@ -199,13 +224,15 @@ same order, back on Featured cards. Remove the row and confirm the movies
 are still in their libraries. Restore the original settings.
 
 The [touch checks](../../.github/skills/plozz-verification/mobile.md) cover
-reopening the editor and repeatedly opening a server row from its heading.
+changing presets, reopening the editor and opening a server row from its
+heading. They don't connect a live SMB share.
 The [Apple TV check](../../.github/skills/plozz-verification/tv.md#focushost)
 checks a saved sort and filter after relaunch. The TV host checks Featured
 card sizing and selection in Showcase, not the live preview's content.
 
 ```bash
 tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
+  -only-testing:PlozziOSInteractionTests/SettingsInteractionTests/testHomeRowPresetsRequireConfirmationAndKeepRowsEditable \
   -only-testing:PlozziOSInteractionTests/SettingsInteractionTests/testHomeRowNativeDragReordersAndPersists \
   -only-testing:PlozziOSInteractionTests/ContinueWatchingDetailsInteractionTests/testServerFilmsHeaderWithHeroRemainsNavigableAcrossRepeatedPushes
 tools/xcbuild.sh tvos -scheme PlozzHomeFixtureTests test \
