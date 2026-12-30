@@ -1,4 +1,9 @@
-# GitHub's preview image is not yet in actionlint's built-in runner labels.
+# GitHub's Xcode image is not yet in actionlint's built-in runner labels.
 self-hosted-runner:
   labels:
     - xcode-27
+paths:
+  .github/workflows/ci.yml:
+    ignore:
+      # actionlint 1.7.12 predates GitHub's queue: max. test_ci_pipeline validates it.
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'

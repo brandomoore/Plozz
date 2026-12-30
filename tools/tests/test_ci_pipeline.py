@@ -216,13 +216,31 @@ class WorkflowTests(unittest.TestCase):
                 self.assertIn(f"    timeout-minutes: {timeout}\n", block)
                 self.assertIn(f"          lane: {lane}\n", block)
                 self.assertIn("uses: ./.github/actions/ci-prepare", block)
-        # Heavy lanes are sharded in parallel; the app build stays single.
         self.assertNotIn("strategy:", JOBS["app-build"])
         for lane, shards in (("package-tests", "[1, 2, 3]"), ("hosted-focus", "[1, 2]")):
             with self.subTest(sharded=lane):
                 self.assertIn("      fail-fast: false\n", JOBS[lane])
                 self.assertIn(f"        shard: {shards}\n", JOBS[lane])
         self.assertNotIn("continue-on-error", WORKFLOW + PREPARE + SAVE)
+
+    def test_apple_jobs_share_bounded_queues_without_replacing_pending_checks(self):
+        groups = set()
+        for lane in ("guards", *CACHE.LANES):
+            with self.subTest(lane=lane):
+                block = JOBS[lane]
+                queue = named_blocks(block, 4)["concurrency"]
+                self.assertIn("      queue: max\n", queue)
+                self.assertNotIn("cancel-in-progress:", queue)
+                group = re.search(r"(?m)^      group: (.+)$", queue)[1]
+                if lane == "guards":
+                    self.assertEqual(group, "plozz-ci-preflight")
+                    continue
+                matrix = re.search(r"(?m)^        shard: (.+)$", block)
+                shards = json.loads(matrix[1]) if matrix else [None]
+                expanded = {group.replace("${{ matrix.shard }}", str(shard)) for shard in shards}
+                self.assertEqual(len(expanded), len(shards), "Keep shards of the same suite parallel")
+                groups.update(expanded)
+        self.assertEqual(groups, {"plozz-ci-xcode-1", "plozz-ci-xcode-2", "plozz-ci-xcode-3"})
 
     def test_all_original_preflight_checks_still_run_without_cache_gates(self):
         checks = (

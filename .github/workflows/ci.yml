@@ -21,6 +21,9 @@ jobs:
   guards:
     name: Deterministic preflight
     runs-on: macos-26
+    concurrency:
+      group: plozz-ci-preflight
+      queue: max
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -130,11 +133,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Only app and test jobs require the Xcode 27 image.
+  # Share three Xcode slots across refs. Focus and package shards share slots
+  # 1 and 2; the single jobs share slot 3 with the last package shard.
   app-build:
     name: Build tvOS simulator app
     needs: guards
     runs-on: xcode-27
+    concurrency:
+      group: plozz-ci-xcode-3
+      queue: max
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
@@ -190,6 +197,9 @@ jobs:
     name: Package tests (${{ matrix.shard }}/3)
     needs: guards
     runs-on: xcode-27
+    concurrency:
+      group: plozz-ci-xcode-${{ matrix.shard }}
+      queue: max
     # Keep the full package sweep within the per-shard execution budget.
     timeout-minutes: 80
     strategy:
@@ -241,11 +251,9 @@ jobs:
     name: Hosted focus tests (${{ matrix.shard }}/2)
     needs: guards
     runs-on: xcode-27
-    # The whole suite used to run in one 240-minute job, which the runner cap
-    # killed. The focus scheme has a single test bundle, so shards are test
-    # classes, derived from project.yml plus the sources by tools/ci-shards.py.
-    # A cold hosted build alone can take over an hour on a fork cache; keep the
-    # job inside the runner cap with room for setup and diagnostics.
+    concurrency:
+      group: plozz-ci-xcode-${{ matrix.shard }}
+      queue: max
     timeout-minutes: 180
     strategy:
       fail-fast: false
@@ -298,6 +306,9 @@ jobs:
     name: Hosted iPhone tests
     needs: guards
     runs-on: xcode-27
+    concurrency:
+      group: plozz-ci-xcode-3
+      queue: max
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
@@ -340,6 +351,9 @@ jobs:
     name: Hosted Mac tests
     needs: guards
     runs-on: xcode-27
+    concurrency:
+      group: plozz-ci-xcode-3
+      queue: max
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5

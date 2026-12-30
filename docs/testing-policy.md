@@ -46,6 +46,8 @@ in a checkout. Keep playback muted.
   `actionlint .github/workflows/ci.yml` and
   `python3 -m unittest discover -s tools/tests -p 'test_ci_pipeline.py'`.
   [CI](../.github/workflows/ci.yml) defines the required jobs.
+  Branches share three Xcode slots and a separate preflight slot. Pending
+  jobs wait their turn; a newer run on the same ref supersedes the old run.
 - Ordinary docs edits need link and recipe checks, not an app sweep.
 
 ## What counts as a pass?
