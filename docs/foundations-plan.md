@@ -8,7 +8,8 @@ before expanding. A fresh reader found Continue Watching, a code-only review
 exposed omissions and a blind reviewer caught all three planted errors.
 The [Home menu](../.github/skills/plozz-verification/continue-watching.md#home-card-menus)
 check passed after an XCTest connection failure and a fresh simulator retry.
-A new reader ran [Search](features/search.md) through detail and back.
+A new reader checked one [Search](features/search.md) path: studio lookup
+through detail and back, not discovery, music or cross-server merging.
 With the shorter guide, a fresh reader reached [Watchlist](features/watchlist.md)
 feedback in roughly 115 documentation lines. The [Subtitles](features/subtitles.md)
 check exposed a stale test: it assumed a direct button without loading tracks.

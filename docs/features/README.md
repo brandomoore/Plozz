@@ -12,7 +12,7 @@ features, explain it once and link to it from the other journeys.
 | [Card Appearance](card-appearance.md) | Choose labels and watch indicators |
 | [Artwork & Logos](artwork-and-logos.md) | Choose artwork sources and check logo fallback |
 | [Watch History](watch-history.md) | Choose which history supplies progress and Next Up |
-| [Search](search.md) | Find a movie by studio and return to the same query |
+| [Search](search.md) | Find something to watch or listen to across servers, or browse Discover |
 | [Live TV](live-tv.md) | Find channels and programs without losing the guide position |
 | [Profiles](profiles.md) | Switch viewers without exposing a locked profile |
 | [Subtitles](subtitles.md) | Select, adjust and turn off subtitles |
@@ -34,7 +34,8 @@ delivery, and one platform's result doesn't verify another.
 
 ## Review a map entry
 
-Start with one user goal, not a list of tests. Trace where people enter,
+Describe the whole user goal before choosing a sample check. For example,
+studio lookup is one way to use Search, not its purpose. Trace where people enter,
 what decides the result, which settings change it and where the change
 should persist. Note other surfaces and exceptions without duplicating
 shared rules. Keep commands in the verification skill or linked procedures.
