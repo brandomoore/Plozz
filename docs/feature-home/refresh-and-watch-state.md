@@ -108,7 +108,7 @@ parents, and be able to restore and verify the original history, including an
 absent last-played date. Restoration is the broker's responsibility even if
 XCTest exits early.
 
-The five `testRealFiveSourceMovieHistory…` cases use
+The five cases like `testRealFiveSourceMovieHistoryWebDAV` use
 `PLOZZ_LIVE_MIXED_HISTORY_BROKER`. Each combines four disposable server viewers
 (`/plex`, `/jellyfin`, `/emby`, `/silo`) with one read-only share (`/webdav`,
 `/smb`, `/nfs`, `/sftp`, or `/ftp`). Start with the same unwatched movie at

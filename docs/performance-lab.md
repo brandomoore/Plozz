@@ -193,7 +193,7 @@ diagnostic heap release.
 ### Mobile guide visibility
 
 Run `--platform iOS --scenario guide-first-visible-mobile` separately on
-iPhone and iPad. Compare `coldVisibleUs`, `switchVisibleUs` and `warmVisibleUs`.
+iPhone and iPad. Compare the cold, switch and warm `VisibleUs` counters.
 A matching programme label must be visible for the selected source while
 native HTTP is still pending. Index and model completion alone don't count.
 

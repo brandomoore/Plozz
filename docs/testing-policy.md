@@ -28,9 +28,12 @@ Follow [build setup](../.github/CONTRIBUTING.md#building--running). Use an owned
 simulator UUID in `PLOZZ_SIM_ID` for the selected platform. Serialize builds
 in a checkout. Keep playback muted.
 
-- Preview package selection with `tools/test-fast.sh --dry-run`. It runs
-  architecture and hygiene guards, not tests. Pass named suites to
-  `tools/run-tests.sh`; no names selects the full package matrix.
+- `tools/check.sh` runs every fast guard without building.
+- Preview package selection with `tools/test-fast.sh --dry-run`. Pass named
+  suites to `tools/run-tests.sh`; no names selects the full package matrix.
+  Locally it runs built bundles directly, avoiding Xcode's test launcher,
+  which can hang. Results are in `results.json` beside the logs. Set
+  `PLOZZ_TEST_LAUNCHER=xcode` when you need an `.xcresult`.
 - For hosted checks use `tools/xcbuild.sh` with `test` and
   `-only-testing:Target/Class/Method`. Choose the scheme in [project.yml](../project.yml).
   Use the [platform drivers](../.github/skills/plozz-verification/SKILL.md#choose-drivers)

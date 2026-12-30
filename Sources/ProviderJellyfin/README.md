@@ -859,7 +859,7 @@ Protocol references: released Jellyfin
 published Emby
 [`ItemsService`](https://github.com/MediaBrowser/Emby/blob/master/MediaBrowser.Api/UserLibrary/ItemsService.cs#L193-L202),
 and [`BoxSet`](https://github.com/jellyfin/jellyfin/blob/master/MediaBrowser.Controller/Entities/Movies/BoxSet.cs).
-Tests: `MediaBrowserScopedCollectionTests`, `MediaBrowserCollectionCacheTests`,
+Tests: `MediaBrowserCollectionCacheTests`,
 `MediaBrowserCollectionRandomTests`, `MediaBrowserCollectionBrowsingTests`
 (both provider kinds), and shared `CollectionDetailBrowsingTests`.
 
