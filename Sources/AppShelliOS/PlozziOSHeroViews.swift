@@ -2203,8 +2203,7 @@ struct PlozziOSDetailHeroForeground: View {
         }
     }
 
-    private var contextActions: [ActionEntry] {
-        let entries = actions
+    private func contextActions(from entries: [ActionEntry]) -> [ActionEntry] {
         let parentID = entries.first { $0.action == .goToSeason }?.id
         return entries.filter {
             !$0.action.isPrimaryDetailAction && $0.id != parentID
@@ -2295,7 +2294,7 @@ struct PlozziOSDetailHeroForeground: View {
                 stackedActionRows(actions: entries)
             }
             .controlSize(.large)
-            .contextMenu { detailContextMenu }
+            .contextMenu { detailContextMenu(actions: entries) }
         }
         .frame(
             maxWidth: PlozziOSPageLayout.heroTextMaxWidth(for: style),
@@ -2388,7 +2387,7 @@ struct PlozziOSDetailHeroForeground: View {
         return HeroActionRow(
             alignment: style == .compactPortrait ? .center : .leading
         ) {
-            playActionButton(resume: resume)
+            playActionButton(actions: actions, resume: resume)
             heroRequestButton
             ForEach(inline) { extra in
                 inlineExtraButton(extra)
@@ -2407,7 +2406,7 @@ struct PlozziOSDetailHeroForeground: View {
             stacksVertically: true,
             alignment: style == .compactPortrait ? .center : .leading
         ) {
-            playActionButton(wrapsText: true)
+            playActionButton(actions: actions, wrapsText: true)
             heroRequestButton
             if !extras.isEmpty || hasSourceVersionOptions || fileBrowserAction != nil || dropAction != nil {
                 WrappingHStackLayout(alignment: style == .compactPortrait ? .center : .leading) {
@@ -2473,6 +2472,7 @@ struct PlozziOSDetailHeroForeground: View {
 
     @ViewBuilder
     private func playActionButton(
+        actions: [ActionEntry],
         resume: PlayResumeButtonLabel.ResumeTrailingStyle = .full,
         wrapsText: Bool = false
     ) -> some View {
@@ -2516,7 +2516,7 @@ struct PlozziOSDetailHeroForeground: View {
                     DiscPlaybackAlternativeAction(item: playableItem) { onPlay($0, false) }
                     ExternalPlaybackActions(item: playableItem) { onPlay(playableItem.requestingExternalPlayer($0), false) }
                 }
-                detailContextMenu
+                detailContextMenu(actions: actions)
             }
             .buttonStyle(PlozziOSHeroActionButtonStyle(kind: .primary))
             .disabled(playableItem == nil)
@@ -2638,8 +2638,8 @@ struct PlozziOSDetailHeroForeground: View {
     }
 
     @ViewBuilder
-    private var detailContextMenu: some View {
-        ForEach(contextActions) { entry in
+    private func detailContextMenu(actions: [ActionEntry]) -> some View {
+        ForEach(contextActions(from: actions)) { entry in
             Button(
                 entry.action.title,
                 systemImage: entry.action.systemImage
@@ -3344,8 +3344,11 @@ private struct PlozziOSReflectedHeroStage<
             .environment(\.plozziOSHeroFitsLandscapeArtwork, sidebarGeometry.isVisible && coveredWidth > 0)
             .onChange(of: locallyCoveredWidth, initial: true) {
                 _, locallyCoveredWidth in
-                guard !ignoresGlobalCover else { return }
-                sidebarGeometry.recordCoveredWidth(locallyCoveredWidth)
+                // From iOS 26 the layout-guide probe owns this width; local geometry can read zero
+                // while the sidebar is open.
+                if #unavailable(iOS 26.0), !ignoresGlobalCover, locallyCoveredWidth > 1 {
+                    sidebarGeometry.recordCoveredWidth(locallyCoveredWidth)
+                }
             }
             .overlay {
                 PlozziOSWindowWidthReader { measuredWidth in
