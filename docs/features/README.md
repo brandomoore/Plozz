@@ -3,23 +3,34 @@
 Choose a feature to see how to use it. Routes use the default names, not
 fixed screen positions. If a shortcut is missing or renamed, see
 [Navigation](navigation.md). If the same page looks different, see
-[Appearance & Customization](appearance.md).
+[Appearance](appearance.md).
 
 Features without links don't have their own page yet.
 
-## Connect and personalize
+## Set up sources
+
+Connect a source during setup or in **Settings → Sources**, then choose
+which libraries each profile can use. [Availability](../../.github/CONTRIBUTING.md#supported-sources)
+varies by device and build.
 
 | Feature | What people do |
 | --- | --- |
-| Setup & sources | Connect servers, music accounts and file shares; choose libraries and manage access |
+| Media servers | Connect Plex, Jellyfin, Emby or Silo and choose which libraries to use |
+| Network shares | Browse files over SMB, WebDAV, NFS, SFTP, FTP or FTPS without a media server |
+| Music servers | Connect Navidrome, Subsonic or OpenSubsonic for music only, where enabled in development or TestFlight builds |
+| TV sources | Add M3U playlists, Xtream accounts and XMLTV guides in [Live TV](live-tv.md), use Plex, Jellyfin or Emby channels, or schedule channels from your library |
+
+## Personalize and manage Plozz
+
+| Feature | What people do |
+| --- | --- |
 | [Profiles](profiles.md) | Create, customize, protect and switch viewers; choose accounts and server users |
 | Sync & recovery | Restore profiles, preferences and supported connections with iCloud; resolve sign-in gaps |
 | Settings | Find controls and manage preferences for the current viewer or household |
 | [Navigation](navigation.md) | Switch pages, choose a navigation style and arrange or rename shortcuts |
-| [Appearance & Customization](appearance.md) | Choose a theme, adjust card size and tailor individual screens |
-| [Card Appearance](card-appearance.md) | Change style, size, focus, labels, watch indicators and progress |
-| [Artwork & Logos](artwork-and-logos.md) | Choose image sources, language and fallbacks by view |
-| Diagnostics & updates | Check versions, share diagnostics and update direct Mac builds |
+| [Appearance](appearance.md) | Choose a theme, customize card style, size and progress, adjust Apple TV focus or change labels by screen |
+| [Metadata, Artwork & Logos](artwork-and-logos.md) | Choose and reorder metadata providers, use just your library or pick which artwork to prefer in each view |
+| Diagnostics & updates | Check the installed version and share diagnostics. Only [direct Mac downloads](../release-versioning.md#direct-mac-downloads) offer automatic updates under **Settings → General → Software Updates** |
 
 ## Find and organize
 
@@ -27,14 +38,14 @@ Features without links don't have their own page yet.
 | --- | --- |
 | Home | Browse featured titles and trailers; arrange, filter and customize rows |
 | [Continue Watching](continue-watching.md) | Resume across libraries, find the next episode or dismiss a title |
-| [Search](search.md) | Find something to watch or listen to across servers, or browse Discover |
-| Discover & requests | Explore suggestions, check availability, request missing titles or seasons and track requests |
+| [Search](search.md) | Find something to watch or listen to across servers, or browse Discover before typing |
 | Libraries | Browse, sort and filter across sources or within one; open collections, playlists and folders |
-| Details & people | Explore seasons, episodes, credits, ratings, guidance, extras, trailers and related titles |
+| [Movie & Show Details](movie-and-show-details.md) | Explore episodes, ratings, guidance, trailers and extras. Discover related titles or open a cast member's page to see their other work |
+| [Seerr Requests](seerr-requests.md) | Connect Seerr to request missing movies, shows or seasons and follow their status |
 | Upcoming | Find scheduled episodes and distinguish previews from playable copies |
-| [Watchlist](watchlist.md) | Save, browse, filter, sort and reconcile titles across lists |
+| [Watchlist](watchlist.md) | Save titles for later, browse the Home row or sort and filter the full Watchlist page in navigation |
 | [Watch History](watch-history.md) | Resume, mark watched or unwatched and choose server or tracker history |
-| Trackers & ratings | Connect services, rate titles and choose what to share or import |
+| Trackers & ratings | Choose what to track, rate or import in **Settings → Trackers**. Video: Trakt, Simkl, WeTrakr, MDBList and PublicMetaDB. Anime: AniList and MyAnimeList. Music: Last.fm |
 
 ## Watch and listen
 
@@ -43,7 +54,7 @@ Features without links don't have their own page yet.
 | Video player | Choose copies, versions and quality; seek, skip, change speed, browse chapters and autoplay episodes |
 | Audio & picture | Choose tracks, sync audio, change framing and adjust picture and sound |
 | [Subtitles](subtitles.md) | Choose, find, combine, style and synchronize captions |
-| [Live TV](live-tv.md) | Set up sources and guides, organize channels, search, watch, use Multiview and schedule library channels |
+| [Live TV](live-tv.md) | Organize channels, search the guide, watch a channel or use Multiview |
 | Music | Browse artists, albums and playlists; play, queue, shuffle, follow lyrics and identify songs |
 | Downloads & offline | Save and manage local copies, play offline and reconcile progress on return |
 | Other playback routes | Open local files on Mac, use supported external players, AirPlay or Picture in Picture |
@@ -58,6 +69,12 @@ in the viewer's words and [verify the actual task](../../.github/skills/plozz-ve
 checklist to run for every edit. Pick the path that could break.
 For example, to prove Search combines servers, find a title unique to each
 and one shared title with both copies. A keyboard check can't prove that.
+
+**Builds and updates:** Keep public versions aligned for shared changes.
+For a platform-specific fix, the goal is to ship just that platform. The
+[current release tools](../release-versioning.md) pair iOS/iPadOS with tvOS;
+Mac TestFlight and direct downloads ship separately. A release on one
+platform doesn't prove the fix is available on another.
 
 ## Live test setup
 

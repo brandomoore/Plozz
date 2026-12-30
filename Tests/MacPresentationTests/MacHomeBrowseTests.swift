@@ -1097,6 +1097,7 @@ final class MacHomeBrowseTests: XCTestCase {
                 .navigationDestination(for: MacTitleRoute.self) { route in
                     if let owner = root.source(route.item.sourceAccountID) {
                         MacDetail(library: owner, item: route.item)
+                            .environment(\.accessibilityEnabled, true)
                     }
                 }
         }.environment(\.macBrowserPath, binding).background { MacPageBackground() }
@@ -1198,8 +1199,12 @@ final class MacHomeBrowseTests: XCTestCase {
                 let requests = await server.requests.dropFirst(before)
                 return path.value.count == 2 && requests.contains { $0.target.contains("SpecialFeatures") }
             }
+            let hero = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
+            let y = window.frame.maxY - hero + 24 + MacPageLayout.headerHeight / 2
+            try await wait { heroControlFrame("detail-watchlist", in: host, screenY: y)?.isEmpty == false }
             try capture(host, reject ? "Watchlist-RejectedDetail" : "Watchlist-Detail")
-            try tap(MacDetail.pageInset + 174, MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height) - 42)
+            let button = try XCTUnwrap(heroControlFrame("detail-watchlist", in: host, screenY: y))
+            try click(window, at: window.convertPoint(fromScreen: .init(x: button.midX, y: button.midY)))
             try await wait {
                 await server.requests.dropFirst(before).contains { $0.target.contains("/FavoriteItems/42") }
             }

@@ -23,7 +23,7 @@ can be the next episode waiting for you, not a lost resume point.
   Choose **Play** to skip details. Look for **Center button action** on
   Apple TV, **Tap action** on iPhone and iPad, or **When selecting an item**
   on Mac. Adjust **Include Next Up**, artwork, labels and playback details here.
-  [Card Appearance](card-appearance.md) shares the label setting.
+  **[Appearance](appearance.md) → Cards** shares the label setting.
 - **Player → Continue Watching:** Switch to another title without going
   back to Home. The tab needs another eligible title and must be enabled
   in **Player tabs** (on by default).

@@ -1,23 +1,51 @@
-# Artwork & Logos
+# Metadata, Artwork & Logos
 
-**Goal:** Prefer library or online artwork for a particular view without
-changing other views. Logos use the preferred source first, then the
-alternative if available.
+Keep your library's information, fill gaps from online sources or choose
+different artwork for different screens. The household chooses which
+providers Plozz can use. Each viewer chooses which artwork to see first.
 
-**Route:** Settings → [Appearance](appearance.md) → Artwork → Customize by view →
-**Continue Watching rows**. Choose the source here; choose **Artwork + logo** in
-[Continue Watching](continue-watching.md) to see the logo over the backdrop.
+## Sub-features
 
-**Check:** Use a title with distinguishable library and online logos. Switch
-the row's source and check the logo on Home and in the player panel. Confirm
-the detail page still follows its own preference. With the preferred logo
-missing or blank, check that the other source supplies the correct title's
-logo. For episodes, look for the series logo.
+- `metadata-priority` Use Plozz's recommended order for each kind of information or set one custom priority list.
+- `metadata-library` Turn off individual providers or disable them all to use only the metadata in your library.
+- `artwork-source` Prefer library or provider artwork, or let Plozz choose by view.
+- `artwork-views` Choose backgrounds, logos, posters and thumbnails for specific screens without changing the rest.
 
-**Online fallback:** The Fanart.tv personal key in Metadata settings is
-optional and appears only in builds with a project key. With Fanart.tv last,
-check a missing logo on a movie with a TMDB or IMDb ID and a series with a
-TVDB ID. Confirm it fills a gap without replacing a preferred result.
+## How to get to it (user POV)
 
-**Watch for:** Changing a menu selection alone doesn't prove the logo changed.
-Compare the visible artwork before and after.
+**Settings → Metadata Providers → Custom:** Put preferred sources first.
+Move a provider below **Disabled** to turn it off. **Recommended** uses
+Plozz's priorities again without erasing the saved custom list. A source
+can only supply what it has: a logo provider won't fill a missing synopsis.
+
+**Settings → [Appearance](appearance.md) → Artwork:** Choose a preset or
+customize by view. For example, choose the source for **Continue Watching
+rows** here and choose **Artwork + logo** in [Continue Watching](continue-watching.md)
+to show the logo. The [Watchlist](watchlist.md) page has its own choice;
+its Home row uses **Other Home rows**.
+
+## Driving it with Plozz
+
+Preconditions: Use an isolated household with distinguishable library and
+online logos for the same title. Note the current settings.
+
+Switch only the Continue Watching source. Compare the visible logo on Home
+and in the player panel; the detail page should keep its own preference.
+For an episode, look for the series logo. With the preferred logo missing,
+check that the other source fills the gap if enabled.
+
+To check provider priority, use a title missing library art that two providers
+can supply. Prefer online art, move the first provider below **Disabled**,
+then reopen the title. The second provider's image should appear. Restore
+the original order and artwork preferences.
+
+## Gotchas
+
+- **Prefer my library's artwork** still allows online fallback. To prevent
+  those lookups, disable the providers in **Custom**. This isn't an offline
+  switch for the whole app.
+- Selecting an artwork preset replaces per-view choices. Changing artwork
+  doesn't enable a disabled provider.
+- Poster language depends on available translations. The optional Fanart.tv
+  personal key appears only in builds with a project key. For a logo fallback,
+  check the movie's TMDB or IMDb ID, or the show's TVDB ID.

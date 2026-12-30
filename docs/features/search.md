@@ -13,7 +13,7 @@ don't have to remember which server has the movie.
 - `search-artwork` Recognize results by their posters, episode stills, portraits and cover art.
 - `search-credits` Open a person's filmography or find a studio's movies.
 - `search-ranking` Start with Top Results, then narrow by type without retyping.
-- `search-availability` Tell playable titles from missing ones. With Seerr, see what you can request and what's pending.
+- `search-availability` Tell playable titles from missing ones. With [Seerr Requests](seerr-requests.md), see what you can request and what's pending.
 - `search-return` Open a result and go back to the same query and results.
 - `search-recents` Reopen a title or person, or clear this profile's recent selections on this device.
 - `search-recovery` Change a search while results arrive, clear it or retry after a failure.
@@ -21,7 +21,9 @@ don't have to remember which server has the movie.
 ## How to get to it (user POV)
 
 Open **Search** from your [navigation](navigation.md). Browse Discover
-before typing, or enter a title, artist or name.
+before typing, or enter a title, artist or name. You don't need Seerr to
+browse Discover. Already looking at a movie or show? Explore related titles
+or follow a cast member from [Movie & Show Details](movie-and-show-details.md).
 
 - **iPhone and iPad:** Tap the field or reselect the iPhone tab. Clearing text keeps
   you in search; **Cancel** takes you back to browsing.
