@@ -164,7 +164,7 @@ struct PlozziOSMediaLinkDestination: View {
             }
             if request.link.videoAction == .reviewMissingSeasons {
                 guard item.kind == .series, !appModel.profiles.activeProfile.isKids else { throw AppError.accessRestricted }
-                guard appModel.seerService.isConfigured else {
+                guard appModel.seerService.hasRequestDestination else {
                     requestFailure = "Connect Seerr in Settings to request titles."
                     return
                 }

@@ -435,6 +435,21 @@ excluded. HTTP status, transport errors and allowlisted decoding fields survive
 in the report even if another provider makes the overall search appear successful.
 See [search diagnostic retention and consent](../FeatureSearch/README.md#diagnostic-submissions).
 
+## Media requests
+
+Native requests use the selected account and household profile, including its
+PIN proof. The [v2 requests contract](https://github.com/Silo-Server/silo-server/blob/d2c12dbb/contracts/api/v2/openapi.json)
+requires `/requests/status` to be available, enabled and allowed. Request search
+is separate from catalog search: only missing movies and series become discovery
+cards, never playable library bindings. Artwork uses validated TMDb image paths.
+
+Submission rechecks permissions and title detail, including active requests,
+season support and missing or partial coverage. Series submissions always name
+the selected numbered seasons; omitting them would request every incomplete
+aired season. A profile change cancels delivery or discards its result. The
+create POST is not replayed after redirects, authentication or transport errors.
+Only a matching creation receipt with a known active state confirms success.
+
 ## Collections
 
 Library collections and personal collections have separate native contracts.

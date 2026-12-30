@@ -70,9 +70,9 @@ package final class CinemaPreviewActionModel {
 
     package var requestScope: RequestScope? {
         guard let seer, isCurrent(), !item.locallyValidatedPlayableSource,
-              item.heroCTA(seerConnected: seer.isConfigured) == .request,
+              item.heroCTA(seerConnected: seer.hasRequestDestination) == .request,
               seer.hasRequestIdentity(for: item),
-              !seer.requestIdentity.requiresRelink(to: seer.serverIdentity),
+              !seer.requestServers.isEmpty || !seer.requestIdentity.requiresRelink(to: seer.serverIdentity),
               TitleClassifier.isDiscoveryRouting(item, identitySources: identitySources(item))
         else { return nil }
         return RequestScope(
@@ -146,7 +146,6 @@ package final class CinemaPreviewActionModel {
               scope.authorization == seer.requestAuthorizationGeneration else { return nil }
         // Remembering another destination can change the browsing connection.
         if case let .successElsewhere(message) = outcome { return message }
-        guard scope == requestScope else { return nil }
         switch outcome {
         case let .success(status):
             verified = nil
@@ -156,6 +155,7 @@ package final class CinemaPreviewActionModel {
         case .successElsewhere, .failure(.cancelled):
             return nil
         case let .failure(reason):
+            guard scope == requestScope else { return nil }
             if reason == .alreadyRequested { verified = nil }
             failure = reason.userMessage
             submission = nil

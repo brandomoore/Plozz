@@ -68,6 +68,7 @@ struct SeerConnectionsContent: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 #endif
+                .modifier(SeerRequestSettings(seer: seer))
         } else {
             SettingsSectionGroup("Accounts") {
                 ForEach(seer.profileConnections.connections) { connection in
@@ -119,6 +120,8 @@ private struct SeerRequestSettings: ViewModifier {
 
     func body(content: Content) -> some View {
         let state = seer.profileConnections
+        let destinations = seer.requestDestinations
+        let showServer = editingID == nil && destinations.count > 1
         let showAccount = editingID == nil && state.connections.count > 1
         let accountID = state.offersChoice ? nil : state.selected?.id
         // The selected account already has its controls on the main Seerr page.
@@ -145,8 +148,23 @@ private struct SeerRequestSettings: ViewModifier {
                 self.error = "Couldn’t load request options."
             }
         }
-        if showAccount || failed || error != nil || hasChoices(connection, loaded) {
+        if showServer || showAccount || failed || error != nil || hasChoices(connection, loaded) {
             SettingsSectionGroup("Requests") {
+                if showServer {
+                    SettingsMenuRow(title: "Default server", value: seer.preferredRequestDestination.map {
+                        Text(verbatim: $0.label)
+                    } ?? Text("Ask each time")) {
+                        Picker("Default server", selection: Binding(
+                            get: { seer.preferredRequestDestination?.id },
+                            set: { seer.setRequestDestination($0, expectedRevision: revision) }
+                        )) {
+                            Text("Ask each time").tag(Optional<String>.none)
+                            ForEach(destinations) { option in
+                                Text(verbatim: option.label).tag(Optional(option.id))
+                            }
+                        }
+                    }
+                }
                 if showAccount {
                     let value = state.offersChoice ? Text("Ask each time") :
                         Text(verbatim: state.selected?.choiceLabel(in: state.connections, locale: locale) ?? "")
