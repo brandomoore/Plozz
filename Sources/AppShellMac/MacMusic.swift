@@ -1687,7 +1687,8 @@ final class MacArtworkCache {
     private func coverOwner(_ entry: AggregatedLibrary, in library: MacLibrary) throws -> MacLibrary {
         guard !retired, library.artwork === self, entry.library.imageURL == nil,
               let owner = library.source(entry.accountID), owner.authorized,
-              owner.libraries.contains(entry.library), library.home.isVisibleOnHome(entry) else { throw AppError.accessRestricted }
+              owner.libraries.contains(where: { $0.taggingSource(entry.accountID) == entry.library.taggingSource(entry.accountID) }),
+              library.home.isVisibleOnHome(entry) else { throw AppError.accessRestricted }
         if owner.provider.kind == .mediaShare, owner.shares?.artwork.admits(owner) != true {
             throw AppError.accessRestricted
         }

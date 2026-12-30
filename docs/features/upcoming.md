@@ -82,12 +82,11 @@ iPhone, iPad and Mac also let you look back 30 days.
 
 ### Calendar layouts
 
-On **iPhone and iPad**, look for **View** in the toolbar. On **Mac**,
-look beside Upcoming. Builds without the picker use the timeline.
-With the picker, the profile remembers **Timeline** (the
-default), **Week** or **Month**. Use the arrows or **Today**. Swipe
-sideways on mobile to change weeks or months. With the Mac calendar
-focused, arrow keys move by a day horizontally or a week vertically.
+On **iPhone and iPad**, use **View** in the toolbar. On **Mac**, use the
+picker beside Upcoming. The profile remembers **Timeline** (the default),
+**Week** or **Month**. Apple TV always shows the month. Use the arrows or
+**Today**. Swipe sideways on mobile to change weeks or months. With the Mac
+calendar focused, arrow keys move by a day horizontally or a week vertically.
 
 - **Week** lists days on a compact screen and uses seven columns on
   wider screens. **Month** marks releases with up to five dots per day.
@@ -117,7 +116,7 @@ Trakt, Simkl, AniList and MyAnimeList where connected.
 
 Preconditions: Use a [test profile](README.md#live-test-setup) with a
 scheduled show you're watching and have saved, plus a movie with a known
-regional digital date. Check the build before looking for **View**.
+regional digital date.
 
 - **Find a release:** Open Upcoming from Home. Leave only **Watchlist**
   on, then only **Watching**. The show's release should appear once in
@@ -129,8 +128,8 @@ regional digital date. Check the build before looking for **View**.
 - **Change months:** In the Apple TV month grid, move between releases
   on opposite sides of month end. Check the month and selected day in
   both directions, then press Left. Focus should land on that date.
-- **Switch views:** On [iPhone and iPad](../../.github/skills/plozz-verification/mobile.md)
-  with **View** available, switch from Week to Month. Select tomorrow. Its releases
+- **Switch views:** On [iPhone and iPad](../../.github/skills/plozz-verification/mobile.md),
+  use **View** to switch from Week to Month. Select tomorrow. Its releases
   should replace today's. Rotate iPad and open the same release from
   beside the calendar.
 
