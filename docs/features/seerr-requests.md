@@ -13,9 +13,14 @@ To save something you already have for offline viewing, use
 
 ## How to get to it (user POV)
 
-Connect during [profile setup](profiles.md#set-up-a-profile) when offered
-or in **Settings → Seerr**. You can browse [Search and Discover](search.md)
-without Seerr. To request a missing title, open its
+Connect during [profile setup](profiles.md#set-up-a-profile) or in
+**Settings → Seerr**. When offered, choose **Continue as [name]** to sign
+in with your existing Plex or Jellyfin account without re-entering your
+password. Emby also offers this during initial setup if you just signed
+in with your Emby password.
+
+You can browse [Search and Discover](search.md) without Seerr.
+To request a missing title, open its
 [details](movie-and-show-details.md) and use the request button.
 
 ### Requests and Downloads
