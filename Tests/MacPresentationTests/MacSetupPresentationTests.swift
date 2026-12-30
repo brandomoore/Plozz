@@ -2459,30 +2459,27 @@ final class MacSetupPresentationTests: XCTestCase {
         let firstNative = try XCTUnwrap(player.engine.nativeAudioOnlyPlayer)
         XCTAssertTrue(firstPicker.player === firstNative)
         let bar = mini.convert(mini.bounds, to: nil)
-        func captureTravel(_ name: String) async throws {
-            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-            let deadline = ContinuousClock.now + .seconds(1)
-            while ContinuousClock.now < deadline {
-                let image = try await compositedFixture(window)
-                let scale = window.backingScaleFactor
-                let rows = stride(from: 0, to: Int(host.bounds.height), by: 4).filter { y in
-                    for fraction in [0.35, 0.40, 0.45, 0.5] {
-                        let x = Int(host.bounds.width * fraction * scale)
-                        if let pixel = image.colorAt(x: x, y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB),
-                           pixel.saturationComponent > 0.35 && pixel.brightnessComponent > 0.75 { return true }
-                    }
-                    return false
-                }
-                if let first = rows.first, let last = rows.last, first > Int(host.bounds.height * 0.28),
-                   last > Int(host.bounds.height * 0.68), last - first > 45 {
-                    try attach(image, name: name)
-                    return
-                }
+        let surface = try XCTUnwrap(host.layer)
+        func coverFrame(in layer: CALayer) -> CGRect? {
+            guard !layer.isHidden, layer.opacity > 0 else { return nil }
+            if layer.contents != nil, layer.bounds.width == layer.bounds.height, layer.bounds.width >= 180 {
+                return layer.convert(layer.bounds, to: surface)
             }
-            XCTFail("Missing moving cover between the dock and the full player: \(name)")
+            for child in layer.sublayers ?? [] {
+                if let frame = coverFrame(in: child) { return frame }
+            }
+            return nil
+        }
+        func checkTravel(_ name: String) async throws {
+            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+            try await waitFor("Missing moving cover between the dock and the full player: \(name)") {
+                guard let frame = coverFrame(in: surface) else { return false }
+                return frame.minY > host.bounds.height * 0.28 && frame.maxY > host.bounds.height * 0.68
+                    && frame.height > 45 && frame.maxX > host.bounds.width * 0.35 && frame.minX < host.bounds.midX
+            }
         }
         try click(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 20))
-        try await captureTravel("NowPlaying-Opening")
+        try await checkTravel("NowPlaying-Opening")
         try await waitFor("Artwork didn't open Now Playing") { session.musicPanel == .artwork }
         try await waitFor("Expanded artwork didn't resolve") { root.artwork.cachedBitmap(url, maxPixels: 560, blurred: false) != nil }
         XCTAssertTrue(session.player === player)
@@ -2562,11 +2559,30 @@ final class MacSetupPresentationTests: XCTestCase {
             }
         }
         try await captureLyrics("NowPlaying-Lyrics", activeY: 306)
+        func textOpacity(at point: CGPoint, in layer: CALayer) -> Float? {
+            guard !layer.isHidden, layer.opacity > 0 else { return nil }
+            for child in (layer.sublayers ?? []).reversed() {
+                if let alpha = textOpacity(at: point, in: child) { return layer.opacity * alpha }
+            }
+            let size = layer.bounds.size
+            guard size.height > 12, size.height < 48, size.width > 2 * size.height,
+                  layer.convert(layer.bounds, to: surface).contains(point) else { return nil }
+            return layer.opacity
+        }
         func swapPanel(to panel: MacSession.MusicPanel) async throws {
             try click(window, at: CGPoint(x: host.bounds.width - (panel == .queue ? 30 : 68), y: 28))
             try await waitFor("Panel did not switch") { session.musicPanel == panel }
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                try await waitFor("Switched to \(panel) without a dissolve") {
+                    guard let queue = textOpacity(at: .init(x: 580, y: 80), in: surface),
+                          let lyrics = textOpacity(at: .init(x: 840, y: 306), in: surface) else { return false }
+                    return queue > 0 && queue < 1 && lyrics > 0 && lyrics < 1
+                }
+                let cover = try XCTUnwrap(coverFrame(in: surface))
+                XCTAssertEqual(cover.midX, 269.5, accuracy: 2)
+                XCTAssertEqual(cover.width, 407, accuracy: 2)
+            }
             let deadline = ContinuousClock.now + .seconds(2)
-            var sawDissolve = false
             var last = (queue: CGFloat.zero, lyrics: CGFloat.zero)
             while ContinuousClock.now < deadline {
                 let frame = try await compositedFixture(window)
@@ -2584,17 +2600,11 @@ final class MacSetupPresentationTests: XCTestCase {
                 let queue = peak(550..<610, 65..<93)
                 let lyrics = peak(770..<910, 285..<320)
                 last = (queue, lyrics)
-                if !sawDissolve, (0.27...0.81).contains(queue), (0.31...0.91).contains(lyrics) {
+                if panel == .queue ? (queue > 0.82 && lyrics < 0.28) : (lyrics > 0.92 && queue < 0.24) {
                     try attach(frame, name: panel == .queue ? "NowPlaying-ToQueue" : "NowPlaying-ToLyrics")
                     let cover = artworkBounds(frame, centered: false)
                     XCTAssertEqual(cover.midX, 269.5, accuracy: 2)
                     XCTAssertEqual(cover.width, 407, accuracy: 2)
-                    sawDissolve = true
-                }
-                if panel == .queue ? (queue > 0.82 && lyrics < 0.28) : (lyrics > 0.92 && queue < 0.24) {
-                    if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                        XCTAssertTrue(sawDissolve, "Switched to \(panel) without a dissolve")
-                    }
                     return
                 }
             }
@@ -2694,7 +2704,7 @@ final class MacSetupPresentationTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         try attach(await compositedFixture(window), name: "NowPlaying-Plain")
         try click(window, at: CGPoint(x: 118, y: host.bounds.height - 28))
-        try await captureTravel("NowPlaying-Closing")
+        try await checkTravel("NowPlaying-Closing")
         try await waitFor("Minimize didn't dismiss Now Playing") { session.musicPanel == nil }
         try await waitFor("Minimize didn't restore the dock") { self.timeline(in: host) != nil }
         try await waitFor("Minimize didn't restore the browser controls", until: browsingControlsVisible)
@@ -2911,12 +2921,19 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         try await navigate("Go to Album", query: "ParentId=coast")
         func checkAlbum(in view: NSView, compact: Bool) async throws {
-            _ = try await renderedPoint("North Shore", in: view)
-            let album = try renderedShelf(view)
-            try attach(album, name: "Music-Album-\(Int(view.bounds.width))")
-            let labels = try recognizedLabels(in: album)
-            XCTAssertTrue(labels.contains { $0.contains("Play") }, "\(labels)")
-            XCTAssertEqual(labels.contains { $0.contains("Shuffle") }, !compact, "\(labels)")
+            let deadline = ContinuousClock.now + .seconds(4)
+            while true {
+                let album = compact ? try await compositedFixture(XCTUnwrap(view.window)) : try renderedShelf(view)
+                let labels = try recognizedLabels(in: album)
+                let ready = labels.contains { $0.contains("North Shore") } && labels.contains { $0.contains("Play") }
+                if ready || ContinuousClock.now >= deadline {
+                    try attach(album, name: "Music-Album-\(Int(view.bounds.width))")
+                    XCTAssertTrue(ready, "\(labels)")
+                    XCTAssertEqual(labels.contains { $0.contains("Shuffle") }, !compact, "\(labels)")
+                    return
+                }
+                await Task.yield()
+            }
         }
         try await checkAlbum(in: host, compact: false)
         do {
@@ -2927,10 +2944,10 @@ final class MacSetupPresentationTests: XCTestCase {
                 .environment(session).macAppearance(session.appearance)
                 .environment(\.locale, Locale(identifier: "en_US")).environment(\.appearsActive, true))
             compact.sizingOptions = []
-            let panel = offscreenWindow(size: .init(width: 760 - 300, height: 680))
+            let panel = heroActionPanel(size: .init(width: 760 - 300, height: 680))
             panel.contentView = compact
-            panel.orderBack(nil)
-            defer { panel.close() }
+            panel.makeKeyAndOrderFront(nil)
+            defer { panel.close(); window.makeKeyAndOrderFront(nil) }
             try await checkAlbum(in: compact, compact: true)
         }
         try await navigate("Go to Artist", query: "ArtistIds=june")
