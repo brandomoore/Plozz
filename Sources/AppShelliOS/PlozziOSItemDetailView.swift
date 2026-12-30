@@ -445,7 +445,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
                         Button {
                             seasonSheet = .downloads
                         } label: {
-                            Image(systemName: "arrow.down.circle")
+                            DownloadsToolbarIcon()
                         }
                         .accessibilityLabel("Downloads")
                         if usesVerticalToolbar, showsRequests {
@@ -465,7 +465,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
                         )
                         .id("\(downloadItem.sourceAccountID ?? "")|\(downloadItem.id)|\(downloadItem.selectedVersionID ?? "")")
                     } else if detail.item.kind == .movie {
-                        Button { seasonSheet = .downloads } label: { Image(systemName: "arrow.down.circle") }
+                        Button { seasonSheet = .downloads } label: { DownloadsToolbarIcon() }
                             .accessibilityLabel("Downloads")
                     }
                 } else if openingKind == .movie || openingKind == .series {
@@ -4187,6 +4187,17 @@ private struct PlozziOSDetailScrollEdge: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The opaque toolbar surface hugs its label, so the label must supply the 44 pt target.
+private struct DownloadsToolbarIcon: View {
+    @Environment(\.plozzReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        Image(systemName: "arrow.down.circle")
+            .frame(minWidth: reduceTransparency ? 44 : nil, minHeight: reduceTransparency ? 44 : nil)
+            .contentShape(Rectangle())
     }
 }
 #endif
