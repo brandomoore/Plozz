@@ -108,6 +108,8 @@ final class MediaLibraryMarkTests: XCTestCase {
             let clock = try XCTUnwrap(clockRenderer.cgImage)
             XCTAssertEqual(clock.width, plus.width)
             XCTAssertEqual(clock.height, plus.height)
+            XCTAssertEqual(plus.bitsPerComponent, 8)
+            XCTAssertEqual(clock.bitsPerComponent, 8)
             XCTAssertEqual(clock.bitsPerPixel, plus.bitsPerPixel)
             let plusPixels = try XCTUnwrap(plus.dataProvider?.data) as Data
             let clockPixels = try XCTUnwrap(clock.dataProvider?.data) as Data
@@ -120,7 +122,11 @@ final class MediaLibraryMarkTests: XCTestCase {
                 let plusBackground = plusPixels[plusOffset..<(plusOffset + bytesPerPixel)]
                 let clockBackground = clockPixels[clockOffset..<(clockOffset + bytesPerPixel)]
                 XCTAssertTrue(plusBackground.contains { $0 > 0 })
-                XCTAssertEqual(clockBackground, plusBackground, "Different backing at \(percent)% on the \(size)pt clock")
+                // The palette symbol and Circle can round 70% opacity to 178 and 179.
+                for (actual, expected) in zip(clockBackground, plusBackground) {
+                    XCTAssertEqual(Int(actual), Int(expected), accuracy: 1,
+                                   "Different backing at \(percent)% on the \(size)pt clock")
+                }
             }
             for (name, image) in [("requestable", plus), ("requested", clock)] {
                 let attachment = XCTAttachment(image: UIImage(cgImage: image))

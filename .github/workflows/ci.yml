@@ -10,7 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A late retry must not cancel a new commit on the same ref.
+  group: ci-${{ github.run_attempt > 1 && github.run_id || github.ref }}
   cancel-in-progress: true
 
 env:

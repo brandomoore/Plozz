@@ -38,6 +38,7 @@ def load_tool(name):
 
 CACHE = load_tool("ci-cache")
 HOSTED = load_tool("ci-hosted")
+RETRY = load_tool("ci-retry")
 SHARDS = load_tool("ci-shards")
 XCODE = load_tool("select-ci-xcode")
 WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text()
@@ -195,7 +196,8 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertIn("permissions:\n  contents: read", WORKFLOW)
         self.assertIn(
-            "concurrency:\n  group: ci-${{ github.ref }}\n  cancel-in-progress: true", WORKFLOW
+            "  group: ci-${{ github.run_attempt > 1 && github.run_id || github.ref }}\n  cancel-in-progress: true",
+            WORKFLOW,
         )
         self.assertNotIn("pull_request_target", WORKFLOW)
         self.assertNotIn("secrets.", WORKFLOW + PREPARE + SAVE)
@@ -658,6 +660,71 @@ class HostedRunnerTests(unittest.TestCase):
             with self.subTest(flag=flag):
                 result, _ = self.run_runner(**{flag: "1"})
                 self.assertNotEqual(result.returncode, 0)
+
+
+class RunnerRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.run = dict(id=123, path=".github/workflows/ci.yml", head_repository={"full_name": RETRY.REPO},
+                        head_branch="topic/ci", head_sha="abc", event="workflow_dispatch",
+                        status="completed", conclusion="failure", run_attempt=1)
+        self.missed = dict(id=42, name="Hosted Mac tests", conclusion="cancelled", labels=["xcode-27"],
+                           runner_id=0, runner_name="", steps=[])
+        self.jobs = [self.missed, dict(name="Build tvOS simulator app", conclusion="success"),
+                     dict(name="Build and test tvOS app", conclusion="failure",
+                          steps=[dict(name="Require every CI lane to succeed", conclusion="failure")])]
+        self.runs = [self.run.copy()]
+        self.responses = {
+            "actions/runs/123": self.run,
+            "actions/runs/123/attempts/1/jobs?per_page=100": {"jobs": self.jobs, "total_count": 3},
+            "check-runs/42/annotations": [{"annotation_level": "failure", "message": RETRY.NO_RUNNER}],
+            "git/matching-refs/heads/topic%2Fci": [{"ref": "refs/heads/topic/ci", "object": {"sha": "abc"}}],
+            "actions/workflows/ci.yml/runs?branch=topic%2Fci&per_page=100": {"workflow_runs": self.runs},
+        }
+        self.enterContext(patch.object(RETRY, "read", side_effect=self.responses.__getitem__))
+        self.rerun = self.enterContext(patch.object(RETRY.subprocess, "run"))
+
+    def test_capacity_only_retry_preserves_successful_jobs(self):
+        self.runs.insert(0, dict(id=124, event="pull_request", head_repository={"full_name": "other/Plozz"}))
+        self.assertIn("Hosted Mac tests", RETRY.recover(123, 1, apply=False))
+        self.rerun.assert_not_called()
+        RETRY.recover(123, 1, apply=True)
+        self.rerun.assert_called_once_with(["gh", "run", "rerun", "123", "--repo", RETRY.REPO, "--failed"],
+                                            check=True, timeout=60)
+
+    def test_only_preflight_loss_can_explain_skipped_lanes(self):
+        self.jobs[1]["conclusion"] = "skipped"
+        RETRY.recover(123, 1, apply=True)
+        self.rerun.assert_not_called()
+        self.missed.update(name="Deterministic preflight", labels=["macos-26"])
+        RETRY.recover(123, 1, apply=True)
+        self.rerun.assert_called_once()
+
+    def test_never_retry_test_failures_or_other_cancellations(self):
+        for other in (dict(conclusion="failure"), dict(runner_id=19), dict(steps=[{"name": "Checkout"}]),
+                      dict(labels=["ubuntu-latest"]), dict(id=43)):
+            with self.subTest(other=other):
+                self.responses["check-runs/43/annotations"] = [{"annotation_level": "failure", "message": "Cancelled"}]
+                self.jobs[1] = {**self.missed, **other}
+                RETRY.recover(123, 1, apply=True)
+                self.rerun.assert_not_called()
+
+    def test_reject_untrusted_stale_and_exhausted_attempts(self):
+        for changes in (dict(event="pull_request"), dict(head_repository={"full_name": "other/Plozz"}),
+                        dict(path=".github/workflows/other.yml"), dict(status="in_progress"),
+                        dict(conclusion="cancelled"), dict(head_sha="old"), dict(run_attempt=3)):
+            with self.subTest(changes=changes):
+                self.responses["actions/runs/123"] = {**self.run, **changes}
+                RETRY.recover(123, changes.get("run_attempt", 1), apply=True)
+                self.rerun.assert_not_called()
+        self.responses["actions/runs/123"] = self.run
+        self.runs[0]["id"] = 124
+        RETRY.recover(123, 1, apply=True)
+        self.rerun.assert_not_called()
+
+    def test_deleted_branch_or_tag_only_dispatch_cannot_retry(self):
+        self.responses["git/matching-refs/heads/topic%2Fci"] = []
+        RETRY.recover(123, 1, apply=True)
+        self.rerun.assert_not_called()
 
 
 class AggregateTests(unittest.TestCase):

@@ -47,7 +47,11 @@ in a checkout. Keep playback muted.
   `python3 -m unittest discover -s tools/tests -p 'test_ci_pipeline.py'`.
   [CI](../.github/workflows/ci.yml) defines the required jobs.
   Branches share three Xcode slots and a separate preflight slot. Pending
-  jobs wait their turn; a newer run on the same ref supersedes the old run.
+  jobs wait their turn. A new run supersedes an older first attempt on the
+  same ref, but a retry cannot displace a newer commit.
+  For pushes and same-repository manual runs, [runner recovery](../.github/workflows/ci-retry.yml)
+  retries up to twice only when GitHub confirms it never assigned an Apple
+  runner. A failed build or test requires investigation, not another dispatch.
 - Ordinary docs edits need link and recipe checks, not an app sweep.
 
 ## What counts as a pass?
