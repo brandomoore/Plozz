@@ -495,6 +495,8 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   Left and Right keep the page at the row's landing position, even when
   neighboring titles, names or roles wrap to different numbers of lines.
   Up retraces the opening path in 0.6 seconds, slowing early for a gentle landing.
+  Format badges and the source menu that arrive during the transition move
+  with the hero, even when Up interrupts Down.
   The row stays opaque and travels below
   the screen without a moving mask or a crossfade over the hero.
   Extras prefer the clip's own images, then try the current library title's

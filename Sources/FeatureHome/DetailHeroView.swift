@@ -2242,6 +2242,9 @@ private struct DetailHeroContentLiftModifier: ViewModifier {
         // that ambient transaction, letting the hero travel at a different speed
         // from everything else.
         content
+            // Late badges and the source menu must inherit the foreground's
+            // in-flight position, not start at the end of an interrupted lift.
+            .geometryGroup()
             .offset(y: heroOffset(receded: receded))
             // A MASK, not `.opacity`: UIKit will not focus a view whose alpha is
             // zero, and this content has to stay reachable with UP from the
