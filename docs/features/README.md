@@ -59,8 +59,8 @@ varies by device and build.
 
 | Feature | What people do |
 | --- | --- |
-| Video player | Choose copies, versions and quality; seek, skip, change speed, browse chapters, autoplay episodes or [identify a song](music.md#identify-a-song-in-a-movie-or-show) |
-| Audio & picture | Choose tracks, sync audio, change framing and adjust picture and sound |
+| [Video player](video-player.md) | Play or resume a video, jump to a chapter, look up the cast, switch episodes or choose which player tabs appear |
+| [Audio & picture](video-player.md#audio-and-picture) | Switch tracks, sync audio, change zoom or adjust Ambient Mode and Circadian Mode while watching |
 | [Subtitles](subtitles.md) | Choose, find, combine, style and synchronize captions |
 | [Live TV](live-tv.md) | Organize channels, search the guide, watch a channel or use Multiview |
 | [Music](music.md) | Pick something from Music Home or browse by category. Keep listening as you browse or open the full player |

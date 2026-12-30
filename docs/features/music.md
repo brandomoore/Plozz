@@ -74,7 +74,7 @@ Choose **Sign In** and include the **Music** library in your profile.
 
 ### Identify a song in a movie or show
 
-This is a [video player feature](../../Sources/FeaturePlayback/README.md#responsibility).
+This is a [video player feature](video-player.md#player-tabs).
 Turn on **Settings → Playback → Identify songs**. When Shazam recognizes
 a song in the video, select it in **Info** or click the cover beside the
 title on Mac to choose a music service.

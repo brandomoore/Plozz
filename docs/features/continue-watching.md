@@ -27,7 +27,7 @@ can be the next episode waiting for you, not a lost resume point.
   **[Appearance](appearance.md) → Cards** shares the label setting.
 - **Player → Continue Watching:** Switch to another title without going
   back to Home. The tab needs another eligible title and must be enabled
-  in **Player tabs** (on by default).
+  in [Player tabs](video-player.md#player-tabs) (on by default).
 - The Home hero, widgets, Apple TV Top Shelf and CarPlay can also offer
   titles. **[Library → Recommended](libraries.md#customize-a-library)** has
   its own row controls. Offline Home on Mac uses unfinished downloads.
