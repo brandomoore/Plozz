@@ -1010,15 +1010,11 @@ final class PlayerTransportPositionTests: XCTestCase {
 
     func testLiveTrackControlsStayAtTheBottomTrailingEdgeAboveTheTimeline() async throws {
         for hasProgram in [false, true] {
-            try await assertLiveTrackControls(hasProgram: hasProgram, opensMenu: false)
+            try await assertLiveTrackControls(hasProgram: hasProgram)
         }
     }
 
-    func testLiveTrackMenusOpenAboveTheBottomControlsWithoutCoveringTheTimeline() async throws {
-        try await assertLiveTrackControls(hasProgram: true, opensMenu: true)
-    }
-
-    private func assertLiveTrackControls(hasProgram: Bool, opensMenu: Bool) async throws {
+    private func assertLiveTrackControls(hasProgram: Bool) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -1027,7 +1023,6 @@ final class PlayerTransportPositionTests: XCTestCase {
             url: try XCTUnwrap(URL(string: "https://fixture.invalid/live.m3u8")), httpHeaders: [:]
         )
         let tracks = LiveChannelPlayerModel(engine: try PlozzigenVideoEngine(), channelID: "sample", input: input)
-        LiveChannelScreenshotHook.pendingSurface = opensMenu ? .playback : nil
         let host = UIHostingController(rootView: LiveLayoutFixture(
             input: input, tracks: tracks, hasProgram: hasProgram, canGoLive: false, canMultiview: true
         )
@@ -1039,7 +1034,6 @@ final class PlayerTransportPositionTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer {
-            LiveChannelScreenshotHook.pendingSurface = nil
             tracks.stop()
             window.isHidden = true
             window.rootViewController = nil
@@ -1066,13 +1060,6 @@ final class PlayerTransportPositionTests: XCTestCase {
             window.layoutIfNeeded()
             try await Task.sleep(for: .milliseconds(500))
             let layout = tracks.subtitles.controlsLayout
-            if opensMenu {
-                let deadline = ContinuousClock.now + .seconds(5)
-                while layout.frame(for: .menu) == nil, ContinuousClock.now < deadline {
-                    try await Task.sleep(for: .milliseconds(20))
-                }
-                try await Task.sleep(for: .milliseconds(300))
-            }
             let controls = try XCTUnwrap(layout.frame(for: .trackControls))
             let timeline = try XCTUnwrap(layout.frame(for: .timeline))
             let title = try XCTUnwrap(layout.frame(for: .title))
@@ -1090,22 +1077,14 @@ final class PlayerTransportPositionTests: XCTestCase {
                 let spacing: CGFloat = size.height < 600 ? 0 : 8
                 XCTAssertLessThanOrEqual(title.maxY + spacing, controls.minY + 1, "Portrait keeps a separate title row.")
             }
-            if opensMenu {
-                let menu = try XCTUnwrap(layout.frame(for: .menu))
-                XCTAssertGreaterThan(menu.height, 44)
-                XCTAssertGreaterThanOrEqual(menu.minY, 0)
-                XCTAssertLessThanOrEqual(menu.maxY + 18, controls.minY + 1)
-                XCTAssertFalse(menu.intersects(timeline))
-            } else {
-                let center = try XCTUnwrap(layout.frame(for: .centerTransport))
-                XCTAssertLessThan(center.maxY, min(title.minY, controls.minY))
-            }
+            let center = try XCTUnwrap(layout.frame(for: .centerTransport))
+            XCTAssertLessThan(center.maxY, min(title.minY, controls.minY))
             if size.width == 440 || size.width == 956 || size.width == 768 {
                 let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
                     XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
                 }
                 let attachment = XCTAttachment(image: image)
-                attachment.name = "Live bottom actions \(Int(size.width))x\(Int(size.height)) programme \(hasProgram) menu \(opensMenu)"
+                attachment.name = "Live bottom actions \(Int(size.width))x\(Int(size.height)) programme \(hasProgram)"
                 attachment.lifetime = .keepAlways
                 add(attachment)
             }

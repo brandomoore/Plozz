@@ -1718,7 +1718,6 @@ enum LiveChannelControl: Hashable {
     case cardTab(LiveChannelCardTab)
     case cardExit
     case onNowItem(String)
-    case trackRow(Int)
     case playbackInfo
 }
 
@@ -1757,7 +1756,7 @@ enum LiveChannelPlaybackFocusPolicy {
             guard isPresented, let control else { return false }
             switch control {
             case .previous, .next, .timeline, .playback, .audio, .subtitles, .cardTab, .cardExit,
-                 .onNowItem, .trackRow, .playbackInfo:
+                 .onNowItem, .playbackInfo:
                 return true
             case .playPause:
                 return canPlayPause
