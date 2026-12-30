@@ -4,6 +4,7 @@ import Foundation
 extension JellyfinProvider: TrackerLibraryTitlesProviding, TrackerSeriesRosterProviding {
     // Remux's virtual views aren't ancestors of the titles they contain.
     package var requiresScopedTrackerListing: Bool { client.isRemuxCatalog }
+    package var trackerRosterConcurrency: Int { client.isRemuxCatalog ? 4 : 1 }
 
     package func trackerTitles(ids: [String], in libraryID: String) async throws -> [MediaItem] {
         let records = try await client.libraryItems(userID: session.userID, ids: ids)

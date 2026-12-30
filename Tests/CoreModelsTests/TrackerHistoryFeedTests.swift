@@ -3,6 +3,58 @@ import XCTest
 
 @MainActor
 final class TrackerHistoryFeedTests: XCTestCase {
+    func testOverlappingRostersKeepCompleteShowsAndDropFailedPages() async throws {
+        var provider = try catalog(failures: ["roster:b:2": .serverUnreachable])
+        provider.trackerRosterConcurrency = 2
+        let started = expectation(description: "Two shows started before either finished")
+        started.expectedFulfillmentCount = 2
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        let barrier = Task { for await _ in gate {} }
+        provider.beforeRoster = { id in
+            guard id == "a" || id == "b" else { return }
+            started.fulfill()
+            await barrier.value
+        }
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        let load = Task { try await feed.items(.nextUp, inLibraries: ["shows"]) }
+        await fulfillment(of: [started], timeout: 2)
+        let pending = await provider.requests.values
+        release.finish()
+        let rows = try await load.value
+        XCTAssertEqual(pending.sorted(), ["batch:a,b,c", "roster:a", "roster:b"])
+        XCTAssertEqual(rows.map(\.id), ["a-next", "c-next"])
+    }
+
+    func testConcurrentAccessDenialOverridesRateLimitAndStopsQueuedShows() async throws {
+        var provider = try catalog(failures: [
+            "roster:b": .rateLimited(retryAfter: 60), "roster:c": .accessRestricted
+        ], shows: ["a", "b", "c", "series-4"])
+        provider.trackerRosterConcurrency = 2
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (waiting, release) = AsyncStream<Void>.makeStream()
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(5))
+            XCTFail("Roster cancellation did not drain")
+            signal.finish()
+            release.finish()
+        }
+        defer { watchdog.cancel(); release.finish() }
+        provider.beforeRoster = { id in
+            if id == "b" { for await _ in started {} }
+            if id == "c" {
+                signal.finish()
+                for await _ in waiting {}
+            }
+        }
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        do {
+            _ = try await feed.items(.combined)
+            XCTFail("An access denial must discard even completed shows")
+        } catch AppError.accessRestricted {}
+        let requests = await provider.requests.values
+        XCTAssertFalse(requests.contains("roster:series-4"))
+    }
+
     func testFailedBulkEpisodeReadFallsBackToVerifiedShowsWithoutServerHistory() async throws {
         let shows = (1...25).map { "series-\($0)" }
         let provider = try catalog(failures: ["inventory": .serverUnreachable], shows: shows)
@@ -220,6 +272,8 @@ private actor FeedRequests {
 }
 
 private struct FeedCatalog: TrackerSeriesRosterProviding, LibraryItemBatchProviding, MediaLibraryQueryProviding {
+    var trackerRosterConcurrency = 1
+    var beforeRoster: (@Sendable (String) async -> Void)?
     let history: TrackerWatchHistory
     var index: IdentityIndexSnapshotStore?
     var failures: [String: AppError] = [:]
@@ -257,6 +311,7 @@ private struct FeedCatalog: TrackerSeriesRosterProviding, LibraryItemBatchProvid
     func trackerEpisodes(seriesID: String, page: PageRequest) async throws -> MediaPage {
         let request = "roster:" + seriesID + (page.startIndex == 0 ? "" : ":\(page.startIndex)")
         await requests.add(request)
+        if page.startIndex == 0 { await beforeRoster?(seriesID) }
         if let failure = failures[request] { throw failure }
         if ["a", "b", "c"].contains(seriesID) || seriesID.hasPrefix("series-") {
             let items = [

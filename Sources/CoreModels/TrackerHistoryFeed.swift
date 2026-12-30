@@ -3,7 +3,12 @@ import Foundation
 /// A library's episode inventory and one show's roster are different endpoints
 /// (e.g. Plex section/all vs metadata/allLeaves).
 package protocol TrackerSeriesRosterProviding: MediaProvider {
+    var trackerRosterConcurrency: Int { get }
     func trackerEpisodes(seriesID: String, page: PageRequest) async throws -> MediaPage
+}
+
+extension TrackerSeriesRosterProviding {
+    package var trackerRosterConcurrency: Int { 1 }
 }
 
 package protocol TrackerLibraryTitlesProviding: MediaProvider {
@@ -139,12 +144,9 @@ public actor TrackerHistoryFeed {
                         ? $0.seriesIdentities.isEmpty || !ids.isDisjoint(with: $0.seriesIdentities)
                         : $0.kind == .series && !ids.isDisjoint(with: $0.identities))
                 }) else { continue }
-                var projected: [MediaItem] = []
-                try await roster(for: parent.id, in: library) { item in
-                    projected.append(Self.enriched(item, parent: parent, history: history))
-                }
+                let entry = try await rosterEntry(for: parent.id, parent: parent, in: library, history: history)
                 try await check()
-                return Self.seriesEntry(in: projected)
+                return entry
             }
         }
         return nil
@@ -313,21 +315,49 @@ public actor TrackerHistoryFeed {
                 ))
             }
         }
-        for id in candidates.sorted() {
-            // A later page can change the successor. Never rank an incomplete roster.
-            var projected: [MediaItem] = []
-            do {
-                try await roster(for: id, in: library) { item in
-                    projected.append(Self.enriched(item, parent: parents[id], history: history))
+        let width = (provider as? any TrackerSeriesRosterProviding)?.trackerRosterConcurrency ?? 1
+        var pending = candidates.sorted().makeIterator()
+        try await withThrowingTaskGroup(of: MediaItem?.self) { group in
+            func enqueue() {
+                guard let id = pending.next() else { return }
+                let parent = parents[id]
+                group.addTask {
+                    try await self.rosterEntry(for: id, parent: parent, in: library, history: history)
                 }
-            } catch AppError.notFound { continue }
-            catch let error as AppError {
-                try failures.record(error)
-                if failures.stopped != nil { return }
-                continue
             }
-            if let entry = Self.seriesEntry(in: projected) { result.append(entry) }
+            for _ in 0..<min(max(1, width), candidates.count) { enqueue() }
+            while let outcome = await group.nextResult() {
+                try await check()
+                // A concurrent denial still invalidates the whole shelf after a rate limit.
+                if failures.stopped != nil {
+                    if case .failure(let error as AppError) = outcome, error.deniesLibraryAccess { throw error }
+                    continue
+                }
+                do {
+                    if let entry = try outcome.get() { result.append(entry) }
+                } catch AppError.notFound {
+                    // The show disappeared after the scoped listing.
+                } catch let error as AppError {
+                    try failures.record(error)
+                    if failures.stopped != nil {
+                        group.cancelAll()
+                        continue
+                    }
+                }
+                enqueue()
+            }
         }
+    }
+
+    private func rosterEntry(
+        for id: String, parent: MediaItem?, in library: MediaLibrary, history: TrackerWatchHistory
+    ) async throws -> MediaItem? {
+        // A later page can change the successor. Never rank an incomplete roster.
+        var projected: [MediaItem] = []
+        try await roster(for: id, in: library) { item in
+            projected.append(Self.enriched(item, parent: parent, history: history))
+        }
+        return Self.seriesEntry(in: projected)
     }
 
     private static func enriched(_ item: MediaItem, parent: MediaItem?, history: TrackerWatchHistory) -> MediaItem {
