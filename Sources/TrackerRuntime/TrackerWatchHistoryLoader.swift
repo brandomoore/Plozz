@@ -156,8 +156,8 @@ package final class TrackerWatchHistoryLoader {
             history.refreshFailed = failed
             history.preparingSnapshot = false
             if !failed {
-                history.prepareUnwatch = { [weak self] item, watches, validate in
-                    self?.prepareUnwatch(item, watches: watches, request: next, validateSource: validate)
+                history.prepareUnwatch = { [weak self] selection, validate in
+                    self?.prepareUnwatch(selection, request: next, validateSource: validate)
                 }
             }
             guard needsMappings, let mappings = await mappingStore.mappings(), mappings !== animeMappings,
@@ -170,16 +170,21 @@ package final class TrackerWatchHistoryLoader {
         }
     }
 
-    private func prepareUnwatch(_ item: MediaItem, watches: TrackerWatchHistory.Watches,
+    private func prepareUnwatch(_ selection: [TrackerWatchHistory.WatchSelection],
                                 request: Request, validateSource: @escaping TrackerWatchHistory.ValidateSource) -> TrackerWatchHistory.Unwatch? {
-        var targets: [(any TrackerWatchRemoving, [TrackerHistoryObservation])] = []
+        var targets: [(any TrackerWatchRemoving, MediaItem, [TrackerHistoryObservation])] = []
         for reader in readers {
-            guard let records = watches[reader.historySyncTrackerID] else { continue }
-            guard let writer = reader as? any TrackerWatchRemoving,
-                  writer.canRemoveWatches(records, for: item) else { return nil }
-            targets.append((writer, records))
+            var seen = Set<String>()
+            for entry in selection {
+                guard let records = entry.watches[reader.historySyncTrackerID] else { continue }
+                guard let writer = reader as? any TrackerWatchRemoving,
+                      writer.canRemoveWatches(records, for: entry.item),
+                      records.allSatisfy({ seen.insert($0.recordID).inserted }) else { return nil }
+                targets.append((writer, entry.item, records))
+            }
         }
-        guard !targets.isEmpty, targets.count == watches.count, let version = owner?.revision else { return nil }
+        guard !targets.isEmpty, targets.count == selection.reduce(0, { $0 + $1.watches.count }),
+              let version = owner?.revision else { return nil }
         return { [weak self] in
             let validate: @MainActor @Sendable () throws -> Void = { [weak self] in
                 try Task.checkCancellation()
@@ -196,8 +201,10 @@ package final class TrackerWatchHistoryLoader {
             guard fresh.count == request.connections.count else { throw TrackerHistoryError.incompleteSnapshot }
             let index = await Self.index(Array(fresh.values), mappings: self.animeMappings)
             try validate()
-            guard index.watches(for: item) == watches else { throw TrackerHistoryError.stalePreview }
-            for (writer, records) in targets {
+            guard selection.allSatisfy({ index.removableWatches(for: $0.item) == $0.watches }) else {
+                throw TrackerHistoryError.stalePreview
+            }
+            for (writer, item, records) in targets {
                 try await WatchMutationDeliveryAuthorization.check()
                 try validate()
                 try await writer.removeWatches(records, for: item, validate: validate)

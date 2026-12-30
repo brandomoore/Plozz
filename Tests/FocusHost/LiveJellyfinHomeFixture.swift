@@ -15,6 +15,57 @@ import UIKit
 import notify
 import Security
 
+/// Only the server login and preferences are fixtures. RootView drives the real
+/// Home, detail destinations, watch coordinator and durable delivery queue.
+struct LiveWatchJourneyFixture: View {
+    @State private var app: AppState?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let app {
+                RootView(appState: app)
+            } else {
+                Text(verbatim: failed ? "Watch journey setup failed" : "Preparing watch journey")
+            }
+        }
+        .task {
+            #if targetEnvironment(simulator)
+            guard app == nil, !failed else { return }
+            do {
+                let session = try await LiveJellyfinHomeFixture.configuration(forWatchJourney: true)
+                SyncSetupFeatureFlag().isEnabled = false
+                let accounts = AccountStore(secureStore: InMemorySecureStore())
+                let account = Account(id: "watch-journey", from: session)
+                try accounts.add(account, token: session.accessToken)
+                let defaults = UserDefaults(suiteName: UUID().uuidString)!
+                let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+                profiles.setActiveAccountIDs([account.id], for: profiles.activeProfileID)
+                profiles.markFirstRunProfileSetupComplete()
+                ProfileAppearanceSetupStore().markCompleted(profileID: profiles.activeProfileID)
+                FeatureIntroductionStore().markCompleted(.navigationStyles)
+                FeatureIntroductionStore().markCompleted(.homeLayout)
+                let state = AppState(accountStore: accounts, profilesModel: profiles, appAdmissionStore: AppAdmissionStore(defaults: defaults))
+                state.profileFlow.setAutomaticallySignIn(true)
+                state.crashReportingModel.isEnabled = false
+                let settings = state.profileSettings
+                settings.playbackModel.settings.trackerOnlyWatchHistory = false
+                settings.playbackModel.settings.syncWatchAcrossServers = false
+                settings.navigationStyleModel.style = .sidebar
+                settings.heroSettingsModel.settings.isEnabled = false
+                settings.heroBackgroundModel.settings.homeTrailerEnabled = false
+                settings.heroBackgroundModel.settings.detailMode = .off
+                settings.homeLibraryVisibilityModel.setGlobalRowEnabled(true, for: .continueWatching)
+                settings.homeLibraryVisibilityModel.setContinueWatchingAction(.openDetails)
+                app = state
+            } catch {
+                failed = true
+            }
+            #endif
+        }
+    }
+}
+
 struct LiveShowcaseProbe: View {
     @State private var app: AppState?
     @State private var status = "Preparing"
@@ -194,14 +245,20 @@ struct LiveJellyfinHomeFixture: View {
         }
     }
 
-    fileprivate static func configuration() async throws -> UserSession {
-        let config: Configuration = try await LiveFixtureBroker.read("PLOZZ_JELLYFIN_HOME_BROKER")
+    fileprivate static func configuration(forWatchJourney: Bool = false) async throws -> UserSession {
+        let config: Configuration = try await LiveFixtureBroker.read(
+            forWatchJourney ? "PLOZZ_WATCH_JOURNEY_BROKER" : "PLOZZ_JELLYFIN_HOME_BROKER"
+        )
         guard ["http", "https"].contains(config.baseURL.scheme), config.baseURL.host != nil,
               config.baseURL.user == nil, config.baseURL.password == nil,
               config.baseURL.query == nil, config.baseURL.fragment == nil,
               !config.token.isEmpty else { throw AppError.invalidResponse }
         let kind = ProviderKind(rawValue: ProcessInfo.processInfo.environment["PLOZZ_LIVE_HOME_PROVIDER"] ?? "jellyfin")
         guard let kind, [.jellyfin, .emby, .plex].contains(kind) else { throw AppError.invalidResponse }
+        if forWatchJourney {
+            guard kind == .emby || kind == .jellyfin, config.allowWatchStateWrites == true,
+                  config.brokerRestoresHistory == true else { throw AppError.invalidResponse }
+        }
         return UserSession(
             server: .init(id: config.serverID, name: "Internal measurement",
                           baseURL: config.baseURL, provider: kind),
@@ -217,6 +274,8 @@ struct LiveJellyfinHomeFixture: View {
         let username: String
         let deviceID: String
         let token: String
+        let allowWatchStateWrites: Bool?
+        let brokerRestoresHistory: Bool?
     }
 }
 

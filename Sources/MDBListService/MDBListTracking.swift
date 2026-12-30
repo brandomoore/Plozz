@@ -201,6 +201,7 @@ extension MDBListClient {
             struct Failure: Decodable, Sendable {}
             let plays: [Play]?
             let deleted: [String: Int]?
+            let removed: [String: Int]?
             let skipped_no_date: [String: Int]?
             let errors: [Failure]?
             let not_found: [String: [Failure]]?
@@ -218,7 +219,10 @@ extension MDBListClient {
             guard (result.plays?.count == 1 && result.plays?.first?.type == target.mediaType)
                     || (date == nil && result.skipped_no_date?[bucket] == 1) else { throw AppError.invalidResponse }
         } else {
-            guard let deleted = result.deleted, let count = deleted[bucket], (0...1).contains(count),
+            // Live responses use "removed"; the published schema uses "deleted".
+            guard let deleted = result.removed ?? result.deleted,
+                  result.deleted == nil || result.deleted == deleted,
+                  let count = deleted[bucket], (0...1).contains(count),
                   !requireDeletion || (count == 1 && deleted.allSatisfy({ $0.key == bucket || $0.value == 0 }))
             else { throw AppError.invalidResponse }
         }

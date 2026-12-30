@@ -175,7 +175,7 @@ actor MDBListHistoryReader {
         try await operations.run { try await self.read(client, connectionID: connectionID) }
     }
 
-    private func read(_ client: MDBListClient, connectionID: String) async throws -> TrackerHistorySnapshot {
+    private func read(_ client: MDBListClient, connectionID: String, retryChangedRevision: Bool = true) async throws -> TrackerHistorySnapshot {
         let before: HistoryActivity = try await client.get("/sync/last_activities")
         let now = try parseDate(before.server_time)
         var records: [String: TrackerHistoryObservation]?
@@ -196,7 +196,13 @@ actor MDBListHistoryReader {
         if let records { watches = records } else { watches = try await full(client) }
         let playback: [HistoryRow] = try await client.get("/sync/playback")
         let after: HistoryActivity = try await client.get("/sync/last_activities")
-        guard before.revision == after.revision else { throw TrackerHistoryError.incompleteSnapshot }
+        // The activity stamp can settle during the first read after a bulk edit.
+        // Discard that read; never retry the write or publish a mixed revision.
+        guard before.revision == after.revision else {
+            guard retryChangedRevision else { throw TrackerHistoryError.incompleteSnapshot }
+            try Task.checkCancellation()
+            return try await read(client, connectionID: connectionID, retryChangedRevision: false)
+        }
         let observations = try watches.values.sorted { $0.recordID < $1.recordID } + playback.map { try $0.observation() }
         let result = try TrackerHistorySnapshot(trackerID: "mdblist", connectionID: connectionID,
                                                 observations: observations, completeness: .exhaustedPagination)

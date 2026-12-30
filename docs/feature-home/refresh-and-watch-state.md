@@ -200,6 +200,15 @@ supports original TV episodes only: removing a movie would also delete its list
 entry. Anime list counts, mapped aliases and display-only matches cannot authorize
 a deletion. A connected tracker with no matching watch does not block the action.
 
+On Apple TV, hold Select on the active season to mark it watched or unwatched.
+Tracker-only **Mark Season Unwatched** requires a live episode list for that
+season and removable plays for every watched episode. Plozz checks the whole
+selection against one fresh read of all connected histories before removing
+any plays. If another tracker reports the same show and episode number but
+the episode IDs cannot be matched, Plozz withholds the reset rather than
+clearing only one tracker. It never sends a season ID or deletes watches
+from other seasons.
+
 Plozz rechecks all active histories before writing. Incomplete reads, changed
 matches or a lost grant stop the operation. Writes across services aren't atomic:
 on failure, Plozz stops and refreshes rather than replaying a deletion. This

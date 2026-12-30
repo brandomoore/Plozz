@@ -214,6 +214,35 @@ final class TrackerHistoryFeedTests: XCTestCase {
         XCTAssertEqual(requests, [failed, "batch:movie"])
     }
 
+    func testParallelTitleDenialOverridesRateLimitAndStopsTheNextWave() async throws {
+        let movies = (100...200).map(String.init)
+        let first = "batch:" + movies.prefix(50).joined(separator: ",")
+        let second = "batch:" + movies.dropFirst(50).prefix(50).joined(separator: ",")
+        var provider = try catalog(failures: [first: .rateLimited(retryAfter: 60), second: .accessRestricted], movies: movies)
+        provider.trackerWindowConcurrency = 2
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        do {
+            _ = try await feed.items(.resume, inLibraries: ["movies"])
+            XCTFail("A concurrent denial must not become a retryable partial result")
+        } catch AppError.accessRestricted {}
+        let requests = await provider.requests.values
+        XCTAssertFalse(requests.contains("batch:200"))
+    }
+
+    func testColdTitleScanConsumesLaterPagesInOrderAndRespectsItsBudget() async throws {
+        var provider = FeedCatalog(history: try makeHistory())
+        provider.trackerWindowConcurrency = 4
+        provider.inventories["movies"] = (0...1_000).map { index in
+            MediaItem(id: "\(index)", title: "Movie", kind: .movie, runtime: 1_000,
+                      providerIDs: ["Tmdb": index >= 999 ? "11" : "12"])
+        }
+        let rows = try await TrackerHistoryFeed(provider: provider, accountID: "active")
+            .items(.resume, inLibraries: ["movies"])
+        XCTAssertEqual(rows.map(\.id), ["999"])
+        let requests = await provider.requests.values
+        XCTAssertEqual(requests.sorted(), ["page:0", "page:200", "page:400", "page:600", "page:800"])
+    }
+
     func testRepeatedFailuresStopTheScanAndSurfaceTheErrorWithoutMatches() async throws {
         let provider = try catalog(failures: ["roster:a": .serverUnreachable, "roster:b": .serverUnreachable])
         let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
@@ -475,7 +504,9 @@ private struct FeedCatalog: TrackerSeriesRosterProviding, TrackerEpisodeWindowPr
     }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         if let items = inventories[containerID] {
-            return .init(items: items, startIndex: 0, totalCount: items.count)
+            await requests.add("page:\(page.startIndex)")
+            return .init(items: Array(items.dropFirst(page.startIndex).prefix(page.limit)),
+                         startIndex: page.startIndex, totalCount: items.count)
         }
         XCTFail("An indexed match needs no full-library scan")
         throw AppError.invalidResponse

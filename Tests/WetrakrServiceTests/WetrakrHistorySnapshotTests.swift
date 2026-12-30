@@ -62,6 +62,12 @@ final class WetrakrHistorySnapshotTests: XCTestCase {
         } catch AppError.invalidResponse {}
         XCTAssertEqual(http.sent.last?.json?["ids"] as? [String], ["play-1", "play-2"])
         XCTAssertEqual(http.sentPaths.filter { $0 == "/sync/tracklogs/remove" }.count, 1)
+        http.stub(pathSuffix: "/sync/tracklogs/remove", json: #"{"deleted":1}"#)
+        do {
+            try await service.removeWatches(snapshot.observations, for: movie) {}
+            XCTFail("Missing not_found must not excuse a short deletion count")
+        } catch AppError.invalidResponse {}
+        try await service.removeWatches([snapshot.observations[0]], for: movie) {}
     }
 
     func testCompleteReadIsGETOnlyAndPreservesRewatchesAndUnknownDates() async throws {
@@ -79,6 +85,13 @@ final class WetrakrHistorySnapshotTests: XCTestCase {
             XCTAssertEqual(request.queryItems.first { $0.name == "limit" }?.value, "5000")
             XCTAssertNil(request.queryItems.first { $0.name == "page" })
         }
+    }
+
+    func testWatchDatesKeepOffsetAndFractionalPrecision() throws {
+        let whole = try WetrakrDate.parse("2026-10-24T12:00:00Z")
+        let fractional = try WetrakrDate.parse("2026-10-24T14:00:00.125+02:00")
+        XCTAssertEqual(fractional.timeIntervalSince(whole), 0.125, accuracy: 0.0001)
+        XCTAssertThrowsError(try WetrakrDate.parse("2026-10-24"))
     }
 
     func testOpaqueCursorMustExhaustWithTheExactAdvertisedCount() async throws {

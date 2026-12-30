@@ -350,6 +350,8 @@ IDs query excludes the readable view itself while keeping a matching title.
 For compatible numbered tracker progress, a season window locates the episode
 and `StartItemId` continues across seasons. Missing or incompatible window
 routes fall back to the verified show's roster, never another user's history.
+Both season listing routes request `ProviderIds` so episode rails can match
+the same exact tracker plays as individual detail pages.
 
 Account, server-user, and profile boundaries, independent-endpoint error handling,
 and cancellation remain unchanged. `JellyfinHistoryVisibilityTests` covers these

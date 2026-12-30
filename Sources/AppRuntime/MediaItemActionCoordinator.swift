@@ -314,7 +314,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
             if action == .removeFromContinueWatching {
                 return context.isWatchHistoryRow && history?.canDismiss(item) == true
             }
-            return MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item, history: history)
+            return MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item, history: history, context: context)
         }
     }
 
@@ -333,11 +333,13 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
 
     public func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
         if trackerOnlyWatchHistory(), action == .markUnwatched {
-            guard actions(for: item, context: context).contains(action),
+            var target = item
+            if item.kind == .season { target.isPlayed = true }
+            guard actions(for: target, context: context).contains(action),
                   let history = trackerHistory(), let source = provider(for: item),
                   source.trackerWatchHistory === history else { return }
             let namespace = activeNamespace()
-            guard let remove = history.unwatchAction(for: item, validate: {
+            guard let remove = history.unwatchAction(for: item, seasonEpisodes: context.seasonEpisodes, validate: {
                 guard self.trackerOnlyWatchHistory(), self.trackerHistory() === history,
                       self.activeNamespace() == namespace, self.provider(for: item)?.session == source.session else {
                     throw AppError.accessRestricted

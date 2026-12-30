@@ -15,6 +15,8 @@ public struct MediaItemActionContext: Sendable, Equatable {
     /// action span seasons: marking up to S2E3 also clears all of season 1.
     public var precedingContainerIDs: [String]
     public var isWatchHistoryRow: Bool
+    /// Complete live roster for a season menu, never a cached preview.
+    public var seasonEpisodes: [MediaItem] = []
 
     public init(orderedSiblings: [MediaItem] = [], precedingContainerIDs: [String] = [], isWatchHistoryRow: Bool = false) {
         self.orderedSiblings = orderedSiblings
@@ -31,10 +33,11 @@ public struct MediaItemActionContext: Sendable, Equatable {
 /// it is fully unit-testable on Linux/CI.
 public enum MediaItemActionCatalog {
     @MainActor package static func supportsTrackerOnlyAction(
-        _ action: MediaItemAction, item: MediaItem, history: TrackerWatchHistory? = nil
+        _ action: MediaItemAction, item: MediaItem, history: TrackerWatchHistory? = nil,
+        context: MediaItemActionContext = .none
     ) -> Bool {
         switch action {
-        case .markUnwatched: return history?.unwatchAction(for: item) != nil
+        case .markUnwatched: return history?.unwatchAction(for: item, seasonEpisodes: context.seasonEpisodes) != nil
         case .removeFromContinueWatching: return history?.canDismiss(item) == true
         case .markWatched, .markWatchedUpToHere:
             guard !item.isExtra, !item.isTrailer, !item.isYouTubeTrailer, !item.isUpcomingUnaired,

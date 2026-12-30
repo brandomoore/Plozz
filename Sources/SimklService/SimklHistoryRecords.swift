@@ -239,11 +239,8 @@ extension SimklResponseIDs {
 
 enum SimklHistoryDate {
     static func parse(_ value: String) throws -> Date {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: value) { return date }
-        formatter.formatOptions = [.withInternetDateTime]
-        guard let date = formatter.date(from: value) else { throw TrackerHistoryError.invalidObservation }
+        let style = Date.ISO8601FormatStyle(includingFractionalSeconds: value.contains("."))
+        guard let date = try? style.parse(value) else { throw TrackerHistoryError.invalidObservation }
         return date
     }
 

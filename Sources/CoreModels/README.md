@@ -21,6 +21,9 @@ uses the same gate for music and has no durable video destination.
 Tracker Continue Watching keeps each library's matches for scoped browsing.
 Within one account, previews and full rows count a playable item ID only once
 before applying the row limit, even when several libraries contain it.
+Providers with concurrent episode windows can read up to four title pages,
+indexed title batches or cached episode-ID batches together. Results are
+consumed in request order; a concurrent access denial invalidates the read.
 
 ## Ongoing tracker import
 

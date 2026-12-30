@@ -1062,10 +1062,10 @@ final class MacTrackerTests: XCTestCase {
         let extra = try XCTUnwrap(MacProviderActionTarget(item: item, root: owner, context: .init(isWatchHistoryRow: true)) { true })
         XCTAssertFalse(menu.actions.contains(.markUnwatched))
         var removed: [TrackerHistoryObservation] = []
-        history.prepareUnwatch = { _, watches, validate in
+        history.prepareUnwatch = { selection, validate in
             {
                 try validate()
-                removed += watches["trakt"] ?? []
+                removed += selection.flatMap { $0.watches["trakt"] ?? [] }
             }
         }
         XCTAssertTrue(menu.actions.contains(.markUnwatched))

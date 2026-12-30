@@ -222,16 +222,21 @@ fileprivate final class MediaItemNavigationRelay {
 /// Short Select chooses the season; press-and-hold opens its watch-state menu.
 public struct SeasonWatchStateMenu<MenuLabel: View>: View {
     private let season: MediaItem
+    private let context: MediaItemActionContext
     private let action: () -> Void
     private let label: MenuLabel
     @Environment(\.mediaItemActionHandler) private var handler
 
     public init(
         for season: MediaItem,
+        liveEpisodes: [MediaItem] = [],
         action: @escaping () -> Void,
         @ViewBuilder label: () -> MenuLabel
     ) {
         self.season = season
+        var context = MediaItemActionContext.none
+        context.seasonEpisodes = liveEpisodes
+        self.context = context
         self.action = action
         self.label = label()
     }
@@ -240,7 +245,7 @@ public struct SeasonWatchStateMenu<MenuLabel: View>: View {
         let handler = handler
         let actions = MediaItemActionCatalog.seasonWatchActions(
             for: season,
-            availableActions: { handler?.actions(for: $0, context: .none) ?? [] }
+            availableActions: { handler?.actions(for: $0, context: context) ?? [] }
         )
         if actions.isEmpty {
             Button(action: action) { label }
@@ -248,7 +253,7 @@ public struct SeasonWatchStateMenu<MenuLabel: View>: View {
             Menu {
                 ForEach(actions) { menuAction in
                     Button {
-                        handler?.perform(menuAction, on: season, context: .none)
+                        handler?.perform(menuAction, on: season, context: context)
                     } label: {
                         if menuAction == .markWatched {
                             Label("Mark Season Watched", systemImage: menuAction.systemImage)

@@ -383,13 +383,12 @@ public actor TrackerHistoryFeed {
         if let windows, !progress.isEmpty {
             let hints = await windows.trackerWindowHints.matches(progress)
             let ids = hints.keys.sorted()
-            for start in stride(from: 0, to: ids.count, by: 25) {
-                let shows = ids[start..<min(start + 25, ids.count)]
-                try await check()
+            let batches = stride(from: 0, to: ids.count, by: 25).map { ids[$0..<min($0 + 25, ids.count)] }
+            try await readBatches(batches) { shows in
+                try await windows.libraryItems(ids: shows.flatMap { hints[$0] ?? [] })
+            } consume: { shows, response in
                 do {
-                    let cards = try await windows.libraryItems(ids: shows.flatMap { hints[$0] ?? [] })
-                    try await check()
-                    let groups = Dictionary(grouping: cards, by: \.seriesID)
+                    let groups = Dictionary(grouping: try response.get(), by: \.seriesID)
                     for id in shows {
                         guard let group = groups[id] else { continue }
                         let ordered = EpisodeSequence.sorted(group)
@@ -402,13 +401,14 @@ public actor TrackerHistoryFeed {
                         }
                         refreshed[id] = ordered
                     }
-                } catch AppError.notFound { continue }
+                } catch AppError.notFound { return true }
                 catch let error as AppError {
                     try failures.record(error)
-                    if failures.stopped != nil { return }
-                    break
+                    return false
                 }
+                return true
             }
+            if failures.stopped != nil { return }
         }
         // A mixed traversal can still fetch full 200-item pages.
         let rosterWidth = (provider as? any TrackerSeriesRosterProviding)?.trackerRosterConcurrency ?? 1
@@ -661,30 +661,26 @@ public actor TrackerHistoryFeed {
         let batch = provider as? any LibraryItemBatchProviding
         if scoped != nil || batch != nil {
             let ids = hints.sorted()
-            for start in stride(from: 0, to: ids.count, by: 50) {
-                let requested = Set(ids[start..<min(start + 50, ids.count)])
-                try await check()
+            let batches = stride(from: 0, to: ids.count, by: 50).map { Array(ids[$0..<min($0 + 50, ids.count)]) }
+            let completed = try await readBatches(batches) { ids in
+                if let scoped { return try await scoped.trackerTitles(ids: ids, in: library.id) }
+                guard let batch else { throw AppError.invalidResponse }
+                return try await batch.libraryItems(ids: ids)
+            } consume: { ids, response in
+                let requested = Set(ids)
                 let found: [MediaItem]
                 unresolved.subtract(requested)
-                do {
-                    if let scoped {
-                        found = try await scoped.trackerTitles(ids: requested.sorted(), in: library.id)
-                    } else if let batch {
-                        found = try await batch.libraryItems(ids: requested.sorted())
-                    } else { throw AppError.invalidResponse }
-                }
-                catch AppError.notFound { continue }
-                catch let error as AppError {
-                    guard try skipFailedBatch(error) else { return }
-                    continue
-                }
-                try await check()
+                do { found = try response.get() }
+                catch AppError.notFound { return true }
+                catch let error as AppError { return try skipFailedBatch(error) }
                 guard found.allSatisfy({ requested.contains($0.id) }) else { throw AppError.invalidResponse }
                 for item in found where item.kind == kind && belongs(item, to: library) {
                     if scoped != nil || item.libraryID == library.id { visit(item.taggingLibrary(library.id)) }
                     else { unresolved.insert(item.id) }
                 }
+                return true
             }
+            if !completed { return }
         }
         // A nil library in a detail card cannot establish the index hint is still accurate.
         // Verify against the scoped title listing, not against an account-wide history feed.
@@ -693,6 +689,39 @@ public actor TrackerHistoryFeed {
                 if unresolved.remove(item.id) != nil { visit(item) }
             }
         }
+    }
+
+    // Consume concurrent reads in catalog order. A denial in any in-flight
+    // batch must win over a partial result or a rate limit.
+    @discardableResult
+    private func readBatches<Input: Sendable, Output: Sendable>(
+        _ inputs: [Input], fetch: @escaping @Sendable (Input) async throws -> Output,
+        consume: (Input, Result<Output, Error>) throws -> Bool
+    ) async throws -> Bool {
+        let width = min(4, max(1, (provider as? any TrackerEpisodeWindowProviding)?.trackerWindowConcurrency ?? 1))
+        for start in stride(from: 0, to: inputs.count, by: width) {
+            try await check()
+            let slice = inputs[start..<min(start + width, inputs.count)]
+            let results = try await withThrowingTaskGroup(of: (Int, Result<Output, Error>).self) { group in
+                for i in slice.indices {
+                    let input = slice[i]
+                    group.addTask {
+                        do { return (i, .success(try await fetch(input))) }
+                        catch let error as AppError where !error.deniesLibraryAccess && error != .cancelled {
+                            return (i, .failure(error))
+                        }
+                    }
+                }
+                var results: [(Int, Result<Output, Error>)] = []
+                for try await result in group { results.append(result) }
+                return results.sorted { $0.0 < $1.0 }
+            }
+            try await check()
+            for (i, result) in results {
+                if try !consume(inputs[i], result) { return false }
+            }
+        }
+        return true
     }
 
     private func belongs(_ item: MediaItem, to library: MediaLibrary) -> Bool {
@@ -711,6 +740,7 @@ public actor TrackerHistoryFeed {
         var seen = Set<String>()
         var total: Int?
         var pageCount = 0
+        var prefetched: [Int: Result<MediaPage, Error>] = [:]
         repeat {
             try await check()
             let request = PageRequest(startIndex: start, limit: 200)
@@ -718,9 +748,13 @@ public actor TrackerHistoryFeed {
             if let roster, let series {
                 page = try await roster.trackerEpisodes(seriesID: series, page: request)
             } else if let catalog = provider as? any MediaLibraryQueryProviding {
-                page = kind == .episode
-                    ? try await catalog.libraryQueryEpisodeInventory(in: library.id, page: request)
-                    : try await catalog.libraryQueryInventory(in: library.id, kind: kind, page: request)
+                if kind == .episode {
+                    page = try await catalog.libraryQueryEpisodeInventory(in: library.id, page: request)
+                } else if let result = prefetched.removeValue(forKey: start) {
+                    page = try result.get()
+                } else {
+                    page = try await catalog.libraryQueryInventory(in: library.id, kind: kind, page: request)
+                }
             } else {
                 page = try await provider.items(in: library.id, kind: kind, page: request)
             }
@@ -739,6 +773,20 @@ public actor TrackerHistoryFeed {
             start = page.endIndex
             pageCount += 1
             if !page.hasMore || done() || pageCount == maxPages { return }
+            // Only speculate within the five-page cold title scan, and only
+            // once the server has confirmed both the page size and total.
+            if pageCount == 1, maxPages == 5, kind != .episode, page.items.count == request.limit,
+               let catalog = provider as? any MediaLibraryQueryProviding,
+               (provider as? any TrackerEpisodeWindowProviding)?.trackerWindowConcurrency != nil {
+                let offsets = Array(stride(from: start, to: min(page.totalCount, maxPages * request.limit), by: request.limit))
+                try await readBatches(offsets) { offset in
+                    try await catalog.libraryQueryInventory(in: library.id, kind: kind,
+                                                            page: .init(startIndex: offset, limit: request.limit))
+                } consume: { offset, result in
+                    prefetched[offset] = result
+                    return true
+                }
+            }
         } while true
     }
 

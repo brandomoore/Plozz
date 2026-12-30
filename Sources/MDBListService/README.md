@@ -113,7 +113,8 @@ Turn off **Track playback** if another integration already reports playback.
 Server-mode manual movie/episode watched and unwatched actions use the same scoped outbox.
 In tracker-only mode, **Mark as Unwatched** requires one dated watch and a fresh
 cross-tracker check. It removes watched status, not individual plays, and requires
-one confirmed deletion. Server imports do not
+one confirmed deletion. Plozz accepts the live `removed` count or the documented
+`deleted` count, but not conflicting receipts. Server imports do not
 echo to the tracker. Episode writes prefer an exact episode ID; live progress
 requires TMDb numbering or independent confirmation against the parent show.
 Multi-episode files, unsupported media and ambiguous identities are skipped.
@@ -122,7 +123,8 @@ file duration cannot supply equivalent tracking.
 
 The history reader pages current movies and episodes, then folds the server's
 30-day journal into that snapshot using `server_time`. Expired windows rebuild
-from scratch. Removals withdraw MDBList evidence; they do not erase a server's
+from scratch. If the activity revision changes mid-read, Plozz discards the
+result and retries the read once. Removals withdraw MDBList evidence; they do not erase a server's
 own history. Paused sessions are read afresh. Continue Watching and Next Up use
 the existing authorized-library projection only when tracker history is chosen.
 Server import, ongoing sync and reviewed export are separate choices; export

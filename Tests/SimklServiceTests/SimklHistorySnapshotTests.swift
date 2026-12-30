@@ -72,6 +72,12 @@ final class SimklHistorySnapshotTests: XCTestCase {
         }
     }
 
+    func testFractionalWatchDateKeepsItsOffsetAndIsNotTheUnknownDateSentinel() throws {
+        let date = try XCTUnwrap(SimklHistoryDate.watchDate("1970-01-01T01:00:01.125+01:00"))
+        XCTAssertEqual(date.timeIntervalSince1970, 1.125, accuracy: 0.0001)
+        XCTAssertThrowsError(try SimklHistoryDate.watchDate("1970-01-01"))
+    }
+
     func testUnchangedActivityDoesNotReadLibraryAgain() async throws {
         let http = try http()
         let source = reader(http)

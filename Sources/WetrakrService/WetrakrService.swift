@@ -134,7 +134,7 @@ public final class WetrakrService: TrackerHistorySyncReading {
         let request = try Endpoint(method: .post, path: "/sync/tracklogs/remove",
                                    headers: ["Idempotency-Key": UUID().uuidString],
                                    allowsAutomaticAddressRetry: false).jsonBody(["ids": ids])
-        struct Receipt: Decodable { let deleted: Int; let not_found: [String] }
+        struct Receipt: Decodable { let deleted: Int; let not_found: [String]? }
         let current: @MainActor @Sendable () throws -> Void = { [weak self] in
             try validate()
             guard self?.historyActivationID == grant else { throw TrackerHistoryError.scopeChanged }
@@ -149,7 +149,7 @@ public final class WetrakrService: TrackerHistorySyncReading {
         }
         await historyReader.invalidate()
         try current()
-        guard receipt.deleted == ids.count, receipt.not_found.isEmpty else { throw AppError.invalidResponse }
+        guard receipt.deleted == ids.count, receipt.not_found?.isEmpty != false else { throw AppError.invalidResponse }
     }
 
     public func playbackScrobbler() -> WetrakrScrobbler {

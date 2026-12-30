@@ -974,7 +974,8 @@ public struct JellyfinClient: Sendable {
     }
 
     private var childFields: String {
-        providerKind == .emby ? "Overview,MediaStreams,MediaSources,Genres" : "Overview,Genres,ChildCount,SeasonUserData,ParentId,Width,Height"
+        providerKind == .emby ? "Overview,MediaStreams,MediaSources,Genres,ProviderIds"
+            : "Overview,Genres,ChildCount,SeasonUserData,ParentId,Width,Height,ProviderIds"
     }
 
     func firstSeasonEpisode(userID: String, seriesID: String) async throws -> BaseItemDto? {
@@ -1052,7 +1053,7 @@ public struct JellyfinClient: Sendable {
                 URLQueryItem(name: "Limit", value: String(page.limit)),
                 URLQueryItem(name: "EnableTotalRecordCount", value: "true"),
                 URLQueryItem(name: "EnableUserData", value: "true"),
-                URLQueryItem(name: "Fields", value: "\(childFields),ProviderIds,UserData,\(Self.homeRowSortFields)" + seriesCountField)
+                URLQueryItem(name: "Fields", value: "\(childFields),UserData,\(Self.homeRowSortFields)" + seriesCountField)
             ],
             headers: authHeaders
         )

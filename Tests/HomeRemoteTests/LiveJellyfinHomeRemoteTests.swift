@@ -6,6 +6,173 @@ import notify
 
 final class LiveJellyfinHomeRemoteTests: XCTestCase {
     @MainActor
+    func testLiveHomeUnwatch() async throws {
+        try await exerciseWatchJourney(resetFromHome: true)
+    }
+
+    @MainActor
+    func testLiveWatchJourney() async throws {
+        try await exerciseWatchJourney(resetFromHome: false)
+    }
+
+    // The private broker must verify a dedicated non-admin identity before
+    // POST /prepare seeds only S1 E1 of an untouched two-season series at the
+    // front of Continue Watching. It must restore history even on test failure.
+    private struct WatchJourney: Decodable {
+        let provider: String
+        let seriesTitle: String
+        let seasonTitle: String
+        let firstEpisodeTitle: String
+        let episodeCount: Int
+    }
+
+    // GET /verify/<action> waits for delivery and reads each episode by ID,
+    // independently of the app's optimistic state and server parent summaries.
+    // The broker also checks the server's resume and Next Up feeds by episode ID.
+    private struct WatchReadback: Decodable {
+        let playedEpisodeNumbers: [Int]
+        let inProgressEpisodeNumbers: [Int]
+        let adjacentSeasonUnchanged: Bool
+    }
+
+    private final class WatchBrokerDelegate: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    @MainActor
+    private func exerciseWatchJourney(resetFromHome: Bool) async throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("Requires an owned simulator.")
+        #else
+        guard let address = ProcessInfo.processInfo.environment["PLOZZ_WATCH_JOURNEY_BROKER"] else {
+            throw XCTSkip("Requires an authorized, history-restoring watch journey broker.")
+        }
+        continueAfterFailure = false
+        let broker = try XCTUnwrap(URL(string: address))
+        guard broker.scheme == "http", broker.host == "127.0.0.1", broker.port != nil,
+              broker.path.count > 1, broker.user == nil, broker.password == nil,
+              broker.query == nil, broker.fragment == nil else { throw URLError(.badURL) }
+        let session = URLSession(configuration: .ephemeral, delegate: WatchBrokerDelegate(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        func request(_ path: String, method: String = "GET") async throws -> Data {
+            var request = URLRequest(url: broker.appendingPathComponent(path), timeoutInterval: 40)
+            request.httpMethod = method
+            let (data, response) = try await session.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            return data
+        }
+        let config = try await JSONDecoder().decode(WatchJourney.self, from: request("prepare", method: "POST"))
+        XCTAssertGreaterThan(config.episodeCount, 1)
+        func verify(_ action: String, watched: [Int]) async throws {
+            let data = try await request("verify/" + action)
+            let readback = try JSONDecoder().decode(WatchReadback.self, from: data)
+            XCTAssertEqual(readback.playedEpisodeNumbers.sorted(), watched, action)
+            XCTAssertTrue(readback.inProgressEpisodeNumbers.isEmpty, action)
+            XCTAssertTrue(readback.adjacentSeasonUnchanged, action)
+        }
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--live-watch-journey", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment = ["PLOZZ_WATCH_JOURNEY_BROKER": address, "PLOZZ_LIVE_HOME_PROVIDER": config.provider]
+        app.launch()
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = name + " hierarchy"
+            tree.lifetime = .keepAlways
+            add(tree)
+        }
+        func focused(_ source: XCUIElement) -> Bool {
+            source.exists && (source.hasFocus || source.descendants(matching: .any)
+                .matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists)
+        }
+        func waitForFocus(_ source: XCUIElement, before label: String) async throws {
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !focused(source), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(150))
+            }
+            guard focused(source) else { throw WatchJourneyError.unfocusedSource(label) }
+        }
+        func choose(_ label: String, from source: XCUIElement) async throws {
+            try await waitForFocus(source, before: label)
+            capture("Before \(label)")
+            // Native menu labels live below the focusable cell. The checkmark
+            // image can report Selected even while a different cell has focus.
+            guard focused(source) else { throw WatchJourneyError.unfocusedSource(label) }
+            let target = app.cells.containing(.other, identifier: label).firstMatch
+            remote.press(.select, forDuration: 1)
+            if !target.waitForExistence(timeout: 3) {
+                guard focused(source) else { throw WatchJourneyError.missingAction(label) }
+                remote.press(.select, forDuration: 1)
+                guard target.waitForExistence(timeout: 8) else { throw WatchJourneyError.missingAction(label) }
+            }
+            for _ in 0..<7 {
+                if target.hasFocus { break }
+                remote.press(.down)
+            }
+            capture(label)
+            guard target.hasFocus else { throw WatchJourneyError.unfocusedAction(label) }
+            remote.press(.select)
+        }
+        let card = app.buttons[config.seriesTitle].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 45), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Continue Watching"].exists, app.debugDescription)
+        try await choose(resetFromHome ? "Mark as Unwatched" : "Mark as Watched", from: card)
+        try await verify(resetFromHome ? "unwatched" : "watched", watched: resetFromHome ? [] : [1])
+        if resetFromHome {
+            XCTAssertTrue(card.waitForNonExistence(timeout: 15), app.debugDescription)
+            capture("Home after reset")
+            return
+        }
+        XCTAssertTrue(card.waitForExistence(timeout: 15), app.debugDescription)
+        try await choose("Go to Show", from: card)
+        let play = app.buttons.matching(identifier: "detail-hero-play")
+            .matching(NSPredicate(format: "label CONTAINS %@", "S1 E2")).firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 25), app.debugDescription)
+        let season = app.buttons.containing(.staticText, identifier: config.seasonTitle).firstMatch
+        XCTAssertTrue(season.waitForExistence(timeout: 20), app.debugDescription)
+        capture("Show after Home completion")
+        remote.press(.down)
+        // With a resume target, Down can land directly on the episode rail.
+        if !focused(season) { remote.press(.up) }
+        try await choose("Mark Season Watched", from: season)
+        try await verify("season-watched", watched: Array(1...config.episodeCount))
+        try await choose("Mark Season Unwatched", from: season)
+        try await verify("season-unwatched", watched: [])
+        try await waitForFocus(season, before: "Episode rail")
+        capture("Season reset")
+        remote.press(.down)
+        let episode = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label BEGINSWITH %@", "E1 · \(config.firstEpisodeTitle),"
+        )).firstMatch
+        if !focused(episode) { remote.press(.left) }
+        XCTAssertTrue(episode.waitForExistence(timeout: 10), app.debugDescription)
+        try await choose("Mark as Watched", from: episode)
+        try await verify("watched", watched: [1])
+        try await choose("Mark as Unwatched", from: episode)
+        try await verify("unwatched", watched: [])
+        try await waitForFocus(episode, before: "Return to Home")
+        capture("Episode reset")
+        remote.press(.menu)
+        XCTAssertTrue(app.staticTexts["Continue Watching"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(card.waitForNonExistence(timeout: 15), app.debugDescription)
+        capture("Returned Home")
+        #endif
+    }
+
+    private enum WatchJourneyError: Error {
+        case unfocusedSource(String), missingAction(String), unfocusedAction(String)
+    }
+
+    @MainActor
     func testInstalledShowcaseNavigation() throws {
         let environment = ProcessInfo.processInfo.environment
         guard #available(tvOS 26, *), let device = environment["PLOZZ_HOME_TARGET_DEVICE"], !device.isEmpty,
