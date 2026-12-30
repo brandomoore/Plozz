@@ -2,6 +2,27 @@ import XCTest
 
 @MainActor
 final class ProfilePINTransitionInteractionTests: XCTestCase {
+    func testRemoteMovesAfterReturningAndUnlockingSamePlexProfile() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--profile-pin-transition-fixture", "--direct-plex-pin", "--plex-foreground-return"]
+        app.launch()
+        defer { app.terminate() }
+        waitForFocus(app.buttons["Play"])
+        XCUIRemote.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
+        app.activate()
+        waitForFocus(app.buttons.matching(NSPredicate(format: "label == %@", "Locked viewer")).firstMatch)
+        XCUIRemote.shared.press(.select)
+        waitForFocus(app.buttons["1"])
+        XCUIRemote.shared.press(.right)
+        waitForFocus(app.buttons["2"])
+        for _ in 0..<4 { XCUIRemote.shared.press(.select) }
+        waitForFocus(app.buttons["Play"])
+        XCUIRemote.shared.press(.right)
+        waitForFocus(app.buttons["Watchlist"])
+    }
+
     func testAvatarHandoffCancelAndSuccessfulPIN() throws {
         try verifyHandoff(reduceMotion: false)
     }

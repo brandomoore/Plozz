@@ -99,7 +99,14 @@ struct TVProfilePlaybackPresence: UIViewRepresentable {
 /// A scene-owned window covers already-presented sheets without dismantling their navigation.
 @MainActor
 final class TVProfileForegroundWindow<Content: View> {
+    private struct ShieldRoot: View {
+        let content: Content
+
+        var body: some View { content.correctsUnannouncedForeground() }
+    }
+
     private(set) var window: UIWindow?
+    private weak var shieldHost: UIHostingController<ShieldRoot>?
     private weak var coveredWindow: UIWindow?
     private weak var previousKeyWindow: UIWindow?
     private var previousInteractionEnabled = true
@@ -107,8 +114,9 @@ final class TVProfileForegroundWindow<Content: View> {
 
     func show(over source: UIWindow, content: Content) {
         guard let scene = source.windowScene else { return }
-        if let host = window?.rootViewController as? UIHostingController<Content> {
-            host.rootView = content
+        let root = ShieldRoot(content: content)
+        if let shieldHost {
+            shieldHost.rootView = root
             return
         }
         coveredWindow = source
@@ -120,9 +128,10 @@ final class TVProfileForegroundWindow<Content: View> {
         let shield = UIWindow(windowScene: scene)
         shield.windowLevel = source.windowLevel + 1
         shield.backgroundColor = .black
-        let host = UIHostingController(rootView: content.correctsUnannouncedForeground())
+        let host = UIHostingController(rootView: root)
         host.view.backgroundColor = .black
         shield.rootViewController = host
+        shieldHost = host
         window = shield
         shield.makeKeyAndVisible()
     }
@@ -131,6 +140,7 @@ final class TVProfileForegroundWindow<Content: View> {
         guard let window else { return }
         let restoreKeyWindow = window.isKeyWindow
         window.isHidden = true
+        shieldHost = nil
         window.rootViewController = nil
         self.window = nil
         coveredWindow?.isUserInteractionEnabled = previousInteractionEnabled
