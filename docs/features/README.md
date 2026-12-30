@@ -23,7 +23,7 @@ varies by device and build.
 | --- | --- |
 | Media servers | Connect Plex, Jellyfin, Emby or Silo and choose libraries. When adding Plex, [import Plex Home profiles](profiles.md#import-plex-home-profiles) |
 | Network shares | Browse files over SMB, WebDAV, NFS, SFTP, FTP or FTPS without a media server |
-| Music servers | Connect Navidrome, Subsonic or OpenSubsonic for music only, where enabled in development or TestFlight builds |
+| [Music servers](music.md#connect-a-music-server) | Connect Navidrome or another Subsonic/OpenSubsonic server, or use a Plex, Jellyfin or Emby music library |
 | [TV sources](live-tv.md#tv-sources) | Add M3U playlists, Xtream accounts and XMLTV guides, or watch Plex, Jellyfin or Emby channels |
 | [Plozz Channels](live-tv.md#plozz-channels) | Generate a lineup automatically from your libraries or create custom channels |
 
@@ -59,11 +59,11 @@ varies by device and build.
 
 | Feature | What people do |
 | --- | --- |
-| Video player | Choose copies, versions and quality; seek, skip, change speed, browse chapters and autoplay episodes |
+| Video player | Choose copies, versions and quality; seek, skip, change speed, browse chapters, autoplay episodes or [identify a song](music.md#identify-a-song-in-a-movie-or-show) |
 | Audio & picture | Choose tracks, sync audio, change framing and adjust picture and sound |
 | [Subtitles](subtitles.md) | Choose, find, combine, style and synchronize captions |
 | [Live TV](live-tv.md) | Organize channels, search the guide, watch a channel or use Multiview |
-| Music | Browse artists, albums and playlists; play, queue, shuffle, follow lyrics and identify songs |
+| [Music](music.md) | Browse your collection, play albums and playlists, edit the queue, follow synced lyrics and rate or favorite songs |
 | Downloads & offline | Save and manage local copies, play offline and reconcile progress on return |
 | Other playback routes | Open local files on Mac, use supported external players, AirPlay or Picture in Picture |
 | System entry points | Use voice, links, widgets, Top Shelf or CarPlay where available |
