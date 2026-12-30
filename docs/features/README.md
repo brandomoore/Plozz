@@ -5,8 +5,6 @@ fixed screen positions. If a shortcut is missing or renamed, see
 [Navigation](navigation.md). If the same page looks different, see
 [Appearance](appearance.md).
 
-Features without links don't have their own page yet.
-
 ## Set up Plozz
 
 [Set up a profile](profiles.md#set-up-a-profile) to choose your libraries
@@ -21,8 +19,8 @@ varies by device and build.
 
 | Feature | What people do |
 | --- | --- |
-| Media servers | Connect Plex, Jellyfin, Emby or Silo and choose libraries. When adding Plex, [import Plex Home profiles](profiles.md#import-plex-home-profiles) |
-| Network shares | Browse files over SMB, WebDAV, NFS, SFTP, FTP or FTPS without a media server |
+| [Media servers](media-servers.md) | Connect Plex, Jellyfin, Emby or Silo and choose libraries. When adding Plex, [import Plex Home profiles](profiles.md#import-plex-home-profiles) |
+| [Network shares](network-shares.md) | Browse files over SMB, WebDAV, NFS, SFTP, FTP or FTPS without a media server |
 | [Music servers](music.md#connect-a-music-server) | Connect Navidrome or another Subsonic/OpenSubsonic server, or use a Plex, Jellyfin or Emby music library |
 | [TV sources](live-tv.md#tv-sources) | Add M3U playlists, Xtream accounts and XMLTV guides, or watch Plex, Jellyfin or Emby channels |
 | [Plozz Channels](live-tv.md#plozz-channels) | Generate a lineup automatically from your libraries or create custom channels |
@@ -33,11 +31,11 @@ varies by device and build.
 | --- | --- |
 | [Profiles](profiles.md) | Create, edit and switch Plozz profiles, link server users and protect access. Each Apple TV user can have a different profile selected |
 | [Sync & Recovery](sync-and-recovery.md) | Keep profiles and most personal settings in sync through iCloud, set up another device or reconnect a missing account |
-| Settings | Find controls and manage preferences for the current profile or household |
+| [Settings](settings.md) | Find controls and manage preferences for the current profile or household |
 | [Navigation](navigation.md) | Choose a navigation style, arrange or rename shortcuts, preview mobile tabs and customize [tabs inside libraries](navigation.md#library-tabs) |
 | [Appearance](appearance.md) | Choose a theme, customize card style, size and progress, adjust Apple TV focus or change labels by screen |
 | [Metadata, Artwork & Logos](artwork-and-logos.md) | Choose and reorder metadata providers, use just your library or pick which artwork to prefer in each view |
-| Diagnostics & updates | Check the installed version and share diagnostics. Only [direct Mac downloads](../release-versioning.md#direct-mac-downloads) offer automatic updates under **Settings → General → Software Updates** |
+| [Diagnostics & updates](diagnostics-and-updates.md) | Check the installed build, read release notes, send diagnostics or update a direct Mac download |
 
 ## Find and organize
 
@@ -53,7 +51,7 @@ varies by device and build.
 | [Watchlist](watchlist.md) | Save movies and shows, combine connected lists, browse on Home or sort and filter the full list |
 | [Watch History](watch-history.md) | Resume, mark watched or unwatched and choose server or tracker history |
 | [MDBList](mdblist.md) | Follow lists on Home, compare more scores on movie and show pages, rate titles or sync your Watchlist |
-| Trackers & ratings | Choose what to track, rate or import in **Settings → Trackers**. Video: Trakt, Simkl, WeTrakr, [MDBList](mdblist.md) and PublicMetaDB. Anime: AniList and MyAnimeList. Music: Last.fm |
+| [Trackers & ratings](trackers-and-ratings.md) | Share watches, listens or ratings. Video: Trakt, Simkl, WeTrakr, [MDBList](mdblist.md) and PublicMetaDB. Anime: AniList and MyAnimeList. Music: Last.fm |
 
 ## Watch and listen
 
@@ -65,8 +63,8 @@ varies by device and build.
 | [Live TV](live-tv.md) | Organize channels, search the guide, watch a channel or use Multiview |
 | [Music](music.md) | Pick something from Music Home or browse by category. Keep listening as you browse or open the full player |
 | [Downloads & offline](downloads-and-offline.md) | Watch saved videos on iPhone, iPad or Mac, or use [local Plex without internet](downloads-and-offline.md#plex-without-internet) |
-| Other playback routes | Open local files on Mac, use supported external players, AirPlay or Picture in Picture |
-| System entry points | Use voice, links, widgets, Top Shelf or CarPlay where available |
+| [Other playback routes](other-playback-routes.md) | Open local files on Mac, use supported external players, AirPlay or Picture in Picture |
+| [System entry points](system-entry-points.md) | Use Siri, Shortcuts, links, widgets, Top Shelf or CarPlay where available |
 
 ## For contributors
 

@@ -1,33 +1,70 @@
 # Live TV
 
+See what’s on, switch channels or watch several at once. Live TV is
+experimental. Bring your own TV source or turn your library into channels.
+
+## Sub-features
+
+- `live-sources` Choose which sources appear in the guide for this profile.
+- `live-library` Generate Plozz Channels or build a custom lineup.
+- `live-guide` Browse by source or category and search for channels and programs.
+- `live-organize` Favorite or hide channels and change their order.
+- `live-watch` Watch full screen, rewind within the live buffer or replay a program where available.
+- `live-multiview` Watch several channels together, choose which one you hear and save the layout.
+
+## How to get to it (user POV)
+
 ### TV sources
 
-Watch channels from Plex, Jellyfin or Emby, or add an M3U playlist or
-Xtream account without a media server. XMLTV supplies guide listings,
-not playable channels.
+Open **Live TV** from [navigation](navigation.md) or choose a channel
+from [Home](home.md). Manage sources in **Settings → Live TV**.
+Use channels from Plex, Jellyfin or Emby, or add **IPTV** during setup
+or in **Settings → Sources → Add Source** for an M3U playlist or Xtream
+account. XMLTV supplies guide listings, not playable channels.
 
 ### Plozz Channels
 
-Turn your own movies and shows into a lineup without an IPTV subscription.
-In **Settings → Live TV → Plozz channels**, choose **Auto-create channels
-from your libraries** for eligible Plex, Jellyfin, Emby and native Silo
-libraries available to this [profile](profiles.md). For your own lineup,
-choose **Manage channels → Create custom channel**. Turning off automatic
-generation should leave custom channels in the guide.
+On Apple TV, iPhone and iPad, open **Settings → Live TV → Plozz channels**.
+Choose **Auto-create channels from your libraries** for eligible Plex,
+Jellyfin, Emby and native Silo libraries in this [profile](profiles.md).
+For your own lineup, choose **Manage channels → Create custom channel**.
+Turning off automatic channels leaves custom ones in the guide.
 
 ### Search the guide
 
-**Goal:** Search beyond the current guide category without losing your place.
+On Apple TV, iPhone and iPad, use **Search** in the guide for channels
+and programs across categories. On Mac, use **Find a channel**. This is
+separate from the main [Search](search.md) page.
 
-**Route:** Open Live TV from [navigation](navigation.md). Choose a source with
-guide listings, open a category and note the visible channels. Open the
-guide's Search, not the main [Search](search.md) page.
+### Watch a channel
 
-**Check:** Enter a term matching a channel in another category and a program.
-Look for both within the selected source. Close search without selecting a
-result: the original category and guide position should return. Search again
-and select the channel to start its preview.
+- **Apple TV:** Move through the guide with the remote. With previews
+  enabled, focus a channel to preview it and select it to watch.
+- **iPhone and iPad:** Pick a channel to preview it above the guide.
+  Choose **Watch channel** to go full screen.
+- **Mac:** Select a channel to start it. Browsing alone won’t tune in.
+  Press Command-R to refresh channels and listings.
 
-**Watch for:** The search spans categories, not hidden channels or unauthorized
-sources. A channel list alone doesn't prove program data is available. See
-[guide and search behavior](../live-tv-prototype.md).
+While watching, open **Multiview** to add channels. Choose a picture for
+audio and save the combination to reopen from **Multiviews**.
+
+## Driving it with Plozz
+
+Preconditions: Use a [test source](README.md#live-test-setup) with two
+categories and current listings. Mute playback.
+
+On Apple TV, iPhone or iPad, note your category and place in the guide.
+Search for a channel in another category and a program from the selected source.
+Close search without choosing either. Your category and position should
+return. Find the channel again and watch it.
+
+On Mac, search for a channel and select it. On every device, check the
+channel name and moving picture, not just the listing.
+
+## Gotchas
+
+- Search spans categories, not hidden channels or unauthorized sources.
+- On Apple TV, iPhone and iPad, **Replay** and **Watch from Start** need
+  a compatible [IPTV archive](../live-tv-prototype.md#iptv-programme-archives).
+  That’s different from rewinding what you’ve already streamed.
+- Multiview needs enough simultaneous streams from your provider.

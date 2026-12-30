@@ -100,5 +100,5 @@ tools/xcbuild.sh macos -scheme PlozzMac test \
   the movie belongs to one. Start it from the playlist to see that tab.
 - Circadian Mode can be on without tinting the picture outside scheduled
   hours. The schedule is specific to the profile and device.
-- [Live TV](live-tv.md), trailers and external players have different
-  controls. A missing option there doesn't mean your profile hid it.
+- [Live TV](live-tv.md), trailers and [external players](other-playback-routes.md#choose-a-player)
+  have different controls. A missing option there doesn't mean your profile hid it.
