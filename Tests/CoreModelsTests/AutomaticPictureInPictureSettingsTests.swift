@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// "Automatic Picture in Picture" is on by default, survives a round
-/// trip through the store, and an older payload written before the field existed
-/// decodes to on, so an upgrade gives people the new behaviour.
 final class AutomaticPictureInPictureSettingsTests: XCTestCase {
     func testDefaultIsOn() {
         XCTAssertTrue(PlaybackSettings.default.automaticPictureInPicture)

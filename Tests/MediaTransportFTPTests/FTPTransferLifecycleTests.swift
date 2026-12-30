@@ -151,7 +151,6 @@ final class FTPTransferLifecycleTests: XCTestCase {
     func testFailedEPSVConnectionFallsBackToPASVOnControlHost() async throws {
         let steps = login() + [
             .init("EPSV", "229 Passive (|||CLOSEDPORT|)\r\n"),
-            // Deliberately unreachable advertised IP: use the control peer.
             .init("PASV", "227 Passive (203,0,113,99,PORT_HIGH,PORT_LOW)\r\n"),
             .init("RETR /movie.bin", "150 Transfer\r\n"),
             .init("QUIT", "221 Goodbye\r\n"),

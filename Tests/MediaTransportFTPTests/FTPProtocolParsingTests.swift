@@ -4,8 +4,6 @@ import MediaTransportCore
 @testable import MediaTransportFTP
 import XCTest
 
-/// Pure protocol-logic coverage: reply framing, PASV/EPSV parsing, MLSD/LIST
-/// dialect parsing, timestamps, and path containment — all socket-free.
 final class FTPProtocolParsingTests: XCTestCase {
     // MARK: - Reply framing
 
@@ -22,18 +20,13 @@ final class FTPProtocolParsingTests: XCTestCase {
         XCTAssertNil(try parser.consume(line: " REST STREAM"))
         let reply = try parser.consume(line: "211 End")
         XCTAssertEqual(reply?.code, 211)
-        // Continuation lines keep their content verbatim, including the leading
-        // space FEAT indents them with (the backend trims per-feature).
         XCTAssertEqual(reply?.text, "Features:\n MLSD\n REST STREAM\nEnd")
     }
 
     func testMultiLineReplyNotTerminatedByNumericContinuation() throws {
-        // A continuation line that looks numeric but doesn't match the opening
-        // code + space must NOT terminate the reply.
         var parser = FTPReplyParser()
         XCTAssertNil(try parser.consume(line: "200-first"))
         XCTAssertNil(try parser.consume(line: "200-still going"))
-        // Different code with space does not terminate a 200 multiline.
         XCTAssertNil(try parser.consume(line: "226 not the opener"))
         let reply = try parser.consume(line: "200 done")
         XCTAssertEqual(reply?.code, 200)

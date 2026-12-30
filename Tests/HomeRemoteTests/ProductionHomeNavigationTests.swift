@@ -40,7 +40,6 @@ final class ProductionHomeNavigationTests: XCTestCase {
                 XCTAssertGreaterThan(peek, 0, configuration)
                 XCTAssertLessThan(peek, frames[3].width, configuration)
                 XCUIRemote.shared.press(.down)
-                // The center of the wide first card can project onto either of the first two posters.
                 let poster = app.buttons.matching(NSPredicate(
                     format: "hasFocus == true AND label IN %@", ["Fixture movie 24", "Fixture movie 25"]
                 )).firstMatch
@@ -154,7 +153,6 @@ final class ProductionHomeNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.down)
         let first = app.buttons["Fixture movie 0"].firstMatch
         if density == "micro" {
-            // The hero's center can project onto the second card at this density.
             let entry = app.buttons.matching(NSPredicate(
                 format: "hasFocus == true AND label IN %@", ["Fixture movie 0", "Fixture movie 1"]
             )).firstMatch
@@ -199,8 +197,6 @@ final class ProductionHomeNavigationTests: XCTestCase {
         #endif
     }
 
-    /// The fixture's blue backdrop has a continuous scanline above the title.
-    /// Measure rendered lift against a fully visible peer, not an assumed scale.
     private func focusedBlueArtwork(_ frame: CGRect, app: XCUIApplication, name: String) throws -> CGRect {
         let screenshot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)

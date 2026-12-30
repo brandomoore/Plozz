@@ -13,7 +13,6 @@ final class SubtitleLineRenderingTests: XCTestCase {
         let glyph = CGMutablePath()
         glyph.addRect(CGRect(x: 10, y: 10, width: 30, height: 30))
         glyph.addRect(CGRect(x: 25, y: 10, width: 30, height: 30))
-        // A separate ring verifies that real counters remain available to edges.
         glyph.addEllipse(in: CGRect(x: 60, y: 10, width: 30, height: 30))
         glyph.addPath(UIBezierPath(ovalIn: CGRect(x: 68, y: 18, width: 14, height: 14))
             .reversing().cgPath)
@@ -533,7 +532,6 @@ final class SubtitleLineRenderingTests: XCTestCase {
         """
         model.loadPrimary(SubtitleCueParser.parse(srt, id: 900_000))
         model.tick(5)
-        // A late decoder callback from the previous PGS track must not take over.
         model.updateLiveCues(bitmapCues)
         XCTAssertEqual(model.primary.first?.text, "A downloaded subtitle that stays on screen.")
 
@@ -721,8 +719,6 @@ final class SubtitleLineRenderingTests: XCTestCase {
         return view.subviews.flatMap { subtitleViews(in: $0) }
     }
 
-    /// Draw on an oversized canvas so ink outside the measured view is detected,
-    /// rather than silently clipped by the snapshot itself.
     private func render(
         _ c: SubtitleLineView.Config, maxWidth: CGFloat = 900, measurementProbes: [CGFloat] = []
     ) throws -> (size: CGSize, ink: CGRect, pixels: [UInt8]) {

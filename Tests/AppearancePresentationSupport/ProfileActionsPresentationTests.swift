@@ -263,8 +263,6 @@ final class ProfileActionsPresentationTests: XCTestCase {
         ).insetBy(dx: 0, dy: -4).intersection(
             CGRect(x: 0, y: 0, width: label.image.width, height: label.image.height)
         ).integral
-        // Character boxes interpolate across icons mistaken for text. Use OCR
-        // to locate the title, then measure its ink rather than that interpolation.
         let crop = try XCTUnwrap(label.image.cropping(to: region))
         var pixels = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
         try pixels.withUnsafeMutableBytes { buffer in

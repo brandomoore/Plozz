@@ -1,10 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Covers the per-profile "Show Up Next card" toggle on `PlaybackSettings`: the
-/// default is ON (so existing installs get the closing-credits next-episode
-/// card), it round-trips per profile, and an older payload written before the
-/// field existed still decodes to ON so upgrades keep the new behaviour.
 final class ShowUpNextCardSettingsTests: XCTestCase {
 
     private func makeDefaults() -> (UserDefaults, String) {
@@ -31,7 +27,6 @@ final class ShowUpNextCardSettingsTests: XCTestCase {
     }
 
     func testLegacyPayloadWithoutFieldDecodesToOn() throws {
-        // A payload written before `showUpNextCard` existed.
         let (defaults, _) = makeDefaults()
         let key = SettingsKey.scoped("com.plozz.playbackSettings", namespace: nil)
         let legacy = try JSONSerialization.data(

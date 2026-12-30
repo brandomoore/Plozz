@@ -82,10 +82,6 @@ actor MetadataResolverSpy: ShareMetadataResolving {
     }
 }
 
-/// Records how many pipelines the coordinator builds (and the resolver identity used
-/// each time), while still returning a real ``ShareMetadataPipeline`` so lifecycle is
-/// exercised end-to-end. Replaces the old resolver-factory spy now that construction
-/// is bundled behind ``ShareMetadataPipelineFactory``.
 final class PipelineFactorySpy: ShareMetadataPipelineFactory, @unchecked Sendable {
     private let lock = NSLock()
     private let resolver: any ShareMetadataResolving
@@ -127,9 +123,6 @@ final class PipelineFactorySpy: ShareMetadataPipelineFactory, @unchecked Sendabl
     }
 }
 
-/// A minimal factory that builds a fresh resolver (via the supplied closure) per
-/// pipeline. Convenience for coordinator lifecycle tests that don't need to count
-/// construction.
 struct TestPipelineFactory: ShareMetadataPipelineFactory {
     let makeResolver: @Sendable () -> any ShareMetadataResolving
 
@@ -255,9 +248,6 @@ final class MetadataTestSession: MediaTransportSession, @unchecked Sendable {
     func shutdown() async {
         lock.withLock { shutdownCountStorage += 1 }
     }
-    /// Always healthy: this fake models a stateless session, so the registry
-    /// reuses it while idle. Health-driven eviction is covered by
-    /// `ResolverStaleSessionTests`.
     func isHealthy() async -> Bool { true }
 }
 

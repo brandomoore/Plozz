@@ -6,7 +6,6 @@ import XCTest
 
 @MainActor
 final class NativeAudioSelectionHostedTests: XCTestCase {
-    // The eight-second synthetic MP4 has black video and two silent English AAC tracks.
     func testProviderSoundtrackChoiceAndDiagnosticsFollowConfirmedNativeOption() async throws {
         let server = try SubtitleFixtureServer(directory: fixtureDirectory())
         let port = try await server.start()
@@ -23,7 +22,6 @@ final class NativeAudioSelectionHostedTests: XCTestCase {
         let sampler = PlaybackDiagnosticsSampler()
         defer { sampler.stop(); engine.stop() }
         await engine.load(request: request, startPosition: 0)
-        // Even a pick made before asynchronous discovery must win over the preference.
         engine.selectAudioTrack(commentary)
         let item = try XCTUnwrap(engine.underlyingPlayer?.currentItem)
         let audible = try await item.asset.loadMediaSelectionGroup(for: .audible)
@@ -53,7 +51,6 @@ final class NativeAudioSelectionHostedTests: XCTestCase {
             XCTAssertNotEqual(sampler.latest?.audioBitrate, 4_000_000)
         }
         try await check(commentary, index: 1, channels: 1, sampleRate: 44_100)
-        // An external native selection must refresh the same item, even while paused.
         item.select(group.options[0], in: group)
         try await check(main, index: 0, channels: 2, sampleRate: 48_000)
         engine.selectAudioTrack(commentary)

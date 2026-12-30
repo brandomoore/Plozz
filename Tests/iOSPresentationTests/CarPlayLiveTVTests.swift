@@ -226,7 +226,6 @@ final class CarPlayLiveTVTests: XCTestCase {
         XCTAssertTrue(requestedLogo.isEmpty, "Logo loader must not be called when guide image succeeds.")
         XCTAssertEqual(guideArtwork.bounds.size, CGSize(width: 160, height: 90))
 
-        // When guide image fails, fall back to channel logo.
         requestedGuide = []
         requestedLogo = []
         let fallbackArtwork = await CarPlayLiveArtwork.loadNowPlayingArtwork(
@@ -270,7 +269,6 @@ final class CarPlayLiveTVTests: XCTestCase {
     }
 
     func testBandwidthPolicyAdaptsToVideoSupportAndVehicleMotion() {
-        // Non-video head units always prefer audio-only HLS.
         XCTAssertTrue(CarPlayLiveBandwidthPolicy.prefersAudioOnlyHLS(
             supportsVideoPlayback: false, isMotionRestricted: false, isExternalPlaybackActive: false
         ))
@@ -278,7 +276,6 @@ final class CarPlayLiveTVTests: XCTestCase {
             supportsVideoPlayback: false, isMotionRestricted: true, isExternalPlaybackActive: false
         ))
 
-        // Video-capable head units stay unrestricted while stationary (even before external playback flips true).
         XCTAssertFalse(CarPlayLiveBandwidthPolicy.prefersAudioOnlyHLS(
             supportsVideoPlayback: true, isMotionRestricted: false, isExternalPlaybackActive: false
         ))
@@ -286,11 +283,9 @@ final class CarPlayLiveTVTests: XCTestCase {
             supportsVideoPlayback: true, isMotionRestricted: false, isExternalPlaybackActive: true
         ))
 
-        // Once moving and video output drops, switch down to audio-only HLS.
         XCTAssertTrue(CarPlayLiveBandwidthPolicy.prefersAudioOnlyHLS(
             supportsVideoPlayback: true, isMotionRestricted: true, isExternalPlaybackActive: false
         ))
-        // If external video playback is still active, keep video unrestricted.
         XCTAssertFalse(CarPlayLiveBandwidthPolicy.prefersAudioOnlyHLS(
             supportsVideoPlayback: true, isMotionRestricted: true, isExternalPlaybackActive: true
         ))

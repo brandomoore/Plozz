@@ -1,28 +1,14 @@
 import XCTest
 
-/// Guards the app targets' Info.plist secret wiring, which has no other net.
-///
-/// A key that is present for one platform and absent for another produces no
-/// build error, no runtime error, and no log line — the affected provider simply
-/// returns nothing forever. `TVDBAPIKey` was missing from the iPhone/iPad target
-/// while the Apple TV had it, and since TheTVDB and TMDb are the only bundled
-/// providers that cover MOVIES (the keyless sources are anime- or TV-only, and
-/// Wikipedia's API withholds non-free images, so film posters are unreachable
-/// there), roughly half a mainstream library rendered blank on iOS while tvOS
-/// looked perfect.
 final class ProjectMetadataKeyParityTests: XCTestCase {
-    /// Every `Key: "$(BUILD_SETTING)"` entry inside a target's `info.properties`.
     private func substitutedInfoKeys(in yaml: String, target: String) throws -> Set<String> {
         let lines = yaml.components(separatedBy: "\n")
-        // `Plozz` also names a local package, so anchor to the `targets:` section
-        // rather than the first two-space `Plozz:` in the file.
         guard let targetsSection = lines.firstIndex(of: "targets:") else {
             throw XCTSkip("project.yml has no targets: section")
         }
         guard let start = lines[targetsSection...].firstIndex(of: "  \(target):") else {
             throw XCTSkip("target \(target) not found in project.yml")
         }
-        // The target's block ends at the next top-level (two-space) key.
         let rest = lines[(start + 1)...]
         let end = rest.firstIndex(where: { line in
             guard let first = line.first, first == " " else { return !line.isEmpty }
@@ -50,8 +36,6 @@ final class ProjectMetadataKeyParityTests: XCTestCase {
     }
 
     private func projectYAML() throws -> String {
-        // Tests run from a build directory, so locate the repo by walking up from
-        // this file rather than from the working directory.
         var dir = URL(fileURLWithPath: #filePath)
         for _ in 0..<6 {
             dir.deleteLastPathComponent()
@@ -83,7 +67,6 @@ final class ProjectMetadataKeyParityTests: XCTestCase {
         }
     }
 
-    /// Movie metadata providers must be wired into every app target.
     func testAppTargetsCarryTheMovieCapableProviderKeys() throws {
         let yaml = try projectYAML()
         for target in ["Plozz", "PlozziOS", "PlozzMac"] {

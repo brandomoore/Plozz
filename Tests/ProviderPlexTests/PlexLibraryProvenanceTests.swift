@@ -2,11 +2,6 @@ import XCTest
 import CoreModels
 @testable import ProviderPlex
 
-/// Plex carries each on-deck / recently-added item's owning library natively as
-/// `librarySectionID`, which equals the section `key` used for `MediaLibrary.id`
-/// (and therefore the `"accountID:librarySectionID"` Home-visibility key). These
-/// pin down that the DTO decodes it and `map(metadata:)` stamps `MediaItem.libraryID`
-/// so Home can filter Plex items everywhere without any extra requests.
 final class PlexLibraryProvenanceTests: XCTestCase {
     private func makeSession() -> UserSession {
         UserSession(
@@ -44,7 +39,6 @@ final class PlexLibraryProvenanceTests: XCTestCase {
     }
 
     func testLibraryIDNilWhenSectionIDAbsent() async throws {
-        // A feed that omits librarySectionID must leave libraryID nil → fail-open.
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/recentlyAdded", json: """
         {"MediaContainer":{"size":1,"Metadata":[

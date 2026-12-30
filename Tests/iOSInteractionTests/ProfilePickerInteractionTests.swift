@@ -187,7 +187,6 @@ final class ProfilePickerInteractionTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         let image = try XCTUnwrap(screenshot.image.cgImage)
-        // The side gutter near the heading contains only the live page background.
         let crop = try XCTUnwrap(image.cropping(to: CGRect(
             x: CGFloat(image.width) * 0.02, y: CGFloat(image.height) * 0.2, width: 8, height: 8
         )))
@@ -286,8 +285,6 @@ final class ProfilePickerInteractionTests: XCTestCase {
         let alex = app.buttons["Alex"]
         XCTAssertTrue(alex.waitForExistence(timeout: 10))
         alex.tap()
-        // The outgoing viewer has no Plex Home mapping. Decline its watchlist
-        // before opening Settings; the target viewer still needs fresh PIN proof.
         let decline = app.buttons["Don't use this server's watchlist"]
         XCTAssertTrue(decline.wait(for: \.isHittable, toEqual: true, timeout: 12))
         decline.tap()

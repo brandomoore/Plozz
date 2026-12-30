@@ -96,7 +96,6 @@ final class NavigationDestinationHandoffTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         assertFocused(page)
         XCTAssertEqual(app.staticTexts["handoff-premature-focus"].label, "0")
-        // Reselecting the current destination does not invoke the selection binding.
         XCTAssertEqual(app.staticTexts["handoff-profile-focus"].label, "1")
     }
 

@@ -1,7 +1,6 @@
 import XCTest
 @testable import CoreUI
 
-/// Deterministic coverage of the loading-message threshold + cycling logic.
 final class LoadingMessageSequencerTests: XCTestCase {
     private func makeMessages(_ count: Int) -> [LoadingMessage] {
         (0..<count).map { LoadingMessage(id: "m\($0)", text: "Message \($0)") }
@@ -43,16 +42,13 @@ final class LoadingMessageSequencerTests: XCTestCase {
     func testWrapsAroundAfterLastMessage() {
         let messages = makeMessages(3)
         let seq = LoadingMessageSequencer(messages: messages, initialDelay: 3.5, cycleInterval: 3.0)
-        // step 3 -> index 0 again
         XCTAssertEqual(seq.phase(atElapsed: 12.5), .message(messages[0], index: 0))
-        // step 4 -> index 1
         XCTAssertEqual(seq.phase(atElapsed: 15.5), .message(messages[1], index: 1))
     }
 
     func testBoundaryIsDeterministic() {
         let messages = makeMessages(2)
         let seq = LoadingMessageSequencer(messages: messages, initialDelay: 2.0, cycleInterval: 2.0)
-        // exactly on a cycle boundary should advance (not stick on the prior one)
         XCTAssertEqual(seq.phase(atElapsed: 2.0), .message(messages[0], index: 0))
         XCTAssertEqual(seq.phase(atElapsed: 4.0), .message(messages[1], index: 1))
         XCTAssertEqual(seq.phase(atElapsed: 6.0), .message(messages[0], index: 0))

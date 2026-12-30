@@ -44,7 +44,6 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         let item = try XCTUnwrap(system.focusedItem)
         XCTAssertFalse(NavigationRailEdgeCatcher.permitsNavigationFallback(from: item))
         observer.checkFocusAfterInput(before: item, wasInRail: false)
-        // A held press keeps guide focus until release, longer than the rail's 70 ms fallback.
         try await Task.sleep(for: .milliseconds(180))
         XCTAssertTrue(system.focusedItem === item)
         XCTAssertEqual(opens, 0)
@@ -621,8 +620,6 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         XCTAssertEqual(reference.count, 3)
         for collapsed in [false, true] {
             let start = try mixedGuideTextEdges(in: window)
-            // Opening from the station wraps the focus handoff in an explicit
-            // transaction; closing relies on the layout's value animation.
             if collapsed {
                 model.collapsed = true
             } else {

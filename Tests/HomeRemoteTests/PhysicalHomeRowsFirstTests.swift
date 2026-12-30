@@ -3,12 +3,6 @@ import XCTest
 import notify
 #endif
 
-/// Warm-only, unbound runner: never launches, activates, terminates, or installs Plozz.
-/// Pair identified section headings geometrically
-/// with a leaf horizontal scroll view containing real media buttons, not skeletons.
-/// Hero-off coverage and explicit hero-aware workloads preserve the observed setting.
-/// Vertical discovery advances only from a positively identified media row and
-/// verifies the destination before allowing another input.
 @MainActor
 final class PhysicalHomeRowsFirstTests: XCTestCase {
     private static var positionedSweep = false
@@ -1306,9 +1300,6 @@ final class PhysicalHomeRowsFirstTests: XCTestCase {
                     $0.elementType == .scrollView || $0.elementType == .collectionView
                 }) {
                     let cards = mediaButtons(node)
-                    // Drawing offsets can put a header after its scroll view in
-                    // AX traversal order. Native button frames include focus
-                    // margins above the actual artwork, so use the card center.
                     let artworkCenter = cards.map(\.frame.midY).min() ?? node.frame.midY
                     let title = headings.filter { $0.frame.maxY <= artworkCenter }
                         .max { $0.frame.maxY < $1.frame.maxY }?.label ?? ""
@@ -1447,14 +1438,12 @@ final class PhysicalHomeRowsFirstTests: XCTestCase {
     }
 
     private func matchingRows(_ expected: Row, in scene: Scene) -> [Row] {
-        // Different libraries can use the same section heading.
         let labels = Set(expected.cards.map(\.label))
         let titled = scene.rows.filter { $0.title == expected.title }
         let candidates = (titled.isEmpty ? scene.rows.filter { $0.title.isEmpty } : titled).map {
             (row: $0, sharedLabels: labels.intersection($0.cards.map(\.label)).count)
         }
         let continueWatchingTitle = ProcessInfo.processInfo.environment["PLOZZ_HOME_CONTINUE_WATCHING_LABEL"] ?? "Continue Watching"
-        // This unique Home section can expose a different card window after horizontal paging.
         if expected.title == continueWatchingTitle, !titled.isEmpty {
             return candidates.count == 1 ? candidates.map(\.row) : []
         }

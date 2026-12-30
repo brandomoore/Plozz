@@ -86,7 +86,6 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         if raw { XCTAssertEqual(engine.liveSnapshot.route, .software) } else { XCTAssertNotNil(item) }
         let output = try HostedPlaybackFrameProbe(view: engine.makeVideoOutputView())
         defer { output.close() }
-        // The raw fixture sends two-second bursts. Measure an established preview, not its first refill.
         while (engine.liveSnapshot.phase != .playing || (raw && engine.liveSnapshot.position < 4)
                || output.fingerprint() == nil),
               ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
@@ -228,7 +227,6 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         XCTAssertNil(probe.input)
         XCTAssertFalse(store.load().hasChosenAutoPreview)
 
-        // Let the unanswered sheet release native focus before removing its window.
         probe.active = false
         deadline = ContinuousClock.now + .seconds(5)
         while host.presentedViewController != nil, ContinuousClock.now < deadline {
@@ -295,7 +293,6 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         XCTAssertFalse(input.isExpanded)
         XCTAssertNotNil(UIFocusSystem.focusSystem(for: window)?.focusedItem)
 
-        // The player guide and the main guide both use LiveTVPrototypeView.tune.
         input.tuneChannel(input.channel.id)
         deadline = ContinuousClock.now + .seconds(5)
         while probe.input?.isExpanded != true, ContinuousClock.now < deadline {

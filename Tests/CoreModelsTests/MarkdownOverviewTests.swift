@@ -1,7 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Flattening link markup for surfaces where links can't be tapped (tvOS).
 final class MarkdownOverviewTests: XCTestCase {
     func testProviderItalicsKeepMarkdownAndOnlyStyleTheTaggedWords() throws {
         let raw = "Before <i>GHOST</i> and <EM>**星** [link](https://example.org)</EM> after"
@@ -25,8 +24,8 @@ final class MarkdownOverviewTests: XCTestCase {
     }
 
     func testFlattensAniDBRawLinksToTheirLabel() {
-        // The form Jellyfin/Plex deliver from AniDB metadata agents: a bare URL
-        // followed by the display name in brackets.
+        // AniDB metadata agents on Jellyfin and Plex can put a bare URL before the
+        // bracketed name instead of using Markdown link syntax.
         let raw = "http://anidb.net/character/153740 [Tanba Tetsuo] and "
             + "http://anidb.net/character/153741 [Kurogane Misaki] are two operatives."
         XCTAssertEqual(
@@ -48,8 +47,6 @@ final class MarkdownOverviewTests: XCTestCase {
     }
 
     func testLeavesABareURLAlone() {
-        // No bracketed label follows, so this is likely a genuine credit rather than
-        // link markup — removing it would delete information.
         let raw = "A story about hope. Source: http://anidb.net/anime/1234"
         XCTAssertEqual(raw.overviewPlainText, raw)
     }
@@ -70,8 +67,6 @@ final class MarkdownOverviewTests: XCTestCase {
     }
 
     func testKeepsTheRawStringAvailableForPlatformsThatRenderLinks() {
-        // iOS/iPadOS render real links from the markdown form, so flattening must
-        // never be applied at the model boundary — the raw value stays intact.
         let raw = "[Taiju](http://anidb.net/ch99858) wakes up."
         XCTAssertNotNil(raw.overviewMarkdown)
         XCTAssertEqual(raw, "[Taiju](http://anidb.net/ch99858) wakes up.")
@@ -79,10 +74,6 @@ final class MarkdownOverviewTests: XCTestCase {
     // MARK: Several links in a row
 
     func testConsecutiveMarkdownLinksEachKeepTheirOwnLabel() {
-        // Kokoro Connect names four characters back to back. Letting the AniDB
-        // pattern's URL run past its own closing paren made each link swallow the
-        // next one's label, so the hero read
-        // "[Taichi](Iori(Himeko(Yoshifumi(http://anidb.net/ch41931)".
         let raw = "The story involves five high school students, "
             + "[Taichi](http://anidb.net/ch41928), [Iori](http://anidb.net/ch41929), "
             + "[Himeko](http://anidb.net/ch41930), [Yoshifumi](http://anidb.net/ch41931) and Yui."
@@ -103,14 +94,11 @@ final class MarkdownOverviewTests: XCTestCase {
     }
 
     func testTheTwoSyntaxesSurviveEachOthersCompany() {
-        // A synopsis edited by more than one agent can carry both forms at once.
         let raw = "See [Taichi](http://anidb.net/ch41928) and http://anidb.net/ch41929 [Iori]."
         XCTAssertEqual(raw.overviewPlainText, "See Taichi and Iori.")
     }
 
     func testAURLContainingParenthesesIsStillLeftAlone() {
-        // A bare URL is a plausible "Source:" credit, so it is never rewritten —
-        // and excluding parens from the pattern must not change that.
         let raw = "Source: https://en.wikipedia.org/wiki/Fargo_(1996_film)"
         XCTAssertEqual(raw.overviewPlainText, raw)
     }

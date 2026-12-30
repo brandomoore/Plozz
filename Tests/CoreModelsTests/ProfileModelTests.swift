@@ -129,7 +129,6 @@ final class ProfileModelTests: XCTestCase {
     }
 
     func testLegacyProfileJSONWithoutSeerrFieldsDecodesToNil() throws {
-        // A profile encoded before seerrUserID existed must decode cleanly.
         let legacyJSON = #"{"id":"p3","name":"Kid","avatarSymbol":"star.circle.fill","colorIndex":0,"createdAt":0}"#
         let decoded = try JSONDecoder().decode(Profile.self, from: Data(legacyJSON.utf8))
         XCTAssertEqual(decoded.id, "p3")
@@ -140,8 +139,6 @@ final class ProfileModelTests: XCTestCase {
     // MARK: Avatar symbols
 
     func testDefaultAvatarSymbolIsStablePerson() {
-        // Several call sites use `defaultAvatarSymbols[0]` as the app-wide
-        // default avatar — keep it the person crop circle.
         XCTAssertEqual(Profile.defaultAvatarSymbols.first, "person.crop.circle.fill")
     }
 
@@ -167,8 +164,6 @@ final class ProfileModelTests: XCTestCase {
     }
 
     func testEveryAvatarCategoryHasEightSymbols() {
-        // The editor lays each category out as one row of 8; a category with a
-        // different count would orphan or wrap icons.
         for category in Profile.avatarSymbolCategories {
             XCTAssertEqual(category.symbols.count, 8, "\(category.title) must hold exactly 8 symbols")
         }
@@ -182,7 +177,6 @@ final class ProfileModelTests: XCTestCase {
             XCTAssertFalse(category.id.isEmpty)
             XCTAssertFalse(String(localized: category.title).isEmpty)
             XCTAssertFalse(category.emojis.isEmpty, "\(category.id) has no emoji")
-            // Laid out 8 per row; a multiple of 8 keeps rows clean.
             XCTAssertEqual(category.emojis.count % 8, 0, "\(category.id) should be a multiple of 8")
         }
     }
@@ -190,9 +184,7 @@ final class ProfileModelTests: XCTestCase {
     func testAvatarEmojiAvailabilityGate() {
         let safe = AvatarEmoji("😎")
         let new = AvatarEmoji("🫩", minMajor: 18, minMinor: 4)
-        // Ungated is always available.
         XCTAssertTrue(safe.isAvailable(osMajor: 18, osMinor: 0))
-        // Gated hides below its floor, shows at/above it.
         XCTAssertFalse(new.isAvailable(osMajor: 18, osMinor: 0))
         XCTAssertFalse(new.isAvailable(osMajor: 18, osMinor: 3))
         XCTAssertTrue(new.isAvailable(osMajor: 18, osMinor: 4))
@@ -228,7 +220,6 @@ final class ProfileModelTests: XCTestCase {
     }
 
     func testLegacyProfileJSONWithoutAvatarEmojiDecodesToNil() throws {
-        // A profile encoded before avatarEmoji existed must decode cleanly.
         let legacyJSON = #"{"id":"p9","name":"Dad","avatarSymbol":"person.fill","colorIndex":1,"createdAt":0}"#
         let decoded = try JSONDecoder().decode(Profile.self, from: Data(legacyJSON.utf8))
         XCTAssertNil(decoded.avatarEmoji)
@@ -241,12 +232,10 @@ final class ProfileModelTests: XCTestCase {
         XCTAssertEqual(Profile.suggestedColorIndex(existingColorIndices: []), 0)
         XCTAssertEqual(Profile.suggestedColorIndex(existingColorIndices: [0]), 1)
         XCTAssertEqual(Profile.suggestedColorIndex(existingColorIndices: [0, 1, 2]), 3)
-        // Order/gaps don't matter — it fills the lowest free slot.
         XCTAssertEqual(Profile.suggestedColorIndex(existingColorIndices: [2, 0]), 1)
     }
 
     func testSuggestedColorIndexNormalizesOutOfRange() {
-        // An out-of-range existing index still marks its wrapped slot as used.
         XCTAssertEqual(
             Profile.suggestedColorIndex(existingColorIndices: [Profile.tileColorCount]), // wraps to 0
             1
@@ -255,7 +244,6 @@ final class ProfileModelTests: XCTestCase {
 
     func testSuggestedColorIndexRotatesWhenAllUsed() {
         let all = Array(0..<Profile.tileColorCount)
-        // Every colour taken → rotate by how many profiles exist.
         XCTAssertEqual(
             Profile.suggestedColorIndex(existingColorIndices: all),
             all.count % Profile.tileColorCount

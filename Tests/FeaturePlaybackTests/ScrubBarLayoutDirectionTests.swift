@@ -5,10 +5,6 @@ import UIKit
 import XCTest
 @testable import FeaturePlayback
 
-/// The scrub timeline places its playhead by physical position, and the Siri Remote
-/// pan that drives it is physical too. Rendering the real timeline (bar, knob and time
-/// labels) under both layout directions proves they stay together, growing left to
-/// right with the swipe, whatever language the system uses.
 @MainActor
 final class ScrubBarLayoutDirectionTests: XCTestCase {
     private let width = 400
@@ -26,7 +22,6 @@ final class ScrubBarLayoutDirectionTests: XCTestCase {
                 played, unplayed,
                 "\(direction): the played part of the track is on the left, where time starts"
             )
-            // 25% of 400pt is x = 100: the white knob sits there and nowhere near the right edge.
             XCTAssertGreaterThan(image.red(x: 100, y: middle), 240, "\(direction): knob at the playhead")
             XCTAssertLessThan(image.red(x: 380, y: middle), unplayed + 8, "\(direction): nothing bright at the far end")
         }
@@ -40,7 +35,6 @@ final class ScrubBarLayoutDirectionTests: XCTestCase {
             guard runs.count == 2 else { continue }
             let current = runs[0]
             let remaining = runs[1]
-            // 25% of 400pt is x = 100: the current time is centred on the knob.
             XCTAssertEqual(Double(current.lowerBound + current.upperBound) / 2, 100, accuracy: 8,
                            "\(direction): current time centred over the knob")
             XCTAssertGreaterThan(remaining.lowerBound, 250, "\(direction): remaining time is on the right")
@@ -68,8 +62,6 @@ final class ScrubBarLayoutDirectionTests: XCTestCase {
         let bytes: [UInt8]
         func red(x: Int, y: Int) -> Int { Int(bytes[(y * width + x) * 4]) }
 
-        /// Horizontal runs of columns holding a bright pixel in `rows`, merging runs
-        /// closer than `gap` so the glyphs of one label form one run.
         func brightRuns(rows: Range<Int>, threshold: Int, gap: Int) -> [ClosedRange<Int>] {
             let columns = (0..<width).filter { x in rows.contains { red(x: x, y: $0) > threshold } }
             var runs: [ClosedRange<Int>] = []

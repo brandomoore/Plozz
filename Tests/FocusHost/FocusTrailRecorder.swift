@@ -1,9 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// Records the window frame of every natively focused item in a label drawn by its own
-/// top-level window, so remote tests can read focus history even under full-screen covers.
-/// Enabled with `--focus-trail`.
 @MainActor
 final class FocusTrailRecorder {
     static let shared = FocusTrailRecorder()
@@ -62,7 +59,6 @@ final class FocusTrailRecorder {
             return
         }
         trail.append(item.map { NSCoder.string(for: Self.frame(of: $0)) } ?? "none")
-        // The count lets a test address entries after a known point.
         label.text = "\(trail.count)#" + trail.suffix(16).joined(separator: "|")
         label.accessibilityLabel = label.text
     }

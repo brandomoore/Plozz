@@ -1,7 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests for the pure per-content-type subtitle policy and its per-profile store.
 final class SubtitlePolicyTests: XCTestCase {
 
     // MARK: - effectiveRule precedence
@@ -35,7 +34,6 @@ final class SubtitlePolicyTests: XCTestCase {
     }
 
     func testInheritingUsesResolvedLanguageWhenUnset() {
-        // No explicit language → resolvedPreferredLanguage falls back to device.
         let behavior = SubtitleBehavior(preferredSubtitleLanguage: nil)
         let policy = SubtitlePolicy.inheriting(from: behavior)
         XCTAssertEqual(policy.basePolicy.preferredLanguages, behavior.resolvedPreferredLanguage.map { [$0] } ?? [])
@@ -104,7 +102,6 @@ final class SubtitlePolicyTests: XCTestCase {
     }
 
     func testCategoryRawValuesAreStable() {
-        // Persisted raw values must not change or stored overrides would be lost.
         XCTAssertEqual(SubtitleContentCategory.anime.rawValue, "anime")
         XCTAssertEqual(SubtitleContentCategory.movie.rawValue, "movie")
         XCTAssertEqual(SubtitleContentCategory.tvShow.rawValue, "tvShow")
@@ -125,7 +122,6 @@ final class SubtitlePolicyTests: XCTestCase {
         XCTAssertTrue(store.overrides().isEmpty)
         let behavior = SubtitleBehavior(subtitleMode: .all, preferredSubtitleLanguage: "en")
         let resolved = store.resolvedPolicy(behavior: behavior)
-        // With no overrides, every category resolves to the caption-derived base.
         XCTAssertEqual(resolved.effectiveRule(for: .movie).mode, .all)
         XCTAssertEqual(resolved.effectiveRule(for: .movie).preferredLanguages, ["en"])
         XCTAssertTrue(resolved.overrides.isEmpty)
@@ -183,10 +179,7 @@ final class SubtitlePolicyTests: XCTestCase {
     // MARK: - resolved(caption:overrides:) refreshes override language
 
     func testResolvedRefreshesOverrideLanguageFromCurrentCaption() {
-        // An override created while the base language was English…
         let staleOverride = SubtitlePolicy.Rule(mode: .forcedOnly, preferredLanguages: ["en"], autoDownloadIfMissing: false)
-        // …must adopt the profile's *current* language once it changes to German,
-        // rather than keep serving the frozen "en".
         let behavior = SubtitleBehavior(subtitleMode: .all, preferredSubtitleLanguage: "de")
         let resolved = SubtitlePolicy.resolved(behavior: behavior, overrides: [.movie: staleOverride])
         let movieRule = resolved.effectiveRule(for: .movie)
@@ -196,7 +189,6 @@ final class SubtitlePolicyTests: XCTestCase {
     }
 
     func testResolvedKeepsOverrideAutoDownloadIndependentOfCaption() {
-        // Global auto-download ON, but the movie override says don't auto-download.
         let behavior = SubtitleBehavior(subtitleMode: .all, preferredSubtitleLanguage: "en", autoDownloadSubtitles: true)
         let overrides = SubtitlePolicy.smartDefaultOverrides(base: SubtitlePolicy.Rule(preferredLanguages: ["en"]))
         let resolved = SubtitlePolicy.resolved(behavior: behavior, overrides: overrides)
@@ -216,7 +208,6 @@ final class SubtitlePolicyTests: XCTestCase {
         model.overrides = SubtitlePolicy.smartDefaultOverrides(
             base: SubtitlePolicy.Rule(preferredLanguages: ["en"])
         )
-        // A fresh store over the same defaults sees the persisted overrides.
         let reopened = SubtitlePolicyStore(defaults: defaults)
         XCTAssertEqual(reopened.overrides()[.movie]?.mode, .forcedOnly)
         XCTAssertEqual(reopened.overrides()[.anime]?.mode, .all)

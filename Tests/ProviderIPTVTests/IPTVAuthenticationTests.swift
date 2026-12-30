@@ -657,12 +657,9 @@ final class IPTVAuthenticationTests: XCTestCase {
         await client.awaitBackgroundAuthenticationForTesting()
         XCTAssertEqual(IPTVFixture.state.requests.count, 1)
 
-        // Within the 15s transient-error cooldown, rapid zaps do not spam player_api.php.
         _ = try await client.delivery(for: record)
         XCTAssertEqual(IPTVFixture.state.requests.count, 1)
 
-        // Once the cooldown is cleared, authentication is still older than 300s (not faked as fresh)
-        // and an Expired response revokes cached auth so the next delivery surfaces IPTVError.expired.
         stateLock.withLock { authMode = "expired" }
         await client.backdateAuthenticationForTesting(by: 1)
         _ = try await client.delivery(for: record)
@@ -815,27 +812,22 @@ final class IPTVAuthenticationTests: XCTestCase {
         )
         addTeardownBlock { await client.cancel() }
 
-        // Allow initial catalog load and initial auth (#1) through immediately.
         await releaseGate.setBlocked(false)
         _ = try await client.liveChannels()
         let record = try await client.record("live:11")
 
-        // Block body delivery for background auth #1 (#2 overall) so it is suspended in-flight.
         await releaseGate.setBlocked(true)
         await client.backdateAuthenticationForTesting(by: 305)
         _ = try await client.delivery(for: record)
         await fulfillment(of: [firstAuthStarted], timeout: 5)
 
-        // Suspend then resume before the cancelled task #1 unwinds, starting replacement task #2 (#3 overall).
         await lifecycle.setApplicationActive(false, revision: 1)
         await lifecycle.setApplicationActive(true, revision: 2)
         _ = try await client.delivery(for: record)
         await fulfillment(of: [secondAuthStarted], timeout: 5)
 
-        // Give cancelled task #1 a chance to unwind its defer block while task #2 is still blocked in flight.
         try await Task.sleep(for: .milliseconds(100))
 
-        // A subsequent zap while task #2 is still in flight must NOT spawn a third background auth.
         _ = try await client.delivery(for: record)
         try await Task.sleep(for: .milliseconds(100))
         let countWhileSecondInFlight = authCountLock.withLock { authCount }
@@ -891,7 +883,6 @@ final class IPTVAuthenticationTests: XCTestCase {
         _ = try await client.liveChannels()
         let record = try await client.record("live:12")
 
-        // Phase 1: stale 401 must not wipe out a replacement background auth's authenticatedAt.
         let authErrorParked = expectation(description: "stale 401 parked before committing failure")
         let releaseAuthError = IPTVAuthReleaseGate()
         await releaseAuthError.setBlocked(true)
@@ -918,7 +909,6 @@ final class IPTVAuthenticationTests: XCTestCase {
             "Stale pre-suspension 401 must not clear authenticatedAt after replacement auth succeeded."
         )
 
-        // Phase 2: stale 500 must not set backgroundAuthRetryAfter on a replacement session.
         let transientErrorParked = expectation(description: "stale 500 parked before committing backoff")
         let releaseTransientError = IPTVAuthReleaseGate()
         await releaseTransientError.setBlocked(true)
@@ -1022,7 +1012,6 @@ final class IPTVAuthenticationTests: XCTestCase {
             "Cancelling the warmup caller must cancel in-flight warmup before sending HEAD origin warmup."
         )
 
-        // A cancelled warmup must not trigger the 30-second throttle; the next warmup should run immediately.
         await provider.warmLiveTVConnection()
         XCTAssertEqual(
             lock.withLock { headCount }, 1,

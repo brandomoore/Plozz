@@ -121,7 +121,6 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         try await waitUntil { checked() == ["300%"] }
         state.controls.volumeBoost = .off
         try await waitUntil { checked() == ["Off"] }
-        // A late track selection can change the action's guard without changing the level.
         func halfBoost() -> UIAction? {
             audio.presentedMenu?.children.compactMap { $0 as? UIMenu }
                 .first { $0.title == "Volume Boost" }?.children.compactMap { $0 as? UIAction }
@@ -455,7 +454,6 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(menu.children.first as? UIMenu).title.isEmpty)
         XCTAssertEqual(visible(menu).map(\.title), ["English (Opus 5.1)", "French (AAC Stereo)"])
         let stale = try XCTUnwrap(visible(menu).first as? UIAction)
-        // The first audio tap can overlap capability discovery for the separate More button.
         state.qualityAvailable = true
         state.controls.upscaling.isAvailable = true
         state.controls.currentSeconds += 1

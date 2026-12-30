@@ -11,7 +11,6 @@ final class LiveTVPortableIdentityExportTests: XCTestCase {
         let deviceB = try await guideDevice(guideHost: "guide.test")
         let idA = try XCTUnwrap(deviceA.model.channels.first?.id)
         let idB = try XCTUnwrap(deviceB.model.channels.first?.id)
-        // The sender must retire its original ID regardless of random UUID order.
         let first = idA > idB ? deviceA : deviceB
         let second = idA > idB ? deviceB : deviceA
         let firstGuideID = try XCTUnwrap(first.imports.guideSources.first?.id)

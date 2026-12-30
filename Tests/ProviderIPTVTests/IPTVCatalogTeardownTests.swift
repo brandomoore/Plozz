@@ -143,7 +143,6 @@ private final class CatalogCloseProbe: Sendable {
 
     let state = OSAllocatedUnfairLock(initialState: [Observation]())
     init(db: OpaquePointer) throws {
-        // A connection-owned destructor measures the real SQLite close, not a test-only app callback.
         let result = sqlite3_create_function_v2(
             db, "plozz_teardown_probe", 0, SQLITE_UTF8, Unmanaged.passRetained(self).toOpaque(),
             { context, _, _ in sqlite3_result_null(context) }, nil, nil,

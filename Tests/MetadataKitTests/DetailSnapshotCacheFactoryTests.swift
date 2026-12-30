@@ -2,9 +2,6 @@ import XCTest
 import CoreModels
 @testable import MetadataKit
 
-/// Verifies the E1 factory contract: one memoized cache instance per scope digest,
-/// distinct instances (and on-disk directories) per identity, and no re-construction
-/// on repeated requests for an equal scope.
 @MainActor
 final class DetailSnapshotCacheFactoryTests: XCTestCase {
     private final class CallBox {

@@ -4,8 +4,6 @@ import AVFoundation
 import CoreModels
 @testable import FeaturePlayback
 
-/// Gated sleeper that records each requested duration so a test can release a
-/// specific pending sleep (the safety timeout vs. the settle min-hold).
 private final class TaggedSleeper: @unchecked Sendable {
     private let lock = NSLock()
     private var waiters: [(seconds: TimeInterval, continuation: CheckedContinuation<Void, Error>)] = []
@@ -18,7 +16,6 @@ private final class TaggedSleeper: @unchecked Sendable {
         }
     }
 
-    /// Resumes the first pending sleep whose duration matches `seconds`.
     func release(matching seconds: TimeInterval) {
         lock.lock()
         let index = waiters.firstIndex { abs($0.seconds - seconds) < 1e-6 }
@@ -111,7 +108,6 @@ final class HDRTransitionModelTests: XCTestCase {
 
     func testSDRReplacingHDRStillCoversTheDynamicRangeSwitch() {
         let model = HDRTransitionModel()
-        // The per-load notification can arrive before the range-change observer.
         model.restartProbeTransition(hint: .sdr)
         XCTAssertFalse(model.isVeiled)
         model.reconcile(
@@ -157,7 +153,6 @@ final class HDRTransitionModelTests: XCTestCase {
     }
 
     func testHDR10ToDolbyVisionAlsoVeils() {
-        // A cross-range switch (HDR10 -> Dolby Vision) still re-syncs the panel.
         let model = HDRTransitionModel()
         XCTAssertTrue(model.beginTransition(from: .hdr10, to: .dolbyVision))
         XCTAssertEqual(model.veilOpacity, 1)
@@ -400,7 +395,6 @@ final class HDRTransitionModelTests: XCTestCase {
         XCTAssertEqual(model.veilOpacity, 1)
         await assertEventually { sleeper.pendingCount == 1 }
 
-        // No settle ever arrives; the safety timeout must still reveal the UI.
         sleeper.release(matching: 4.5)
         await assertEventually { model.veilOpacity == 0 }
     }
@@ -428,7 +422,6 @@ final class HDRTransitionModelTests: XCTestCase {
 
         model.displayDidSettle()
         await assertEventually { sleeper.pendingCount == 2 }
-        // A second settle while one is pending must not arm another min-hold.
         model.displayDidSettle()
         for _ in 0..<20 { await Task.yield() }
         XCTAssertEqual(sleeper.pendingCount, 2)
@@ -437,7 +430,6 @@ final class HDRTransitionModelTests: XCTestCase {
     // MARK: Exit (HDR/DV → SDR on leaving playback)
 
     func testNilKindExitRaisesNoVeil() {
-        // Both fades off in Settings — nothing to hide, so no needless black.
         let model = HDRTransitionModel()
         XCTAssertFalse(model.beginExit(kind: nil))
         XCTAssertEqual(model.veilOpacity, 0)
@@ -452,8 +444,6 @@ final class HDRTransitionModelTests: XCTestCase {
         XCTAssertTrue(model.beginExit(kind: .dynamicRange))
         XCTAssertEqual(model.veilOpacity, 1)
         XCTAssertTrue(model.isExiting)
-        // The exit safety timeout (5.0) is armed up front so a missing settle
-        // callback can never strand the user on black.
         await assertEventually { sleeper.pendingCount == 1 }
     }
 
@@ -470,14 +460,10 @@ final class HDRTransitionModelTests: XCTestCase {
             exited = true
         }
 
-        // The exit must NOT resolve on any fixed delay — only a real settle (or
-        // the safety timeout) ends it. Pump the runloop: still waiting.
         for _ in 0..<50 { await Task.yield() }
         XCTAssertFalse(exited)
         XCTAssertEqual(model.veilOpacity, 1, "veil must stay raised across the exit window")
 
-        // Display reports mode-switch-end; the model holds minVeil (0.35) then
-        // resolves the exit.
         model.displayDidSettle()
         await assertEventually { sleeper.pendingCount == 2 } // minVeil hold armed
         XCTAssertFalse(exited)
@@ -486,8 +472,6 @@ final class HDRTransitionModelTests: XCTestCase {
         sleeper.release(matching: 0.35)
         _ = await waiter.value
         XCTAssertTrue(exited)
-        // The veil is intentionally left raised — the caller dismisses while black,
-        // and the veil is torn down with the player so it covers the handoff.
         XCTAssertEqual(model.veilOpacity, 1)
     }
 
@@ -504,8 +488,6 @@ final class HDRTransitionModelTests: XCTestCase {
             exited = true
         }
 
-        // No settle ever arrives; the exit safety timeout (5.0) must still resolve
-        // the wait so the user is never stranded on black.
         for _ in 0..<50 { await Task.yield() }
         XCTAssertFalse(exited)
         XCTAssertEqual(model.veilOpacity, 1)
@@ -522,14 +504,11 @@ final class HDRTransitionModelTests: XCTestCase {
         XCTAssertTrue(model.beginExit(kind: .dynamicRange))
         await assertEventually { sleeper.pendingCount == 1 }
 
-        // Settle arrives and the hold elapses before anyone awaits the exit.
         model.displayDidSettle()
         await assertEventually { sleeper.pendingCount == 2 }
         sleeper.release(matching: 0.35)
-        // Let finishExit run.
         for _ in 0..<20 { await Task.yield() }
 
-        // A late waiter must not hang — the exit already resolved.
         var exited = false
         let waiter = Task { @MainActor in
             await model.waitForExit()
@@ -550,7 +529,6 @@ final class HDRTransitionModelTests: XCTestCase {
             await model.awaitVeilOpaque()
             faded = true
         }
-        // It must wait the veil-fade (0.1) before letting the caller tear down.
         await assertEventually { sleeper.pendingCount == 2 } // safety timeout + veil fade
         XCTAssertFalse(faded)
         sleeper.release(matching: 0.1)
@@ -595,8 +573,6 @@ final class HDRTransitionModelTests: XCTestCase {
     }
 
     func testEnterRevealUnaffectedByExitPath() async {
-        // The enter transition still fades to black and reveals on settle exactly
-        // as before — the exit path doesn't change it.
         let sleeper = TaggedSleeper()
         let model = makeModel(sleeper)
 
@@ -614,8 +590,6 @@ final class HDRTransitionModelTests: XCTestCase {
     // MARK: Dynamic-range fade toggle (Settings)
 
     func testDisabledDynamicRangeFadeRaisesNoEnterVeil() {
-        // A viewer with Match Dynamic Range off turns the fade off; entering HDR
-        // content must then never park them behind black.
         let model = HDRTransitionModel()
         model.isDynamicRangeFadeEnabled = false
 
@@ -631,7 +605,6 @@ final class HDRTransitionModelTests: XCTestCase {
     }
 
     func testDisablingDynamicRangeFadeDropsAVeilAlreadyUp() {
-        // Flipping the toggle off mid-flight must not leave black on screen.
         let model = HDRTransitionModel()
         model.raiseVeil()
         XCTAssertEqual(model.veilOpacity, 1)
@@ -641,8 +614,6 @@ final class HDRTransitionModelTests: XCTestCase {
     }
 
     func testDisablingDynamicRangeFadeLeavesAnExitVeilAlone() {
-        // The exit veil is gated by the caller (it also covers the frame-rate
-        // case), so the enter-path switch must never yank it away mid-dismiss.
         let model = HDRTransitionModel()
         XCTAssertTrue(model.beginExit(kind: .frameRate))
         model.isDynamicRangeFadeEnabled = false
@@ -651,7 +622,6 @@ final class HDRTransitionModelTests: XCTestCase {
     }
 
     func testFrameRateExitUsesTighterSafetyTimeout() async {
-        // Leaving an SDR title must not risk the generous dynamic-range budget.
         let sleeper = TaggedSleeper()
         let model = HDRTransitionModel(
             configuration: HDRTransitionModel.Configuration(
@@ -664,7 +634,6 @@ final class HDRTransitionModelTests: XCTestCase {
         XCTAssertTrue(model.beginExit(kind: .frameRate))
         XCTAssertEqual(model.veilOpacity, 1)
         await assertEventually { sleeper.pendingCount == 1 }
-        // The 2.0s frame-rate cap is what's armed, not the 5.0s one.
         sleeper.release(matching: 2.0)
         await model.waitForExit()
     }

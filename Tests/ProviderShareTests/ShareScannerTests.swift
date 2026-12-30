@@ -3,11 +3,6 @@ import XCTest
 import CoreModels
 import MediaTransportCore
 
-/// Coverage for the foreground share scanner: does walking a share's directory
-/// tree build the right indexed catalog (movies vs episodes vs anime), skip the
-/// junk (extras folders, sample files), prune content that disappeared, and
-/// throttle repeat walks — all without a real SMB server (an in-memory tree is
-/// injected as the directory lister).
 final class ShareScannerTests: XCTestCase {
     private final class ReachabilityRecorder: @unchecked Sendable {
         private let lock = NSLock()
@@ -235,9 +230,6 @@ final class ShareScannerTests: XCTestCase {
             shutdownCounter.increment()
             gate.open()
         }
-            /// Always healthy: this fake models a stateless session, so the registry
-        /// reuses it while idle. Health-driven eviction is covered by
-        /// `ResolverStaleSessionTests`.
         func isHealthy() async -> Bool { true }
 }
 
@@ -250,8 +242,6 @@ final class ShareScannerTests: XCTestCase {
         }
     }
 
-    /// In-memory share: maps a directory rel-path ("" == root) to its entries, and
-    /// records which directories were listed so throttling can be asserted.
     private actor FakeShare {
         private let tree: [String: [RemoteFileEntry]]
         private(set) var listedPaths: [String] = []
@@ -281,8 +271,6 @@ final class ShareScannerTests: XCTestCase {
         return dir
     }
 
-    /// A representative library: Movies (+ a sample), a TV show under Season 01,
-    /// an Anime show, and an Extras folder that must be ignored wholesale.
     private func standardTree() -> [String: [RemoteFileEntry]] {
         [
             "": [dir("Movies"), dir("TV Shows"), dir("Anime"), dir("Extras")],
@@ -299,8 +287,6 @@ final class ShareScannerTests: XCTestCase {
         ]
     }
 
-    /// Build a scanner whose pool of listers all read the shared (concurrency-safe)
-    /// fake tree — mirrors production, where each pool slot has its own connection.
     private func makeScanner(
         store: ShareCatalogStore,
         fake: FakeShare,
@@ -449,7 +435,6 @@ final class ShareScannerTests: XCTestCase {
             XCTAssertEqual(episodes.map(\.id), [ShareCatalogID.file("TV Shows/\(title) (\(year))/Season 01/\(title).S01E01.mkv")])
             let pending = await store.pendingEnrichment(forItemID: item.id, version: ShareEnricher.version)
             XCTAssertEqual(pending?.year, year)
-            // Even a provider assigning the same ID to both must not merge their files.
             _ = await store.saveEnrichment(itemID: item.id, .init(providerIDs: ["Tvdb": "123"], title: title),
                                            version: ShareEnricher.version)
         }
@@ -535,12 +520,6 @@ final class ShareScannerTests: XCTestCase {
         XCTAssertEqual(movies.map(\.title), ["Home Movie"])
     }
 
-    /// The scanner's BFS discovers every supported NFO sidecar NAME in the same
-    /// listing pass as the videos beside them (movie-stem, `tvshow.nfo`,
-    /// episode-stem) — pure filename/sibling-stem facts. `ScanLister` only ever
-    /// exposes `list`/`close` (no read capability at all), so this discovery is
-    /// STRUCTURALLY listing-only: the BFS cannot call `readSmallFile`/parse XML
-    /// even in principle.
     func testScanDiscoversNFOSidecarsWithoutReading() async {
         let store = ShareCatalogStore(accountKey: "nfo", directory: tempDir())
         var tree = standardTree()
@@ -558,8 +537,6 @@ final class ShareScannerTests: XCTestCase {
         XCTAssertTrue(kinds.contains(LocalSidecarKind.episodeStem.rawValue), "the episode-stem nfo should be discovered")
     }
 
-    /// An unmatched, unsupported `.nfo` (no sibling stem, not `movie.nfo`/
-    /// `tvshow.nfo`) is simply ignored rather than inventoried.
     func testUnsupportedNFONameIsIgnored() async {
         let store = ShareCatalogStore(accountKey: "nfo-ignore", directory: tempDir())
         var tree = standardTree()
@@ -593,7 +570,6 @@ final class ShareScannerTests: XCTestCase {
 
         let anime = await store.series(in: .anime, offset: 0, limit: 10)
         XCTAssertEqual(anime.map(\.title), ["Naruto"])
-        // Naruto must NOT also appear under TV.
         let tv = await store.series(in: .tv, offset: 0, limit: 10)
         XCTAssertFalse(tv.contains { $0.title == "Naruto" })
     }
@@ -868,9 +844,6 @@ final class ShareScannerTests: XCTestCase {
         XCTAssertEqual(counts.movies, 1, "anime metadata context must not turn a film into a series")
     }
 
-    /// Bare-numbered anime (no `SxxEyy` marker) grouped under one series by the
-    /// folder tree — and NOT leaking into the Movies library. This is the exact
-    /// regression from the report (many "Sword Art Online 2 18" cards in Movies).
     func testBareNumberedAnimeGroupsAsSeriesNotMovies() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [
@@ -894,8 +867,6 @@ final class ShareScannerTests: XCTestCase {
         XCTAssertEqual(eps.map(\.episodeNumber), [18, 19, 20])
     }
 
-    /// A classifier bump forces a fresh walk even when the throttle would skip it,
-    /// so already-indexed files get reclassified under the new rules.
     func testClassifierBumpForcesReparse() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         let fake = FakeShare(standardTree())
@@ -904,12 +875,10 @@ final class ShareScannerTests: XCTestCase {
         let afterFirst = await fake.listCount
         XCTAssertGreaterThan(afterFirst, 0)
 
-        // Same classifier version already recorded → throttled (no new listings).
         await scanner.scanIfStale()
         let afterThrottled = await fake.listCount
         XCTAssertEqual(afterThrottled, afterFirst, "throttled when parser_version matches")
 
-        // Simulate a classifier bump by clearing the recorded version.
         await store.setMeta("parser_version", "0")
         await scanner.scanIfStale()
         let afterBump = await fake.listCount
@@ -922,10 +891,8 @@ final class ShareScannerTests: XCTestCase {
         let scanner = makeScanner(store: store, fake: fake)
         await scanner.scan()
 
-        // The Extras subtree is never entered, so its video isn't indexed.
         let blooper = await store.item(id: ShareCatalogID.file("Extras/blooper.mkv"))
         XCTAssertNil(blooper)
-        // sample.mkv was present in Movies but filtered.
         let sample = await store.item(id: ShareCatalogID.file("Movies/sample.mkv"))
         XCTAssertNil(sample)
     }
@@ -937,7 +904,6 @@ final class ShareScannerTests: XCTestCase {
         let before = await store.libraryCounts()
         XCTAssertEqual(before.movies, 1)
 
-        // A later scan where Movies lost Inception (empty now).
         var shrunk = standardTree()
         shrunk["Movies"] = []
         let fake2 = FakeShare(shrunk)
@@ -952,16 +918,12 @@ final class ShareScannerTests: XCTestCase {
         struct ListError: Error {}
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
 
-        // First scan indexes everything cleanly.
         await makeScanner(store: store, fake: FakeShare(standardTree())).scan()
         let before = await store.libraryCounts()
         XCTAssertEqual(before.movies, 1)
         XCTAssertEqual(before.tvSeries, 1)
         await store.setMeta("last_full_scan_at", "0")
 
-        // Second scan: listing the Movies folder throws (a transient SMB error). The
-        // walk must NOT prune, so the still-present Inception survives rather than
-        // being deleted (and its "date added" reset) on the next rediscovery.
         let fake = FakeShare(standardTree())
         let scanner = ShareScanner(store: store, concurrency: 4, makeLister: {
             ShareScanner.ScanLister(
@@ -995,9 +957,6 @@ final class ShareScannerTests: XCTestCase {
     }
 
     func testFailedConnectionIsRecycledAndWalkStillCompletes() async {
-        // A wedged connection (a listing that fails) must be discarded and replaced by
-        // a fresh one, so it can't drag the walk. Fail a media-less "Decoy" branch so
-        // the recycle is exercised while the real libraries still index fully.
         struct ListError: Error {}
         final class Flag: @unchecked Sendable {
             private let lock = NSLock()
@@ -1016,9 +975,6 @@ final class ShareScannerTests: XCTestCase {
         tree["Decoy/Empty"] = []
         let fake = FakeShare(tree)
 
-        // The first listing of "Decoy" fails once (wedging that connection), forcing a
-        // recycle; every fresh replacement then works. Decoy carries no media, so the
-        // real libraries are unaffected.
         let scanner = ShareScanner(store: store, concurrency: 4, makeLister: {
             Task { await counter.madeOne() }
             return ShareScanner.ScanLister(
@@ -1053,8 +1009,6 @@ final class ShareScannerTests: XCTestCase {
         XCTAssertEqual(afterSecond, afterFirst, "a fresh scan just ran — the second call is throttled to a no-op")
     }
 
-    /// A wide/deep tree: many shows, each with seasons + episodes, plus many movies.
-    /// Exercises the parallel BFS across multiple levels and pool reuse.
     private func wideTree(shows: Int, seasonsPerShow: Int, episodesPerSeason: Int, movies: Int) -> [String: [RemoteFileEntry]] {
         var tree: [String: [RemoteFileEntry]] = [:]
         tree[""] = [dir("Movies"), dir("TV Shows")]
@@ -1076,12 +1030,10 @@ final class ShareScannerTests: XCTestCase {
     func testParallelAndSerialWalksProduceIdenticalCatalogs() async {
         let tree = wideTree(shows: 8, seasonsPerShow: 3, episodesPerSeason: 10, movies: 25)
 
-        // Serial (concurrency 1)
         let serialStore = ShareCatalogStore(accountKey: "serial", directory: tempDir())
         await makeScanner(store: serialStore, fake: FakeShare(tree), concurrency: 1).scan()
         let serialCounts = await serialStore.libraryCounts()
 
-        // Parallel (concurrency 6)
         let parallelStore = ShareCatalogStore(accountKey: "parallel", directory: tempDir())
         await makeScanner(store: parallelStore, fake: FakeShare(tree), concurrency: 6).scan()
         let parallelCounts = await parallelStore.libraryCounts()
@@ -1091,7 +1043,6 @@ final class ShareScannerTests: XCTestCase {
         XCTAssertEqual(parallelCounts.movies, serialCounts.movies, "parallel walk must index the same movies")
         XCTAssertEqual(parallelCounts.tvSeries, serialCounts.tvSeries, "parallel walk must index the same series")
 
-        // Every episode of every show made it in, regardless of concurrency.
         let key = ShareCatalogID.seriesKey(fromTitle: "Show 3")
         let s2Serial = await serialStore.episodes(seriesKey: key, season: 2)
         let s2Parallel = await parallelStore.episodes(seriesKey: key, season: 2)
@@ -1190,13 +1141,6 @@ final class ShareScannerTests: XCTestCase {
         )
         let gate = BlockingListGate()
         let shutdownCounter = ShutdownCounter()
-        // A literal `.zero` deadline reserves no force-close window, so force-close
-        // is intentionally not attempted (bounded failure / no lease). This test
-        // asserts the opposite — that a blocked graceful cancel escalates to a
-        // *successful* force-close before playback — so it must grant a real,
-        // deterministic transition budget. 100 ms is the smallest window here that
-        // reserves a force-close slice (~30 ms) with the immediate drain deadline,
-        // large enough for the prompt `BlockingListSession.shutdown()` to complete.
         let coordinator = ShareCatalogCoordinator { accountID in
             MediaIOArbiter(
                 accountID: accountID,
@@ -1234,12 +1178,6 @@ final class ShareScannerTests: XCTestCase {
         await coordinator.invalidate(accountKey: accountID)
     }
 
-    /// Regression: `catalog` is a computed property queried on every Home/browse
-    /// access, and each access calls `store()` → `ensureScanning`. A share whose
-    /// walk finishes fast (e.g. a small WebDAV root) must NOT re-spawn a fresh
-    /// scan on every access — that was the observed "scan-thrash" (dozens of
-    /// scan+enrich cycles per second). After one completes, a burst of further
-    /// `store()` calls within the coalesce window must spawn no additional scans.
     func testRepeatedStoreAccessCoalescesToOneScan() async throws {
         let accountID = "coalesce-\(UUID().uuidString)"
         let revision = CredentialRevision()
@@ -1270,7 +1208,6 @@ final class ShareScannerTests: XCTestCase {
             )
         }
 
-        // Simulate many Home/browse accesses of the catalog, as SwiftUI would.
         for _ in 0..<8 {
             _ = await coordinator.store(
                 accountKey: accountID,
@@ -1280,16 +1217,13 @@ final class ShareScannerTests: XCTestCase {
             )
             try? await Task.sleep(nanoseconds: 40_000_000) // 40ms between accesses
         }
-        // Let any in-flight scan settle.
         try? await Task.sleep(nanoseconds: 300_000_000)
 
-        // Exactly one real walk should have listed the root, despite 8 accesses.
         XCTAssertEqual(rootLists.count, 1, "repeated catalog access must coalesce to one scan, not thrash")
         await coordinator.invalidate(accountKey: accountID)
     }
 }
 
-/// Thread-safe integer counter for asserting scan coalescing.
 private final class CountingBox: @unchecked Sendable {
     private let lock = NSLock()
     private var value = 0
@@ -1297,9 +1231,6 @@ private final class CountingBox: @unchecked Sendable {
     func increment() { lock.withLock { value += 1 } }
 }
 
-/// A non-blocking session whose root listing is empty (so a scan completes
-/// immediately) but counts how many times the root ("") was listed — i.e. how
-/// many real walks ran.
 private final class CountingListSession: MediaTransportSession, @unchecked Sendable {
     let key: MediaTransportSessionKey
     let fileSystem: any MediaTransportFileSystem
@@ -1308,9 +1239,6 @@ private final class CountingListSession: MediaTransportSession, @unchecked Senda
         self.fileSystem = CountingListFileSystem(rootLists: rootLists)
     }
     func shutdown() async {}
-    /// Always healthy: this fake models a stateless session, so the registry
-    /// reuses it while idle. Health-driven eviction is covered by
-    /// `ResolverStaleSessionTests`.
     func isHealthy() async -> Bool { true }
 }
 

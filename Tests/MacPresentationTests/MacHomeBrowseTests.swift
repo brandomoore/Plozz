@@ -323,7 +323,6 @@ final class MacHomeBrowseTests: XCTestCase {
             return text.contains(date.formatted(.dateTime.month(.wide).year()))
                 && text.contains("Film 1") && text.contains("Film 3")
         }
-        // A flat backing on each date would mask most of the page behind the grid.
         let frame = try renderedShelf(host)
         var tinted = 0
         for row in 30..<80 {
@@ -609,7 +608,6 @@ final class MacHomeBrowseTests: XCTestCase {
         let ready = try XCTUnwrap(catalog.snapshot.channels.first?.route)
         let preview = try await open(early[0])
         XCTAssertTrue(catalog.loading)
-        // Close before presenting video so Recent doesn't change the configured order.
         session.closePlayer()
         await preview.stop()?.value
         gate.continuation.finish()
@@ -629,7 +627,6 @@ final class MacHomeBrowseTests: XCTestCase {
         session.closePlayer()
         await player.stop()?.value
         let recent = try await visible(["Meadow", "Harbor"])
-        // Withdraw authority before the view receives the change, then click the still-mounted card.
         XCTAssertNil(session.failure)
         try root.viewer.liveTVSuppression.setSuppressed(true, accountID: second.account.id)
         try click(window, at: recent[0])
@@ -649,7 +646,6 @@ final class MacHomeBrowseTests: XCTestCase {
     private func playerControl(in node: Any, depth: Int = 0, matching matches: (AnyObject) -> Bool) -> AnyObject? {
         guard depth < 16 else { return nil }
         let element = node as AnyObject
-        // Exclude channel-row menus when looking for the picker's own controls.
         if element.accessibilityRole?() == .outline || element.accessibilityRole?() == .table { return nil }
         if matches(element) { return element }
         for child in element.accessibilityChildren?() ?? [] {
@@ -981,8 +977,6 @@ final class MacHomeBrowseTests: XCTestCase {
 
     private func checkPictures(_ window: NSWindow, _ name: String, _ pictures: [(Int, Int, Int)],
                                line: UInt = #line) async throws {
-        // The 160 × 90 fixture has a moving stripe over its color bars. Sample a strip
-        // below the timecode, so one obscured pixel can't hide a playing picture.
         let deadline = ContinuousClock.now + .seconds(4)
         while true {
             let image = try await compositedFixture(window)

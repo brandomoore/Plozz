@@ -4,10 +4,6 @@ import MediaTransportCore
 @testable import AppRuntime
 import XCTest
 
-/// Coverage for the transport-neutral routing helper that replaced the two
-/// duplicated `baseURL.scheme == "smb"` checks. The endpoint's
-/// `transportIdentifier` must be the account's real scheme so the resolver
-/// registry routes SMB and WebDAV (http/https) to the right adapter.
 final class MediaShareTransportDispatchTests: XCTestCase {
     private func server(_ urlString: String) -> MediaServer {
         MediaServer(
@@ -42,9 +38,6 @@ final class MediaShareTransportDispatchTests: XCTestCase {
     }
 
     func testEndpointPreservesPercentEncodedWebDAVPath() throws {
-        // A folder literally named `a%20b` is stored URL-encoded as `a%2520b`.
-        // Using the decoded URL.path would double-decode it to `a b` and browse
-        // the wrong directory; the endpoint must carry the percent-encoded form.
         let endpoint = try MediaShareTransportDispatch.endpoint(
             for: server("https://nas.example.com/dav/a%2520b")
         )
@@ -52,7 +45,6 @@ final class MediaShareTransportDispatchTests: XCTestCase {
     }
 
     func testEndpointKeepsSMBPathDecodedLiteral() throws {
-        // SMB share names are literal; a space stays a space (not %20).
         let endpoint = try MediaShareTransportDispatch.endpoint(
             for: server("smb://nas.local/My%20Share")
         )

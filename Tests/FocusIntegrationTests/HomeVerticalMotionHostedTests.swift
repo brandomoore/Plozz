@@ -73,8 +73,6 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         await eventually("Initial shelves are attached to the hosted stage") {
             model.motion.isRowAttached("shelf-4") && stage.hero.view.window === window
         }
-        // The real app routes initial focus through its navigation shell.
-        // Give this standalone window's stage that handoff, not a leaf view.
         system.requestFocusUpdate(to: stage)
         system.updateFocusIfNeeded()
         await eventually("Skeleton owns native focus") {
@@ -167,10 +165,6 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
         let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: stage.view))
-        // Wait for the initial native focus instead of assuming 400 ms is
-        // enough: a loaded hosted runner can present the window later, and a
-        // missed starting focus makes every later hand-off assertion look
-        // broken. Bounded, observable, no fixed sleep.
         let initialFocus = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in
                 MainActor.assumeIsolated { stage.contains(system.focusedItem, in: stage.hero) }
@@ -386,9 +380,6 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             window.rootViewController = nil
         }
         let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: stage.view))
-        // Wait for the initial native focus instead of assuming 400 ms is enough:
-        // a loaded hosted runner can present the window later, and a missed
-        // starting focus makes every later hand-off assertion look broken.
         let initialFocus = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in
                 MainActor.assumeIsolated { stage.contains(system.focusedItem, in: stage.hero) }
@@ -1128,8 +1119,6 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         let tallMaskY = mask.transform.ty
         let tallStride = heights[1] + FocusHeroLayout.rowSpacing
         var beforeY = try XCTUnwrap(scroll.layer.presentation()).bounds.minY
-        // Retarget in mid-flight. Waiting a fixed time can let a quicker
-        // spring enter the short row before we sample any tall-row frames.
         for index in [3, 2, 1] {
             beforeY = try XCTUnwrap(scroll.layer.presentation()).bounds.minY
             model.activate(rows[index], in: rows)
@@ -1143,8 +1132,6 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         XCTAssertLessThan(arrivingY, beforeY - 30, "Arrive with real upward momentum, not from rest.")
         XCTAssertEqual(try XCTUnwrap(mask.layer.presentation()).affineTransform().ty, tallMaskY, accuracy: 1)
         let tuckedY = visibleY(shortRow, in: window) + arrivingY
-        // A busy focus pass can shift the transaction's start by a display
-        // frame. Compare two presented layers, not a wall clock from the press.
         let reference = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
         window.addSubview(reference)
         let spring = FocusHeroLayout.rowSpring
@@ -1284,7 +1271,6 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             FocusHeroScrollingRows(rows: rows, model: model) { _, _ in
                 PinnedSidebarLeadingFade(isActive: true, inset: 64, verticalOverhang: 64) {
                     ScrollView(.horizontal) {
-                        // Extend into the outgoing row's fade as well as the sidebar.
                         Color.white.frame(width: 3200, height: 300).offset(y: -64)
                     }
                     .scrollClipDisabled()
@@ -1365,8 +1351,6 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         let previous = scene.windows.first(where: \.isKeyWindow)
         let model = FocusHeroModel()
         let rows = (0..<12).map { FocusHeroRow(id: "row-\($0)", itemIDs: [], leadItem: nil) }
-        // Known heights reproduce revisiting real rows without conflating lazy
-        // realization with initial measurement or provider loading.
         for row in rows {
             model.record(height: 480 - FocusHeroLayout.rowBottomTightening, for: row.id)
         }
@@ -1414,8 +1398,6 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             let newest = try XCTUnwrap(springs.max { $0.1.beginTime < $1.1.beginTime })
             previousSpring = (newest.0, newest.1.beginTime)
             let presentedY = try XCTUnwrap(scroll.layer.presentation()).bounds.minY
-            // A held remote adds a step before the original spring has settled.
-            // Compare with immediate input at the original speed, not a shorter spring.
             let now = CACurrentMediaTime()
             let expected = moves.reduce(CGFloat.zero) { sum, move in
                 sum + reference.value(target: move.distance, initialVelocity: 0, time: now - move.time)
@@ -1516,7 +1498,6 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
         scroll.contentSize.height = 3100
         position.pacesRowMotion = true
         position.tracksNavigationFrames = false
-        // No intervening layout, display callback, or completed spring.
         for index in Array(1...5) + Array((0...4).reversed()) + [1] {
             model.activate(rows[index], in: rows, legacyTV: true)
             XCTAssertEqual(scroll.contentOffset.y, CGFloat(index) * 480, "Focus must retarget the viewport synchronously.")

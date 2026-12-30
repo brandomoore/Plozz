@@ -1,8 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests for the persisted music-availability map that lets the Music tab paint
-/// on the first frame of a relaunch without a network probe.
 final class MusicAvailabilityStoreTests: XCTestCase {
 
     private func makeDefaults() -> UserDefaults {

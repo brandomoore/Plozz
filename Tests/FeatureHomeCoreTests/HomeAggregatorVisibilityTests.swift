@@ -2,7 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeatureHomeCore
 
-/// Global history is account-wide; discovery remains scoped to enabled libraries.
 @MainActor
 final class HomeAggregatorVisibilityTests: XCTestCase {
 
@@ -118,8 +117,6 @@ final class HomeAggregatorVisibilityTests: XCTestCase {
     }
 }
 
-/// `MediaProvider` stub that records whether the unscoped or the library-scoped
-/// row methods were called (and with which library ids).
 private final class ScopeRecordingStub: MediaProvider, @unchecked Sendable {
     let kind: ProviderKind
     let session: UserSession

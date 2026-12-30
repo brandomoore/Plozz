@@ -238,7 +238,6 @@ final class LibraryPresentationTests: XCTestCase {
             ) { window in
                 try await waitForHostedLayout(window)
                 let image = try self.captureImage(window, name: "filter-label-\(width)-\(count)-\(expected)", scale: 2)
-                // A lone digit is too small for reliable OCR of the full tablet canvas.
                 let labelRegion = try XCTUnwrap(image.cropping(to: CGRect(
                     x: 0, y: CGFloat(image.height) / 2 - 120, width: CGFloat(image.width), height: 240
                 )))
@@ -644,7 +643,6 @@ final class LibraryPresentationTests: XCTestCase {
         let appModel = PlozziOSAppModel()
         let provider = LibraryPresentationProvider(artwork: nil)
         let modes = [LibraryContentMode.recommended, .titles, .collections, .playlists]
-        // Identical labels let us compare actual pixels, not just similar styles.
         let seasons = modes.enumerated().map { index, mode in
             MediaItem(id: mode.rawValue, title: String(localized: mode.displayName),
                       kind: .season, seasonNumber: index + 1)
@@ -683,7 +681,6 @@ final class LibraryPresentationTests: XCTestCase {
                         XCTAssertEqual(frame.height, libraryHeight, accuracy: 0.5)
                         XCTAssertGreaterThanOrEqual(frame.height, 44)
                         XCTAssertEqual(seasonPixels.count, libraryPixels.count)
-                        // Independent native material captures can round in opposite directions by one 8-bit step.
                         let maximumDifference = zip(seasonPixels, libraryPixels)
                             .map { abs(Int($0.0) - Int($0.1)) }.max() ?? 0
                         XCTAssertLessThanOrEqual(maximumDifference, 2,
@@ -797,7 +794,6 @@ final class LibraryPresentationTests: XCTestCase {
 
     private func headerPixels(y: CGFloat) throws -> Data {
         let image = try XCTUnwrap(capturedImage)
-        // Sample directly under "Cinema", outside the native Back and query button shadows.
         let rect = CGRect(x: CGFloat(image.width) / 2 - 32, y: y - 2, width: 64, height: 4).integral
         return try imagePixels(in: rect)
     }
@@ -899,7 +895,6 @@ final class LibraryPresentationTests: XCTestCase {
         let tab = try recognizedLabelBounds(String(localized: selected.displayName), in: request.results ?? [])
         XCTAssertGreaterThanOrEqual(tab.boundingBox.minX, 0)
         XCTAssertLessThanOrEqual(tab.boundingBox.maxX, 1)
-        // Compare the tab layers, not noise or page content refracted by the window compositor.
         let bounds = CGRect(origin: .zero, size: tabs.bounds.size)
         let image = UIGraphicsImageRenderer(bounds: bounds).image { context in
             tabs.layer.render(in: context.cgContext)
@@ -913,7 +908,6 @@ final class LibraryPresentationTests: XCTestCase {
     private func recognizedLabelBounds(
         _ label: String, in observations: [VNRecognizedTextObservation]
     ) throws -> VNRectangleObservation {
-        // Vision can combine adjacent tabs; require the complete selected label, not an entire OCR line.
         let pattern = "\\b\(NSRegularExpression.escapedPattern(for: label))\\b"
         let matches = try observations.compactMap { observation -> VNRectangleObservation? in
             guard let candidate = observation.topCandidates(1).first,

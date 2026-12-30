@@ -1461,7 +1461,6 @@ final class DownloadPresentationTests: XCTestCase {
                         .environment(\.themePalette, palette)
                         .environment(\.gradientBackgroundsEnabled, gradient))
                     renderer.scale = 1
-                    // Compare the top inset, away from text, controls and rounded corners.
                     let patch = try XCTUnwrap(renderer.cgImage?.cropping(to: CGRect(x: 160, y: 4, width: 30, height: 4)))
                     return try XCTUnwrap(UIImage(cgImage: patch).pngData())
                 }

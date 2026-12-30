@@ -18,8 +18,6 @@ final class LiveShareWatchStateReadbackTests: XCTestCase {
         XCTFail("Live state readback requires an owned simulator.")
         return
         #endif
-        // The normal application host supplies its own existing Keychain access.
-        // Do not change access groups or read through an unentitled helper.
         XCTAssertEqual(Bundle.main.bundleIdentifier, "com.thatcube.Plozz")
         let profile = try XCTUnwrap(environment["PLOZZ_LIVE_WATCH_STATE_PROFILE"])
         let source = try XCTUnwrap(environment["PLOZZ_LIVE_WATCH_STATE_SOURCE"])
@@ -43,7 +41,6 @@ final class LiveShareWatchStateReadbackTests: XCTestCase {
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
         #if os(tvOS)
-        // Match DurableLocalStateStoreFactory's household namespace, without a per-user fallback.
         query[kSecUseUserIndependentKeychain as String] = kCFBooleanTrue
         #endif
         var stored: CFTypeRef?

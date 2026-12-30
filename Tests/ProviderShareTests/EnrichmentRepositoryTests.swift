@@ -2,14 +2,6 @@ import XCTest
 import CoreModels
 @testable import ProviderShare
 
-/// Direct tests for the Batch-16 extraction out of `ShareCatalogStore`:
-/// `EnrichmentRepository` — the synchronous, transaction-free external/local
-/// enrichment persistence + backlog-query + legacy-migration + provider-id SQL
-/// mechanics over one actor-confined `CatalogConnection`. The whole-behavior net
-/// is the `ProviderShareTests` suite (the store facade forwards to this repo
-/// verbatim, and `saveEnrichment`/`pendingEnrichment(forItemID:)` delegate the
-/// leaf SQL); these prove the extracted mechanics in isolation under one
-/// serialized connection, without a whole catalog or the store actor.
 final class EnrichmentRepositoryTests: XCTestCase {
     private func openConnection() -> (CatalogConnection, URL) {
         let url = FileManager.default.temporaryDirectory
@@ -102,8 +94,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         let repo = EnrichmentRepository(connection: conn)
         let item = "f:m.mkv"
 
-        // A pre-existing localNFO + filename candidate the local worker owns, plus a
-        // stale external row an earlier pass wrote.
         XCTAssertTrue(conn.exec("INSERT INTO metadata_values(item_id, field, source, value_json) VALUES('\(item)','title','localNFO','\"Local\"');"))
         XCTAssertTrue(conn.exec("INSERT INTO metadata_values(item_id, field, source, value_json) VALUES('\(item)','providerID.imdb','filename','\"tt1\"');"))
         XCTAssertTrue(conn.exec("INSERT INTO metadata_values(item_id, field, source, value_json) VALUES('\(item)','overview','tvdb','\"stale\"');"))
@@ -112,7 +102,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
             itemID: item, record: record(overview: "fresh"), refreshedAt: Date(), replaceExisting: true
         ))
 
-        // localNFO + filename untouched; the external overview replaced not duplicated.
         XCTAssertEqual(metadataValueCount(conn, itemID: item, source: "localNFO"), 1)
         XCTAssertEqual(metadataValueCount(conn, itemID: item, source: "filename"), 1)
         var overview: String?
@@ -131,7 +120,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         XCTAssertTrue(repo.writeMetadataValues(
             itemID: item, record: record(overview: "first"), refreshedAt: Date(), replaceExisting: false
         ))
-        // INSERT OR IGNORE: a second non-replace write cannot overwrite the first.
         XCTAssertTrue(repo.writeMetadataValues(
             itemID: item, record: record(overview: "second"), refreshedAt: Date(), replaceExisting: false
         ))
@@ -150,7 +138,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         let repo = EnrichmentRepository(connection: conn)
         let item = "f:m.mkv"
 
-        // Local state written first — must be preserved through every external write.
         XCTAssertTrue(repo.writeLocalEnrichmentState(itemID: item, version: 3, attempts: 1))
         XCTAssertTrue(repo.writeEnrichmentState(itemID: item, version: 10, attempts: 2, replaceExisting: true))
         XCTAssertEqual(repo.localEnrichmentState(itemID: item)?.version, 3)
@@ -163,14 +150,12 @@ final class EnrichmentRepositoryTests: XCTestCase {
         XCTAssertEqual(ext.0, 10)
         XCTAssertEqual(ext.1, 2)
 
-        // Non-replace COALESCE: existing external_version kept, attempts preserved.
         XCTAssertTrue(repo.writeEnrichmentState(itemID: item, version: 99, attempts: 7, replaceExisting: false))
         conn.query("SELECT external_version, external_attempts FROM metadata_enrichment_state WHERE item_id='\(item)';") {
             ext = (Int(CatalogConnection.columnDouble($0, 0)), Int(CatalogConnection.columnDouble($0, 1)))
         }
         XCTAssertEqual(ext.0, 10, "COALESCE keeps the existing external version")
         XCTAssertEqual(ext.1, 2, "existing external attempts preserved when version present")
-        // Local lane still untouched by the external writes.
         XCTAssertEqual(repo.localEnrichmentState(itemID: item)?.version, 3)
     }
 
@@ -188,7 +173,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         XCTAssertEqual(merged.overview, "new")
         XCTAssertEqual(merged.genres, ["Drama"])
 
-        // nil existing returns new verbatim.
         XCTAssertEqual(EnrichmentRepository.merged(existing: nil, new: incoming), incoming)
     }
 
@@ -217,8 +201,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         let repo = EnrichmentRepository(connection: conn)
 
-        // Never-enriched movie (pending), usable movie (not pending), capped miss
-        // (>= maxAttempts, not pending), retryable miss (< cap, pending).
         seedMovieAsset(conn, relPath: "new.mkv", firstSeen: 1)
         seedMovieAsset(conn, relPath: "done.mkv", firstSeen: 2)
         seedEnrichmentRow(conn, itemID: "f:done.mkv", version: 14, usable: true)
@@ -226,7 +208,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         seedEnrichmentRow(conn, itemID: "f:capped.mkv", version: 14, usable: false, attempts: 3)
         seedMovieAsset(conn, relPath: "retry.mkv", firstSeen: 4)
         seedEnrichmentRow(conn, itemID: "f:retry.mkv", version: 14, usable: false, attempts: 1)
-        // A pending series.
         seedEpisodeAsset(conn, relPath: "Show/s01e01.mkv", seriesKey: "show", firstSeen: 5)
 
         let pending = repo.pendingEnrichment(version: 14, limit: 10)
@@ -237,11 +218,9 @@ final class EnrichmentRepositoryTests: XCTestCase {
         XCTAssertFalse(ids.contains("f:done.mkv"))
         XCTAssertFalse(ids.contains("f:capped.mkv"))
 
-        // Movies ordered by first_seen before series; limit bounds the slice.
         XCTAssertEqual(repo.pendingEnrichment(version: 14, limit: 1).map(\.itemID), ["f:new.mkv"])
         XCTAssertTrue(repo.pendingEnrichment(version: 14, limit: 0).isEmpty)
 
-        // Count matches the eligible set (2 movies + 1 series).
         XCTAssertEqual(repo.pendingEnrichmentCount(version: 14), 3)
     }
 
@@ -254,7 +233,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
 
         seedMovieAsset(conn, relPath: "live.mkv")
         seedEpisodeAsset(conn, relPath: "Show/s01e01.mkv", seriesKey: "liveshow")
-        // Live + orphan enrichment / values / state rows.
         seedEnrichmentRow(conn, itemID: "f:live.mkv", version: 14, usable: true)
         seedEnrichmentRow(conn, itemID: "f:gone.mkv", version: 14, usable: true)
         seedEnrichmentRow(conn, itemID: "series:liveshow", version: 14, usable: true)
@@ -296,7 +274,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         }
         XCTAssertEqual(stateVersion, 14)
 
-        // Idempotent: a second migration writes nothing new (INSERT OR IGNORE / COALESCE).
         let before = metadataValueCount(conn, itemID: "f:legacy.mkv")
         XCTAssertTrue(repo.migrateLegacyEnrichmentMetadata())
         XCTAssertEqual(metadataValueCount(conn, itemID: "f:legacy.mkv"), before)
@@ -309,7 +286,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         let repo = EnrichmentRepository(connection: conn)
         let item = "f:m.mkv"
-        // A pre-existing external row must survive a localNFO replace.
         XCTAssertTrue(conn.exec("INSERT INTO metadata_values(item_id, field, source, value_json) VALUES('\(item)','overview','tvdb','\"ext\"');"))
         XCTAssertTrue(conn.exec("INSERT INTO metadata_values(item_id, field, source, value_json) VALUES('\(item)','title','localNFO','\"Old\"');"))
 
@@ -327,7 +303,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         }
         XCTAssertEqual(title, "\"New\"")
 
-        // Empty candidates deletes the localNFO lane without touching external.
         XCTAssertTrue(repo.replaceLocalNFOMetadataValues(itemID: item, candidates: []))
         XCTAssertEqual(metadataValueCount(conn, itemID: item, source: "localNFO"), 0)
         XCTAssertEqual(metadataValueCount(conn, itemID: item, source: "tvdb"), 1)
@@ -343,7 +318,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         XCTAssertEqual(repo.explicitProviderIDs(relPath: "m.mkv"), ["imdb": "tt42"])
         XCTAssertTrue(repo.explicitProviderIDs(relPath: "absent.mkv").isEmpty)
 
-        // localNFO wins over filename for the same namespace.
         let item = "f:m.mkv"
         XCTAssertTrue(conn.exec("INSERT INTO metadata_values(item_id, field, source, value_json) VALUES('\(item)','providerID.tvdb','filename','\"111\"');"))
         XCTAssertTrue(conn.exec("INSERT INTO metadata_values(item_id, field, source, value_json) VALUES('\(item)','providerID.tvdb','localNFO','\"222\"');"))
@@ -355,10 +329,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
 
     // MARK: - fast-track retry cooldown
 
-    /// The background budget bounds the backlog; the fast-track path deliberately
-    /// ignores it. Without a cooldown that made "bounded retry" nominal — field
-    /// catalogs showed 55–72 attempts against a cap of 3 — because
-    /// `ShareProvider.item(id:)` fires while browsing, not only on a real open.
     func testRecentUnusableAttemptCoolsDownTheFastTrackPath() {
         let (conn, url) = openConnection()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -372,8 +342,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         XCTAssertTrue(repo.unusableAttemptIsRecent(itemID: "f:a.mkv", version: 14, now: now))
     }
 
-    /// Past the cooldown the item is fair game again, so fixing a provider's
-    /// configuration heals the library by browsing instead of by hand.
     func testCooldownExpiresSoAnExhaustedMissBecomesRetryable() {
         let (conn, url) = openConnection()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -387,8 +355,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         XCTAssertFalse(repo.unusableAttemptIsRecent(itemID: "f:a.mkv", version: 14, now: now))
     }
 
-    /// A usable row is not a miss, so it never reports as cooling down — the
-    /// already-enriched no-op path stays the one that skips it.
     func testUsableRowIsNeverReportedAsCoolingDown() {
         let (conn, url) = openConnection()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -402,8 +368,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         XCTAssertFalse(repo.unusableAttemptIsRecent(itemID: "f:a.mkv", version: 14, now: now))
     }
 
-    /// A version bump means different resolver logic, which deserves an immediate
-    /// retry rather than serving out the previous generation's cooldown.
     func testVersionBumpEndsTheCooldownImmediately() {
         let (conn, url) = openConnection()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -417,7 +381,6 @@ final class EnrichmentRepositoryTests: XCTestCase {
         XCTAssertFalse(repo.unusableAttemptIsRecent(itemID: "f:a.mkv", version: 14, now: now))
     }
 
-    /// An item nobody has attempted has nothing to cool down from.
     func testUnknownItemIsNotCoolingDown() {
         let (conn, url) = openConnection()
         defer { try? FileManager.default.removeItem(at: url) }

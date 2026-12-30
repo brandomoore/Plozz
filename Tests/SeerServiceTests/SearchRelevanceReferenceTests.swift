@@ -4,7 +4,6 @@ import Foundation
 import XCTest
 @testable import SeerService
 
-/// Opt-in, network-free replay. Supply only a public, pre-judged title corpus.
 @MainActor
 final class SearchRelevanceReferenceTests: XCTestCase {
     private struct Corpus: Decodable {
@@ -76,8 +75,6 @@ final class SearchRelevanceReferenceTests: XCTestCase {
                 SeerMapper.mediaItems(from: try JSONDecoder().decode(SeerDiscoverPage.self, from: data))
             }
             let raw = try mapped(literal)
-            // Exercise the same literal-first coordinator and device dictionary as
-            // the app. A frozen page is evidence only for its actual request term.
             let model = SearchViewModel(accounts: [], debounceMilliseconds: 0, seerSearch: { term in
                 guard term == probe.query || term == probe.spelling else {
                     XCTFail("No frozen response for \(term)"); throw AppError.notFound

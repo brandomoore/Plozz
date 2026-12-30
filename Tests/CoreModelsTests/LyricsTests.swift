@@ -30,7 +30,6 @@ final class LyricsTests: XCTestCase {
         """
         let lyrics = try XCTUnwrap(Lyrics(lrc: lrc))
         XCTAssertTrue(lyrics.isSynced)
-        // ID tags are skipped; four timestamped lines remain.
         XCTAssertEqual(lyrics.lines.count, 4)
         XCTAssertEqual(lyrics.lines[0].text, "Intro")
         XCTAssertEqual(lyrics.lines[0].start ?? -1, 0, accuracy: 0.001)
@@ -72,8 +71,7 @@ final class LyricsTests: XCTestCase {
     }
 
     func testLRCWithLeadingBOMParsesFirstLine() throws {
-        // A BOM-prefixed `.lrc` (some Plex sidecars) must not turn the first
-        // timestamped line into an untimed plain line.
+        // Some Plex LRC sidecars start with a byte order mark before the first timestamp.
         let lyrics = try XCTUnwrap(Lyrics(lrc: "\u{FEFF}[00:01.00]First\n[00:02.00]Second"))
         XCTAssertTrue(lyrics.isSynced)
         XCTAssertEqual(lyrics.lines.map(\.text), ["First", "Second"])
@@ -81,7 +79,6 @@ final class LyricsTests: XCTestCase {
     }
 
     func testLRCNormalizesLoneCarriageReturns() throws {
-        // Classic-Mac line breaks (lone \r) split lines, not stay inside text.
         let lyrics = try XCTUnwrap(Lyrics(lrc: "[00:01.00]A\r[00:02.00]B"))
         XCTAssertEqual(lyrics.lines.map(\.text), ["A", "B"])
     }
@@ -93,8 +90,6 @@ final class LyricsTests: XCTestCase {
 
     // MARK: Plex payload routing (plexLyricsText)
 
-    /// Regression: an `.lrc` sidecar starting with a metadata tag (`[ar:…]`) must
-    /// be parsed as LRC, not misrouted to the JSON parser by its leading `[`.
     func testPlexLyricsTextParsesLRCSidecarWithMetadataTag() throws {
         let lrc = "[ar:Some Artist]\n[00:01.00]First\n[00:02.00]Second"
         let lyrics = try XCTUnwrap(Lyrics(plexLyricsText: lrc))
@@ -102,8 +97,6 @@ final class LyricsTests: XCTestCase {
         XCTAssertEqual(lyrics.lines.map(\.text), ["First", "Second"])
     }
 
-    /// An `.lrc` sidecar whose very first character is a timestamp `[` — the
-    /// common case that the old `{`/`[` sniff sent to the failing JSON parser.
     func testPlexLyricsTextParsesLRCSidecarStartingWithTimestamp() throws {
         let lrc = "[00:01.00]First\n[00:02.00]Second"
         let lyrics = try XCTUnwrap(Lyrics(plexLyricsText: lrc))
@@ -111,7 +104,6 @@ final class LyricsTests: XCTestCase {
         XCTAssertEqual(lyrics.lines.map(\.text), ["First", "Second"])
     }
 
-    /// Plex's own timed-JSON payload still parses (synced) through the same entry.
     func testPlexLyricsTextParsesTimedJSON() throws {
         let json = """
         [{"startOffset":1000,"endOffset":2000,"Span":[{"text":"Hello"}]},
@@ -122,20 +114,16 @@ final class LyricsTests: XCTestCase {
         XCTAssertEqual(lyrics.lines.map(\.text), ["Hello", "World"])
     }
 
-    /// A non-JSON, non-LRC body falls back to plain text (unsynced).
     func testPlexLyricsTextParsesPlainText() throws {
         let lyrics = try XCTUnwrap(Lyrics(plexLyricsText: "Just a line\nAnd another"))
         XCTAssertFalse(lyrics.isSynced)
         XCTAssertEqual(lyrics.lines.map(\.text), ["Just a line", "And another"])
     }
 
-    /// Malformed JSON-shaped input (`{…}`) is never rendered raw as plain text:
-    /// when no parser succeeds the initializer returns nil.
     func testPlexLyricsTextRejectsMalformedJSON() {
         XCTAssertNil(Lyrics(plexLyricsText: "{ not valid json"))
     }
 
-    /// Empty / whitespace-only input yields nil rather than an empty Lyrics.
     func testPlexLyricsTextRejectsEmptyInput() {
         XCTAssertNil(Lyrics(plexLyricsText: "   \n  "))
     }

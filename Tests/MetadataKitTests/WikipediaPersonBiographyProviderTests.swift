@@ -2,13 +2,6 @@ import XCTest
 import CoreModels
 @testable import MetadataKit
 
-/// Guards the candidate-selection rules for Wikipedia biographies.
-///
-/// This is the part that decides whether a viewer sees the right person's life
-/// story, the wrong one's, or none. Every case below is a real search result
-/// captured from the live API while building the feature — the ranking, titles
-/// and descriptions are verbatim, because the failure mode being defended
-/// against is subtle and entirely data-shaped.
 final class WikipediaPersonBiographyProviderTests: XCTestCase {
     private typealias Page = WikipediaPersonBiographyProvider.SearchResponse.Page
 
@@ -22,8 +15,6 @@ final class WikipediaPersonBiographyProviderTests: XCTestCase {
 
     // MARK: Picking the right namesake
 
-    /// "Richard Armitage" returns the actor, a US Deputy Secretary of State and a
-    /// disambiguation page. Only the actor may be shown under an actor's headshot.
     func testPrefersTheScreenNamesakeOverAnUnrelatedOne() {
         XCTAssertTrue(accepts(
             page("Richard Armitage (actor)", "British actor (born 1971)"),
@@ -35,8 +26,6 @@ final class WikipediaPersonBiographyProviderTests: XCTestCase {
         ))
     }
 
-    /// Wikidata describes disambiguation pages this way rather than using the
-    /// word "disambiguation", so matching that word alone would let them through.
     func testRejectsDisambiguationPages() {
         XCTAssertFalse(accepts(
             page("Martin Freeman (disambiguation)", "Topics referred to by the same term"),
@@ -48,8 +37,6 @@ final class WikipediaPersonBiographyProviderTests: XCTestCase {
         ))
     }
 
-    /// A different person who shares a surname *and* passes the occupation check
-    /// on his own merits — rejected only because the given name is absent.
     func testRejectsADifferentPersonSharingASurname() {
         XCTAssertFalse(accepts(
             page("Joe Freeman", "English actor (born 2006)"),
@@ -57,10 +44,6 @@ final class WikipediaPersonBiographyProviderTests: XCTestCase {
         ))
     }
 
-    /// A longer name that merely *contains* the requested one is a different
-    /// person. "Michael B. Jordan" holds both tokens of "Michael Jordan" and is
-    /// genuinely an actor, so the occupation check clears him on his own merits —
-    /// only comparing the token sets both ways separates them.
     func testRejectsALongerNameContainingTheRequestedOne() {
         XCTAssertFalse(accepts(
             page("Michael B. Jordan", "American actor (born 1987)"),
@@ -68,7 +51,6 @@ final class WikipediaPersonBiographyProviderTests: XCTestCase {
         ))
     }
 
-    /// Wikipedia's parenthetical qualifier is not an extra name token.
     func testAcceptsAParentheticalQualifier() {
         XCTAssertTrue(accepts(
             page("Richard Armitage (actor)", "British actor (born 1971)"),
@@ -76,9 +58,6 @@ final class WikipediaPersonBiographyProviderTests: XCTestCase {
         ))
     }
 
-    /// A server may hold a name in the opposite order to Wikipedia: "Kayano Ai"
-    /// against "Ai Kayano". Substring matching rejects every Japanese voice
-    /// actor on that basis, which is why the title check is token-wise.
     func testAcceptsAReorderedName() {
         XCTAssertTrue(accepts(
             page("Ai Kayano", "Japanese voice actress (born 1987)"),
@@ -86,9 +65,6 @@ final class WikipediaPersonBiographyProviderTests: XCTestCase {
         ))
     }
 
-    /// Titles rank highly for their cast's names and are described as
-    /// "television series", which matches the occupation list — so it is the
-    /// name check that has to exclude them.
     func testRejectsTitlesThatRankForAPersonName() {
         XCTAssertFalse(accepts(
             page("Fool Me Once (TV series)", "British television series"),
@@ -100,7 +76,6 @@ final class WikipediaPersonBiographyProviderTests: XCTestCase {
         ))
     }
 
-    /// Someone real, correctly named, but with no screen occupation.
     func testRejectsAPersonWithNoScreenOccupation() {
         XCTAssertFalse(accepts(
             page("Jane Smith", "British chemist"),
@@ -108,8 +83,6 @@ final class WikipediaPersonBiographyProviderTests: XCTestCase {
         ))
     }
 
-    /// Wikipedia omits the short description for some articles; without it there
-    /// is nothing to verify the person against, and a guess is worse than none.
     func testRejectsWhenThereIsNoDescriptionToVerifyAgainst() {
         XCTAssertFalse(accepts(page("Martin Freeman", nil), as: "Martin Freeman"))
         XCTAssertFalse(accepts(page("Martin Freeman", ""), as: "Martin Freeman"))
@@ -133,7 +106,6 @@ final class WikipediaPersonBiographyProviderTests: XCTestCase {
         XCTAssertEqual(WikipediaPersonBiographyProvider.trimmed(text, to: 100), text)
     }
 
-    /// Clips at a sentence boundary so the text never stops mid-word.
     func testClipsLongBiographiesAtASentenceBoundary() {
         let text = "One sentence here. Two sentence here. Three sentence here."
         let result = WikipediaPersonBiographyProvider.trimmed(text, to: 40)
@@ -141,8 +113,6 @@ final class WikipediaPersonBiographyProviderTests: XCTestCase {
         XCTAssertFalse(result.hasSuffix("…"))
     }
 
-    /// When the only sentence break sits very early, clipping there would throw
-    /// away most of the allowance — so it falls back to an ellipsis instead.
     func testFallsBackToAnEllipsisWhenTheFirstSentenceEndsTooEarly() {
         let text = "Hi. " + String(repeating: "a", count: 200)
         let result = WikipediaPersonBiographyProvider.trimmed(text, to: 100)

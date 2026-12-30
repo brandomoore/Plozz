@@ -81,7 +81,6 @@ final class LiveChannelTimelineLayoutTests: XCTestCase {
             earlierPrograms: [program(8, 9), program(9, 10)],
             seekWindowSeconds: 7_200, behindLiveSeconds: 1_800
         )
-        // 08:00–11:00, split at 09:00 and 10:00, seekable from 08:30.
         XCTAssertEqual(layout.start, Date(timeIntervalSince1970: 8 * 3_600))
         XCTAssertEqual(layout.boundaries.count, 2)
         XCTAssertEqual(layout.boundaries[0], 1.0 / 3, accuracy: 0.0001)
@@ -171,10 +170,8 @@ final class LiveChannelTimelineScrubTests: XCTestCase {
     func testHorizontalSwipePreviewsAndCommitsOnLift() throws {
         var scrub = LiveChannelTimelineScrub()
         scrub.begin(behindLive: 0)
-        // Below the axis lock: nothing previews yet.
         scrub.change(translationX: -10, translationY: 0, speed: 100, windowSeconds: 3_600, contactDuration: 0.015)
         XCTAssertNil(scrub.behindLive)
-        // Left swipe: back into the window.
         scrub.change(translationX: -40, translationY: 2, speed: 100, windowSeconds: 3_600, contactDuration: 0.030)
         scrub.change(translationX: -240, translationY: 4, speed: 100, windowSeconds: 3_600, contactDuration: 0.060)
         let preview = try XCTUnwrap(scrub.behindLive)

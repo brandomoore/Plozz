@@ -101,7 +101,6 @@ final class ServerURLNormalizerTests: XCTestCase {
     }
 
     func testCustomDefaultPortForNonJellyfinServices() {
-        // Overseerr/Jellyseerr's default port (5055), used by SeerConfig.
         let url = ServerURLNormalizer.normalize("192.168.68.71", defaultPort: 5055)
         XCTAssertEqual(url?.absoluteString, "http://192.168.68.71:5055")
     }
@@ -123,10 +122,6 @@ final class PlozzLogRedactionTests: XCTestCase {
     }
 
     func testAllProviderSensitiveHeadersRedacted() {
-        // Every header that may carry a backend access token must be redacted —
-        // covers Jellyfin (X-Emby-Authorization / X-MediaBrowser-Token), Plex
-        // (X-Plex-Token), and the generic `Authorization` bearer, including
-        // case-insensitive variants.
         let redacted = PlozzLog.redact(headers: [
             "authorization": "Bearer xyz",
             "X-Emby-Authorization": "MediaBrowser Token=\"s\"",
@@ -159,8 +154,6 @@ final class PlozzLogRedactionTests: XCTestCase {
     }
 
     func testAllSensitiveQueryParametersRedacted() {
-        // Each provider has its own conventional name for a per-request token /
-        // key in the query string. Each must be stripped to <redacted> in logs.
         let url = URL(string: "http://h/x?secret=A&api_key=B&apikey=C&token=D&X-Plex-Token=E&keep=ok")!
         let result = PlozzLog.redact(url: url)
         for leak in ["A", "B", "C", "D", "E"] {
@@ -272,7 +265,6 @@ final class LocalSubnetScannerTests: XCTestCase {
     }
 
     func testSmallerSubnetSweepsFully() {
-        // /28 = 16 addresses, 14 usable hosts (.17 - .30).
         let hosts = LocalSubnetScanner.hostAddresses(
             address: ip(192, 168, 1, 20),
             netmask: ip(255, 255, 255, 240)
@@ -283,8 +275,6 @@ final class LocalSubnetScannerTests: XCTestCase {
     }
 
     func testLargeSubnetFallsBackToLocalSlash24() {
-        // A /16 is far too large to sweep host-by-host over HTTP; falls back
-        // to just the local /24 around our own address.
         let hosts = LocalSubnetScanner.hostAddresses(
             address: ip(10, 20, 30, 40),
             netmask: ip(255, 255, 0, 0),
@@ -296,8 +286,6 @@ final class LocalSubnetScannerTests: XCTestCase {
     }
 
     func testDefaultMaxSweepHostsIncludesExactSlash24() {
-        // span for a /24 is 255 (broadcast - network); the default ceiling
-        // must be >= that so a /24 always gets the full, not fallback, sweep.
         let hosts = LocalSubnetScanner.hostAddresses(
             address: ip(172, 16, 5, 5),
             netmask: ip(255, 255, 255, 0),
@@ -311,7 +299,6 @@ final class LocalSubnetScannerTests: XCTestCase {
     }
 
     func testHostOnlyNetmaskReturnsEmpty() {
-        // /32 — a single host, no sweepable range at all.
         XCTAssertTrue(LocalSubnetScanner.hostAddresses(address: ip(1, 2, 3, 4), netmask: 0xFFFF_FFFF).isEmpty)
     }
 }

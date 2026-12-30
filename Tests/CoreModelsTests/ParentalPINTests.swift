@@ -1,15 +1,9 @@
 import XCTest
 @testable import CoreModels
 
-/// The rules that decide whether a Kids Profile is curation or enforcement.
-///
-/// These are the invariants every screen depends on, so they're pinned here
-/// rather than re-derived per surface — a new settings page that forgets one
-/// would otherwise quietly reopen an escalation route.
 @MainActor
 final class ParentalPINTests: XCTestCase {
 
-    /// Lower rounds keep the suite fast; the derivation is identical either way.
     private let fastIterations = 64
 
     private func makeDefaults() -> UserDefaults {
@@ -19,7 +13,6 @@ final class ParentalPINTests: XCTestCase {
         return defaults
     }
 
-    /// A household with one grown-up and one Kids Profile, active as the kid.
     private func makeHousehold(
         defaults: UserDefaults? = nil
     ) -> (model: ProfilesModel, adult: Profile, kid: Profile) {
@@ -50,15 +43,11 @@ final class ParentalPINTests: XCTestCase {
         XCTAssertNil(ParentalPIN.make(pin: "12345", iterations: fastIterations))
     }
 
-    /// Inspects the ENCODED form, which is what actually reaches disk and
-    /// CloudKit. Substring checks on random Base64 are probabilistic and would
-    /// pass even if the PIN were stored under another key.
     func testTheEncodedPINCarriesNoDigits() throws {
         let pin = try XCTUnwrap(ParentalPIN.make(pin: "4821", iterations: fastIterations))
         let json = try XCTUnwrap(String(data: JSONEncoder().encode(pin), encoding: .utf8))
         XCTAssertFalse(json.contains("4821"))
         XCTAssertEqual(Set(["salt", "verifier", "iterations"]).isSubset(of: fieldNames(in: json)), true)
-        // Any field beyond those three is a new place the PIN could leak.
         XCTAssertEqual(fieldNames(in: json).count, 3)
     }
 
@@ -91,14 +80,12 @@ final class ParentalPINTests: XCTestCase {
         XCTAssertFalse(model.canEditRestrictedSettings(of: kid))
     }
 
-    /// A grown-up profile is never restricted, PIN or no PIN.
     func testGrownUpProfilesAreNeverRestricted() {
         let (model, adult, _) = makeHousehold()
         model.setParentalPIN(ParentalPIN.make(pin: "4821", iterations: fastIterations))
         XCTAssertTrue(model.canEditRestrictedSettings(of: adult))
     }
 
-    /// Clearing the PIN must not silently turn Kids Profiles off.
     func testClearingThePINLeavesKidsProfilesOn() {
         let (model, _, _) = makeHousehold()
         model.setParentalPIN(ParentalPIN.make(pin: "4821", iterations: fastIterations))
@@ -115,7 +102,6 @@ final class ParentalPINTests: XCTestCase {
         XCTAssertTrue(model.requiresParentalPIN(switchingFrom: kid, to: adult))
     }
 
-    /// The adults shouldn't pay for the child's restrictions in daily use.
     func testSwitchingBetweenGrownUpProfilesIsFree() {
         let (model, adult, _) = makeHousehold()
         let second = model.add(name: "Other grown-up")
@@ -123,7 +109,6 @@ final class ParentalPINTests: XCTestCase {
         XCTAssertFalse(model.requiresParentalPIN(switchingFrom: adult, to: second))
     }
 
-    /// Handing the TV to a second child shouldn't need a grown-up.
     func testSwitchingBetweenKidsProfilesIsFree() {
         let (model, _, kid) = makeHousehold()
         let second = model.add(name: "Kid two", isKidsProfile: true)
@@ -145,7 +130,6 @@ final class ParentalPINTests: XCTestCase {
         XCTAssertFalse(model.matchesParentalPIN("0000"))
     }
 
-    /// "No PIN set" must never read as "every PIN works".
     func testNoPINMatchesNothing() {
         let (model, _, _) = makeHousehold()
         XCTAssertFalse(model.matchesParentalPIN("4821"))
@@ -165,9 +149,6 @@ final class ParentalPINTests: XCTestCase {
     }
 }
 
-/// The Parental PIN rides the household's first profile record so it syncs.
-/// These pin the conflict rules, because a parental control that a stale device
-/// can erase is worse than none — you'd believe it was on.
 @MainActor
 final class ParentalPINSyncTests: XCTestCase {
 
@@ -190,7 +171,6 @@ final class ParentalPINSyncTests: XCTestCase {
         XCTAssertNotNil(model.profiles.first?.parentalPIN)
     }
 
-    /// The whole point of moving it off device-local storage.
     func testThePINTravelsInTheSyncDTO() {
         let model = makeModel()
         model.setParentalPIN(ParentalPIN.make(pin: "4821", iterations: fastIterations))
@@ -208,8 +188,6 @@ final class ParentalPINSyncTests: XCTestCase {
         XCTAssertEqual(merged.parentalPIN?.matches(pin: "4821"), true)
     }
 
-    /// The failure that erased profile locks once already: an unrelated rename
-    /// syncing from a device that never saw the PIN.
     func testAStaleRecordCannotEraseThePIN() {
         let model = makeModel()
         let stale = model.profiles[0]
@@ -225,8 +203,6 @@ final class ParentalPINSyncTests: XCTestCase {
         XCTAssertEqual(merged.parentalPIN?.matches(pin: "4821"), true, "A stale record must not clear the PIN")
     }
 
-    /// Removal has to survive too, or "Remove Parental PIN" would silently undo
-    /// itself on the next sync.
     func testARemovalWinsOverAnOlderPIN() {
         let model = makeModel()
         model.setParentalPIN(ParentalPIN.make(pin: "4821", iterations: fastIterations))
@@ -252,7 +228,6 @@ final class ParentalPINSyncTests: XCTestCase {
         XCTAssertEqual(merged.parentalPIN?.matches(pin: "1111"), false)
     }
 
-    /// A device arriving with no knowledge of the field mustn't clear it.
     func testALegacyPeerWithoutRevisionsCannotClearThePIN() {
         let model = makeModel()
         model.setParentalPIN(ParentalPIN.make(pin: "4821", iterations: fastIterations))
@@ -265,8 +240,6 @@ final class ParentalPINSyncTests: XCTestCase {
         XCTAssertEqual(legacy.merged(into: current).parentalPIN?.matches(pin: "4821"), true)
     }
 
-    /// A profile record from another device shouldn't drag its own copy of the
-    /// PIN onto a non-anchor profile and create two sources of truth.
     func testTheModelReadsThePINFromTheFirstProfileOnly() {
         let model = makeModel()
         let second = model.add(name: "Second")
@@ -280,10 +253,6 @@ final class ParentalPINSyncTests: XCTestCase {
 
     // MARK: Pairing
 
-    /// Pairing keeps an ALREADY-CONFIGURED receiver's own default profile rather
-    /// than letting the sender's clobber it. The PIN rides that exact record, so
-    /// the skip used to drop it — handing the receiver every Kids Profile with
-    /// nothing enforcing them.
     func testPairingKeepsTheReceiversDefaultButAdoptsThePIN() {
         let receiver = makeModel()
         let localDefault = receiver.profiles[0]
@@ -302,8 +271,6 @@ final class ParentalPINSyncTests: XCTestCase {
         XCTAssertTrue(receiver.matchesParentalPIN("4821"), "The PIN must survive the clobber guard")
     }
 
-    /// The mirror image: a receiver that already has a NEWER PIN must not have it
-    /// rolled back by an older sender riding the same record.
     func testPairingDoesNotRollBackANewerLocalPIN() {
         let receiver = makeModel()
         _ = receiver.add(name: "Second")
@@ -319,10 +286,6 @@ final class ParentalPINSyncTests: XCTestCase {
         XCTAssertFalse(receiver.matchesParentalPIN("4821"))
     }
 
-    /// Pairing takes the sender wholesale for names and avatars, which is right,
-    /// and used to do the same for the three fields that decide what a child can
-    /// do. A device that has been in a drawer since before the household marked a
-    /// profile as Kids would hand that back and silently un-restrict it.
     func testPairingCannotClearAKidsFlagWithAStaleCopy() {
         let receiver = makeModel()
         let kid = receiver.add(name: "Kid", isKidsProfile: true)
@@ -338,8 +301,6 @@ final class ParentalPINSyncTests: XCTestCase {
         )
     }
 
-    /// The same guard must not freeze a profile: a sender that genuinely made the
-    /// newer edit still wins.
     func testPairingAppliesANewerKidsFlag() throws {
         let receiver = makeModel()
         let kid = receiver.add(name: "Kid", isKidsProfile: true)
@@ -353,7 +314,6 @@ final class ParentalPINSyncTests: XCTestCase {
         XCTAssertEqual(receiver.profiles.first(where: { $0.id == kid.id })?.isKids, false)
     }
 
-    /// Pairing must not roll back a Profile Lock either — same rule, same reason.
     func testPairingCannotClearAProfileLockWithAStaleCopy() {
         let receiver = makeModel()
         let second = receiver.add(name: "Second")
@@ -373,12 +333,6 @@ final class ParentalPINSyncTests: XCTestCase {
     }
 }
 
-/// Where the device LANDS when the profile it was in stops existing.
-///
-/// The shells hold the outgoing profile in memory to gate the fall-through, but
-/// the re-pointed selection is written to disk immediately — so a child who
-/// force-quits would relaunch past an in-memory-only guard. The durable choice
-/// therefore has to be safe on its own.
 @MainActor
 final class ParentalFallbackTests: XCTestCase {
 
@@ -408,8 +362,6 @@ final class ParentalFallbackTests: XCTestCase {
         XCTAssertTrue(model.managementRequiresParentalPIN)
     }
 
-    /// Without a PIN nothing is enforced, so there's no reason to prefer a Kids
-    /// Profile — the ordinary "first remaining" behaviour stands.
     func testWithoutAPINTheFallbackIsUnchanged() {
         let model = makeModel()
         let grownUp = model.profiles[0]
@@ -422,7 +374,6 @@ final class ParentalFallbackTests: XCTestCase {
         XCTAssertEqual(model.activeProfileID, grownUp.id)
     }
 
-    /// Leaving a grown-up profile is not a restricted transition.
     func testDeletingAGrownUpProfileIsUnaffected() {
         let model = makeModel()
         let grownUp = model.profiles[0]
@@ -437,9 +388,6 @@ final class ParentalFallbackTests: XCTestCase {
     }
 }
 
-/// The ordering rule every revisioned field depends on. A tie on `counter` is
-/// the case that actually happens — two devices edit offline from the same
-/// baseline — and without a deterministic tiebreak they'd converge differently.
 final class ProfileLockRevisionOrderingTests: XCTestCase {
 
     func testAHigherCounterAlwaysWins() {
@@ -455,7 +403,6 @@ final class ProfileLockRevisionOrderingTests: XCTestCase {
         XCTAssertFalse(b < a)
     }
 
-    /// Both devices must pick the SAME winner, whichever order they see them in.
     func testTheTiebreakIsSymmetric() {
         let a = ProfileLockRevision(counter: 3, nonce: "aaa")
         let b = ProfileLockRevision(counter: 3, nonce: "bbb")
@@ -469,8 +416,6 @@ final class ProfileLockRevisionOrderingTests: XCTestCase {
         XCTAssertEqual(first.counter, 1)
     }
 
-    /// The legacy baseline exists so a pre-revision value isn't treated as
-    /// "never set" the moment one device upgrades.
     func testALegacyRevisionLosesToAnyRealEdit() throws {
         let lock = try XCTUnwrap(ProfileLock.make(pin: "4821", iterations: 64))
         let legacy = ProfileLockRevision.legacy(for: lock)
@@ -478,9 +423,6 @@ final class ProfileLockRevisionOrderingTests: XCTestCase {
     }
 }
 
-/// The rules that stop a child escaping their own profile, and stop a stale peer
-/// quietly lifting the restriction. These are the security-relevant invariants,
-/// so they're pinned separately from the UI.
 @MainActor
 final class ParentalEnforcementTests: XCTestCase {
 
@@ -504,8 +446,6 @@ final class ParentalEnforcementTests: XCTestCase {
 
     // MARK: Management gate
 
-    /// Creating a profile SWITCHES into it, so an ungated "Add Profile" inside a
-    /// Kids Profile is a complete bypass of the switch gate.
     func testManagementIsWithheldInsideAnEnforcedKidsProfile() {
         let (model, _, kid) = makeHousehold()
         model.setParentalPIN(ParentalPIN.make(pin: "4821", iterations: fastIterations))
@@ -528,8 +468,6 @@ final class ParentalEnforcementTests: XCTestCase {
 
     // MARK: The Kids flag must survive a stale peer
 
-    /// The flag is what makes the gate apply at all, so clobbering it doesn't
-    /// lose a preference — it un-restricts the child everywhere.
     func testAStaleRecordCannotClearTheKidsFlag() {
         let (model, _, kid) = makeHousehold()
         let stale = kid            // captured before it became a Kids Profile
@@ -546,7 +484,6 @@ final class ParentalEnforcementTests: XCTestCase {
         XCTAssertTrue(merged.isKids, "A stale record must not lift the restriction")
     }
 
-    /// Turning Kids off deliberately still has to win over an older record.
     func testADeliberateKidsRemovalWins() {
         let (model, _, kid) = makeHousehold()
         var nowKids = kid
@@ -562,27 +499,20 @@ final class ParentalEnforcementTests: XCTestCase {
 
     // MARK: Migration
 
-    /// A PIN the user deliberately removed must not come back when a device that
-    /// still holds the old device-local copy relaunches.
     func testMigrationDoesNotResurrectARemovedPIN() {
         let defaults = makeDefaults()
         let store = ProfileStore(defaults: defaults)
-        // A build that kept the PIN on the device.
         store.setParentalPIN(ParentalPIN.make(pin: "4821", iterations: fastIterations))
 
-        // This run migrates it onto the anchor…
         let first = ProfilesModel(store: store)
         XCTAssertTrue(first.enforcesKidsRestrictions)
-        // …and the user then removes it.
         first.setParentalPIN(nil)
         XCTAssertFalse(first.enforcesKidsRestrictions)
 
-        // Re-arm the device-local copy: another device on the old build still
-        // holds it, and without this the test would pass merely because the first
-        // migration cleared it — proving nothing about the removal.
+        // Another device can still hold a local PIN after migration clears the first
+        // device’s copy.
         store.setParentalPIN(ParentalPIN.make(pin: "4821", iterations: fastIterations))
 
-        // A later launch must respect the removal.
         let second = ProfilesModel(store: ProfileStore(defaults: defaults))
         XCTAssertFalse(second.enforcesKidsRestrictions, "A removed PIN must stay removed")
         XCTAssertFalse(second.matchesParentalPIN("4821"))

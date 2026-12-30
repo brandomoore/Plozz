@@ -1,8 +1,6 @@
 import XCTest
 @testable import MetadataKit
 
-/// Locks the Step 6 additions to ``MetadataDiskCache``: current-byte-size accounting,
-/// a user-adjustable budget that evicts immediately, and clear-all.
 final class MetadataDiskCacheByteSizeTests: XCTestCase {
     private func makeDirectory() -> URL {
         let directory = FileManager.default.temporaryDirectory
@@ -41,7 +39,6 @@ final class MetadataDiskCacheByteSizeTests: XCTestCase {
         let before = await cache.currentByteSize()
         XCTAssertGreaterThan(before, 0)
 
-        // Lower the budget well under the current size; eviction must run at once.
         let tightBudget = before / 3
         await cache.setMaxBytes(tightBudget)
         let after = await cache.currentByteSize()
@@ -55,7 +52,6 @@ final class MetadataDiskCacheByteSizeTests: XCTestCase {
         let cache = MetadataDiskCache(directory: directory, maxBytes: 4 * 1024 * 1024)
         await cache.store(URL(string: "https://example.com/a.jpg"), for: "a")
         await cache.setMaxBytes(16 * 1024 * 1024)
-        // Raising the cap never drops a fresh entry.
         let hit = await cache.cached("a")
         XCTAssertEqual(hit ?? nil, URL(string: "https://example.com/a.jpg"))
     }

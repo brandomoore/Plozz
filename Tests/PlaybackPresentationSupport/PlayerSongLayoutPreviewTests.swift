@@ -292,7 +292,6 @@ final class PlayerSongLayoutPreviewTests: XCTestCase {
             ] {
                 let expected = pixel(source, reference, point), actual = pixel(source, linked, point)
                 for channel in 0..<3 {
-                    // Native glass edge lighting varies slightly with screen position.
                     XCTAssertEqual(Double(actual[channel]), Double(expected[channel]), accuracy: 16,
                                    "Linked card must retain the panel surface and corners at \(point); appearance=\(appearance).")
                 }
@@ -375,7 +374,6 @@ final class PlayerSongLayoutPreviewTests: XCTestCase {
         let lineStarts = (recognition.results ?? []).map { $0.boundingBox.minX * frame.width }
         if let leading = lineStarts.min() {
             for start in lineStarts {
-                // Vision estimates ink bounds, which vary with glyphs and font weight.
                 XCTAssertEqual(start, leading, accuracy: 6, "Wrapped lines must stay leading-aligned: \(text)")
             }
         }
@@ -647,8 +645,6 @@ final class PlayerSongLayoutPreviewTests: XCTestCase {
         var size = scene.coordinateSpace.bounds.size
         #if os(iOS)
         if UIDevice.current.userInterfaceIdiom == .pad {
-            // Like the adaptive-panel fixtures, host a wide native viewport
-            // without changing the simulator user's iPad windowing preferences.
             size = CGSize(width: max(size.width, size.height), height: min(size.width, size.height))
         }
         #endif
@@ -699,7 +695,6 @@ final class PlayerSongLayoutPreviewTests: XCTestCase {
             try await Task.sleep(for: .seconds(2))
             window.layoutIfNeeded()
             #if os(tvOS)
-            // This fixture mounts PlayerControls without the container that releases entry focus gating.
             model.controlBar.settled = true
             try await Task.sleep(for: .milliseconds(100))
             window.layoutIfNeeded()

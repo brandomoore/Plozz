@@ -146,8 +146,6 @@ final class NativeSubtitleCueOutputTests: XCTestCase {
         XCTAssertEqual(runs.last?.color, .white)
     }
 
-    /// Attribute values AVFoundation reported for each WebVTT cue setting in a
-    /// probe of a real HLS rendition.
     private func webVTTLayout(position: Double, line: Double?, size: Double = 100,
                               alignment: CFString = kCMTextMarkupAlignmentType_Middle) -> SubtitleCueLayout? {
         var attributes: [NSAttributedString.Key: Any] = [
@@ -162,16 +160,13 @@ final class NativeSubtitleCueOutputTests: XCTestCase {
     }
 
     func testWebVTTLinePercentagePinsTheTopOfTheBoxAndPositionPinsTheCentre() throws {
-        // line:10% position:73%
         let layout = try XCTUnwrap(webVTTLayout(position: 73, line: 10))
         XCTAssertEqual(layout.alignment, .topCenter)
         XCTAssertEqual(layout.anchor, CGPoint(x: 0.73, y: 0.1))
-        // A centred box at 73% can only be as wide as twice its distance to the edge.
         XCTAssertEqual(try XCTUnwrap(layout.boxWidth), 0.54, accuracy: 0.0001)
     }
 
     func testWebVTTStartAlignmentPinsTheLeftEdgeAndLimitsSizeToTheRoomLeft() throws {
-        // line:10% position:73% size:40% align:start
         let layout = try XCTUnwrap(webVTTLayout(position: 73, line: 10, size: 40,
                                                 alignment: kCMTextMarkupAlignmentType_Start))
         XCTAssertEqual(layout.alignment, .topLeft)
@@ -180,7 +175,7 @@ final class NativeSubtitleCueOutputTests: XCTestCase {
     }
 
     func testWebVTTEndAndLeftAlignmentsPinTheirOwnEdges() throws {
-        // line:90% align:end, and line:50% align:left (AVFoundation reports position 0)
+        // AVFoundation reports position 0 for a WebVTT cue with `line:50% align:left`.
         XCTAssertEqual(webVTTLayout(position: 50, line: 90, alignment: kCMTextMarkupAlignmentType_End)?.alignment,
                        .topRight)
         let left = try XCTUnwrap(webVTTLayout(position: 0, line: 50, alignment: kCMTextMarkupAlignmentType_Left))
@@ -190,8 +185,8 @@ final class NativeSubtitleCueOutputTests: XCTestCase {
     }
 
     func testElementalRollUpCueIsOneLeftPinnedYellowBlock() throws {
-        // `position:10% line:70.83% size:90% align:start` with <c.yellow> rows, as a
-        // live broadcast encoder emits 608 roll-up; AVFoundation delivers one block.
+        // AVFoundation delivers the broadcast encoder's yellow WebVTT rows as a single
+        // block of 608 roll-up captions.
         let yellow: [Double] = [1, 1, 1, 0]
         let text = NSAttributedString(
             string: "season after last year is shrinking \nby the minute. And I fear for ",
@@ -213,11 +208,10 @@ final class NativeSubtitleCueOutputTests: XCTestCase {
     }
 
     func testWebVTTPositionWithoutALineStaysOnTheBottomLine() throws {
-        // position:20% alone; AVFoundation reports the automatic line as 100.
+        // AVFoundation reports line 100 when a WebVTT cue specifies only `position:20%`.
         let layout = try XCTUnwrap(webVTTLayout(position: 20, line: 100))
         XCTAssertEqual(layout.alignment, .bottomCenter)
         XCTAssertEqual(layout.anchor, CGPoint(x: 0.2, y: 1))
-        // line:0 / line:-1 arrive with no line at all and keep the user's lane.
         XCTAssertNil(webVTTLayout(position: 50, line: nil))
     }
 

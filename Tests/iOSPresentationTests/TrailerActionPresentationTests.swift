@@ -137,8 +137,6 @@ final class TrailerActionPresentationTests: XCTestCase {
         XCTAssertGreaterThan(fixture.controller.player.currentTime().seconds, position + 1)
         XCTAssertTrue(fixture.controller.isClaimed(by: .detail, itemID: fixture.item.id))
         XCTAssertTrue(layers(in: window).contains { $0 === originalLayer && $0.isReadyForDisplay })
-        // During an interactive pop both pages are mounted. Reintroduce the
-        // actual Home backdrop while the detail HLS item is still advancing.
         let revealedHome = UIHostingController(rootView: PlozziOSHomeStaticBackdrop(
             item: fixture.item, style: .compactPortrait, height: 320
         ).environment(fixture.sidebar).environment(fixture.controller))

@@ -11,8 +11,6 @@ import FeatureAuth
 @testable import AppShelliOS
 #endif
 
-/// Real detail views and picker actions, with deterministic providers. Mobile
-/// records the actual streaming request, then refuses before starting a decoder.
 struct DetailSelectionFixture: View {
     @State private var probe: DetailSelectionProbe
     private let providers: [DetailSelectionProvider]

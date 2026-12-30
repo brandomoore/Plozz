@@ -107,7 +107,6 @@ final class SeriesDetailPerformanceTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(10))
         }
 
-        // The snapshot paints the rail but must not drive automatic Play.
         XCTAssertEqual(vm.episodes(for: "s1")?.map(\.id), ["e1", "e2", "e3"])
         XCTAssertNil(vm.liveEpisodes(for: "s1"), "A bounded snapshot is never treated as live")
 
@@ -123,15 +122,12 @@ final class SeriesDetailPerformanceTests: XCTestCase {
         await loadTask.value
         await vm.loadEpisodes(for: "s1")
 
-        // The live list equals the snapshot, yet a view gating on live episodes
-        // must still be told the answer is now live.
         XCTAssertEqual(vm.liveEpisodes(for: "s1")?.map(\.id), ["e1", "e2", "e3"])
         XCTAssertEqual(changes.withLock { $0 }, 1)
     }
 
     func testSwitchingServersDoesNotReuseAnotherSeasonsParentID() async throws {
         let first = makeSeason("42", number: 1, seriesID: "100")
-        // The second server uses the first server's season ID for the series itself.
         let second = makeSeries("42")
         let a = FakeMediaProvider(allItems: [first, makeSeries("100")])
         let b = FakeMediaProvider(allItems: [second, makeSeries("100", title: "Unrelated")])
@@ -170,8 +166,6 @@ final class SeriesDetailPerformanceTests: XCTestCase {
         ]]
         let vm = ItemDetailViewModel(provider: provider, itemID: show.id)
         await vm.load()
-        // A live empty season is settled. Release and suspend on the same actor
-        // turn, before the queued extras task can enter the provider.
         vm.seasonState(for: season.id).setEpisodes([])
         vm.setActiveSeason(season.id)
         XCTAssertFalse(vm.extrasDeferred)
@@ -204,7 +198,6 @@ final class SeriesDetailPerformanceTests: XCTestCase {
         vm.setActiveSeason("s1")
 
         let s1State = vm.seasonState(for: "s1")
-        // Verify stable instance identity across repeated lookups.
         XCTAssertTrue(s1State === vm.seasonState(for: "s1"))
 
         let s1ObservedChanges = OSAllocatedUnfairLock(initialState: 0)
@@ -216,12 +209,10 @@ final class SeriesDetailPerformanceTests: XCTestCase {
             s1ObservedChanges.withLock { $0 += 1 }
         }
 
-        // Background prewarm of s2 must NOT invalidate observers of s1.
         await vm.loadEpisodes(for: "s2")
         XCTAssertEqual(s1ObservedChanges.withLock { $0 }, 0, "Prewarming s2 must not invalidate active season s1 observation")
         XCTAssertEqual(vm.seasonState(for: "s2").episodes?.map(\.id), ["e2"])
 
-        // Loading s1 itself MUST notify its own observer.
         await vm.loadEpisodes(for: "s1")
         XCTAssertEqual(s1ObservedChanges.withLock { $0 }, 1, "Loading s1 must notify s1's isolated observer")
         XCTAssertEqual(s1State.episodes?.map(\.id), ["e1"])
@@ -257,12 +248,10 @@ final class SeriesDetailPerformanceTests: XCTestCase {
         XCTAssertTrue(provider.extrasCallCount.isEmpty, "Extras requests must not fire before active season settles")
 
         vm.setActiveSeason("s1")
-        // Prewarming non-active season s2 must not release deferred extras early.
         await vm.loadEpisodes(for: "s2")
         XCTAssertTrue(vm.extrasDeferred)
         XCTAssertTrue(provider.extrasCallCount.isEmpty)
 
-        // Settling active season s1 releases deferred extras.
         await vm.loadEpisodes(for: "s1")
         await vm.waitForDeferredExtras()
         XCTAssertFalse(vm.extrasDeferred)

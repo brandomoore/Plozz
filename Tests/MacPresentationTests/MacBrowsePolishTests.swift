@@ -474,7 +474,6 @@ final class MacBrowsePolishTests: XCTestCase {
             return model.appliedQuery.sort?.field == .name && pixel.redComponent > pixel.blueComponent + 0.5
         }
         try await choose("Unwatched", in: "Watch status") {
-            // The top of the hero-sized filter bezel must open the menu too.
             try queueClick(window, at: fromTop(668, 21))
         }
         try await waitFor("Unwatched filter wasn't applied") {
@@ -835,7 +834,6 @@ final class MacBrowsePolishTests: XCTestCase {
                 }
                 try goBack(window)
                 try await waitFor("Back from The Coast didn't restore the person") { hasPoster() }
-                // The cached poster can reappear before AppKit replaces the title's Back button.
                 try await waitFor("The restored person page has no accessible Back button") {
                     window.displayIfNeeded()
                     return window.toolbar?.visibleItems?.contains { self.isBackButton($0) } == true
@@ -918,7 +916,6 @@ final class MacBrowsePolishTests: XCTestCase {
                 }
                 XCTAssertEqual(try history.store.results().map(\.id), [movieID, personID])
                 try capture("Recent")
-                // A full-size card mask cuts both ends off the 44 × 66 poster near its sides.
                 let image = try renderedShelf(host)
                 let scale = CGFloat(image.pixelsWide) / host.bounds.width
                 for offset in [3, 40] {
@@ -1020,7 +1017,6 @@ final class MacBrowsePolishTests: XCTestCase {
         let frame = try renderedShelf(host)
         let scale = window.backingScaleFactor
         for point in [alex, sam] {
-            // Sample the center of the white head, not the antialiased neckline.
             let pixel = try XCTUnwrap(frame.colorAt(x: Int(point.x * scale),
                                                     y: Int((host.bounds.height - point.y - 87) * scale))?.usingColorSpace(.sRGB))
             XCTAssertGreaterThan(pixel.brightnessComponent, 0.95)
@@ -1162,7 +1158,6 @@ final class MacBrowsePolishTests: XCTestCase {
                     if let transform = column.presentation()?.sublayerTransform {
                         XCTAssertTrue(CATransform3DIsIdentity(transform), message)
                     }
-                    // An offscreen window can keep completed animations registered until its next display.
                     if let fade = column.animation(forKey: kCATransition) as? CATransition,
                        fade.beginTime == 0 || column.convertTime(CACurrentMediaTime(), from: nil) < fade.beginTime + fade.duration {
                         XCTAssertEqual(fade.type, .fade, message)
@@ -1339,8 +1334,8 @@ final class MacBrowsePolishTests: XCTestCase {
             return (0...12).contains(gap) && back.minX < pinned.minX
         }
         let collapsed = try XCTUnwrap(backFrame())
-        // AppKit can bring a key window back onscreen. SwiftUI samples the real
-        // pointer on toolbar layout even when AppKit ignores mouse events.
+        // SwiftUI samples the real pointer during toolbar layout even when the window
+        // ignores mouse events.
         window.ignoresMouseEvents = true
         window.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
         presentation.hover(.ended)
@@ -1386,7 +1381,6 @@ final class MacBrowsePolishTests: XCTestCase {
         try await rendered("Home after detail", at: hero) { !blue($0) }
         try await selectSearch(true)
         try await rendered("Restored search detail", at: hero, matches: blue)
-        // Sample Back only after the restored stack has finished sliding into place.
         try await rendered("Restored detail leading edge", at: .init(x: 260, y: 70), matches: blue)
         _ = try await renderedPoint("The last summer voyage", in: host)
         var frames = [try renderedShelf(host)]
@@ -1413,7 +1407,6 @@ final class MacBrowsePolishTests: XCTestCase {
         }
         try await waitFor("Previous search result remained over Home") { (posterChroma() ?? 1) < 0.05 }
         try await selectSearch(true)
-        // The orange poster is already decoded. Only the page transition can blend it with Home.
         var blended = false
         try await waitFor("Search after sidebar switch") {
             guard let chroma = posterChroma() else { return false }

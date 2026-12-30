@@ -2,7 +2,6 @@ import XCTest
 import CoreModels
 import ProviderJellyfin
 
-/// Explicitly configured, passwordless test accounts only. Never writes watch state.
 func liveEmbyTestProvider() async throws -> JellyfinProvider {
     let environment = ProcessInfo.processInfo.environment
     guard let address = environment["PLOZZ_TEST_EMBY_URL"],

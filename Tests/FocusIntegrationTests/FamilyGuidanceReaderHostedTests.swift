@@ -91,7 +91,6 @@ final class FamilyGuidanceReaderHostedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(200))
         let reader = try XCTUnwrap(findReader(in: host.view))
         let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
-        // Opaque landmarks expose viewport cutouts independently of glyph antialiasing.
         let markers = (0..<3).map { index in
             let marker = UIView()
             marker.backgroundColor = index == 2 ? .blue : .red

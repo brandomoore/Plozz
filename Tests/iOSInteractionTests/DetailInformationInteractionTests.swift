@@ -43,7 +43,6 @@ final class DetailInformationInteractionTests: XCTestCase {
         tile.tap()
         let stars = app.descendants(matching: .any)["personal-rating-stars"]
         XCTAssertTrue(stars.waitForExistence(timeout: 5))
-        // The first edit releases the pending scores while the popover is open.
         stars.coordinate(withNormalizedOffset: CGVector(dx: 0.625, dy: 0.5)).tap()
         XCTAssertEqual(stars.value as? String, "6.5 / 10")
         stars.coordinate(withNormalizedOffset: CGVector(dx: 0.725, dy: 0.5)).tap()

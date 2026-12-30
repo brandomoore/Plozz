@@ -1012,7 +1012,6 @@ final class LiveChannelPlayerModelTests: XCTestCase {
         model.seek(by: -10)
         model.seek(by: -10)
         model.seek(by: -10)
-        // The timeline follows the presses before the engine is asked.
         XCTAssertEqual(model.behindLiveSeconds, 30, accuracy: 0.001)
         XCTAssertFalse(model.isAtLiveEdge)
         XCTAssertEqual(engine.genericSeekCount, 0)
@@ -2045,7 +2044,6 @@ final class LiveChannelFullscreenPresentationTests: XCTestCase {
             XCTAssertEqual(probe.engine.liveLoads, 1)
             XCTAssertEqual(probe.engine.stopCount, 0)
 
-            // Exercise a real presentation dismissal, not just an expanded flag.
             fullscreen.dismiss(animated: false)
             await waitUntil { !probe.expanded && surface.isDescendant(of: root.view) }
             XCTAssertFalse(probe.expanded)
@@ -2152,7 +2150,6 @@ final class LiveChannelFullscreenPresentationTests: XCTestCase {
 private final class LiveFullscreenProbe {
     let engine = LiveEngineSpy()
     let usesSidebar: Bool
-    // Isolate fullscreen handoff from the optional rewind-role reload.
     var settings = PlaybackSettings(localLiveRewind: false)
     var expanded = false
     var active = false

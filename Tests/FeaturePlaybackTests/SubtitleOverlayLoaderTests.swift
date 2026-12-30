@@ -3,9 +3,6 @@ import XCTest
 import CoreModels
 @testable import FeaturePlayback
 
-/// Records the model side effects `SubtitleOverlayLoader` triggers and exposes
-/// the selection facts it re-checks, so the loader's fetch/parse/apply/guard
-/// behaviour can be driven with canned sidecar bytes and no real view model.
 @MainActor
 private final class SpyOverlayHost: SubtitleOverlayLoaderHost {
     var primarySubtitleSelectionID: Int?
@@ -53,7 +50,6 @@ final class SubtitleOverlayLoaderTests: XCTestCase {
         MediaTrack(id: id, kind: .subtitle, displayTitle: "Embedded \(id)")
     }
 
-    /// Poll the main actor until `cond` holds or we time out.
     @MainActor
     private func waitUntil(_ timeout: TimeInterval = 2, _ cond: () -> Bool) async {
         let deadline = Date().addingTimeInterval(timeout)
@@ -75,7 +71,6 @@ final class SubtitleOverlayLoaderTests: XCTestCase {
         host.primarySubtitleSelectionID = 1
         let loader = makeLoader(host: host, data: Data(Self.vtt.utf8))
         loader.loadPrimary(sidecarTrack(1))
-        // First apply is the pre-fetch clear (nil); the stream lands after the fetch.
         await waitUntil { host.appliedPrimary.last??.cues.isEmpty == false }
         XCTAssertEqual(host.appliedPrimary.first ?? nil, nil)   // cleared first
         XCTAssertFalse((host.appliedPrimary.last ?? nil)?.cues.isEmpty ?? true)
@@ -87,7 +82,6 @@ final class SubtitleOverlayLoaderTests: XCTestCase {
         host.primarySubtitleSelectionID = 1
         let loader = makeLoader(host: host, data: Data(Self.vtt.utf8))
         loader.loadPrimary(embeddedTrack(1))
-        // Only the synchronous clear happens; no async apply.
         XCTAssertEqual(host.appliedPrimary.count, 1)
         XCTAssertNil(host.appliedPrimary.first ?? nil)
     }
@@ -98,7 +92,6 @@ final class SubtitleOverlayLoaderTests: XCTestCase {
         host.primarySubtitleSelectionID = 99   // never matches track id 1
         let loader = makeLoader(host: host, data: Data(Self.vtt.utf8))
         loader.loadPrimary(sidecarTrack(1))
-        // Give the task time to run; the stale guard must prevent applying cues.
         await waitUntil(0.5) { host.appliedPrimary.count > 1 }
         XCTAssertFalse(host.appliedPrimary.contains { ($0?.cues.isEmpty == false) })
     }
@@ -156,7 +149,6 @@ final class SubtitleOverlayLoaderTests: XCTestCase {
         let loader = makeLoader(host: host, data: Data(Self.vtt.utf8))
         loader.loadSecondary(sidecarTrack(2))
         await waitUntil(0.5) { host.secondaryStatuses.count > 1 }
-        // Never applied a non-empty stream, never reported .loaded.
         XCTAssertFalse(host.appliedSecondary.contains { ($0?.cues.isEmpty == false) })
         XCTAssertFalse(host.secondaryStatuses.contains { if case .loaded = $0 { return true }; return false })
     }

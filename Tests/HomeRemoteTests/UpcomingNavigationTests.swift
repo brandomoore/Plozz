@@ -199,7 +199,8 @@ final class UpcomingNavigationTests: XCTestCase {
             remote.press(.select)
         } else {
             func destination(_ label: String) -> XCUIElement {
-                // The native sidebar focuses its enclosing cell on tvOS 27, the button on 26.
+                // The native sidebar gives focus to the button on tvOS 26 and its
+                // enclosing cell on tvOS 27.
                 if #available(tvOS 27, *), navigation == "--capture-sidebar" {
                     return app.cells.containing(.button, identifier: label).firstMatch
                 }
@@ -286,7 +287,6 @@ final class UpcomingNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.down)
         assertFocused(first, in: app)
         for control in [app.buttons["upcoming.calendar"], app.buttons["upcoming.filters"]] {
-            // The nearest header control depends on today's column in the week.
             moveFocus(to: control, in: app)
             assertFocused(control, in: app)
             XCUIRemote.shared.press(.down)

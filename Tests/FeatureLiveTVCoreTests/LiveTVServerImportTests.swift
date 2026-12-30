@@ -468,7 +468,6 @@ final class LiveTVServerImportTests: XCTestCase {
             source: server, context: authorized(server, ServerImportProvider(channels: [])),
             channels: [channel(), ServerLiveTVChannel(id: "ünï:2", name: "Second")]
         )
-        // Favourites, hidden channels and guide state are keyed by these identifiers.
         let expected = ["native", "ünï:2"].map { nativeID in
             "server-channel-" + SHA256.hash(data: Data("srv\u{1F}acct\u{1F}\(nativeID)".utf8))
                 .map { String(format: "%02x", $0) }.joined()
@@ -513,8 +512,6 @@ final class LiveTVServerImportTests: XCTestCase {
         XCTAssertEqual(saved.sources.first?.entries.count, LiveTVLastSeenSnapshot.maximumChannels)
         XCTAssertEqual(saved.browse.totalCount, 400)
 
-        // Same effective viewer after token/session rotation, not another Plex Home viewer.
-        // The lineup read is held, so only the saved rows can be on screen.
         let started = expectation(description: "Lineup read suspended")
         let provider = ServerImportProvider(channels: lineup, suspended: .channels, started: started)
         let context = authorized(server, provider, authorizationID: "next-session")
@@ -530,11 +527,9 @@ final class LiveTVServerImportTests: XCTestCase {
         XCTAssertEqual(model.categoryChannelCount(nil), 150)
         XCTAssertNil(model.provisionalBrowse, "Unproven full-lineup aggregates must not be installed")
         XCTAssertEqual(model.browsingCategories.map(\.name), firstModel.browsingCategories.map(\.name))
-        // A saved row is playable: it is referenced under this session's authorization.
         let reference = try XCTUnwrap(imports.serverChannelReferences[model.channels[0].id])
         XCTAssertEqual(reference.authorizationID, "next-session")
         XCTAssertEqual(reference.channelID, "n1")
-        // Rows alone are never remembered as the lineup.
         XCTAssertNil(imports.saveLastSeen(from: model))
 
         await provider.resume()
@@ -649,8 +644,6 @@ final class LiveTVServerImportTests: XCTestCase {
             let saved = try XCTUnwrap(store.load())
             XCTAssertEqual(saved.sources[0].viewerScopeID, "profile-account-server-viewer-one")
 
-            // For Plex these are distinct Home viewers (including owner vs mapped user);
-            // Jellyfin/Emby use the effective server user, not the expiring session token.
             for scope: String? in ["profile-account-server-viewer-one", "profile-account-server-viewer-two", nil, ""] {
                 let started = expectation(description: "Current viewer lineup suspended: \(kind) / \(scope ?? "absent")")
                 let provider = ServerImportProvider(channels: [channel()], suspended: .channels, started: started)

@@ -22,8 +22,6 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         let model = DiscoverBrowseModel(store: .init(defaults: defaults), isCurrent: { true }) { feed, _ in
             .init(items: [.init(id: feed.rawValue, title: feed.rawValue, kind: .movie)], nextPage: nil)
         }
-        // Native search reserves space for its keyboard/header; unclipped rows can
-        // still be on screen well beyond this smaller scroll view's layout bounds.
         let browse = DiscoverBrowseView(model: model, embeddedInSearch: true) { feed, items, _, _ in
             MediaRowView(title: Text(feed.title), items: items, onSelect: { _ in })
         }
@@ -40,7 +38,6 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         let scroll = try XCTUnwrap(views(window).compactMap { $0 as? UIScrollView }.first {
             $0.contentSize.height > $0.bounds.height + 200 && first.isDescendant(of: $0)
         })
-        // A middle, unfocused row can cross both edges without scrolling beyond the content.
         scroll.setContentOffset(CGPoint(x: 0, y: (scroll.contentSize.height - scroll.bounds.height) / 2), animated: false)
         try await waitFor { poster(.upcomingMovies) != nil }
         let card = try XCTUnwrap(poster(.upcomingMovies))
@@ -63,7 +60,6 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
             XCTAssertEqual(actual.maxY, frame.maxY - (offset - start), accuracy: 2)
             let visible = actual.intersection(window.bounds)
             guard !visible.isEmpty else { return XCTFail("Expected part of the card inside the window at \(offset)") }
-            // A mounted UIButton can still be culled by a compositing ancestor.
             let rgba = try renderedPixel(in: window, at: CGPoint(x: visible.midX, y: visible.midY))
             XCTAssertTrue(rgba[0] > 180 && rgba[1] < 80 && rgba[2] > 180, "Card not drawn at \(visible), sample \(rgba)")
         }
@@ -144,8 +140,6 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
             XCTAssertTrue(card.canBecomeFocused)
             XCTAssertTrue(card.accessibilityValue?.hasSuffix(status) == true, "\(mark): \(card.accessibilityValue ?? "")")
             let overlay = try XCTUnwrap(card.hostedOverlay)
-            // The text cue is hosted top-leading; the plus/clock are a separate
-            // native bitmap. Neither one should be drawn on top of the other.
             let region = CGRect(x: 0, y: 0, width: overlay.bounds.midX, height: overlay.bounds.height / 4)
             let image = UIGraphicsImageRenderer(bounds: region).image { _ in
                 XCTAssertTrue(overlay.drawHierarchy(in: overlay.bounds, afterScreenUpdates: true))

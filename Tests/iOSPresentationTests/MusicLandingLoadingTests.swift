@@ -239,7 +239,6 @@ final class MusicLandingLoadingTests: XCTestCase {
             ))
         }
         try await withHost(tab([], libraries: [:], profile: namespace)) { host in
-            // Let the original empty-context model become retained SwiftUI state.
             try await Task.sleep(for: .milliseconds(100))
             let scopes: [([ResolvedAccount], [String: [String]], String)] = [
                 ([account], ["account": ["first"]], namespace),

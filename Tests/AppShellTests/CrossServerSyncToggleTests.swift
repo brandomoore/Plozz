@@ -2,12 +2,6 @@ import XCTest
 import CoreModels
 @testable import AppShell
 
-/// Locks the cross-server watch-sync toggle's behaviour at the single chokepoint
-/// (`WatchMutationFactory`). The toggle's whole correctness rests on OFF stripping
-/// **all four** fan-out sources — extra targets, episodeOrigin, identities, and the
-/// `expansionPending` flag — so the reconciler does zero cross-server probing and
-/// can't silently re-expand at drain time. ON must remain byte-for-byte today's
-/// behaviour.
 final class CrossServerSyncToggleTests: XCTestCase {
     private func movie(_ id: String, account: String, tmdb: String = "438631") -> MediaItem {
         MediaItem(
@@ -47,7 +41,6 @@ final class CrossServerSyncToggleTests: XCTestCase {
         )
         XCTAssertEqual(Set(targets.map(\.id)), ["origin:o-item", "plex:px-item", "jf2:jf2-item"])
 
-        // Explicit `crossServerSync: true` must equal the defaulted call.
         let explicit = WatchMutationFactory.targets(
             for: item, primaryAccountID: "origin", additionalSources: union, crossServerSync: true
         )
@@ -99,8 +92,6 @@ final class CrossServerSyncToggleTests: XCTestCase {
     }
 
     func testOffStillWritesOriginWhenIndexKnewOnlyAPeer() {
-        // Partial index knew the title only on another account; OFF must still
-        // write the true origin (never drop/swap the write).
         let origin = movie("420", account: "remote")
         let peerOnly = [MediaSourceRef(accountID: "local", itemID: "6950", providerKind: .plex)]
         let targets = WatchMutationFactory.targets(

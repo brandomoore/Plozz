@@ -189,7 +189,6 @@ final class QuickConnectServiceTests: XCTestCase {
 
     func testAwaitApprovalPollsThenAuthenticates() async throws {
         let stub = StubHTTPClient()
-        // First poll: not authenticated; second poll: authenticated.
         stub.stubSequence(pathSuffix: "/QuickConnect/Connect", jsons: [
             #"{"Authenticated":false,"Secret":"SEC","Code":"654321"}"#,
             #"{"Authenticated":true,"Secret":"SEC","Code":"654321"}"#
@@ -212,8 +211,6 @@ final class QuickConnectServiceTests: XCTestCase {
         let stub = StubHTTPClient()
         stub.stubFixed(pathSuffix: "/QuickConnect/Connect", json: #"{"Authenticated":false,"Secret":"SEC","Code":"1"}"#)
 
-        // A zero timeout makes the deadline equal to the start time, so the
-        // first loop check fails immediately and reports expiry.
         let service = QuickConnectService(
             server: server,
             deviceID: "dev1",

@@ -101,10 +101,8 @@ final class ProviderCircuitBreakerTests: XCTestCase {
         let resilient = ResilientEnrichmentProvider(
             base: base, breaker: ProviderCircuitBreaker(now: clock.nowClosure), cache: cache
         )
-        // Warm the cache.
         _ = await resilient.enrich(testQuery(), missing: [.overview])
         XCTAssertEqual(base.calls, 1)
-        // Now the provider "goes down" — a warm hit must still serve last-known.
         base.program(output: MetadataEnrichment(), health: .failure(.transient))
         let out = await resilient.enrich(testQuery(), missing: [.overview])
         XCTAssertEqual(out.overview?.value, "cached")
@@ -119,7 +117,6 @@ final class ProviderCircuitBreakerTests: XCTestCase {
             base: base, breaker: ProviderCircuitBreaker(policy: .init(failureThreshold: 5), now: clock.nowClosure), cache: cache
         )
         _ = await resilient.enrich(testQuery(), missing: [.overview])
-        // A failure must not persist a negative; the next attempt calls the provider again.
         base.program(output: overviewEnrichment("recovered", .tvdb), health: .ok)
         let out = await resilient.enrich(testQuery(), missing: [.overview])
         XCTAssertEqual(out.overview?.value, "recovered")
@@ -141,7 +138,6 @@ final class ProviderCircuitBreakerTests: XCTestCase {
 
     func testRecoveryClearsCachedNegatives() async {
         let cache = ProviderResultCache()
-        // Seed a negative for a different item under the same provider namespace.
         let negKey = CachedEnrichmentProvider.requestKey(query: testQuery(title: "Gap"), missing: [.overview], source: .tvdb)
         await cache.store(nil, source: .tvdb, version: 1, requestKey: negKey)
 

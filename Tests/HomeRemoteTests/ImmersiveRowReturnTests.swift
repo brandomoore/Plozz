@@ -1,10 +1,5 @@
 import XCTest
 
-/// Beside the pinned sidebar, a card a Home row brings in from the left stops
-/// exactly where the row's first card opened, and the first card returns there.
-/// tvOS parks a card returning left against the screen's safe area, which leaves
-/// it short of that place and under the sidebar unless the row corrects it. Runs
-/// the real Home against local fixture data in the isolated host.
 @MainActor
 final class ImmersiveRowReturnTests: XCTestCase {
     func testFirstCardReturnsToWhereTheRowOpenedInImmersive() throws {
@@ -41,7 +36,6 @@ final class ImmersiveRowReturnTests: XCTestCase {
         let start = first.frame.minX
         XCTAssertFalse(label.isEmpty, "Focus must start on a card.")
         attach(app, "\(name)-opened")
-        // Deep and shallow trips at a relaxed pace, a brisk pace and a fast tap.
         let trips: [(depth: Int, pause: TimeInterval)] = [
             (8, 0.6), (8, 0.6), (5, 0.6), (12, 0.4), (8, 0.25),
             (5, 0.25), (12, 0.25), (8, 0.12), (5, 0.12), (12, 0.12),
@@ -52,8 +46,6 @@ final class ImmersiveRowReturnTests: XCTestCase {
                 XCUIRemote.shared.press(.right)
                 Thread.sleep(forTimeInterval: pause)
             }
-            // Back to the second card, which the row has to bring in from the
-            // left: it must stop where the first card opened, clear of the sidebar.
             for _ in 0..<(depth - 1) {
                 XCUIRemote.shared.press(.left)
                 Thread.sleep(forTimeInterval: pause)
@@ -80,8 +72,6 @@ final class ImmersiveRowReturnTests: XCTestCase {
         #endif
     }
 
-    /// The focused card: the smallest labelled focused element, since containers
-    /// that hold focus report it too.
     private func focusedCard(in app: XCUIApplication) -> XCUIElement {
         let focused = app.descendants(matching: .any)
             .matching(NSPredicate(format: "hasFocus == true")).allElementsBoundByIndex

@@ -39,7 +39,6 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
         XCTAssertFalse(next.isSelected)
 
         let image = try XCTUnwrap(next.screenshot().image.cgImage)
-        // Near the top of a capsule, both ends still show the dark sidebar.
         let strip = try XCTUnwrap(image.cropping(to: CGRect(
             x: 0, y: image.height / 12, width: image.width, height: 1
         )))
@@ -805,7 +804,6 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["category-preview-loads"].wait(
             for: \.label, toEqual: "Loads: 2", timeout: 10
         ))
-        // A paused replacement may have no frame until the viewer resumes it.
         let resume = app.buttons["Play"]
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
         resume.tap()
@@ -1599,7 +1597,6 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
     }
 
     private func videoFrame(in app: XCUIApplication) -> CGRect {
-        // The playback accessibility container also includes the decorative top reflection.
         app.otherElements["category-preview-video-bounds"].frame
     }
 

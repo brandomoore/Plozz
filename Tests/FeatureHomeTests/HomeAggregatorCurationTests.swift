@@ -2,8 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeatureHome
 
-/// Every backend shares the unlimited Home default. Explicit policy overrides
-/// remain consistent across merged and unmerged layouts.
 @MainActor
 final class HomeAggregatorCurationTests: XCTestCase {
     func testNormalHomeLoadingWarmsLibraryNamesWithoutCopyingProfileChoices() async {
@@ -113,7 +111,6 @@ final class HomeAggregatorCurationTests: XCTestCase {
         XCTAssertEqual(content.watchlist.count, 250)
     }
 
-    /// A backend that reports no recency must not have its row silently emptied.
     func testABackendThatReportsNoRecencyKeepsItsRow() async {
         let stub = ResumeStub(continueWatching: [
             MediaItem(id: "no-timestamp", title: "Untimed", kind: .movie)
@@ -128,8 +125,6 @@ final class HomeAggregatorCurationTests: XCTestCase {
         XCTAssertEqual(content.continueWatching.map(\.id), ["no-timestamp"])
     }
 
-    /// Unmerged mode renders the same global row and must curate identically —
-    /// otherwise flipping one display switch changes which titles exist.
     func testUnmergedModeCuratesTheSameWay() async {
         let stub = ResumeStub(continueWatching: [
             inProgress("halfway-but-ancient", daysAgo: 400),
@@ -146,7 +141,6 @@ final class HomeAggregatorCurationTests: XCTestCase {
     }
 }
 
-/// Minimal provider returning a fixed resume feed.
 private final class ResumeStub: MediaProvider, @unchecked Sendable {
     let kind: ProviderKind = .jellyfin
     private let stubbedContinueWatching: [MediaItem]

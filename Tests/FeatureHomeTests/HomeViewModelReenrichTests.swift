@@ -2,18 +2,8 @@ import XCTest
 import CoreModels
 @testable import FeatureHome
 
-/// Verifies `HomeViewModel.reenrich()` — the in-place re-fold that runs when the
-/// cross-server identity index warms further (a new account finishes indexing).
-///
-/// The bug it fixes: a Continue Watching card that cold-loaded before its local
-/// twin was known kept an incomplete `sources` set for the whole session, so
-/// play-time locality selection had no local copy to route to. `reenrich()` must
-/// fold the freshly-discovered sources into the already-loaded cards *in place*
-/// (no refetch), and must be a true no-op when nothing new was discovered.
 @MainActor
 final class HomeViewModelReenrichTests: XCTestCase {
-    /// Thread-safe, mutable identity-sources lookup so a test can flip what the
-    /// index "knows" between the initial load and the re-enrich.
     private final class SourcesBox: @unchecked Sendable {
         private let lock = NSLock()
         private var map: [String: [MediaSourceRef]] = [:]
@@ -108,13 +98,11 @@ final class HomeViewModelReenrichTests: XCTestCase {
         let box = SourcesBox()
         let vm = makeViewModel(provider: provider, box: box)
 
-        // Cold load: the index knows nothing yet, so the card has no cross-server twin.
         await vm.load()
         let cwBefore = vm.state.value?.continueWatching ?? []
         XCTAssertEqual(cwBefore.count, 1)
         XCTAssertFalse(cwBefore[0].sources.contains { $0.accountID == "b" })
 
-        // The index warms: account "b" (a second server) turns out to host the same title.
         box.set([
             "m1": [
                 MediaSourceRef(accountID: "a", itemID: "m1", providerKind: .jellyfin),
@@ -140,7 +128,6 @@ final class HomeViewModelReenrichTests: XCTestCase {
         await vm.load()
         let before = vm.state.value
 
-        // Index hasn't grown (box still empty): re-enrich must leave content identical.
         await vm.reenrich()
         XCTAssertEqual(before, vm.state.value)
     }
@@ -158,7 +145,6 @@ final class HomeViewModelReenrichTests: XCTestCase {
         let pass = Task { await vm.reenrich() }
         await fulfillment(of: [gate.started], timeout: 2)
         XCTAssertFalse(gate.result.ranOnMainThread)
-        // Reaching here before releasing the worker proves MainActor remains usable.
         vm.noteHomeNavigationInteraction()
         gate.open()
         await pass.value

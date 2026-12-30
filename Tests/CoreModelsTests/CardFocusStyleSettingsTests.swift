@@ -9,7 +9,6 @@ final class CardFocusStyleSettingsStoreTests: XCTestCase {
         return defaults
     }
 
-    /// New installs get the native treatment without visiting Settings.
     func testDefaultIsSystemWhenEmpty() {
         let store = CardFocusStyleSettingsStore(defaults: makeDefaults())
         XCTAssertEqual(store.load(), .system)
@@ -41,8 +40,6 @@ final class CardFocusStyleSettingsStoreTests: XCTestCase {
         XCTAssertEqual(CardFocusStyleSettingsStore(defaults: defaults).load(), .default)
     }
 
-    /// A non-primary profile writes to `"<key>.<namespace>"` and is isolated from
-    /// both the primary profile and other namespaces.
     func testNamespaceIsolatesProfiles() {
         let defaults = makeDefaults()
         let primary = CardFocusStyleSettingsStore(defaults: defaults, namespace: nil)
@@ -63,8 +60,6 @@ final class CardFocusStyleSettingsStoreTests: XCTestCase {
         )
     }
 
-    /// The focus style rides on the shared card-presentation model, so editing it
-    /// there is what has to persist.
     @MainActor
     func testCardStyleModelPersistsFocusStyleOnChange() {
         let defaults = makeDefaults()
@@ -75,7 +70,6 @@ final class CardFocusStyleSettingsStoreTests: XCTestCase {
         XCTAssertEqual(model.focusStyle, .system)
         model.focusStyle = .outlined
         XCTAssertEqual(CardFocusStyleSettingsStore(defaults: defaults).load(), .outlined)
-        // The two preferences are stored separately and don't disturb each other.
         XCTAssertEqual(CardStyleSettingsStore(defaults: defaults).load(), model.style)
     }
 

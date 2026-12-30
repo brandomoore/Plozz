@@ -9,7 +9,6 @@ private struct FakeScheduleTVmaze: TVmazeEnriching {
     var next: TVmazeNextEpisode?
     func resolve(_ query: MetadataQuery, wantEpisodeStill: Bool, wantOverview: Bool) async -> TVmazeResolved? { resolved }
     func nextEpisode(_ query: MetadataQuery) async -> TVmazeNextEpisode? { next }
-    /// Defaults to "no listing" so these tests keep exercising the single-next path.
     var upcomingListing: TVmazeUpcoming?
     func upcomingEpisodes(_ query: MetadataQuery, limit: Int) async -> TVmazeUpcoming? { upcomingListing }
 }
@@ -24,7 +23,6 @@ private struct FakeScheduleTVDB: TVDBEnriching {
     }
     func backdropURL(title: String, year: Int?, isMovie: Bool, tvdbID: String?) async -> URL? { nil }
     func nextAired(byTVDBID id: String) async -> ProviderNextEpisode? { calls.record("nextAired:\(id)"); return next }
-    /// Defaults to "no listing" so these tests keep exercising the single-next path.
     var upcoming: TVDBUpcomingSchedule?
     func upcomingEpisodes(byTVDBID id: String, limit: Int) async -> TVDBUpcomingSchedule? {
         calls.record("upcomingEpisodes:\(id)")
@@ -97,8 +95,6 @@ final class SeriesScheduleTests: XCTestCase {
     }
 
     func testTVmazeScheduleOnlyRequestSkipsShowResolve() async {
-        // A resolved payload with ids is available, but a schedule-only request must
-        // not consult it (no extra network) — so no externalIDs appear.
         let fake = FakeScheduleTVmaze(
             resolved: TVmazeResolved(showID: 42, imdbID: "tt42", tvdbID: "4242"),
             next: TVmazeNextEpisode(showID: 42, next: ProviderNextEpisode(
@@ -142,10 +138,6 @@ final class SeriesScheduleTests: XCTestCase {
         XCTAssertEqual(up?.seasonNumber, 3)
         XCTAssertEqual(up?.episodeNumber, 8)
         XCTAssertEqual(up?.seriesIdentity, .external(source: "tvdb", value: "555"))
-        // The point is that a schedule-only request stays on cheap by-id lookups and
-        // never falls back to a title `resolve`. Both schedule calls are by-id, so
-        // assert the absence of a resolve rather than an exact call list — which
-        // would otherwise fail whenever a second by-id source is added.
         XCTAssertFalse(
             fake.calls.all.contains { $0.hasPrefix("byTitle") || $0.hasPrefix("byID") },
             "Schedule-only must never trigger a resolve"
@@ -154,11 +146,6 @@ final class SeriesScheduleTests: XCTestCase {
     }
 
     func testTVDBPrefersTheFullUpcomingListingOverTheSingleNext() async throws {
-        // A series with several unreleased episodes lists all of them, so the rail
-        // can show the whole run rather than only the next one.
-        // `offset` is typed explicitly: inferred from `episodeNumber:` it becomes
-        // `Int?`, and interpolating that yields "Optional(1)" — silently building an
-        // unparseable date string rather than failing at the point of the mistake.
         let listed = try (1...3).map { (offset: Int) in
             ProviderNextEpisode(
                 seasonNumber: 3,
@@ -199,7 +186,6 @@ final class SeriesScheduleTests: XCTestCase {
 
     func testTTLPositiveCapsAtSixHoursOrShortlyAfterAir() {
         let now = Date(timeIntervalSince1970: 1_000_000)
-        // Air far in the future -> capped at +6h.
         let far = UpcomingEpisode(
             seriesIdentity: .external(source: "tvmaze", value: "1"),
             airDate: now.addingTimeInterval(10 * 24 * 3600),
@@ -207,7 +193,6 @@ final class SeriesScheduleTests: XCTestCase {
         XCTAssertEqual(
             SeriesScheduleTTLPolicy.refreshDue(upcomingEpisode: far, seriesEnded: false, refreshedAt: now),
             now.addingTimeInterval(6 * 3600))
-        // Air already passed -> due 6h after that air time (sooner than the +6h cap).
         let aired = UpcomingEpisode(
             seriesIdentity: .external(source: "tvmaze", value: "1"),
             airDate: now.addingTimeInterval(-3600),
@@ -293,11 +278,9 @@ final class SeriesScheduleTests: XCTestCase {
         XCTAssertEqual(first.upcomingEpisode?.episodeNumber, 2)
         XCTAssertEqual(spy.calls, 1)
 
-        // A second refresh with a still-fresh record must not hit the pipeline again.
         _ = await resolver.refresh(query, tier: .idleBacklog)
         XCTAssertEqual(spy.calls, 1, "A fresh record short-circuits with zero network")
 
-        // Cached read never touches the pipeline.
         let cached = await resolver.cachedRecord(for: query)
         XCTAssertEqual(cached?.upcomingEpisode?.episodeNumber, 2)
         XCTAssertEqual(spy.calls, 1)
@@ -314,8 +297,6 @@ final class SeriesScheduleTests: XCTestCase {
         XCTAssertEqual(spy.calls, 2)
     }
     func testARecordFromAnOlderSchemaIsAlwaysDueForRefresh() {
-        // A record written before `upcomingEpisodes` existed still satisfies its
-        // TTL, so without this it would be served — with an empty list — for hours.
         let stale = SeriesScheduleRecord(
             seriesKey: "k",
             upcomingEpisode: nil,
@@ -335,9 +316,8 @@ final class SeriesScheduleTests: XCTestCase {
     }
 
     func testASingleNextEpisodeLeavesTheScheduleOpenForAProviderThatCanList() {
-        // AniList leads the anime chain and reports an absolute episode number with
-        // no season, which can't be placed in a season's rail. The field must stay
-        // open so a per-season lister (TVmaze) is still asked.
+        // AniList reports an absolute episode number without a season, so a season rail
+        // still needs a per-season source.
         var absoluteOnly = MetadataEnrichment()
         absoluteOnly.upcomingEpisode = UpcomingEpisode(
             seriesIdentity: .external(source: "anilist", value: "1"),

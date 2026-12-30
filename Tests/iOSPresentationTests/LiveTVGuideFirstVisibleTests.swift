@@ -13,7 +13,6 @@ import Synchronization
 import UIKit
 import XCTest
 
-/// A hosted guide component workload, not app-navigation or physical-device first-pixel timing.
 @MainActor
 final class LiveTVGuideFirstVisibleTests: XCTestCase {
     func testPerformanceFirstVisibleLargeAccountGuide() async throws {
@@ -76,7 +75,6 @@ final class LiveTVGuideFirstVisibleTests: XCTestCase {
             }
             window.rootViewController = nil
             loads.forEach { $0.cancel() }
-            // Cancellation releases this component's wait, not the held server response.
             for load in loads { await load.value }
             loads.removeAll()
         }
@@ -378,7 +376,6 @@ private struct GuideVisibleFixture {
             for provider in providers { await provider.base.teardown() }
             await server.stop()
             await lifecycle.setApplicationActive(false, revision: 1)
-            // Preserve a failed setup until its providers have released their catalogue connections.
             print("GUIDE_FIXTURE_RETAINED \(root.lastPathComponent)")
             throw error
         }

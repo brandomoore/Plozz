@@ -1,10 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Covers the cross-server watch-sync toggle that rides on `PlaybackSettings`:
-/// the default is ON (today's behaviour), it round-trips per profile, an older
-/// payload written before the field existed still decodes to ON (upgrade-safe),
-/// and the off-main `@Sendable` static reader sees the persisted value.
 final class PlaybackSyncSettingsTests: XCTestCase {
 
     private func makeDefaults() -> (UserDefaults, String) {
@@ -39,7 +35,6 @@ final class PlaybackSyncSettingsTests: XCTestCase {
     }
 
     func testLegacyPayloadWithoutFieldDecodesToOn() throws {
-        // A payload written before `syncWatchAcrossServers` existed (only skipIntros).
         let (defaults, _) = makeDefaults()
         let key = SettingsKey.scoped("com.plozz.playbackSettings", namespace: nil)
         let legacy = try JSONSerialization.data(withJSONObject: ["skipIntros": "on"])
@@ -69,7 +64,6 @@ final class PlaybackSyncSettingsTests: XCTestCase {
     func testStaticReaderSeesPersistedValueOffMain() {
         let (defaults, _) = makeDefaults()
         let ns = "p1"
-        // Nothing persisted yet ⇒ default ON.
         XCTAssertTrue(PlaybackSettingsStore.currentSyncAcrossServers(defaults: defaults, namespace: ns))
 
         var off = PlaybackSettings.default
@@ -117,8 +111,6 @@ final class PlaybackSyncSettingsTests: XCTestCase {
         store.save(settings)
         XCTAssertEqual(store.load().audioLanguagePreference, .language("en"))
 
-        // A payload carrying BOTH the new key and the stale legacy bool: the new
-        // key must win so a re-save never resurrects an old choice.
         let key = SettingsKey.scoped("com.plozz.playbackSettings", namespace: nil)
         let both = try JSONSerialization.data(withJSONObject: [
             "audioLanguagePreference": "lang:ko",

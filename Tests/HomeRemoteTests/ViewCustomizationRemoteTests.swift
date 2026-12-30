@@ -95,8 +95,6 @@ final class ViewCustomizationRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(onlinePreset.isSelected)
         XCTAssertFalse(customize.label.hasSuffix("Custom"))
-        // Removing the badge can replace the AX focus wrapper. Prove the
-        // direct Down/Select path by opening the page, rather than its flag.
         XCUIRemote.shared.press(.down)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(browse.waitForExistence(timeout: 5), app.debugDescription)

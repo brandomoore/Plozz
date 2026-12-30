@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Coverage for the cross-server fields added to `MediaLibrary` that let the Home
-/// aggregator fold the *same* library on several servers into one tile whose
-/// browse pages every server (criterion 1, Library-browse half).
 final class MediaLibraryCrossServerTests: XCTestCase {
     func testServerCollectionDirectoryKeepsAccountIdentityAndHasNoMediaHomeRows() throws {
         let library = MediaLibrary(
@@ -65,8 +62,6 @@ final class MediaLibraryCrossServerTests: XCTestCase {
     }
 
     func testDecodesLegacyJSONWithoutCrossServerFields() throws {
-        // Older cached libraries were encoded before the cross-server fields
-        // existed; they must still decode (defaults), keeping persistence stable.
         let legacy = """
         {"id":"m","title":"Movies","kind":"movie","sourceAccountID":"plex"}
         """.data(using: .utf8)!

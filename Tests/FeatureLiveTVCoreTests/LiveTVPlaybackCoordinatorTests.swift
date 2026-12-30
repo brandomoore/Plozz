@@ -166,7 +166,6 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
         await fulfillment(of: [closing], timeout: 2)
         XCTAssertNil(fixture.preparation.current)
         XCTAssertEqual(fixture.preview.pendingRequest, request)
-        // SwiftUI cancels .task(id: pendingRequest) when committing changes its key.
         if fixture.preview.pendingRequest != request { replacement.cancel() }
         fixture.coordinator.synchronizePlayerState()
         await gate.release()
@@ -815,7 +814,7 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
         XCTAssertEqual(fixture.preparation.current?.id, oldID)
         let before = await first.closeCalls
         XCTAssertEqual(before, 0)
-        // SwiftUI can dismiss an alert before delivering its selected action.
+        // SwiftUI can dismiss an alert before it delivers the selected action.
         fixture.coordinator.dismissFailure()
         let retry = fixture.coordinator.stopCurrentAndRetry(failure)
         await fulfillment(of: [closing], timeout: 2)
@@ -891,8 +890,6 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
         XCTAssertTrue(fixture.coordinator.isCleaningUp)
         XCTAssertFalse(fixture.coordinator.canAutoPreview)
 
-        // Simulate the root re-enabling browsing after pendingWatch becomes nil.
-        // A request past its debounce must still be refused by the coordinator.
         fixture.preview.setBrowsingActive(true)
         let cancelledFocus = try XCTUnwrap(fixture.preview.pendingRequest)
         let duringCleanup = await fixture.coordinator.preparePreview(cancelledFocus)
@@ -1071,8 +1068,6 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
         XCTAssertTrue(started)
         let firstPreparedID = try XCTUnwrap(fixture.preparation.current?.id)
 
-        // Re-watching the already-playing channel reuses the prepared stream immediately
-        // (including when beginWatch runs synchronously via Task.immediate).
         let reuseTask = fixture.coordinator.watch("one")
         let reused = await reuseTask.value
         XCTAssertTrue(reused)
@@ -1081,8 +1076,6 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
         let opensAfterReuse = await fixture.provider.opens
         XCTAssertEqual(opensAfterReuse, ["one"])
 
-        // Synchronous cancel right after watch() must cancel the in-flight watchTask
-        // and leave the existing channel untouched (even if Task.immediate already entered open).
         let cancelledTask = fixture.coordinator.watch("two")
         fixture.coordinator.cancelWatch()
         XCTAssertNil(fixture.coordinator.pendingWatchChannelID)

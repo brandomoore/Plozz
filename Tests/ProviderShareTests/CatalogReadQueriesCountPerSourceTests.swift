@@ -3,8 +3,6 @@ import CoreModels
 import MetadataKit
 @testable import ProviderShare
 
-/// Locks the Step 6 `metadataCountPerSource` provenance-row counting used by the
-/// diagnostics surface.
 final class CatalogReadQueriesCountPerSourceTests: XCTestCase {
     private func openConnection() -> (CatalogConnection, URL) {
         let url = FileManager.default.temporaryDirectory

@@ -695,8 +695,6 @@ final class ShareLocalArtworkTests: XCTestCase {
         XCTAssertEqual(refreshedItem?.artworkReferences(for: .poster).count, 1)
         XCTAssertEqual(refreshedItem?.posterURL, URL(string: "https://example.invalid/refreshed.jpg"))
 
-        // A clean scan where the media remains but the sidecar is absent deletes
-        // only the local artwork lane; external enrichment stays intact.
         await store.upsert([asset], scanID: 2)
         let finalized = await store.finalizeCleanScan(inScan: 2)
         XCTAssertTrue(finalized)
@@ -1162,8 +1160,6 @@ final class ShareLocalArtworkTests: XCTestCase {
         let initialPreparations = await firstStore.artworkReferenceContextPreparationCountForTesting()
         XCTAssertEqual(initialPreparations, 1, "Repeated reads must not enumerate the artwork catalog again.")
 
-        // A new store models a process relaunch. The persisted marker must avoid a
-        // synchronous catalog-wide rematerialization when account + revision match.
         let relaunchedStore = fixture.makeStore()
         await relaunchedStore.configureArtworkReferenceContext(
             accountID: "art-account",
@@ -1364,12 +1360,8 @@ final class ShareLocalArtworkTests: XCTestCase {
         return status
     }
 
-    /// A rescan must not throw away a probe the file has not invalidated. SMB and
-    /// NFS serve no ETag, so every file there is "weak" — and weak files used to be
-    /// forced back to `pending` on every single scan. With ~17,000 artwork files
-    /// and scans completing every few minutes, validation was discarded faster than
-    /// it could ever be redone, so `homeHero` and `detailBackdrop` (the only
-    /// placements that require a validated probe) could never render at all.
+    /// SMB and NFS provide no ETag, so even unchanged artwork has a weak fingerprint on every
+    /// scan.
     func testWeakFingerprintProbeSurvivesARescanOfAnUnchangedFile() {
         let (conn, url) = openArtworkConnection()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -1384,14 +1376,11 @@ final class ShareLocalArtworkTests: XCTestCase {
             incrementAttempts: false, now: Date()
         ))
 
-        // A later scan sees the same file: same size, same mtime.
         XCTAssertTrue(repo.upsert([weak], scanID: 2, now: Date()))
 
         XCTAssertEqual(probeStatus(conn, "Movies/Film/fanart.jpg"), "validated")
     }
 
-    /// The durability above must not become blindness: a file whose size or mtime
-    /// moved is genuinely different and has to be probed again.
     func testAChangedWeakFileIsProbedAgain() {
         let (conn, url) = openArtworkConnection()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -1413,11 +1402,6 @@ final class ShareLocalArtworkTests: XCTestCase {
         XCTAssertEqual(probeStatus(conn, "Movies/Film/fanart.jpg"), "pending")
     }
 
-    /// Probe the files the UI is actually blocked on first. Only hero/backdrop
-    /// placements refuse to render from an unprobed file; posters, logos and
-    /// episode thumbnails display straight from a pending row. On a real library
-    /// the 8,039 episode thumbnails otherwise compete with the 3,346 files that
-    /// unblock a hero.
     func testHeroCandidatesAreProbedBeforeThumbnails() {
         let (conn, url) = openArtworkConnection()
         defer { try? FileManager.default.removeItem(at: url) }

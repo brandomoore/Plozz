@@ -316,8 +316,6 @@ extension MacSupportSettingsTests {
             try await waitForSheet(sheet, open: true)
             let alert = try XCTUnwrap(sheet.attachedSheet)
             if confirm {
-                // The native alert exposes a virtual button. Verify the persisted
-                // result below rather than relying on its accessibility return value.
                 _ = try XCTUnwrap(disableButton(alert)).accessibilityPerformPress?()
             } else {
                 alert.cancelOperation(nil)

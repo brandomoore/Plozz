@@ -73,7 +73,6 @@ final class PlayerTouchGestureFeedbackPresentationTests: XCTestCase {
                     window, direction: direction, label: "Before Reduce Motion", since: lastPulseAt
                 )
                 fixture.reduceMotion = true
-                // Collect every timed sample before assertions can interrupt the gesture clock.
                 try await Task.sleep(until: lastPulseAt + .milliseconds(240), clock: .continuous)
                 let stopped = try self.captureGlyphs(
                     window, direction: direction, reduceMotion: true, label: "Reduce Motion activated", since: lastPulseAt
@@ -227,8 +226,8 @@ final class PlayerTouchGestureFeedbackPresentationTests: XCTestCase {
                 let iconBounds = try self.inkBounds(icon, threshold: 160)
                 XCTAssertGreaterThanOrEqual(iconBounds.width, 18)
                 XCTAssertGreaterThanOrEqual(iconBounds.height, 10)
-                // At this size the native first triangle's tip touches the second base.
-                // Verify two filled right-pointing tapers instead of raster connectivity.
+                // At this size the native triangles touch, so counting connected
+                // regions would mistake two triangles for one.
                 let rows = Int(iconBounds.minY)..<Int(iconBounds.maxY)
                 let columns = (Int(iconBounds.minX)..<Int(iconBounds.maxX)).map { x in
                     rows.filter { icon.pixels[$0 * icon.width + x] > 160 }.count
@@ -642,8 +641,6 @@ final class PlayerTouchGestureFeedbackPresentationTests: XCTestCase {
                     parked, reference: self.typographyReference(kind: .chevron), antialiasWeighted: true,
                     message: "Travel must finish at the full native button-label chevron with full opacity"
                 )
-                // Horizontal scaling legitimately increases integrated ink. Divide by its
-                // measured spread to distinguish unfolding from an early opacity fade.
                 let earlyDensity = earlyEnergy / self.horizontalSpread(early)
                 let parkedDensity = parkedEnergy / parkedSpread
                 XCTAssertEqual(
@@ -696,7 +693,6 @@ final class PlayerTouchGestureFeedbackPresentationTests: XCTestCase {
             let sign = direction == .forward ? 1.0 : -1.0
             let startedAt = ContinuousClock.now
             fixture.seek(by: sign * 25)
-            // Two-digit totals keep text layout out of the flight geometry comparison.
             let burst = Task { @MainActor in
                 var lastPulseAt = startedAt
                 for milliseconds in [150, 300, 450] {
@@ -726,8 +722,6 @@ final class PlayerTouchGestureFeedbackPresentationTests: XCTestCase {
                 parkedBounds.width, referenceBounds.width, accuracy: 2,
                 "Finished travel must bring the parked glyphs to the same position"
             )
-            // At each new tap +70 ms, the new glyph is still about 10 points behind the older
-            // parked glyphs. Combined extent proves coexistence even when their pixels intersect.
             for milliseconds in [220, 370, 520] {
                 let overlap = try XCTUnwrap(frames[milliseconds])
                 self.assertVisible(overlap)
@@ -916,8 +910,6 @@ final class PlayerTouchGestureFeedbackPresentationTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(80))
         try await prepareTypographyReferences(fixture, window: window)
         if let direction {
-            // Use the real idle pill as the contrast reference. The phase/overlap tests exercise
-            // the supported deterministic frosted path; native glass gets separate rendered coverage.
             fixture.seek(by: direction == .forward ? 25 : -25)
             try await Task.sleep(for: .milliseconds(1120))
             let background = try captureIndicator(window, direction: direction, label: "Idle pill contrast reference")
@@ -952,8 +944,6 @@ final class PlayerTouchGestureFeedbackPresentationTests: XCTestCase {
             window, rect: rect, label: "\(direction) — \(label)", since: since
         )
         guard let idleIndicator else { return frame }
-        // Removing the directional 20-point reservation moves the outer capsule edge inward
-        // by 10 points. Sample the same real idle surface relative to that mirrored edge.
         let shift: CGFloat = reduceMotion ? (direction == .forward ? 10 : -10) : 0
         let referenceRect = rect.offsetBy(
             dx: shift - indicatorRect(direction: direction).minX,
@@ -1032,8 +1022,6 @@ final class PlayerTouchGestureFeedbackPresentationTests: XCTestCase {
         XCTAssertEqual(actualBounds.width, referenceBounds.width, accuracy: 1, message)
         XCTAssertEqual(actualBounds.height, referenceBounds.height, accuracy: 1, message)
         if antialiasWeighted {
-            // Summed antialias coverage preserves thin strokes across fractional origins and
-            // mirroring; a hard threshold can count the same native chevron as 32 or 49 pixels.
             let actualInk = inkEnergy(actual) / 255
             let referenceInk = inkEnergy(reference) / 255
             XCTAssertEqual(

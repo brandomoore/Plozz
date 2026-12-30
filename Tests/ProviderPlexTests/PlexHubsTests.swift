@@ -3,10 +3,6 @@ import CoreModels
 import CoreNetworking
 @testable import ProviderPlex
 
-/// `PlexProvider.libraryHubs` maps `/hubs/sections/{id}` into the additive
-/// discovery rows unmerged Home shows for a library, dropping hubs the uniform
-/// base rows already cover (Recently Added, On Deck) and hubs with no playable
-/// items. The fixture mirrors the shape a real Plex Media Server returns.
 final class PlexHubsTests: XCTestCase {
     func testCuratedShelfContinuationRetainsPreviewSeedRatherThanDiscoveryOrNextShuffle() async throws {
         let stub = StubHTTPClient()
@@ -271,16 +267,6 @@ final class PlexHubsTests: XCTestCase {
         XCTAssertEqual(stub.sentPaths.count, 1)
     }
 
-    /// A representative `/hubs/sections/1` payload:
-    ///  - Recently Added  → dropped (base row duplicate)
-    ///  - On Deck         → dropped (base row duplicate)
-    ///  - More in Drama   → kept (genre discovery hub, 3 items)
-    ///  - Because You Watched → kept (similar hub, 3 items)
-    ///  - Top Rated       → kept (3 items)
-    ///  - Top Movies by Kyle Balda → dropped (director/person hub, even with 3 items)
-    ///  - Top Movies with an Actor → dropped (person hub with a single title)
-    ///  - Genres          → dropped (Directory-only, no playable items)
-    ///  - Recently Released (empty) → dropped (no items)
     private let hubsJSON = """
     {"MediaContainer":{"size":9,"Hub":[
       {"hubIdentifier":"movie.recentlyadded.1","context":"hub.movie.recentlyadded","title":"Recently Added Movies","type":"movie","more":true,
@@ -327,9 +313,6 @@ final class PlexHubsTests: XCTestCase {
 
         let sections = try await provider.libraryHubs(libraryID: "1", kind: .movie, limit: 20)
 
-        // The three populated NON-person discovery hubs survive, in server order.
-        // Dropped: base duplicates (recently added / on deck), both person hubs
-        // (director w/ 3 items AND single-title actor), Directory-only, empty.
         XCTAssertEqual(sections.map(\.title), ["More in Drama", "Because You Watched Drama A", "Top Rated"])
         XCTAssertEqual(sections.map(\.id), ["movie.genre.drama", "movie.similar.10", "movie.toprated"])
         XCTAssertFalse(sections.contains { $0.title.contains("Kyle Balda") || $0.title.contains("Misa Koide") },
@@ -360,7 +343,6 @@ final class PlexHubsTests: XCTestCase {
         let provider = PlexProvider(session: makeSession(), http: stub)
 
         let sections = try await provider.libraryHubs(libraryID: "1", kind: .movie, limit: 2)
-        // "More in Drama" has 3 items in the fixture; the limit clamps it to 2.
         XCTAssertEqual(sections.first?.items.count, 2)
     }
 
@@ -410,38 +392,29 @@ final class PlexHubsTests: XCTestCase {
     }
 
     func testIsBaseDuplicateHubMatchesStableTokensOnly() {
-        // Duplicates of the uniform base rows are dropped…
         XCTAssertTrue(PlexProvider.isBaseDuplicateHub(identifier: "movie.recentlyadded.1", context: "hub.movie.recentlyadded"))
         XCTAssertTrue(PlexProvider.isBaseDuplicateHub(identifier: "movie.ondeck.1", context: "hub.movie.ondeck"))
         XCTAssertTrue(PlexProvider.isBaseDuplicateHub(identifier: nil, context: "hub.continueWatching"))
         XCTAssertTrue(PlexProvider.isBaseDuplicateHub(identifier: "movie.inprogress", context: nil))
-        // …including an identifier-less Continue Watching hub caught by title…
         XCTAssertTrue(PlexProvider.isBaseDuplicateHub(identifier: nil, context: nil, title: "Continue Watching"))
         XCTAssertTrue(PlexProvider.isBaseDuplicateHub(identifier: "", context: "", title: "On Deck"))
-        // …while genre / similar / "start watching" discovery hubs are kept.
         XCTAssertFalse(PlexProvider.isBaseDuplicateHub(identifier: "movie.genre.drama", context: "hub.movie.genre"))
         XCTAssertFalse(PlexProvider.isBaseDuplicateHub(identifier: "movie.similar.10", context: "hub.movie.similar", title: "Because You Watched X"))
         XCTAssertFalse(PlexProvider.isBaseDuplicateHub(identifier: "tv.startWatching", context: "hub.tv.startWatching", title: "Start Watching"))
     }
 
     func testIsPersonHubDetectsActorAndDirectorHubs() {
-        // Role tokens in identifier/context…
         XCTAssertTrue(PlexProvider.isPersonHub(identifier: "movie.by.director.7", context: "hub.movie.director"))
         XCTAssertTrue(PlexProvider.isPersonHub(identifier: "movie.by.actor.99", context: "hub.movie.byactor"))
         XCTAssertTrue(PlexProvider.isPersonHub(identifier: nil, context: "hub.movie.writer"))
-        // …and the "Top <Movies|Shows> with/by <person>" title fallback when the
-        // identifier is missing.
         XCTAssertTrue(PlexProvider.isPersonHub(identifier: nil, context: nil, title: "Top Movies by Kyle Balda"))
         XCTAssertTrue(PlexProvider.isPersonHub(identifier: "", context: "", title: "Top Shows with Misa Koide"))
-        // Non-person discovery hubs are NOT person hubs.
         XCTAssertFalse(PlexProvider.isPersonHub(identifier: "movie.genre.drama", context: "hub.movie.genre", title: "More in Drama"))
         XCTAssertFalse(PlexProvider.isPersonHub(identifier: "movie.similar.1", context: "hub.movie.similar", title: "Because You Watched X"))
         XCTAssertFalse(PlexProvider.isPersonHub(identifier: "movie.toprated", context: "hub.movie.toprated", title: "Top Rated"))
     }
 
     func testDropsContinueWatchingHubToAvoidDuplicateRow() async throws {
-        // A Plex "Continue Watching" hub (identifier-less, title only) must not
-        // become a second CW row alongside Plozz's own per-library CW slice.
         let json = """
         {"MediaContainer":{"size":2,"Hub":[
           {"title":"Continue Watching","type":"show","more":true,

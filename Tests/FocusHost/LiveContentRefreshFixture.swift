@@ -7,8 +7,6 @@ import ProviderJellyfin
 import ProviderPlex
 import SwiftUI
 
-/// Opt-in real-provider verification. The local broker supplies credentials in
-/// memory; production refresh timing, views, and provider caches stay unchanged.
 struct LiveContentRefreshFixture: View {
     @State private var content: LiveRefreshContent?
     @State private var failed = false

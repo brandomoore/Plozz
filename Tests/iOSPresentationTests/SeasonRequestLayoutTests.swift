@@ -96,7 +96,6 @@ final class SeasonRequestLayoutTests: XCTestCase {
         fixture.menu.page = .versions
         try await Task.sleep(for: .milliseconds(300))
 
-        // Trailer arrival and narrowing force different ViewThatFits candidates.
         for width in [350.0, 280.0, 390.0] {
             fixture.hasTrailer.toggle()
             fixture.width = width
@@ -372,7 +371,6 @@ final class SeasonRequestLayoutTests: XCTestCase {
         _ expected: Int, in image: UIImage, file: StaticString = #filePath, line: UInt = #line
     ) throws {
         let cgImage = try XCTUnwrap(image.cgImage)
-        // The capture has 16pt padding; sample the centers of the bottom 48pt controls.
         let row = try XCTUnwrap(cgImage.cropping(to: CGRect(
             x: 0, y: cgImage.height - Int(40 * image.scale), width: cgImage.width, height: 1
         )))

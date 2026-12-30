@@ -1,13 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests for ``SourceLocalityClassifier`` — the provider-agnostic host → locality
-/// classification that drives local-first cross-server playback selection.
-///
-/// The behaviour these lock in is the user's core complaint: a sister's server
-/// reached over **Tailscale** must classify as `.remote` so a same-LAN copy of a
-/// merged title always wins, and a genuine home-LAN box (IPv4 RFC1918 or IPv6
-/// ULA/link-local) must classify as `.local`.
 final class SourceLocalityClassifierTests: XCTestCase {
 
     // MARK: - IPv4
@@ -22,7 +15,8 @@ final class SourceLocalityClassifierTests: XCTestCase {
     }
 
     func testTailscaleCGNATv4IsRemote() {
-        // 100.64.0.0/10 is Tailscale's CGNAT tunnel range — never LAN.
+        // Tailscale assigns tunnel addresses from the carrier-grade NAT range
+        // 100.64.0.0/10.
         XCTAssertEqual(SourceLocalityClassifier.classify(host: "100.64.0.1"), .remote)
         XCTAssertEqual(SourceLocalityClassifier.classify(host: "100.100.100.100"), .remote)
         XCTAssertEqual(SourceLocalityClassifier.classify(host: "100.127.255.254"), .remote)
@@ -38,18 +32,10 @@ final class SourceLocalityClassifierTests: XCTestCase {
         XCTAssertEqual(SourceLocalityClassifier.classify(host: "100-64-0-1.abcdef.plex.direct"), .remote)
     }
 
-    /// The hyphenated-IP decoding is unique to `plex.direct`. A non-Plex host whose
-    /// first label merely *looks* like a hyphenated IP must NOT be decoded as a LAN
-    /// address — the reported "sister's Tailscale server treated as local" hazard.
     func testHyphenatedFirstLabelDecodedOnlyForPlexDirect() {
-        // Tailscale MagicDNS host with a hyphenated-IP-shaped first label: the
-        // tunnel, must stay remote (the `.ts.net` rule wins, not a fake LAN IP).
         XCTAssertEqual(SourceLocalityClassifier.classify(host: "192-168-1-5.tailnet.ts.net"), .remote)
-        // Arbitrary host with the same shape: unplaceable, must stay unknown.
         XCTAssertEqual(SourceLocalityClassifier.classify(host: "192-168-1-5.example.com"), .unknown)
-        // A public-IP-shaped first label on a non-Plex host is likewise not decoded.
         XCTAssertEqual(SourceLocalityClassifier.classify(host: "8-8-8-8.example.com"), .unknown)
-        // Bare dotted IPv4 is still decoded (no plex.direct suffix needed).
         XCTAssertEqual(SourceLocalityClassifier.classify(host: "192.168.1.5"), .local)
     }
 
@@ -83,8 +69,8 @@ final class SourceLocalityClassifierTests: XCTestCase {
     }
 
     func testTailscaleIPv6ULAIsRemote() {
-        // Tailscale hands out addresses in fd7a:115c:a1e0::/48 — ULA-shaped but the
-        // tunnel, so it must beat the generic ULA=local rule.
+        // Tailscale uses fd7a:115c:a1e0::/48 for tunnels even though it falls inside the
+        // IPv6 unique local range.
         XCTAssertEqual(SourceLocalityClassifier.classify(host: "fd7a:115c:a1e0::1"), .remote)
         XCTAssertEqual(SourceLocalityClassifier.classify(host: "[fd7a:115c:a1e0:ab12::5]"), .remote)
     }

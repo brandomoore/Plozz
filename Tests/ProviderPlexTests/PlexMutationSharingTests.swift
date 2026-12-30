@@ -78,8 +78,6 @@ final class PlexMutationSharingTests: XCTestCase {
             let latest = Task { try await mutation.apply(alternate: false, to: client) }
             defer { latest.cancel() }
 
-            // The latest write must reach the server before the first response
-            // is released, even though its request is identical to the first.
             try await waitUntil { await gate.count == 3 }
             try await latest.value
             let requests = await server.requests

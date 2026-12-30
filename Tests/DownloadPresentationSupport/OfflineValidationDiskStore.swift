@@ -2,7 +2,6 @@ import CoreModels
 import Foundation
 import XCTest
 
-/// Persist only synthetic catalog envelopes across test hosts, never credentials.
 final class OfflineValidationDiskStore: SecureStoring, @unchecked Sendable {
     private let lock = NSLock()
     private let url: URL

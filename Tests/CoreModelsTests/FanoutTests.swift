@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// The fan-out exists so a one-server install and a multi-server install go
-/// through the same code. These tests pin the properties that divergence used to
-/// break: publication count, merge order and completeness.
 final class FanoutTests: XCTestCase {
     private func values(_ result: FanoutResult<[String]>) -> [String] { result.value }
 
@@ -34,8 +31,6 @@ final class FanoutTests: XCTestCase {
             await recorder.record(snapshot)
         }
 
-        // Hoisted: XCTest assertion arguments are autoclosures, and an `await`
-        // inside one does not compile.
         let snapshots = await recorder.snapshots
         XCTAssertEqual(snapshots.count, 1)
         XCTAssertTrue(values(result).isEmpty)
@@ -56,7 +51,6 @@ final class FanoutTests: XCTestCase {
         XCTAssertEqual(published.count, 2, "one publication per arrival")
         XCTAssertEqual(published.last?.isComplete, true)
         XCTAssertTrue(result.isComplete)
-        // Merge order follows `sources`, never arrival order.
         XCTAssertEqual(values(result), ["a", "b"])
     }
 
@@ -102,8 +96,6 @@ final class FanoutTests: XCTestCase {
             merge: { $0 }
         ) { _ in }
 
-        // Await first: XCTest's assertion arguments are autoclosures, so an inline
-        // `await` inside one does not compile.
         let calls = await counter.value
         XCTAssertEqual(calls, 1)
         XCTAssertEqual(result.value, ["a"])

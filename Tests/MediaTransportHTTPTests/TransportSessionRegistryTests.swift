@@ -244,10 +244,6 @@ final class TransportSessionRegistryTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 
-    /// Regression guard for the WebDAV scan-parallelism fix: the parallel share
-    /// scanner shares ONE scanner-role session across its lister pool, so that
-    /// session must allow several connections to the host. A cap of 1 (the prior
-    /// value) silently serialized the whole walk onto one connection.
     func testManagedSessionAllowsParallelConnectionsPerHost() async throws {
         let registry = TransportSessionRegistry()
         let session = try await registry.session(for: makeKey(), credential: .anonymous, trustPolicy: .system)
@@ -417,8 +413,6 @@ final class TransportSessionRegistryTests: XCTestCase {
     func testSessionKeyDescriptionDoesNotLeakCredentialOrTrustMaterial() throws {
         let key = try makeKey(accountID: "household-nas")
         let description = key.description
-        // Only opaque identifiers/origin/role are present — nothing that
-        // resolves to a password/token/certificate.
         XCTAssertTrue(description.contains("household-nas"))
         XCTAssertTrue(description.contains("nas.example.com"))
         XCTAssertTrue(description.contains("scanner"))

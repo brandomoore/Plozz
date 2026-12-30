@@ -55,14 +55,9 @@ final class MediaAliasShellIntegrationTests: XCTestCase {
         let state = makeState()
         let sync = state.cloudSync
 
-        // Config V3 remains the PRIMARY channel's defaults, unchanged by
-        // multiplexing.
         XCTAssertEqual(sync?.schema, .configV3)
         XCTAssertEqual(sync?.stateFileURL.lastPathComponent, "cloud-config-v3.json")
 
-        // One service multiplexes the channels onto the same CKSyncEngine —
-        // assert their schemas + state files are disjoint rather than reaching for
-        // a second service instance.
         let schemas = sync?.channelSchemas ?? []
         let stateFileURLs = sync?.channelStateFileURLs ?? []
         var expectedSchemas: [CloudSyncSchemaDescriptor] = [
@@ -93,7 +88,6 @@ final class MediaAliasShellIntegrationTests: XCTestCase {
             "channel zones must be disjoint"
         )
 
-        // Every credential-bearing channel must use encrypted payloads.
         XCTAssertEqual(
             schemas.filter(\.encryptsValue),
             [.trackerTokensV1, .providerCredentialsV1, .seerCredentialsV1, .liveTVSourcesV1],

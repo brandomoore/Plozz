@@ -306,7 +306,6 @@ final class RegistryOfflinePlaybackResolverTests: XCTestCase {
         _ = try await registry.beginDownload(record)
         try await registry.markCompleted(identityKey: record.identityKey, totalBytes: 100)
 
-        // Materialize the pinned file.
         let fileURL = try storage.pinnedFileURL(for: record)
         try FileManager.default.createDirectory(
             at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
@@ -340,7 +339,6 @@ final class RegistryOfflinePlaybackResolverTests: XCTestCase {
         let record = try DownloadTestFactory.record(identity: identity, status: .completed)
         _ = try await registry.beginDownload(record)
         try await registry.markCompleted(identityKey: record.identityKey, totalBytes: 100)
-        // Deliberately DO NOT create the file on disk.
 
         let item = DownloadTestFactory.movie(imdb: "tt1375666")
         let resolved = await resolver.localPlaybackURL(for: item)

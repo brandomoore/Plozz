@@ -324,8 +324,6 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
                     .environment(\.themePalette, .dark)
             )
             let channel = settings.isEnabled ? 1 : 0
-            // The whole TV hero has its own entrance. The fixture has no fetchable
-            // references; only the rail's prepared bitmap can supply these pixels.
             try await waitUntil { (try colorBounds(in: fixture.window, channel: channel)?.width ?? 0) > 200 }
             if settings.isEnabled { XCTAssertNil(try redBounds(in: fixture.window)) }
         }
@@ -365,8 +363,6 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
                 fixture.window.drawHierarchy(in: fixture.window.bounds, afterScreenUpdates: false)
             })
         }
-        // On the black fixture the lowest bright pixels on the left are Play.
-        // To its right only the newly inserted format badges and ellipsis draw.
         func positions(_ image: UIImage) throws -> (play: Int, badge: Int, more: Int)? {
             let cg = try XCTUnwrap(image.cgImage)
             let pixels = try XCTUnwrap(cg.dataProvider?.data) as Data
@@ -488,8 +484,6 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
         let referenceImage = UIGraphicsImageRenderer(bounds: fixture.window.bounds).image { _ in
             fixture.window.drawHierarchy(in: fixture.window.bounds, afterScreenUpdates: true)
         }
-        // Vision can group PG and Documentary into one observation, cropping
-        // different end letters at each fit. Measure the full painted row.
         func paintedWidth(at genre: CGRect) throws -> CGFloat {
             let band = CGRect(x: 0, y: floor(genre.minY), width: 900, height: ceil(genre.height))
             let pixels = try rgbaPixels(in: fixture.window, rect: band)
@@ -678,8 +672,6 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
             visibility.focusedRowID = row.id
             for _ in 0..<10 {
                 try await Task.sleep(for: .milliseconds(20))
-                // Sample both native surfaces in the same frame. Pixel scanning
-                // blocks long enough for the presentation to advance afterward.
                 let windowLayer = fixture.window.layer.presentation() ?? fixture.window.layer
                 let contentLayer = content.layer.presentation() ?? content.layer
                 let columnLayer = column.layer.presentation() ?? column.layer
@@ -1359,7 +1351,6 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
             fixture.window.layoutIfNeeded()
             let card = try XCTUnwrap(findPreviewCard(in: host.view))
             let frame = card.convert(card.bounds, to: fixture.window)
-            // Left side of the first episode: no sun in the artwork and no neighboring caption.
             let crop = CGRect(x: frame.minX + 28, y: frame.maxY - 160, width: 100, height: 160).integral
             let pixels = try rgbaPixels(in: fixture.window, rect: crop)
             let width = Int(crop.width)
@@ -1516,7 +1507,6 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(200))
             let small = try layoutWordmarkBounds(style: style, pickerFrame: frame, in: fixture.window)
             XCTAssertEqual(small.width / baseline.width, 0.5, accuracy: 0.04)
-            // The fictional text includes scaled font descent; trimmed real artwork is checked separately.
             XCTAssertEqual(small.maxY, baseline.maxY, accuracy: 4)
             XCTAssertEqual(try rgbaPixels(in: fixture.window, rect: classicFrame), otherBaseline)
             attachPreview(in: fixture.window, name: "logo-layout-live-\(style)-small")

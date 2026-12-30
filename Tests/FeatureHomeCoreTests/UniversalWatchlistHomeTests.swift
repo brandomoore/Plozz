@@ -97,10 +97,6 @@ final class UniversalWatchlistHomeTests: XCTestCase {
         )
     }
 
-    /// Home's own snapshot is already a complete last-known presentation. Before
-    /// the watchlist runtime has opened its native-view cache, resolving against
-    /// the runtime means resolving against explicit intents only — and replacing
-    /// this complete row with a smaller, unowned one.
     func testCachedRowIsNotDowngradedBeforeWatchlistCacheLoads() {
         let cachedOwned = MediaItem(
             id: "owned",
@@ -140,8 +136,6 @@ final class UniversalWatchlistHomeTests: XCTestCase {
             "The first frame must keep last-known ownership"
         )
 
-        // Once cache restoration says the runtime is authoritative, its ordinary
-        // refresh path takes over.
         handler.ready = true
         model.refreshDurableWatchlist()
         guard case .loaded(let refreshed) = model.state else {
@@ -150,8 +144,6 @@ final class UniversalWatchlistHomeTests: XCTestCase {
         XCTAssertEqual(refreshed.watchlist.map(\.id), ["explicit"])
     }
 
-    /// Provider records are not ownership answers. Keep the resolved launch row
-    /// fixed and use skeleton slots until durable reconciliation is ready.
     func testBackgroundAggregationKeepsResolvedRowBeforeCacheIsReady() {
         let freshlyFetched = (0..<177).map {
             MediaItem(id: "item-\($0)", title: "Item \($0)", kind: .movie)

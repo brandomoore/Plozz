@@ -222,7 +222,6 @@ final class MobileDiagnosticsLayoutTests: XCTestCase {
             XCTAssertLessThanOrEqual(scroll.bounds.height, size.height)
             XCTAssertGreaterThan(scroll.contentSize.height + scroll.adjustedContentInset.top + scroll.adjustedContentInset.bottom,
                                  scroll.bounds.height)
-            // Lazy grid rows resolve their final heights as they enter view.
             for _ in 0..<5 {
                 scroll.setContentOffset(CGPoint(
                     x: 0, y: scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom

@@ -349,8 +349,6 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
                 ), at: 0)
             }
             if probesProgress, index == 2 || index == 4 {
-                // Give the active programme on row 3 and the gap on row 5 different
-                // origins from the ruler. Keep a previous listing in both cases.
                 let split = start.addingTimeInterval(now.timeIntervalSince(start) / 2)
                 listings.removeFirst()
                 let previous = LiveTVPrototypeProgram(

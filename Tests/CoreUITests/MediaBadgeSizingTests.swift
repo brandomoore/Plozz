@@ -98,7 +98,6 @@ final class MediaBadgeSizingTests: XCTestCase {
                 .environment(\.mediaBadgeScale, metadataScale(for: badge))
                 .environment(\.dynamicTypeSize, .large))
             XCTAssertEqual(compact.width, expected.width, accuracy: 0.5, badge.label)
-            // Small system fonts use optical spacing, not a linear transform of larger glyphs.
             XCTAssertLessThan(compact.width, original.width, badge.label)
             XCTAssertEqual(compact.height, original.height * metadataScale(for: badge), accuracy: 1, badge.label)
         }
@@ -244,7 +243,6 @@ final class MediaBadgeSizingTests: XCTestCase {
                 let width = 100 + 16 + first.width + max(gaps[index], gaps[next]) * scale + second.width
                 let naturalSize = size(of: row.fixedSize())
                 XCTAssertEqual(naturalSize.width, width, accuracy: 0.5, "\(index), \(scale)")
-                // Separately hosted badges round independently; constrain the measured row instead.
                 XCTAssertEqual(
                     size(of: row.frame(width: naturalSize.width - 1)).height,
                     max(30, first.height) + 8 + second.height, accuracy: 0.5,

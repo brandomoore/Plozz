@@ -61,8 +61,6 @@ final class HDMIListeningRoomTests: XCTestCase {
             }
         }
 
-        // Hold level constant and measure red minus blue inside the center
-        // speaker's glass edge, not its white highlight or the surrounding halo.
         let ensemble = SpatialStageState(layout: .fiveOneFour, activeChannel: nil, audioLevel: 1,
                                          mode: .fullScreenTest, channelLevels: .init(repeating: 1))
         var motion = SpatialStageMotion(ensemble)

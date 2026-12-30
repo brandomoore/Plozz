@@ -1,10 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Persistence safety for the watch outbox's new identity-expansion fields:
-/// ``MediaIdentity`` must round-trip through Codable (it's persisted on a queued
-/// ``WatchMutation`` so a drain can re-resolve the index union after relaunch),
-/// and an outbox written before the field existed must still decode.
 final class MediaIdentityCodableTests: XCTestCase {
     func testMediaIdentityRoundTrips() throws {
         let identities: [MediaIdentity] = [

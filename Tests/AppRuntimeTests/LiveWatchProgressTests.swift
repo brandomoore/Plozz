@@ -8,8 +8,6 @@ import ProviderPlex
 @testable import ProviderShare
 import XCTest
 
-/// Opt-in protocol checks. The private broker must authorize disposable test-user
-/// history and keep all credentials in memory.
 final class LiveWatchProgressTests: XCTestCase {
     func testJellyfinSavedProgressAndHomeAdmission() async throws {
         try await verify(.jellyfin)
@@ -356,8 +354,6 @@ final class LiveWatchProgressTests: XCTestCase {
             let steps: [Step] = mirrorRemoval ? [.syncAll, .clearOrigin] : [.originOnly, .syncSubset, .syncAll, .clearOrigin]
             for step in steps {
                 let sync = step == .syncSubset || step == .syncAll
-                // Leave one or more matching copies outside the viewer's scope. Keep all
-                // five in the index so scope enforcement, not a missing match, protects them.
                 let count = step == .syncSubset ? 2 + n % 3 : kinds.count
                 let active = Set((0..<count).map { kinds[(n + $0) % kinds.count].rawValue })
                 let scope = try household.selectingAccounts(active)
@@ -404,7 +400,6 @@ final class LiveWatchProgressTests: XCTestCase {
                 if mirrorRemoval, step == .syncAll {
                     try await reconcile(true, [key: [XCTUnwrap(ownerRow)]], using: mirrorOutbox)
                 }
-                // Put peers first; an equal offset after sync must not conceal wrong source selection.
                 let peers = feeds.filter { $0.sourceAccountID != key }
                 if step == .clearOrigin {
                     XCTAssertNil(ownerRow?.sourceAccountID, "\(key): reset must clear native movie membership")
@@ -445,8 +440,6 @@ final class LiveWatchProgressTests: XCTestCase {
         }
     }
 
-    /// The broker pins internal identities, snapshots complete native UserData
-    /// for all three episode copies and restores it even if XCTest fails or exits.
     func testRealMatchedEpisodeProgressSyncAndBriefEmbyNextUp() async throws {
         let variable = "PLOZZ_LIVE_CROSS_SERVER_BROKER"
         let embyConfig = try await configuration(.emby, variable: variable)
@@ -565,7 +558,6 @@ final class LiveWatchProgressTests: XCTestCase {
             return
         }
 
-        // A nonzero, different peer position makes an accidental cross-write observable.
         try await jellyfin().setResumePosition(91, itemID: jellyfinID)
         try await checkPositions(0, 91)
         try await stop(origin, account: "emby", seconds: 5, sync: false)
@@ -696,8 +688,8 @@ final class LiveWatchProgressTests: XCTestCase {
                 try await writer.setResumePosition(
                     try XCTUnwrap(mutation.resumePosition), itemID: movie.id, capturedAt: mutation.capturedAt
                 )
-                // This Plex server drops stopped offsets <=60 seconds. Its
-                // persisted feed is authoritative; client curation cannot add them.
+                // This Plex server discards resume positions at or below 60 seconds
+                // when playback stops.
                 let expectedPosition = kind == .plex && position <= 60 ? 0 : position
                 let persisted = try await readPosition(expectedPosition, itemID: movie.id, provider: provider)
                 XCTAssertEqual(persisted.resumePosition ?? 0, expectedPosition, accuracy: 0.1)

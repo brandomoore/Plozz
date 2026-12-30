@@ -163,7 +163,6 @@ final class LibraryQuerySessionTests: XCTestCase {
             } else {
                 await lost.failInventoryAfter(1)
             }
-            // Two libraries on one account must remain independent.
             let provider = AggregatedLibraryProvider(sources: [
                 .init(accountID: "same", containerID: "lost", provider: lost, kind: .movie),
                 .init(accountID: "same", containerID: "healthy", provider: healthy, kind: .movie)

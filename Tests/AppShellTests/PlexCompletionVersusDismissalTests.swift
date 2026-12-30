@@ -114,8 +114,6 @@ final class PlexCompletionVersusDismissalTests: XCTestCase {
             await reconciler.enqueue(mutation)
             await reconciler.drain()
             let requests = await http.requests
-            // The reconciler checks playable items for newer activity; Plex then
-            // reads every kind before scrobbling so it won't count a play twice.
             let freshnessReads = kind == .movie || kind == .episode ? ["/library/metadata/42"] : []
             XCTAssertEqual(requests.map(\.path), freshnessReads + ["/library/metadata/42", "/:/scrobble", "/:/progress"], "\(kind)")
             let pending = await reconciler.pendingCount

@@ -1971,7 +1971,6 @@ final class StreamingPlaybackTests: XCTestCase {
             let outgoing = player(first, QualityEngine())
             await outgoing.load()
             await wait { outgoing.prefetchedNext?.itemID == next.id }
-            // The outgoing episode still owns its inventory: stream 4 is regular 5.1 there.
             outgoing.selectAudioOption(id: surround.id)
             let prefetched = try XCTUnwrap(outgoing.consumePrefetchedNext(matching: next.id))
             await outgoing.stop()

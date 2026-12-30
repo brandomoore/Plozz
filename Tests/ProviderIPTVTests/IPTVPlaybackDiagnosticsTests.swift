@@ -569,9 +569,6 @@ final class IPTVPlaybackDiagnosticsTests: XCTestCase {
         await fulfillment(of: [probeCancelledInServe], timeout: 5)
         await proxy.setBeforeFormatProbeSendForTesting(nil)
 
-        // Player now adopts the handed-off stream while upstream is still alive (blocked on chunk #2).
-        // Because liveRootRequest serializes root requests, starting the player also guarantees the
-        // cancelled probe's serve() task has exited its catch block and released the root slot.
         let playerSession = URLSession(configuration: .ephemeral)
         defer { playerSession.invalidateAndCancel() }
         let playerTask = Task { try await playerSession.data(from: url) }
@@ -580,7 +577,6 @@ final class IPTVPlaybackDiagnosticsTests: XCTestCase {
         while state.evidence.recent.last?.receivedBytes ?? 0 == 0, ContinuousClock.now < adoptDeadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        // Let the player send the handed-off prefix and block on chunk #2.
         try await Task.sleep(for: .milliseconds(50))
 
         XCTAssertEqual(

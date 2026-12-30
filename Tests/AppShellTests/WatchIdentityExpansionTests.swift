@@ -3,12 +3,6 @@ import AppRuntime
 import CoreModels
 @testable import AppShell
 
-/// Unit tests for ``AppShellWatchMutationApplier``'s **movie / series** identity
-/// expansion — the warm-race fix. A title stopped before the eager identity index
-/// finished warming must keep re-resolving its cross-server target set on each
-/// drain (kicked after every warm publish) and only conclude once every active
-/// account has been indexed, so the fan-out reaches all servers even when the
-/// user played + backed out during the cold window.
 final class WatchIdentityExpansionTests: XCTestCase {
     private func applier(
         allAccounts: @escaping @Sendable () async -> [String],
@@ -60,9 +54,6 @@ final class WatchIdentityExpansionTests: XCTestCase {
         )
     }
 
-    /// While the index is cold (only the origin warm), expansion is INCONCLUSIVE
-    /// for every not-yet-indexed account, so the mutation stays queued. Once every
-    /// account is indexed the union is complete and the expansion is conclusive.
     func testExpansionGrowsWithIndexAndConcludesWhenAllWarm() async {
         var indexed: Set<String> = ["a"]
         var union: [IndexedSource] = [IndexedSource(accountID: "a", itemID: "420", providerKind: .plex, kind: .movie)]
@@ -78,7 +69,6 @@ final class WatchIdentityExpansionTests: XCTestCase {
         XCTAssertEqual(Set(cold.inconclusiveAccountIDs), ["b", "c", "d"])
         XCTAssertEqual(Set(cold.targets.map(\.id)), ["a:420"])
 
-        // The other accounts finish warming.
         indexed = ["a", "b", "c", "d"]
         union = [
             IndexedSource(accountID: "a", itemID: "420", providerKind: .plex, kind: .movie),
@@ -91,9 +81,6 @@ final class WatchIdentityExpansionTests: XCTestCase {
         XCTAssertEqual(Set(warm.targets.map(\.id)), ["a:420", "b:6950", "c:j-1", "d:j-2"])
     }
 
-    /// A permanently-unreachable (never-indexing) account can't keep a mutation
-    /// queued forever: once the attempt budget is spent, expansion is treated as
-    /// conclusive with whatever the index currently knows.
     func testAttemptBudgetForcesConclusionSoOutboxCantLeak() async {
         let applier = applier(
             allAccounts: { ["a", "ghost"] },
@@ -109,9 +96,6 @@ final class WatchIdentityExpansionTests: XCTestCase {
         XCTAssertEqual(Set(exhausted.targets.map(\.id)), ["a:420"])
     }
 
-    /// A title with no strong identity can't be index-matched, so identity
-    /// expansion is a conclusive no-op (the origin write, added by the factory,
-    /// still stands).
     func testIdentitylessMutationIsConclusiveNoOp() async {
         let applier = applier(
             allAccounts: { ["a", "b"] },
@@ -127,14 +111,7 @@ final class WatchIdentityExpansionTests: XCTestCase {
 
     // MARK: - Split-guard: a bad shared external id must not cross-mark
 
-    /// Real-world bug (Scream 6 tagged with Scream 7's TMDb id): marking Scream 7
-    /// watched must NOT fan the write out to the mis-tagged Scream 6 on another
-    /// server. The factory persists the played title's normalized-title/year anchor
-    /// on the mutation, and the applier threads it into the index union so the
-    /// impostor is split out at drain time — even though both films key on the same
-    /// external id.
     func testMovieFanOutSplitsBadSharedExternalID() async {
-        // The index knows both films under the SAME (wrong) tmdb id.
         let sharedID = MediaIdentity.external(source: "tmdb", value: "934433")
         let snapshot = IdentityIndexSnapshot(byIdentity: [
             sharedID: [
@@ -144,8 +121,6 @@ final class WatchIdentityExpansionTests: XCTestCase {
                               normalizedTitle: MediaItemIdentity.normalizedTitle("Scream 6"), year: 2023)
             ]
         ])
-        // The applier resolves the union through the guarded snapshot API, exactly
-        // as AppState wires it in production.
         let applier = applier(
             allAccounts: { ["plex", "jf"] },
             indexedSources: { identities, kind, anchorTitle, anchorYear, rejectedSourceIDs in
@@ -160,12 +135,9 @@ final class WatchIdentityExpansionTests: XCTestCase {
         let mutation = WatchMutationFactory.playedToggle(item: scream7, played: true, primaryAccountID: "plex")
         let unwrapped = try! XCTUnwrap(mutation)
 
-        // The factory captured the anchor.
         XCTAssertEqual(unwrapped.anchorTitle, "scream 7")
         XCTAssertEqual(unwrapped.anchorYear, 2026)
 
-        // The fan-out reaches only Scream 7's own server, never the mis-tagged
-        // Scream 6.
         let expansion = await applier.expandTargets(for: unwrapped)
         XCTAssertEqual(Set(expansion.targets.map(\.id)), ["plex:s7"], "Scream 6 must not be marked watched")
     }

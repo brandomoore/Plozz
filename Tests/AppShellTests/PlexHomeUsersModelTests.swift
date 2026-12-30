@@ -10,12 +10,6 @@ import FeatureLiveTVCore
 @testable import AppRuntime
 @testable import AppShell
 
-/// Unit tests for ``PlexHomeUsersModel`` — the Plex Home users / "who's watching"
-/// facet split out of ``AppState``. Cover the facet's own deterministic behavior:
-/// token resolution prefers a live override, the PIN-cancel fallback routes through
-/// the injected `switchProfile`, and account-lifecycle hooks clear per-account
-/// state. The full switch/prompt flow (with a stubbed PlexAuthClient) stays covered
-/// by ServerToggleTests through AppState.
 @MainActor
 final class PlexHomeUsersModelTests: XCTestCase {
 
@@ -140,7 +134,6 @@ final class PlexHomeUsersModelTests: XCTestCase {
         XCTAssertNil(model.resolvedToken(for: "a"), "An empty Home identity must fail closed")
         XCTAssertNil(resolver("a"))
         profiles.update(saved.settingHomeUserBinding(nil, forPlexAccount: "a"))
-        // Deliberately inspect the real hub before ensurePlexIdentityForActiveProfile clears the override.
         XCTAssertNil(model.resolvedToken(for: "a"), "Unbinding cannot relabel the last managed token as owner")
         XCTAssertNil(resolver("a"))
         model.ensurePlexIdentityForActiveProfile()
@@ -509,17 +502,13 @@ final class PlexHomeUsersModelTests: XCTestCase {
 
     func testResolvedTokenFallsBackToAdminTokenWithoutOverride() throws {
         let (model, _, _) = try makeModel(accountIDs: ["a"])
-        // No override yet → the stored admin token is used.
         XCTAssertEqual(model.resolvedToken(for: "a"), "admin-a")
-        // Unknown account → nil.
         XCTAssertNil(model.resolvedToken(for: "missing"))
     }
 
     func testCancelPINWithoutAlternateProfileClearsInsteadOfSwitching() throws {
         var switched: [String] = []
         let (model, _, _) = try makeModel(accountIDs: ["a"], switchProfile: { switched.append($0) })
-        // With only the default profile, cancel can't switch away — it clears
-        // overrides instead and never calls switchProfile.
         model.cancelPlexPIN()
         XCTAssertTrue(switched.isEmpty)
         XCTAssertNil(model.pendingPlexPINRequest)
@@ -550,7 +539,6 @@ final class PlexHomeUsersModelTests: XCTestCase {
 
     func testForgetAccountIsSafeForUnknownID() throws {
         let (model, _, _) = try makeModel(accountIDs: ["a"])
-        // Should not crash and should leave token resolution intact for others.
         model.forgetAccount("missing")
         XCTAssertEqual(model.resolvedToken(for: "a"), "admin-a")
     }
@@ -1091,8 +1079,6 @@ final class PlexHomeUsersModelTests: XCTestCase {
 
     // MARK: Generation-guard regression (stale background-refresh race)
 
-    /// Drains queued main-actor work so a `Task { … }` spawned by the model runs to
-    /// completion. Deterministic on the single-threaded main actor.
     private func drainMainActor(_ iterations: Int = 200) async {
         for _ in 0..<iterations { await Task.yield() }
     }
@@ -1109,7 +1095,6 @@ final class PlexHomeUsersModelTests: XCTestCase {
         model.ensurePlexIdentityForActiveProfile()
     }
 
-    /// Authenticates an unprotected user so a later re-scope has a live identity.
     private func installUnprotectedOverride(
         _ model: PlexHomeUsersModel,
         accountID: String,
@@ -1128,20 +1113,11 @@ final class PlexHomeUsersModelTests: XCTestCase {
         await drainMainActor()
     }
 
-    /// A background token refresh whose profile was switched out from under it (the
-    /// identity generation moved during its network window) must NOT re-install the
-    /// old Home-user's token — the staleness guard drops the confirming write.
     func testStaleBackgroundRefreshDoesNotOverwriteNewerIdentity() async throws {
         let (model, _, profiles) = try makeModel(accountIDs: ["a"])
-        // 1) Establish a live override for "old" (generation now > 0, override present).
         await installUnprotectedOverride(model, accountID: "a", userID: "old", token: "tok-old")
         XCTAssertEqual(model.resolvedToken(for: "a"), "tok-old")
 
-        // 2) Re-scope to a DIFFERENT unprotected user, and — mid-refresh, from inside
-        //    the injected server-token resolve (which runs right before the guarded
-        //    write) — simulate the active profile's binding being dropped. That bumps
-        //    the identity generation, so the in-flight refresh's captured generation
-        //    goes stale.
         model.plexHomeUsersFetch = { _, _ in
             [PlexHomeUser(id: "new", name: "new", requiresPIN: false)]
         }
@@ -1156,14 +1132,10 @@ final class PlexHomeUsersModelTests: XCTestCase {
         )
         await drainMainActor()
 
-        // The stale refresh dropped its write: the override is gone (fell back to the
-        // admin token), and the stale "tok-new-STALE" was never installed.
         XCTAssertEqual(model.resolvedToken(for: "a"), "admin-a")
         XCTAssertNotEqual(model.resolvedToken(for: "a"), "tok-new-STALE")
     }
 
-    /// The guard must NOT false-abort the common case: with no interleaving profile
-    /// switch, the background refresh installs/confirms its token normally.
     func testHappyPathRefreshInstallsTokenWhenGenerationStable() async throws {
         let (model, _, profiles) = try makeModel(accountIDs: ["a"])
         model.plexHomeUsersFetch = { _, _ in
@@ -1177,7 +1149,6 @@ final class PlexHomeUsersModelTests: XCTestCase {
         )
         await drainMainActor()
 
-        // Generation was stable through the refresh → the confirming write proceeded.
         XCTAssertEqual(model.resolvedToken(for: "a"), "tok-happy")
     }
 
@@ -1372,8 +1343,6 @@ final class PlexHomeUsersModelTests: XCTestCase {
         }
     }
 
-    /// A failing Home-users fetch is logged (see PlozzLog.auth) but still honours the
-    /// `[]` contract — an empty picker instead of a crash.
     func testPlexHomeUsersReturnsEmptyOnFetchFailure() async throws {
         struct FetchError: Error {}
         let (model, _, _) = try makeModel(accountIDs: ["a"])

@@ -2,9 +2,6 @@ import XCTest
 import CoreModels
 @testable import SeerService
 
-/// Download-progress aggregation from Seerr's `mediaInfo.downloadStatus` and its
-/// propagation onto the mapped `MediaItem`, so the hero can draw a live bar for a
-/// requested title that's still being fetched by Radarr/Sonarr.
 final class SeerDownloadProgressTests: XCTestCase {
     private func availability(_ queue: [SeerDownloadingItem]?) -> MediaRequestAvailability {
         SeerMapper.requestAvailability(from: .init(mediaInfo: .init(status: 3, downloadStatus: queue)))
@@ -40,14 +37,11 @@ final class SeerDownloadProgressTests: XCTestCase {
     }
 
     func testNilWhenSizesUnknown() {
-        // Queued but Radarr/Sonarr hasn't reported a size yet → plain "Downloading".
         XCTAssertNil(availability([.init(size: nil, sizeLeft: nil)]).downloadProgress)
         XCTAssertNil(availability([.init(size: 0, sizeLeft: 0)]).downloadProgress)
     }
 
     func testNilWhenGrabbedButNoBytesYet() {
-        // A just-grabbed item reports sizeLeft ≈ size (≈0%): reads as "Requested",
-        // not a stuck "Downloading 0%".
         XCTAssertNil(availability([.init(size: 100, sizeLeft: 100)]).downloadProgress)
         XCTAssertNil(availability([.init(size: 1000, sizeLeft: 999)]).downloadProgress)
     }
@@ -58,7 +52,6 @@ final class SeerDownloadProgressTests: XCTestCase {
     }
 
     func testAggregatesAcrossItems() {
-        // total 300 bytes, 150 left → 0.5 fetched.
         let p = availability([
             SeerDownloadingItem(size: 100, sizeLeft: 100),
             SeerDownloadingItem(size: 200, sizeLeft: 50)

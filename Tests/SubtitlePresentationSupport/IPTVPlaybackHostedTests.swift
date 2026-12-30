@@ -216,7 +216,6 @@ final class IPTVPlaybackHostedTests: XCTestCase {
             retainRadioCapture(capture.image, name: "live-radio-video-waiting")
             XCTAssertNil(capture.artworkBounds, "Pending video must not display a radio cover.")
             XCTAssertFalse(try radioText(capture).contains("NIGHT SIGNAL"))
-            // Sample unobstructed background above the mobile transport and away from the loading panel.
             let background = stride(from: capture.height / 5, to: capture.height / 3, by: 8).flatMap { y in
                 stride(from: capture.width / 20, to: capture.width / 5, by: 8).map { x in
                     capture.pixel(x: x, y: y).max() ?? 255
@@ -259,7 +258,6 @@ final class IPTVPlaybackHostedTests: XCTestCase {
                 palette: ArtworkColorExtractor.palette(from: radioArtwork()), animate: false, paletteCrossfade: 0
             ).frame(width: capture.image.size.width, height: capture.image.size.height))
             let gradient = try RadioPixels(image: XCTUnwrap(reference.uiImage))
-            // Avoid the native TV card's rounded outermost corners.
             for x in [48, capture.width - 49] {
                 for y in [48, capture.height - 49] {
                     let actual = capture.pixel(x: x, y: y)
@@ -313,7 +311,6 @@ final class IPTVPlaybackHostedTests: XCTestCase {
                 x: bounds.minX * CGFloat(capture.width), y: (1 - bounds.maxY) * CGFloat(capture.height),
                 width: bounds.width * CGFloat(capture.width), height: bounds.height * CGFloat(capture.height)
             ).integral.intersection(CGRect(x: 0, y: 0, width: capture.width, height: capture.height))
-            // Wait for actual caption ink, not merely OCR during its opacity transition.
             let opaque = stride(from: Int(rect.minY), to: Int(rect.maxY), by: 2).contains { y in
                 stride(from: Int(rect.minX), to: Int(rect.maxX), by: 2).contains { x in
                     capture.pixel(x: x, y: y).allSatisfy { $0 > 225 }
@@ -325,7 +322,6 @@ final class IPTVPlaybackHostedTests: XCTestCase {
     }
 
     private func radioArtwork() -> UIImage {
-        // Original test-only station artwork; the listener serves it exclusively on loopback.
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: CGSize(width: 600, height: 600), format: format).image { context in
@@ -526,8 +522,6 @@ final class IPTVPlaybackHostedTests: XCTestCase {
             XCTAssertTrue(retiredPlayers.allSatisfy { $0.currentItem == nil })
             XCTAssertTrue(item.outputs.isEmpty)
         }
-        // Keep retired presentation references alive while the production live
-        // engine opens an authenticated HLS stream in the same process.
         try await play(hls: true, fragmented: true)
         XCTAssertEqual(retiredPlayers.count, 12)
         XCTAssertTrue(retiredPlayers.allSatisfy { $0.currentItem == nil })

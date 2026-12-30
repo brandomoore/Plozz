@@ -3,12 +3,6 @@ import CoreModels
 import MetadataKit
 @testable import ProviderShare
 
-/// Direct tests for the Batch-4 extractions out of `ShareCatalogStore`:
-/// `CatalogConnection` (actor-confined SQLite mechanics) and
-/// `ShareCatalogReadProjection` (pure row/candidate → `MediaItem` mapping). The
-/// full behavior-preservation net is the 305-test `ProviderShareTests` suite;
-/// these add focused, fixture-light coverage of the extracted seams themselves so
-/// the mapper/reconciler policy is testable without a whole catalog.
 final class ShareCatalogDecompositionTests: XCTestCase {
     private func tempDBURL() -> URL {
         FileManager.default.temporaryDirectory
@@ -23,7 +17,6 @@ final class ShareCatalogDecompositionTests: XCTestCase {
 
         let conn = CatalogConnection(url: url)
         XCTAssertTrue(conn.ensureOpen(legacyMetadataMigration: { _ in true }))
-        // Schema is committed and open (not mid-transaction), so this auto-commits.
         XCTAssertTrue(conn.runUpdate("INSERT INTO meta(key, value) VALUES (?, ?);") {
             CatalogConnection.bindText($0, 1, "probe")
             CatalogConnection.bindText($0, 2, "kept")
@@ -32,7 +25,6 @@ final class ShareCatalogDecompositionTests: XCTestCase {
         conn.query("PRAGMA user_version;") { version = Int(CatalogConnection.columnDouble($0, 0)) }
         XCTAssertEqual(version, 4, "extras migration must reach schema version 4")
 
-        // A brand-new connection over the same file sees the committed row.
         let reopened = CatalogConnection(url: url)
         XCTAssertTrue(reopened.ensureOpen(legacyMetadataMigration: { _ in true }))
         var value: String?
@@ -88,8 +80,6 @@ final class ShareCatalogDecompositionTests: XCTestCase {
         rec.title = "Peaky Blinders"
         XCTAssertEqual(ShareCatalogReadProjection.applyEnrichment(typo, rec).title, "Peaky Blinders")
 
-        // A wholly different resolved title (a spin-off that mismatched its parent)
-        // must never rename the show down.
         var spinoff = MediaItem(id: "series:x", title: "Better Call Saul", kind: .series)
         spinoff.seriesID = "series:x"
         var recBad = EnrichmentRecord()
@@ -148,12 +138,6 @@ final class ShareCatalogDecompositionTests: XCTestCase {
         XCTAssertEqual(MetadataQuery(projected).seriesScoped.providerIDs.providerID(.tmdb), "show-tmdb")
     }
 
-    /// The "fallback field" the test above names must actually be populated.
-    ///
-    /// It never was: `fallbackArtworkURL` was only ever set by Jellyfin, and
-    /// spoiler `.placeholder` mode reads exactly that field — so every hidden
-    /// episode on a direct share rendered a blank grey placeholder instead of the
-    /// show's art.
     func testApplyEnrichmentEpisodePopulatesSpoilerSafeFallbackArtwork() {
         var episode = MediaItem(id: "f:s01e01.mkv", title: "Pilot", kind: .episode)
         episode.seriesID = "series:x"
@@ -168,9 +152,6 @@ final class ShareCatalogDecompositionTests: XCTestCase {
         )
     }
 
-    /// `rec` is the series' record, so nothing it contributes is episode-specific.
-    /// Guards the contract `fallbackArtworkURL` documents: never the episode's own
-    /// frame.
     func testApplyEnrichmentNeverPutsEpisodeOwnArtInTheFallbackField() {
         var episode = MediaItem(id: "f:s01e01.mkv", title: "Pilot", kind: .episode)
         episode.seriesID = "series:x"

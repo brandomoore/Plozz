@@ -2,9 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeatureHomeCore
 
-/// Feature B: the unified Watchlist row merges every `WatchlistProviding`
-/// account (cross-provider / cross-server) and degrades gracefully when an
-/// account can't express a watchlist.
 @MainActor
 final class HomeAggregatorWatchlistTests: XCTestCase {
     func testWatchlistMergesAndTagsAcrossWatchlistProviders() async {
@@ -17,7 +14,6 @@ final class HomeAggregatorWatchlistTests: XCTestCase {
 
         let content = await HomeAggregator().content(from: accounts)
 
-        // Round-robin interleave across servers, each row source-tagged.
         XCTAssertEqual(content.watchlist.map(\.id), ["a-w1", "b-w1", "a-w2"])
         XCTAssertEqual(content.watchlist.first?.sourceAccountID, "acct-a")
         XCTAssertEqual(content.watchlist[1].sourceAccountID, "acct-b")
@@ -53,7 +49,6 @@ final class HomeAggregatorWatchlistTests: XCTestCase {
     }
 }
 
-/// A provider that also conforms to `WatchlistProviding`.
 private final class WatchlistStub: MediaProvider, WatchlistProviding, @unchecked Sendable {
     let kind: ProviderKind = .jellyfin
     let session: UserSession
@@ -89,7 +84,6 @@ private final class WatchlistStub: MediaProvider, WatchlistProviding, @unchecked
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
 }
 
-/// A provider with no watchlist capability.
 private final class PlainStub: MediaProvider, @unchecked Sendable {
     let kind: ProviderKind = .plex
     let session = UserSession(

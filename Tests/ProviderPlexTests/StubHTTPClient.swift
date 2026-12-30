@@ -6,8 +6,6 @@ import Synchronization
 import FoundationNetworking
 #endif
 
-/// Configurable `HTTPClient` test double matching by path suffix, mirroring the
-/// ProviderJellyfin test stub.
 final class StubHTTPClient: HTTPClient {
     struct Stub {
         var status: Int = 200
@@ -53,7 +51,6 @@ final class StubHTTPClient: HTTPClient {
         }
     }
 
-    /// Adds a sequence of responses returned in order for `suffix` (for polling).
     func stubSequence(pathSuffix: String, jsons: [String]) {
         state.withLock {
             $0.queues[pathSuffix, default: []].append(
@@ -75,21 +72,18 @@ final class StubHTTPClient: HTTPClient {
         }
     }
 
-    /// All query items sent for the most recent request whose path ends in `suffix`.
     func queryItems(forPathSuffix suffix: String) -> [URLQueryItem]? {
         state.withLock {
             $0.requests.last { $0.endpoint.path.hasSuffix(suffix) }?.endpoint.queryItems
         }
     }
 
-    /// The method of the most recent request whose path ends in `suffix`.
     func method(forPathSuffix suffix: String) -> HTTPMethod? {
         state.withLock {
             $0.requests.last { $0.endpoint.path.hasSuffix(suffix) }?.endpoint.method
         }
     }
 
-    /// The base URL (host) of the most recent request whose path ends in `suffix`.
     func baseURL(forPathSuffix suffix: String) -> URL? {
         state.withLock {
             $0.requests.last { $0.endpoint.path.hasSuffix(suffix) }?.baseURL

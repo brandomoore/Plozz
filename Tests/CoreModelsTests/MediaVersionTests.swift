@@ -1,8 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests for the `MediaVersion` value type, its labels, device-compatibility
-/// prediction, and the smart "recommended selection" used as the picker default.
 final class MediaVersionTests: XCTestCase {
 
     func testVersionDisplayIsIndependentOfSelectionAndDefaultsToStandard() throws {
@@ -94,8 +92,6 @@ final class MediaVersionTests: XCTestCase {
                        ["4K", "Dolby Vision", "Dolby Digital+", "Dolby Atmos"])
         XCTAssertEqual(dovi.technicalBadges[1].detail, "HDR10")
 
-        // A 720p SDR stereo version should emit just 720p · SDR — no audio
-        // headline, no HDR badges, and channels < 6 are not surfaced.
         let sd = MediaVersion(
             id: "2",
             width: 1280,
@@ -127,15 +123,9 @@ final class MediaVersionTests: XCTestCase {
         XCTAssertTrue(derived.displayLabel?.contains("HDR10") == true)
         XCTAssertTrue(derived.displayLabel?.contains("12 GB") == true)
 
-        // A name that names a source-quality token now surfaces that token (the
-        // edition/source recovery the picker needs) rather than echoing the raw
-        // release string verbatim.
         XCTAssertEqual(MediaVersion(id: "2", name: "Bluray Remux").displayLabel, "Remux")
-        // A name with no recognised edition/source/quality still falls back whole.
         XCTAssertEqual(MediaVersion(id: "2b", name: "Server Copy").displayLabel, "Server Copy")
 
-        // No facts and no name: displayLabel is nil — the caller supplies its
-        // own "Version" copy fallback rather than us baking English in here.
         XCTAssertNil(MediaVersion(id: "3").displayLabel)
     }
 
@@ -896,14 +886,11 @@ final class MediaVersionTests: XCTestCase {
     }
 
     func testCompatibilityDirectPlayForSupportedH264AAC() {
-        // h264 + SDR + AAC is universally decodable on any Apple TV 4K.
         let v = MediaVersion(id: "1", height: 1080, videoCodec: "h264", videoRange: "SDR", audioCodec: "aac")
         XCTAssertEqual(v.compatibility(with: .default), .directPlay)
     }
 
     func testCompatibilityTranscodeWhenHDRUnsupported() {
-        // Dolby Vision falls outside the default native profile. The provider or
-        // Plozzigen may still handle it without a server transcode.
         let dovi = MediaVersion(id: "1", height: 2160, videoCodec: "hevc", videoRange: "DOVI", audioCodec: "aac")
         XCTAssertEqual(dovi.compatibility(with: .default), .transcode)
 
@@ -935,7 +922,6 @@ final class MediaVersionTests: XCTestCase {
     }
 
     func testRecommendedSelectionPrefersDirectPlayUHDWhenCapable() {
-        // Usable HDR and higher resolution favor this supported input.
         let versions = [
             MediaVersion(id: "4k", height: 2160, videoCodec: "hevc", videoRange: "DOVI", audioCodec: "aac"),
             MediaVersion(id: "1080", height: 1080, videoCodec: "h264", videoRange: "SDR", audioCodec: "aac")
@@ -944,7 +930,6 @@ final class MediaVersionTests: XCTestCase {
     }
 
     func testRecommendedSelectionFallsBackToServerDefaultWhenNoneDirectPlay() {
-        // Device can't HEVC-decode anything offered → fall back to server default.
         let caps = MediaCapabilities(supportsHEVC: false)
         let versions = [
             MediaVersion(id: "a", height: 2160, videoCodec: "hevc", videoRange: "SDR", audioCodec: "aac"),

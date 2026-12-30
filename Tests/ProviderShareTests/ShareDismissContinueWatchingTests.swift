@@ -1,12 +1,6 @@
 import XCTest
 @testable import ProviderShare
 
-/// Covers taking a network-share title off Continue Watching.
-///
-/// A share's watch state is Plozz's own — there is no server to tell and no other
-/// client to disagree — so hiding a title need not cost the viewer their place.
-/// That is the behaviour a managed server only gets when it happens to have a
-/// dismissal action of its own.
 final class ShareDismissContinueWatchingTests: XCTestCase {
 
     private let played = Date(timeIntervalSince1970: 1_000)
@@ -30,14 +24,10 @@ final class ShareDismissContinueWatchingTests: XCTestCase {
         XCTAssertTrue(record(dismissedAt: later).isDismissedFromContinueWatching)
     }
 
-    /// The position survives the dismissal — that is the whole point.
     func testTheViewersPlaceIsKept() {
         XCTAssertEqual(record(dismissedAt: later).position, 600)
     }
 
-    /// Playing it again is the viewer changing their mind, and it un-hides the
-    /// title on its own: the record simply becomes newer than the dismissal, so
-    /// nothing has to remember to undo anything.
     func testAPlayAfterTheDismissalBringsItBack() {
         let dismissedThenPlayed = ShareWatchStore.Record(
             position: 900,
@@ -49,7 +39,6 @@ final class ShareDismissContinueWatchingTests: XCTestCase {
         XCTAssertFalse(dismissedThenPlayed.isDismissedFromContinueWatching)
     }
 
-    /// An out-of-order drain of an OLDER play must not resurrect it.
     func testAnOlderPlayDrainingLateDoesNotBringItBack() {
         let stale = ShareWatchStore.Record(
             position: 300,
@@ -61,7 +50,6 @@ final class ShareDismissContinueWatchingTests: XCTestCase {
         XCTAssertTrue(stale.isDismissedFromContinueWatching)
     }
 
-    /// Records written before dismissal existed decode as never dismissed.
     func testLegacyRecordsDecodeAsNotDismissed() throws {
         let legacy = #"{"position":600,"played":false,"updatedAt":1000,"duration":5400}"#
         let decoded = try JSONDecoder().decode(

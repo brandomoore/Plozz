@@ -464,15 +464,6 @@ final class PropfindXMLParserTests: XCTestCase {
     }
 
     func testExternalEntityIsNeverResolved() {
-        // A DOCTYPE declaring an external SYSTEM entity that, if resolved,
-        // would attempt to fetch a URL. This module disables external
-        // entity resolution two ways (`shouldResolveExternalEntities =
-        // false` and an explicit `resolveExternalEntityName` override
-        // returning `nil`), so this must never trigger any I/O. We can't
-        // directly assert "no network call happened" in a unit test, but we
-        // can assert the parse completes deterministically (fails cleanly
-        // as unparsable/undefined-entity, rather than hanging or crashing)
-        // and does not silently substitute fetched content into an entry.
         let xml = """
         <?xml version="1.0"?>
         <!DOCTYPE multistatus [<!ENTITY xxe SYSTEM "https://attacker.example.invalid/xxe">]>
@@ -483,18 +474,10 @@ final class PropfindXMLParserTests: XCTestCase {
           </D:response>
         </D:multistatus>
         """
-        // Whatever the outcome (parse failure due to the unresolved entity,
-        // or a parse that treats the reference as empty), it must not throw
-        // an error that reveals fetched external content, and must complete
-        // promptly (this test itself has XCTest's default timeout as an
-        // implicit hang-detector).
         do {
             let entries = try PropfindXMLParser.parse(data: data(xml), root: root, requestPath: "/dav/movies")
             XCTAssertTrue(entries.allSatisfy { !$0.resolvedPath.contains("attacker.example.invalid") })
         } catch {
-            // A parse failure for the unresolved entity is an acceptable,
-            // safe outcome — the key property is that no external fetch
-            // occurred and no attacker-controlled content was substituted.
         }
     }
 }

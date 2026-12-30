@@ -1,8 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Coverage for the media-share scan status model that drives the Home
-/// "Updating library…" banner and the Settings last-scanned line.
 @MainActor
 final class ShareScanStatusModelTests: XCTestCase {
     func testReachabilityDoesNotInferHealthFromCachedCatalogOrScanProgress() {
@@ -80,8 +78,6 @@ final class ShareScanStatusModelTests: XCTestCase {
         XCTAssertEqual(
             state?.phase,
             LocalizedStringResource("shareScan.phase.updating", defaultValue: "Updating library"))
-        // `done` is left-padded (figure space) to the width of `total` for a stable
-        // pill width — 50 → "\u{2007}50" against a 3-digit total.
         XCTAssertEqual(state?.progressDetail, .enriching(done: "\u{2007}50", total: 200))
 
         model.enrichFinished(shareID: "s1")
@@ -89,8 +85,6 @@ final class ShareScanStatusModelTests: XCTestCase {
     }
 
     func testEnrichProgressDetailStaysFixedWidthAsCounterClimbs() {
-        // The whole point of the padding: every "N of M" string is the same length
-        // through a pass, so the pill can't jitter as the counter flies.
         let model = ShareScanStatusModel()
         model.scanStarted(shareID: "s1", name: "NAS")
         model.scanFinished(shareID: "s1")
@@ -107,11 +101,6 @@ final class ShareScanStatusModelTests: XCTestCase {
     }
 
     func testOverlappingScanAndEnrichReportTheCountablePass() {
-        // The two passes are NOT sequential on an established share: a rescan
-        // starts while the previous enrichment backlog is still draining. The
-        // old rule named the walk and hid enrichment entirely — so the user was
-        // told the one thing that has no finish line. Now the label covers both
-        // and the numbers come from whichever pass can actually measure itself.
         let model = ShareScanStatusModel()
         model.scanStarted(shareID: "s1", name: "NAS")
         model.enrichStarted(shareID: "s1", total: 900)
@@ -129,7 +118,6 @@ final class ShareScanStatusModelTests: XCTestCase {
         XCTAssertEqual(state?.fraction, state?.enrichFraction,
                        "the bar follows the same pass as the numbers under it")
 
-        // Enrichment done, walk still going: fall back to the walk's own measure.
         model.enrichFinished(shareID: "s1")
         let walking = model.state(forShareID: "s1")
         XCTAssertEqual(walking?.progressDetail, .foldersAndItems(folders: 1204, items: 8930))
@@ -186,16 +174,12 @@ final class ShareScanStatusModelTests: XCTestCase {
         let model = ShareScanStatusModel()
         let reporter = model.reporter()
         reporter.scanStarted("s1", "NAS")
-        // Reporter hops onto the main actor asynchronously; yield until it lands.
         for _ in 0..<20 where !model.isAnyBusy { await Task.yield() }
         XCTAssertTrue(model.isAnyBusy)
         XCTAssertEqual(model.state(forShareID: "s1")?.name, "NAS")
     }
 
     func testReporterDeliversFullLifecycleInOrder() async {
-        // Every event routes through one serialized stream, so a whole
-        // scan→enrich lifecycle applies in order and ends cleanly (no stuck banner,
-        // last-scanned stamped) even though the events are fired back-to-back.
         let model = ShareScanStatusModel()
         let r = model.reporter()
         r.scanStarted("s1", "NAS")
@@ -357,8 +341,6 @@ final class ShareScanStatusModelTests: XCTestCase {
     func testDisplayNameNeverBlankWhenEnrichBeatsANamedScanStart() {
         let model = ShareScanStatusModel()
         model.enrichStarted(shareID: "s1", total: 10)
-        // CoreModels retains the empty provider name as facts. CoreUI supplies
-        // the localized "Media library" fallback at render time.
         XCTAssertEqual(model.state(forShareID: "s1")?.name, "")
     }
 
@@ -392,7 +374,6 @@ final class ShareScanStatusModelTests: XCTestCase {
         )
         XCTAssertEqual(model.state(forShareID: "s1")?.fraction, 0.5)
 
-        // A deep subtree lands: the raw estimate drops to 50/250 = 0.2.
         model.scanProgress(
             shareID: "s1", directoriesScanned: 50, directoriesPending: 200, itemsFound: 100
         )
@@ -451,7 +432,6 @@ final class ShareScanStatusModelTests: XCTestCase {
 
         let expectation = expectation(description: "frontier progress applied")
         Task { @MainActor in
-            // The model applies reported events through a serialized stream pump.
             while model.state(forShareID: "s1")?.directoriesPending != 70 {
                 await Task.yield()
             }

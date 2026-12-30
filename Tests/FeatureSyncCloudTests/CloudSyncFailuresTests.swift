@@ -49,7 +49,6 @@ final class CloudSyncFailuresTests: XCTestCase {
         let record = CKRecord.ID(recordName: "profile", zoneID: zone)
         failures.record(CKError(.invalidArguments), for: .saveRecord(record))
 
-        // A completion callback, even with no engine-pending changes, is not an acknowledgement.
         XCTAssertEqual(failures.phase(hasPendingChanges: false), .error)
         failures.record(nil, for: .fetchZone(zone))
         failures.record(nil, for: .fetchDatabase)

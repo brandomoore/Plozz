@@ -117,7 +117,6 @@ final class HomeMetadataPerformanceTests: XCTestCase {
             }
         }
 
-        // Change the last credit of the last item, not an ID or an early title field.
         var changed = fixture.snapshots[0]
         changed[changed.count - 1].people[31].biography = "Updated final credit biography"
         await fixture.provider.replaceItems(changed)
@@ -452,8 +451,6 @@ final class HomeMetadataPerformanceTests: XCTestCase {
             return maximumMicroseconds
         }
         do {
-            // Arm before publication starts. Queue delay includes executor/OS
-            // scheduling, not just equality, and is not a presented-frame metric.
             try await Self.waitUntil { samples.value > 0 }
             var counters = try await operation()
             sampler.cancel()
@@ -502,7 +499,8 @@ final class HomeMetadataPerformanceTests: XCTestCase {
             )
         }
         let data = try JSONEncoder().encode(items)
-        // Independent decodes prevent Array/String storage identity from hiding deep comparisons.
+        // Shared array or string storage can bypass deep comparisons, so decode the two
+        // inputs independently.
         return try (0..<2).map { _ in try JSONDecoder().decode([MediaItem].self, from: data) }
     }
 
@@ -670,8 +668,6 @@ final class HomeMetadataPerformanceTests: XCTestCase {
         let update: Int
         let probe: RowProbe
 
-        // The harness advances this revision on every update; compare rich values
-        // inside the production row, not a second time in this fixture's root.
         static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.update == rhs.update && lhs.probe === rhs.probe
         }

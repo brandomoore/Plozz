@@ -4,12 +4,6 @@ import FeatureAuth
 import MediaTransportCore
 @testable import AppShell
 
-/// Unit tests for ``MediaShareRuntimeFacet`` — the media-share runtime facet split
-/// out of ``AppState``. Cover the facet's own deterministic behavior: the active
-/// share set is recomputed to the media-share accounts in the resolved active set,
-/// a bare/unknown rescan is a safe no-op, and the network-file resolver forwards to
-/// the runtime. The full scan/enrich reporting path stays covered by the media-share
-/// suites through AppState.
 @MainActor
 final class MediaShareRuntimeFacetTests: XCTestCase {
 
@@ -50,9 +44,6 @@ final class MediaShareRuntimeFacetTests: XCTestCase {
         return (facet, hub)
     }
 
-    /// Builds a facet backed by a spy runtime that records every `revision:` pushed
-    /// to `setPreferredAccountKeys`, so a test can assert the monotonic-revision input
-    /// the runtime's stale-out-of-order guard relies on.
     private func makeFacetWithSpy() -> (MediaShareRuntimeFacet, SpyShareRuntime) {
         let store = AccountStore(secureStore: InMemorySecureStore())
         let profiles = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
@@ -66,8 +57,6 @@ final class MediaShareRuntimeFacetTests: XCTestCase {
         return (facet, spy)
     }
 
-    /// Polls `condition` until true or the timeout elapses, yielding between checks so
-    /// the fire-and-forget `Task { await runtime.setPreferredAccountKeys(...) }` can run.
     @discardableResult
     private func waitUntil(timeout: TimeInterval = 5, _ condition: () async -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
@@ -85,19 +74,15 @@ final class MediaShareRuntimeFacetTests: XCTestCase {
         let jellyfin = account(id: "jf-1", provider: .jellyfin)
         let all = [share, otherShare, jellyfin]
 
-        // Only share-1 and the (non-share) jf-1 are "active"; the result must be
-        // just the media-share subset of the active set → share-1.
         facet.setActiveShareAccounts(["share-1", "jf-1"], accounts: all)
         XCTAssertEqual(facet.activeShareAccounts, ["share-1"])
 
-        // A later empty active set clears it.
         facet.setActiveShareAccounts([], accounts: all)
         XCTAssertTrue(facet.activeShareAccounts.isEmpty)
     }
 
     func testRescanUnknownOrNonShareAccountIsANoOp() {
         let (facet, hub) = makeFacet()
-        // No accounts loaded → unknown id is a safe no-op (must not crash).
         facet.rescanShare(accountID: "missing")
         _ = hub  // hub has no accounts; nothing to assert beyond no crash.
         XCTAssertTrue(facet.activeShareAccounts.isEmpty)
@@ -105,16 +90,9 @@ final class MediaShareRuntimeFacetTests: XCTestCase {
 
     func testNetworkFileResolverIsAccessible() {
         let (facet, _) = makeFacet()
-        // Smoke test: the resolver forwards to the runtime and is reachable without
-        // touching AppState (single-owner instance lives on the runtime).
         _ = facet.networkFileResolver
     }
 
-    /// Successive `setActiveShareAccounts` calls push STRICTLY INCREASING revisions to
-    /// the runtime — the monotonic input the runtime's stale-out-of-order propagation
-    /// guard depends on so a slow, superseded update can't overwrite a newer active
-    /// set. Exercised across a shrink (2 → 1 shares) then a grow (1 → 2) to prove the
-    /// revision keeps climbing regardless of whether the set itself grows or shrinks.
     func testSetActiveShareAccountsPushesStrictlyIncreasingRevisions() async {
         let (facet, spy) = makeFacetWithSpy()
         let shareA = account(id: "share-a", provider: .mediaShare)
@@ -128,10 +106,6 @@ final class MediaShareRuntimeFacetTests: XCTestCase {
         let sawAll = await waitUntil { spy.revisionCount() == 3 }
         XCTAssertTrue(sawAll, "each setActiveShareAccounts should push one preferred-keys update")
 
-        // The three fire-and-forget propagation Tasks may DELIVER out of order, but the
-        // revision VALUES assigned synchronously per call must be strictly increasing
-        // and distinct — that monotonic value is exactly what the runtime's
-        // stale-out-of-order guard keys off to reject a superseded update.
         let revisions = spy.recordedRevisions()
         XCTAssertEqual(revisions.count, 3)
         XCTAssertEqual(Set(revisions).count, 3, "each call must push a DISTINCT revision")
@@ -140,7 +114,6 @@ final class MediaShareRuntimeFacetTests: XCTestCase {
             XCTAssertLessThan(earlier, later, "revisions must be strictly increasing (monotonic guard input)")
         }
         XCTAssertEqual(sorted, [1, 2, 3], "revisions start at 1 and increment by one per call")
-        // And the observable active set still reflects the final call.
         XCTAssertEqual(facet.activeShareAccounts, ["share-a", "share-b"])
     }
 
@@ -148,11 +121,6 @@ final class MediaShareRuntimeFacetTests: XCTestCase {
 
 // MARK: - Test doubles
 
-/// A spy ``MediaShareRuntime`` that records every `revision:` passed to
-/// `setPreferredAccountKeys`, so a test can assert the facet's monotonic-revision
-/// contract without standing up the real catalog/transport runtime. Everything else
-/// is an inert stub — the facet only drives `configure` (fire-and-forget) and
-/// `setPreferredAccountKeys` in these tests.
 private final class SpyShareRuntime: MediaShareRuntime, @unchecked Sendable {
     private let lock = NSLock()
     private var revisions: [UInt64] = []
@@ -182,7 +150,6 @@ private final class SpyShareRuntime: MediaShareRuntime, @unchecked Sendable {
     }
 }
 
-/// Inert network-file resolver for the spy runtime; never invoked by these tests.
 private struct StubNetworkFileResolver: MediaTransportNetworkFileResolving {
     func resolve(_ locator: NetworkFileLocator) async throws -> MediaTransportResolvedSource {
         throw CancellationError()

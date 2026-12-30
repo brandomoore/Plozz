@@ -2,18 +2,6 @@ import XCTest
 import CoreModels
 @testable import AppShell
 
-/// Fan-out parity for the **eager identity index** seam (Angle B): proves the
-/// real ``WatchMutationFactory`` (the fan-out the action coordinator and the
-/// player both call) derives **exactly** the index snapshot's target set, so a
-/// title played from any surface converges on every server the detail picker
-/// would show — origin-agnostic and N-account complete.
-///
-/// The integration contract on this branch: every read surface stamps
-/// `item.sources`/`additionalSources` from the shared ``IdentityIndexSnapshot``
-/// before building the mutation, after which the factory's targets equal the
-/// snapshot's set. These tests build the snapshot through the real
-/// ``IdentityIndex`` actor (faithful identity keying) and feed
-/// `snapshot.sourceRefs(for:)` into the factory exactly as the app does.
 final class WatchFanOutParityTests: XCTestCase {
     private func movie(_ id: String, account: String, tmdb: String = "438631") -> MediaItem {
         MediaItem(
@@ -30,11 +18,6 @@ final class WatchFanOutParityTests: XCTestCase {
         SourceServerInfo(providerKind: kind)
     }
 
-    /// Same movie on Jellyfin + Plex: the factory's targets equal the index
-    /// snapshot's targets whether the watch originates from the Plex copy or the
-    /// Jellyfin copy. This is the core "same set regardless of entry path" claim,
-    /// proven against the REAL factory and a REAL index snapshot — and proven for
-    /// BOTH origins (the Plex-as-destination leg that was the live bug).
     func testFactoryTargetsEqualSnapshotTargetsBothOrigins() async {
         let index = IdentityIndex()
         await index.ingest([movie("jf-1", account: "jf")], accountID: "jf", serverInfo: server(.jellyfin))
@@ -60,8 +43,6 @@ final class WatchFanOutParityTests: XCTestCase {
         }
     }
 
-    /// N-account (managed providers plus a filesystem share): the played-toggle
-    /// mutation reaches every matching copy with no provider-specific fan-out.
     func testPlayedToggleCarriesAllKnownAccounts() async {
         let index = IdentityIndex()
         await index.ingest([movie("1", account: "jf-mine")], accountID: "jf-mine", serverInfo: server(.jellyfin))
@@ -84,9 +65,6 @@ final class WatchFanOutParityTests: XCTestCase {
         )
     }
 
-    /// Cold / unknown item: the index has never seen this title, so the fan-out
-    /// still converges on the origin server (fail-toward-writing — never drop the
-    /// write just because the index is cold or the title is genuinely single-source).
     func testUnknownItemStillTargetsItsOwnServer() async {
         let index = IdentityIndex()
         let snapshot = await index.snapshot() // empty
@@ -116,7 +94,6 @@ final class WatchFanOutParityTests: XCTestCase {
         )
         episode.sources = [
             MediaSourceRef(accountID: "smb", itemID: "s2e5", providerKind: .mediaShare),
-            // Regression: show-level IDs had attached S1E1 as a peer of S2E5.
             MediaSourceRef(accountID: "smb", itemID: "s1e1", providerKind: .mediaShare)
         ]
 
@@ -133,9 +110,6 @@ final class WatchFanOutParityTests: XCTestCase {
         )
     }
 
-    /// playbackStop (the player's convergence path) is likewise origin-agnostic:
-    /// a finish from the Plex copy and from the Jellyfin copy converge on the same
-    /// complete set, sourced from the index snapshot.
     func testPlaybackStopFanOutIsIdenticalAcrossOrigins() async {
         let index = IdentityIndex()
         await index.ingest([movie("jf-9", account: "jf")], accountID: "jf", serverInfo: server(.jellyfin))
@@ -161,11 +135,6 @@ final class WatchFanOutParityTests: XCTestCase {
         XCTAssertEqual(fromPlex, ["jf:jf-9", "plex:px-9"])
     }
 
-    /// Regression for the live origin-drop bug (Brandon, build 684): a Continue-
-    /// Watching tile carries no `item.sources`, and a COLD / partially-warm index
-    /// knew the title only on a DIFFERENT account than the one actually played.
-    /// The factory must STILL include the origin server (you watched it there) —
-    /// never let a partial index silently replace it.
     func testOriginAlwaysTargetedEvenWhenIndexKnowsOnlyAnotherAccount() {
         let origin = MediaItem(
             id: "420",
@@ -175,7 +144,6 @@ final class WatchFanOutParityTests: XCTestCase {
             providerIDs: ["Imdb": "tt6718170"],
             sourceAccountID: "remote-plex"
         )
-        // Partial index union: title known ONLY on a different account.
         let additional = [MediaSourceRef(accountID: "local-plex", itemID: "6950", providerKind: .plex)]
         let targets = Set(
             WatchMutationFactory.targets(
@@ -191,13 +159,6 @@ final class WatchFanOutParityTests: XCTestCase {
         XCTAssertTrue(targets.contains("local-plex:6950"))
     }
 
-    /// Locks the origin-providerKind dedup seam (regression for 000c9ab): the
-    /// origin is appended FIRST and dedup is first-wins, so its `providerKind`
-    /// must be resolved up front from the item's own sources ∪ the warm snapshot.
-    /// When the snapshot knows the origin's kind the origin target must CARRY it
-    /// (not nil); when the origin is absent from every source (cold index) it must
-    /// stay nil but still be present. Without this the enriched same-account entry
-    /// is dedup-dropped and the kind is silently lost.
     func testOriginTargetKeepsProviderKindFromWarmSnapshot() {
         let origin = MediaItem(
             id: "origin-item",
@@ -207,7 +168,6 @@ final class WatchFanOutParityTests: XCTestCase {
             providerIDs: ["Tmdb": "438631"],
             sourceAccountID: "origin"
         )
-        // Warm snapshot knows the origin account's kind (.jellyfin) plus peers.
         let warm = [
             MediaSourceRef(accountID: "origin", itemID: "origin-item", providerKind: .jellyfin),
             MediaSourceRef(accountID: "plex", itemID: "plex-item", providerKind: .plex)
@@ -224,7 +184,6 @@ final class WatchFanOutParityTests: XCTestCase {
         )
         XCTAssertEqual(warmTargets.first { $0.accountID == "plex" }?.providerKind, .plex)
 
-        // Cold index: origin absent from every source ⇒ kind genuinely unknown.
         let coldTargets = WatchMutationFactory.targets(
             for: origin,
             primaryAccountID: "origin",
@@ -235,11 +194,6 @@ final class WatchFanOutParityTests: XCTestCase {
         XCTAssertNil(coldOrigin?.providerKind, "Cold origin (absent from sources) yields nil kind")
     }
 
-    /// A movie / series mutation persists the title's identities and is marked
-    /// `expansionPending`, so a drain re-resolves the index union as it warms (the
-    /// warm-race fix). A genuinely id-less, year-less title carries no identities
-    /// and stays non-pending (nothing to index-match), preserving single-source
-    /// convergence.
     func testMovieMutationCarriesIdentitiesAndExpansionPending() {
         let strong = MediaItem(
             id: "420", title: "Mario", kind: .movie, productionYear: 2023,

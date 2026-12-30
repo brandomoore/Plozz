@@ -1,19 +1,12 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests for the shared cross-server identity / merge core that Home, aggregated
-/// Library browse and Search all rely on: identity safety rules, the union-find
-/// merge (and the per-server `sources` it builds), the most-recent-wins unified
-/// watch-state, the cross-source best-option default, and the `MediaItem`
-/// retargeting helpers that make a merged card play from any server.
 final class MediaItemIdentityTests: XCTestCase {
     private func movie(_ id: String, title: String, year: Int? = nil, ids: [String: String] = [:]) -> MediaItem {
         MediaItem(id: id, title: title, kind: .movie, productionYear: year, providerIDs: ids)
     }
 
     func testExternalIDSuppressesTitleKey() {
-        // An item with a strong external id must NOT also emit a title key, so a
-        // bad-year live-action remake can't bridge to an anime by title+year.
         let item = movie("m", title: "Dune", year: 2021, ids: ["Tmdb": "438631"])
         let identities = MediaItemIdentity.identities(for: item)
         XCTAssertEqual(identities, [.external(source: "tmdb", value: "438631")])
@@ -300,7 +293,6 @@ final class MediaItemMergerTests: XCTestCase {
     }
 
     func testTransitiveMergeViaSharedID() {
-        // a~b via Tmdb, b~c via Imdb → all three collapse into one card.
         let a = movie("a", account: "s1", ids: ["Tmdb": "42"])
         let b = movie("b", account: "s2", ids: ["Tmdb": "42", "Imdb": "tt7"])
         let c = movie("c", account: "s3", ids: ["Imdb": "tt7"])
@@ -346,7 +338,6 @@ final class MediaItemMergerTests: XCTestCase {
     }
 
     func testUnifiedStateNewestUnwatchedBeatsOlderPlayed() {
-        // Watched on A long ago, then re-opened & un-watched on B more recently.
         let played = source("a", played: true, lastPlayed: Date(timeIntervalSince1970: 100))
         let unwatched = source("b", resume: 30, lastPlayed: Date(timeIntervalSince1970: 300))
         let unified = MediaItemMerger.unifiedWatchState(from: [played, unwatched])
@@ -378,7 +369,6 @@ final class MediaItemMergerTests: XCTestCase {
     }
 
     func testMergeSurfacesProgressFromAlternateServer() {
-        // Primary (plex) is untouched; the alternate (jelly) has fresh progress.
         let plex = movie("p", account: "plex", ids: ["Tmdb": "42"])
         let jelly = movie("j", account: "jelly", ids: ["Tmdb": "42"],
                           resume: 240, lastPlayed: Date(timeIntervalSince1970: 500))
@@ -395,7 +385,6 @@ final class CrossSourceSelectorTests: XCTestCase {
 
     private let h264 = MediaVersion(id: "v", height: 1080, videoCodec: "h264", videoRange: "SDR", audioCodec: "aac")
     private func uhdTranscode() -> MediaVersion {
-        // 4K HEVC Dolby Vision — transcodes on a default (non-DoVi) device.
         MediaVersion(id: "uhd", height: 2160, videoCodec: "hevc", videoRange: "DOVI", audioCodec: "aac")
     }
 
@@ -428,7 +417,6 @@ final class CrossSourceSelectorTests: XCTestCase {
     }
 
     func testMirroredFilePrefersPrimaryDeterministically() {
-        // Identical file on two servers → primary (first) wins the tie.
         let pick = CrossSourceSelector.bestSelection(
             from: [source("primary", versions: [h264]), source("mirror", versions: [h264])],
             capabilities: .default
@@ -443,10 +431,6 @@ final class CrossSourceSelectorTests: XCTestCase {
     // MARK: - Origin-aware selection (soft tie-break)
 
     func testOriginPreferenceDoesNotOverrideQuality() {
-        // The origin (library tile) server holds only a 720p file; another server
-        // (equal locality) holds a 1080p Direct Play. Origin preference is a SOFT
-        // tie-break — it must NOT drag playback down to the worse copy. The
-        // higher-quality copy wins.
         let lo = MediaVersion(id: "lo", height: 720, videoCodec: "h264", videoRange: "SDR", audioCodec: "aac")
         let hi = MediaVersion(id: "hi", height: 1080, videoCodec: "h264", videoRange: "SDR", audioCodec: "aac")
         let origin = source("origin", versions: [lo])
@@ -462,9 +446,6 @@ final class CrossSourceSelectorTests: XCTestCase {
     }
 
     func testOriginPreferenceDoesNotOverrideLocality() {
-        // Origin is remote (sister's Tailscale server); another server is local.
-        // Locality is the top rank key, so the local copy wins even though the
-        // remote one is the browsed library.
         let remoteOrigin = source("origin", versions: [h264], locality: .remote)
         let localOther = source("other", versions: [h264], locality: .local)
 
@@ -477,9 +458,6 @@ final class CrossSourceSelectorTests: XCTestCase {
     }
 
     func testOriginPreferenceBreaksExactTie() {
-        // Two identical copies (same locality, same quality). Origin affinity is
-        // the last tie-break, so the browsed library's copy wins even though it is
-        // not the primary (first) source.
         let pick = CrossSourceSelector.bestSelection(
             from: [source("primary", versions: [h264]), source("origin", versions: [h264])],
             capabilities: .default,
@@ -501,8 +479,6 @@ final class CrossSourceSelectorTests: XCTestCase {
     }
 
     func testAbsentPreferenceFallsBackToBestSelection() {
-        // The preferred account isn't among the sources (e.g. that server signed
-        // out) → behaves exactly like no preference.
         let lo = MediaVersion(id: "lo", height: 720, videoCodec: "h264", videoRange: "SDR", audioCodec: "aac")
         let hi = MediaVersion(id: "hi", height: 1080, videoCodec: "h264", videoRange: "SDR", audioCodec: "aac")
         let pick = CrossSourceSelector.bestSelection(
@@ -520,8 +496,6 @@ final class CrossSourceSelectorTests: XCTestCase {
     // MARK: - Failover exclusion (r8-play-failover)
 
     func testExcludingSkipsTriedServerAndPicksNextBest() {
-        // The local copy failed to start; failover excludes it and must fall
-        // through to the next-best (remote) copy rather than re-trying the dead one.
         let localFailed = source("local", versions: [h264], locality: .local)
         let remote = source("remote", versions: [h264], locality: .remote)
         let pick = CrossSourceSelector.bestSelection(
@@ -534,8 +508,6 @@ final class CrossSourceSelectorTests: XCTestCase {
     }
 
     func testExcludingAllSourcesIsNilExhaustion() {
-        // Every server has been tried → true exhaustion, so the caller surfaces the
-        // graceful error instead of looping.
         let pick = CrossSourceSelector.bestSelection(
             from: [source("a", versions: [h264]), source("b", versions: [h264])],
             capabilities: .default,
@@ -546,8 +518,6 @@ final class CrossSourceSelectorTests: XCTestCase {
     }
 
     func testExcludingStillPrefersLocalAmongUntried() {
-        // First attempt was the remote copy (excluded); of the two remaining, the
-        // local one must still win — failover keeps the local-first guarantee.
         let remoteTried = source("remote", versions: [h264], locality: .remote)
         let localA = source("localA", versions: [h264], locality: .local)
         let unknownB = source("unknownB", versions: [h264], locality: .unknown)
@@ -561,7 +531,6 @@ final class CrossSourceSelectorTests: XCTestCase {
     }
 
     func testExcludingUnknownAccountIsNoOp() {
-        // Excluding an account that isn't present behaves like no exclusion.
         let pick = CrossSourceSelector.bestSelection(
             from: [source("a", versions: [h264])],
             capabilities: .default,
@@ -607,15 +576,12 @@ final class MediaItemSourceHelpersTests: XCTestCase {
     // MARK: - explicitSourceSelection flag (locality re-selection gate)
 
     func testSelectingSourceDefaultsToNonExplicit() {
-        // An auto default (no `explicit:`) leaves the flag false so the play
-        // router (`bestSourcePlayItem`) may re-select a more-local copy.
         let alt = ref("jelly", item: "j99", versions: [MediaVersion(id: "v")])
         let base = MediaItem(id: "p1", title: "X", kind: .movie, sources: [alt])
         XCTAssertFalse(base.selectingSource(alt).explicitSourceSelection)
     }
 
     func testSelectingSourceExplicitSetsFlag() {
-        // A deliberate user pick sets the flag so the router honors it as-is.
         let alt = ref("jelly", item: "j99", versions: [MediaVersion(id: "v")])
         let base = MediaItem(id: "p1", title: "X", kind: .movie, sources: [alt])
         XCTAssertTrue(base.selectingSource(alt, explicit: true).explicitSourceSelection)
@@ -634,8 +600,6 @@ final class MediaItemSourceHelpersTests: XCTestCase {
     }
 
     func testExplicitFlagIsTransientAcrossCoding() throws {
-        // The flag is per-play UI state, never persisted — a decoded item is
-        // always non-explicit so a cached pick can't wrongly pin a remote server.
         let alt = ref("jelly", item: "j99", versions: [MediaVersion(id: "v")])
         let base = MediaItem(id: "p1", title: "X", kind: .movie, sources: [alt])
             .selectingSource(alt, explicit: true)

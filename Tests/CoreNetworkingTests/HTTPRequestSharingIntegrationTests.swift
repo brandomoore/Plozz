@@ -66,8 +66,6 @@ final class HTTPRequestSharingIntegrationTests: XCTestCase {
             Task { try await URLSessionHTTPClient(session: session).send(endpoint, baseURL: url) }
         }
         defer { tasks.forEach { $0.cancel() } }
-        // The fixture session permits all requests so its connection cap cannot
-        // conceal accidental request sharing.
         try await waitUntil { await server.requests.count == requests.count }
         await gate.release()
         for (task, request) in zip(tasks, requests) {

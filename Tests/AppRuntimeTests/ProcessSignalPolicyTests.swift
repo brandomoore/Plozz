@@ -4,8 +4,6 @@ import XCTest
 @testable import AppRuntime
 
 final class ProcessSignalPolicyTests: XCTestCase {
-    // Signal dispositions are process-wide. Keep changes inside the synchronous
-    // test and restore the runner's original disposition even when assertions fail.
     private func withBrokenPipeProtection(_ body: () throws -> Void) throws {
         var previous = sigaction()
         guard sigaction(SIGPIPE, nil, &previous) == 0 else {
@@ -14,7 +12,6 @@ final class ProcessSignalPolicyTests: XCTestCase {
         }
         defer { XCTAssertEqual(sigaction(SIGPIPE, &previous, nil), 0) }
 
-        // Start from the fatal default, even if the test runner already ignores it.
         var initial = sigaction()
         initial.__sigaction_u.__sa_handler = SIG_DFL
         sigemptyset(&initial.sa_mask)
@@ -27,8 +24,8 @@ final class ProcessSignalPolicyTests: XCTestCase {
     private func isBrokenPipeIgnored() -> Bool {
         var installed = sigaction()
         XCTAssertEqual(sigaction(SIGPIPE, nil, &installed), 0)
-        // Darwin exposes the disposition as a C function pointer; compare its
-        // representation before issuing a write that would otherwise kill XCTest.
+        // Darwin exposes the signal handler as a C function pointer. Writing before
+        // confirming SIG_IGN can terminate XCTest.
         let ignored = unsafeBitCast(SIG_IGN, to: UInt.self)
         let actual = unsafeBitCast(installed.__sigaction_u.__sa_handler, to: UInt.self)
         guard actual == ignored else {
@@ -101,7 +98,6 @@ final class ProcessSignalPolicyTests: XCTestCase {
     @MainActor
     func testProtectionSurvivesCrashReporterStartStopAndRestart() throws {
         try withBrokenPipeProtection {
-            // Loopback-only DSN: this test must never upload to the real service.
             let reporter = SentryCrashReporter(dsn: "https://public@127.0.0.1:1/1")
             let context = CrashReportContext.make(
                 bundleIdentifier: "com.thatcube.Plozz.tests",

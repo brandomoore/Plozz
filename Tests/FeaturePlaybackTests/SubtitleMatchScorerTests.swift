@@ -2,11 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeaturePlayback
 
-/// Tests the pure cross-engine subtitle scorer extracted from `PlayerViewModel`.
-/// These pin the correspondence rules that keep a viewer's subtitle pick pointing
-/// at the right engine track across the provider vs Plozzigen id-spaces: a
-/// required language match, tie-breaks on forced / SDH / image-based agreement,
-/// and declining on an ambiguous tie.
 final class SubtitleMatchScorerTests: XCTestCase {
     private func sub(
         id: Int,
@@ -63,7 +58,6 @@ final class SubtitleMatchScorerTests: XCTestCase {
     }
 
     func testAmbiguousTieDeclines() {
-        // Two identical-scoring candidates -> decline rather than guess.
         let provider = sub(id: 3, language: "en")
         let engine = [
             sub(id: 10, language: "en"),
@@ -73,8 +67,6 @@ final class SubtitleMatchScorerTests: XCTestCase {
     }
 
     func testNoLanguageOnProviderConsidersAllCandidates() {
-        // Provider track without a language: language filter is skipped; a single
-        // best-scoring candidate still wins.
         let provider = sub(id: 3, language: nil, isForced: true)
         let engine = [
             sub(id: 10, language: "fr", isForced: false),

@@ -1,8 +1,5 @@
 import XCTest
 
-/// The Immersive Home's geometry beside the pinned sidebar: a row's first card
-/// starts under its title, and the loading skeleton is captured next to the
-/// loaded rows for comparison.
 @MainActor
 final class ImmersiveHomeLayoutTests: XCTestCase {
     func testRowTitlesLineUpWithTheirCards() throws {
@@ -17,7 +14,6 @@ final class ImmersiveHomeLayoutTests: XCTestCase {
         let title = app.staticTexts["Continue Watching"]
         XCTAssertTrue(title.waitForExistence(timeout: 20))
         Thread.sleep(forTimeInterval: 2)
-        // Rest the first card: focus the second, which doesn't scroll the row.
         XCUIRemote.shared.press(.right)
         Thread.sleep(forTimeInterval: 1)
         let card = app.descendants(matching: .any)
@@ -25,18 +21,13 @@ final class ImmersiveHomeLayoutTests: XCTestCase {
         XCTAssertTrue(card.exists)
         let screenshot = app.screenshot()
         attach(screenshot, "immersive-loaded")
-        // A native card's frame includes room for focus growth, so find the
-        // artwork's drawn edge instead.
         let edge = try XCTUnwrap(artworkEdge(in: screenshot.image, y: card.frame.midY, from: title.frame.minX - 40))
-        // A title's frame starts a hair before its first glyph.
         XCTAssertEqual(edge, title.frame.minX, accuracy: 3, "The row's first card must start under its title.")
         #else
         throw XCTSkip("Uses the isolated host with local fixture data.")
         #endif
     }
 
-    /// Captures a framed-card row scrolled mid-way beside the pinned sidebar, for
-    /// checking the feather against the navigation icons.
     func testCaptureScrolledRowBesideTheSidebar() throws {
         #if targetEnvironment(simulator)
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
@@ -57,8 +48,6 @@ final class ImmersiveHomeLayoutTests: XCTestCase {
         #endif
     }
 
-    /// The first point along `y`, scanning right from `x`, where the picture
-    /// changes sharply from the page behind it.
     private func artworkEdge(in image: UIImage, y: CGFloat, from x: CGFloat) -> CGFloat? {
         guard let cgImage = image.cgImage else { return nil }
         let scale = image.scale

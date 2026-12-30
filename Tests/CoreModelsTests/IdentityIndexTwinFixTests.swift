@@ -1,12 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Regression coverage for the cross-server episode↔movie twin bug: a TV episode's
-/// `sources` array was contaminated with an unrelated movie ref frozen in a
-/// pre-kind-scoping on-disk cache, so playback/mark-watched retargeted onto the
-/// movie. The fix stamps `MediaSourceRef.kind` and enforces a cross-kind boundary
-/// (via ``MediaSourceRef/retainingKindCompatible(_:itemKind:selfIDs:)``) in the
-/// merger and at every routing boundary, plus guards `IdentityIndex.restore`.
 final class IdentityIndexTwinFixTests: XCTestCase {
 
     private func item(
@@ -44,8 +38,8 @@ final class IdentityIndexTwinFixTests: XCTestCase {
     }
 
     func testRetainDropsUntypedPeerButKeepsUntypedSelf() {
-        // Legacy refs decoded from a pre-`kind` cache carry nil kind. Only the item's
-        // own self-ref is trusted; an untyped *peer* is the stale twin and is dropped.
+        // Older caches omit the source kind, so an untyped peer can point to a different
+        // kind of item.
         let untypedSelf = MediaSourceRef(accountID: "A", itemID: "11564")
         let untypedPeer = MediaSourceRef(accountID: "B", itemID: "4171")
         let kept = MediaSourceRef.retainingKindCompatible(
@@ -55,7 +49,6 @@ final class IdentityIndexTwinFixTests: XCTestCase {
     }
 
     func testRetainKeepsTypedSameKindPeer() {
-        // A legitimate same-episode twin on another server must pass untouched.
         let selfRef = MediaSourceRef(accountID: "A", itemID: "11564", kind: .episode)
         let twin = MediaSourceRef(accountID: "B", itemID: "9001", kind: .episode)
         let kept = MediaSourceRef.retainingKindCompatible(
@@ -67,9 +60,6 @@ final class IdentityIndexTwinFixTests: XCTestCase {
     // MARK: Merger sanitation
 
     func testMergeDropsFrozenMovieRefFromEpisodeSources() {
-        // The exact bug: a single episode row arrives (e.g. rehydrated from a stale
-        // Home cache) already carrying an unrelated movie ref in `.sources`. The
-        // merge must strip it so play/nav never retargets onto the movie.
         let poisoned = item(
             "11564", title: "The Day of Black Sun", kind: .episode, account: "A",
             season: 3, episode: 10,
@@ -85,8 +75,6 @@ final class IdentityIndexTwinFixTests: XCTestCase {
     }
 
     func testMergeDropsUntypedFrozenMovieRefFromEpisodeSources() {
-        // Same, but the frozen refs are untyped (nil kind) as a pre-fix cache would
-        // decode them. The untyped peer is still rejected; the self-ref survives.
         let poisoned = item(
             "11564", title: "The Day of Black Sun", kind: .episode, account: "A",
             season: 3, episode: 10,
@@ -100,7 +88,6 @@ final class IdentityIndexTwinFixTests: XCTestCase {
     }
 
     func testMergeDropsEpisodeRefFromMovieSources() {
-        // The reverse contamination: a movie carrying a stale episode ref.
         let poisoned = item(
             "4171", title: "Hell or High Water", kind: .movie, account: "B",
             sources: [
@@ -113,8 +100,6 @@ final class IdentityIndexTwinFixTests: XCTestCase {
     }
 
     func testMergePreservesLegitimateCrossServerEpisodeTwins() {
-        // Two servers' copies of the *same* episode (shared series id + exact S/E)
-        // are a real duplicate: they must merge and BOTH sources must survive.
         let a = item("epA", title: "The Boiling Rock", kind: .episode, account: "A",
                      ids: ["Tvdb": "555"], season: 3, episode: 15)
         let b = item("epB", title: "The Boiling Rock", kind: .episode, account: "B",
@@ -126,8 +111,6 @@ final class IdentityIndexTwinFixTests: XCTestCase {
     }
 
     func testMergedGroupDropsPoisonContributedByOneMember() {
-        // A legit twin pair where ONE member also carries a frozen movie ref: the
-        // twins still merge, but the cross-kind poison is stripped from the result.
         let a = item("epA", title: "The Boiling Rock", kind: .episode, account: "A",
                      ids: ["Tvdb": "555"], season: 3, episode: 15,
                      sources: [
@@ -146,9 +129,6 @@ final class IdentityIndexTwinFixTests: XCTestCase {
     // MARK: IdentityIndex.restore kind guard
 
     func testRestoreRejectsNonMovieSeriesSources() async {
-        // A corrupt / older-build persisted snapshot carrying an episode-kind source
-        // must not be restored — restore upholds the same movie/series invariant as
-        // ingest, so a kind-scoped lookup can never serve a stale episode membership.
         let movieSource = IndexedSource(accountID: "acct", itemID: "m1", kind: .movie)
         let episodeSource = IndexedSource(accountID: "acct", itemID: "e1", kind: .episode)
         let persisted = PersistedIdentityIndex(

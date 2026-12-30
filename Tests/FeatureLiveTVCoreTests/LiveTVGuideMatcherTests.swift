@@ -156,7 +156,6 @@ final class LiveTVGuideMatcherTests: XCTestCase {
             channels: cased, guideChannels: ["premiere.uk": [], "Dave.uk": [], "dave.UK": []], trustsGuideIDs: true
         )
         XCTAssertEqual(folded["premiere.uk"]?.map(\.id), ["a"], "Case and stray spaces do not hide listings")
-        // Declared under several spellings: the channel's own comes first, then the rest.
         XCTAssertEqual(folded["Dave.uk"]?.map(\.id), ["b"])
         XCTAssertEqual(folded["dave.UK"]?.map(\.id), ["b"])
         let own = matcher.matching(
@@ -164,7 +163,6 @@ final class LiveTVGuideMatcherTests: XCTestCase {
             guideChannels: ["Dave.uk": [], "dave.UK": []], trustsGuideIDs: true
         )
         XCTAssertEqual(own.assignments["c"]?.guideChannelID, "Dave.uk")
-        // The answer for a channel does not depend on what is on screen with it.
         for copy in copies.prefix(3) {
             let alone = matcher.match(channels: [copy], guideChannels: guide, trustsGuideIDs: true)
             XCTAssertEqual(alone["premiere.uk"]?.map(\.id), [copy.id])

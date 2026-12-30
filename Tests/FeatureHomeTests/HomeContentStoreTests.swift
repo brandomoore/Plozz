@@ -21,10 +21,6 @@ private final class HomeContentThreadProbe: HomeContentStoring, @unchecked Senda
     func clearRows() {}
 }
 
-/// Locks down `HomeContentStore` — the per-profile snapshot that lets Home paint
-/// stable rows immediately while volatile rows refresh. Covers round-trip,
-/// bounding, per-profile (namespace) isolation, stale (`maxAge`) + empty misses,
-/// and the in-memory / no-op variants.
 final class HomeContentStoreTests: XCTestCase {
     private var tempDir: URL!
 
@@ -308,8 +304,6 @@ final class HomeContentStoreTests: XCTestCase {
                 .appendingPathExtension("json"),
             options: .atomic
         )
-        // A regular file at the destination directory path forces the sidecar
-        // write to fail without depending on filesystem permissions.
         try Data("blocked".utf8).write(
             to: tempDir.appendingPathComponent(
                 "plozz-home-content-v6"
@@ -447,8 +441,6 @@ final class HomeContentStoreTests: XCTestCase {
     }
 
     func testWarmSnapshotRechecksTheReadersAgeLimitWithoutDeletingAReplacement() {
-        // Persist with a normal store, then read through one with maxAge == 0 so the
-        // (freshly-written) file is considered stale. Same namespace/dir ⇒ same file.
         HomeContentStore(namespace: nil, directory: tempDir).save(content(cw: 2))
         let expiring = HomeContentStore(namespace: nil, directory: tempDir, maxAge: 0)
         XCTAssertNil(expiring.load(), "A snapshot older than maxAge is a miss")
@@ -675,9 +667,6 @@ final class HomeContentStoreTests: XCTestCase {
     }
 
     func testChangingHeroSourcesInvalidatesTheLaunchSeed() {
-        // The seed is now the whole curated set, not just its Featured bucket, so a
-        // different source list describes a different carousel. Repainting the old
-        // one would show titles from a source the viewer just switched off.
         let featuredOnly = HeroSettings(
             isEnabled: true,
             sources: [.featured],
@@ -704,8 +693,6 @@ final class HomeContentStoreTests: XCTestCase {
     }
 
     func testPresentationSettingsDoNotInvalidateTheLaunchSeed() {
-        // Trailers and auto-advance change how the carousel behaves, not which
-        // titles can be in it, so flipping them must not cost a launch its hero.
         let settings = HeroSettings(
             isEnabled: true,
             sources: [.featured, .watchlist],
@@ -743,8 +730,6 @@ final class HomeContentStoreTests: XCTestCase {
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "=", with: "")
-        // Locate the live schema directory by having the store write a throwaway
-        // file, so this test cannot drift from the current schema name.
         let probe = HomeContentStore(namespace: "legacy-probe", directory: tempDir)
         probe.saveHero(makeItems(1), for: HeroConfigurationKey(settings: nil))
         let schemaDir = try XCTUnwrap(
@@ -842,9 +827,8 @@ final class HomeContentStoreTests: XCTestCase {
     }
 
     func testALegacyFeaturedBucketIsNeverRepaintedAsAMixedHero() throws {
-        // The old key wrote `sources: [.featured]` even when the viewer had all
-        // five sources on, and stored ONLY the Featured bucket. Repainting that as
-        // the launch seed would silently drop four sources from the carousel.
+        // A legacy hero cache can contain only Featured and list it as the sole source even
+        // when all five sources are enabled.
         try writeLegacyHeroFile(
             namespace: "legacy-mixed",
             sources: ["featured"],

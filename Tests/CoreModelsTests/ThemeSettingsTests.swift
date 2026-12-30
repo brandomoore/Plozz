@@ -15,9 +15,6 @@ final class ThemeSettingsStoreTests: XCTestCase {
         XCTAssertEqual(AppTheme.default, .pureBlack)
     }
 
-    /// An install that already chose Dark must keep it. The default moved to
-    /// Black, and a stored choice has to outrank a changed default or the theme
-    /// would appear to reset itself on update.
     func testStoredDarkSurvivesTheDefaultMoving() {
         let defaults = makeDefaults()
         defaults.set(AppTheme.dark.rawValue, forKey: "com.plozz.appTheme")
@@ -30,7 +27,6 @@ final class ThemeSettingsStoreTests: XCTestCase {
         for theme in AppTheme.allCases {
             store.save(theme)
             XCTAssertEqual(store.load(), theme, "\(theme) did not round-trip")
-            // A fresh store over the same defaults must read the same value.
             XCTAssertEqual(ThemeSettingsStore(defaults: defaults).load(), theme)
         }
     }
@@ -71,8 +67,6 @@ final class ThemeSettingsStoreTests: XCTestCase {
         let defaults = makeDefaults()
         let model = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults))
         XCTAssertEqual(model.theme, .default)
-        // Anything but the default, so the assertion cannot pass by accident if
-        // the default moves again.
         model.theme = .light
         XCTAssertEqual(ThemeSettingsStore(defaults: defaults).load(), .light)
     }
@@ -85,8 +79,6 @@ final class ThemeSettingsStoreTests: XCTestCase {
     }
 
     func testPickerOrderCoversEveryThemeCase() {
-        // The pickers iterate `pickerOrder`, not `allCases`, so a new case added to
-        // the enum but forgotten in `pickerOrder` would be silently unselectable.
         XCTAssertEqual(Set(AppTheme.pickerOrder), Set(AppTheme.allCases))
         XCTAssertEqual(AppTheme.pickerOrder.count, AppTheme.allCases.count)
         XCTAssertEqual(Set(MusicPlayerAppearance.pickerOrder), Set(MusicPlayerAppearance.allCases))
@@ -103,7 +95,6 @@ final class ThemePaletteResolutionTests: XCTestCase {
         for theme in AppTheme.allCases {
             let dark = ThemePalette.palette(for: theme, systemColorScheme: .dark)
             let light = ThemePalette.palette(for: theme, systemColorScheme: .light)
-            // `.system` follows the device scheme; the rest ignore it.
             if theme == .system {
                 XCTAssertEqual(dark, .dark)
                 XCTAssertEqual(light, .light)

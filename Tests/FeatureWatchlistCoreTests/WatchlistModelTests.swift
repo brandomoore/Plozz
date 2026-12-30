@@ -291,8 +291,6 @@ final class WatchlistModelTests: XCTestCase {
         )
     }
 
-    /// Native entries follow explicit ones, in the destination's own order, and
-    /// the SAME two reads produce the same row — no dictionary-order shuffle.
     func testNativeEntriesFollowExplicitOnesInStableOrder() throws {
         let model = WatchlistModel()
         let explicit = MediaAliasID()
@@ -332,7 +330,6 @@ final class WatchlistModelTests: XCTestCase {
             first.orderedEntries.map(\.aliasID),
             second.orderedEntries.map(\.aliasID)
         )
-        // Only the add is the viewer's own; the rest is the server talking.
         XCTAssertEqual(first.orderedEntries.map(\.isExplicit), [true, false, false])
     }
 
@@ -409,8 +406,6 @@ final class WatchlistModelTests: XCTestCase {
         XCTAssertEqual(model.activeSnapshot.orderedEntries.count, 1)
     }
 
-    /// Removing something that lives on a server keeps it gone across re-reads,
-    /// and stays gone — a server still listing it is not a new statement.
     func testExplicitRemovalOutranksAServerThatStillListsIt() throws {
         let model = WatchlistModel()
         let alias = MediaAliasID()
@@ -436,9 +431,6 @@ final class WatchlistModelTests: XCTestCase {
         }
     }
 
-    /// A native re-add AFTER the removal was confirmed applied is a new
-    /// statement, so the title comes back — but on the server's evidence, which
-    /// means switching that server off still takes it away again.
     func testSupersededRemovalSurfacesAgainAndStaysServerOwned() throws {
         let model = WatchlistModel()
         let alias = MediaAliasID()
@@ -464,9 +456,6 @@ final class WatchlistModelTests: XCTestCase {
             enabledDestinationIDs: [destination]
         ).contains(aliasID: alias))
 
-        // The tombstone is kept, not deleted: deleting it would let a peer
-        // re-deliver the old `.absent` record with no absence boundary left to
-        // clear it, hiding the title for good.
         XCTAssertEqual(
             model.activeSnapshot.intent(for: alias)?.desiredState,
             .absent
@@ -1021,8 +1010,6 @@ final class WatchlistModelTests: XCTestCase {
         )
     }
 
-    /// Retiring a big imported ledger persists once, whatever its size — this
-    /// runs on activate, in front of the first paint.
     func testRetiringImportedIntentsPersistsOnceAtOneAndTenThousand() throws {
         for count in [1_000, 10_000] {
             let store = CountingWatchlistIntentStore()
@@ -1099,16 +1086,6 @@ final class WatchlistModelTests: XCTestCase {
         XCTAssertTrue(deletedReport.rejectedRecordNames.isEmpty)
     }
 
-    /// Removing a title whose presence came from a DESTINATION's own list — a
-    /// show added on Plex rather than in Plozz — has to be visible to a caller
-    /// that memoizes membership against O(1) counts.
-    ///
-    /// It is the one removal that leaves the active count alone: there was no
-    /// local `.present` intent to retire, so the removal only writes a
-    /// tombstone. A revision built from active ids alone was byte-identical
-    /// before and after, the memoized membership set was served again, and the
-    /// bookmark on the page kept rendering "on the watchlist" for a title that
-    /// had really come off it.
     func testRemovingNativeOnlyTitleIsVisibleToCountBasedMembershipCaching() throws {
         let model = WatchlistModel()
         let series = MediaAliasID()
@@ -1136,11 +1113,7 @@ final class WatchlistModelTests: XCTestCase {
 
         let after = model.activeSnapshot
         XCTAssertFalse(membership().activeAliasIDs.contains(series))
-        // The blind spot itself: the count every other watchlist input is
-        // derived from does not move here…
         XCTAssertEqual(before.activeAliasIDs.count, after.activeAliasIDs.count)
-        // …and the tombstone is the only signal that anything happened, so any
-        // membership revision has to include it.
         XCTAssertEqual(before.tombstoneCount, 0)
         XCTAssertEqual(after.tombstoneCount, 1)
     }

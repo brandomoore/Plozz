@@ -3,10 +3,6 @@ import XCTest
 import CoreModels
 import MediaTransportCore
 
-/// Within-share movie de-duplication: several files of the SAME film collapse to
-/// one logical movie (`movie:<key>`) with selectable versions — the share's local
-/// equivalent of the server-side version grouping Plex/Jellyfin do — while distinct
-/// films (and stacked multi-part movies) stay separate.
 final class ShareMovieGroupingTests: XCTestCase {
     func testExternalLinksAreIndexedGroupedAndNeverBecomeDefaultMediaFiles() async throws {
         let directory = tempDir()
@@ -72,7 +68,6 @@ final class ShareMovieGroupingTests: XCTestCase {
         await scanner.scan()
     }
 
-    /// Two quality files in one movie folder → ONE movie card, TWO versions.
     func testTwoFilesInMovieFolderGroupWithVersions() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [
@@ -92,7 +87,6 @@ final class ShareMovieGroupingTests: XCTestCase {
         XCTAssertEqual(movies.first?.title, "Star Wars")
         XCTAssertTrue(movies.first?.id.hasPrefix("movie:") ?? false)
 
-        // The detail item exposes both files as versions, best-quality default first.
         guard let id = movies.first?.id, let detail = await store.item(id: id) else {
             return XCTFail("logical movie must resolve")
         }
@@ -103,13 +97,11 @@ final class ShareMovieGroupingTests: XCTestCase {
         XCTAssertEqual(detail.versions.first?.fileName, "Star Wars (1977) Bluray-2160p.mkv")
         XCTAssertTrue(detail.versions.allSatisfy { $0.audioLanguageNames().isEmpty })
 
-        // The default playable file is the 4K one.
         guard let key = ShareCatalogID.movieKey(forMovieID: id) else { return XCTFail() }
         let def = await store.defaultMovieRelPath(forKey: key)
         XCTAssertEqual(def, "Movies/Star Wars (1977)/Star Wars (1977) Bluray-2160p.mkv")
     }
 
-    /// Loose files (no shared folder) still group by parsed title+year.
     func testLooseFilesGroupByTitleYear() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [
@@ -128,7 +120,6 @@ final class ShareMovieGroupingTests: XCTestCase {
         XCTAssertEqual(detail?.versions.count, 2)
     }
 
-    /// Same title, DIFFERENT year → two distinct movies (a remake isn't a version).
     func testSameTitleDifferentYearStaysSeparate() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [
@@ -176,8 +167,7 @@ final class ShareMovieGroupingTests: XCTestCase {
         XCTAssertEqual(movies.compactMap(\.productionYear), [2016, 2021])
     }
 
-    /// Real regression: release metadata disagrees by one year (festival vs
-    /// theatrical date) but both files are the same film and must become versions.
+    /// A film's festival premiere and theatrical release can fall in adjacent years.
     func testSameTitleAdjacentYearsGroupWithDescriptiveVersions() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [
@@ -221,8 +211,6 @@ final class ShareMovieGroupingTests: XCTestCase {
         )
     }
 
-    /// Stacked multi-part movie (CD1/CD2) must NOT collapse into one title whose
-    /// "versions" are each half a movie.
     func testStackedPartsAreNotVersions() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [
@@ -238,8 +226,6 @@ final class ShareMovieGroupingTests: XCTestCase {
         XCTAssertEqual(countParts, 2, "CD1/CD2 are parts, not versions")
     }
 
-    /// A single-file movie retains one named version for future cross-server /
-    /// same-account merging, but still shows no picker (`hasMultipleVersions=false`).
     func testSingleFileMovieRetainsNamedVersionWithoutPicker() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [
@@ -255,8 +241,6 @@ final class ShareMovieGroupingTests: XCTestCase {
         XCTAssertFalse(detail?.hasMultipleVersions ?? true)
     }
 
-    /// Watch-state is unified on the logical movie: a version file id canonicalizes
-    /// to `movie:<key>` so resume is shared across versions.
     func testCanonicalItemIDFoldsVersionToLogicalMovie() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [
@@ -271,7 +255,6 @@ final class ShareMovieGroupingTests: XCTestCase {
         let fileID = ShareCatalogID.file("Movies/Heat (1995)/Heat (1995) 2160p.mkv")
         let canonical = await store.canonicalItemID(fileID)
         XCTAssertTrue(canonical.hasPrefix("movie:"), "a movie version folds to its logical id")
-        // Both files fold to the SAME logical id.
         let other = await store.canonicalItemID(ShareCatalogID.file("Movies/Heat (1995)/Heat (1995) 1080p.mkv"))
         XCTAssertEqual(canonical, other)
     }
@@ -300,8 +283,7 @@ final class ShareMovieGroupingTests: XCTestCase {
         XCTAssertFalse(aliases.keys.contains { $0.contains("Dune") })
     }
 
-    /// A stale identity-index ref can still address an old `f:<path>` item. It
-    /// must retain filename/quality metadata instead of becoming "Version".
+    /// A stale identity index can still refer to a movie by its `f:<path>` file ID.
     func testLegacyFileMovieLookupRetainsNamedVersion() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         let path = "Movies/A Quiet Place Part II (2021) WEBDL-2160p DV.mkv"
@@ -342,8 +324,6 @@ final class ShareMovieGroupingTests: XCTestCase {
         ]
         await scan(updatedTree, into: store)
 
-        // A fresh actor proves aliases and cold-open lookups are persisted, not
-        // retained only in the first store's memory.
         let reopened = ShareCatalogStore(accountKey: "alias", directory: directory)
         let deletedID = ShareCatalogID.file(deletedPath)
         let canonical = await reopened.canonicalItemID(deletedID)
@@ -357,7 +337,6 @@ final class ShareMovieGroupingTests: XCTestCase {
         XCTAssertEqual(defaultPath, survivingPath)
     }
 
-    /// An episode id is NOT folded (episodes keep their own watch id).
     func testEpisodeIDIsNotFolded() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [

@@ -569,7 +569,6 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                     for title in ["Continue as Alex", "Enter username and password"] {
                         let action = try XCTUnwrap(lines.first { $0.text.hasSuffix(title) },
                                                   text.joined(separator: " | "))
-                        // OCR can include the taller logo in the line's bounds.
                         XCTAssertLessThan(action.frame.height, plainAction.frame.height * 2,
                                           "Media-account actions should fit on one text line at the default phone size")
                     }
@@ -845,8 +844,6 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
         let scale = CGFloat(cgImage.width) / image.size.width
         let y = Int(rowY * scale)
         let expected = max(24, (image.size.width - 720) / 2)
-        // Locate the real panel border, before any avatar/text. Native scroll
-        // bounds stay edge-to-edge: SwiftUI applies these gutters to its content.
         for trailing in [false, true] {
             var strongest = (delta: 0, inset: CGFloat.zero)
             for distance in 1..<Int((expected + 8) * scale) {

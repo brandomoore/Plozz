@@ -295,7 +295,6 @@ struct MultiviewFixture: View {
             )
         }
         .onPlayPauseCommand {
-            // Release only the fake provider's network gate; native pane focus remains untouched.
             if MultiviewFixtureCatalog.delaysPreparation {
                 Task { await state.pendingProvider.release() }
             }
@@ -847,8 +846,6 @@ private final class MultiviewMotionOutput: UIView {
         accessibilityProbe.removeFromSuperview()
         labelProbe.removeFromSuperview()
         if let window {
-            // Read the real renderer through a separate test-only accessibility probe;
-            // a native video button intentionally hides its implementation descendants.
             accessibilityProbe.output = self
             accessibilityProbe.frame = window.bounds
             accessibilityProbe.isAccessibilityElement = true
@@ -873,7 +870,6 @@ private final class MultiviewMotionOutput: UIView {
         while let current = ancestorLayer, current.model() !== window.layer {
             ancestorLayer = current.superlayer
         }
-        // A detached presentation tree has no window coordinates during native reparenting.
         guard ancestorLayer != nil else { return }
         let frame = presented.convert(presented.bounds, to: window.layer.presentation() ?? window.layer)
         var opacity: CGFloat = 1
@@ -992,7 +988,6 @@ private final class MultiviewFixtureEngine: LiveChannelEngine {
         audible = policy.isAudible
         label.accessibilityValue = String(audioActivations)
     }
-    // A playing pane can adopt either rewind role without retuning during a presentation handoff.
     func promoteLocalRewind() -> Bool { hasPresentedVideoFrame }
     func demoteLocalRewind() -> Bool { hasPresentedVideoFrame }
     func presentFirstFrame() {

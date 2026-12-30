@@ -13,7 +13,6 @@ struct ProbeAppearanceFixture: View {
 
     private static let profileID = "FocusHost.AppearanceProbe"
 
-    // Reset the writable stores once per launch, not when SwiftUI rebuilds the fixture.
     private static let defaults: UserDefaults = {
         let defaults = UserDefaults(suiteName: profileID)!
         defaults.removePersistentDomain(forName: profileID)
@@ -45,7 +44,6 @@ struct ProbeAppearanceFixture: View {
     var body: some View {
         let palette = ThemePalette.palette(for: models.themeModel.theme, systemColorScheme: systemColorScheme)
         SettingsPageStack(navigation: navigation.pages, pageWidth: SettingsFormMetrics.pageWidth, onRootBack: nil) {
-            // Mount the production destination directly, without a search highlight or a competing Back button.
             AppearanceDetailView(
                 librariesScope: ProfileLibrariesScope(
                     accounts: [], activeProfile: .init(id: Self.profileID, name: "Viewer"),

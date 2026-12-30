@@ -97,7 +97,8 @@ final class TraktScrobblerMappingTests: XCTestCase {
             episodeNumber: 5,
             productionYear: 2024,
             providerIDs: [
-                // Plex supplied these show-level values in the plain namespace too.
+                // Plex can put show IDs in the plain `Imdb` and `Tmdb` fields as
+                // well.
                 "Imdb": "tt9018736",
                 "Tmdb": "82452",
                 "Tvdb": "385925",
@@ -344,10 +345,8 @@ final class TraktScrobbleReceiptDiagnosticsTests: XCTestCase {
 
 // MARK: - 409 = success
 
-/// A Trakt `/scrobble` 409 means "already scrobbled within the cooldown" — a
-/// duplicate, which is exactly the convergent outcome we want. It must be treated
-/// as confirmed success: no thrown error from the durable path, no retry, and the
-/// non-throwing path must stay silent too.
+/// Trakt returns 409 for a duplicate scrobble within its cooldown, meaning the play is already
+/// recorded.
 final class TraktScrobble409SuccessTests: XCTestCase {
     private func validTokens() -> TraktTokens {
         TraktTokens(accessToken: "acc", refreshToken: "ref", expiresAt: .distantFuture)
@@ -359,7 +358,6 @@ final class TraktScrobble409SuccessTests: XCTestCase {
         let store = InMemoryTraktTokenStore(tokens: validTokens())
         let scrobbler = TraktScrobbler(config: configured(), http: http, tokenStore: store)
 
-        // Must NOT throw — 409 is success.
         try await scrobbler.scrobbleResult(item: movie(), progress: 100, event: .stop)
 
         XCTAssertEqual(http.sentPaths, ["/scrobble/stop"], "One scrobble attempt, no retry")
@@ -386,7 +384,6 @@ final class TraktScrobble409SuccessTests: XCTestCase {
             try await scrobbler.scrobbleResult(item: movie(), progress: 100, event: .stop)
             XCTFail("A 500 must surface so the outbox retries")
         } catch {
-            // expected — a real failure is retryable.
         }
     }
 }
@@ -863,7 +860,6 @@ private actor ConcurrentTraktWatchlistHTTPClient: HTTPClient {
 final class TraktAuthServiceTests: XCTestCase {
     func testAwaitTokenPollsUntilApproved() async throws {
         let http = RecordingHTTPClient()
-        // Pending twice (HTTP 400), then approved.
         http.stub(pathSuffix: "/oauth/device/token", json: "{}", status: 400)
         http.stub(pathSuffix: "/oauth/device/token", json: "{}", status: 400)
         http.stub(pathSuffix: "/oauth/device/token", json: tokenJSON(access: "live"))
@@ -881,7 +877,6 @@ final class TraktAuthServiceTests: XCTestCase {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "/oauth/device/token", json: "{}", status: 400)
         let auth = TraktAuthService(config: configured(), http: http, sleep: { _ in })
-        // expiresIn 0 → deadline already passed, loop body never succeeds.
         let code = TraktDeviceCode(deviceCode: "dev", userCode: "ABCD", verificationURL: "https://trakt.tv/activate", expiresIn: 0, interval: 1)
 
         do {

@@ -2,10 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeatureHome
 
-/// Covers `SeriesHeroNumbering`, the pure derivation that guarantees a TV-show
-/// hero shows its "S{n} · E{m}" badge even when the fronted episode (e.g. one
-/// seeded from a Search result) arrives without numbers, and the S·E matcher
-/// used to re-front the same episode after an in-place cross-server switch.
 final class SeriesHeroNumberingTests: XCTestCase {
     private func episode(
         _ id: String,
@@ -52,8 +48,6 @@ final class SeriesHeroNumberingTests: XCTestCase {
     }
 
     func testAdoptsNumbersFromLoadedCounterpartByID() {
-        // The Search-path bug: the fronted episode knows only its id; the loaded
-        // rail copy carries the authoritative numbers.
         let hero = episode("e1")
         let loaded = ["season-2": [
             episode("e0", season: 2, number: 1),
@@ -69,8 +63,6 @@ final class SeriesHeroNumberingTests: XCTestCase {
     }
 
     func testDerivesSeasonNumberFromOwningSeasonItem() {
-        // The episode knows its seasonID but not its season number; the season
-        // item supplies it, and position supplies the episode number.
         let hero = episode("e1", seasonID: "season-4")
         let loaded = ["season-4": [
             episode("a", seasonID: "season-4"),
@@ -99,7 +91,6 @@ final class SeriesHeroNumberingTests: XCTestCase {
     }
 
     func testLeavesNumbersNilWhenGenuinelyUnderivable() {
-        // Nothing to derive from — better to leave it blank than invent a number.
         let hero = episode("ghost")
         let result = SeriesHeroNumbering.numberedHero(
             hero, seasons: [], loadedEpisodesBySeason: [:],
@@ -110,8 +101,6 @@ final class SeriesHeroNumberingTests: XCTestCase {
     }
 
     func testLoadedEpisodeWithoutNumberStillGetsPositionalEpisodeNumber() {
-        // Counterpart found by id but it too lacks an episodeNumber: fall to its
-        // index within that season (still correct), and adopt its seasonNumber.
         let hero = episode("e1")
         let loaded = ["season-1": [
             episode("a", season: 1),

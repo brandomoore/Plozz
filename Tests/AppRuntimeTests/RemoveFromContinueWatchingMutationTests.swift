@@ -2,13 +2,6 @@ import XCTest
 import CoreModels
 @testable import AppRuntime
 
-/// Covers the intent built when a viewer takes a title off Continue Watching.
-///
-/// The distinction the whole action rests on: this clears where they had got to,
-/// and says nothing about whether they watched it. Marking it watched would also
-/// empty the row, and would additionally tell every server — and any tracker
-/// mirroring them — that the title was finished, corrupting the history that
-/// decides what to recommend next.
 final class RemoveFromContinueWatchingMutationTests: XCTestCase {
 
     private func movie(account: String = "plex", id: String = "px-1") -> MediaItem {
@@ -29,8 +22,6 @@ final class RemoveFromContinueWatchingMutationTests: XCTestCase {
         XCTAssertNil(mutation?.resumePosition, "There is no position to write — it is being removed")
     }
 
-    /// Nothing was watched, so nothing is scrobbled. A tracker learning about an
-    /// abandoned film would be worse than it learning nothing.
     func testDoesNotMirrorToTrackers() {
         let mutation = WatchMutationFactory.removeFromContinueWatching(
             item: movie(),
@@ -39,8 +30,6 @@ final class RemoveFromContinueWatchingMutationTests: XCTestCase {
         XCTAssertNil(mutation?.trakt)
     }
 
-    /// Resume state that converges on one server and not another has not really
-    /// been removed — it just moved.
     func testFansOutToEveryServerHoldingTheTitle() {
         var item = movie()
         item.sources = [
@@ -59,9 +48,6 @@ final class RemoveFromContinueWatchingMutationTests: XCTestCase {
         )
     }
 
-    /// With cross-server sync switched off the viewer has asked for exactly one
-    /// server to be touched, and that applies here as it does to every other
-    /// watch action.
     func testHonoursCrossServerSyncBeingOff() {
         var item = movie()
         item.sources = [

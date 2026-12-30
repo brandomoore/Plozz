@@ -31,7 +31,6 @@ private struct ProfileLanguageHost: View {
             AppLanguageScope(model: app.appLanguage) {
                 SettingsLanguageScopeProbe(update: update)
             }
-            // Deliberately outside the scope: Settings can be hosted separately.
             List { PlozziOSSettingsLanguagePicker(appLanguage: app.appLanguage) }
         }
     }
@@ -255,7 +254,6 @@ final class SettingsCommunityPresentationTests: XCTestCase {
             let titles = try ["Playback", "Subtitles", "Trailers", "Live TV", "Downloads", "Appearance",
                               "Edit", "App", "Movie", "Ratings", "Language", "Sources", "Trackers", "Seerr"]
                 .enumerated().map { index, title in
-                // Recognize each row at native resolution rather than downsampling the tall category list.
                 let rowTop = index * 180
                 let row = try XCTUnwrap(image.cropping(to: CGRect(x: 0, y: rowTop, width: image.width, height: 180)))
                 let request = VNRecognizeTextRequest()
@@ -270,7 +268,6 @@ final class SettingsCommunityPresentationTests: XCTestCase {
                 let bounds = try XCTUnwrap(candidate.boundingBox(for: range)).boundingBox
                 let top = max(0, rowTop + Int((1 - bounds.maxY) * 180) - 2)
                 let bottom = min(image.height, rowTop + Int((1 - bounds.minY) * 180) + 2)
-                // Measure title ink, excluding the independently centered icon column.
                 let leading = try XCTUnwrap((Int(iconColumnWidth)..<image.width).first { x in
                     (top..<bottom).contains { y in
                         let offset = (y * image.width + x) * 4
@@ -724,7 +721,6 @@ final class SettingsCommunityPresentationTests: XCTestCase {
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(200))
         let scrolls = scrollViews(in: window)
-        // UIKit reports the detail collection as full-width; the narrow scroll owns the sidebar.
         let scroll = try XCTUnwrap(leadingColumn ? scrolls.first {
             $0.bounds.width > 0 && $0.bounds.width < window.bounds.width / 2
         } : scrolls.first, scrolls.map {

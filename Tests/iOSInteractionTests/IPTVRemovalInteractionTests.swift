@@ -112,7 +112,6 @@ final class IPTVRemovalInteractionTests: XCTestCase {
         waitForCount(fields, 3)
         XCTAssertEqual(fields.allElementsBoundByIndex.compactMap { $0.value as? String }, values)
 
-        // Remove the middle, last, then first row so shifted bindings are exercised.
         var remaining = values
         for index in [1, 1, 0] {
             let button = buttons.element(boundBy: index)

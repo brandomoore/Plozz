@@ -4,19 +4,6 @@ import FeatureHomeCore
 import TestSupportContentRefresh
 @testable import FeatureHome
 
-/// Covers the rule that decides whether returning to Home asks the servers
-/// anything.
-///
-/// Home cannot hear that a title was watched, finished or dismissed somewhere
-/// else — there is no push, and every in-app signal it has describes something
-/// the viewer did here. So without a staleness bound it keeps showing the row it
-/// built at launch for as long as the app stays open, which is the reported
-/// "Continue Watching isn't in sync": the row was right when it was built, and
-/// nothing ever asked again.
-///
-/// The bound has to cut both ways, and both directions are pinned here. Too eager
-/// and ordinary navigation — stepping into a title and back out — refetches and
-/// reshuffles the row under the viewer for no new information.
 @MainActor
 final class HomeViewModelStalenessRefreshTests: XCTestCase {
 
@@ -75,11 +62,8 @@ final class HomeViewModelStalenessRefreshTests: XCTestCase {
 
     private var visibility = HomeLibraryVisibility(mergeLibrariesOnHome: true)
 
-    /// The regression that let a removed title sit on the row all session: three
-    /// returns to Home, and not one of them asked a server anything.
     func testAStaleRowIsRefreshedOnReturningToHome() async {
         let provider = CountingResumeProvider()
-        // Everything is immediately stale, standing in for a long absence.
         let model = makeModel(provider: provider, policy: ContinueWatchingPolicy(refreshAfter: 0))
 
         await model.loadIfNeeded(for: visibility)
@@ -95,8 +79,6 @@ final class HomeViewModelStalenessRefreshTests: XCTestCase {
         )
     }
 
-    /// The behaviour the staleness window must not break: back-navigation is
-    /// navigation, not new information.
     func testAFreshRowIsLeftAloneOnReturningToHome() async {
         let provider = CountingResumeProvider()
         let model = makeModel(provider: provider, policy: ContinueWatchingPolicy(refreshAfter: 600))
@@ -114,9 +96,6 @@ final class HomeViewModelStalenessRefreshTests: XCTestCase {
         )
     }
 
-    /// A stale refresh must be silent: the loaded rows stay on screen and swap in
-    /// place. Dropping to `.loading` would flash the skeleton and reset focus —
-    /// the exact thing the original guard existed to prevent.
     func testTheStaleRefreshNeverFlashesTheSkeleton() async {
         let provider = CountingResumeProvider()
         let model = makeModel(provider: provider, policy: ContinueWatchingPolicy(refreshAfter: 0))
@@ -132,8 +111,6 @@ final class HomeViewModelStalenessRefreshTests: XCTestCase {
         )
     }
 
-    /// A genuine change to what the viewer asked for still reloads, staleness or
-    /// not — that path predates this window and must be untouched by it.
     func testAVisibilityChangeStillReloadsWithinTheWindow() async {
         let provider = CountingResumeProvider()
         let model = makeModel(provider: provider, policy: ContinueWatchingPolicy(refreshAfter: 600))
@@ -148,8 +125,6 @@ final class HomeViewModelStalenessRefreshTests: XCTestCase {
     }
 }
 
-/// Counts resume fetches so a test can tell "Home asked the servers" apart from
-/// "Home decided not to bother".
 private final class CountingResumeProvider: MediaProvider, @unchecked Sendable {
     let kind: ProviderKind = .jellyfin
     let session = UserSession(

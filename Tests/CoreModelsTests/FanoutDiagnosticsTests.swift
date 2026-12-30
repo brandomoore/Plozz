@@ -1,10 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests the **fan-out diagnostics** seam: the snapshot's cross-server counters and
-/// the pure `[FANOUT]` line builders that make the on-device convergence chain
-/// readable. These are pure (no OSLog), so they run on every toolchain and lock in
-/// the exact signal the maintainer reads back from the device console.
 final class FanoutDiagnosticsTests: XCTestCase {
     private func movie(_ id: String, account: String, tmdb: String) -> MediaItem {
         var item = MediaItem(id: id, title: "Film", kind: .movie, productionYear: 2010, providerIDs: ["Tmdb": tmdb])
@@ -22,9 +18,7 @@ final class FanoutDiagnosticsTests: XCTestCase {
         let shared: MediaIdentity = .external(source: "tmdb", value: "100")
         let lonely: MediaIdentity = .external(source: "tmdb", value: "200")
         let snapshot = IdentityIndexSnapshot(byIdentity: [
-            // Same title on two accounts → a genuine cross-server union.
             shared: [indexed("a", "1", tmdb: "100"), indexed("b", "2", tmdb: "100")],
-            // Title on a single account → not a union.
             lonely: [indexed("a", "3", tmdb: "200")]
         ])
         XCTAssertEqual(snapshot.identityCount, 2)

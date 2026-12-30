@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Locks the ``MetadataProviderSettings`` persistence + override-shape contract for the
-/// single-ordered-list (enabled + order, "Disabled" divider) provider surface, including
-/// one-way migration from the legacy Step-6 role blob.
 final class MetadataProviderSettingsTests: XCTestCase {
     func testDefaultIsEmpty() {
         XCTAssertTrue(MetadataProviderSettings.default.isEmpty)
@@ -50,15 +47,12 @@ final class MetadataProviderSettingsTests: XCTestCase {
     func testMigratesLegacyDisabledRoleBelowDivider() throws {
         let legacy = Data(#"{"roleOverrides":{"tmdb":"disabled"},"order":["tvdb","tmdb","anilist"]}"#.utf8)
         let decoded = try JSONDecoder().decode(MetadataProviderSettings.self, from: legacy)
-        // tmdb (disabled) drops below the divider; the rest stay enabled in order.
         XCTAssertEqual(decoded.enabledOrder, ["tvdb", "anilist"])
         XCTAssertEqual(decoded.disabledOrder, ["tmdb"])
         XCTAssertEqual(decoded.orderMode, .custom)
     }
 
     func testMigratesPrimaryAndSecondaryToEnabledPreservingOrder() throws {
-        // primary/secondary both become plain enabled at their persisted order position
-        // (secondary just becomes lower in the single order — no separate demotion).
         let legacy = Data(#"{"roleOverrides":{"tvdb":"primary","tmdb":"secondary"},"order":["tvdb","tmdb","anilist"]}"#.utf8)
         let decoded = try JSONDecoder().decode(MetadataProviderSettings.self, from: legacy)
         XCTAssertEqual(decoded.enabledOrder, ["tvdb", "tmdb", "anilist"])
@@ -75,8 +69,6 @@ final class MetadataProviderSettingsTests: XCTestCase {
     }
 
     func testMigrationTreatsUnknownRoleAsDisabled() throws {
-        // An unrecognized/future role must NOT silently enable a source the user
-        // restricted; it falls below the divider (disabled).
         let legacy = Data(#"{"roleOverrides":{"tmdb":"hidden"},"order":["tvdb","tmdb"]}"#.utf8)
         let decoded = try JSONDecoder().decode(MetadataProviderSettings.self, from: legacy)
         XCTAssertEqual(decoded.disabledOrder, ["tmdb"])
@@ -93,7 +85,6 @@ final class MetadataProviderSettingsTests: XCTestCase {
     }
 
     func testCurrentSchemaWinsOverLegacyKeys() throws {
-        // A blob carrying both schemas prefers the current one (no re-migration).
         let mixed = Data(#"{"enabledOrder":["tvdb"],"disabledOrder":[],"roleOverrides":{"tmdb":"disabled"}}"#.utf8)
         let decoded = try JSONDecoder().decode(MetadataProviderSettings.self, from: mixed)
         XCTAssertEqual(decoded.enabledOrder, ["tvdb"])
@@ -139,7 +130,6 @@ final class MetadataProviderSettingsTests: XCTestCase {
         store.save(settings)
         XCTAssertTrue(store.load().isDisabled(.kitsu))
 
-        // A namespaced (non-default profile) store is isolated from the default one.
         let scoped = MetadataProviderSettingsStore(defaults: defaults, namespace: "profile-2")
         XCTAssertTrue(scoped.load().isEmpty)
     }

@@ -55,7 +55,6 @@ final class SeasonPickerLayoutTests: XCTestCase {
 
     private static func titles(_ count: Int) -> [String] { (1...count).map { "Season \($0)" } }
 
-    /// The tabs live in a horizontal scroll view; the menu has none.
     private func usesTabs(
         width: CGFloat, titles: [String], selected: Int = 0, textSize: DynamicTypeSize = .large,
         style: SeasonPickerStyle = .adaptive

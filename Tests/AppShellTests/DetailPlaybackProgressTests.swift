@@ -204,7 +204,6 @@ final class DetailPlaybackProgressTests: XCTestCase {
         defer { fixture.detail.suspendEnrichment() }
         _ = try await stop(try playItem(fixture), fixture: fixture, sync: false)
 
-        // Both fixture providers still return their pre-write state.
         await fixture.detail.load()
         fixture.detail.suspendEnrichment()
         XCTAssertEqual(fixture.detail.state.value?.item.resumePosition, 120)

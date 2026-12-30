@@ -119,7 +119,6 @@ extension HomeRowArrangementHostedTests {
                 #if os(iOS)
                 if !refreshing && failure == nil { titleEnd = headingBox.maxX }
                 #endif
-                // Vision can group the status glyph with the heading; compare title ink only.
                 headingBox.size.width *= 0.4
                 let bitmap = try XCTUnwrap(image.cgImage)
                 let pixels = try rgba(bitmap)
@@ -667,7 +666,6 @@ extension HomeRowArrangementHostedTests {
             XCTAssertGreaterThan(row.height, 0)
             let leading = row.minX - group.minX
             let trailing = group.maxX - row.maxX
-            // The group reserves eight points before its surface, outside the row insets.
             let top = row.minY - group.minY - 8
             let bottom = group.maxY - row.maxY
             let geometry = XCTAttachment(string:
@@ -1382,8 +1380,6 @@ extension HomeRowArrangementHostedTests {
         let people = (1...30).map {
             MediaPerson(id: "\($0)", name: "Person \($0)", kind: "Actor", imageURL: $0 == 30 ? green : red)
         }
-        // Project only the painted portrait pixels onto the horizontal axis.
-        // Names, initials, and focus padding must not contribute to the diameter.
         func portraitRanges(_ shot: UIImage, channel: Int) throws -> [Range<Int>] {
             let bitmap = try XCTUnwrap(shot.cgImage)
             let pixels = try rgba(bitmap)
@@ -1506,7 +1502,6 @@ extension HomeRowArrangementHostedTests {
             let pixels = try self.rgba(bitmap)
             let frame = try XCTUnwrap(self.focusTarget(at: point, in: window)).frame
             let x = Int(frame.midX)
-            // Focus-item bounds exclude the system's visual lift.
             let paintedBottom = try XCTUnwrap(
                 (Int(frame.maxY)..<min(Int(frame.maxY) + 60, bitmap.height)).first { y in
                     pixels[(y * bitmap.width + x) * 4] > 100
@@ -2079,7 +2074,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     let frame = try XCTUnwrap(frames[item.id])
                     XCTAssertTrue(window.bounds.contains(frame))
                     guard window.bounds.contains(frame) else { continue }
-                    // Sample the outer edge beyond the framed card's resting shadow.
                     let gutter = rgb(pixels, 0, frame.midY)
                     XCTAssertEqual(gutter, rgb(readyPixels, 0, frame.midY), "Loading must not switch backdrops.")
                     if gradient {
@@ -2499,7 +2493,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     XCTAssertEqual(posters.count, 3, "All three posters must remain visible: \(context)")
                     for poster in posters {
                         let x = (poster.lowerBound + poster.upperBound) / 2
-                        // Measure the connected tile, not the separate gray window border.
                         var top = bitmap.height / 2
                         var bottom = top
                         while top > 0, isPoster(x: x, y: top - 1) { top -= 1 }
@@ -3211,8 +3204,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 var text = lines.map(\.0).joined(separator: " ")
                 for _ in 0..<6 where style == .landscape
                     && !text.localizedCaseInsensitiveContains("Off") {
-                    // The value can arrive a frame after the menu row; re-read the
-                    // settled window rather than failing the layout test on OCR.
                     try await Task.sleep(for: .milliseconds(150))
                     lines = try await self.capture(window, name: "Collection preview retry \(style.rawValue)")
                     text = lines.map(\.0).joined(separator: " ")
@@ -3223,9 +3214,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 XCTAssertGreaterThan(try self.y("Sources", in: lines), try self.y("Name", in: lines))
                 XCTAssertGreaterThan(try self.y("Name", in: lines), layoutY)
                 if style == .landscape {
-                    // The Logo row's compact value is routinely dropped by Vision
-                    // OCR on CI (the row itself and its position are checked
-                    // below). Do not fail a layout test on that text.
                     XCTAssertFalse(text.localizedCaseInsensitiveContains("Automatic"), text)
                     let logoY = try self.y("Logo", in: lines)
                     XCTAssertGreaterThan(layoutY, logoY)
@@ -3438,7 +3426,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             #if os(tvOS)
-                            // Match HomeView's rail-only trailing-safe-area expansion.
                             .ignoresSafeArea(.container, edges: !preview && navigationInset > 0 ? .trailing : [])
                             #endif
                         } inspect: { window in
@@ -3498,10 +3485,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                                 keyline.name = "Custom preview keyline parity"
                                 keyline.lifetime = .keepAlways
                                 add(keyline)
-                                // A few points of native focus/inset drift is not a
-                                // navigation gutter (which is tens of points); keep
-                                // the upper bound tight so a real Home gutter still
-                                // fails, but allow the OS text/inset difference.
                                 XCTAssertGreaterThanOrEqual(leading, -12)
                                 XCTAssertLessThanOrEqual(leading, 5, "A Settings preview must not inherit Home's navigation gutter.")
                                 XCTAssertGreaterThanOrEqual(cardLeading, -24, "Native focus may extend its resting edge.")
@@ -4294,7 +4277,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             let lines = try await self.capture(window, name: "Settings input accessible text")
             let text = lines.map(\.0).joined(separator: " ")
             XCTAssertTrue(text.contains("TMDB"), text)
-            // A single-line placeholder may truncate visually without losing its full text.
             func secureField(in view: UIView) -> UITextField? {
                 if let field = view as? UITextField, field.isSecureTextEntry { return field }
                 return view.subviews.lazy.compactMap { secureField(in: $0) }.first
@@ -4576,7 +4558,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                                   kind: .digital, interests: [.watchlist]))
         }
         #if os(iOS)
-        // Keep phone-sized cards but expose both complete dates for the rollover comparison.
         let size: CGSize? = CGSize(width: 550, height: 600)
         #else
         let size: CGSize? = nil
@@ -4602,8 +4583,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             let labels = words.map(\.0).joined(separator: " | ")
             let day = try XCTUnwrap(words.first { $0.0 == "12" }?.1, labels)
             let weekday = try XCTUnwrap(words.first { $0.0 == "SAT" }?.1, labels)
-            // Vision can group the wordmark and weekday into one observation on TV.
-            // Read only the pixels strictly before the date column to verify separation.
             let bitmap = try XCTUnwrap(shot.cgImage)
             let beforeDate = CGRect(x: 0, y: 0, width: min(weekday.minX, day.minX) * CGFloat(bitmap.width) - 4,
                                     height: CGFloat(bitmap.height))
@@ -4628,7 +4607,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             for (bottomLabel, topLabel) in [(day, weekday), (nextDay, monthBox)] {
                 let cue = try XCTUnwrap(words.filter { $0.0 == "Digital" && $0.1.midX < bottomLabel.minX }
                     .max { $0.1.midX < $1.1.midX }?.1, labels)
-                // The upright D sits on the baseline; the g legitimately descends below it.
                 let firstLetter = CGRect(x: cue.minX, y: cue.minY, width: cue.width * 0.15, height: cue.height)
                 let cueInk = try self.textInkBounds(firstLetter, bitmap: bitmap, pixels: pixels,
                                                     minimumBrightness: 185, isolatesLine: true, horizontalPadding: 0)
@@ -4649,7 +4627,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 footerInk.append((cueInk, topInk.union(dateInk), dateInk.maxY))
             }
             XCTAssertEqual(footerInk[0].baseline, footerInk[1].baseline, accuracy: shot.scale, "The day must not shift between cards.")
-            // Measure the painted artwork, not the ink widths of the numerals.
             var columns = IndexSet()
             for y in stride(from: 0, to: bitmap.height, by: 4) {
                 for x in 0..<bitmap.width where !columns.contains(x) {
@@ -4724,7 +4701,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                         }
                     }
                     if redPeaks.count == 2, let first = stripeRows.first, let last = stripeRows.last {
-                        // Pixel rows cover [first, last + 1); measure the midpoint between their centers.
                         let mirrorY = CGFloat(first + last + 1) / (2 * image.scale)
                         XCTAssertEqual(mirrorY, cardSize.height * ContinueWatchingCardShape.mirrorLine, accuracy: 2,
                                        "The midpoint between stripes must match the Continue Watching mirror line.")
@@ -5948,7 +5924,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 } inspect: { window in
                     let lines = try await self.capture(window, name: "Home preset \(title) text size \(size)")
                     let text = lines.map(\.0).joined(separator: " ")
-                    // Wrapping hyphenates words; OCR can read the chevron as a stray single-letter word.
                     let readable = text.replacingOccurrences(of: "- ", with: "")
                         .filter { $0.isLetter || $0.isWhitespace }
                         .split(whereSeparator: \.isWhitespace).filter { $0.count > 1 }
@@ -6203,7 +6178,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         _ box: CGRect, bitmap: CGImage, pixels: [UInt8], minimumBrightness: UInt8 = 80,
         isolatesLine: Bool = false, horizontalPadding: CGFloat = 12
     ) throws -> CGRect {
-        // Vision locates words; its approximate boxes are not glyph geometry.
         let search = CGRect(
             x: box.minX * CGFloat(bitmap.width), y: (1 - box.maxY) * CGFloat(bitmap.height),
             width: box.width * CGFloat(bitmap.width), height: box.height * CGFloat(bitmap.height)
@@ -6231,7 +6205,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
         XCTAssertFalse(ink.isNull)
         if isolatesLine {
-            // Borderless focus makes metadata white too; measure only the title's ink band.
             let centerY = (1 - box.midY) * CGFloat(bitmap.height)
             return try XCTUnwrap(lines.min { abs($0.midY - centerY) < abs($1.midY - centerY) })
         }

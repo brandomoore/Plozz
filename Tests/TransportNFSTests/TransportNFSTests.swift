@@ -3,8 +3,6 @@ import XCTest
 
 // MARK: - Test doubles
 
-/// A stub RPC connection that maps each request to a reply via a closure. The
-/// whole XDR/RPC/NFS decode path runs against these canned bytes — no socket.
 final class StubRPCConnection: RPCConnection, @unchecked Sendable {
     private let handler: @Sendable (Data) -> Data
     private(set) var closed = false
@@ -17,9 +15,6 @@ final class StubRPCConnection: RPCConnection, @unchecked Sendable {
     func close() async { closed = true }
 }
 
-/// A scripted RPC server: routes a connection to a per-(program, procedure)
-/// handler, dispatched on the parsed call. Models a real portmap → mountd → nfsd
-/// exchange so the full client stack can be proven offline.
 struct ScriptedRPCFactory: RPCConnectionFactory {
     let route: @Sendable (_ port: UInt16, _ call: ParsedRPCCall) -> Data
 
@@ -32,8 +27,6 @@ struct ScriptedRPCFactory: RPCConnectionFactory {
     }
 }
 
-/// A parsed ONC-RPC call: the fields the test server needs plus a decoder
-/// positioned at the procedure arguments.
 struct ParsedRPCCall {
     let xid: UInt32
     let program: UInt32
@@ -59,7 +52,6 @@ struct ParsedRPCCall {
 // MARK: - Wire builders
 
 enum Wire {
-    /// Wraps procedure result bytes in an accepted RPC reply echoing `xid`.
     static func acceptedReply(xid: UInt32, results: Data, status: UInt32 = RPCConstants.success) -> Data {
         var e = XDREncoder()
         e.encode(xid)
@@ -82,7 +74,6 @@ enum Wire {
         return e.data
     }
 
-    /// An 84-byte `fattr3`.
     static func fattr3(
         type: UInt32,
         size: UInt64,
@@ -116,7 +107,6 @@ enum Wire {
         return e.data
     }
 
-    /// Appends one `entryplus3` (its leading `value_follows` bool included).
     static func appendEntry(
         _ e: inout XDREncoder,
         fileID: UInt64,
@@ -153,7 +143,6 @@ final class XDRTests: XCTestCase {
         var e = XDREncoder()
         e.encodeOpaque(Data([1, 2, 3]))     // 3 bytes -> padded to 4
         e.encode(UInt32(99))
-        // 4 (len) + 4 (padded payload) + 4 (uint32) = 12
         XCTAssertEqual(e.data.count, 12)
         var d = XDRDecoder(e.data)
         XCTAssertEqual(try d.decodeOpaque(), Data([1, 2, 3]))
@@ -350,9 +339,7 @@ final class NFSProcedureTests: XCTestCase {
             results.encode(UInt32(0))                 // status
             results.encode(false)                     // dir attrs absent
             results.encodeFixedOpaque(Data(count: 8)) // cookieverf
-            // entry "." (skipped)
             Wire.appendEntry(&results, fileID: 1, name: ".", cookie: 1, type: 2)
-            // entry "Movie.mkv"
             Wire.appendEntry(&results, fileID: 2, name: "Movie.mkv", cookie: 2, type: 1, size: 1234, mtime: 55)
             results.encode(false)  // no more entries
             results.encode(true)   // eof
@@ -416,7 +403,6 @@ final class NFSProcedureTests: XCTestCase {
     }
 }
 
-/// End-to-end: portmap → mountd → nfsd, proving mount + browse + read compose.
 final class NFSClientIntegrationTests: XCTestCase {
     private static let mountdPort: UInt16 = 635
     private static let rootHandle: [UInt8] = [0xAA, 0xBB]
@@ -426,7 +412,6 @@ final class NFSClientIntegrationTests: XCTestCase {
         ScriptedRPCFactory { port, call in
             switch port {
             case NFSWellKnownPort.portmap:
-                // GETPORT: return mountd's port for the mount program, else nfsd.
                 var args = call.arguments
                 let requestedProgram = (try? args.decodeUInt32()) ?? 0
                 var results = XDREncoder()
@@ -436,7 +421,6 @@ final class NFSClientIntegrationTests: XCTestCase {
                 return Wire.acceptedReply(xid: call.xid, results: results.data)
 
             case Self.mountdPort:
-                // MNT: status OK + root handle + one auth flavor.
                 var results = XDREncoder()
                 results.encode(UInt32(0))
                 results.data.append(Wire.fileHandle(Self.rootHandle))
@@ -462,8 +446,6 @@ final class NFSClientIntegrationTests: XCTestCase {
             results.encode(UInt32(1 << 20))  // rtmax
             results.encode(UInt32(1 << 17))  // rtpref
         case NFSProcedure.getAttr:
-            // Branch on the requested handle so root reads as a directory and
-            // the file handle reads as the regular file (per-read revalidation).
             var args = call.arguments
             let fh = (try? args.decodeOpaque()) ?? Data()
             results.encode(UInt32(0))
@@ -499,7 +481,6 @@ final class NFSClientIntegrationTests: XCTestCase {
                 results.encode(UInt32(Self.mountdPort))
                 return Wire.acceptedReply(xid: call.xid, results: results.data)
             case Self.mountdPort where call.procedure == MountProcedure.export:
-                // exports = *exportnode; each link prefixed by a value-follows bool.
                 var r = XDREncoder()
                 r.encode(true); r.encodeString("/volume1/Media")
                 r.encode(true); r.encodeString("*")            // one access group
@@ -550,11 +531,8 @@ final class NFSClientIntegrationTests: XCTestCase {
     }
 }
 
-/// Hardening: READ range validation and per-read change detection.
 final class NFSHardeningTests: XCTestCase {
     func testReadRejectsOversizedReply() async {
-        // Server returns 1000 bytes for a 100-byte request — must be rejected,
-        // not allocated.
         let connection = StubRPCConnection { message in
             let call = ParsedRPCCall(message: message)
             var results = XDREncoder()
@@ -580,8 +558,6 @@ final class NFSHardeningTests: XCTestCase {
     }
 
     func testReaderDetectsChangedModificationTime() async {
-        // Every call is a GETATTR whose mtime (777) differs from the expected
-        // (99), so the reader must fail closed before issuing a READ.
         let connection = StubRPCConnection { message in
             let call = ParsedRPCCall(message: message)
             var results = XDREncoder()
@@ -608,13 +584,9 @@ final class NFSHardeningTests: XCTestCase {
 
 // MARK: - Reconnecting channel
 
-/// A factory whose connections die on demand, counting how many sockets were
-/// dialed. Models the real failure: iOS suspends the app, the OS tears the
-/// socket down, and every later `send` returns `ENOTCONN`.
 final class FlakyRPCFactory: RPCConnectionFactory, @unchecked Sendable {
     private let lock = NSLock()
     private var dialCount = 0
-    /// Connections dialed at an index in `deadDials` fail every exchange.
     private let deadDials: Set<Int>
     private let reply: @Sendable (Data) -> Data
 
@@ -643,8 +615,6 @@ final class FlakyRPCFactory: RPCConnectionFactory, @unchecked Sendable {
     }
 }
 
-/// Like `StubRPCConnection`, but its handler may throw — needed to model a
-/// socket that is dialed successfully and then dies.
 final class StubThrowingRPCConnection: RPCConnection, @unchecked Sendable {
     private let handler: @Sendable (Data) throws -> Data
     private(set) var closed = false
@@ -657,8 +627,6 @@ final class StubThrowingRPCConnection: RPCConnection, @unchecked Sendable {
     func close() async { closed = true }
 }
 
-/// A connection that throws `.connectionFailed` on every exchange, standing in
-/// for a socket the OS already tore down.
 final class DeadRPCConnection: RPCConnection, @unchecked Sendable {
     private(set) var closed = false
     func exchange(_ message: Data) async throws -> Data {
@@ -668,7 +636,6 @@ final class DeadRPCConnection: RPCConnection, @unchecked Sendable {
 }
 
 final class ReconnectingRPCConnectionTests: XCTestCase {
-    /// A GETATTR that always succeeds, so the only variable is the socket.
     private func attributesReply(_ message: Data) -> Data {
         let call = ParsedRPCCall(message: message)
         var results = XDREncoder()
@@ -677,10 +644,6 @@ final class ReconnectingRPCConnectionTests: XCTestCase {
         return Wire.acceptedReply(xid: call.xid, results: results.data)
     }
 
-    /// The regression this exists for: a dead socket must not poison the channel
-    /// forever. Before the fix, `NFSMountSession`/`NFSFileReader` bound an
-    /// `RPCClient` to one connection for life, so every call after a suspend
-    /// failed instantly with ENOTCONN until the app relaunched.
     func testExchangeRedialsAfterTheSocketDies() async throws {
         let factory = FlakyRPCFactory(deadDials: []) { [self] in attributesReply($0) }
         let channel = ReconnectingRPCConnection(
@@ -702,10 +665,7 @@ final class ReconnectingRPCConnectionTests: XCTestCase {
         XCTAssertEqual(factory.dials, 1, "should have redialed exactly once")
     }
 
-    /// Reconnection is bounded: a server that is genuinely gone surfaces the
-    /// failure rather than looping.
     func testRetryIsBoundedToOneRedial() async throws {
-        // Every dialed socket is dead, so no attempt can succeed.
         let factory = FlakyRPCFactory(deadDials: [0, 1, 2, 3]) { $0 }
         let channel = ReconnectingRPCConnection(
             factory: factory,
@@ -726,7 +686,6 @@ final class ReconnectingRPCConnectionTests: XCTestCase {
         XCTAssertLessThanOrEqual(factory.dials, 1, "must not redial without bound")
     }
 
-    /// A healthy socket is reused — reconnection must not cost a dial per call.
     func testHealthyConnectionIsReusedWithoutRedialing() async throws {
         let factory = FlakyRPCFactory(deadDials: []) { [self] in attributesReply($0) }
         let channel = ReconnectingRPCConnection(
@@ -748,7 +707,6 @@ final class ReconnectingRPCConnectionTests: XCTestCase {
         XCTAssertEqual(factory.dials, 0, "a live socket must not be redialed")
     }
 
-    /// A closed channel stays closed — no zombie redial after shutdown.
     func testClosedChannelRefusesToRedial() async throws {
         let factory = FlakyRPCFactory(deadDials: []) { [self] in attributesReply($0) }
         let channel = ReconnectingRPCConnection(

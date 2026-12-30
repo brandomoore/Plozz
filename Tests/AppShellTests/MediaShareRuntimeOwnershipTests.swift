@@ -4,28 +4,17 @@ import FeatureAuth
 import MediaTransportCore
 @testable import AppShell
 
-/// Batch 11 (E3/E4) coverage: the media-share runtime is one atomic ownership
-/// generation, and AppState routes every media-share concern
-/// (provider registration, reporter wiring, playback resolver, credential
-/// retirement, account invalidation, preferred priority) through that single
-/// runtime rather than assembling independent coordinator/resolver/registry
-/// pieces.
 @MainActor
 final class MediaShareRuntimeOwnershipTests: XCTestCase {
 
     // MARK: - Doubles
 
-    /// A network-file resolver that only needs a stable identity for forwarding
-    /// assertions; it never actually resolves in these tests.
     private final class FakeNetworkFileResolver: MediaTransportNetworkFileResolving, @unchecked Sendable {
         func resolve(_ locator: NetworkFileLocator) async throws -> MediaTransportResolvedSource {
             throw MediaTransportError.unsupportedCapability("fake resolver")
         }
     }
 
-    /// A complete fake runtime. Records every call the app state makes so a test
-    /// can prove the *same* runtime identity is used across registration,
-    /// reporter wiring, retirement, invalidation, and priority updates.
     private final class SpyMediaShareRuntime: MediaShareRuntime, @unchecked Sendable {
         let fakeResolver = FakeNetworkFileResolver()
         var networkFileResolver: any MediaTransportNetworkFileResolving { fakeResolver }
@@ -71,9 +60,6 @@ final class MediaShareRuntimeOwnershipTests: XCTestCase {
         }
     }
 
-    /// Wraps a real `AccountStore` but can be told to fail (and NOT mutate)
-    /// removal/clear, so the "failed persistence removal performs no runtime
-    /// invalidation" guard can be exercised.
     private final class FailingRemovalAccountStore: AccountPersisting, @unchecked Sendable {
         private let wrapped: AccountStore
         let failRemove: Bool
@@ -166,8 +152,6 @@ final class MediaShareRuntimeOwnershipTests: XCTestCase {
         return state.accountsProviders.accounts.first { $0.server.provider == .mediaShare && $0.userName == username }!
     }
 
-    /// Polls the main actor until `condition` holds or a short deadline passes,
-    /// letting the fire-and-forget retire/invalidate Tasks land.
     private func waitUntil(
         _ condition: @escaping () -> Bool,
         timeout: TimeInterval = 2.0,
@@ -187,9 +171,7 @@ final class MediaShareRuntimeOwnershipTests: XCTestCase {
 
     func testInjectedRuntimeReceivesProviderRegistrationAndReporter() async throws {
         let harness = try makeHarness()
-        // registerProvider runs synchronously during makeDefaultRegistry.
         XCTAssertEqual(harness.runtime.registeredProviderCount, 1)
-        // configure(reporter:) is dispatched from init.
         await waitUntil({ harness.runtime.reporterConfiguredCount == 1 },
                         "reporter should be configured through the injected runtime")
     }
@@ -222,7 +204,6 @@ final class MediaShareRuntimeOwnershipTests: XCTestCase {
 
     func testFailedStoreRemovalPerformsNoRuntimeInvalidation() async throws {
         let realStore = try makeStore()
-        // Seed the share on the real store first, then wrap it so removal fails.
         let seedRuntime = SpyMediaShareRuntime()
         let defaults = UserDefaults(suiteName: "MediaShareRuntimeOwnershipTests.seed.\(UUID().uuidString)")!
         let seedState = AppState(
@@ -238,7 +219,6 @@ final class MediaShareRuntimeOwnershipTests: XCTestCase {
 
         harness.state.removeAccount(id: account.id)
 
-        // Give any (incorrectly) dispatched work a chance to land, then assert none did.
         try? await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertTrue(harness.state.accountsProviders.accounts.contains { $0.id == account.id },
                       "a failed persistence removal must leave the account signed in")
@@ -306,8 +286,6 @@ final class MediaShareRuntimeOwnershipTests: XCTestCase {
         }
         await waitUntil({ harness.runtime.invalidateCalls.count == 3 },
                         "each removal invalidates against the one retained runtime")
-        // The provider factory was registered exactly once (at init); re-adds
-        // never build a new runtime/registry.
         XCTAssertEqual(harness.runtime.registeredProviderCount, 1,
                        "re-adding a share must not construct a new runtime generation")
     }

@@ -35,13 +35,6 @@ private final class AccountsHistoryReader: TrackerHistorySyncReading {
     }
 }
 
-/// Unit tests for ``AccountsProvidersModel`` — the accounts + providers hub split
-/// out of ``AppState``. Cover the hub's own behavior over in-memory stores:
-/// `reloadAccounts` loads accounts and recomputes the active set, the
-/// `onActiveAccountsChanged` hook fires with the resolved set, provider resolution
-/// gates on the injected token seam, and the profile/device delegations hold.
-/// The full active-set resolution matrix (explicit choice vs. fallback) stays
-/// covered end-to-end by ServerToggleTests through AppState.
 @MainActor
 final class AccountsProvidersModelTests: XCTestCase {
 
@@ -104,10 +97,8 @@ final class AccountsProvidersModelTests: XCTestCase {
         model.reloadAccounts()
 
         XCTAssertEqual(Set(model.accounts.map(\.id)), ["a", "b"])
-        // The hook fires exactly with the recomputed active set + full account list.
         XCTAssertEqual(hookResolved, model.activeAccountIDs)
         XCTAssertEqual(hookAccountsCount, 2)
-        // The resolved active set is a subset of the known accounts.
         XCTAssertTrue(model.activeAccountIDs.isSubset(of: ["a", "b"]))
     }
 
@@ -384,7 +375,6 @@ final class AccountsProvidersModelTests: XCTestCase {
             model.refreshActiveAccountSelection()
             XCTAssertEqual(model.activeAccountIDs, selected.subtracting([id]))
             for resolved in model.resolvedActiveAccounts where resolved.account.id != id {
-                // Earlier disabled sources have already been replaced.
                 if !["source-0", "source-1", "source-2", "source-3"].contains(resolved.account.id) {
                     XCTAssertTrue((resolved.provider as? LiveTVAccountsTestProvider) === original[resolved.account.id])
                 }
@@ -544,10 +534,8 @@ final class AccountsProvidersModelTests: XCTestCase {
         let (model, _, _) = try makeModel(accountIDs: [("a", "a.example.com")])
         model.reloadAccounts()
 
-        // No token → nil, before the registry is even consulted.
         model.tokenResolver = { _ in nil }
         XCTAssertNil(model.provider(forAccountID: "a"))
-        // Unknown account id → nil regardless of the token seam.
         model.tokenResolver = { _ in "tok" }
         XCTAssertNil(model.provider(forAccountID: "does-not-exist"))
     }
@@ -679,10 +667,6 @@ final class AccountsProvidersModelTests: XCTestCase {
     }
 
     // MARK: Active-set resolution matrix (reloadAccounts)
-    // The hub is the sole authority for account-set resolution. These unit-test
-    // the three explicit-choice branches directly on the hub (previously only
-    // covered end-to-end via ServerToggleTests through AppState), driving them
-    // through the same injected profilesModel/accountStore seams.
 
     func testPickerLockUsesEachProfilesResolvedPlexSources() throws {
         let (model, store, profiles) = try makeModel(accountIDs: [])
@@ -721,11 +705,8 @@ final class AccountsProvidersModelTests: XCTestCase {
         XCTAssertTrue(model.profileShowsPINLock(target), "Local locks remain independent of Plex enablement.")
     }
 
-    /// (a) An explicit EMPTY choice is honored — "watch nothing" / master toggle
-    /// off — and must NOT be silently re-expanded to the household-global set.
     func testReloadHonorsExplicitEmptyChoice() throws {
         let (model, _, profiles) = try makeModel(accountIDs: [("a", "a.example.com"), ("b", "b.example.com")])
-        // The profile explicitly chose to watch nothing.
         profiles.setActiveAccountIDs([], for: profiles.activeProfileID)
 
         model.reloadAccounts()
@@ -736,9 +717,7 @@ final class AccountsProvidersModelTests: XCTestCase {
 
     func testReloadPreservesExplicitSelectionWhenAllChosenAccountsAreAbsent() throws {
         let (model, store, profiles) = try makeModel(accountIDs: [("a", "a.example.com"), ("b", "b.example.com")])
-        // Household-global active set is just "b".
         store.setActiveAccountIDs(["b"])
-        // The profile's explicit choice references only accounts that no longer exist.
         profiles.setActiveAccountIDs(["gone-1", "gone-2"], for: profiles.activeProfileID)
 
         model.reloadAccounts()
@@ -784,18 +763,13 @@ final class AccountsProvidersModelTests: XCTestCase {
         XCTAssertEqual(model.navigationAccounts.map(\.id), ["selected"])
     }
 
-    /// (c) An explicit choice where only SOME chosen accounts survive honors
-    /// exactly the survivors — it does not fall back to the global set.
     func testReloadHonorsSurvivingSubsetOfExplicitChoice() throws {
         let (model, store, profiles) = try makeModel(accountIDs: [("a", "a.example.com"), ("b", "b.example.com")])
-        // Global set is everything, to prove we do NOT fall back to it here.
         store.setActiveAccountIDs(["a", "b"])
-        // The profile chose "a" plus an account that no longer exists.
         profiles.setActiveAccountIDs(["a", "gone"], for: profiles.activeProfileID)
 
         model.reloadAccounts()
 
-        // Exactly the surviving chosen account — not the global {a, b}.
         XCTAssertEqual(model.activeAccountIDs, ["a"])
         XCTAssertEqual(model.navigationAccounts.map(\.id), ["a"])
     }
@@ -878,7 +852,6 @@ final class AccountsProvidersModelTests: XCTestCase {
             XCTAssertFalse(replacement.authorizationID.contains("fixture-rotated-token"))
             XCTAssertFalse(scope.contains("fixture-effective-user-token"))
 
-            // Durable rows may reopen, but must acquire the new runtime authorization.
             let source = LiveTVServerSource(id: "server", name: "Server", accountID: "a")
             let catalog = try LiveTVServerCatalog(
                 source: source, context: original, channels: [.init(id: "native", name: "Saved")]

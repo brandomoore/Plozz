@@ -110,8 +110,6 @@ final class IPTVContinuityHostedTests: XCTestCase {
         let size = try XCTUnwrap(media.resourceValues(forKeys: [.fileSizeKey]).fileSize)
         let server = try IPTVTestHTTPServer { request in
             if request.lowercased().contains("x-plozz-format-probe: 1") {
-                // Advertise the full stream but cut off after the last possible signature.
-                // Starting the decoder must not require another chunk from the format probe.
                 return .init(file: media, headers: ["Content-Type": "application/octet-stream"],
                              cutoff: 409, delay: .milliseconds(200), chunkSize: 512)
             }
@@ -228,7 +226,6 @@ final class IPTVContinuityHostedTests: XCTestCase {
         addTeardownBlock { await server.stop() }
         let base = try await server.start()
         source.setBase(base)
-        // SQLite closes off-main; retain its files until the disposable test host is removed.
         let cache = FileManager.default.temporaryDirectory.appendingPathComponent("IPTVContinuity")
             .appendingPathComponent(UUID().uuidString)
         let credential = try IPTVCredential(
@@ -360,7 +357,6 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 lastFingerprint = fingerprint
                 changedFrames += 1
                 if verifiesShortNativeSeek { historicalFingerprints.insert(fingerprint) }
-                // Sample beyond the transport's oldest-segment margin even when history starts at expansion.
                 let sampleStart = promotesPreview ? 22 : 12
                 if verifiesLanding, let firstFrame, now > firstFrame + .seconds(sampleStart),
                    now < firstFrame + .seconds(sampleStart + 4) {
@@ -425,7 +421,6 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 }
             }
             if fault == .guide, guideCheck == nil, let firstFrame, now > firstFrame + .seconds(6) {
-                // Guide retries must not suspend the decoded-frame sampler.
                 guideCheck = Task { @MainActor in
                     let player = engine.nowPlayingPlayer
                     let initial = try await provider.liveTVGuide(
@@ -456,7 +451,6 @@ final class IPTVContinuityHostedTests: XCTestCase {
         try await guideCheck?.value
         XCTAssertNotNil(firstFrame, "Readiness or a progressing clock is not a decoded picture.")
         if directFrames != nil, fault == .none, let firstFrame {
-            // The fixture's first chunk takes two seconds. Don't wait for two more HLS segments.
             XCTAssertLessThan(started.duration(to: firstFrame), .seconds(4.5))
         }
         XCTAssertNil(model.failureReport)
@@ -517,7 +511,6 @@ final class IPTVContinuityHostedTests: XCTestCase {
             XCTAssertGreaterThan(historicalFingerprints.count, 2)
             if fault == .evictHistory {
                 XCTAssertGreaterThanOrEqual(source.oldestSegment, historicalUpperBound)
-                // The newest possible sampled segment and everything older is unavailable by URL.
                 var expired = URLRequest(url: base.appendingPathComponent("live-continuity.ts"))
                 expired.setValue("private", forHTTPHeaderField: "X-Fixture-Account")
                 let offset = try XCTUnwrap(source.segmentOffset(historicalUpperBound - 1))
@@ -949,7 +942,6 @@ final class RollingIPTVSource: @unchecked Sendable {
             }
             if request.contains("/raw.ts ") {
                 opens += 1
-                // A new connection to a linear channel joins the broadcast in progress, not at byte zero.
                 let now = ProcessInfo.processInfo.systemUptime
                 let start = started ?? now
                 started = start
@@ -987,7 +979,8 @@ final class RollingIPTVSource: @unchecked Sendable {
                         return .init(status: 403)
                     }
                 }
-                // AVPlayer reserves three segments as live holdback; pause needs a usable range beyond it.
+                // AVPlayer holds back three live segments, so pausing needs a
+                // longer window.
                 let next = windowSegments + Int(elapsed / 2)
                 let cyclesFixture = windowSegments > segments.count
                 let end = cyclesFixture ? next : min(segments.count, next)
@@ -997,7 +990,6 @@ final class RollingIPTVSource: @unchecked Sendable {
                 var lines = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-TARGETDURATION:2", "#EXT-X-MEDIA-SEQUENCE:\(first)"]
                 if let map { lines.append(map) }
                 if cyclesFixture {
-                    // Advertise real, replayable byte ranges for 30+ minutes without a 30-minute recording.
                     lines.append("#EXT-X-DISCONTINUITY-SEQUENCE:\(max(0, first - 1) / segments.count)")
                     for index in first..<end {
                         if index > 0, index.isMultiple(of: segments.count) { lines.append("#EXT-X-DISCONTINUITY") }

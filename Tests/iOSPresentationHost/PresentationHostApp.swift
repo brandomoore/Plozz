@@ -124,7 +124,6 @@ private struct MDBListWatchlistFixture: View {
 }
 
 private extension View {
-    /// Exercise a conventional iPhone's horizontal bars on the Duo-only 27.1 simulator.
     @ViewBuilder func fixtureNavigationBarAxis() -> some View {
         #if canImport(SwiftUI, _version: 8.0.85)
         if #available(iOS 27.1, *), ProcessInfo.processInfo.arguments.contains("--back-interaction") {
@@ -147,8 +146,6 @@ struct PresentationHostApp: App {
 
     init() {
         signalProbeReadiness()
-        // Rebuilding either fixture in WindowGroup restarts account and watchlist
-        // bootstrap on every invalidation.
         continueWatchingFixture = ProcessInfo.processInfo.arguments.contains("--continue-watching-details-fixture")
             ? ContinueWatchingDetailsFixture() : nil
         homeHeroFixture = ProcessInfo.processInfo.arguments.contains("--home-hero-fixture")
@@ -166,7 +163,6 @@ struct PresentationHostApp: App {
             interactionModel = nil
             return
         }
-        // Seed once per process, not whenever SwiftUI recreates a fixture view.
         let sync = SyncSetupFeatureFlag()
         sync.isEnabled = false
         if ProcessInfo.processInfo.arguments.contains("--sync-breakdown-fixture") {
@@ -175,7 +171,6 @@ struct PresentationHostApp: App {
         let model: PlozziOSAppModel
         let musicNavigation = ProcessInfo.processInfo.arguments.contains("--music-navigation-fixture")
         let trailerLibraries = ProcessInfo.processInfo.arguments.contains("--trailer-libraries-fixture")
-        // With no media account the shell prefers Live TV, not the Home menu used as the rail baseline.
         if musicNavigation || trailerLibraries || ProcessInfo.processInfo.arguments.contains("--libraries-in-more")
             || ProcessInfo.processInfo.arguments.contains("--content-in-more")
             || ProcessInfo.processInfo.arguments.contains("--profile-rail-fixture")
@@ -342,7 +337,6 @@ struct PresentationHostApp: App {
                     NavigationLibraryLayout.settingsKey
                 ]
             }
-            // Explicitly show fixture pages even when their empty content would hide them automatically.
             model.settings.navigation.applyLibrarySections(
                 .init(enabled: [NavigationLibraryLayout.settingsKey],
                       disabled: available.filter { $0 != NavigationLibraryLayout.settingsKey }),
@@ -415,7 +409,6 @@ struct PresentationHostApp: App {
             _ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?
         ) -> UIInterfaceOrientationMask {
             let arguments = ProcessInfo.processInfo.arguments
-            // This fixture renders the controls directly, without the production player's orientation owner.
             if arguments.contains("--player-layout-fixture") {
                 if arguments.contains("--capture-player-landscape-left") { return .landscapeLeft }
                 return arguments.contains("--capture-player-landscape") ? .landscapeRight : .all
@@ -427,7 +420,6 @@ struct PresentationHostApp: App {
                !arguments[index + 1].hasPrefix("detail") {
                 return .landscape
             }
-            // Hosted XCTest links its own package globals; ask its window for its registry's policy.
             if let owner = window?.windowScene?.keyWindow as? PresentationOrientationWindow {
                 return owner.supportedPresentationOrientations
             }
@@ -666,7 +658,6 @@ private struct CollectionSettingsInteractionFixture: View {
     }
 
     var body: some View {
-        // Inject through the production page, not above the navigation stack where it masks missing handoffs.
         NavigationStack {
             PlozziOSHomeSettingsView(
                 hero: hero, heroBackground: background, cards: cards, visibility: visibility,

@@ -41,7 +41,6 @@ final class LiveContentRefreshInteractionTests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
         let left = ContinuousClock.now
         try await change("advance", provider: provider, scope: scope, broker: broker)
-        // Use the real production wall-clock thresholds, without clock injection.
         let delay: Duration = scope == "home" ? .seconds(20) : .seconds(305)
         try await Task.sleep(until: left.advanced(by: delay), clock: .continuous)
         app.activate()

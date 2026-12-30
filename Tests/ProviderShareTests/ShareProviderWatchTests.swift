@@ -3,12 +3,6 @@ import XCTest
 import CoreModels
 import MediaTransportCore
 
-/// End-to-end proof of the exact runtime path Brandon exercises on device:
-/// the player's `reportPlayback(.progress)` ticks write local watch state, and
-/// after an app relaunch (a brand-new `ShareProvider` for the same account) that
-/// state must resurface both on the item detail (`item(id:)`) and in the Home
-/// Continue Watching feed (`continueWatching`). The `ShareLibraryStore` never
-/// touches the network for id → item reconstruction, so this needs no SMB server.
 final class ShareProviderWatchTests: XCTestCase {
     func makeCatalog() throws -> ShareCatalogStore {
         let dir = FileManager.default.temporaryDirectory
@@ -48,9 +42,6 @@ final class ShareProviderWatchTests: XCTestCase {
         }
 
         func shutdown() async {}
-            /// Always healthy: this fake models a stateless session, so the registry
-        /// reuses it while idle. Health-driven eviction is covered by
-        /// `ResolverStaleSessionTests`.
         func isHealthy() async -> Bool { true }
 }
 
@@ -338,7 +329,6 @@ final class ShareProviderWatchTests: XCTestCase {
         let session = makeSession()
         let itemID = "f:TV Shows/The Show/Season 01/S01E02.mkv"
 
-        // Live playback: the engine progress timer fires ~every 10s.
         let live = ShareProvider(
             session: session,
             durableLocalStateStore: durableStore,
@@ -349,18 +339,15 @@ final class ShareProviderWatchTests: XCTestCase {
             event: .progress
         )
 
-        // Relaunch: a fresh provider is built for the same account, memory empty.
         let afterRestart = ShareProvider(
             session: session,
             durableLocalStateStore: durableStore,
             catalogStore: catalog
         )
 
-        // 1) Detail page shows a Resume point.
         let detail = try await afterRestart.item(id: itemID)
         XCTAssertEqual(detail.resumePosition, 636, "detail must resume after relaunch")
 
-        // 2) Continue Watching row surfaces the item.
         let cw = try await afterRestart.continueWatching(limit: 20)
         XCTAssertEqual(cw.map(\.id), [itemID], "item must appear in Continue Watching after relaunch")
         XCTAssertEqual(cw.first?.resumePosition, 636)
@@ -391,9 +378,6 @@ final class ShareProviderWatchTests: XCTestCase {
         XCTAssertEqual(cw.map(\.id), [itemID], "a paused item must be resumable after relaunch")
     }
 
-    /// A progress tick that carries the player's known duration must surface a
-    /// `playedPercentage` on the Continue Watching card (which drives the progress
-    /// bar) — and it must survive a relaunch.
     func testProgressWithDurationSurfacesPlayedPercentage() async throws {
         let durableStore = try makeDurableStore()
         let catalog = try makeCatalog()
@@ -479,7 +463,6 @@ final class ShareProviderWatchTests: XCTestCase {
         ], scanID: 1)
         await catalog.rebuildMovieGroups()
 
-        // Pre-upgrade state was persisted against the physical file id.
         let legacyID = ShareCatalogID.file(relPath)
         let watch = ShareWatchStore(
             localMediaContext: LocalMediaContext(

@@ -107,7 +107,6 @@ final class MacShareTests: XCTestCase {
             await fulfillment(of: [started], timeout: 5)
             switch action {
             case .cancel:
-                // A playback lease would prevent the scanner from starting until the read finishes.
                 let scanned = expectation(description: "Rescan finishes while the artwork read is suspended")
                 var reporter = ShareScanReporter.noop
                 reporter.scanFinished = { _ in scanned.fulfill() }

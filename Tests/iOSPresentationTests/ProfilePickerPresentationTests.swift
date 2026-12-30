@@ -133,7 +133,6 @@ final class ProfilePickerPresentationTests: XCTestCase {
                 ImageRenderer(content: Text(selected.name).foregroundStyle(.white)).uiImage
             }
             XCTAssertEqual(flight.profileID, selected.id)
-            // Hold the real composited flight mid-dissolve, rather than racing the simulator's frame clock.
             surface.layer.speed = 0
             selection.id = selected.id
             try await Task.sleep(for: .milliseconds(100))
@@ -170,7 +169,6 @@ final class ProfilePickerPresentationTests: XCTestCase {
         try await withWindow(Picker(flight: flight, selection: selection, profiles: [viewer]),
                              size: scene.coordinateSpace.bounds.size) { window in
             try await Task.sleep(for: .seconds(1))
-            // The palette may arrive while verifying, during travel, or after landing.
             for (step, palette) in [ThemePalette.dark, .pureBlack, .dark].enumerated() {
                 let outgoing = try self.brightness(self.capture(window), x: 8, y: 8)
                 if step == 1 {

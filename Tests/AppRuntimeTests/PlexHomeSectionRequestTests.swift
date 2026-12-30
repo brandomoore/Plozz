@@ -133,7 +133,6 @@ final class PlexHomeSectionRequestTests: XCTestCase {
                 http.stub(pathSuffix: sections, json: inventory("Renamed", id: "2"))
                 expectedIDs = ["2"]
             case .artworkOnly:
-                // Identical sanitized display inventory, different raw response.
                 http.stub(pathSuffix: sections, json: inventory("Earlier", artwork: "new"))
                 expectedIDs = ["1"]
             }
@@ -170,7 +169,6 @@ final class PlexHomeSectionRequestTests: XCTestCase {
 
         let newer = Task {
             try await LibraryInventoryStore.shared.refresh(for: source) {
-                // The newer request has a sequence but must never publish its answer.
                 withUnsafeCurrentTask { $0?.cancel() }
                 return []
             }

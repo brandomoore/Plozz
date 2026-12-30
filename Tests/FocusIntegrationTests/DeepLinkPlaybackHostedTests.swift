@@ -221,7 +221,6 @@ final class DeepLinkPlaybackHostedTests: XCTestCase {
         let host = try await makeHost()
         host.probe.play("first")
         try await waitForPlayback(host.probe, title: "first", count: 1)
-        // No suspension between these writes: SwiftUI observes only the final pair.
         host.probe.present(host.probe.provider.movie("superseded"))
         host.probe.present(host.probe.provider.movie("resume"))
         try await waitUntil {

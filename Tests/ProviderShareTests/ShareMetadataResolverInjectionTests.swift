@@ -2,8 +2,6 @@ import Foundation
 import XCTest
 
 final class ShareMetadataResolverInjectionTests: XCTestCase {
-    /// Locates a `Sources/ProviderShare/<file>` for reading, navigating up from this
-    /// test file's compile-time path (…/Tests/ProviderShareTests/<this>).
     private func providerShareSource(_ file: String) throws -> String {
         let testFile = URL(fileURLWithPath: #filePath)
         let repoRoot = testFile

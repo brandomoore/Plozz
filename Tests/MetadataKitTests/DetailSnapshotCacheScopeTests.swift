@@ -1,10 +1,6 @@
 import XCTest
 @testable import MetadataKit
 
-/// Locks the E1 invariant that detail snapshots are scoped to the full effective
-/// content identity: a change to the profile or to any account/credential material
-/// yields a different, filesystem-safe, secret-free scope digest, while unchanged
-/// identity material yields a stable, reusable scope.
 final class DetailSnapshotCacheScopeTests: XCTestCase {
     func testDifferentProfilesProduceDifferentDigests() {
         let a = DetailSnapshotCacheScope(profileID: "alice", identityMaterial: "acct-1")
@@ -14,9 +10,6 @@ final class DetailSnapshotCacheScopeTests: XCTestCase {
     }
 
     func testDifferentIdentityMaterialProducesDifferentDigests() {
-        // A single string channels every content-identity change the app folds in
-        // (provider enable/disable, credential rotation, account removal/re-add,
-        // Plex Home-user generation). Any change to it must change the scope.
         let base = DetailSnapshotCacheScope(profileID: "p", identityMaterial: "a#r1")
         let rotated = DetailSnapshotCacheScope(profileID: "p", identityMaterial: "a#r2")
         let added = DetailSnapshotCacheScope(profileID: "p", identityMaterial: "a#r1|b#r1")
@@ -55,8 +48,6 @@ final class DetailSnapshotCacheScopeTests: XCTestCase {
     }
 
     func testProfileAndMaterialAreNotIndependentlySwappable() {
-        // Folding the profile into the digest (not just concatenating) means moving
-        // a boundary between the two fields cannot collide two distinct identities.
         let a = DetailSnapshotCacheScope(profileID: "ab", identityMaterial: "cd")
         let b = DetailSnapshotCacheScope(profileID: "a", identityMaterial: "bcd")
         XCTAssertNotEqual(a.digest, b.digest)

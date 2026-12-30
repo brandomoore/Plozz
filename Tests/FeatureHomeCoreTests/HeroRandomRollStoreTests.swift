@@ -79,8 +79,6 @@ final class HeroRandomRollStoreTests: XCTestCase {
     }
 
     func testAnEmptyDrawIsNotKept() async {
-        // A library that momentarily failed to answer must not silence the Random
-        // source for the rest of the lifetime.
         let store = HeroRandomRollStore()
 
         let first = await store.items(for: key()) { [] }
@@ -91,15 +89,10 @@ final class HeroRandomRollStoreTests: XCTestCase {
     }
 
     func testTogglingHideWatchedDrawsAgain() {
-        // The Random provider filters finished titles itself, so a draw made under
-        // one setting is not a valid answer under the other.
         XCTAssertNotEqual(key(hideWatched: true), key(hideWatched: false))
     }
 
     func testADifferentProfileScopeDrawsAgain() {
-        // Scope lives in the key rather than needing an explicit invalidation,
-        // which a shell can forget to wire up and which can lose a race against
-        // the curation the same scope change kicks off.
         XCTAssertNotEqual(
             HeroRandomRollStore.Key(libraries: [], limit: 8, hideWatched: true, scope: "a"),
             HeroRandomRollStore.Key(libraries: [], limit: 8, hideWatched: true, scope: "b")
@@ -107,8 +100,6 @@ final class HeroRandomRollStoreTests: XCTestCase {
     }
 
     func testOverlappingCurationsShareOneDraw() async {
-        // The draw is a fan-out across every visible library on every connected
-        // server — the single most expensive part of a curation.
         let store = HeroRandomRollStore()
         let rolls = Counter()
         let gate = Gate()
@@ -127,8 +118,6 @@ final class HeroRandomRollStoreTests: XCTestCase {
         await gate.open()
 
         let results = await [first, second]
-        // Which caller wins the race to start the draw is not the property — that
-        // both get the SAME one, from a single fan-out, is.
         XCTAssertEqual(results[0].map(\.id), results[1].map(\.id))
         XCTAssertEqual(results[0].count, 1)
         let count = await rolls.value
@@ -141,8 +130,6 @@ private actor Counter {
     func increment() { value += 1 }
 }
 
-/// Holds a roll open until the test lets it finish, so two curations genuinely
-/// overlap rather than running one after the other.
 private actor Gate {
     private var isOpen = false
     private var waiters: [CheckedContinuation<Void, Never>] = []

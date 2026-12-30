@@ -267,8 +267,6 @@ final class TrackerSharedRefreshTests: XCTestCase {
             )
         }
         await fulfillment(of: [entered], timeout: 5)
-        // This actor read follows accessAfterSignaling's first suspension, so
-        // joining the held sync is observed without sleeps or scheduler guesses.
         let joinedOwner = await device.coordinator.refreshes[profileA]
         XCTAssertEqual(joinedOwner?.id, syncOwner?.id)
         let readsWhileSyncHeld = await cloud.readCount
@@ -397,8 +395,6 @@ final class TrackerSharedRefreshTests: XCTestCase {
             let newOwner = await device.coordinator.refreshes[profileA]
             XCTAssertNotNil(newOwner)
             XCTAssertNotEqual(newOwner?.id, oldOwner?.id)
-            // Return the old server snapshot while the new connection change
-            // still owns the slot. Neither its journal nor its slot may be lost.
             let pendingChange = try device.journal.read(scope: profileA)
             await oldRead.release()
             do { try await sync.value; XCTFail("Old sync must be invalidated") }
@@ -563,7 +559,6 @@ final class TrackerSharedRefreshTests: XCTestCase {
             XCTFail("An old refresh cannot restore a signed-out generation")
         } catch { XCTAssertEqual(error as? TrackerSharedRefreshError, .superseded) }
         XCTAssertNil(owner.store.load())
-        // Old raw-token delivery is only a hint. The CAS tombstone still wins.
         await cloud.setLegacy(sharedExpired, scope: profileA)
         try await owner.coordinator.synchronizeShared(store: owner.store)
         XCTAssertNil(owner.store.load())
@@ -1189,7 +1184,6 @@ final class TraktSharedConnectionLifecycleTests: XCTestCase {
         service.onConnectionAvailable = { connectionNotifications += 1 }
         start(flow, service: service, browser: browser)
         let connection = service.connectTask
-        // Gate the completed browser/device token exchange, not a guessed delay.
         await gate.waitUntilStarted()
         let peer = SharedDevice(cloud: cloud)
         do {

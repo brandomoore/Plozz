@@ -363,7 +363,6 @@ final class NativePosterCompositionTests: XCTestCase {
             ).bitmapInputs)
         }
         try await PerformanceProbe.measure(self, scenario: "native-poster-indicators") {
-            // Each sample starts with cold geometry, without clearing shared caches.
             let size = CGSize(width: 160 + rotation, height: 240 + rotation)
             rotation += 1
             var images: [UIImage] = []

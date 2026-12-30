@@ -444,7 +444,6 @@ final class ProviderCredentialSyncTests: XCTestCase {
         owner.didAuthenticateLocally(accountID: account.id)
         XCTAssertEqual(try owner.capture(fallback: [:]).count, 1)
 
-        // No previous identity marker or account-switch notification exists for B.
         let otherUser = ProviderCredentialSync(
             accounts: accounts, storage: InMemorySecureStore(), ownership: ownership,
             defaults: defaultsB, enabled: { true }, didRestore: {})

@@ -89,7 +89,6 @@ final class PerformanceDiagnosticsProbeTests: XCTestCase {
 
     func testPerformanceSnapshotSerialization() async throws {
         try PerformanceProbe.requireEnabled()
-        // Full fixed reservoirs, no sleeps or background work in the fixture.
         let clock = SnapshotProbeClock()
         let diagnostics = PerformanceDiagnostics(uptime: { clock.now() })
         diagnostics.start()

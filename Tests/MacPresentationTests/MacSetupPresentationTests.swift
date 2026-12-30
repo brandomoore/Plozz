@@ -34,8 +34,8 @@ private func firstView<T: NSView>(_ type: T.Type, in view: NSView, matching: (T)
 
 @MainActor
 func useOpaqueFixtureSurface(_ window: NSWindow) async -> Bool {
-    // Fully occluded windows have no glass compositor. Exercise the native
-    // Reduce Transparency presentation instead of sampling a blank layer.
+    // AppKit does not composite glass in a fully occluded window, so a bitmap capture can show
+    // a blank layer.
     window.orderFront(nil)
     await Task.yield()
     return !window.occlusionState.contains(.visible) || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
@@ -73,8 +73,6 @@ extension XCTestCase {
                 context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
             NSApp.postEvent(event, atStart: false)
         }
-        // The title bar may defer the press until the first drag. Native tracking
-        // consumes the rest of the sequence once the slider takes over.
         for _ in sequence {
             guard let event = window.nextEvent(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp],
                                                until: .distantPast, inMode: .default, dequeue: true) else { break }
@@ -144,7 +142,6 @@ extension XCTestCase {
                     return location
                 }
             }
-            // Let the sheet's main-actor work progress between full-window OCR passes.
             try await Task.sleep(for: .milliseconds(30))
         } while ContinuousClock.now < deadline
         XCTFail("Missing rendered control \(label): \(labels)")
@@ -170,8 +167,6 @@ extension XCTestCase {
         add(attachment)
     }
 
-    /// Keep the window ordered so SwiftUI runs its normal appearance and layout
-    /// lifecycle, but don't take focus or show the fixture on any display.
     func offscreenWindow(size: CGSize) -> NSPanel {
         let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
@@ -184,8 +179,6 @@ extension XCTestCase {
         return panel
     }
 
-    /// SwiftUI keyboard focus needs a key window. An ordinary window can become
-    /// key within the test app without a nonactivating panel taking desktop focus.
     func keyboardFixtureWindow(size: CGSize) -> NSWindow {
         let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: .titled, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -236,7 +229,8 @@ extension XCTestCase {
                     } else { target = menu }
                     inspect(target)
                 }
-                // AppKit can enter its nested tracking loop before the next main-queue turn.
+                // AppKit can enter its nested menu tracking loop before the next
+                // main-queue turn.
                 RunLoop.main.perform(inModes: [.eventTracking, .default]) {
                     MainActor.assumeIsolated { select() }
                 }
@@ -259,7 +253,6 @@ extension XCTestCase {
             }
             XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), previous.map { [$0] } ?? [])
         }) { try click(window, at: point) }
-        // Leave AppKit's menu tracking loop before sending the next click.
         await withCheckedContinuation { continuation in
             RunLoop.main.perform(inModes: [.default]) { continuation.resume() }
         }
@@ -284,7 +277,6 @@ final class MacSetupPresentationTests: XCTestCase {
 
     private lazy var previewWindow: NSWindow = {
         let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
-        // Ordering dozens of previews in rapid succession can exhaust AppKit's animation workers.
         window.animationBehavior = .none
         window.isReleasedWhenClosed = false
         addTeardownBlock { @MainActor in window.close() }
@@ -344,8 +336,6 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertNotEqual(guest.profileID, original.profileID)
         guest.appearance.theme = .light
 
-        // Keep both hosts alive, with opposite inherited schemes, so a stale scene
-        // value cannot accidentally agree with the palette on both transitions.
         let main = offscreenWindow(size: .init(width: 900, height: 620))
         let settings = offscreenWindow(size: .init(width: 800, height: 650))
         defer { settings.close(); main.close() }
@@ -693,7 +683,6 @@ final class MacSetupPresentationTests: XCTestCase {
                 return abs(caret.convert(caret.bounds, to: host).midX - expectedX) < 1
             }
             let caret = try XCTUnwrap(slotCaret(in: host))
-            // Capture the visible phase without racing the system blink interval.
             caret.displayMode = .visible
             defer { caret.displayMode = .automatic }
             try attach(renderedShelf(host), name: name)
@@ -1224,7 +1213,6 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(try primaryWidth(center: previewCenter), originalWidth, accuracy: 6)
         let tabs = try XCTUnwrap(firstView(NSSegmentedControl.self, in: host))
         XCTAssertEqual(tabs.segmentCount, 5)
-        // The native SwiftUI size slider sits below Font and Weight.
         let tabFrame = tabs.convert(tabs.bounds, to: nil)
         try queueClick(window, at: CGPoint(x: tabFrame.midX + 16, y: tabFrame.midY - 122))
         try await waitFor("The text size slider did not update the paused player") {
@@ -1345,7 +1333,6 @@ final class MacSetupPresentationTests: XCTestCase {
     func testEpisodeStartsInOriginalLanguageAndManualDubFollowsSeriesNotFileIndex() async throws {
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "multilingual-boost", withExtension: "mp4"))
         let movie = try Data(contentsOf: fixture)
-        // Change only the ISO-639 tags in the fixture's version-zero MP4 media headers.
         func episode(_ first: UInt16, _ second: UInt16) throws -> Data {
             var result = movie
             var offset = 0
@@ -2478,7 +2465,6 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             XCTFail("Missing moving cover between the dock and the full player: \(name)")
         }
-        // The bottom of the artwork overlaps the seek control's generous pointer target.
         try click(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 20))
         try await captureTravel("NowPlaying-Opening")
         try await waitFor("Artwork didn't open Now Playing") { session.musicPanel == .artwork }
@@ -2579,7 +2565,6 @@ final class MacSetupPresentationTests: XCTestCase {
                     }
                     return result
                 }
-                // Only the queue heading and the first lyric draw in these two regions.
                 let queue = peak(550..<610, 65..<93)
                 let lyrics = peak(770..<910, 285..<320)
                 last = (queue, lyrics)
@@ -2628,7 +2613,6 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertFalse(window.styleMask.contains(.fullScreen))
         XCTAssertTrue(session.player === player)
         XCTAssertTrue(timeline(in: host) === mini)
-        // The mesh moves individual colors. Compare the unobstructed margin across both covers.
         func blueBias(_ image: NSBitmapImageRep) throws -> CGFloat {
             let samples = try (3...10).map { row in
                 let color = try XCTUnwrap(image.colorAt(x: image.pixelsWide * 97 / 100, y: image.pixelsHigh * row / 20)?
@@ -2641,8 +2625,6 @@ final class MacSetupPresentationTests: XCTestCase {
         session.advance(.next)
         XCTAssertNotEqual(session.musicSkip.direction, restartDirection)
         XCTAssertEqual(session.musicSkip.generation, generation + 2)
-        // In this 1100-point fixture the Next symbol straddles x=345. Its first
-        // triangle travels under the second; dimming the whole button isn't motion.
         let skipDeadline = ContinuousClock.now + .seconds(1)
         while !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let frame = try await compositedFixture(window)
@@ -2912,7 +2894,6 @@ final class MacSetupPresentationTests: XCTestCase {
             XCTAssertEqual(winner.engine.volume, 0)
         }
         try await navigate("Go to Album", query: "ParentId=coast")
-        // Match the detail width of a minimum-size window with a fully expanded sidebar.
         let compactWidth = 460 + sidebar.convert(sidebar.bounds, to: host).maxX
         for width in [980, compactWidth] {
             window.setContentSize(.init(width: width, height: 680))
@@ -3209,8 +3190,6 @@ final class MacSetupPresentationTests: XCTestCase {
         session.resumeMusic(closed.id)
         XCTAssertFalse(session.busy)
 
-        // Interrupt the first request before it reaches the provider; hold
-        // the explicit resume in flight until that same account is revoked.
         session.playTracks([.init(id: "revoked", title: "Revoked")], startingAt: 0)
         session.open(file)
         session.closePlayer()
@@ -3275,7 +3254,6 @@ final class MacSetupPresentationTests: XCTestCase {
                       backdropURL: index == 2 ? second : url).taggingSource(library.account.id)
         }
         viewer.appearance.theme = .dark
-        // Mount before the first bitmap is cached, as on a cold launch.
         let home = sidebarPanel(.init(width: 1560, height: 1000))
         defer { home.close() }
         home.toolbarStyle = .unified
@@ -3810,7 +3788,6 @@ final class MacSetupPresentationTests: XCTestCase {
                     guard ContinuousClock.now < deadline else { return XCTFail("Detail never requested extras") }
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                // Wait for the opening zoom to reach the trailing edge, not just the center of the artwork.
                 let detail = try await rendered("Detail", x: Int(size.width) - 3, y: 70) { color in
                     color.blueComponent > color.redComponent + 0.25 && color.alphaComponent > 0.99
                 }
@@ -3875,7 +3852,6 @@ final class MacSetupPresentationTests: XCTestCase {
                 let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
                 XCTAssertEqual(sidebar.selectedRowIndexes.count, 1)
                 sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
-                // The outgoing Films grid is still mounted during the page transition.
                 let saved = try await rendered("Saved", x: 256, y: 120, matches: violet)
                 XCTAssertEqual(sidebar.selectedRow, 2)
                 XCTAssertTrue(hasWeekendName(saved, in: host, sidebar: sidebar, scheme: scheme, custom: true))
@@ -3922,7 +3898,6 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             return count > 12
         }
-        // "Weekend Picks" extends beyond "Watchlist" in both the sidebar and heading.
         return ink(40..<92, label) && ink(235..<323, 22..<46)
             && ink(108..<133, label) == custom && ink(392..<415, 22..<46) == custom
     }
@@ -4216,7 +4191,6 @@ final class MacSetupPresentationTests: XCTestCase {
             (playlist, "Harbour", ColorScheme.dark, CGSize(width: 760, height: 480)),
             (playlist, "Island", ColorScheme.light, CGSize(width: 1240, height: 800))
         ] {
-            // The transport fixture has only ten seconds of complete segments.
             session.liveBuffer = owner === family ? .tenSeconds : .automatic
             let label = "\(scheme == .light ? "light" : "dark")-\(Int(size.width))"
             viewer.appearance.theme = scheme == .light ? .light : .dark
@@ -5467,7 +5441,6 @@ final class MacSetupPresentationTests: XCTestCase {
                     let width = try self.assertWholeCards(image, scale: scale) {
                         style == .poster ? $0.redComponent > $0.blueComponent + 0.4 : $0.blueComponent > $0.redComponent + 0.4
                     }
-                    // Featured wordmarks occupy the lower third of the artwork.
                     let sampleY = Int(62 + width * (style == .featured ? 0.55 : 0.85))
                     let color = try XCTUnwrap(image.colorAt(x: 276 * scale, y: sampleY * scale)?.usingColorSpace(.sRGB))
                     switch style {
@@ -5604,7 +5577,6 @@ final class MacSetupPresentationTests: XCTestCase {
             XCTAssertTrue(path.contains("UserId=\(expected.0)"))
             XCTAssertTrue(path.contains("MediaSourceId=\(expected.1)"))
         }
-        // Profile creation is unavailable while playback preparation owns the version sheet.
         let household = try session.managementModel()
         let secondViewer = household.add(name: "Second viewer", activeAccountIDs: [library.account.id])
         try session.finishProfileEdit(household, reactivate: false)
@@ -5729,7 +5701,6 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(session.player === next)
         let host = try XCTUnwrap(window.contentView)
         next.reveal()
-        // Click near the edges, not only on the dots in the middle of the button.
         func openOptions(dx: CGFloat = 0, dy: CGFloat = 0) throws {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
@@ -6464,7 +6435,6 @@ final class MacSetupPresentationTests: XCTestCase {
             MediaItem(id: name, title: name, kind: .movie, backdropURL: url.appendingPathComponent(index == 1 ? "blue" : "orange"))
                 .taggingSource(library.account.id)
         }
-        // A server-selected backdrop would outrank the failing candidate under Recommended.
         titles[1].backdropURL = nil
         titles[1].artworkSelections = [.init(placement: .homeHero, references: [
             .remote(url.appendingPathComponent("missing")), .remote(url.appendingPathComponent("blue"))
@@ -6728,8 +6698,6 @@ final class MacSetupPresentationTests: XCTestCase {
             XCTAssertLessThanOrEqual(size.width, 168, "Keep the full 1h 37m resume control compact")
             XCTAssertGreaterThan(size.width, 110, "Do not fall back to a text-only button")
             XCTAssertEqual(size.height, 36, accuracy: 2)
-            // Sample only the English text and its fill, excluding the play
-            // symbol, progress bar, capsule edges and title bar.
             let scale = window.backingScaleFactor
             for (label, range) in [("Play", 115..<144), ("1h 37m", 369..<419)] {
                 var luminance: [CGFloat] = []
@@ -6829,8 +6797,8 @@ final class MacSetupPresentationTests: XCTestCase {
         }
     }
 
-    // A manually created NSWindow has no SwiftUI Window scene delegate to
-    // translate windowToolbarFullScreenVisibility(.onHover) into AppKit options.
+    // A manually created NSWindow lacks the SwiftUI scene delegate that translates hover-only
+    // toolbar visibility into AppKit fullscreen options.
     private final class FullscreenToolbar: NSObject, NSWindowDelegate {
         func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions)
             -> NSApplication.PresentationOptions {
@@ -6950,8 +6918,6 @@ final class MacSetupPresentationTests: XCTestCase {
         library.home.setGlobalRowEnabled(false, for: .watchlist)
         library.hero.settings.sources = [.continueWatching]
         library.hero.settings.autoAdvance = false
-        // This fixture measures window and hit geometry. The animated rail has
-        // its own coverage; AppKit can report the end offset before it settles.
         let controller = NSHostingController(rootView: MacRootView(session: session)
             .frame(minWidth: 760, minHeight: 480).defaultAppStorage(defaults).environment(\.appearsActive, true)
             .environment(\._accessibilityReduceMotion, true))
@@ -7039,7 +7005,6 @@ final class MacSetupPresentationTests: XCTestCase {
                 let labels = window.toolbar?.items.map(\.label) ?? []
                 XCTAssertTrue(Set(labels).isDisjoint(with: ["Toggle Sidebar", "Upcoming", "Edit Home", "Refresh"]))
                 try await capture("WindowHome-\(mode)-\(width)", in: window)
-                // The window bitmap omits AppKit's separately composited glass sidebar.
                 let rows = table.visibleRect
                 let navigation = try XCTUnwrap(table.bitmapImageRepForCachingDisplay(in: rows))
                 table.cacheDisplay(in: rows, to: navigation)
@@ -7063,8 +7028,9 @@ final class MacSetupPresentationTests: XCTestCase {
                     let paged = try await compositedFixture(window)
                     try attach(paged, name: "Paged-\(mode)-760")
                     if scheme == .dark {
-                        // In edit mode the rail stops extending under the sidebar. AppKit
-                        // trades that width between the clip origin and the leading inset.
+                        // AppKit shifts width between the clip origin and
+                        // the leading inset when the rail stops extending
+                        // under the sidebar.
                         var offset: CGFloat { rail.contentView.bounds.minX + rail.contentInsets.left }
                         let x = offset
                         let y = page.contentView.bounds.minY
@@ -7096,13 +7062,11 @@ final class MacSetupPresentationTests: XCTestCase {
                             XCTAssertTrue(rail.enclosingScrollView === page)
                             XCTAssertEqual(page.contentView.bounds.minY, y, accuracy: 1)
                             XCTAssertEqual(offset, x, accuracy: 1)
-                            // Only the gutter changes. Keep the paged card and restore its exact position.
                             let shift = editing ? 2 * MacPageLayout.spacing - MacRailLayout.inset : 0
                             XCTAssertEqual(try cardX(in: image), xBeforeEdit + shift, accuracy: 2)
                         }
                     }
                     let pagedRect = rail.convert(rail.bounds, to: nil)
-                    // The scroll view extends behind the pinned sidebar; its leading arrow does not.
                     let sidebarEdge = sidebar.convert(sidebar.bounds, to: nil).maxX
                     try click(window, at: .init(x: max(pagedRect.minX, sidebarEdge) + 30, y: pagedRect.midY))
                     try await waitFor("Previous did not restore the first card") { abs(rail.contentView.bounds.minX - initialX) < 1 }
@@ -7204,7 +7168,6 @@ final class MacSetupPresentationTests: XCTestCase {
         library.liveTV = .init(status: .available, channelCount: 3)
         let viewer = try XCTUnwrap(session.viewer)
         viewer.appearance.theme = .dark
-        // XCTest can run in the background; drive window activity without activating the app.
         func browser(active: Bool) -> some View {
             MacBrowser(library: library).environment(session).defaultAppStorage(defaults)
                 .macAppearance(viewer.appearance).environment(\.appearsActive, active)
@@ -7258,8 +7221,6 @@ final class MacSetupPresentationTests: XCTestCase {
             let scale = CGFloat(shot.pixelsWide) / host.bounds.width
             let y = shot.pixelsHigh - Int((host.bounds.height - DesktopHomeHero.height(in: host.bounds.height) * 0.45) * scale)
             let center = hero.midX
-            // The incoming white stripe takes on the outgoing picture's color and vice versa.
-            // Compare each stripe with its immediate surroundings, independent of frame timing.
             func stripe(onLeft: Bool) throws -> CGFloat {
                 let sign: CGFloat = onLeft ? -1 : 1
                 let blue = onLeft == (forward == toBlue)
@@ -7473,8 +7434,6 @@ final class MacSetupPresentationTests: XCTestCase {
             XCTAssertGreaterThan(color.alphaComponent, 0.99)
             return [color.redComponent, color.greenComponent, color.blueComponent]
         }
-        // The native sidebar material tints the mesh. Neither column should restart
-        // it at the toolbar or the profile footer.
         let height = image.pixelsHigh / scale
         for x in [124, 400] {
             for (toolbar, page) in zip(try rgb(x, 26), try rgb(x, 60)) {
@@ -7513,7 +7472,6 @@ final class MacSetupPresentationTests: XCTestCase {
         let scale = CGFloat(bitmap.pixelsWide) / size.width
         let edge = detail ? MacHero.detailHeight(width: size.width - 205, viewport: size.height)
             : DesktopHomeHero.height(in: size.height)
-        // Sample the artwork away from both text and the centered paging buttons.
         for inset in [24, 76, 120] {
             func rgb(_ y: CGFloat) throws -> [CGFloat] {
                 let pixel = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide - Int(CGFloat(inset) * scale),
@@ -7537,7 +7495,6 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     private func assertCenteredActions(_ bitmap: NSBitmapImageRep, size: CGSize, name: String, hasHeaderBack: Bool) throws {
-        // Nested pairing has one centered action; standalone pairing also has Cancel.
         let scale = CGFloat(bitmap.pixelsWide) / size.width
         func brightness(_ x: Int, _ y: Int) throws -> CGFloat {
             try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).brightnessComponent

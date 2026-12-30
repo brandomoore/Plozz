@@ -44,7 +44,6 @@ final class TrickplayManifestTests: XCTestCase {
     func testTileResolvesCorrectImageAndCrop() {
         let m = makeManifest()
 
-        // First thumbnail: tile 0, top-left.
         let first = m.tile(forSeconds: 0)
         XCTAssertEqual(first?.resource.immediateURL?.lastPathComponent, "0.jpg")
         XCTAssertEqual(first?.cropX, 0)
@@ -52,18 +51,15 @@ final class TrickplayManifestTests: XCTestCase {
         XCTAssertEqual(first?.cropWidth, 320)
         XCTAssertEqual(first?.cropHeight, 180)
 
-        // idx 9 -> last column of first row.
         let ninth = m.tile(forSeconds: 95)
         XCTAssertEqual(ninth?.resource.immediateURL?.lastPathComponent, "0.jpg")
         XCTAssertEqual(ninth?.cropX, 2880)
         XCTAssertEqual(ninth?.cropY, 0)
 
-        // idx 10 -> wraps to second row of first tile.
         let tenth = m.tile(forSeconds: 105)
         XCTAssertEqual(tenth?.cropX, 0)
         XCTAssertEqual(tenth?.cropY, 180)
 
-        // idx 100 -> first thumbnail of the second tile.
         let secondTile = m.tile(forSeconds: 1005)
         XCTAssertEqual(
             secondTile?.resource.immediateURL?.lastPathComponent,
@@ -72,7 +68,6 @@ final class TrickplayManifestTests: XCTestCase {
         XCTAssertEqual(secondTile?.cropX, 0)
         XCTAssertEqual(secondTile?.cropY, 0)
 
-        // idx 249 -> last thumbnail in the third tile (col 9, row 4).
         let last = m.tile(forSeconds: 2495)
         XCTAssertEqual(last?.resource.immediateURL?.lastPathComponent, "2.jpg")
         XCTAssertEqual(last?.cropX, 2880)

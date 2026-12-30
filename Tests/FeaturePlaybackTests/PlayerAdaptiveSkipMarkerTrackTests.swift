@@ -160,7 +160,6 @@ final class PlayerAdaptiveSkipMarkerTrackTests: XCTestCase {
                 XCTAssertEqual(actual.count, 2, "The five-minute credits section must remain visible.")
                 XCTAssertEqual(actual[0].maxX + 2, width * (2_809.416 / duration), accuracy: 0.000001)
                 XCTAssertTrue(actual.allSatisfy { $0.width >= minimumSectionWidth })
-                // Programme boundaries keep their existing neighbor-based policy.
                 XCTAssertEqual(
                     SkipMarkerTrackLayout.segmentedSections(
                         ranges: ranges, size: size, minimumSectionWidth: minimumSectionWidth

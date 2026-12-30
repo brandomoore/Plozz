@@ -1,8 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// The generic reorder-and-hide model shared by the metadata-provider priority
-/// list and the navigation-library arrangement.
 final class OrderedVisibilityListTests: XCTestCase {
     private typealias Sections = OrderedVisibilityList.Sections<String>
 
@@ -139,7 +137,6 @@ final class OrderedVisibilityListTests: XCTestCase {
 
     func testDraggingAcrossTheDividerDisables() {
         let start = Sections(enabled: ["a", "b"], disabled: ["z"])
-        // Flattened: [a, b, divider, z]; drop "a" at the end.
         let moved = OrderedVisibilityList.moving(fromOffsets: [0], toOffset: 4, in: start)
         XCTAssertEqual(moved, Sections(enabled: ["b"], disabled: ["z", "a"]))
     }
@@ -151,7 +148,6 @@ final class OrderedVisibilityListTests: XCTestCase {
 
     func testDraggingIntoTheEmptyDisabledPlaceholderDisables() {
         let start = Sections(enabled: ["a", "b"], disabled: [])
-        // Flattened: [a, b, divider, placeholder]; drop "b" at the very end.
         let moved = OrderedVisibilityList.moving(fromOffsets: [1], toOffset: 4, in: start)
         XCTAssertEqual(moved, Sections(enabled: ["a"], disabled: ["b"]))
     }

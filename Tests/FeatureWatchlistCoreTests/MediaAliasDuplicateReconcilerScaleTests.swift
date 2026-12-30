@@ -2,19 +2,7 @@
 @testable import FeatureWatchlistCore
 import XCTest
 
-/// `MediaAliasDuplicateReconciler.reconcile` runs on every ledger write, so its
-/// cost lands on the viewer's press. Measured on the Apple TV with 1,106 records
-/// it took 5.5-8.2 seconds, and because the ledger is an actor the watchlist
-/// button queued behind whichever write was already in flight.
-///
-/// These cover both halves of replacing the scan with an evidence index: that it
-/// produces exactly what the scan produced, and that it is no longer quadratic.
 final class MediaAliasDuplicateReconcilerScaleTests: XCTestCase {
-    /// The original algorithm, kept here as the oracle.
-    ///
-    /// The optimisation is only worth anything if it is indistinguishable from
-    /// this, so the equivalence is asserted against the real thing rather than
-    /// against a description of it.
     private func referenceReconcile(
         _ input: [MediaAliasID: MediaAliasRecord]
     ) -> [MediaAliasID: MediaAliasRecord] {
@@ -55,10 +43,6 @@ final class MediaAliasDuplicateReconcilerScaleTests: XCTestCase {
         return records
     }
 
-    /// A corpus shaped like a real ledger: mostly weak title/year records, some
-    /// with catalogue ids, deliberate duplicates across both, and titles that
-    /// share a name and year while carrying different strong ids — the case the
-    /// clustering rules exist to keep apart.
     private func corpus(titles: Int, seed: UInt64) -> [MediaAliasID: MediaAliasRecord] {
         var rng = SeededGenerator(seed: seed)
         var result: [MediaAliasID: MediaAliasRecord] = [:]
@@ -73,8 +57,6 @@ final class MediaAliasDuplicateReconcilerScaleTests: XCTestCase {
             for copy in 0..<copies {
                 createdAt += 1
                 var strong: [MediaAliasStrongEvidence] = []
-                // Some copies carry ids, some don't, and a few carry a DIFFERENT
-                // id for the same title/year.
                 switch rng.next() % 4 {
                 case 0:
                     strong = [
@@ -132,11 +114,6 @@ final class MediaAliasDuplicateReconcilerScaleTests: XCTestCase {
         }
     }
 
-    /// The ledger on the device holds ~1,100 records and is still growing. The
-    /// scan was superlinear in that count; this pins that it no longer is.
-    ///
-    /// The bound is deliberately loose — it is here to catch a return to
-    /// quadratic behaviour, not to police milliseconds on shared CI hardware.
     func testReconcileStaysFastAtLedgerScale() {
         let input = corpus(titles: 1_500, seed: 99)
         XCTAssertGreaterThan(input.count, 1_500)
@@ -152,7 +129,6 @@ final class MediaAliasDuplicateReconcilerScaleTests: XCTestCase {
         )
     }
 
-    /// Deterministic, so a failure is reproducible rather than a one-off shape.
     private struct SeededGenerator: RandomNumberGenerator {
         private var state: UInt64
 

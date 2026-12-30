@@ -62,8 +62,6 @@ final class ProfileToolbarPresentationTests: XCTestCase {
             try await waitForHostedLayout(window)
             XCTAssertNotEqual(interaction.menuAppearance, .unknown)
         }
-        // No suspension between dismissal and UIKit's action delivery. A fast
-        // choice can end the menu before the opening animation completes.
         interaction.dismissMenu()
         button.sendAction(settings)
         XCTAssertEqual(selections, [refreshWhileOpen ? "updated" : "initial"])

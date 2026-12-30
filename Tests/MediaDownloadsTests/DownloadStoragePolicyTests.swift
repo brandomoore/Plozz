@@ -93,7 +93,6 @@ final class DownloadStoragePolicyTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir.path))
-        // Under Application Support or Documents (never Caches).
         XCTAssertFalse(dir.path.contains("/Caches/"))
         let values = try dir.resourceValues(forKeys: [.isExcludedFromBackupKey])
         XCTAssertEqual(values.isExcludedFromBackup, true)
@@ -107,7 +106,6 @@ final class DownloadStoragePolicyTests: XCTestCase {
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir.path))
         XCTAssertTrue(dir.path.contains("/Caches/"))
-        // tvOS does not mark Caches excluded-from-backup.
         let values = try dir.resourceValues(forKeys: [.isExcludedFromBackupKey])
         XCTAssertNotEqual(values.isExcludedFromBackup, true)
     }

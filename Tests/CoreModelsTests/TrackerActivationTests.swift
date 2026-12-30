@@ -65,8 +65,6 @@ final class TrackerActivationTests: XCTestCase {
         await first.enqueue(.init(capturedAt: date, canonicalMediaID: "movie", played: true,
                                   targets: [origin], trakt: intent))
 
-        // The newer real watch was made with Trakt, WeTrakr and the anime
-        // trackers off. Coalescing cannot lend it the previous admissions.
         let off = WatchStateReconciler(store: store, applier: MirrorRecorder(["simkl": "unchanged"]))
         await off.enqueue(.init(capturedAt: date.addingTimeInterval(1), canonicalMediaID: "movie",
                                 played: true, targets: [origin], trakt: intent, traktProgress: intent))

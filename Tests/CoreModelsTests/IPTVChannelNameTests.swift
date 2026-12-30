@@ -70,7 +70,6 @@ final class IPTVChannelNameTests: XCTestCase {
             XCTFail("Cleanup differs for \(name.debugDescription)")
             return
         }
-        // Names outside ASCII keep the Unicode rules.
         XCTAssertEqual(IPTVChannelName.cleaned("Nyheter  \u{1D34}\u{1D30}"), "Nyheter HD")
         XCTAssertEqual(IPTVChannelName.cleaned("Café\u{00A0}Uno  H D"), "Café Uno HD")
     }

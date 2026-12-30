@@ -25,7 +25,6 @@ final class LiveHLSDesignHostedTests: XCTestCase {
         ]
         for (preference, phase, shouldSeek, history, behind) in cases {
             var targets: [Double] = []
-            // A retained observer can still carry the previous phase's callbacks.
             let host = UIHostingController(rootView: LiveHLSDesignFixture(input: input, tracks: tracks, showsDiagnostics: false,
                 phase: phase, seekWithoutPausing: preference, history: history, behind: behind,
                 onSeek: { targets.append($0) }))
@@ -92,7 +91,6 @@ final class LiveHLSDesignHostedTests: XCTestCase {
         format.preferredRange = .standard
         let strip = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 1), format: format)
         func playheadX() throws -> Int {
-            // Above the fill, only the white tip of the focused playhead crosses this line.
             let image = strip.image { context in
                 context.cgContext.translateBy(x: 0, y: -9)
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
@@ -122,7 +120,6 @@ final class LiveHLSDesignHostedTests: XCTestCase {
         }
         host.rootView = timeline(behind: 10, history: 10, preview: 10)
         _ = try await samples(until: 374) // Ten seconds cover 22 of 400 points, not the whole rail.
-        // History outgrows the 180-second viewport; 90 seconds must still be halfway across.
         host.rootView = timeline(behind: 90, history: 300)
         let backward = try await samples(until: 196)
         XCTAssertGreaterThan(Set(backward.filter { (205...369).contains($0) }).count, 1, "\(backward)")
@@ -165,7 +162,6 @@ final class LiveHLSDesignHostedTests: XCTestCase {
         }
 
         for backdrop in [Color.black, .white] {
-            // Make More the sole VOD control regardless of simulator audio settings.
             let audio = SystemPlaybackAudio(backend: SystemPlaybackAudioPreferences(readState: { .init(values: [:]) }))
             let model = PlayerControlsModel(systemAudio: audio)
             model.controlsVisible = true
@@ -200,7 +196,6 @@ final class LiveHLSDesignHostedTests: XCTestCase {
                     .environment(\.locale, Locale(identifier: "en_US"))
             )
             try await Task.sleep(for: .milliseconds(1800))
-            // Live may also offer Audio; More is the trailing native button.
             let row = try XCTUnwrap(tracks.subtitles.controlsLayout.frame(for: .trackControls))
             let liveFrame = CGRect(x: row.maxX - referenceFrame.width, y: row.minY,
                                    width: referenceFrame.width, height: row.height)

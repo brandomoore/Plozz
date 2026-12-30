@@ -44,7 +44,6 @@ final class SyncPairingRendezvousTests: XCTestCase {
         let newer = make("B", ttl: 500, now: now)
         XCTAssertEqual(PairingRendezvousMatcher.target(from: [older, newer], thisDeviceID: "self", now: now)?.deviceID, "B")
 
-        // Equal expiry → deterministic tie-break by deviceID (ascending).
         let x = make("X", ttl: 300, now: now)
         let y = make("Y", ttl: 300, now: now)
         XCTAssertEqual(PairingRendezvousMatcher.target(from: [y, x], thisDeviceID: "self", now: now)?.deviceID, "X")
@@ -70,7 +69,6 @@ final class SyncPairingRendezvousTests: XCTestCase {
         store.publish(make("A"))
         store.publish(make("B"))
         XCTAssertEqual(Set(store.all().map(\.deviceID)), ["A", "B"])
-        // Re-publishing the same device replaces, never duplicates.
         store.publish(make("A", service: "WXYZ"))
         XCTAssertEqual(store.all().filter { $0.deviceID == "A" }.count, 1)
         XCTAssertEqual(store.all().first { $0.deviceID == "A" }?.serviceName, "WXYZ")

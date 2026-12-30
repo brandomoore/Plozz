@@ -212,7 +212,6 @@ final class SeriesResumeTests: XCTestCase {
             seasonNumber: 1
         )
         let activeEpisodes = [
-            // This server uses the tapped episode's local ID for a different episode.
             episode(tapped.id, number: 4),
             episode("jellyfin-e5", number: 5),
             episode("jellyfin-e6", number: 6),
@@ -253,7 +252,6 @@ final class SeriesResumeTests: XCTestCase {
     }
 
     func testNextUpFallsBackToFirstUnwatchedWhenNothingInProgress() {
-        // e131 watched, e132 next — the canonical "auto-advance" case.
         let items = [
             episode("e131", number: 131, played: true, percentage: 1),
             episode("e132", number: 132),
@@ -263,7 +261,6 @@ final class SeriesResumeTests: XCTestCase {
     }
 
     func testNextUpPrefersInProgressOverEarlierUnwatched() {
-        // An earlier unwatched item exists, but an in-progress one wins.
         let items = [
             episode("e1", number: 1),
             episode("e2", number: 2, percentage: 0.5),
@@ -285,7 +282,6 @@ final class SeriesResumeTests: XCTestCase {
     }
 
     func testPlayedItemIsNotInProgressEvenWithResumePosition() {
-        // A fully-played item with stale progress data is not "resumable".
         let item = episode("e1", number: 1, played: true, percentage: 0.5, resume: 300)
         XCTAssertFalse(SeriesResume.isInProgress(item))
     }
@@ -318,9 +314,6 @@ final class SeriesResumeTests: XCTestCase {
         )
     }
 
-    /// A container has no resume position of its own, and its percentage counts
-    /// only *completed* episodes — so a season whose first episode is half-watched
-    /// reports no percentage at all. Its progress is "started, not finished".
     func testStartedSeasonIsInProgressWithoutPercentageOrResume() {
         XCTAssertTrue(
             SeriesResume.isInProgress(season("s3", number: 3, hasBeenPlayed: true))
@@ -339,10 +332,6 @@ final class SeriesResumeTests: XCTestCase {
         )
     }
 
-    /// The reported bug: Season 2 marked fully watched, Season 3 started, Season 1
-    /// never touched. Resolving "which season is the viewer on" must answer S3 —
-    /// before this, S3 looked untouched, so it fell through to "first unwatched"
-    /// and opened on Season 1.
     func testSeasonsResolveToTheStartedOneNotTheFirstUnwatched() {
         let seasons = [
             season("s1", number: 1),
@@ -355,9 +344,6 @@ final class SeriesResumeTests: XCTestCase {
         )
     }
 
-    /// An episode must NOT inherit the container rule: a leaf that has been played
-    /// before but carries no resume position is a finished rewatch candidate, not
-    /// something to resume mid-way.
     func testPlayedBeforeEpisodeIsNotInProgressWithoutResume() {
         var replayed = episode("e1", number: 1)
         replayed.hasBeenPlayed = true
@@ -366,8 +352,6 @@ final class SeriesResumeTests: XCTestCase {
 
     // MARK: recency
 
-    /// The case that ordering alone gets wrong: everything up to E10 watched, E11
-    /// onward not. Continue from where they actually were.
     func testResumesAfterTheMostRecentlyCompletedEpisode() {
         let items = [
             episode("e9", number: 9, played: true, playedAt: day(1)),
@@ -378,8 +362,6 @@ final class SeriesResumeTests: XCTestCase {
         XCTAssertEqual(SeriesResume.nextUp(in: items)?.id, "e11")
     }
 
-    /// Watched out of order — E5 watched most recently, E2 skipped. Resume after
-    /// E5 rather than doubling back to the earliest gap.
     func testOutOfOrderViewingResumesFromTheMostRecentNotTheEarliestGap() {
         let items = [
             episode("e1", number: 1, played: true, playedAt: day(1)),
@@ -395,8 +377,6 @@ final class SeriesResumeTests: XCTestCase {
         )
     }
 
-    /// Two part-watched episodes: the one touched most recently wins, not the one
-    /// that happens to sort first.
     func testMostRecentInProgressWinsOverEarlierInProgress() {
         let items = [
             episode("e2", number: 2, percentage: 0.3, playedAt: day(1)),
@@ -405,8 +385,6 @@ final class SeriesResumeTests: XCTestCase {
         XCTAssertEqual(SeriesResume.nextUp(in: items)?.id, "e7")
     }
 
-    /// An in-progress episode still outranks "the one after the most recently
-    /// completed" — a half-watched episode is the strongest resume signal there is.
     func testInProgressBeatsTheEpisodeAfterTheLastCompleted() {
         let items = [
             episode("e1", number: 1, percentage: 0.4, playedAt: day(1)),
@@ -416,8 +394,6 @@ final class SeriesResumeTests: XCTestCase {
         XCTAssertEqual(SeriesResume.nextUp(in: items)?.id, "e1")
     }
 
-    /// Without timestamps the comparison has nothing to sort on and must degrade
-    /// to the previous list-order behaviour rather than picking arbitrarily.
     func testFallsBackToListOrderWithoutTimestamps() {
         let items = [
             episode("e1", number: 1, played: true),
@@ -427,8 +403,6 @@ final class SeriesResumeTests: XCTestCase {
         XCTAssertEqual(SeriesResume.nextUp(in: items)?.id, "e3")
     }
 
-    /// Most recent completed is the finale, so there is nothing after it — fall
-    /// through to the remaining gap rather than returning nil.
     func testFallsBackToTheEarlierGapWhenNothingFollowsTheLastWatched() {
         let items = [
             episode("e1", number: 1),
@@ -443,9 +417,6 @@ final class SeriesResumeTests: XCTestCase {
         MediaItem(id: "show", title: "Test Show", kind: .series)
     }
 
-    /// The pool is read from the seasons because episodes are only ever loaded one
-    /// season at a time: someone who finished S1 and opened on S2 sees nothing but
-    /// unwatched episodes, and would look like they had never started.
     func testHasStartedReadsSeasonsNotTheLoadedEpisodePool() {
         let seasons = [
             season("s1", number: 1, played: true, percentage: 1, hasBeenPlayed: true),
@@ -457,8 +428,6 @@ final class SeriesResumeTests: XCTestCase {
         )
     }
 
-    /// `allSatisfy` is vacuously true on an empty collection, so an unloaded show
-    /// would otherwise report itself finished.
     func testEmptyShowIsNotFinished() {
         XCTAssertFalse(SeriesResume.isFinished(seasons: [], episodes: []))
         XCTAssertFalse(SeriesResume.hasStarted(seasons: [], episodes: []))
@@ -495,8 +464,6 @@ final class SeriesResumeTests: XCTestCase {
         )
     }
 
-    /// A flat loose-episode show has no season containers, so the episode list is
-    /// the whole show and answers for itself.
     func testFlatShowWithNoSeasonsUsesItsEpisodes() {
         let episodes = [
             episode("e1", number: 1, played: true, playedAt: day(1)),
@@ -511,19 +478,11 @@ final class SeriesResumeTests: XCTestCase {
 
     // MARK: season selection by recency
 
-    /// Reported from the device: watching S3 · E1, but the page opened on Season 1
-    /// and offered S1 · E9.
-    ///
-    /// A season whose only progress is a *part-watched* episode reports nothing —
-    /// Jellyfin's `UnplayedItemCount` and Plex's `viewedLeafCount` both count only
-    /// completed children. So S3 looked untouched while S1, which had finished
-    /// episodes, looked "in progress", and list order picked S1. Recency is the
-    /// only signal that sees S3.
+    /// A partially watched episode does not change Jellyfin’s `UnplayedItemCount` or Plex’s
+    /// `viewedLeafCount` until it counts as completed.
     func testPicksTheMostRecentlyPlayedSeasonEvenWhenItReportsNoProgress() {
         var s1 = season("s1", number: 1, hasBeenPlayed: true)
         s1.lastPlayedAt = day(1)
-        // Watched an episode part-way: no completed children, so no percentage
-        // and no container history — but it was played, and recently.
         var s3 = season("s3", number: 3)
         s3.lastPlayedAt = day(30)
 
@@ -533,7 +492,6 @@ final class SeriesResumeTests: XCTestCase {
         )
     }
 
-    /// A fully-watched season is never the answer, however recently it was played.
     func testMostRecentlyPlayedSkipsCompletedSeasons() {
         var s1 = season("s1", number: 1, played: true, percentage: 1, hasBeenPlayed: true)
         s1.lastPlayedAt = day(30)
@@ -545,10 +503,6 @@ final class SeriesResumeTests: XCTestCase {
 
     // MARK: rewatching a finished show
 
-    /// Reported from the device: every season of Avatar watched, so all of them
-    /// report played — but S1 · E9 was part-way through a rewatch. The show read
-    /// as "finished", so the hero fell back to the series and Play offered to
-    /// start over at S1 · E1 while the viewer was nine episodes into the rewatch.
     func testRewatchInProgressIsNotFinished() {
         let seasons = [
             season("s1", number: 1, played: true, percentage: 1, hasBeenPlayed: true),
@@ -578,7 +532,6 @@ final class SeriesResumeTests: XCTestCase {
         )
     }
 
-    /// A genuinely finished show — nothing part-way through — still starts over.
     func testFinishedWithNothingInProgressStillRestsOnTheSeries() {
         let seasons = [season("s1", number: 1, played: true, percentage: 1, hasBeenPlayed: true)]
         let episodes = [
@@ -594,8 +547,6 @@ final class SeriesResumeTests: XCTestCase {
 
     // MARK: restart season
 
-    /// Season 0 is specials and sorts ahead of Season 1 — "start from the
-    /// beginning" must not open on a Christmas special.
     func testRestartSkipsSpecials() {
         let seasons = [
             season("s0", number: 0),

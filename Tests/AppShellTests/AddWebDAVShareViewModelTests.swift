@@ -21,8 +21,6 @@ final class AddWebDAVShareViewModelTests: XCTestCase {
     }
 
     func testPasswordOverPlainHTTPProceedsWithWarning() async {
-        // Credentials over http are now permitted (LAN media policy); the flow
-        // proceeds and surfaces a "sent unencrypted" warning.
         let probe = StubProbe()
         probe.validateResult = .success(())
         probe.foldersResult = .success([])
@@ -87,7 +85,6 @@ final class AddWebDAVShareViewModelTests: XCTestCase {
         vm.address = "https://nas.example.com/dav"
         await vm.connect()
 
-        // Must stop at the trust-approval gate; no validate yet.
         XCTAssertEqual(vm.step, .confirmTrust(sha256: pin))
         XCTAssertEqual(probe.validateCount, 0, "must not send credentials before the cert is approved")
 
@@ -146,7 +143,6 @@ final class AddWebDAVShareViewModelTests: XCTestCase {
         vm.displayName = "My DAV"
         await vm.connect()
         await vm.approveTrust()
-        // Navigate into the Movies folder, then use it.
         await vm.loadFolders(at: "/dav/Movies")
         XCTAssertEqual(vm.currentPath, "/dav/Movies")
         vm.useCurrentFolder()
@@ -179,9 +175,8 @@ final class AddWebDAVShareViewModelTests: XCTestCase {
     }
 
     func testFolderPathWithSpaceProducesValidEncodedURLWithoutCrashing() async {
-        // A percent-ENCODED folder path (as the real probe emits) must round-trip
-        // to a valid baseURL. Assigning a DECODED path here previously crashed
-        // (URLComponents.percentEncodedPath rejects a space) — regression lock.
+        // The WebDAV probe returns encoded paths, and assigning a literal space to
+        // URLComponents.percentEncodedPath traps.
         let probe = StubProbe()
         probe.preflightResult = .systemTrusted
         probe.validateResult = .success(())
@@ -205,12 +200,9 @@ final class AddWebDAVShareViewModelTests: XCTestCase {
             WebDAVOnboardingProbe.percentEncodedPath(fromDecoded: "/dav/My Movies"),
             "/dav/My%20Movies"
         )
-        // A literal percent and other reserved characters are encoded, not
-        // reinterpreted — so a folder literally named "50%" or "a?b" round-trips.
         XCTAssertEqual(WebDAVOnboardingProbe.percentEncodedPath(fromDecoded: "/50%"), "/50%25")
         XCTAssertEqual(WebDAVOnboardingProbe.percentEncodedPath(fromDecoded: "/a?b"), "/a%3Fb")
         XCTAssertEqual(WebDAVOnboardingProbe.percentEncodedPath(fromDecoded: "/"), "/")
-        // Unreserved characters are left literal.
         XCTAssertEqual(WebDAVOnboardingProbe.percentEncodedPath(fromDecoded: "/a-b_c.d~e"), "/a-b_c.d~e")
     }
 
@@ -227,12 +219,10 @@ final class AddWebDAVShareViewModelTests: XCTestCase {
         vm.bearerToken = "original-token"
         await vm.connect() // → confirmTrust (snapshot captured)
 
-        // User edits the fields while the trust-approval card is showing.
         vm.address = "https://evil.example.com/other"
         vm.bearerToken = "new-token"
         await vm.approveTrust()
 
-        // Validate must have used the ORIGINAL snapshot, not the edited fields.
         XCTAssertEqual(probe.lastValidateURL?.host, "original.example.com")
         XCTAssertEqual(probe.lastValidateBearer, "original-token")
 
@@ -248,7 +238,6 @@ final class AddWebDAVShareViewModelTests: XCTestCase {
         let vm = AddWebDAVShareViewModel(probe: probe)
         vm.address = "https://nas.example.com/"
         vm.authMode = .anonymous
-        // connect() → validate → first loadFolders("/"): release both so we reach browsing.
         async let connected: Void = vm.connect()
         await probe.release() // validate
         await probe.release() // initial loadFolders("/")
@@ -256,14 +245,10 @@ final class AddWebDAVShareViewModelTests: XCTestCase {
         XCTAssertEqual(vm.currentPath, "/")
 
         await probe.setFolders(["/a": [], "/b": []])
-        // Start the older navigation (/a) and wait until it's at the gate so its
-        // generation is captured BEFORE the newer (/b) starts — deterministic.
         async let navA: Void = vm.loadFolders(at: "/a")
         await probe.waitForWaiters(1)
         async let navB: Void = vm.loadFolders(at: "/b")
         await probe.waitForWaiters(2)
-        // Release the NEWER (/b) first, then the older (/a): the stale /a response
-        // must be ignored, leaving currentPath at /b.
         await probe.releaseNewestFirst()
         await navA
         await navB
@@ -315,8 +300,6 @@ private final class StubProbe: WebDAVOnboardingProbing, @unchecked Sendable {
     }
 }
 
-/// A probe whose calls block until explicitly released, so a test can control
-/// the completion ORDER of overlapping requests.
 private actor GatedStubProbe: WebDAVOnboardingProbing {
     private var foldersByPath: [String: [WebDAVOnboardingFolder]] = [:]
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -356,13 +339,11 @@ private actor GatedStubProbe: WebDAVOnboardingProbing {
         while waiters.count < count { await Task.yield() }
     }
 
-    /// Releases the oldest pending call (FIFO).
     func release() async {
         while waiters.isEmpty { await Task.yield() }
         waiters.removeFirst().resume()
     }
 
-    /// With (at least) two calls pending, releases the NEWEST first, then the oldest.
     func releaseNewestFirst() async {
         while waiters.count < 2 { await Task.yield() }
         let newest = waiters.removeLast()

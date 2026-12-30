@@ -1,10 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Covers the per-profile "seek without pausing" toggle on `PlaybackSettings`:
-/// the default is ON (today's scrub-while-playing behaviour), it round-trips per
-/// profile, and an older payload written before the field existed still decodes
-/// to ON so upgrades keep the current feel.
 final class SeekWithoutPausingSettingsTests: XCTestCase {
 
     private func makeDefaults() -> (UserDefaults, String) {
@@ -31,7 +27,6 @@ final class SeekWithoutPausingSettingsTests: XCTestCase {
     }
 
     func testLegacyPayloadWithoutFieldDecodesToOn() throws {
-        // A payload written before `seekWithoutPausing` existed.
         let (defaults, _) = makeDefaults()
         let key = SettingsKey.scoped("com.plozz.playbackSettings", namespace: nil)
         let legacy = try JSONSerialization.data(

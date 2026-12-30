@@ -204,8 +204,8 @@ final class PlayerTouchLevelTests: XCTestCase {
         let host = UIViewController()
         window.rootViewController = host
         window.isHidden = false
-        // Simulator brightness is fixed at 0.5. Exercise ownership at the native
-        // read/write boundary instead of claiming a simulated backlight changed.
+        // Simulator brightness is fixed at 0.5, so only the requested writes are
+        // observable.
         var brightness: CGFloat = 0.6
         var writes: [CGFloat] = []
         let control = PlayerTouchLevelControl(

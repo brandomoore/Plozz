@@ -1,7 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Refs #351: song identification is on unless the profile turns it off.
 final class IdentifySongsSettingsTests: XCTestCase {
     func testDefaultAndLegacyPayloadIdentifySongs() throws {
         XCTAssertTrue(PlaybackSettings.default.identifySongs)

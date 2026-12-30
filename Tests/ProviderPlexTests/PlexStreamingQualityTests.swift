@@ -667,8 +667,6 @@ final class PlexStreamingQualityTests: XCTestCase {
         http.stub(pathSuffix: "/:/timeline", json: "{}")
         let provider = fixture(http: http)
         var requests: [PlaybackRequest] = []
-        // Two identical requests still own different sessions; changing quality
-        // also creates a new rendition without retargeting older reports.
         for quality in [StreamingQuality.sd480, .sd480, .hd720] {
             let request = try await provider.playbackInfo(
                 for: "movie", mediaSourceID: "7", forceTranscode: false,

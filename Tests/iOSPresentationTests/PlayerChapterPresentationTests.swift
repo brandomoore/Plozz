@@ -339,7 +339,6 @@ final class PlayerChapterPresentationTests: XCTestCase {
                             (titleBox.minX * size.width - probe.panelFrame.minX).rounded(), horizontalInset - 2
                         )
                         if hasArtwork {
-                            // Vision includes extra space around glyphs; the layout probe verifies exact insets.
                             XCTAssertGreaterThanOrEqual(
                                 (probe.panelFrame.maxY - (1 - timeBox.minY) * size.height).rounded(),
                                 metrics.contentPadding - 4,

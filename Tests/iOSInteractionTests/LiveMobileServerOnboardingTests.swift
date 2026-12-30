@@ -1,7 +1,5 @@
 import XCTest
 
-/// Opt-in local integration checks. The loopback helper reads the private registry
-/// and approves Quick Connect without exposing credentials to XCTest or attachments.
 @MainActor
 final class LiveMobileServerOnboardingTests: XCTestCase {
     private struct Connection: Decodable {

@@ -118,8 +118,6 @@ final class ExternalRatingTests: XCTestCase {
         XCTAssertEqual(RatingSource.tmdb.icon, .tmdb)
         XCTAssertEqual(RatingSource.community.icon, .star)
         XCTAssertEqual(RatingSource.letterboxd.icon, .letterboxd)
-        // AniList carries its own mark rather than a generic star, so a score from
-        // it is attributable at a glance instead of looking like the server's own.
         XCTAssertEqual(RatingSource.anilist.icon, .anilist)
         XCTAssertEqual(RatingSource.metacritic.icon, .metacritic)
     }
@@ -201,13 +199,9 @@ final class ExternalRatingTests: XCTestCase {
         ]
         let merged = native.mergedWithAuthoritative(authoritative)
 
-        // Authoritative RT overrides the native one.
         let rt = merged.first { $0.source == .rottenTomatoes }
         XCTAssertEqual(rt?.value, 74)
-        // Native-only source is preserved.
         XCTAssertTrue(merged.contains { $0.source == .community })
-        // Ordered by sortRank: the Rotten Tomatoes scores lead, then IMDb, then
-        // the remaining sources.
         XCTAssertEqual(merged.map(\.source), [.rottenTomatoes, .imdb, .metacritic, .community])
     }
 

@@ -1,9 +1,6 @@
 import CoreModels
 import XCTest
 
-/// The player shows guide data it didn't parse, so the reduction has to hold
-/// up on its own: empty guide fields mean absent, and the info bar's
-/// "subtitle – description" line joins only what exists.
 final class LiveChannelGuideInfoTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_000)
 

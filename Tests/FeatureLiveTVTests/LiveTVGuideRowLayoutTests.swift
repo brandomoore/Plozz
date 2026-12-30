@@ -511,8 +511,6 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
     }
 
     func testNowMarkerUsesTheRowsTimeScaleDuringRulerResize() throws {
-        // Mid-reveal the ruler may present 600 pt while the native rows already use 1,000 pt.
-        // A quarter viewport, scrolled by 50 pt, ends at 200, not 100.
         for direction in [LayoutDirection.leftToRight, .rightToLeft] {
             let samples = try alphaSamples(
                 PrototypeNowMarker(
@@ -562,8 +560,6 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
     }
 
     #if !SWIFT_PACKAGE
-    // Both app-hosted targets compile this suite. Native scroll views and button
-    // labels need a real scene to capture their composited pixels together.
     func testNoGuideAndMissingListingFillEndsAtTheCurrentTime() async throws {
         let width: CGFloat = 1_000
         let size = CGSize(width: width, height: PrototypeLayout.rowHeight)
@@ -575,7 +571,6 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         let container = UIViewController()
         container.view.backgroundColor = .black
         window.rootViewController = container
-        // Keep focus on the existing key window; this tests the unfocused shade.
         window.isHidden = false
         defer { window.isHidden = true; window.rootViewController = nil }
         for programs in [[], [program("Later", from: 3_600, to: 21_600)]] {
@@ -896,7 +891,6 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
     func testGuideCornersMatchTheRowAndPlatformDensity() {
         XCTAssertEqual(PrototypeLayout.guideRadius, PrototypeLayout.rowRadius + PrototypeLayout.guideInset)
         #if os(iOS)
-        // A phone's short rows take a squarer, TV-proportioned radius instead.
         if UIDevice.current.userInterfaceIdiom != .phone {
             XCTAssertEqual(PrototypeLayout.rowRadius, PrototypeLayout.logoRadius + PrototypeLayout.rowInset)
         }

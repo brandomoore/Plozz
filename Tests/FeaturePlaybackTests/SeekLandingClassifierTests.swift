@@ -2,10 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeaturePlayback
 
-/// Tests the pure seek-landing classifier extracted from `PlayerViewModel`.
-/// These pin the "Option B" grace-window rule: a committed seek that lands just
-/// inside a skippable segment still offers a manual Skip button, but a deeper
-/// landing is respected as a deliberate jump and the affordance is suppressed.
 final class SeekLandingClassifierTests: XCTestCase {
     private func segment(
         id: String = "seg1",
@@ -18,7 +14,6 @@ final class SeekLandingClassifierTests: XCTestCase {
 
     func testLandingWithinGraceOffersButton() {
         let segs = [segment(start: 100, end: 180)]
-        // Land 3s in — within the 5s grace window.
         let landing = SeekLandingClassifier.landing(forTarget: 103, in: segs)
         XCTAssertEqual(landing?.segmentID, "seg1")
         XCTAssertEqual(landing?.isWithinGrace, true)
@@ -26,7 +21,6 @@ final class SeekLandingClassifierTests: XCTestCase {
 
     func testLandingAtGraceBoundaryIsWithinGrace() {
         let segs = [segment(start: 100, end: 180)]
-        // Exactly at the boundary (offset == seekGraceWindow) counts as within.
         let landing = SeekLandingClassifier.landing(
             forTarget: 100 + MediaSegment.seekGraceWindow, in: segs)
         XCTAssertEqual(landing?.isWithinGrace, true)
@@ -34,7 +28,6 @@ final class SeekLandingClassifierTests: XCTestCase {
 
     func testDeepLandingSuppressesButton() {
         let segs = [segment(start: 100, end: 180)]
-        // Land 30s in — well past the grace window.
         let landing = SeekLandingClassifier.landing(forTarget: 130, in: segs)
         XCTAssertEqual(landing?.segmentID, "seg1")
         XCTAssertEqual(landing?.isWithinGrace, false)
@@ -51,7 +44,6 @@ final class SeekLandingClassifierTests: XCTestCase {
     }
 
     func testNonSkippableSegmentIsIgnored() {
-        // An unrecognised segment is not skippable, so a landing inside it is nil.
         let segs = [segment(id: "unknown", kind: .unknown, start: 100, end: 180)]
         XCTAssertNil(SeekLandingClassifier.landing(forTarget: 120, in: segs))
     }

@@ -1,11 +1,8 @@
 import XCTest
 @testable import TopShelfKit
 
-/// The Top Shelf snapshot addressed titles by a bare item id. A Plex `ratingKey` is
-/// a small per-server integer, so on a device signed in to two servers two unrelated
-/// titles can carry the same one — colliding as tvOS shelf identities, overwriting
-/// each other's composited poster files, and producing a deep link that can open the
-/// wrong title.
+/// Plex assigns `ratingKey` values per server, so unrelated titles on two servers can share the
+/// same number.
 final class TopShelfIdentityScopingTests: XCTestCase {
     func testShelfIdentifierIsAccountScoped() {
         let plex = TopShelfSnapshot.Item(id: "12345", accountID: "plex-1", title: "Dune")
@@ -14,7 +11,6 @@ final class TopShelfIdentityScopingTests: XCTestCase {
         XCTAssertNotEqual(plex.shelfIdentifier, jellyfin.shelfIdentifier)
     }
 
-    /// Old deep links still decode; an unowned snapshot is not display authority.
     func testShelfIdentifierFallsBackToTheBareIDWithoutAnAccount() {
         let legacy = TopShelfSnapshot.Item(id: "12345", title: "Dune")
         XCTAssertEqual(legacy.shelfIdentifier, "12345")
@@ -57,7 +53,6 @@ final class TopShelfIdentityScopingTests: XCTestCase {
         }
     }
 
-    /// An older snapshot on disk must still decode after the field was added.
     func testLegacySnapshotJSONDecodes() throws {
         let json = Data(#"""
         {

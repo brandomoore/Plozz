@@ -47,8 +47,6 @@ struct ProfileServerIdentityPromptsTests {
         var profile = makeProfile()
         let noted = profile.noteAccountAwaitingIdentity("a1")
         #expect(noted)
-        // Recorded on the profile is the whole point: this is what the watchlist
-        // runtime reads to hold the native import back, and it survives a restart.
         #expect(profile.pendingIdentityAccountIDs == ["a1"])
     }
 
@@ -88,8 +86,6 @@ struct ProfileServerIdentityPromptsTests {
         var profile = makeProfile()
         profile.noteAccountAwaitingIdentity("a1")
         profile.resolveAccountAwaitingIdentity("a1")
-        // The sync layer requires records to round-trip byte-identically, and
-        // `[]` is not the same bytes as no key at all.
         #expect(profile.accountsAwaitingIdentity == nil)
     }
 
@@ -107,9 +103,6 @@ struct ProfileServerIdentityPromptsTests {
         profile.noteAccountAwaitingIdentity("a1")
         let data = try JSONEncoder().encode(profile)
         let decoded = try JSONDecoder().decode(Profile.self, from: data)
-        // An in-memory question is forgotten on restart while the
-        // enabled-but-unidentified server is still there — importing as the
-        // owner on every launch.
         #expect(decoded.pendingIdentityAccountIDs == ["a1"])
     }
 }
@@ -145,9 +138,6 @@ struct ActionableIdentityQuestionsTests {
     func absentAccountIsNotActionable() {
         let model = makeModel()
         let id = profileAwaiting(["a1"], in: model)
-        // Questions are recorded generously — synced membership can enable a
-        // server this device hasn't signed into — but an absent account has
-        // nothing to import from, so it must not defer the import forever.
         #expect(
             model.actionableIdentityAccountIDs(forProfile: id, importAccountIDs: []).isEmpty
         )
@@ -157,8 +147,6 @@ struct ActionableIdentityQuestionsTests {
     func nonPlexIsNotActionable() {
         let model = makeModel()
         let id = profileAwaiting(["a1"], in: model)
-        // Recorded when its provider was unknown; it arrived as Jellyfin, which
-        // has no Home user to choose between.
         #expect(
             model.actionableIdentityAccountIDs(forProfile: id, importAccountIDs: ["b2"])
                 .isEmpty
@@ -169,8 +157,6 @@ struct ActionableIdentityQuestionsTests {
     func inactiveAccountIsNotActionable() {
         let model = makeModel()
         let id = profileAwaiting(["a1", "a2"], in: model)
-        // The caller passes exactly what the import will fan out over, so a
-        // server the profile no longer watches with simply isn't in the list.
         #expect(
             model.actionableIdentityAccountIDs(forProfile: id, importAccountIDs: ["a2"])
                 == ["a2"]
@@ -181,12 +167,6 @@ struct ActionableIdentityQuestionsTests {
     func gateFollowsTheImport() {
         let model = makeModel()
         let id = profileAwaiting(["a1"], in: model)
-        // Deriving the set from stored membership instead looked equivalent and
-        // wasn't: an explicitly empty selection reads as "no servers" while the
-        // import falls back to the primary account, and imports as its owner.
-        // Asking the import what it will actually do removes that second
-        // definition — an empty explicit selection here still gates, because the
-        // caller hands over the accounts the import resolved.
         model.setActiveAccountIDs([], for: id)
         #expect(
             model.actionableIdentityAccountIDs(forProfile: id, importAccountIDs: ["a1"])
@@ -197,8 +177,6 @@ struct ActionableIdentityQuestionsTests {
     @Test("The gate and the prompt agree on which question comes first")
     func gateAndPromptAgree() {
         let model = makeModel()
-        // Sorted, and filtered identically, so the presenter can't pick an id the
-        // gate counted but no screen can show — deferred forever, asked never.
         let id = profileAwaiting(["absent", "present"], in: model)
         let actionable = model.actionableIdentityAccountIDs(
             forProfile: id,
@@ -216,11 +194,7 @@ struct ActionableIdentityQuestionsTests {
         let declined = profile.declineAccountWatchlist("a1")
         #expect(declined)
 
-        // The question is closed — nagging isn't the answer either.
         #expect(profile.pendingIdentityAccountIDs.isEmpty)
-        // But nobody said who this profile is, so the server's own watchlist
-        // stays out. It used to be read as the account OWNER at this point,
-        // which is the very thing the question exists to prevent.
         #expect(profile.declinedWatchlistAccountIDs == ["a1"])
     }
 
@@ -249,7 +223,6 @@ struct ActionableIdentityQuestionsTests {
             knownNonPlexAccountIDs: []
         )
 
-        // The only way back from a decline, and it needs no new Settings screen.
         #expect(model.declinedWatchlistAccountIDs(forProfile: profile.id).isEmpty)
         #expect(
             model.actionableIdentityAccountIDs(
@@ -268,8 +241,6 @@ struct ActionableIdentityQuestionsTests {
         let cleared = profile.clearWatchlistDecline("a1")
         #expect(cleared)
 
-        // The sync layer needs a record to round-trip byte-identically, and an
-        // empty array is not the same bytes as no key at all.
         #expect(profile.watchlistDeclinedAccountIDs == nil)
     }
 }

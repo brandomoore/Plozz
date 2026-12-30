@@ -2,7 +2,6 @@ import XCTest
 @testable import CoreModels
 
 final class ProviderRegistryCachingTests: XCTestCase {
-    /// Reference-type provider so we can assert instance identity across calls.
     private final class StubProvider: MediaProvider, @unchecked Sendable {
         let kind: ProviderKind = .plex
         let session: UserSession

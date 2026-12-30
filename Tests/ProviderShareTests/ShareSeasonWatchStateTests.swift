@@ -2,7 +2,6 @@ import XCTest
 import CoreModels
 @testable import ProviderShare
 
-/// Container actions and indicators share the indexed episode-file watch state.
 final class ShareSeasonWatchStateTests: XCTestCase {
     private func makeTempDir() -> URL {
         let dir = FileManager.default.temporaryDirectory
@@ -15,8 +14,6 @@ final class ShareSeasonWatchStateTests: XCTestCase {
         try DurableLocalStateStore(secureStore: MemorySecureStore())
     }
 
-    /// Local in-memory secure store (the equivalent in `ShareProviderWatchTests`
-    /// is private to that file).
     private final class MemorySecureStore: SecureStoring, @unchecked Sendable {
         private let lock = NSLock()
         private var storage: [String: String] = [:]
@@ -51,7 +48,6 @@ final class ShareSeasonWatchStateTests: XCTestCase {
 
     private let seriesKey = ShareCatalogID.seriesKey(fromTitle: "Test Show")
 
-    /// Two seasons of two episodes each.
     private func makeCatalog() async -> ShareCatalogStore {
         let directory = makeTempDir()
         let catalog = ShareCatalogStore(accountKey: "season-watch", directory: directory)
@@ -173,8 +169,6 @@ final class ShareSeasonWatchStateTests: XCTestCase {
         XCTAssertEqual(s2.unwatchedEpisodeCount, 2)
     }
 
-    /// The bug this fixes, stated as behaviour: with S1 complete and S2 started,
-    /// "which season is the viewer on" must answer S2, not Season 1.
     func testSeasonsResolveToTheOneBeingWatched() async throws {
         let durableStore = try makeDurableStore()
         let catalog = await makeCatalog()
@@ -191,9 +185,6 @@ final class ShareSeasonWatchStateTests: XCTestCase {
         )
     }
 
-    /// One episode can exist as several files (a 1080p and a 4K rip). Episode ids
-    /// are deliberately not folded together the way movie versions are, so
-    /// counting raw files would report more episodes than the season has.
     func testMultipleFilesForOneEpisodeCountOnce() async throws {
         let durableStore = try makeDurableStore()
         let catalog = ShareCatalogStore(accountKey: "season-watch-versions", directory: makeTempDir())
@@ -212,7 +203,6 @@ final class ShareSeasonWatchStateTests: XCTestCase {
             scanID: 1
         )
         let watch = makeWatchStore(durableStore)
-        // Watched only the 1080p rip — the episode has still been seen.
         await watch.setPlayed(true, itemID: ShareCatalogID.file("\(base) 1080p.mkv"), capturedAt: Date())
 
         let result = try await seasons(catalog: catalog, durableStore: durableStore)
@@ -239,7 +229,6 @@ final class ShareSeasonWatchStateTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(unchangedSeasons.first).isPlayed)
     }
 
-    /// No watch records means all known catalog episodes are unwatched.
     func testNoHistoryLeavesSeasonsUntouched() async throws {
         let durableStore = try makeDurableStore()
         let catalog = await makeCatalog()

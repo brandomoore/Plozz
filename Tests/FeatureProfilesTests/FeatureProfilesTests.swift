@@ -5,7 +5,6 @@ import XCTest
 #if canImport(SwiftUI)
 final class ProfileTileColorTests: XCTestCase {
     func testColorForProfileMatchesClampedIndex() {
-        // Out-of-range indices wrap into the palette rather than crashing.
         let p = Profile(name: "A", colorIndex: Profile.tileColorCount + 2)
         XCTAssertEqual(ProfileTileColor.color(for: p),
                        ProfileTileColor.color(forIndex: p.clampedColorIndex))
@@ -21,8 +20,6 @@ final class ProfileTileColorTests: XCTestCase {
     }
 
     func testLegibleForegroundContrastsWithTile() {
-        // White tile (index of the white swatch) must take a dark glyph; the
-        // black tile a white one. Find them by luminance extremes.
         let rgb = ProfileTileColor.paletteRGB
         let whiteIndex = rgb.firstIndex { $0.r > 0.98 && $0.g > 0.98 && $0.b > 0.98 }
         let blackIndex = rgb.firstIndex { $0.r < 0.15 && $0.g < 0.15 && $0.b < 0.15 }
@@ -82,7 +79,6 @@ final class ProfilePhotoCandidateTests: XCTestCase {
         let source = ProfilePhotoSource(accountID: "plex", homeUserID: "kid")
         var restored = Profile(name: "Viewer")
         restored.setAvatarPhoto("plozz-profile-photo://kid/r", source: source)
-        // Opened before the photo was restored; only the name changed.
         let rename = ProfileDraft(id: restored.id, name: "New name", avatarSymbol: restored.avatarSymbol,
                                   colorIndex: 0, avatarPhotoChanged: false)
         rename.applyAvatar(to: &restored)
@@ -96,7 +92,6 @@ final class ProfilePhotoCandidateTests: XCTestCase {
         XCTAssertNil(restored.avatarPhotoSource)
         XCTAssertFalse(restored.awaitsServerPhoto)
 
-        // Live-saved Symbol, then back to the original photo, must reinstate it.
         let back = ProfileDraft(id: restored.id, name: "Viewer", avatarSymbol: restored.avatarSymbol, colorIndex: 0,
                                 avatarImageURL: "plozz-profile-photo://kid/r", avatarPhotoSource: source)
         back.applyAvatar(to: &restored)
@@ -145,8 +140,6 @@ final class ProfilePhotoCandidateTests: XCTestCase {
     }
 
     func testRealPhotosAreNotFiltered() {
-        // A custom gravatar (identicon fallback, or a real uploaded image) and a
-        // Plex user thumb are genuine photos and must be kept.
         XCTAssertFalse(ProfilePhotoCandidate.isLikelyDefaultAvatar(
             url("https://www.gravatar.com/avatar/abc123?s=200&d=identicon")))
         XCTAssertFalse(ProfilePhotoCandidate.isLikelyDefaultAvatar(

@@ -172,10 +172,8 @@ final class SupplementalStreamProbeRequirementsTests: XCTestCase {
 
     // MARK: Probe results on a version's badges (#58)
 
-    /// An Emby/Jellyfin version usually has no stream metadata of its own, only
-    /// flattened fields. Upgrading its HDR10 to HDR10+ used to create metadata
-    /// holding just the range, which `technicalBadges` then preferred, so the
-    /// 4K and Dolby Digital+ badges disappeared as the HDR10+ one appeared.
+    /// Emby and Jellyfin often supply resolution and audio as flat fields without stream
+    /// metadata for the version.
     func testHDR10PlusUpgradeKeepsResolutionAndAudioBadges() {
         var item = MediaItem(id: "movie", title: "Movie", kind: .movie)
         item.versions = [MediaVersion(
@@ -192,8 +190,6 @@ final class SupplementalStreamProbeRequirementsTests: XCTestCase {
         XCTAssertEqual(after, before.map { $0 == "HDR10" ? "HDR10+" : $0 })
     }
 
-    /// A version that already carries its file's metadata keeps it, with the
-    /// probed range merged in, exactly as before.
     func testProbeMergesIntoExistingVersionMetadata() {
         var item = MediaItem(id: "movie", title: "Movie", kind: .movie)
         let metadata = MediaSourceMetadata(

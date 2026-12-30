@@ -439,7 +439,6 @@ final class UpcomingScrollDetentTests: XCTestCase {
         withDetent { detent, scroll, anchor in
             scroll.contentOffset.y = 1_000
             detent.holdPositionForContentChange()
-            // The content shrinks and UIKit clamps to its new end before Today moves.
             scroll.contentSize.height = 1_600
             scroll.contentOffset.y = 756
             anchor.frame.origin.y = 480

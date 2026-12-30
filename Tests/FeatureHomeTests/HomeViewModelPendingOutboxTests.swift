@@ -2,11 +2,6 @@ import XCTest
 @testable import CoreModels
 @testable import FeatureHome
 
-/// Verifies that `HomeViewModel.reconcileContinueWatching` overlays the durable
-/// watch-outbox's not-yet-confirmed plays onto a freshly-fetched Continue Watching
-/// row, so a reload reflects what the user just played in-app before every server's
-/// Resume/OnDeck query catches up — the fix for the reported "Continue Watching
-/// keeps shifting / isn't what I watched last" symptom (r8-cw-outbox-patch).
 final class HomeViewModelPendingOutboxTests: XCTestCase {
 
     private func cwItem(
@@ -60,9 +55,6 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
     }
 
     func testInProgressPlayFloatsTitleToFrontWithFreshRecency() {
-        // Server feed has B most-recent; but the user just resumed A in-app (newer
-        // than the server knows). The overlay must stamp A with the play's recency
-        // and re-sort it to the front.
         let items = [
             cwItem(id: "b", account: "p", lastPlayedAt: t1),
             cwItem(id: "a", account: "p", lastPlayedAt: t0, resume: 10)
@@ -80,8 +72,6 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
     }
 
     func testFinishedPlayDropsTitleFromRow() {
-        // The user finished A in-app; the server hasn't removed it from Resume yet.
-        // A `played == true` pending write must drop it, anticipating that removal.
         let items = [
             cwItem(id: "a", account: "p", lastPlayedAt: t0, resume: 500),
             cwItem(id: "b", account: "p", lastPlayedAt: t1)
@@ -93,8 +83,6 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
     }
 
     func testSupersededPendingWriteIsIgnored() {
-        // The server feed already reflects a play NEWER than the queued write (the
-        // outbox entry is stale/about-to-be-dropped). It must not reorder anything.
         let items = [
             cwItem(id: "a", account: "p", lastPlayedAt: t2, resume: 900),
             cwItem(id: "b", account: "p", lastPlayedAt: t1)
@@ -109,8 +97,6 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
     }
 
     func testMarkUnwatchedNeitherReordersNorDrops() {
-        // A bare mark-unwatched (played == false, no resume) is not a "recently
-        // watched" event: it must neither float the card nor remove it.
         let items = [
             cwItem(id: "a", account: "p", lastPlayedAt: t0),
             cwItem(id: "b", account: "p", lastPlayedAt: t1)
@@ -131,7 +117,6 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
                 .init(accountID: "jellyfin", itemID: "jf")
             ]
         )
-        // The first copy has been written, but another server is still offline.
         reset.targets.removeFirst()
         let result = HomeViewModel.reconcileContinueWatching([item, unrelated], pending: [reset])
         XCTAssertEqual(result.map(\.sourceAccountID), ["other"])
@@ -192,9 +177,6 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
     }
 
     func testMatchesMergedCardViaAnySourceRef() {
-        // A cross-server merged card lists several servers; a pending write that
-        // targets a *secondary* source (the server the user actually played from)
-        // must still match the card by that source ref.
         var merged = MediaItem(id: "primary", title: "Dune", kind: .movie)
         merged.sourceAccountID = "plex"
         merged.lastPlayedAt = t0
@@ -209,7 +191,6 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
         XCTAssertEqual(result.map(\.id), ["primary", "other"], "Merged card floats via its Jellyfin source")
         let dune = try! XCTUnwrap(result.first { $0.id == "primary" })
         XCTAssertEqual(dune.lastPlayedAt, t2)
-        // Only the played (jelly) source ref is stamped; the plex ref is untouched.
         XCTAssertEqual(dune.sources.first { $0.accountID == "jelly" }?.lastPlayedAt, t2)
         XCTAssertEqual(dune.sources.first { $0.accountID == "jelly" }?.resumePosition, 1200)
         XCTAssertEqual(dune.sources.first { $0.accountID == "plex" }?.lastPlayedAt, t0)
@@ -229,10 +210,8 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
         XCTAssertTrue(HomeViewModel.reconcileContinueWatching([card], pending: [removal]).isEmpty)
     }
 
-    /// A fresh applied-resume record clamps a Plex source's inflated (drain-time)
-    /// `lastPlayedAt` back down to the real play time, so a stale title that a late
-    /// offline drain re-floated drops back below a genuinely-newer one. Pending is
-    /// empty on purpose: by the reload that shows the bug the write has drained+pruned.
+    /// Plex timestamps an offline resume when the queued write reaches the server, not when
+    /// playback occurred.
     func testFreshRecencyClampsInflatedPlexSourceDownAndReorders() {
         let items = [
             cwItem(id: "a", account: "plex", lastPlayedAt: t2, resume: 900), // inflated to drain time
@@ -249,15 +228,11 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
         XCTAssertEqual(a.sources.first?.lastPlayedAt, t0, "The source ref is clamped too")
     }
 
-    /// A stale record (older than the freshness window) must NOT clamp: the server's
-    /// newer timestamp is treated as a genuine later play (e.g. on another client),
-    /// so it stays on top. This is the guard that keeps the clamp from misfiring.
     func testStaleRecencyDoesNotClampGenuineLaterPlay() {
         let items = [
             cwItem(id: "a", account: "plex", lastPlayedAt: t2, resume: 900),
             cwItem(id: "b", account: "plex", lastPlayedAt: t1)
         ]
-        // appliedAt = t0; now = t0 + 61 with a 60s window ⇒ record is stale.
         let recency = ["plex:a": AppliedResumeRecord(capturedAt: t0, appliedAt: t0)]
 
         let result = HomeViewModel.reconcileContinueWatching(
@@ -269,8 +244,6 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
         XCTAssertEqual(a.lastPlayedAt, t2, "A stale record must not rewind a genuine later play")
     }
 
-    /// Downward-only: the clamp never *raises* a server's timestamp, even when our
-    /// recorded play is newer than what the server reports.
     func testClampNeverRaisesRecency() {
         let items = [cwItem(id: "a", account: "plex", lastPlayedAt: t0, resume: 900)]
         let recency = ["plex:a": AppliedResumeRecord(capturedAt: t1, appliedAt: t1)] // capturedAt newer than reported
@@ -282,8 +255,6 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
         XCTAssertEqual(a.lastPlayedAt, t0, "The clamp is strictly downward — it never raises recency")
     }
 
-    /// A Jellyfin-style source (server honored `capturedAt`, so reported == real play)
-    /// is a no-op: nothing to clamp.
     func testClampIsNoOpWhenServerHonoredCapturedAt() {
         let items = [
             cwItem(id: "a", account: "jelly", lastPlayedAt: t0, resume: 900),
@@ -299,8 +270,6 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
         XCTAssertEqual(a.lastPlayedAt, t0, "No inflation to undo ⇒ no change")
     }
 
-    /// On a cross-server merged card, only the inflated (Plex) source is clamped; the
-    /// card's folded recency drops to the remaining source, re-sorting the card down.
     func testClampOnMergedCardRefoldsAcrossSources() {
         var merged = MediaItem(id: "primary", title: "Dune", kind: .movie)
         merged.sourceAccountID = "plex"

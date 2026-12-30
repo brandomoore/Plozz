@@ -2,8 +2,6 @@ import XCTest
 import CoreModels
 @testable import ProviderJellyfin
 
-/// Verifies the provider-agnostic `ProviderRegistry` resolves the right concrete
-/// `MediaProvider` per `ProviderKind` and fails cleanly for unregistered kinds.
 final class ProviderRegistryTests: XCTestCase {
     private func session(provider: ProviderKind) -> UserSession {
         UserSession(
@@ -45,7 +43,6 @@ final class ProviderRegistryTests: XCTestCase {
 
     func testUnregisteredKindThrows() {
         let registry = ProviderRegistry()
-        // Only Jellyfin registered; resolving Plex must throw.
         registry.register(.jellyfin) { JellyfinProvider(session: $0.session) }
 
         XCTAssertThrowsError(try registry.provider(for: context(provider: .plex))) { error in

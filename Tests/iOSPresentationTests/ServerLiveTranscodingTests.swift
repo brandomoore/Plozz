@@ -13,8 +13,6 @@ import XCTest
 @testable import ProviderJellyfin
 @testable import ProviderPlex
 
-/// Opt-in real-media checks using explicitly authorized internal test identities.
-/// Credentials and resolved playback URLs remain in memory, never attachments.
 @MainActor
 final class ServerLiveTranscodingTests: XCTestCase {
     func testEmbyH264RealMediaPlaybackAndPictureInPicture() async throws {
@@ -178,7 +176,6 @@ final class ServerLiveTranscodingTests: XCTestCase {
         func read(_ request: URLRequest, stage: String) async throws -> (Data, URLResponse) {
             do { return try await transport.data(for: request) }
             catch let error as URLError {
-                // URLError's description can include the private broker path or account URL.
                 throw LivePlaybackConfigurationError("\(stage) transport \(error.code.rawValue)")
             }
         }
@@ -289,7 +286,6 @@ final class ServerLiveTranscodingTests: XCTestCase {
                 await maintenance.cancel()?.value
                 await provider.releaseStreamingSession(request)
             } catch {
-                // Still measure the second session if the first fails; neither URLs nor media IDs belong in XCTest.
                 let reason = (error as? StreamingQualityError).map { PlaybackDiagnosticJournal.Failure($0) }
                 let status = reason?.httpStatus.map(String.init) ?? "none"
                 let code = reason?.code.rawValue ?? (error as? AppError).map(HandoffDiagnostics.errorCode)
@@ -483,8 +479,6 @@ final class ServerLiveTranscodingTests: XCTestCase {
                           let selected = current.streamingOptions?.selectedAudio(in: current.audioTracks) else { return false }
                     return LanguageMatch.matches(selected.language, language)
                 }
-                // The SwiftUI player rehosts on engineToken; this UIKit fixture must
-                // likewise attach the output created after a rendition retires it.
                 controller.attachVideoSurface()
                 try await waitUntil(seconds: 60, stage: "\(label) selected audio displayed") {
                     engine.hasPresentedVideoFrame && engine.underlyingPlayer?.timeControlStatus == .playing
@@ -660,8 +654,8 @@ final class ServerLiveTranscodingTests: XCTestCase {
             let options = StreamingPlaybackOptions(quality: .hd720, codec: codec, forceTranscoding: true)
             let request: PlaybackRequest
             if codec == .preferHEVC {
-                // Simulators report no hardware HEVC. Exercise the real protocol
-                // with a capable-device profile without changing production detection.
+                // Simulators report no hardware HEVC support, so the fixture
+                // supplies a capable client profile.
                 let capableClient = JellyfinClient(
                     baseURL: configuration.baseURL, deviceProfile: .init(deviceID: deviceID),
                     providerKind: .emby, token: auth.token,
@@ -862,8 +856,6 @@ final class ServerLiveTranscodingTests: XCTestCase {
         let player = try XCTUnwrap(engine.underlyingPlayer)
         let item = try XCTUnwrap(player.currentItem)
         let dimensions = item.presentationSize
-        // A decoded first frame can precede AVPlayer's cold-encoder buffering.
-        // Measure sustained playback from playing, not from readiness.
         try await waitUntil(seconds: 60, stage: "playing") { player.timeControlStatus == .playing }
         let playingTime = started.duration(to: .now)
         let initialPosition = player.currentTime().seconds

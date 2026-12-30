@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Step 9 — the Settings BYOK model's enter / verify / save / replace / remove state
-/// machine, exercised without SwiftUI. Validation and credential invalidation are
-/// injected stubs so the transitions are deterministic.
 @MainActor
 final class TMDBUserKeyModelTests: XCTestCase {
     private final class InMemorySecureStoringDouble: SecureStoring, @unchecked Sendable {
@@ -14,8 +11,6 @@ final class TMDBUserKeyModelTests: XCTestCase {
         func removeValue(for key: String) throws { storage[key] = nil }
     }
 
-    /// A store whose save/remove can be made to throw, to prove the model only flips its
-    /// opt-in/opt-out state when the write actually persisted.
     private final class FailingKeyStore: TMDBUserKeyStoring, @unchecked Sendable {
         struct Boom: Error {}
         var stored: String?
@@ -141,7 +136,6 @@ final class TMDBUserKeyModelTests: XCTestCase {
 
     func testRemoveFailureKeepsConfiguredAndSurfacesError() async {
         var superseded = 0
-        // A key is stored, but the delete will fail.
         let store = FailingKeyStore(stored: "token", failWrites: true)
         let model = TMDBUserKeyModel(
             store: store,
@@ -162,7 +156,6 @@ final class TMDBUserKeyModelTests: XCTestCase {
         model.draftKey = "token"
         await model.saveDraft()
         XCTAssertNotNil(model.storageErrorMessage)
-        // Recover: writes now succeed.
         store.failWrites = false
         model.draftKey = "token"
         await model.saveDraft()

@@ -15,8 +15,6 @@ final class ShowcaseNavigationTests: XCTestCase {
         var before: XCUIScreenshot?
         let ready = NSPredicate { [self] _, _ in
             guard hero.exists, hero.hasFocus, hero.label == "Harbor Signal, Resume" else { return false }
-            // The focus leaf is transparent and can be ready before Resume is drawn.
-            // Look for its broad bright fill, not just a few pixels of text.
             let frame = hero.frame
             let viewport = app.frame
             let shot = app.screenshot()
@@ -356,7 +354,6 @@ final class ShowcaseNavigationTests: XCTestCase {
             "--production-home-fixture", "--native-sidebar-home", "--hero-showcase-home",
             "--cached-home-hero", "--short-showcase-rows", "--distinct-home-artwork", "--focus-style=system"
         ] + extraArguments
-        // Full-width ordinary shelves 2 and 6; shelf 6 originally starts detached.
         let starts = [24, 104]
         app.launchEnvironment["PLOZZ_FIXTURE_POSTER_PROBE"] = starts.flatMap { Array($0..<($0 + 20)) }
             .map(String.init).joined(separator: ",")
@@ -1001,9 +998,6 @@ final class ShowcaseNavigationTests: XCTestCase {
         XCTAssertEqual(notify_post(notification), UInt32(NOTIFY_STATUS_OK))
         let settled = NSPredicate { [self] _, _ in
             let card = focusedCard(in: app)
-            // Without a hero, removing an empty first row reaches the scroll
-            // view's top boundary. Its selection and horizontal position survive;
-            // its old vertical position no longer exists in the shorter page.
             let keepsVerticalAnchor = emptyResume && layout == "--hero-disabled-home"
                 ? card.frame.minY >= 0 && card.frame.maxY <= app.frame.maxY
                 : abs(card.frame.minY - frame.minY) < 0.5
@@ -1216,8 +1210,6 @@ final class ShowcaseNavigationTests: XCTestCase {
         let secondHeading = app.staticTexts["Recently Added"].frame
         let secondHeroY = description.frame.minY
         XCTAssertNotEqual(firstLabel, secondLabel)
-        // Ordinary Home rows use native column-aligned entry. Establish the
-        // reciprocal pair after moving horizontally on the lower row.
         XCUIRemote.shared.press(.up)
         waitForStableCard(in: app)
         firstLabel = focusedCard(in: app).label
@@ -1578,8 +1570,6 @@ final class ShowcaseNavigationTests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
         XCTAssertTrue(app.frame.contains(card.frame), "Reversed card \(card.frame) outside \(app.frame)")
-        // Verify remote activation of the visible card, not a touch hit point
-        // in the overlapping hero and rail accessibility containers.
         remote.press(.select)
         let playback = app.staticTexts["home-playback-probe"]
         XCTAssertTrue(playback.wait(for: \.label, toEqual: "1:home-movie-2", timeout: 5))
@@ -1654,8 +1644,6 @@ final class ShowcaseNavigationTests: XCTestCase {
         let headingY = heading.frame.minY
         let heroY = description.frame.minY
         let initialLabel = focusedCard(in: app).label
-        // A held press does not produce a fixed repeat count. Verify the actual
-        // endpoint as well as the anchors, rather than assuming three holds suffice.
         for _ in 0..<4 {
             XCUIRemote.shared.press(.right, forDuration: 4)
             Thread.sleep(forTimeInterval: 0.3)
@@ -1755,7 +1743,6 @@ final class ShowcaseNavigationTests: XCTestCase {
         let next = try XCTUnwrap(preview)
         let inactiveGap = next.frame.minY - inactiveTitle.frame.maxY
         let gapAboveHeading = inactiveTitle.frame.minY - first.frame.maxY
-        // Native button frames include 20pt vertical focus margins at rest.
         XCTAssertEqual(gapAboveHeading, focusStyle == "system" ? 30 : 44, accuracy: 0.5)
         XCTAssertEqual(inactiveGap, focusStyle == "system" ? -10 : 10, accuracy: 0.5)
         let previewScreenshot = XCTAttachment(screenshot: app.screenshot())
@@ -1768,8 +1755,6 @@ final class ShowcaseNavigationTests: XCTestCase {
         let poster = focusedCard(in: app)
         let activeGap = poster.frame.minY - inactiveTitle.frame.maxY
         XCTAssertGreaterThanOrEqual(poster.frame.width, 280, "Showcase uses full-size posters instead of 70% artwork.")
-        // A 280pt slot includes two 10pt side margins; the 2:3 artwork is 260x390.
-        // Native focus expands its AX frame; custom focus keeps the layout frame.
         XCTAssertGreaterThanOrEqual(poster.frame.height, 390)
         XCTAssertEqual(poster.label, "Fixture movie 24", "Hidden captions must retain the media title.")
         XCTAssertGreaterThan(activeGap, 8, "Focus growth must leave clear space beneath the row label.")

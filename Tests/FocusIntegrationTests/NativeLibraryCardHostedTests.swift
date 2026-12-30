@@ -577,8 +577,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         width: CGFloat, checksSheen: Bool, count: Int? = nil, displayScale: CGFloat = 1,
         replacesFocusedArtwork: Bool = false, refocuses: Bool = false, aspect: CGFloat = 2 / 3
     ) async throws {
-        // Fixed interpolation offsets cover motion effects, not the remote's
-        // continuous touch input or UIFocusMovementHint interaction transform.
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -708,8 +706,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             let pixels = try rgba(bitmap)
             let frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: poster.artworkView, in: window))
             if checksSheen {
-                // Sample the upper lobes, not the flat center of wide images.
-                // Stay inside the highlight rim and above the red landmarks.
                 func brightness(at x: CGFloat) -> Int {
                     let row = Int(frame.minY + frame.height * 0.2)
                     let column = Int(frame.minX + frame.width * x)
@@ -718,7 +714,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                 lighting[name] = (brightness(at: 0.2), brightness(at: 0.8))
             }
             if count != nil {
-                // Black on black hides a shadow cut off by a stationary focus mask.
                 for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
                     let radius = Int((dx == 0 ? frame.height : frame.width) / 2)
                     let offsets = (radius - 32...radius + 48).map { distance in
@@ -1112,8 +1107,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
 
-        // The live overlay lifts farther than the image guide. Locate its painted edges
-        // against the blue backdrop before checking the curve at all four intersections.
         func isBackdrop(_ x: CGFloat, _ y: CGFloat) throws -> Bool {
             let color = try pixel(rendered, at: CGPoint(x: x, y: y))
             return color[0] < 32 && Int(color[2]) - Int(color[0]) > 40
@@ -1262,7 +1255,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                     let matches = layer.contents != nil && abs(layer.bounds.width - 280) < 2
                         && abs(layer.bounds.height - 420) < 2
                     let frame = NativeFocusProjection.frame(of: layer, in: window.layer)
-                    // The sheen has image contents too, but is projected square.
                     let artwork = matches && frame.map { abs($0.height / $0.width - 1.5) < 0.05 } == true
                     return (artwork ? [layer] : []) + (layer.sublayers ?? []).flatMap(imageLayers)
                 }
@@ -1273,8 +1265,8 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                     NativeFocusProjection.frame(of: $0, in: window.layer)?.width
                 }.max())
             }
-            // With content masking, tvOS 26 reports resting layer bounds while the
-            // picture is still shrinking. Sample the red artwork, not its shadow or sheen.
+            // With content masking enabled, tvOS 26 reports resting layer bounds while
+            // the artwork is still shrinking.
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             let strip = UIGraphicsImageRenderer(size: CGSize(width: host.view.bounds.width + 80, height: 1), format: format)
@@ -1415,7 +1407,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(maxX, minX, "The complete count must remain visible: \(label)")
-        // Preserve the two-point resting allowance when native focus projects it onto whole screen pixels.
         let paddingTolerance = ceil(2 * nativeFrame.width / artwork.bounds.width)
         XCTAssertEqual(CGFloat(minX - left), CGFloat(right - maxX), accuracy: paddingTolerance, "Trailing padding: \(label)")
         XCTAssertEqual(CGFloat(minY - top), CGFloat(bottom - maxY), accuracy: paddingTolerance, "Top padding: \(label)")
@@ -1508,8 +1499,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         defer { server.stop() }
         let port = try await server.start()
         let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/artwork/\(UUID())"))
-        // This regression exercises chrome changes on completed artwork, not
-        // first-use network decoding. Arrival has separate native-host coverage.
         let warmed = await ArtworkImageCache.shared.image(for: url, variant: .posterCard)
         XCTAssertNotNil(warmed)
         let model = AttachedStatusModel(item: MediaItem(
@@ -1541,8 +1530,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
         system.requestFocusUpdate(to: controller)
         system.updateFocusIfNeeded()
-        // First-use hosted layout can hold the main actor before composition
-        // starts; this checks ready-artwork updates, not startup latency.
         let deadline = ContinuousClock.now + .seconds(20)
         while ContinuousClock.now < deadline {
             if let image = poster.image, let bitmap = image.cgImage,
@@ -1737,7 +1724,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
     }
 
     func testCompositedLibraryBitmapsStayResidentWhenTheGridReturns() throws {
-        // Devices under 3 GB keep the small budget, which never held a returning grid.
         guard NativeLibraryPosterBitmap.countLimit >= 42,
               NativeLibraryPosterBitmap.byteLimit >= 42 * 520 * 780 * 4 else {
             throw XCTSkip("This device keeps the small artwork budget.")
@@ -1745,7 +1731,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         var environment = EnvironmentValues()
         environment.themePalette = .dark
         environment.colorScheme = .dark
-        // Seven six-column rows at Apple TV 4K's 2x: a 6 Down + 6 Up Browse traversal.
         let size = CGSize(width: 260, height: 390)
         let posters = try (0..<42).map { index in
             (item: MediaItem(id: "grid-\(index)", title: "Movie \(index)", kind: .movie),
@@ -1907,7 +1892,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         }
         update()
         let imageView = try XCTUnwrap(cell.subviews.compactMap { $0 as? NativePosterImageView }.first)
-        // Focus can arrive before the background composite replaces a preview or rounded fill.
         func hasCompositedMarkers(_ image: UIImage) throws -> Bool {
             guard image.size == imageView.bounds.size else { return false }
             return try isRed(image, at: CGPoint(x: image.size.width * image.scale * 0.15,
@@ -1953,9 +1937,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         window.layoutIfNeeded()
         XCTAssertTrue(system.focusedItem === cell, "Async artwork must update without replacing the focused cell.")
         XCTAssertTrue(imageView.superview === cell)
-        // A settled card keeps the artwork the viewer is looking at while new
-        // candidates arrive (see the retention test below); the replacement is
-        // adopted when the cell is reused, not swapped under focus.
         XCTAssertLessThan(
             try pixel(XCTUnwrap(imageView.image), at: CGPoint(x: 100, y: 180))[2], 150,
             "A late candidate must not replace painted artwork on the focused cell."
@@ -2006,7 +1987,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             XCTAssertEqual(frame.width, imageView.bounds.width * expectedScale, accuracy: 3)
             XCTAssertEqual(frame.height, imageView.bounds.height * expectedScale, accuracy: 3)
         } else {
-            // UIImageView's native enlargement varies with artwork dimensions.
             XCTAssertGreaterThan(frame.width, imageView.bounds.width)
             XCTAssertGreaterThan(frame.height, imageView.bounds.height)
             XCTAssertEqual(frame.width / frame.height,
@@ -2031,7 +2011,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         let sourceSpan = try markerSpan(source, frame: CGRect(origin: .zero, size: source.size))
         let expectedSpan = sourceSpan * frame.width / source.size.width
         let actualSpan = try markerSpan(rendered, frame: frame)
-        // Inclusive pixel spans incur rounding at both the source and final rasterization.
         let spanRounding = frame.width / source.size.width / source.scale + 1 / rendered.scale
         let tolerance = max(landmarkTolerance, spanRounding)
         if maximumInternalScale > 1 {
@@ -2988,8 +2967,6 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             poster.sendActions(for: .primaryActionTriggered)
             XCTAssertEqual(selected, "0")
 
-            // A card passing through the page gutter still draws there under
-            // native navigation; only the pinned sidebar owns a leading mask.
             let viewport = scroll.convert(scroll.bounds, to: window)
             scroll.setContentOffset(CGPoint(
                 x: scroll.contentOffset.x + artwork.minX - (viewport.minX - 40),

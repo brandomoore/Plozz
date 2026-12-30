@@ -27,7 +27,6 @@ final class SeriesScheduleSeerReflectionTests: XCTestCase {
         ])
         let status = SeriesScheduleSeerReflection.seerStatus(for: upcoming(season: 2), availability: avail)
         XCTAssertEqual(status, .processing)
-        // Feeding through the state machine, an aired+missing episode becomes requested.
         let state = EpisodeReleaseStateMachine.state(
             upcoming: upcoming(season: 2), presence: EpisodePresenceIndex(ownedEpisodes: []),
             seerStatus: status, now: epoch.addingTimeInterval(10 * 3600))
@@ -35,13 +34,11 @@ final class SeriesScheduleSeerReflectionTests: XCTestCase {
     }
 
     func testPartialLibraryDivergenceUsesPerSeasonStatus() {
-        // Series-level partiallyAvailable, but the scheduled season 3 is still pending.
         let avail = availability([
             MediaSeasonRequestState(number: 1, title: "S1", status: .available),
             MediaSeasonRequestState(number: 3, title: "S3", status: .pending),
         ], status: .partiallyAvailable)
         XCTAssertEqual(SeriesScheduleSeerReflection.seerStatus(for: upcoming(season: 3), availability: avail), .pending)
-        // A season with no per-season entry falls back to the series-level status.
         XCTAssertEqual(SeriesScheduleSeerReflection.seerStatus(for: upcoming(season: 9), availability: avail), .partiallyAvailable)
     }
 

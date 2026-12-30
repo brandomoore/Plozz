@@ -2,13 +2,6 @@ import XCTest
 import CoreModels
 @testable import ProviderShare
 
-/// Direct tests for the Batch-15 extraction out of `ShareCatalogStore`:
-/// `LocalMetadataRepository` — the synchronous, transaction-free sidecar
-/// inventory / value-cache / processing-state SQL mechanics over one
-/// actor-confined `CatalogConnection`. The whole-behavior net is the
-/// `ProviderShareTests` suite (the store facade forwards to this repo verbatim);
-/// these prove the extracted leaf mechanics in isolation under one serialized
-/// connection, without a whole catalog or the store actor.
 final class LocalMetadataRepositoryTests: XCTestCase {
     private func openConnection() -> (CatalogConnection, URL) {
         let url = FileManager.default.temporaryDirectory
@@ -18,8 +11,6 @@ final class LocalMetadataRepositoryTests: XCTestCase {
         return (conn, url)
     }
 
-    /// Seed one `local_metadata_files` row. Only the columns the repo reads/writes
-    /// matter; the rest get benign defaults.
     private func seedSidecar(
         _ conn: CatalogConnection,
         relPath: String,
@@ -68,11 +59,9 @@ final class LocalMetadataRepositoryTests: XCTestCase {
             .title: "\"Movie\"", .genres: "[\"Drama\"]"
         ])
 
-        // Replace with a smaller set fully supersedes (delete + insert).
         XCTAssertTrue(repo.replaceSidecarValueCache(relPath: "a.nfo", fields: [.title: "\"New\""]))
         XCTAssertEqual(repo.sidecarValueCache(relPath: "a.nfo"), [.title: "\"New\""])
 
-        // Empty fields leaves no rows.
         XCTAssertTrue(repo.replaceSidecarValueCache(relPath: "a.nfo", fields: [:]))
         XCTAssertTrue(repo.sidecarValueCache(relPath: "a.nfo").isEmpty)
 
@@ -130,10 +119,8 @@ final class LocalMetadataRepositoryTests: XCTestCase {
         let (conn, url) = openConnection()
         defer { try? FileManager.default.removeItem(at: url) }
         let repo = LocalMetadataRepository(connection: conn)
-        // Stale terminal (older version) + NULL-version terminal → both reread.
         seedSidecar(conn, relPath: "old.nfo", status: "parsed", attempts: 1, parserVersion: 1)
         seedSidecar(conn, relPath: "null.nfo", status: "malformed", attempts: 2, parserVersion: nil)
-        // Current-version terminal + already-pending → untouched.
         seedSidecar(conn, relPath: "cur.nfo", status: "parsed", attempts: 0, parserVersion: 5)
         seedSidecar(conn, relPath: "pend.nfo", status: "pending", attempts: 0, parserVersion: 1)
 
@@ -145,7 +132,6 @@ final class LocalMetadataRepositoryTests: XCTestCase {
         XCTAssertNil(textQuery(conn, "SELECT processed_fingerprint FROM local_metadata_files WHERE rel_path='old.nfo' AND processed_fingerprint IS NOT NULL;"))
         XCTAssertEqual(intQuery(conn, "SELECT local_attempts FROM local_metadata_files WHERE rel_path='old.nfo';"), 0)
 
-        // Idempotent: a second upgrade to the same version rereads nothing more.
         XCTAssertEqual(repo.markSidecarsPendingForParserUpgrade(to: 5), 0)
     }
 
@@ -162,7 +148,6 @@ final class LocalMetadataRepositoryTests: XCTestCase {
         seedSidecar(conn, relPath: "done.nfo", lastScan: 0, status: "parsed", attempts: 0)
 
         let files = repo.pendingLocalMetadataFiles(limit: 10, maxAttempts: 3)
-        // Ordered by (last_scan, rel_path); capped/terminal excluded.
         XCTAssertEqual(files.map(\.relPath), ["a.nfo", "c.nfo", "b.nfo"])
 
         let limited = repo.pendingLocalMetadataFiles(limit: 2, maxAttempts: 3)

@@ -3,16 +3,10 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// One scripted HTTP response for ``StubURLProtocol``, plus optional request
-/// assertions run at dispatch time so a test can assert exactly which
-/// headers a request carried (e.g. `Accept-Encoding: identity`, `Range`,
-/// `If-Match`, absence of `Authorization`) without a real server.
 struct StubResponse: Sendable {
     let statusCode: Int
     let headers: [String: String]
     let body: Data
-    /// Invoked with the exact `URLRequest` `StubURLProtocol` is about to
-    /// answer. Use for header/method/redirect-chain assertions.
     let onRequest: (@Sendable (URLRequest) -> Void)?
     let matchesRequest: (@Sendable (URLRequest) -> Bool)?
     let delay: Duration
@@ -34,8 +28,6 @@ struct StubResponse: Sendable {
     }
 }
 
-/// A scripted redirect: `StubURLProtocol` answers with a 3xx to `location`
-/// instead of a terminal response.
 struct StubRedirect {
     let statusCode: Int
     let location: URL
@@ -54,15 +46,6 @@ private enum StubbedOutcome {
     case failure(URLError)
 }
 
-/// Deterministic, in-process `URLProtocol` stub used to test the transport
-/// layer's request-building and response-handling logic without any real
-/// network I/O — preferred over live-server tests per this module's testing
-/// policy (controllable, non-flaky, offline).
-///
-/// Responses are queued per-URL (FIFO) so a test can script a probe then a
-/// follow-up read against the same URL. `reset()` must run in `tearDown()`
-/// between tests, since state is process-global (required by how
-/// `URLProtocol.registerClass` works).
 final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var queues: [URL: [StubbedOutcome]] = [:]
@@ -157,8 +140,6 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             )!
             var newRequest = request
             newRequest.url = redirect.location
-            // Signal the redirect and stop there. The transport delegate
-            // cancels the task itself when policy rejects the new origin.
             client?.urlProtocol(self, wasRedirectedTo: newRequest, redirectResponse: response)
         }
     }

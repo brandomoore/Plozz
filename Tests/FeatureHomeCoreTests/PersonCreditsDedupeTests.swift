@@ -18,7 +18,6 @@ final class PersonCreditsDedupeTests: XCTestCase {
     }
 
     func testCollapsesTheSameTitleReturnedTwiceByOneServer() {
-        // The reported case: one server, one film, two library entries.
         let collapsed = PersonDetailViewModel.collapsingDuplicates([
             movie("a", "Deadpool", year: 2016),
             movie("b", "Deadpool 2", year: 2018),
@@ -29,8 +28,6 @@ final class PersonCreditsDedupeTests: XCTestCase {
     }
 
     func testKeepsTheFirstCopySoServerOrderingSurvives() {
-        // Which duplicate arrives first is the server's ranking, and the row is
-        // ordered from it — so the winner must be the earlier entry.
         let collapsed = PersonDetailViewModel.collapsingDuplicates([
             movie("first", "Free Guy", year: 2021),
             movie("second", "Free Guy", year: 2021)
@@ -39,8 +36,6 @@ final class PersonCreditsDedupeTests: XCTestCase {
     }
 
     func testTakesALaterCopysArtworkWhenTheWinnerHasNone() {
-        // Which copy came first is arbitrary; a poster is not. A row of grey
-        // title tiles is worse than either duplicate.
         let collapsed = PersonDetailViewModel.collapsingDuplicates([
             movie("a", "IF", year: 2024, poster: nil),
             movie("b", "IF", year: 2024, poster: "https://img.example/if.jpg")
@@ -51,8 +46,6 @@ final class PersonCreditsDedupeTests: XCTestCase {
     }
 
     func testDoesNotMergeSameTitleDifferentYear() {
-        // Two genuinely different works that share a name must both survive —
-        // the same reason the key carries a year at all.
         let collapsed = PersonDetailViewModel.collapsingDuplicates([
             movie("a", "Dune", year: 1984),
             movie("b", "Dune", year: 2021)
@@ -61,8 +54,6 @@ final class PersonCreditsDedupeTests: XCTestCase {
     }
 
     func testNeverMergesEntriesWithNoYear() {
-        // Without a year there is no evidence of sameness, and collapsing would
-        // silently drop something the viewer owns. Deliberately kept apart.
         let collapsed = PersonDetailViewModel.collapsingDuplicates([
             movie("a", "Untitled Project", year: nil),
             movie("b", "Untitled Project", year: nil)
@@ -71,8 +62,6 @@ final class PersonCreditsDedupeTests: XCTestCase {
     }
 
     func testDoesNotMergeAcrossKinds() {
-        // TMDb and TheTVDB reuse one id space across films and series, and a
-        // remake can share a name with a show — kind has to stay part of the key.
         var series = MediaItem(id: "s", title: "Fargo", kind: .series)
         series.productionYear = 1996
         let collapsed = PersonDetailViewModel.collapsingDuplicates([

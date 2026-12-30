@@ -6,9 +6,6 @@ import CoreModels
 import CoreUI
 @testable import FeatureHome
 
-/// Locks the Immersive Home's pin and hero rules: which row is pinned, which
-/// title the hero stands in with before anything is focused, and how the hero's
-/// backdrop steers off the picture the focused card already shows.
 @MainActor
 final class FocusHeroModelTests: XCTestCase {
     func testCustomDetailsUseSpaceAboveTheActualRowAndVisibleNavigation() {
@@ -110,7 +107,6 @@ final class FocusHeroModelTests: XCTestCase {
         model.seed(from: [watchlist])
         XCTAssertEqual(model.subject?.item?.id, "terror")
 
-        // Live Continue Watching arrives above the cached rows.
         let continueWatching = row("continue", ["tbate", "arcane"])
         model.seed(from: [continueWatching, watchlist])
         XCTAssertEqual(model.subject?.item?.id, "tbate", "Nothing focused yet, so the hero follows the new first row")
@@ -311,7 +307,6 @@ final class FocusHeroModelTests: XCTestCase {
         let watchlist = row("watchlist", ["terror", "dune"])
         let rows = [watchlist]
         model.seed(from: rows)
-        // Focus lands on the first row: already the stand-in, but it must be recorded.
         model.activate(watchlist, in: rows)
         model.show(.item(item("dune")), in: watchlist)
 

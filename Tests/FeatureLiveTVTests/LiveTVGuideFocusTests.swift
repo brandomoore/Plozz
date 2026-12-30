@@ -380,7 +380,6 @@ final class LiveTVGuideFocusTests: XCTestCase {
     }
 
     func testNativeSidebarKeepsItsRootLiveTVContentAcrossSearchAndPlaybackVisibility() async throws {
-        // Remote coverage also verifies Search and destination re-entry.
         try await requireNativeFocus()
         let probe = try GuideFocusProbe(section: .channels)
         probe.restoring = false
@@ -392,8 +391,8 @@ final class LiveTVGuideFocusTests: XCTestCase {
         let results = try XCTUnwrap(search.searchResultsController)
         let appearances = probe.liveContentAppearances
         let disappearances = probe.liveContentDisappearances
-        // A standalone native TabView currently settles at 2/1 rather than 1/0.
-        // Compare the settled baseline instead of assuming absolute lifecycle counts.
+        // A standalone native TabView can settle after two appearances and one
+        // disappearance, so absolute lifecycle counts are unreliable.
         XCTAssertEqual(appearances, disappearances + 1)
 
         probe.searchPresented = false

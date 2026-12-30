@@ -80,8 +80,6 @@ final class FocusStyleSettingsCaptureTests: XCTestCase {
     }
 
     private static func openFocusStyleSettings(_ settings: XCUIApplication) throws -> String {
-        // Changing Focus Style can restart Settings; old element handles then
-        // point at the previous process even when the new screen looks identical.
         settings.launch()
         try select("Accessibility", in: settings)
         try select("Display", in: settings)

@@ -5,8 +5,6 @@ import XCTest
 import UIKit
 #endif
 
-/// One opt-in XCTest session, scoped to a synthetic host. Never accept a
-/// bundle identifier, arbitrary launch arguments or a screen-wide capture.
 @MainActor
 final class UIProbeTests: XCTestCase {
     func testSession() async throws {
@@ -17,7 +15,6 @@ final class UIProbeTests: XCTestCase {
         guard fields.count == 3, let port = NWEndpoint.Port(fields[0]) else {
             throw ProbeError("Invalid probe configuration")
         }
-        // Only the controller writes files; the test runner connects once and never listens.
         let connection = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
         connection.start(queue: .global())
         defer { connection.cancel() }
@@ -145,7 +142,6 @@ final class UIProbeTests: XCTestCase {
     }
 
     private func require(_ target: XCUIElement, named name: String, timeout: TimeInterval = 5) throws {
-        // XCTest's waiter delays its first poll even when the element is already present.
         guard target.exists || target.waitForExistence(timeout: timeout) else { throw ProbeError("Missing: \(name)") }
     }
 

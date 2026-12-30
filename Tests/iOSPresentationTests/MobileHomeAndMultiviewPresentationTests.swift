@@ -49,7 +49,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                         let imageWidth = try XCTUnwrap(image.cgImage).width
                         let sampleX = Int((header.minX - 4) * image.scale)
                         let columns = Int(header.minX * image.scale)..<Int(header.maxX * image.scale)
-                        // OCR locates the label; pixel ink, not Vision's approximate box, measures its inset.
                         let inkRows = (Int((header.minY - 4) * image.scale)..<Int((header.maxY + 4) * image.scale))
                             .filter { row in
                                 let reference = (row * imageWidth + sampleX) * 4
@@ -319,7 +318,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
 
     func testRejectedArtworkAndSpoilerPlaceholdersKeepSafeNames() async throws {
         let rejected = try await posterArtwork(size: CGSize(width: 450, height: 100))
-        // Wide container artwork is valid; only media posters reject this aspect ratio.
         let folder = MediaItem(id: "missing-folder", title: "Family", kind: .folder)
         let movie = MediaItem(id: "rejected-movie", title: "Films", kind: .movie, posterURL: rejected)
         let episode = MediaItem(id: "hidden-episode", title: "Secret Ending", kind: .episode, episodeNumber: 5)
@@ -596,7 +594,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                 XCTAssertTrue(labels.contains("Releases tomorrow"), labels)
                 XCTAssertEqual(labels.contains("The Hidden Room"), !enabled, labels)
                 if enabled { XCTAssertTrue(labels.contains("Episode 7"), labels) }
-                // Sample only the backdrop, above the release badge and inside the card edge.
                 let pixels = try rgbaPixels(image)
                 let width = try XCTUnwrap(image.cgImage).width
                 let row = Int(39 * image.scale) * width
@@ -786,7 +783,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
             let background = pixel(missing, leading: 6).r
             XCTAssertGreaterThan(white - dim.r, 10)
             XCTAssertEqual(Double(white - background) / Double(255 - background), 0.25, accuracy: 0.03)
-            // Look for repeated dashes along the poster's straight leading edge.
             let edgeTransitions = (53 * Int(image.scale)...62 * Int(image.scale)).map { offset in
                 let x = Int(missing.minX * image.scale) - offset
                 let centerY = Int(missing.midY * image.scale)
@@ -858,7 +854,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
         let season = MediaItem(
             id: UUID().uuidString, title: "Season", kind: .season, posterURL: artwork
         )
-        // Distinct cached policy winners exercise the production renderers without provider requests.
         for preference in [ArtworkPreference.library, .online] {
             let policy = ArtworkPresentationPolicy(settings: .init(preference: preference))
             let color = preference == .online
@@ -1030,19 +1025,16 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                     )
                     try await settle(window)
                     let image = snapshot(window, name: "library-caption-\(Int(width))-\(style)-\(typeSize)")
-                    // Keep small captions at native resolution even in wide tablet screenshots.
                     let crop = try XCTUnwrap(image.cgImage?.cropping(to: CGRect(
                         x: 0, y: 0, width: min(width, 360) * image.scale, height: image.size.height * image.scale
                     )))
                     let captionImage = UIImage(cgImage: crop, scale: image.scale, orientation: .up)
                     let observations = try text(captionImage)
                     let title = try textFrame("Movies", observations: observations, size: captionImage.size)
-                    // Long server names may truncate; their leading edge must still align.
                     let server = try textFrame("Media", observations: observations, size: captionImage.size)
                     XCTAssertEqual(title.minX, server.minX, accuracy: 3,
                                    "The server name must align with the library name, not the provider icon.")
                     XCTAssertGreaterThan(server.minY, title.maxY)
-                    // OCR ink bounds need 2pt of tolerance around large system-font leading.
                     XCTAssertLessThan(server.minY - title.maxY, typeSize.isAccessibilitySize ? 18 : 10)
                     let artworkRows = try XCTUnwrap(posterRuns(image, axis: .vertical, at: 100).first)
                     let artworkBottom = artworkRows.upperBound
@@ -1117,8 +1109,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                             XCTAssertLessThan(label.maxX, image.size.width)
                         }
                     } else {
-                        // Native labels may wrap at compact widths; both words
-                        // must remain complete rather than truncated.
                         XCTAssertTrue(copy.contains("Customize") && copy.contains("by view"), copy)
                     }
                     if page {
@@ -1179,7 +1169,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                     let pixels = try rgbaPixels(image)
                     var badgeMinX = cg.width
                     var badgeMaxX = -1
-                    // Isolate the white check badge below the heading, inside the first poster.
                     let inset: CGFloat = width < 600 ? 22 : 36
                     let metrics = PlozziOSHomeRailLayout<EmptyView>.posterMetrics(
                         in: width, inset: inset,
@@ -1231,7 +1220,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
         for style in [CardStyle.borderless, .framed] {
             try await withWindow { window, host in
                 host.safeAreaRegions = []
-                // Reuse the same hierarchy while resizing, including iPad split widths.
                 for width in [CGFloat(320), 374, 375, 390, 402, 440, 507, 768, 1024, 1366] {
                     window.frame.size = CGSize(width: width, height: 1024)
                     let sizeClass: UserInterfaceSizeClass = width < 600 ? .compact : .regular
@@ -1249,7 +1237,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                     try await settle(window)
                     let rail = try XCTUnwrap(scrollViews(window).first { $0.contentSize.width > $0.bounds.width + 10 })
                     let y = rail.convert(.zero, to: window).y + rail.bounds.height / 2
-                    // Lazy cards publish their cached artwork asynchronously after layout.
                     let deadline = Date().addingTimeInterval(4)
                     while Date() < deadline {
                         let runs = try posterRuns(snapshot(window), at: y)
@@ -1283,8 +1270,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
         let artwork = try await posterArtwork(size: CGSize(width: 6, height: 9))
         let request = URLRequest(url: artwork)
         let response = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache?.cachedResponse(for: request))
-        // Cast uses the system AsyncImage, not ArtworkImageCache. Give it the
-        // same pixels without depending on the system URL cache or a network.
         let headshot = try XCTUnwrap(URL(string: "data:image/png;base64,\(response.data.base64EncodedString())"))
         let items = (0..<12).map {
             MediaItem(id: "detail-size-\($0)", title: "Title \($0)", kind: .movie, posterURL: artwork)
@@ -1325,8 +1310,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                     while ContinuousClock.now < deadline {
                         let frame = snapshot(window)
                         let rows = try posterRuns(frame, axis: .vertical, at: inset + 45)
-                        // The three leading images can be ready while the last
-                        // visible AsyncImage is still drawing its gray placeholder.
                         if rows.count == 3, try rows.allSatisfy({ row in
                             try posterRuns(frame, at: CGFloat(row.lowerBound + row.count / 2)).last?.upperBound == Int(width)
                         }) { break }
@@ -1447,7 +1430,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                         .environment(\.themePalette, .dark)
                     )
                     try await settle(window)
-                    // Hidden captions still show a name inside unloaded artwork.
                     for _ in 0..<20 {
                         if try !posterRuns(snapshot(window), axis: .vertical, at: 64).isEmpty { break }
                         try await Task.sleep(for: .milliseconds(100))
@@ -1876,7 +1858,6 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
     }
 
     private func text(_ image: UIImage, maximumCandidates: Int = 5) throws -> [RecognizedLabel] {
-        // Vision downsamples wide snapshots. Preserve native pixels for card and dock captions.
         let regions = [
             CGRect(origin: .zero, size: image.size),
             CGRect(x: 0, y: 0, width: min(640, image.size.width), height: min(420, image.size.height)),

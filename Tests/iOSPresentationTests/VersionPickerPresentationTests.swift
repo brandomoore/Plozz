@@ -125,7 +125,6 @@ final class VersionPickerPresentationTests: XCTestCase {
                 request.minimumTextHeight = 0.001
                 let cgImage = try XCTUnwrap(image.cgImage)
                 var recognized: [String] = []
-                // Wide captures downsample small labels; overlapping strips keep whole words readable.
                 for x in stride(from: 0, to: cgImage.width, by: 512) {
                     let region = CGRect(
                         x: x, y: 0, width: min(1_024, cgImage.width - x), height: cgImage.height
@@ -347,8 +346,6 @@ final class VersionPickerPresentationTests: XCTestCase {
             result.topCandidates(1).first.map { ($0.string, result.boundingBox) }
         }
         let visible = lines.map(\.0).joined(separator: "\n")
-        // Native text can hyphenate a word at a line boundary. Do not remove
-        // in-line hyphens from source facts such as WEB-DL.
         let unhyphenated = visible.replacingOccurrences(
             of: "(?<=\\p{L})-\\s*\\n\\s*(?=\\p{L})", with: "", options: .regularExpression
         )
@@ -372,7 +369,6 @@ final class VersionPickerPresentationTests: XCTestCase {
             guard let start = ranges.map(\.lowerBound).min(), let end = ranges.map(\.upperBound).max() else {
                 return nil
             }
-            // Vision can group the neighboring film icon into the same recognized line.
             let bounds = try XCTUnwrap(candidate.boundingBox(for: start..<end)).boundingBox
             return (candidate.string, bounds)
         }
@@ -380,8 +376,6 @@ final class VersionPickerPresentationTests: XCTestCase {
             let expected = direction == .leftToRight ? heading.minX : heading.maxX
             let actual = direction == .leftToRight ? bounds.minX : bounds.maxX
             let inwardOffset = (actual - expected) * width * (direction == .leftToRight ? 1 : -1)
-            // Large glyphs can expand Vision's leading box into the empty margin.
-            // Keep the inward limit strict so centered shorter lines still fail.
             let outwardTolerance: CGFloat = typeSize.isAccessibilitySize ? 10 : 5
             XCTAssertGreaterThanOrEqual(inwardOffset, -outwardTolerance,
                                         "Unexpected outward OCR bound for \(text) at \(width)/\(typeSize)/\(direction)")

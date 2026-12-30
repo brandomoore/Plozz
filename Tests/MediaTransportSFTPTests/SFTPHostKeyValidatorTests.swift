@@ -8,9 +8,6 @@ import XCTest
 
 @testable import MediaTransportSFTP
 
-/// Coverage of the security-critical pieces of the real NIOSSH backend that can
-/// be exercised without a live server: the SSH host-key SHA-256 pin comparison
-/// and the single-shot user-authentication offer.
 final class SFTPHostKeyValidatorTests: XCTestCase {
     private func makeHostKey() -> (NIOSSHPublicKey, [UInt8]) {
         let privateKey = NIOSSHPrivateKey(ed25519Key: Curve25519.Signing.PrivateKey())
@@ -85,8 +82,6 @@ final class SFTPHostKeyValidatorTests: XCTestCase {
         XCTAssertEqual(password.password, "secret")
         XCTAssertFalse(delegate.didExhaustCredentials)
 
-        // A second challenge (server rejected the first) fails TERMINALLY as auth
-        // so the share browser doesn't retry a wrong password like a network blip.
         let second = loop.makePromise(of: NIOSSHUserAuthenticationOffer?.self)
         delegate.nextAuthenticationType(availableMethods: .password, nextChallengePromise: second)
         XCTAssertThrowsError(try second.futureResult.wait()) { error in

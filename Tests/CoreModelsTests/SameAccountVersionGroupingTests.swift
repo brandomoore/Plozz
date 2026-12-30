@@ -1,17 +1,8 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests for grouping **same-account** duplicate items of the same movie into
-/// one detail page with a multi-entry version picker — the Jellyfin/Plex parity
-/// fix for the case where Jellyfin holds two distinct movie items for one film
-/// instead of folding them into a single multi-MediaSource item like Plex does.
-///
-/// Plex auto-merges several files for one title into one item with multiple
-/// `<Media>` elements. Jellyfin doesn't — each file shows up as its own item,
-/// each with a single `MediaSources` entry (so its `versions == []` in our
-/// model). The grouping/synthesis below is what lets Plozz present those
-/// duplicates as one detail page whose version picker offers each file, each
-/// carrying its own backing-item id so playback repoints correctly.
+/// Jellyfin can return each file as a separate item with one MediaSource, while Plex can group
+/// those files under one item.
 final class SameAccountVersionGroupingTests: XCTestCase {
     private let jellyAccount = "acct-jelly"
     private let plexAccount = "acct-plex"
@@ -67,7 +58,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
         let merged = MediaItemMerger.merge([a, b], serverInfo: info)
         guard let primary = merged.first else { return XCTFail("Missing merged item") }
 
-        // Each source gets one synthesised version pointing back at its own item.
         XCTAssertEqual(primary.sources[0].versions.count, 1)
         XCTAssertEqual(primary.sources[1].versions.count, 1)
         XCTAssertEqual(primary.sources[0].versions[0].sourceItemID, "jf-A")
@@ -75,15 +65,11 @@ final class SameAccountVersionGroupingTests: XCTestCase {
         XCTAssertEqual(primary.sources[1].versions[0].sourceItemID, "jf-B")
         XCTAssertEqual(primary.sources[1].versions[0].sourceAccountID, jellyAccount)
 
-        // The synthesised versions surface their distinguishing media facts so
-        // the picker rows can tell the two files apart.
         XCTAssertEqual(primary.sources[0].versions[0].hdrLabel, "HDR10")
         XCTAssertEqual(primary.sources[1].versions[0].hdrLabel, "Dolby Vision")
     }
 
     func testTwoDifferentFilmsDoNotMergeEvenWhenOnSameAccount() {
-        // Conservative identity safety: two genuinely different films must never
-        // collapse just because they happen to live on the same account.
         let dune = sameServerDuplicate(id: "jf-dune", title: "Dune", year: 2021, tmdb: "438631")
         let arrival = sameServerDuplicate(id: "jf-arrival", title: "Arrival", year: 2016, tmdb: "329865")
         let merged = MediaItemMerger.merge([dune, arrival], serverInfo: info)
@@ -93,8 +79,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
     }
 
     func testTwoSameTitleSameYearMoviesGroupViaTitleIdentityWhenNoIDs() {
-        // Title identity is movies-only; on the same account two title+year
-        // duplicates should still merge (it's the same film by definition).
         let a = MediaItem(id: "jf-A", title: "Some Indie Film", kind: .movie,
                           productionYear: 2018, sourceAccountID: jellyAccount)
         let b = MediaItem(id: "jf-B", title: "Some Indie Film", kind: .movie,
@@ -105,8 +89,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
     }
 
     func testSeriesWithSameTitleYearDoNotMerge() {
-        // Series must not get a title identity — two same-name shows are
-        // routinely different shows (reboot vs original). Belt-and-braces.
         let a = MediaItem(id: "jf-S1", title: "House of Cards", kind: .series,
                           productionYear: 2013, sourceAccountID: jellyAccount)
         let b = MediaItem(id: "jf-S2", title: "House of Cards", kind: .series,
@@ -121,8 +103,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
         let item = sameServerDuplicate(id: "jf-A", width: 1920, height: 1080,
                                        videoRange: "SDR")
         let version = MediaVersion.synthesized(from: item)
-        // `id` is prefixed `synth:` so it can never be mistaken for a real
-        // Jellyfin MediaSource UUID if it ever leaked through the play path.
         XCTAssertEqual(version.id, "synth:jf-A")
         XCTAssertEqual(version.sourceItemID, "jf-A")
         XCTAssertEqual(version.sourceAccountID, jellyAccount)
@@ -133,13 +113,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
         XCTAssertFalse(version.isHDR)
     }
 
-    /// The regression this whole change exists to prevent: a synthesised version
-    /// for a real 4K Dolby Vision (HDR10 base layer) + Atmos file must render the
-    /// SAME badges its own item's hero would — `[4K, Dolby Vision, Dolby Atmos,
-    /// HDR10]` — NOT a lossy "720p · SDR" downgrade. Badges flow through the
-    /// carried `sourceMetadata`, so they go through the authoritative
-    /// `MediaSourceMetadata.technicalBadges` path rather than re-derivation from
-    /// the flattened (HDRRange-limited) fields.
     func testSynthesizedVersionBadgesComeFromRealMetadataNotLossyFlattening() {
         let item = MediaItem(
             id: "jf-4K", title: "Fallout", kind: .movie, productionYear: 2024,
@@ -158,7 +131,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
         XCTAssertEqual(version.sourceMetadata, item.mediaInfo)
         XCTAssertTrue(version.isHDR)
         XCTAssertEqual(version.resolutionLabel, "4K")
-        // The hero badge row reads these same source facts.
         XCTAssertEqual(version.technicalBadges, item.mediaInfo?.technicalBadges)
         XCTAssertEqual(
             version.technicalBadges.map(\.label),
@@ -167,8 +139,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
         XCTAssertEqual(version.technicalBadges[1].detail, "HDR10")
     }
 
-    /// The old flattened path dropped HDR10+ to SDR. Rich source metadata must
-    /// preserve the original signal when grouping duplicate versions.
     func testSynthesizedVersionPreservesHDR10PlusThatFlatteningWouldDrop() {
         let item = MediaItem(
             id: "jf-HDR10Plus", title: "Fallout", kind: .movie, productionYear: 2024,
@@ -188,8 +158,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
         XCTAssertTrue(version.technicalBadges.map(\.label).contains("HDR10+"))
     }
 
-    /// A lower-quality sibling must still read accurately so the picker rows are
-    /// genuinely distinguishable: a 720p SDR stereo file reads `[720p, SDR]`.
     func testSynthesized720pSDRVersionReadsAccurately() {
         let item = MediaItem(
             id: "jf-720", title: "Fallout", kind: .movie, productionYear: 2024,
@@ -209,8 +177,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
         XCTAssertEqual(version.technicalBadges.map(\.label), ["720p", "SDR"])
     }
 
-    /// The 4K HDR Atmos sibling must out-rank the 720p SDR one regardless of
-    /// arrival order, so the picker defaults to / leads with the better file.
     func testHDRSiblingOutranksSDRSiblingInPickerOrder() {
         let sd = MediaVersion.synthesized(from: MediaItem(
             id: "jf-720", title: "Fallout", kind: .movie,
@@ -237,10 +203,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
                                   productionYear: 1999, providerIDs: ["Tmdb": "999"],
                                   sourceAccountID: jellyAccount)
 
-        // The search always returns both the primary itself, the sibling, and an
-        // unrelated film. The resolver must filter out the primary's own id (so
-        // the merger sees only the sibling) and the unrelated film must NOT
-        // attach because its tmdb id doesn't match.
         let sources = await CrossServerSourceResolver.resolve(
             primary: primary,
             otherAccountIDs: [jellyAccount],
@@ -255,9 +217,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
     // MARK: MediaItem.selectingSource — repoint to backing item
 
     func testSelectingSourceRepointsItemIDToBackingItem() {
-        // The primary item carries id "jf-A"; selecting the sibling's source
-        // must repoint id/sourceAccountID/etc to "jf-B" so playback resolves
-        // against the right file.
         let primary = sameServerDuplicate(id: "jf-A")
         let siblingRef = MediaSourceRef(
             accountID: jellyAccount,
@@ -273,11 +232,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
 
     // MARK: Play routing — selecting a version picks the right backing item
 
-    /// BUG A reproducer: the user reported pressing Play on the 4K-labelled
-    /// picker entry started the 720p file. Asserts the play routing always
-    /// repoints to the version's backing item id when the version carries
-    /// `sourceItemID`/`sourceAccountID`, regardless of which sources are
-    /// present in the list at the moment Play fires.
     func testSelectingVersionRoutesPlaybackToItsBackingItemID() {
         let primary = sameServerDuplicate(id: "jf-720p", width: 1280, height: 720, videoRange: "SDR")
         let sibling = sameServerDuplicate(id: "jf-4K", width: 3840, height: 2160, videoRange: "HDR10")
@@ -298,16 +252,9 @@ final class SameAccountVersionGroupingTests: XCTestCase {
     }
 
     func testPlayRoutingFallsBackToBackingItemEvenIfSourcesListIsStale() {
-        // Race-case Bug A defense: the version carries a backing
-        // `(accountID, itemID)` stamp but the matching MediaSourceRef hasn't
-        // been folded into `sources` yet (e.g. discovery still in flight,
-        // snapshot lag). The router must still repoint via the version's own
-        // stamp instead of silently downgrading to the primary's id.
         let primary = sameServerDuplicate(id: "jf-720p")
         let staleVersion = MediaVersion.synthesized(from:
             sameServerDuplicate(id: "jf-4K", width: 3840, height: 2160))
-        // sources holds only the 720p ref (no 4K source yet), but the picker
-        // somehow surfaced the 4K version. Play must still target jf-4K.
         let primaryRef = MediaSourceRef(accountID: jellyAccount, itemID: "jf-720p",
                                         providerKind: .jellyfin,
                                         versions: [MediaVersion.synthesized(from: primary), staleVersion])
@@ -321,20 +268,10 @@ final class SameAccountVersionGroupingTests: XCTestCase {
         XCTAssertNil(retargeted.selectedVersionID)
     }
 
-    /// BUG A race reproducer: the user reported intermittent wrong-file plays
-    /// in the window between picker render and async sibling discovery. The
-    /// contract this asserts: routing called against the LATEST sources +
-    /// the picker's currently-highlighted version id must always target the
-    /// version's backing item, regardless of the source-set's pre-discovery
-    /// shape. The view-side fix is to re-resolve sources/versionID from the
-    /// view model at FIRE time (not body-eval time) so a tap that races a
-    /// discovery update can't run a stale closure.
     func testPlayRoutingTracksFreshestSourcesAcrossAsyncDiscoveryExpansion() {
         let primary = sameServerDuplicate(id: "jf-720p", width: 1280, height: 720)
         let sibling = sameServerDuplicate(id: "jf-4K", width: 3840, height: 2160, videoRange: "HDR10")
 
-        // BEFORE discovery: only the primary source is known. Play with no
-        // version override must target the primary file.
         let preDiscoverySources = [MediaSourceRef(accountID: jellyAccount, itemID: "jf-720p",
                                                   providerKind: .jellyfin,
                                                   versions: [MediaVersion.synthesized(from: primary)])]
@@ -344,8 +281,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
         )
         XCTAssertEqual(preResult.id, "jf-720p")
 
-        // AFTER discovery: sibling joins. With the picker now showing both,
-        // the highlighted version (4K, by qualityScore) must route to jf-4K.
         let merged = MediaItemMerger.merge([primary, sibling], serverInfo: info)[0]
         let postVersions = merged.sources.flatMap(\.versions).sortedForPicker()
         let highlightedID = postVersions.first!.id // == synth:jf-4K
@@ -360,10 +295,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
     // MARK: Stable picker ordering
 
     func testSortedForPickerOrdersByQualityRegardlessOfInsertionOrder() {
-        // Simulate the real bug: the 1080p sibling is discovered AFTER the 4K
-        // primary, so the raw list is [4K, 1080p]; on second open another
-        // arrival path produces [1080p, 4K]. Either way the picker must show
-        // 4K first because it has the higher qualityScore.
         let v4k = MediaVersion.synthesized(from: sameServerDuplicate(
             id: "jf-A", width: 3840, height: 2160, videoRange: "HDR10",
             sizeBytes: 60_000_000_000))
@@ -380,10 +311,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
     }
 
     func testSortedForPickerTiebreaksOnSizeThenStableID() {
-        // Two versions with identical resolution/HDR/bitrate must still get a
-        // deterministic order — fall back to size, then the stable
-        // sourceItemID/id key. The same input in either input order produces
-        // the same output.
         let a = MediaVersion(id: "jf-A", width: 1920, height: 1080,
                              sizeBytes: 10_000_000_000,
                              sourceItemID: "jf-A", sourceAccountID: jellyAccount)
@@ -394,7 +321,6 @@ final class SameAccountVersionGroupingTests: XCTestCase {
                        "Larger file wins the size tiebreak")
         XCTAssertEqual([b, a].sortedForPicker().map(\.id), ["jf-B", "jf-A"])
 
-        // Identical size: stable id tiebreak (jf-A < jf-B).
         let c = MediaVersion(id: "jf-A", width: 1920, height: 1080,
                              sizeBytes: 10_000_000_000,
                              sourceItemID: "jf-A", sourceAccountID: jellyAccount)

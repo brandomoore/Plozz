@@ -66,7 +66,6 @@ final class SubtitleLineBackgroundTests: XCTestCase {
             for y in 0..<h {
                 for x in 0..<w {
                     let i = (y * w + x) * 4
-                    // White text has high red channel; pure blue background has red == 0.
                     if pixels[i] > 128 {
                         if y < minTextY { minTextY = y }
                         if y > maxTextY { maxTextY = y }
@@ -76,8 +75,6 @@ final class SubtitleLineBackgroundTests: XCTestCase {
             XCTAssertGreaterThan(maxTextY, minTextY, "\(family)")
             let topGap = CGFloat(minTextY)
             let bottomGap = CGFloat(h - 1 - maxTextY)
-            // Top headroom sits at half the descender depth above cap height, so
-            // it stays balanced for lines both with and without descenders.
             XCTAssertGreaterThan(topGap, 6, "\(family) topGap=\(topGap)")
             XCTAssertLessThan(topGap, bottomGap, "\(family) topGap=\(topGap) bottomGap=\(bottomGap)")
             XCTAssertEqual(bottomGap - topGap, 4.5, accuracy: 3, "\(family) topGap=\(topGap) bottomGap=\(bottomGap)")

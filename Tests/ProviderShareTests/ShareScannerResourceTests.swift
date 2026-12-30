@@ -2,16 +2,7 @@ import XCTest
 @testable import ProviderShare
 import MediaTransportCore
 
-/// Coverage for `ShareScannerResource`, the `MediaIOScannerResource` the arbiter
-/// drives to stop a superseded scan. The critical invariant: `forceClose()` must
-/// reach active lister closure (the operation that actually tears down in-flight
-/// transport I/O) even when the graceful-cancel dependency — scan-generation
-/// invalidation on the store — is blocked/hung. If `forceClose()` awaited the same
-/// cancel path first, a hung invalidation would prevent lister closure entirely.
 final class ShareScannerResourceTests: XCTestCase {
-    /// A generation invalidator whose call blocks until a gate opens, simulating a
-    /// hung/cancellation-insensitive graceful-cancel dependency (e.g. a store actor
-    /// saturated by an in-flight operation).
     private final class BlockingInvalidator: ScanGenerationInvalidating, @unchecked Sendable {
         private let lock = NSLock()
         private var entered = false
@@ -96,14 +87,9 @@ final class ShareScannerResourceTests: XCTestCase {
             scanGeneration: generation
         )
 
-        // A graceful cancel that blocks inside the invalidator, mirroring the hung
-        // store dependency the arbiter would otherwise inherit through `forceClose()`.
         let cancelTask = Task { await resource.cancel() }
         await invalidator.waitUntilEntered()
 
-        // Force-close runs while the graceful-cancel dependency is still blocked. It
-        // must reach active lister closure and mark drained without first awaiting
-        // that dependency.
         let forceCloseTask = Task { try await resource.forceClose() }
 
         let reachedClosure = await waitUntilTrue { closer.closeCount >= 1 }
@@ -118,11 +104,9 @@ final class ShareScannerResourceTests: XCTestCase {
         )
         XCTAssertEqual(closer.closeCount, 1)
 
-        // Release the blocked dependency so both tasks finish cleanly.
         invalidator.open()
         await cancelTask.value
         try await forceCloseTask.value
-        // Idempotent bookkeeping: cancel + force-close each invalidate exactly once.
         XCTAssertEqual(invalidator.invalidateCount, 2)
         XCTAssertEqual(invalidator.invalidatedRevisions, [42, 42])
         XCTAssertEqual(invalidator.invalidatedGenerations, [generation, generation])
@@ -142,7 +126,6 @@ final class ShareScannerResourceTests: XCTestCase {
 
         let observedCancellation = CancellationProbe()
         let scanTask = Task {
-            // Runs until the resource cancels it. No dependency on the invalidator.
             while !Task.isCancelled {
                 await Task.yield()
             }

@@ -113,7 +113,6 @@ struct DownloadsInteractionFixture: View {
                     try data.write(to: folder.appendingPathComponent("cover.png"), options: .atomic)
                     records[index].snapshot.artworkFileName = "cover.png"
                 }
-                // Keep the in-progress show visible above the fold on compact screens.
                 if let active = records.firstIndex(where: { $0.status.isActive }) {
                     records[active].updatedAt = .now
                 }

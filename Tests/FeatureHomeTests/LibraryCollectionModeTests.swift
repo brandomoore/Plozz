@@ -796,7 +796,6 @@ final class LibraryCollectionModeTests: XCTestCase {
         await provider.release(.titles, at: 4)
         await oldPage.value
         let adjacentCell = Task { await model.itemAppeared(at: 5) }
-        // Yield while the adjacent cell joins the existing page task.
         for _ in 0..<10 { await Task.yield() }
         let requests = await provider.requests
         XCTAssertEqual(requests.filter { $0.mode == .collections && $0.page.startIndex == 4 }.count, 1)
@@ -1094,7 +1093,6 @@ private actor LibraryModeProvider: MediaProvider, CapabilityReporting {
         let key = Key(mode: mode, index: page.startIndex)
         let fails = failures.contains(key)
         if holds.remove(key) != nil {
-            // Intentionally cancellation-insensitive to exercise stale replies.
             await withCheckedContinuation { continuation in
                 held[key] = continuation
                 heldObservers.removeValue(forKey: key)?.resume()

@@ -274,8 +274,6 @@ final class AppAdmissionStoreTests: XCTestCase {
         let originalID = profiles.activeProfileID
         let originalRemembered = profiles.hasRememberedSelection
         let originalSetupComplete = profiles.firstRunProfileSetupComplete
-        // Multiple profiles imply completed household setup without writing the
-        // local first-run flag. Admission must preserve both distinct values.
         XCTAssertTrue(originalSetupComplete)
         XCTAssertFalse(profileStore.firstRunProfileSetupComplete())
         let model = AppAdmissionModel(store: AppAdmissionStore(defaults: defaults))

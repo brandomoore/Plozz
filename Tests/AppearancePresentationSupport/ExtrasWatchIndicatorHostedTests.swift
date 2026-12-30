@@ -151,7 +151,6 @@ final class ExtrasWatchIndicatorHostedTests: XCTestCase {
             format.preferredRange = .standard
             return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
                 image.draw(at: .zero)
-                // Watched badges occupy the installed foreground; unwatched flags remain baked in.
                 if !button.indicatorView.isHidden {
                     button.indicatorView.image?.draw(in: CGRect(origin: .zero, size: image.size))
                 }

@@ -5,7 +5,6 @@ import CoreNetworking
 import FoundationNetworking
 #endif
 
-/// Configurable `HTTPClient` test double matching by path suffix.
 final class StubHTTPClient: HTTPClient, @unchecked Sendable {
     struct Stub { var status: Int = 200; var body: Data }
     private struct RegisteredStub {
@@ -17,9 +16,6 @@ final class StubHTTPClient: HTTPClient, @unchecked Sendable {
     private var responses: [RegisteredStub] = []
     private var queues: [String: [Stub]] = [:]
     var error: AppError?
-    /// Guards the request-recording arrays below: the provider now issues several
-    /// row requests **concurrently** (library-scoped Continue Watching/Latest fan
-    /// out per library), so two `send(_:)` calls can race on these without a lock.
     private let lock = NSLock()
     private(set) var sentPaths: [String] = []
     private(set) var sentMethods: [HTTPMethod] = []
@@ -64,7 +60,6 @@ final class StubHTTPClient: HTTPClient, @unchecked Sendable {
         )
     }
 
-    /// All query items sent for the most recent request whose path ends in `suffix`.
     func queryItems(forPathSuffix suffix: String) -> [URLQueryItem]? {
         lock.lock()
         defer { lock.unlock() }
@@ -74,7 +69,6 @@ final class StubHTTPClient: HTTPClient, @unchecked Sendable {
         return nil
     }
 
-    /// The HTTP method of the most recent request whose path ends in `suffix`.
     func method(forPathSuffix suffix: String) -> HTTPMethod? {
         lock.lock()
         defer { lock.unlock() }

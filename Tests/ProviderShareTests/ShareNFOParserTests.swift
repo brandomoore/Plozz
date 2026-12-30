@@ -1,9 +1,6 @@
 import XCTest
 @testable import ProviderShare
 
-/// Coverage for `ShareNFOParser`: bounded, tolerant, safe parsing of Kodi/
-/// Jellyfin `movie`/`tvshow`/`episodedetails` NFO documents. No storage/
-/// transport is involved here — pure in-memory `Data` in, `NFOParseOutcome` out.
 final class ShareNFOParserTests: XCTestCase {
     private func parse(_ xml: String) -> NFOParseOutcome {
         ShareNFOParser.parse(Data(xml.utf8))
@@ -246,8 +243,6 @@ final class ShareNFOParserTests: XCTestCase {
         ]>
         <movie><title>&xxe;</title></movie>
         """
-        // Whether XMLParser accepts or rejects the DTD-bearing document, the
-        // external entity must NEVER be resolved into the title.
         if case .parsed(let doc) = parse(xml) {
             XCTAssertNotEqual(doc.title, "&xxe;")
             XCTAssertFalse(doc.title?.contains("root:") ?? false, "must never read /etc/passwd")
@@ -260,8 +255,6 @@ final class ShareNFOParserTests: XCTestCase {
         <!DOCTYPE movie SYSTEM "http://example.invalid/evil.dtd">
         <movie><title>Ok</title></movie>
         """
-        // Must not hang or crash attempting network access; any outcome (parsed
-        // or malformed) is acceptable as long as it returns promptly.
         _ = parse(xml)
     }
 

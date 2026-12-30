@@ -3,9 +3,6 @@ import XCTest
 
 @testable import FeaturePlayback
 
-/// Pins the engine→model clock reconciliation — the two fragile windows behind
-/// "press right → snap back" (pending-seek hold) and the self-flashing pause icon
-/// (resume-confirm suppression).
 final class PlaybackClockReconcilerTests: XCTestCase {
 
     private func snapshot(
@@ -58,7 +55,6 @@ final class PlaybackClockReconcilerTests: XCTestCase {
     // MARK: Pending-seek hold window
 
     func testPendingSeekHeldWhileEngineFarFromTarget() {
-        // Optimistic target 500; engine still at pre-seek 100 → hold (no snap-back).
         let r = PlaybackClockReconciler.reconcile(
             snapshot: snapshot(currentTime: 100),
             isScrubbing: false, pendingSeekTarget: 500, isResumeConfirming: false)
@@ -67,7 +63,6 @@ final class PlaybackClockReconcilerTests: XCTestCase {
     }
 
     func testPendingSeekReleasesWithinTolerance() {
-        // Engine arrived within 1.25s of the target → release + adopt real time.
         let r = PlaybackClockReconciler.reconcile(
             snapshot: snapshot(currentTime: 500.9),
             isScrubbing: false, pendingSeekTarget: 500, isResumeConfirming: false)
@@ -76,7 +71,6 @@ final class PlaybackClockReconcilerTests: XCTestCase {
     }
 
     func testPendingSeekBoundaryJustOutsideToleranceStillHolds() {
-        // Exactly 1.25s away → NOT < tolerance → still held (keyframe-snap headroom).
         let r = PlaybackClockReconciler.reconcile(
             snapshot: snapshot(currentTime: 501.25),
             isScrubbing: false, pendingSeekTarget: 500, isResumeConfirming: false)
@@ -85,7 +79,6 @@ final class PlaybackClockReconcilerTests: XCTestCase {
     }
 
     func testPendingSeekReleasesWhenEngineLandsAheadOnKeyframe() {
-        // A seek can land up to ~1s AHEAD by snapping to the next keyframe.
         let r = PlaybackClockReconciler.reconcile(
             snapshot: snapshot(currentTime: 500.8),
             isScrubbing: false, pendingSeekTarget: 500, isResumeConfirming: false)
@@ -96,7 +89,6 @@ final class PlaybackClockReconcilerTests: XCTestCase {
     // MARK: Resume-confirm pause suppression
 
     func testResumeConfirmingSuppressesTransientPause() {
-        // Engine momentarily reports paused during a resume settle → don't mirror.
         let r = PlaybackClockReconciler.reconcile(
             snapshot: snapshot(isPaused: true),
             isScrubbing: false, pendingSeekTarget: nil, isResumeConfirming: true)
@@ -113,9 +105,6 @@ final class PlaybackClockReconcilerTests: XCTestCase {
     // MARK: Engine rebuild (issue #61)
 
     func testLoadingEngineHoldsLastPositionInsteadOfZeroedClock() {
-        // The rebuild after the screensaver zeroes the engine clock and duration
-        // until the new item lands. Mirroring that 0 let a scrub or skip start
-        // from the beginning of the title.
         let r = PlaybackClockReconciler.reconcile(
             snapshot: snapshot(currentTime: 0, duration: 0, buffered: 0, isPaused: true, isLoading: true),
             isScrubbing: false, pendingSeekTarget: nil, isResumeConfirming: false)

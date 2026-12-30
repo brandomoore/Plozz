@@ -234,7 +234,6 @@ final class MacMetadataSettingsTests: XCTestCase {
                                   .init(placement: .detailBackdrop, references: [.remote(first)])]
         item.recordArtworkMetadataSource(.tvmaze, for: first)
         item.recordArtworkMetadataSource(.tvmaze, for: next)
-        // Use the saved provider candidates without contacting the service.
         await cache.store(nil, for: ArtworkRouter.providerCacheKey(query: MetadataQuery(item), kind: .hero, source: .tvmaze))
         for (area, placement, expected) in [(ArtworkArea.home, ArtworkPlacement.homeHero, first),
                                            (.details, .detailBackdrop, next), (.continueWatching, .detailBackdrop, first)] {
@@ -272,7 +271,6 @@ final class MacMetadataSettingsTests: XCTestCase {
         XCTAssertEqual(initial.disabled, [.tmdb])
         runtime.apply(.show, to: .tmdb)
         runtime.apply(.moveUp, to: .tmdb)
-        // A drop from the old list must not reorder the new list.
         runtime.move(from: IndexSet(integer: 0), to: 2, in: initial)
         XCTAssertEqual(shares.enrichmentConfig().order, [.tvdb, .tmdb, .tvmaze])
         XCTAssertNotEqual(shares.providerConfig().tmdb, .disabled)

@@ -256,7 +256,6 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         try await verifyUnreadSheet()
 
         func rejectStaleTap() async throws {
-            // Observe receipt synchronously so the check cannot pass before AppKit delivers a URL.
             session.receiveURL(url)
             XCTAssertNotNil(session.mediaLinks.widgetRequest(in: session))
             try await wait("The stale widget link stayed pending") { !session.mediaLinks.active }
@@ -353,7 +352,6 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         let (container, widgetContainer) = try await Task.detached { try Self.signedWidgetContainers() }.value
         XCTAssertEqual(container, widgetContainer)
         XCTAssertNotNil(HomeWidgetStore.shared)
-        // Never read, replace or revoke the installed viewer's grant.
         let name = "WidgetFixture-\(UUID().uuidString)"
         let directory = container.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -711,7 +709,6 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
             try VNImageRequestHandler(cgImage: XCTUnwrap(frame.cgImage)).perform([scan])
             for observation in scan.results ?? [] {
                 guard let text = observation.topCandidates(1).first, let range = text.string.range(of: "Watchlist") else { continue }
-                // Vision can group Watchlist and Skip into one line.
                 button = try text.boundingBox(for: range)?.boundingBox
                 break
             }
@@ -776,7 +773,6 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         let output = AVPlayerItemVideoOutput(outputSettings: nil)
         item.add(output)
         defer { item.remove(output) }
-        // Sample the decoder at the player's actual position, not at the requested seek time.
         var displayed = CMTime.invalid
         try await wait("No decoded frame for the paused clip at \(seconds)s") {
             output.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: &displayed) != nil

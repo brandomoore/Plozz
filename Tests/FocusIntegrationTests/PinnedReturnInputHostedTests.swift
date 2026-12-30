@@ -230,7 +230,6 @@ final class PinnedReturnInputHostedTests: XCTestCase {
         let rtl = direction == .rightToLeft
         XCTAssertEqual(swipe.isRightToLeft, rtl)
         func swipeTowardNavigation() {
-            // A short indirect swipe can finish without tvOS advancing focus.
             let touch = TestTouch()
             let event = UIEvent()
             swipe.touchesBegan([touch], with: event)
@@ -255,7 +254,6 @@ final class PinnedReturnInputHostedTests: XCTestCase {
             try await wait { poster.isFocused || owner.requestFocus(to: poster, using: system) }
             try await wait { swipe.isEnabled && !swipe.railHasFocus && press.isEnabled && poster.isFocused }
             if destination == .search, index == 4 {
-                // Park the fourth poster at the leading slot with all its predecessors offscreen.
                 var parent = poster.superview
                 while let current = parent, !(current is UIScrollView) { parent = current.superview }
                 let scroll = try XCTUnwrap(parent as? UIScrollView)
@@ -583,7 +581,6 @@ final class PinnedReturnInputHostedTests: XCTestCase {
             contentButton.setTitle("Selected content", for: .normal)
             contentButton.frame = CGRect(x: 800, y: 450, width: 360, height: 100)
             navigationButton.setTitle("Navigation", for: .normal)
-            // Match the collapsed rail: its buttons only become eligible on explicit entry.
             navigationButton.isEnabled = false
             navigationButton.frame = CGRect(x: 80, y: 450, width: 320, height: 100)
             view.addSubview(contentButton)

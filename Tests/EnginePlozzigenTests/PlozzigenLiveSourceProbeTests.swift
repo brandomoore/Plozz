@@ -159,8 +159,6 @@ final class PlozzigenLiveSourceProbeTests: XCTestCase {
             let gate = StartupGate()
             let probe = PlozzigenLiveSourceProbe(requestBytes: { session, request in
                 await gate.suspend { started.fulfill() }
-                // Deliberately create after cancellation, as URLSession's async
-                // implementation can. An invalidated session would trap here.
                 let native = session.dataTask(with: request)
                 native.cancel()
                 await gate.recordCreation()

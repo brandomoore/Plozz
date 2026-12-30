@@ -268,7 +268,6 @@ final class HomeCardRoutingTests: XCTestCase {
         XCTAssertEqual(model.state.value?.item.id, added.id)
         XCTAssertFalse(model.playbackSources.contains { $0.itemID == previous.id })
         let reads = await http.detailReads
-        // Supplemental stream metadata can also read the current record.
         XCTAssertGreaterThan(reads.count, openingReads.count)
         XCTAssertEqual(Set(reads.dropFirst(openingReads.count)), [added.id])
     }

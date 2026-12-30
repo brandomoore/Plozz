@@ -694,7 +694,6 @@ final class AppearanceConsistencyHostedTests: XCTestCase {
                     }
                 }
                 #if os(iOS)
-                // SettingsPageSurface paints inside the mobile navigation stack.
                 .background { SettingsPageBackground() }
                 .toolbarBackground(.hidden, for: .navigationBar)
                 #endif

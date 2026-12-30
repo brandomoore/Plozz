@@ -20,12 +20,6 @@ final class HeroRandomLibraryLoaderTests: XCTestCase {
         }
     }
 
-    /// Waits until the probe reports `count` in-flight fetches, or the timeout
-    /// elapses. Uses real (short) sleeps rather than a fixed `Task.yield()` budget:
-    /// a yield only reschedules the caller and can burn through its whole budget in
-    /// microseconds before the child tasks are ever scheduled (observed on loaded CI
-    /// runners, where `active` stayed 0). Sleeping cedes actual wall-clock time so
-    /// the concurrent fetches get to run.
     private func waitUntil(_ probe: ConcurrencyProbe,
                            active count: Int,
                            timeout: TimeInterval = 3) async {

@@ -637,7 +637,6 @@ final class SettingsControlRowsHostedTests: XCTestCase {
                         VStack(alignment: .leading, spacing: 0) {
                             Color.red.frame(width: 100, height: 40)
                             if index == 0 {
-                                // A helper belongs to the first row, not to a new row.
                                 Color.green.frame(width: 100, height: 40)
                             }
                         }

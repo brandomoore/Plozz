@@ -163,7 +163,6 @@ struct PlayerLayoutFixture: View {
 
     var body: some View {
         let originalControls = ProcessInfo.processInfo.arguments.contains("--tabletop-original-controls")
-        // Exercise the lower pane on ordinary landscape simulators without requiring a physical fold.
         let layout = !tabletop.isActive && ProcessInfo.processInfo.arguments.contains("--tabletop-menu")
             ? PlayerTabletop(size: CGSize(width: 669, height: 490), division: CGRect(x: 0, y: 1, width: 669, height: 14))
             : tabletop
@@ -307,7 +306,6 @@ struct PlayerLayoutFixture: View {
                 isFavorite: false, canToggleFavorite: false, onToggleFavorite: {},
                 isExpanded: expanded, onExpandPreview: { expanded = true },
                 presentationControls: { _ in
-                    // PiP/AirPlay hide in preview. Keep a measurable control in their actual row.
                     AnyView(Button { expanded.toggle() } label: {
                         Rectangle().fill(.white).frame(width: 44, height: 44)
                     }
@@ -431,7 +429,6 @@ struct PlayerLayoutFixture: View {
         }
     }
 
-    /// Supplies demuxed tracks through the same engine/model boundary as a tuned channel.
     @MainActor
     private final class PlayerLayoutLiveEngine: LiveChannelEngine {
         static let audio: [MediaTrack] = [.init(id: 1, kind: .audio, displayTitle: "English", language: "en", codec: "aac", channels: 2)]
@@ -443,7 +440,6 @@ struct PlayerLayoutFixture: View {
         var volumeBoost = PlayerVolumeBoost.off
         var spatialBoostPrompt: SpatialBoostPrompt?
         func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool) {
-            // Discover the spatial requirement while the submenu is open and still reads Off.
             if boost == .quarter {
                 capabilities.insert(.surroundVolumeBoost)
                 onTracksChanged?()

@@ -1,20 +1,6 @@
 import Foundation
 import CoreModels
 
-/// In-memory `MediaProvider` for testing feature view models without a network.
-/// Only `items(in:page:)` is meaningfully implemented; other methods are stubs.
-///
-/// Thread-safety: a single fake is deliberately shared across several
-/// `MediaProvider` roles in the concurrency tests (e.g.
-/// `alternateProviderResolver: { _ in provider }`), so its methods are invoked
-/// **concurrently** — the main-actor `load()`/`reload()` path and the view
-/// model's background alternate-source fan-out (`.utility` task group) both call
-/// `item(id:)`/`children(of:)` at once. Real providers (URLSession-backed) are
-/// safe under concurrent requests; this double must be too. The call-counter
-/// state that those methods mutate during execution is therefore guarded by
-/// `stateLock`. (Production resolves a *distinct* provider per account, so this
-/// sharing — and the race it exposes — is unique to the tests.) The lock is
-/// never held across an `await`.
 class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
     SupplementalStreamFactsProviding, @unchecked Sendable {
     let kind: ProviderKind
@@ -23,8 +9,6 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
     var playbackInventoryRequiresEnrichment = false
     var playbackItemHandler: (@Sendable (String) async throws -> MediaItem)?
 
-    /// Serializes mutation/reads of the call-counter state touched concurrently by
-    /// `item(id:)`, `children(of:)`, `libraries()`, and `items(in:page:)`.
     private let stateLock = NSLock()
     private func withLock<T>(_ body: () -> T) -> T {
         stateLock.lock()
@@ -32,7 +16,6 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
         return body()
     }
 
-    /// Full backing list a container pages through.
     var allItems: [MediaItem]
     var alphabetEntries: [LibraryLetterIndexEntry] = []
     var alphabetError: AppError?
@@ -49,26 +32,15 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
         if let alphabetJump { return try await alphabetJump(letter) }
         return alphabetEntries.first { $0.letter == letter }?.startIndex
     }
-    /// Optional per-parent children for `children(of:)`. When `nil`, the legacy
-    /// behaviour (return `allItems`) is preserved for existing tests.
     var childrenByParent: [String: [MediaItem]]?
     var seasonEpisodeHandler: (@Sendable (String, String) async throws -> [MediaItem])?
-    /// Optional per-call responses for a parent. The first request gets the first
-    /// array, the second gets the second, and later requests reuse the last.
     var childrenResponsesByParent: [String: [[MediaItem]]]?
-    /// Parents whose `children(of:)` should throw, and on which call numbers.
-    /// Lets a test distinguish a season that genuinely has no episodes from one
-    /// whose request failed — they otherwise look identical downstream.
     var childrenFailuresByParent: [String: Set<Int>]?
-    /// How many times `children(of:)` was called for each parent id.
     private var _childrenCallCount: [String: Int] = [:]
     var childrenCallCount: [String: Int] { withLock { _childrenCallCount } }
-    /// How many times `item(id:)` was called for each item id.
     private var _itemCallCounts: [String: Int] = [:]
     var itemCallCounts: [String: Int] { withLock { _itemCallCounts } }
     func itemCallCount(for id: String) -> Int { withLock { _itemCallCounts[id, default: 0] } }
-    /// Optional per-item trailers for `trailers(of:)`. Inherits the protocol's
-    /// empty default when `nil`.
     var trailersByItem: [String: [MediaItem]]?
     var trailersHandler: (@Sendable (String) async throws -> [MediaItem])?
     private var _trailerCallCount: [String: Int] = [:]
@@ -77,30 +49,20 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
     var extrasErrorsByItem: [String: AppError]?
     private var _extrasCallCount: [String: Int] = [:]
     var extrasCallCount: [String: Int] { withLock { _extrasCallCount } }
-    /// Optional per-item async gate that runs before `item(id:)` returns.
     var itemGate: [String: @Sendable () async -> Void]?
     var itemErrors: [String: AppError] = [:]
-    /// Optional start index at which `items(in:page:)` throws once.
     var failAtStartIndex: Int?
-    /// When `true`, every `items(in:page:)` call throws — simulates a server that
-    /// is offline for the whole browse session.
     var alwaysFail = false
     private var _requestedPages: [PageRequest] = []
     var requestedPages: [PageRequest] { withLock { _requestedPages } }
     private var activePageRequests = 0
     private var maximumPageRequests = 0
     var maximumActivePageRequests: Int { withLock { maximumPageRequests } }
-    /// The `kind` each `items(in:kind:page:)` call asked for, in order. The
-    /// combined browse gives every source its OWN kind, so this is how a test
-    /// proves a movie library was never asked for series.
     private var _requestedKinds: [MediaItemKind] = []
     var requestedKinds: [MediaItemKind] { withLock { _requestedKinds } }
     private var _interactiveBrowseActivityCount = 0
     var interactiveBrowseActivityCount: Int { withLock { _interactiveBrowseActivityCount } }
-    /// Optional hook called as soon as `items(in:page:)` is requested.
     var onItemsRequest: (@Sendable (PageRequest) -> Void)?
-    /// Optional per-page async hook that runs before the page response is returned.
-    /// Useful for tests that need to hold/cancel a page load while it is in-flight.
     var pageHooks: [Int: @Sendable () async throws -> Void] = [:]
     var supplementalFactsByItem: [String: ProbedStreamFacts] = [:]
     var supplementalFactsGate: (@Sendable () async -> Void)?
@@ -123,7 +85,6 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
         await supplementalFactsGate?()
         return supplementalFactsByItem[item.id]
     }
-    /// Start indices whose page request was cancelled while awaiting `pageHooks`.
     private var _cancelledPageStartIndices: [Int] = []
     var cancelledPageStartIndices: [Int] { withLock { _cancelledPageStartIndices } }
 
@@ -153,12 +114,8 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
         if let librariesError { throw librariesError }
         return libraryItems
     }
-    /// How many times `libraries()` was called — lets a test prove whether the
-    /// Home aggregator re-ran (e.g. that a redundant reload was skipped).
     private var _librariesCallCount = 0
     var librariesCallCount: Int { withLock { _librariesCallCount } }
-    /// Items returned by `continueWatching(limit:)` — empty by default so existing
-    /// tests are unaffected; a test that exercises the Continue Watching row sets it.
     var continueWatchingItems: [MediaItem] = []
     var nextUpItems: [MediaItem] = []
     var separatesHomeResume = false
@@ -209,9 +166,6 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
         if let playbackItemHandler { return try await playbackItemHandler(id) }
         return try await item(id: id)
     }
-    /// Optional gate that, when present for a given parent id, suspends the
-    /// `children(of:)` call until released. Lets tests observe state published
-    /// between an item arriving and its children arriving.
     var childrenGate: [String: @Sendable (Int) async -> Void]?
 
     func episodes(inSeason seasonID: String, ofSeries seriesID: String) async throws -> [MediaItem] {
@@ -297,8 +251,6 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
 
     func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
 
-    /// Overrides the default (baseURL-derived) locality so tests can model a
-    /// LAN vs remote/Tailscale server without a real network.
     var localityOverride: SourceLocality?
     var connectionLocality: SourceLocality {
         localityOverride ?? SourceLocalityClassifier.classify(url: session.server.baseURL)

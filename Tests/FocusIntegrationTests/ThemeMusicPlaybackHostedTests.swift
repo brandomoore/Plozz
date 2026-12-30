@@ -99,8 +99,6 @@ final class ThemeMusicPlaybackHostedTests: XCTestCase {
         do {
             try await withFixture(delayTheme: true, publicThemeURL: url) { model in
                 try await self.waitUntil { model.provider.pending != nil }
-                // No render notification: the post-await live check must reject
-                // this before even briefly queuing an AVPlayer item.
                 model.liveAllowed = false
                 model.provider.finish()
                 try await self.waitUntil { model.controller.detailOwner == nil }
@@ -109,7 +107,6 @@ final class ThemeMusicPlaybackHostedTests: XCTestCase {
                 XCTAssertNil(model.controller.player.currentItem)
                 XCTAssertEqual(model.resolver.calls, 0)
 
-                // The same public source must genuinely play when authorized.
                 model.liveAllowed = true
                 model.scope = "profile:account:revision-2"
                 try await self.waitUntil { model.controller.player.currentTime().seconds > 0.1 }

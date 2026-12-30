@@ -206,7 +206,6 @@ final class ExternalPlaybackRuntimeTests: XCTestCase {
             fixture.item.isExtra = true
             let opened = try await fixture.launch()
             XCTAssertTrue(opened)
-            // Some item endpoints omit classification supplied by the extras list.
             fixture.item.isTrailer = false
             fixture.item.isExtra = false
             let restored = ExternalPlaybackRuntime(defaults: fixture.defaults, callbackScheme: fixture.callbackScheme)
@@ -1086,7 +1085,6 @@ final class ExternalPlaybackRuntimeTests: XCTestCase {
             defer { fixture.cleanup() }
             fixture.selection.player = player
             _ = try await fixture.launch()
-            // Infuse's unrelated query values must not gain Native Player semantics.
             let fraction = player == .infuse ? "1" : nil
             fixture.runtime.receive(try fixture.callback(position: "300", progress: fraction))
             var result: ExternalPlaybackCompletion?
@@ -1489,7 +1487,6 @@ final class NativePlayerTraktDeliveryTests: XCTestCase {
         XCTAssertTrue(blocked.pending.first?.targets.isEmpty == true)
         let requestsBefore = await probe.http.requests
         XCTAssertTrue(requestsBefore.isEmpty)
-        // The original target must survive serialization after its server write.
         let stored = try JSONDecoder().decode(WatchOutboxState.self, from: JSONEncoder().encode(blocked))
         try probe.store.save(stored)
         let restored = WatchStateReconciler(store: probe.store, applier: probe.applier)

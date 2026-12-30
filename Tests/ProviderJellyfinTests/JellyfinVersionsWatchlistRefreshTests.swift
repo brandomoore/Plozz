@@ -3,8 +3,6 @@ import CoreModels
 import CoreNetworking
 @testable import ProviderJellyfin
 
-/// Tests for Feature A (version mapping), B (Favorites-backed watchlist) and
-/// C (metadata refresh) on the Jellyfin provider.
 final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
     private func makeSession() -> UserSession {
         UserSession(

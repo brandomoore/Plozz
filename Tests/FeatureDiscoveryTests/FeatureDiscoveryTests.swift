@@ -22,15 +22,13 @@ final class JellyfinDiscoveryParserTests: XCTestCase {
     }
 
     func testNormalizesBareIPAddress() {
-        // Some Jellyfin builds announce a scheme-less host in `Address`; with no
-        // source IP the advertised address is all we have to surface.
+        // Some Jellyfin builds advertise a bare host without a scheme in `Address`.
         let json = #"{"Address":"192.168.1.50","Id":"x","Name":"Den"}"#
         let announcement = JellyfinDiscoveryParser.parse(Data(json.utf8))
         XCTAssertEqual(announcement?.candidateURLs.first?.absoluteString, "http://192.168.1.50:8096")
     }
 
     func testFallsBackToEndpointAddress() {
-        // When `Address` is empty/missing, use `EndpointAddress`.
         let json = #"{"Address":"","Id":"x","Name":"S","EndpointAddress":"http://10.0.0.9:8096"}"#
         let announcement = JellyfinDiscoveryParser.parse(Data(json.utf8))
         XCTAssertEqual(announcement?.candidateURLs.first?.absoluteString, "http://10.0.0.9:8096")
@@ -53,22 +51,17 @@ final class JellyfinDiscoveryParserTests: XCTestCase {
     }
 
     func testRejectsMissingAddressWithoutSource() {
-        // No payload address and no source IP → nothing reachable to surface.
         let json = #"{"Id":"x","Name":"S"}"#
         XCTAssertNil(JellyfinDiscoveryParser.parse(Data(json.utf8)))
     }
 
     func testPrefersSourceIPOverReportedAddress() {
-        // Real-world misconfig: the reply arrives from a reachable LAN address
-        // but the server advertises an address on a foreign subnet with no
-        // scheme. We must prefer (and list first) the source IP.
         let json = #"{"Address":"192.168.0.5","Id":"srv","Name":"Brandon's Jellyfin"}"#
         let announcement = JellyfinDiscoveryParser.parse(Data(json.utf8), sourceIP: "192.168.68.71")
         XCTAssertEqual(announcement?.id, "srv")
         XCTAssertEqual(announcement?.name, "Brandon's Jellyfin")
         XCTAssertEqual(announcement?.candidateURLs.first?.absoluteString, "http://192.168.68.71:8096")
         XCTAssertEqual(announcement?.primaryServer?.baseURL.absoluteString, "http://192.168.68.71:8096")
-        // The reported (foreign) address is still kept as a lower-priority fallback.
         XCTAssertTrue(announcement?.candidateURLs.contains(where: { $0.absoluteString == "http://192.168.0.5:8096" }) ?? false)
     }
 
@@ -79,20 +72,14 @@ final class JellyfinDiscoveryParserTests: XCTestCase {
     }
 
     func testHostSwapsReportedSchemeAndPortOntoSourceIP() {
-        // Server advertises https on a custom port at a foreign address. The best
-        // candidate aims that scheme/port at the reachable source IP, so reverse
-        // proxies / non-default ports / TLS all keep working over the LAN.
         let json = #"{"Address":"https://10.0.0.5:8920","Id":"srv","Name":"Proxy"}"#
         let announcement = JellyfinDiscoveryParser.parse(Data(json.utf8), sourceIP: "192.168.68.71")
         XCTAssertEqual(announcement?.candidateURLs.first?.absoluteString, "https://192.168.68.71:8920")
-        // Default-port http on the reachable host is kept as a fallback…
         XCTAssertTrue(announcement?.candidateURLs.contains { $0.absoluteString == "http://192.168.68.71:8096" } ?? false)
-        // …and the server's own advertised URL remains a last resort.
         XCTAssertTrue(announcement?.candidateURLs.contains { $0.absoluteString == "https://10.0.0.5:8920" } ?? false)
     }
 
     func testHostSwapsReportedPathOntoSourceIP() {
-        // Reverse-proxy style published path is preserved on the reachable host.
         let json = #"{"Address":"http://media.example.com:443/jellyfin","Id":"rp","Name":"RP"}"#
         let announcement = JellyfinDiscoveryParser.parse(Data(json.utf8), sourceIP: "192.168.1.50")
         XCTAssertEqual(announcement?.candidateURLs.first?.absoluteString, "http://192.168.1.50:443/jellyfin")
@@ -501,8 +488,6 @@ final class ServerPickerViewModelTests: XCTestCase {
 
     @MainActor
     func testSignedInServersAreExcludedFromDiscoveredAndRecents() async {
-        // A server we already have an account on should surface only in the
-        // signed-in group — never duplicated under recents or discovered.
         let known = server("srv1", "http://10.0.0.5:8096", "Den")
         let store = StubLastServerStore(lastServer: known)
         let discovery = StubDiscovery(servers: [

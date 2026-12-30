@@ -73,12 +73,8 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
                 try withImmediateRemoteInput {
                     for _ in 1..<moves { XCUIRemote.shared.press(direction, forDuration: 0.03) }
                 }
-                // Let XCTest wait for the last focus animation before reading
-                // the frame. The display link measures the entire burst.
                 XCUIRemote.shared.press(direction)
                 assertSeriesFocusVisible(in: app)
-                // Cast can expose either the portrait initials or the role
-                // as its focused accessibility element after recycling.
                 let nextHeading = heading == "Extras" ? "Cast" : (heading == "Cast" ? "Related" : "About")
                 let rowBottom = app.staticTexts[nextHeading].frame.minY
                 let center = focused.frame.midY
@@ -304,7 +300,6 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
             try withImmediateRemoteInput {
                 XCUIRemote.shared.press(.up)
                 if row == "Official Trailer" {
-                    // A settled screenshot misses the mask slicing through the thumbnail.
                     Thread.sleep(forTimeInterval: 0.2)
                     capture("return in motion")
                 }
@@ -338,7 +333,6 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         assertSeriesRowFocused("Fixture Episode", in: app)
         XCUIRemote.shared.press(.up)
         XCTAssertTrue(season.hasFocus)
-        // Measure after the full 0.9s transition, not during a crossing.
         Thread.sleep(forTimeInterval: 1.2)
         let seasonY = season.frame.midY
         let episodeY = episode.frame.minY
@@ -346,8 +340,6 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
 
         for delay in [0.0, 0.04, 0.1, 0.18, 0.25, 0.36, 0.45, 0.6] {
             try withImmediateRemoteInput {
-                // Down from Play can land on the season or directly on the
-                // episode. Two Ups reach the hero from either destination.
                 for reversal in 0..<4 {
                     if reversal > 0 { XCUIRemote.shared.press(.up, forDuration: 0.03) }
                     XCUIRemote.shared.press(.up, forDuration: 0.03)
@@ -397,7 +389,6 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
             defer { app.terminate() }
             let play = app.buttons["detail-hero-play"]
             XCTAssertTrue(play.waitForExistence(timeout: 20))
-            // Row navigation starts after the separately covered cinematic entrance.
             Thread.sleep(forTimeInterval: 2)
             let focus = NSPredicate(format: "hasFocus == true")
             XCTAssertEqual(XCTWaiter.wait(
@@ -731,8 +722,8 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
     }
 
     private func withImmediateRemoteInput(_ action: () throws -> Void) throws {
-        // Runner-only: XCTest's idle wait would turn a rapid burst into settled
-        // navigation. Restore the original implementation even if a press fails.
+        // XCTest normally waits for animations to settle before each remote press, turning
+        // a burst into separate navigation steps.
         let process = try XCTUnwrap(NSClassFromString("XCUIApplicationProcess"))
         let selector = NSSelectorFromString("waitForQuiescenceIncludingAnimationsIdle:isPreEvent:")
         let method = try XCTUnwrap(class_getInstanceMethod(process, selector))
@@ -823,8 +814,6 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         assertSeriesFocusVisible(in: app)
         let landing = heading.frame.minY
 
-        // Recycled cards can expose initials or the role as focused. Compare
-        // with the name in one snapshot so scrolling can't move it between reads.
         func checkMember(_ index: Int) {
             let identifier = "cast-name-actor-\(index)"
             let aligned = NSPredicate { _, _ in

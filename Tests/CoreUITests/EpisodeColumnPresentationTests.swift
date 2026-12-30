@@ -86,13 +86,6 @@ final class EpisodeColumnPresentationTests: XCTestCase {
         }
     }
 
-    /// A rewatch shows where the viewer is, not where they once finished.
-    ///
-    /// "Already watched" was being read as "no progress" in every presentation
-    /// path, which is why restarting something previously seen drew no bar and no
-    /// remaining time while a title never opened before behaved correctly. A saved
-    /// resume point is the stronger fact: it describes this viewing, whereas the
-    /// watched flag describes a previous one.
     func testWatchedEpisodeWithAResumePointStillShowsItsProgress() {
         let presentation = EpisodeColumnPresentation(
             item: episode(runtime: 2_700, resumePosition: 1_000, playedPercentage: 0.4, isPlayed: true),
@@ -104,7 +97,6 @@ final class EpisodeColumnPresentationTests: XCTestCase {
         XCTAssertFalse(presentation.isWatched, "Progress outranks the watched mark while there is something to resume")
     }
 
-    /// Watched with no resume point left is genuinely finished, and keeps the mark.
     func testWatchedEpisodeWithNoResumePointKeepsTheWatchedMark() {
         let presentation = EpisodeColumnPresentation(
             item: episode(runtime: 2_700, playedPercentage: 1, isPlayed: true),
@@ -125,8 +117,6 @@ final class EpisodeColumnPresentationTests: XCTestCase {
             spoilerSettings: spoilerSettings
         )
 
-        // Built the same way `EpisodeColumnPresentation` builds it, so this
-        // proves the resource (not just its English resolution) matches.
         XCTAssertEqual(presentation.titleLine, Text(spoilerSettings.maskedTitle(for: item)))
         XCTAssertEqual(presentation.artworkTreatment, .blurred)
         XCTAssertEqual(presentation.overviewTreatment, .blurred)

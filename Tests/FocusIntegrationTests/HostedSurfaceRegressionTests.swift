@@ -4,10 +4,6 @@ import XCTest
 @testable import CoreUI
 @testable import FeaturePlayback
 
-/// Deterministic regression coverage for the hosted surfaces that used to be
-/// asserted through pixel sampling and OCR. These tests check the same
-/// production logic directly, so they stay green on a clean simulator and
-/// still fail when the behaviour changes.
 @MainActor
 final class HostedSurfaceRegressionTests: XCTestCase {
     // MARK: - Player timeline labels
@@ -29,9 +25,6 @@ final class HostedSurfaceRegressionTests: XCTestCase {
     }
 
     func testTimelineRemainingLabelReflectsTheUnplayedDuration() {
-        // The transport renders a leading minus plus the time left:
-        // "-" + timeLabel(max(0, duration - displaySeconds)) (PlayerControlsSupport).
-        // Scrubbing to 600s of a 3600s item leaves 50 minutes, so it reads "-50:00".
         let duration = 3_600.0
         let scrub = 600.0
         let remaining = "-" + PlayerControls.timeLabel(max(0, duration - scrub))
@@ -104,9 +97,6 @@ final class HostedSurfaceRegressionTests: XCTestCase {
     }
 
     func testEntryFocusToleratesFocusExpansionAboveTheTopEdge() {
-        // A focused card's expanded plate can extend above the first row's top;
-        // the row must still be selected by its vertical centre, not by the
-        // expansion's top edge.
         let leading = CGRect(x: 20, y: 100, width: 200, height: 120)
         let expanded = CGRect(x: 260, y: 80, width: 220, height: 140)
         XCTAssertEqual(

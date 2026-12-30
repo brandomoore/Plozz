@@ -69,7 +69,6 @@ final class RelatedTitlesLoaderTests: XCTestCase {
         let hidden = native(0).taggingSource("iptv").taggingLibrary("movies")
         let enabled = native(0).taggingSource("jf").taggingLibrary("movies")
         let loader = loader(titles: [title(0)], sources: { _ in
-            // Stale index: this copy has since moved to a disabled library.
             [.init(accountID: "iptv", itemID: hidden.id, libraryID: "other", kind: .movie)]
         }, fetch: { _ in hidden }, batches: ["iptv": { _ in [hidden] }],
         scope: { .init(accountIDs: ["iptv", "jf"], disabledKeys: ["iptv:movies"]) },

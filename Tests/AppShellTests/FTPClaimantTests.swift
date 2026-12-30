@@ -3,10 +3,6 @@ import Foundation
 @testable import AppShell
 import XCTest
 
-/// Unit coverage for `FTPClaimant` (decisive routes for `ftp://`/`ftps://` and
-/// port 21). The claimant is active in the shipping detector; routing through
-/// the shipping detector is covered in `MediaShareRouteDetectorTests`, while
-/// these tests exercise the claimant in isolation.
 final class FTPClaimantTests: XCTestCase {
     private func address(
         _ raw: String,

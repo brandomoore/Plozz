@@ -126,8 +126,6 @@ struct LibraryChannelActionsFixture: View {
     }
 }
 
-/// Uses the production overlay and its real FocusState binding. The native owner
-/// can refuse directional geometry, but never sends a recovery or remote input.
 private struct LiveTransportFocusHost: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Owner { Owner() }
     func updateUIViewController(_ controller: Owner, context: Context) {}

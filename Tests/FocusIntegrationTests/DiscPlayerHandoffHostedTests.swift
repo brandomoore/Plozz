@@ -197,7 +197,6 @@ final class DiscPlayerHandoffHostedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertTrue(controls.controlBarVisible)
 
-        // A disc menu temporarily replaces the ordinary video/controls host.
         window.rootViewController = UIHostingController(rootView: Color.black)
         try await Task.sleep(for: .milliseconds(100))
         let next = controller(engine: engine, controls: controls)

@@ -29,7 +29,6 @@ final class LiveTVLastSeenStoreTests: XCTestCase {
         let bytes = try Data(contentsOf: file)
         XCTAssertNil(bytes.range(of: Data("Channel".utf8)), "Rows are not stored in the clear")
 
-        // Another profile has its own file and key; handed this one's bytes it reads nothing.
         let other = LiveTVLastSeenStore(profileID: "two", directory: directory, secureStore: secrets)
         let loaded3 = await other.load()
         XCTAssertNil(loaded3)
@@ -101,7 +100,6 @@ final class LiveTVLastSeenStoreTests: XCTestCase {
         XCTAssertNil(loaded9)
         for key in keys { XCTAssertNil(secrets.string(for: key)) }
         XCTAssertEqual(secrets.string(for: "other.catalog.key"), "keep")
-        // Erasure remains safe after the cache directory has already disappeared.
         try LiveTVLastSeenStore.erase(profileIDs: ["one"], directory: directory, secureStore: secrets)
     }
 
@@ -150,7 +148,6 @@ final class LiveTVLastSeenStoreTests: XCTestCase {
     }
 
     func testErasureMustUseCatalogSecretsEvenAfterSourceCredentialsAreRemoved() async throws {
-        // Stand-ins for the separate sources/catalog Keychain services; no live Keychain access.
         let sourceSecrets = LastSeenSecrets()
         let catalogSecrets = LastSeenSecrets()
         try sourceSecrets.setString("owned-fixture", for: "source.credential")
@@ -192,7 +189,7 @@ final class LiveTVLastSeenStoreTests: XCTestCase {
             XCTAssertNil(loaded)
         }
 
-        // Older Codable payloads genuinely omit the field rather than encoding null.
+        // Older Codable payloads omit this field rather than encoding it as null.
         let encoded = try JSONEncoder().encode(rows)
         var document = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         var sources = try XCTUnwrap(document["sources"] as? [[String: Any]])
@@ -226,7 +223,6 @@ final class LiveTVLastSeenStoreTests: XCTestCase {
         )
         let inFlight = Task { await paused.save(rows) }
         await fulfillment(of: [started], timeout: 2)
-        // This operation is admitted now, but its actor invocation starts only after erase.
         let notYetInvoked = second.prepareSave()
         do {
             try LiveTVLastSeenStore.erase(profileIDs: ["one", "two"], directory: directory, secureStore: secrets)
@@ -246,7 +242,6 @@ final class LiveTVLastSeenStoreTests: XCTestCase {
         let erased = await first.load()
         XCTAssertNil(erased)
 
-        // Erasure is a generation boundary, not a permanent ban on these instances.
         await paused.save(rows)
         await second.save(rows)
         let firstLoaded = await first.load()
@@ -274,7 +269,6 @@ final class LiveTVLastSeenStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
         XCTAssertTrue(secrets.keys.isEmpty)
 
-        // Cancellation retires this write, not all future writes by this instance.
         await store.save(rows)
         let subsequent = await store.load()
         XCTAssertEqual(subsequent, rows)

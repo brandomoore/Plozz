@@ -55,7 +55,6 @@ final class CommunitySkipMarkersTests: XCTestCase {
             IntroDBClient.url(for: movie)?.absoluteString,
             "https://api.introdb.app/segments?imdb_id=tt1375666&is_movie=true"
         )
-        // IntroDB is IMDb-only.
         XCTAssertNil(IntroDBClient.url(for: CommunitySkipMarkerQuery(isMovie: true, imdbID: nil, tmdbID: "27205")))
     }
 
@@ -184,7 +183,6 @@ final class CommunitySkipMarkersTests: XCTestCase {
         XCTAssertEqual(withDuration[0].end, 38)
         XCTAssertEqual(withDuration[1].end, 3500)
 
-        // Without a duration an open-ended segment has no skip target, so it's dropped.
         let withoutDuration = TheIntroDBClient.segments(from: response, duration: nil)
         XCTAssertEqual(withoutDuration.map(\.kind), [.intro, .preview])
     }
@@ -198,30 +196,24 @@ final class CommunitySkipMarkersTests: XCTestCase {
     }
 
     func testEveryKindMustCoverABoundedPartOfTheItem() throws {
-        // A bogus server analysis runs the closing credits from the intro's end
-        // to EOF: pressing it would jump through the episode.
         let withIntro = [
             MediaSegment(id: "intro", kind: .intro, start: 54, end: 82.5),
             MediaSegment(id: "bad-credits", kind: .credits, start: 82.5, end: 2_640)
         ].normalizedSkipMarkers(duration: 2_640)
         XCTAssertEqual(withIntro.map(\.id), ["intro"])
 
-        // The same span limit applies to an opening: an intro covering most of
-        // the item is not an opener.
         let badIntro = [
             MediaSegment(id: "bad-intro", kind: .intro, start: 100, end: 2_000),
             MediaSegment(id: "intro", kind: .intro, start: 54, end: 82.5)
         ].normalizedSkipMarkers(duration: 2_640)
         XCTAssertEqual(badIntro.map(\.id), ["intro"])
 
-        // Without an opening, a window that is most of the item is still rejected.
         let shapeOnly = [
             MediaSegment(id: "bad-credits", kind: .credits, start: 100, end: 2_640),
             MediaSegment(id: "credits", kind: .credits, start: 2_300, end: 2_640)
         ].normalizedSkipMarkers(duration: 2_640)
         XCTAssertEqual(shapeOnly.map(\.id), ["credits"])
 
-        // Nothing but the opening may begin inside it, however short the marker.
         let insideOpening = [
             MediaSegment(id: "intro", kind: .intro, start: 54, end: 82.5),
             MediaSegment(id: "bad-credits", kind: .credits, start: 82.5, end: 400)

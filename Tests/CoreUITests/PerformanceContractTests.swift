@@ -57,7 +57,6 @@ final class PerformanceContractTests: XCTestCase {
         XCTAssertTrue(coordinator.needsArtworkReconfiguration(baseKey))
         XCTAssertFalse(coordinator.needsArtworkReconfiguration(baseKey))
 
-        // Different image identity must trigger reconfiguration.
         let imageChangedKey = NativePosterPresentationKey(
             artworkIdentity: "art-1",
             image: imageB,
@@ -72,7 +71,6 @@ final class PerformanceContractTests: XCTestCase {
         XCTAssertTrue(coordinator.needsArtworkReconfiguration(imageChangedKey))
         XCTAssertFalse(coordinator.needsArtworkReconfiguration(imageChangedKey))
 
-        // Theme palette change must trigger reconfiguration.
         env.themePalette = .light
         let paletteChangedKey = NativePosterPresentationKey(
             artworkIdentity: "art-1",
@@ -86,11 +84,9 @@ final class PerformanceContractTests: XCTestCase {
         )
         XCTAssertTrue(coordinator.needsArtworkReconfiguration(paletteChangedKey))
 
-        // Cancelling presentation resets the artwork gate.
         coordinator.cancelPresentation()
         XCTAssertTrue(coordinator.needsArtworkReconfiguration(paletteChangedKey))
 
-        // Overlay reconfiguration gate skips unchanged overlay keys and reacts to changes.
         let overlayKey = NativePosterOverlayKey(
             clipsOverlayToArtwork: true,
             rasterizesOverlay: true,
@@ -147,7 +143,6 @@ final class PerformanceContractTests: XCTestCase {
         let key = NativePosterArtworkBitmap.IndicatorKey(indicators, environment: env, layer: .combined)
         let size = CGSize(width: 240, height: 360)
 
-        // Direct nonisolated off-main call succeeds off the main thread.
         let inputs = key.renderInputs
         let palette = key.palette
         let offMainDirect: (wasOffMain: Bool, hasCGImage: Bool) = await Task.detached {
@@ -159,7 +154,6 @@ final class PerformanceContractTests: XCTestCase {
         XCTAssertTrue(offMainDirect.wasOffMain)
         XCTAssertTrue(offMainDirect.hasCGImage)
 
-        // indicatorImageOffMain populates the exact same cache hit by indicatorImage(...).
         let offMainResult = await NativePosterArtworkBitmap.indicatorImageOffMain(key: key, size: size, scale: 1)
         let offMainCached = try XCTUnwrap(offMainResult)
         let syncCached = try XCTUnwrap(
@@ -286,14 +280,12 @@ final class PerformanceContractTests: XCTestCase {
             let cgBounds = try XCTUnwrap(opaqueAlphaBounds(of: cgImage, alphaThreshold: 120), "CG empty for \(spec.name)")
             let swiftUIBounds = try XCTUnwrap(opaqueAlphaBounds(of: swiftUIImage, alphaThreshold: 120), "SwiftUI empty for \(spec.name)")
 
-            // Geometry must match within 1 pt (allowing small antialiasing/font metric tolerance on floating text height).
             let tolerance: CGFloat = spec.name == "episode-count-floating" ? 3.0 : 2.0
             XCTAssertEqual(cgBounds.minX, swiftUIBounds.minX, accuracy: tolerance, "\(spec.name) minX")
             XCTAssertEqual(cgBounds.maxX, swiftUIBounds.maxX, accuracy: tolerance, "\(spec.name) maxX")
             XCTAssertEqual(cgBounds.minY, swiftUIBounds.minY, accuracy: tolerance, "\(spec.name) minY")
             XCTAssertEqual(cgBounds.maxY, swiftUIBounds.maxY, accuracy: tolerance, "\(spec.name) maxY")
 
-            // Verify dominant fill color at the center of the badge/flag matches identically.
             if spec.name == "watched-badge-blue" || spec.name == "unwatched-flag-green" || spec.name == "episode-count-attached-background" {
                 let samplePoint: CGPoint
                 if spec.name == "unwatched-flag-green" {
@@ -333,7 +325,6 @@ final class PerformanceContractTests: XCTestCase {
         XCTAssertFalse(session.blocksNavigation)
         XCTAssertEqual(session.stage, .artwork, "releaseNavigation must not skip the visual stage sequence")
 
-        // Idempotent second call leaves state unchanged.
         session.releaseNavigation()
         XCTAssertFalse(session.blocksNavigation)
         XCTAssertEqual(session.stage, .artwork)
@@ -351,7 +342,6 @@ final class PerformanceContractTests: XCTestCase {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
         session.attach(to: window, enabled: true, waitsForPageAppearance: false, waitsForBackdrop: false, revealsEpisodesLast: true)
 
-        // Wait for .controls stage; navigation should unlock BEFORE .complete.
         for _ in 0..<80 {
             if session.stage >= .controls { break }
             try? await Task.sleep(for: .milliseconds(5))
@@ -360,7 +350,6 @@ final class PerformanceContractTests: XCTestCase {
         XCTAssertLessThan(session.stage, .complete, "Visual stages must still be playing after early unlock")
         XCTAssertFalse(session.blocksNavigation, "allowsEarlyNavigation must unlock navigation at .controls")
 
-        // Wait for visual sequence to finish naturally.
         for _ in 0..<80 {
             if session.stage == .complete { break }
             try? await Task.sleep(for: .milliseconds(10))
@@ -384,14 +373,12 @@ final class PerformanceContractTests: XCTestCase {
             observations.withLock { $0 += 1 }
         }
 
-        // Browsing horizontally while gate is inactive mutates lastFocusedID only.
         activity.recordFocusedCard("item-2", gateActive: false)
         activity.recordFocusedCard("item-3", gateActive: false)
         XCTAssertEqual(activity.lastFocusedID, "item-3")
         XCTAssertNil(activity.entryTargetID)
         XCTAssertEqual(observations.withLock { $0 }, 0, "Mutating lastFocusedID when gate is inactive must not invalidate observers")
 
-        // Re-arming the gate syncs entryTargetID and notifies observers once.
         activity.syncEntryTarget()
         XCTAssertEqual(activity.entryTargetID, "item-3")
         XCTAssertEqual(observations.withLock { $0 }, 1)

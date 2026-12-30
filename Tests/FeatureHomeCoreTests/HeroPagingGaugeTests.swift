@@ -3,10 +3,6 @@ import XCTest
 import UIKit
 @testable import CoreUI
 
-/// The gauge is handed to Core Animation rather than ticked, so the properties
-/// that matter are about what it leaves behind: the shape must stay a capsule at
-/// every width, and the layer must read as finished even if the animation is
-/// dropped.
 final class HeroPagingGaugeTests: XCTestCase {
     private let trackWidth: CGFloat = 30
     private let height: CGFloat = 10
@@ -47,8 +43,6 @@ final class HeroPagingGaugeTests: XCTestCase {
         let animation = layer.animation(forKey: HeroPagingGauge.animationKey)
         XCTAssertNotNil(animation, "the ramp should be described to Core Animation")
         XCTAssertEqual((animation as? CABasicAnimation)?.duration, 8)
-        // The model value is the finished state, so losing the animation leaves a
-        // full gauge rather than snapping back to empty.
         XCTAssertEqual(layer.bounds.width, trackWidth)
     }
 
@@ -68,7 +62,6 @@ final class HeroPagingGaugeTests: XCTestCase {
         XCTAssertEqual(layer.bounds.width, 20)
     }
 
-    /// A dwell with nothing left should not describe a zero-length animation.
     func testAFinishedDwellJustSitsFull() {
         let layer = CALayer()
         HeroPagingGauge.prepare(layer, height: height, midY: 5)
@@ -79,10 +72,6 @@ final class HeroPagingGaugeTests: XCTestCase {
         XCTAssertEqual(layer.bounds.width, trackWidth)
     }
 
-    /// A trailer starting mid-slide swaps the gauge's source and reports its own
-    /// clock from zero. Restating the ramp from there ran the bar backwards,
-    /// which reads as a glitch. Projecting where the stated ramp has reached
-    /// keeps it moving forward.
     func testAStatedRampProjectsForwardOverTime() {
         let start = Date()
         let quarter = HeroPagingGauge.projectedFraction(
@@ -90,7 +79,6 @@ final class HeroPagingGaugeTests: XCTestCase {
         )
         XCTAssertEqual(quarter, 0.25, accuracy: 0.001)
 
-        // Projection is relative to what was left, not to the whole bar.
         let fromHalf = HeroPagingGauge.projectedFraction(
             from: 0.5, started: start, remaining: 10, now: start.addingTimeInterval(5)
         )
@@ -105,7 +93,6 @@ final class HeroPagingGaugeTests: XCTestCase {
             ),
             1
         )
-        // A clock that reports an earlier time must not rewind the gauge.
         XCTAssertEqual(
             HeroPagingGauge.projectedFraction(
                 from: 0.4, started: start, remaining: 10, now: start.addingTimeInterval(-5)
@@ -115,9 +102,6 @@ final class HeroPagingGaugeTests: XCTestCase {
         )
     }
 
-    /// The scenario Brandon hit: a slide is partway through its dwell when a
-    /// trailer begins and reports ~0. Taking the greater of the two keeps the
-    /// bar where it is instead of snapping back to the start.
     func testATrailerStartingMidSlideCannotRewindTheBar() {
         let start = Date()
         let projected = HeroPagingGauge.projectedFraction(
@@ -131,8 +115,6 @@ final class HeroPagingGaugeTests: XCTestCase {
         )
     }
 
-    /// Left-anchored so growth only needs the width, which is what keeps the
-    /// animation to a single property.
     func testGaugeGrowsFromItsLeadingEdge() {
         let layer = CALayer()
         HeroPagingGauge.prepare(layer, height: height, midY: 7)

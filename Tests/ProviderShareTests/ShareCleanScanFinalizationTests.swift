@@ -3,18 +3,6 @@ import XCTest
 import CoreModels
 import SQLite3
 
-/// Batch 5 (findings B1/B2/B3): the atomic clean-scan finalization.
-///
-/// Before Batch 5 a clean scan deleted vanished `assets` but left their
-/// `enrichment`/`metadata_values`/`metadata_enrichment_state` rows behind, so a
-/// later reuse of the same `rel_path` or `series_key` resurrected the deleted
-/// item's ids/artwork/overview/completed state. Sidecar value-cache cleanup also
-/// built a `rel_path IN (?, ?, …)` list that broke past the SQLite variable
-/// limit. `finalizeCleanScan` replaces the whole multi-pass flow with one atomic
-/// transaction: prune assets, delete every orphan row via `NOT EXISTS`, regroup,
-/// recompute associations, and rematerialize local + filename projections — all
-/// or nothing. These tests drive the real SQLite store and inspect the on-disk
-/// catalog directly.
 final class ShareCleanScanFinalizationTests: XCTestCase {
 
     // MARK: - Fixtures / helpers
@@ -73,10 +61,6 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
         )
     }
 
-    /// Persist a real, parsed, associated local-NFO lane for `itemID` so orphan
-    /// cleanup has genuine `local_metadata_files` + `local_metadata_file_values` +
-    /// `metadata_values(localNFO)` + `metadata_enrichment_state(local_version)`
-    /// rows to remove.
     private func seedLocalNFO(
         _ store: ShareCatalogStore,
         video: String,
@@ -164,23 +148,19 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
         await seedLocalNFO(store, video: gonePath, nfo: goneNFO,
                            parentDir: "Movies/Gone (2001)", itemID: goneID, scanID: 1)
 
-        // Sanity: both items have metadata before the delete.
         XCTAssertGreaterThan(try metadataRowCount(fixture, itemID: goneID), 0)
         XCTAssertGreaterThan(try metadataRowCount(fixture, itemID: keepID), 0)
 
-        // Scan 2 re-sees only "Keep".
         await store.upsert([movieAsset(keepPath, title: "Keep", year: 2000)], scanID: 2)
         let ok = await store.finalizeCleanScan(inScan: 2)
         XCTAssertTrue(ok)
 
-        // Every orphan row for the deleted item is gone across all three tables.
         XCTAssertEqual(try metadataRowCount(fixture, itemID: goneID), 0,
                        "deleted asset must leave no enrichment/metadata_values/state rows")
         XCTAssertEqual(try fixture.integer(
             "SELECT COUNT(*) FROM local_metadata_files WHERE rel_path='\(goneNFO)';"), 0)
         XCTAssertEqual(try fixture.integer(
             "SELECT COUNT(*) FROM local_metadata_file_values WHERE rel_path='\(goneNFO)';"), 0)
-        // The surviving item keeps all of its metadata.
         XCTAssertGreaterThan(try metadataRowCount(fixture, itemID: keepID), 0)
     }
 
@@ -195,12 +175,10 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
         await seedExternal(store, itemID: id, providerIDs: ["tmdb": "111"], overview: "OLD overview")
         XCTAssertGreaterThan(try metadataRowCount(fixture, itemID: id), 0)
 
-        // Scan 2: the file at that path is gone entirely.
         await store.upsert([movieAsset("Movies/Other/Other.mkv", title: "Other", year: 2005)], scanID: 2)
         await finalizeExpectingSuccess(store, inScan: 2)
         XCTAssertEqual(try metadataRowCount(fixture, itemID: id), 0)
 
-        // Scan 3: a DIFFERENT movie reuses the exact same path.
         await store.upsert([movieAsset(path, title: "Second Film", year: 2020)], scanID: 3)
         await finalizeExpectingSuccess(store, inScan: 3)
 
@@ -215,7 +193,6 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
         let fixture = ShareCatalogSQLiteFixture()
         defer { fixture.cleanup() }
         let store = fixture.makeStore()
-        // Two versions of one film share a movie group. Representative = MIN rel_path.
         let hd = "Movies/Film (2010)/Film (2010) - 1080p.mkv"
         let uhd = "Movies/Film (2010)/Film (2010) - 2160p.mkv"
         let hdID = ShareCatalogID.file(hd)
@@ -225,19 +202,15 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
             movieAsset(uhd, title: "Film", year: 2010, movieKey: key, movieTitleKey: "film"),
         ], scanID: 1)
         await store.rebuildMovieGroups()
-        // External enrichment is keyed to the group representative (the HD file).
         await seedExternal(store, itemID: hdID)
         XCTAssertGreaterThan(try metadataRowCount(fixture, itemID: hdID), 0)
 
-        // Scan 2 loses the HD representative; the UHD version survives.
         await store.upsert([
             movieAsset(uhd, title: "Film", year: 2010, movieKey: key, movieTitleKey: "film"),
         ], scanID: 2)
         await finalizeExpectingSuccess(store, inScan: 2)
 
-        // The old representative's rows are orphaned and removed.
         XCTAssertEqual(try metadataRowCount(fixture, itemID: hdID), 0)
-        // The film still resolves via the surviving version.
         let movies = await store.movies(offset: 0, limit: 10)
         XCTAssertEqual(movies.count, 1)
         XCTAssertEqual(movies.first?.title, "Film")
@@ -264,7 +237,6 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
         XCTAssertGreaterThan(try metadataRowCount(fixture, itemID: ep1ID), 0)
         XCTAssertGreaterThan(try metadataRowCount(fixture, itemID: seriesID), 0)
 
-        // Scan 2 loses episode 1; episode 2 keeps the series alive.
         await store.upsert([
             episodeAsset(ep2, series: "The Show", key: key, season: 1, episode: 2),
         ], scanID: 2)
@@ -288,7 +260,6 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
             await store.upsert([episodeAsset(ep, series: "Reboot", key: key, season: 1, episode: 1)], scanID: 1)
             await seedExternal(store, itemID: seriesID, providerIDs: ["tvdb": "555"], overview: "OLD show")
             XCTAssertGreaterThan(try metadataRowCount(fixture, itemID: seriesID), 0)
-            // The whole series disappears.
             await store.upsert([episodeAsset("TV/Other/S01/E01.mkv", series: "Other",
                                              key: ShareCatalogID.seriesKey(fromTitle: "Other"),
                                              season: 1, episode: 1)], scanID: 2)
@@ -296,7 +267,6 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
             XCTAssertEqual(try metadataRowCount(fixture, itemID: seriesID), 0)
         }
 
-        // Relaunch (fresh store on the same DB) and reuse the same series key.
         let reopened = fixture.makeStore()
         await reopened.upsert([episodeAsset(ep, series: "Reboot", key: key, season: 1, episode: 1)], scanID: 3)
         await finalizeExpectingSuccess(reopened, inScan: 3)
@@ -311,9 +281,6 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
         let fixture = ShareCatalogSQLiteFixture()
         defer { fixture.cleanup() }
         let store = fixture.makeStore()
-        // Far above SQLite's default 999-variable bind limit — the old
-        // `rel_path IN (?, ?, …)` deletion would have failed to prepare; the new
-        // `NOT EXISTS` cleanup carries no bound list at all.
         let total = 3_000
         var sidecars: [LocalSidecarCandidate] = []
         sidecars.reserveCapacity(total)
@@ -335,7 +302,6 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
         XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM local_metadata_files;"), total)
         XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM local_metadata_file_values;"), total)
 
-        // Scan 2 re-sees none of them.
         await store.upsert([movieAsset("Movies/Bulk/movie0.mkv", title: "Bulk", year: 2000)], scanID: 2)
         await finalizeExpectingSuccess(store, inScan: 2)
 
@@ -355,8 +321,6 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
         await store.upsert([movieAsset("Movies/Gone/Gone.mkv", title: "Gone", year: 2001)], scanID: 1)
         await seedExternal(store, itemID: goneID)
 
-        // Scan 2 re-sees only a different asset, but a PARTIAL pass never calls
-        // finalizeCleanScan — nothing is pruned.
         await store.upsert([movieAsset("Movies/Keep/Keep.mkv", title: "Keep", year: 2000)], scanID: 2)
         XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM assets;"), 2,
                        "no prune without finalizeCleanScan")
@@ -393,7 +357,6 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
             let goneMetaBefore = try metadataRowCount(fixture, itemID: goneID)
             XCTAssertGreaterThan(goneMetaBefore, 0)
 
-            // Scan 2 loses "Gone", but we inject a failure at `point`.
             await store.upsert([
                 movieAsset("Movies/Keep/Keep.mkv", title: "Keep", year: 2000,
                            movieKey: "keep", movieTitleKey: "keep"),
@@ -474,7 +437,6 @@ final class ShareCleanScanFinalizationTests: XCTestCase {
             await store.upsert([movieAsset("Movies/Keep/Keep.mkv", title: "Keep", year: 2000)], scanID: 2)
             await finalizeExpectingSuccess(store, inScan: 2)
         }
-        // A relaunch reads the corrected projection with no further scan/enrichment.
         let reopened = fixture.makeStore()
         let movies = await reopened.movies(offset: 0, limit: 10)
         XCTAssertEqual(movies.map(\.title), ["Keep"])

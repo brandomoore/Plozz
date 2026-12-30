@@ -265,8 +265,6 @@ final class IPTVGuideRefreshTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(updated.checkedAt, saved.checkedAt)
                 print("IPTV_LIVE_REVALIDATION name=\(source.name) status=304 bodyBytes=0")
             case .document(let replacement):
-                // Publication can race this probe; a changed, valid feed is not
-                // a conditional-request failure.
                 var replaced = 0
                 _ = try parser.parseIndexed(data: replacement.data, channels: channels, now: now, indexGuideStations: true) {
                     _ in replaced += 1

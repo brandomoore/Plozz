@@ -1,16 +1,6 @@
 import XCTest
 @testable import ProviderShare
 
-/// A directory recorded by an interrupted scan must not be mistaken for a
-/// finished, empty leaf and skipped forever.
-///
-/// The regression: 165 of 273 show folders on the maintainer's share were
-/// invisible in the share's TV Shows library. Every one of them kept its
-/// episodes in `Season N` subfolders; shows with episodes flat in the show
-/// folder were fine. `dir_state` held the show folder (so a listing had once
-/// succeeded) while `assets` held nothing under it, and because a folder's own
-/// mtime never moves when a grandchild changes, the incremental skip re-skipped
-/// it on every later pass. It could never recover on its own.
 final class ShareScannerLeafEvidenceTests: XCTestCase {
 
     private func tempDir() -> URL {
@@ -39,9 +29,6 @@ final class ShareScannerLeafEvidenceTests: XCTestCase {
 
     func testOnlyDirectoriesHoldingIndexedFilesCountAsFinishedLeaves() async {
         let store = ShareCatalogStore(accountKey: "leaf", directory: tempDir())
-        // "Bridgerton" keeps its episodes directly in the show folder, so the
-        // folder itself holds indexed files. "Cobra Kai" keeps them a level down
-        // in "Season 1".
         await store.upsert([
             episode("TV Shows/Bridgerton/Bridgerton.S01E01.mkv",
                     series: "Bridgerton", season: 1, number: 1),

@@ -971,8 +971,6 @@ final class WatchlistReconcilerTests: XCTestCase {
             },
             drain: { _, _ in contention.drain() },
             minimumContentionDelay: 0.25,
-            // Distinct from the contention delay so the two floors are
-            // distinguishable; a due-now backlog is paced by this one.
             minimumDrainInterval: 0.05,
             sleeper: { delay in delays.append(delay) }
         )
@@ -982,8 +980,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         await scheduler.cancel()
 
         XCTAssertEqual(contention.drainCount, 2)
-        // Was 0 — a due-now wake with no delay, which is what let the scheduler
-        // spin a core flat out while a backlog drained.
         XCTAssertEqual(delays.values.first, 0.05)
         XCTAssertEqual(delays.values.dropFirst().first, 0.25)
     }
@@ -1059,9 +1055,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         XCTFail("Timed out waiting for asynchronous scheduler")
     }
 
-    /// A 429 is the destination describing itself, so it must hold back the
-    /// whole queue for that destination. Regression for the Plex retry storm:
-    /// 19 queued titles each burned their own 429, which escalated the limit.
     func testRateLimitDefersEveryPendingMutationForThatDestination() async throws {
         let store = try DurableWatchlistMutationStore(
             store: CountingMutationStateStore()
@@ -1094,7 +1087,6 @@ final class WatchlistReconcilerTests: XCTestCase {
             "only the un-limited destination stays runnable"
         )
 
-        // The cooldown must never pull an attempt earlier than already planned.
         let shortened = try await store.deferDestination(
             limited,
             until: now.addingTimeInterval(5)
@@ -1102,7 +1094,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         XCTAssertEqual(shortened, 0)
     }
 
-    /// A disconnected tracker must be contacted once, not once per queued title.
     func testAuthenticationFailureParksTheWholeDestinationAndResumesCleanly() async throws {
         let store = try DurableWatchlistMutationStore(
             store: CountingMutationStateStore()
@@ -1127,16 +1118,12 @@ final class WatchlistReconcilerTests: XCTestCase {
             "a disconnected tracker should not be retried per title"
         )
 
-        // Reconnecting must bring exactly those mutations back.
         let resumed = try await store.resumeAuthentication(destinationIDs: [tracker])
         XCTAssertEqual(resumed, 3)
         let afterResume = await store.ready(profileID: "p", now: Date(), limit: 100)
         XCTAssertEqual(afterResume.count, 4)
     }
 
-    /// The master regression: a periodic sync sweep re-offers entries it already
-    /// knows about. If that resets retry state, every cooldown and auth park is
-    /// wiped each wave and a broken destination is hammered forever.
     func testResyncingUnchangedEntriesPreservesBackoffAndParking() async throws {
         let store = try DurableWatchlistMutationStore(
             store: CountingMutationStateStore()
@@ -1160,7 +1147,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         )
         XCTAssertTrue(parkedReady.isEmpty)
 
-        // A sweep re-offers exactly the same intent — nothing may be revived.
         try await store.enqueueBatch(
             [limited, tracker].map {
                 WatchlistMutationEnqueueRequest(
@@ -1179,7 +1165,6 @@ final class WatchlistReconcilerTests: XCTestCase {
             "a no-op resync must not wipe cooldown or authentication parking"
         )
 
-        // Changing your mind is different: that is a fresh intent and must run.
         try await store.enqueue(
             profileID: "p",
             desiredState: .absent,
@@ -1190,9 +1175,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         XCTAssertEqual(ready.map { $0.key.destinationID }, [tracker])
     }
 
-    /// The identity refresh walks the whole watchlist on every library update.
-    /// Without confirmation memory it re-sent every title to every destination,
-    /// which is what earned the Plex rate limit in the first place.
     func testConfirmedDestinationsAreNotRewrittenOnResync() async throws {
         let store = try DurableWatchlistMutationStore(
             store: CountingMutationStateStore()
@@ -1219,15 +1201,12 @@ final class WatchlistReconcilerTests: XCTestCase {
             key, desiredState: .present, target: target
         )
         XCTAssertTrue(afterSuccess, "a confirmed add must suppress an identical resync")
-        // The opposite intent is never suppressed.
         let opposite = await store.isAlreadyConfirmed(
             key, desiredState: .absent, target: target
         )
         XCTAssertFalse(opposite)
     }
 
-    /// Better ids mean a destination that previously could not resolve the title
-    /// might now succeed, so a changed identity must re-open the write.
     func testChangedIdentityReopensAConfirmedDestination() async throws {
         let store = try DurableWatchlistMutationStore(
             store: CountingMutationStateStore()
@@ -1264,7 +1243,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         )
     }
 
-    /// Confirmations must track the watchlist, not everything ever watchlisted.
     func testConfirmationsAreForgottenForUnwatchlistedTitles() async throws {
         let store = try DurableWatchlistMutationStore(
             store: CountingMutationStateStore()
@@ -1310,8 +1288,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         XCTAssertFalse(droppedConfirmed)
     }
 
-    /// A destination that cannot resolve a title must not be retried on every
-    /// identity wave — only genuinely better ids can change the answer.
     func testUnresolvableTitleIsRetriedOnlyWhenItsIdentityImproves() async throws {
         let store = try DurableWatchlistMutationStore(
             store: CountingMutationStateStore()
@@ -1333,7 +1309,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         let parked = await store.ready(profileID: "p", now: Date(), limit: 10)
         XCTAssertTrue(parked.isEmpty)
 
-        // An identical refresh must not revive it.
         try await store.refreshTargets(profileID: "p", targets: [target])
         let afterNoOp = await store.ready(profileID: "p", now: Date(), limit: 10)
         XCTAssertTrue(
@@ -1341,7 +1316,6 @@ final class WatchlistReconcilerTests: XCTestCase {
             "an unchanged identity must not re-open an unresolvable destination"
         )
 
-        // Better ids must revive it.
         var richer = target
         richer.externalIDs.append(
             WatchlistExternalID(namespace: .aniList, value: "999")!
@@ -1351,10 +1325,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         XCTAssertEqual(afterImprovement.count, 1)
     }
 
-    /// Importing a native watchlist must not erase what we already confirmed a
-    /// destination holds. Removal bookkeeping is transient; the confirmation is
-    /// durable, and both live in the same record — clearing the record wholesale
-    /// wiped the memory on every launch and re-sent the whole watchlist.
     func testNativeImportKeepsConfirmationsItDidNotWrite() async throws {
         let store = try DurableWatchlistMutationStore(
             store: CountingMutationStateStore()
@@ -1378,7 +1348,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         )
         XCTAssertTrue(confirmed)
 
-        // A native import sweep observes the title already present remotely.
         _ = try await store.observeNativeBatch([
             WatchlistNativeObservationRequest(
                 key: key,
@@ -1397,11 +1366,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         )
     }
 
-    /// The scheduler must not spin. `earliestNextAttempt` reports `.distantPast`
-    /// while anything is queued, which means "there is work now" — taking it as
-    /// a delay produced a zero-delay wake/drain/reschedule cycle that pegged a
-    /// core for as long as the backlog lasted and put the phone into the Serious
-    /// thermal state.
     func testBacklogDrainIsPacedRatherThanSpun() async {
         let requested = SleepRecorder()
         let scheduler = WatchlistRetryScheduler(
@@ -1411,7 +1375,6 @@ final class WatchlistReconcilerTests: XCTestCase {
             now: { Date() },
             sleeper: { delay in
                 await requested.record(delay)
-                // Stop after a few waves; an unpaced scheduler would spin here.
                 if await requested.count() > 4 { throw CancellationError() }
             }
         )
@@ -1430,7 +1393,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         }
     }
 
-    /// A future retry keeps its own delay; pacing is a floor, not an override.
     func testAGenuineFutureRetryKeepsItsOwnDelay() async {
         let requested = SleepRecorder()
         let start = Date()
@@ -1451,8 +1413,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         XCTAssertEqual(delays.first.map { Int($0.rounded()) }, 60)
     }
 
-    /// Selecting the next few mutations must not cost more as the backlog grows
-    /// in ways that scale with copying every pending record.
     func testReadySelectsTheOldestFewRegardlessOfBacklogSize() async throws {
         let store = try DurableWatchlistMutationStore(
             store: CountingMutationStateStore()
@@ -1473,8 +1433,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         let ready = await store.ready(profileID: "p", now: Date(), limit: 3)
         XCTAssertEqual(ready.count, 3)
 
-        // Same ordering the old filter+sort produced: oldest first, key as the
-        // tie-break.
         let all = await store.allMutations().filter {
             $0.phase == .queued || $0.phase == .retryScheduled
         }.sorted {
@@ -1485,9 +1443,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         XCTAssertEqual(ready.map(\.key), Array(all.prefix(3)).map(\.key))
     }
 
-    /// Queueing an add must not forget what the destination already holds.
-    /// Clearing the record here made every resync re-send the whole watchlist,
-    /// so it never settled and kept the radio busy indefinitely.
     func testQueueingAnAddKeepsAnExistingConfirmation() async throws {
         let store = try DurableWatchlistMutationStore(
             store: CountingMutationStateStore()
@@ -1507,7 +1462,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         )
         try await store.markSucceeded(key)
 
-        // Something queues the same add again (a fan-out from a user press).
         try await store.enqueue(
             profileID: "p",
             desiredState: .present,
@@ -1523,9 +1477,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         )
     }
 
-    /// A 429 must survive the HTTP layer as a rate limit. Collapsing it into a
-    /// generic failure made the queue answer a throttle with more requests —
-    /// measured on device as 66 AniList retries against 11 successes.
     func testAThrottleKeepsItsMeaningThroughTheRetryPolicy() {
         let policy = WatchlistRetryPolicy()
         let honoured = policy.decision(
@@ -1535,8 +1486,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         XCTAssertEqual(honoured.classification, .transient)
         XCTAssertEqual(honoured.retryDelay, 30)
 
-        // With no Retry-After the normal backoff applies, but it must still be
-        // a delay rather than an immediate retry.
         let unspecified = policy.decision(
             for: AppError.rateLimited(retryAfter: nil),
             attempt: 0
@@ -1557,7 +1506,6 @@ final class WatchlistReconcilerTests: XCTestCase {
         XCTAssertEqual(decision.classification, .transient)
         XCTAssertEqual(decision.retryDelay, 42)
 
-        // A 4xx that is not a rate limit must stop, not retry forever.
         let permanent = policy.decision(
             for: WatchlistDestinationError.permanent,
             attempt: 0
@@ -1567,7 +1515,6 @@ final class WatchlistReconcilerTests: XCTestCase {
     }
 }
 
-/// Records the delays the scheduler asks to sleep for.
 private actor SleepRecorder {
     private var recorded: [TimeInterval] = []
     func record(_ delay: TimeInterval) { recorded.append(delay) }

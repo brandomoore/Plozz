@@ -13,7 +13,6 @@ final class WebVTTNormalizerTests: XCTestCase {
     func testWebVTTWithLeadingBOMRecognized() {
         let input = "\u{FEFF}WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n"
         let output = WebVTTNormalizer.normalize(input)
-        // Not treated as SRT (no second WEBVTT header prepended).
         XCTAssertEqual(output.components(separatedBy: "WEBVTT").count - 1, 1)
     }
 
@@ -32,7 +31,6 @@ final class WebVTTNormalizerTests: XCTestCase {
         XCTAssertTrue(output.hasPrefix("WEBVTT\n\n"))
         XCTAssertTrue(output.contains("00:00:01.000 --> 00:00:04.000"))
         XCTAssertTrue(output.contains("00:00:05.250 --> 00:00:06.500"))
-        // Subtitle text commas are untouched (only timing separators rewritten).
         XCTAssertTrue(output.contains("Hello, world"))
         XCTAssertFalse(output.contains(",000"))
         XCTAssertFalse(output.contains(",250"))

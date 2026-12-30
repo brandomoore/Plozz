@@ -122,7 +122,6 @@ final class LiveWebDAVWatchlistInteractionTests: XCTestCase {
         select(watchlist, in: app)
         waitUntil { self.receipt(app).contains("saved=1 ") }
         select(watchlist, in: app)
-        // Do not wait for the receipt or toast before terminating this process.
         app.terminate()
         app.launch()
         waitUntil { self.receipt(app).contains("saved=2 ") }

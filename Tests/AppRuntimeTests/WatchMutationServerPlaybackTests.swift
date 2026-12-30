@@ -128,7 +128,6 @@ final class WatchMutationServerPlaybackTests: XCTestCase {
         await queue.enqueue(mutation(false))
         let drain = Task { await queue.drain() }
         defer { drain.cancel() }
-        // The stale reset must be rejected before the older response is released.
         try await waitForMetadata { await wire.reads == 2 }
         await drain.value
         let writes = await wire.writes

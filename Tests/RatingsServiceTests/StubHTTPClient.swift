@@ -5,7 +5,6 @@ import CoreNetworking
 import FoundationNetworking
 #endif
 
-/// Configurable `HTTPClient` test double matching by path suffix.
 final class StubHTTPClient: HTTPClient, @unchecked Sendable {
     struct Stub { var status: Int = 200; var body: Data }
 

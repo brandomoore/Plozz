@@ -38,8 +38,7 @@ final class MediaSegmentTests: XCTestCase {
     }
 
     func testContiguousPiecesOfOneWindowCoalesce() {
-        // A server can split an intro at a chapter boundary; skipping only the
-        // first piece would land inside the same opening and offer it again.
+        // A server can split a single intro into adjacent segments at a chapter boundary.
         let pieces = [
             MediaSegment(id: "a", kind: .intro, start: 54.392, end: 62.892),
             MediaSegment(id: "b", kind: .intro, start: 62.892, end: 82.546)
@@ -94,9 +93,7 @@ final class MediaSegmentTests: XCTestCase {
     func testContainsRespectsMargins() {
         let seg = MediaSegment(kind: .intro, start: 30, end: 60)
         XCTAssertTrue(seg.contains(40))
-        // Lead-in tolerance: appears slightly before nominal start.
         XCTAssertTrue(seg.contains(29.9))
-        // Excluded once within the trailing margin of the end.
         XCTAssertFalse(seg.contains(59.9))
         XCTAssertFalse(seg.contains(70))
     }
@@ -109,9 +106,7 @@ final class MediaSegmentTests: XCTestCase {
         ]
         XCTAssertEqual(segments.activeSkippable(at: 20)?.kind, .intro)
         XCTAssertEqual(segments.activeSkippable(at: 1230)?.kind, .credits)
-        // Inside an unrecognised segment → no skip offered.
         XCTAssertNil(segments.activeSkippable(at: 4))
-        // Outside every window.
         XCTAssertNil(segments.activeSkippable(at: 600))
     }
 
@@ -130,21 +125,17 @@ final class MediaSegmentTests: XCTestCase {
 
     func testRemainingCountsDownToZeroAtTrailingMargin() {
         let seg = MediaSegment(kind: .intro, start: 30, end: 90)
-        // Near the start, almost the whole window remains.
         XCTAssertEqual(seg.remaining(at: 30), 59.75, accuracy: 0.001)
         XCTAssertEqual(seg.remaining(at: 60), 29.75, accuracy: 0.001)
-        // At/after the trailing margin it clamps to zero.
         XCTAssertEqual(seg.remaining(at: 89.75), 0, accuracy: 0.001)
         XCTAssertEqual(seg.remaining(at: 200), 0, accuracy: 0.001)
     }
 
     func testRemainingFractionSpansOneToZero() {
         let seg = MediaSegment(kind: .credits, start: 100, end: 160)
-        // Earliest visible point (start - margin) → full bar.
         XCTAssertEqual(seg.remainingFraction(at: 99.75), 1, accuracy: 0.001)
         XCTAssertEqual(seg.remainingFraction(at: 130), 0.5, accuracy: 0.01)
         XCTAssertEqual(seg.remainingFraction(at: 159.75), 0, accuracy: 0.001)
-        // Clamped outside the window.
         XCTAssertEqual(seg.remainingFraction(at: 300), 0, accuracy: 0.001)
     }
 
@@ -216,7 +207,6 @@ final class PlaybackSettingsTests: XCTestCase {
     }
 
     func testOneModeCoversEveryKindUntilAKindIsSetSeparately() throws {
-        // An install that predates per-kind modes: its one choice covers them all.
         let legacy = try JSONDecoder().decode(
             PlaybackSettings.self, from: Data(#"{"skipIntros":"autoDelay"}"#.utf8)
         )

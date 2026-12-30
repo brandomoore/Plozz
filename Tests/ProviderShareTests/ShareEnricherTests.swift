@@ -2,10 +2,6 @@ import XCTest
 @testable import ProviderShare
 import CoreModels
 
-/// Coverage for Phase 2 enrichment: the scan-time pass that stamps external ids +
-/// overview + artwork onto indexed items and persists it, so a share merges with
-/// its Plex/Jellyfin twin, pulls ratings, and shows rich detail. A fake resolver
-/// keeps these hermetic (no network).
 final class ShareEnricherTests: XCTestCase {
     private func tempDir() -> URL {
         let dir = FileManager.default.temporaryDirectory
@@ -24,7 +20,6 @@ final class ShareEnricherTests: XCTestCase {
                      seriesTitle: series, seriesKey: ShareCatalogID.seriesKey(fromTitle: series), season: s, episode: e)
     }
 
-    /// Records requests and returns canned metadata keyed by title.
     private struct FakeResolver: ShareMetadataResolving {
         let byTitle: [String: EnrichmentRecord]
         func resolve(_ request: ShareEnrichRequest) async -> EnrichmentRecord {
@@ -107,8 +102,6 @@ final class ShareEnricherTests: XCTestCase {
     }
 
     func testEnrichmentReportsTotalAndProgress() async {
-        // The enricher advertises the pass total up front and reports progress per
-        // item attempted, so the Home pill can show "N of M".
         final class Captured: @unchecked Sendable {
             private let lock = NSLock()
             private(set) var started = 0
@@ -481,8 +474,6 @@ final class ShareEnricherTests: XCTestCase {
     }
 
     func testProviderIDsEnableCrossServerIdentity() async {
-        // The whole point: a share item that gains a TMDb id now produces the same
-        // MediaItemIdentity a Plex/Jellyfin twin would, so the merge engine fuses them.
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         await store.upsert([movie("Movies/Inception (2010).mkv", "Inception", 2010)], scanID: 1)
         let rec = EnrichmentRecord(providerIDs: ["Tmdb": "27205"])
@@ -496,9 +487,6 @@ final class ShareEnricherTests: XCTestCase {
     }
 
     func testTypoFolderMergesWithTwinBySharedStrongID() async {
-        // Id-corroborated reconciliation: a typo'd folder ("Peaky Blinder") and its
-        // correct twin ("Peaky Blinders") that resolve to the SAME Tvdb id fold into
-        // one series titled with the resolved canonical name.
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         await store.upsert([
             episode("TV/Peaky Blinder/Season 1/Peaky.Blinder.S01E01.mkv", series: "Peaky Blinder", s: 1, e: 1),
@@ -519,8 +507,6 @@ final class ShareEnricherTests: XCTestCase {
     }
 
     func testDifferentShowsSharingNoIDDoNotMerge() async {
-        // Two near-titled shows that DON'T share an id must stay separate — the id is
-        // the authoritative gate, not the title similarity.
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         await store.upsert([
             episode("TV/1883/Season 1/1883.S01E01.mkv", series: "1883", s: 1, e: 1),
@@ -535,8 +521,6 @@ final class ShareEnricherTests: XCTestCase {
     }
 
     func testAniListIDReclassifiesSeriesToAnime() async {
-        // A series indexed under TV that resolves an AniList/MAL id is confirmed
-        // anime and must move to the Anime library.
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         await store.upsert([
             episode("TV/Frieren/S01E01.mkv", series: "Frieren", s: 1, e: 1, library: .tv),
@@ -571,16 +555,12 @@ final class ShareEnricherTests: XCTestCase {
         let afterFirst = await counter.value
         XCTAssertEqual(afterFirst, 1)
 
-        // A second pass finds nothing pending (already at current version) → no re-fetch.
         await enricher.enrichPending()
         let afterSecond = await counter.value
         XCTAssertEqual(afterSecond, 1, "an already-enriched item is not resolved again")
     }
 
     func testMissIsRetriedAcrossPassesThenSettled() async {
-        // An empty (unusable) resolve is a likely-transient miss (rate-limit/timeout):
-        // it stays pending and is retried across passes, then settled after the
-        // attempt cap — never cached as a permanent blank, never retried forever.
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         await store.upsert([
             movie("Movies/A (2000).mkv", "A", 2000),
@@ -588,40 +568,31 @@ final class ShareEnricherTests: XCTestCase {
         ], scanID: 1)
         let enricher = ShareEnricher(store: store, resolver: FakeResolver(byTitle: [:]))
 
-        // First pass attempts both but resolves nothing → still pending (retry).
         await enricher.enrichPending()
         let afterOne = await store.pendingEnrichment(version: ShareEnricher.version, limit: 10)
         XCTAssertEqual(afterOne.count, 2, "an empty (transient-looking) miss stays pending for retry")
 
-        // Exhaust the remaining retry budget → settled as a genuine miss.
         for _ in 1..<EnrichmentRepository.maxEnrichAttempts { await enricher.enrichPending() }
         let afterCap = await store.pendingEnrichment(version: ShareEnricher.version, limit: 10)
         XCTAssertTrue(afterCap.isEmpty, "after the attempt cap a persistent miss is settled")
     }
 
     func testRetryBudgetResetsOnVersionBump() async {
-        // The attempt budget is PER version: after exhausting retries at v1, a future
-        // ShareEnricher.version bump must grant the full budget again (not settle the
-        // item after a single v2 attempt).
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         await store.upsert([movie("Movies/A (2000).mkv", "A", 2000)], scanID: 1)
         let id = ShareCatalogID.file("Movies/A (2000).mkv")
 
-        // Exhaust the budget at version 1 with empty (unusable) results.
         for _ in 0..<EnrichmentRepository.maxEnrichAttempts {
             await store.saveEnrichment(itemID: id, .init(), version: 1)
         }
         let pendingV1 = await store.pendingEnrichment(version: 1, limit: 10)
         XCTAssertTrue(pendingV1.isEmpty, "settled as a miss at v1 after the cap")
 
-        // A single empty write at the NEW version must NOT settle it — the budget
-        // reset, so it stays pending for the remaining v2 retries.
         await store.saveEnrichment(itemID: id, .init(), version: 2)
         let pendingV2First = await store.pendingEnrichment(version: 2, limit: 10)
         XCTAssertEqual(pendingV2First.count, 1,
                        "a version bump resets the retry budget (one v2 attempt doesn't settle it)")
 
-        // And it still eventually settles at v2 after its own full budget.
         for _ in 1..<EnrichmentRepository.maxEnrichAttempts {
             await store.saveEnrichment(itemID: id, .init(), version: 2)
         }
@@ -630,7 +601,6 @@ final class ShareEnricherTests: XCTestCase {
     }
 
     func testUsableResultRecoversAPreviouslyMissedItem() async {
-        // A miss that later resolves to real data must recover (not stay blank).
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         await store.upsert([movie("Movies/A (2000).mkv", "A", 2000)], scanID: 1)
 
@@ -647,8 +617,6 @@ final class ShareEnricherTests: XCTestCase {
     }
 
     func testSparseWriteDoesNotClobberRicherEnrichment() async {
-        // A later sparse/transient result (e.g. enrichOne racing the drain) must not
-        // erase ids/art an earlier pass already resolved.
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         await store.upsert([movie("Movies/A (2000).mkv", "A", 2000)], scanID: 1)
         let id = ShareCatalogID.file("Movies/A (2000).mkv")
@@ -658,7 +626,6 @@ final class ShareEnricherTests: XCTestCase {
             posterURL: URL(string: "https://img/p.jpg"),
             backdropURL: URL(string: "https://img/b.jpg")
         ), version: ShareEnricher.version)
-        // A subsequent empty write must merge, not clobber.
         await store.saveEnrichment(itemID: id, .init(), version: ShareEnricher.version)
 
         let item = await store.item(id: id)
@@ -753,20 +720,15 @@ final class ShareEnricherTests: XCTestCase {
     }
 
     func testVersionBumpReplacesStaleArtworkInsteadOfMerging() async {
-        // A re-enrich at a NEW version must REPLACE the row (drop stale artwork from a
-        // previous wrong match), not union — the Punisher/"TAP" logo bug.
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         await store.upsert([movie("Movies/The Punisher (2017).mkv", "The Punisher", 2017)], scanID: 1)
         let id = ShareCatalogID.file("Movies/The Punisher (2017).mkv")
 
-        // v1: a WRONG match cached a bogus logo (as if resolved for the "TP" alias).
         await store.saveEnrichment(itemID: id, .init(
             providerIDs: ["Tmdb": "999999"],
             logoURL: URL(string: "https://commons/TAP-Portugal-Logo.svg")
         ), version: 1)
 
-        // v2: the corrected match has proper ids + poster but NO logo. The stale TAP
-        // logo must NOT survive the version bump.
         await store.saveEnrichment(itemID: id, .init(
             providerIDs: ["Tmdb": "67178", "Imdb": "tt5675620"],
             posterURL: URL(string: "https://tvdb/punisher-poster.jpg")
@@ -789,15 +751,12 @@ final class ShareEnricherTests: XCTestCase {
         XCTAssertEqual(pending?.year, 2021)
         XCTAssertEqual(pending?.isMovie, true)
 
-        // Once enriched, the same lookup reports nothing pending.
         await store.saveEnrichment(itemID: id, .init(providerIDs: ["Tmdb": "438631"]), version: ShareEnricher.version)
         let after = await store.pendingEnrichment(forItemID: id, version: ShareEnricher.version)
         XCTAssertNil(after, "an already-enriched item is not pending")
     }
 
     func testEnrichOneFastTracksTheOpenedItemOnly() async {
-        // Two indexed movies; enrichOne must persist art for the ONE we open and
-        // leave the other still pending for the background drain.
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         await store.upsert([
             movie("Movies/Arrival (2016).mkv", "Arrival", 2016),
@@ -846,9 +805,6 @@ final class ShareEnricherTests: XCTestCase {
         XCTAssertEqual(item?.posterURL, URL(string: "https://img/dune.jpg"))
     }
 
-    /// A cancelled task must fence `enrichOne` before it consults the store, calls
-    /// the resolver, or persists anything — cancellation burns no external call and
-    /// leaves the item pending for a later pass (finding A4).
     func testEnrichOneCancelledMakesNoResolverCallAndPersistsNothing() async {
         let store = ShareCatalogStore(accountKey: "a4-external-cancel", directory: tempDir())
         await store.upsert([movie("Movies/Dune (2021).mkv", "Dune", 2021)], scanID: 1)

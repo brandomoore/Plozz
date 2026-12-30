@@ -36,8 +36,6 @@ final class MemorySecureStore: SecureStoring, @unchecked Sendable {
 
 // MARK: - Fake byte reader / opener for the download engine
 
-/// A deterministic in-memory byte reader. Optionally simulates an interruption by
-/// throwing `failure` once a read is requested at/after `failAtOffset`.
 final class FakeByteReader: DownloadByteReader, @unchecked Sendable {
     let bytes: Data
     let maxChunk: Int
@@ -73,7 +71,6 @@ final class FakeByteReader: DownloadByteReader, @unchecked Sendable {
     func close() async { closed = true }
 }
 
-/// A fully controllable engine for queue tests.
 struct FakeDownloadEngine: MediaDownloadEngine {
     let behavior: @Sendable (DownloadedMediaRecord, @Sendable (Int64, Int64) async -> Void) async throws -> Int64
 
@@ -83,7 +80,6 @@ struct FakeDownloadEngine: MediaDownloadEngine {
         self.behavior = behavior
     }
 
-    /// Convenience: always completes at `totalBytes`.
     static func completing(at totalBytes: Int64) -> FakeDownloadEngine {
         FakeDownloadEngine { _, onProgress in
             await onProgress(totalBytes, totalBytes)
@@ -91,7 +87,6 @@ struct FakeDownloadEngine: MediaDownloadEngine {
         }
     }
 
-    /// Convenience: always throws the given error.
     static func failing(with error: Error) -> FakeDownloadEngine {
         FakeDownloadEngine { _, _ in throw error }
     }
@@ -105,8 +100,6 @@ struct FakeDownloadEngine: MediaDownloadEngine {
     }
 }
 
-/// Opener that hands out pre-seeded readers in order (one per `open` call), so a
-/// resume test can supply an interrupting reader then a completing one.
 final class FakeOpener: DownloadByteSourceOpening, @unchecked Sendable {
     private let lock = NSLock()
     private var readers: [FakeByteReader]
@@ -212,7 +205,6 @@ enum DownloadTestFactory {
     }
 }
 
-/// A storage locator rooted at a caller-provided directory, for engine/queue tests.
 struct FixedDownloadStorageLocator: DownloadStorageLocating {
     let root: URL
     func pinnedMediaDirectory() throws -> URL {

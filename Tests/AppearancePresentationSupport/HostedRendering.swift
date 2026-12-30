@@ -26,8 +26,8 @@ func waitForHostedLayout(
         if ignoredLayers.contains(where: { $0 === layer }) { return false }
         let pending = (layer.animationKeys() ?? []).contains { key in
             guard let animation = layer.animation(forKey: key) else { return false }
-            // Native glass retains untimed geometry bindings even at rest.
-            // Their sampled geometry must settle, but the bindings never finish.
+            // Native glass keeps untimed geometry bindings active even after the
+            // geometry settles, so waiting for all animations to finish can hang.
             return animation.duration != .infinity || animation.repeatCount != 0 || animation.repeatDuration != 0
         }
         return pending || (layer.sublayers ?? []).contains(where: animating)
@@ -84,7 +84,6 @@ final class HostedRenderingTests: XCTestCase {
             try await waitForHostedLayout(window, timeout: .milliseconds(100))
             XCTFail("An active animation must not be accepted as settled")
         } catch is HostedRenderingTimeout {
-            // The bounded wait must fail rather than capture a transient frame.
         }
         try await waitForHostedLayout(window, ignoringAnimationIn: [view.layer])
         XCTAssertNotNil(view.layer.animation(forKey: "nonsettling"))

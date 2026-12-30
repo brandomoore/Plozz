@@ -83,7 +83,8 @@ final class MetadataTextScalingTests: XCTestCase {
             let combined = size(of: MediaBadgeChip(badge: badge)
                 .environment(\.mediaBadgeScale, 0.8)
                 .environment(\.metadataTextScale, scale))
-            // Native hosting rounds to display pixels, not necessarily whole points.
+            // Native hosting rounds to display pixels, so a fractional point height can
+            // differ from the calculated value.
             let expected = size(of: Color.clear.frame(width: 1, height: 22 * 0.8 * scale))
             XCTAssertEqual(combined.height, expected.height, accuracy: 0.01)
         }

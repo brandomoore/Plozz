@@ -2,7 +2,6 @@ import CoreModels
 import Foundation
 import XCTest
 
-/// A unique profile for a real service façade backed by the recording transport.
 final class TrackerPauseFixture {
     let namespace = UUID().uuidString
     let item = MediaItem(id: "movie", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "1", "anilist": "2", "mal": "3"])

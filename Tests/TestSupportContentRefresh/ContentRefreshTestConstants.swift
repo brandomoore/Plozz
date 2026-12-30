@@ -1,8 +1,6 @@
 import Foundation
 import FeatureHomeCore
 
-/// Shared values used by refresh lifecycle tests. Keeping them here prevents
-/// each suite from inventing its own "long enough" duration or surface identity.
 public enum ContentRefreshTestConstants {
     public static let shortAway: TimeInterval = 5
     public static let longAway: TimeInterval = 10 * 60

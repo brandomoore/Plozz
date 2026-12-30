@@ -413,7 +413,6 @@ private actor SiloSearchHTTP: HTTPClient {
         var offset = 0
         if let cursor = endpoint.value(for: "cursor") {
             let fields = cursor.split(separator: ":")
-            // Native Silo cursor scope binds limit along with the query/library.
             guard fields.count == 3, fields[0] == libraryID,
                   Int(fields[2]) == limit, let start = Int(fields[1]) else {
                 return try response("{}", status: 409, baseURL: baseURL)

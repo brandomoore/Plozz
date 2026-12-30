@@ -1,7 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// The player's Continue Watching tab (#388) is on unless turned off.
 final class ContinueWatchingInPlayerSettingsTests: XCTestCase {
     func testDefaultAndLegacyPayloadShowTheTab() throws {
         XCTAssertTrue(PlaybackSettings.default.continueWatchingInPlayer)

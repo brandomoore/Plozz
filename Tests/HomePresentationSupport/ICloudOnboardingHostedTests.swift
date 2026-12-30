@@ -80,7 +80,6 @@ final class ICloudOnboardingHostedTests: XCTestCase {
            !UIAccessibility.isReduceMotionEnabled {
             try await waitUntil { !spinners(in: window).isEmpty }
         }
-        // Only the native indeterminate spinner is allowed to keep animating during capture.
         try await waitForHostedLayout(window, ignoringAnimationIn: spinners(in: window).map(\.layer))
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
@@ -155,8 +154,6 @@ final class ICloudOnboardingHostedTests: XCTestCase {
             environment = current.parentFocusEnvironment
         }
         let nativeFrame = try XCTUnwrap(focusedFrame)
-        // SwiftUI's virtual focus frame can exclude part of a centered glass label.
-        // Each action owns a separate row; overlap must identify only the intended action.
         XCTAssertTrue(nativeFrame.intersects(frame(button)), "\(expectedFocus) must receive initial focus.")
         for observation in observations {
             guard let label = observation.topCandidates(1).first?.string,

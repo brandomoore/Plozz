@@ -7,7 +7,6 @@ final class HLSSampleDecryptionTests: XCTestCase {
     private let key = Data((0..<16).map { UInt8($0 &* 7 &+ 3) })
     private let iv = Data((0..<16).map { UInt8(0xF0 &- $0) })
 
-    /// Encrypts `ranges` of `bytes` as one chained run, as a packager would.
     private func encrypt(_ bytes: [UInt8], ranges: [Range<Int>], mode: Int) -> [UInt8] {
         var output = bytes
         var ref: CCCryptorRef?
@@ -44,7 +43,6 @@ final class HLSSampleDecryptionTests: XCTestCase {
     func testSampleAESNALDecryptsApplesPattern() {
         var plain = pattern([UInt8](repeating: 0, count: 400))
         plain[0] = 0x65
-        // 32 clear bytes, then one block in ten, chained; a last block of 16 or fewer stays clear.
         var ranges: [Range<Int>] = []
         var offset = 32
         var remaining = plain.count - 32
@@ -253,7 +251,6 @@ final class LiveHLSScrubNetworkingTests: XCTestCase {
         XCTAssertEqual(local?.value(forHTTPHeaderField: "X-Token"), "fixture")
         XCTAssertEqual(local?.value(forHTTPHeaderField: "Range"), "bytes=0-31")
 
-        // Providers hand segments and keys to a CDN by redirect, as AVPlayer follows.
         for url in ["https://cdn.invalid/next", "https://fixture.invalid:444/next"] {
             let foreign = LiveHLSScrubRedirects.redirect(request, from: origin, to: URL(string: url)!)
             XCTAssertEqual(foreign?.url?.absoluteString, url)
@@ -337,8 +334,8 @@ final class LiveHLSScrubNetworkingTests: XCTestCase {
         )
         let served = try XCTUnwrap(fetched)
         XCTAssertEqual(served.url.absoluteString, "https://cdn.invalid/live/redirected.m3u8")
-        // AVPlayer resolves relative variants against the CDN it was redirected
-        // to; the provider's own host answers 404 for them.
+        // AVPlayer resolves relative variants against the final CDN URL after a redirect,
+        // not the provider URL.
         let variant = LiveHLSScrubThumbnails.thumbnailVariant(
             in: try XCTUnwrap(String(data: served.data, encoding: .utf8)), base: served.url
         )
@@ -402,7 +399,6 @@ final class LiveHLSScrubNetworkingTests: XCTestCase {
         let foreign = thumbnails.request(URL(string: "https://cdn.invalid/key")!)
         XCTAssertNil(foreign.value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(foreign.value(forHTTPHeaderField: "X-Token"))
-        // The channel's client identity is what CDN and key hosts check.
         XCTAssertEqual(foreign.value(forHTTPHeaderField: "User-Agent"), "FixturePlayer/1")
         XCTAssertEqual(foreign.value(forHTTPHeaderField: "Referer"), "https://fixture.invalid/")
         XCTAssertEqual(foreign.value(forHTTPHeaderField: "Origin"), "https://fixture.invalid")
@@ -539,7 +535,6 @@ private final class LiveHLSScrubHTTPStub: URLProtocol, @unchecked Sendable {
         }
         if path == "redirected.m3u8" {
             if request.url!.host == "fixture.invalid" {
-                // A provider handing its master to a CDN, as some IPTV hosts do.
                 let destination = URL(string: "https://cdn.invalid/live/redirected.m3u8")!
                 let redirect = HTTPURLResponse(
                     url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1",

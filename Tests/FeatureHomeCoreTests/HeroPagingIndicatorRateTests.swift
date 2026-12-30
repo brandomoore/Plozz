@@ -1,9 +1,6 @@
 import XCTest
 @testable import FeatureHomeCore
 
-/// The fill only travels `activeWidth - dotSize` points across a whole dwell, so
-/// ticking it at a fixed 30 Hz redrew an identical result most frames — measured
-/// as a steady 7.2% CPU on an iPhone doing nothing else.
 final class HeroPagingIndicatorRateTests: XCTestCase {
     private typealias Metrics = HeroPagingIndicatorMetrics
 
@@ -35,7 +32,6 @@ final class HeroPagingIndicatorRateTests: XCTestCase {
         )
     }
 
-    /// An unusual dwell must neither spin nor visibly step.
     func testIntervalStaysWithinSaneBounds() {
         for dwell in [0.0, 0.5, 1.0, 60.0, 3600.0] {
             let interval = Metrics.fillUpdateInterval(dwellSeconds: dwell)

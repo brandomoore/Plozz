@@ -1,9 +1,6 @@
 import XCTest
 @testable import MetadataKit
 
-/// Coverage for how same-name TheTVDB candidates are ordered before episode-title
-/// scoring. Only the first few candidates have their episode lists fetched, so an
-/// ordering that drops the real show never gets the chance to recognise it.
 final class TVDBCandidateOrderingTests: XCTestCase {
 
     private func key(_ query: String) -> String {
@@ -13,8 +10,6 @@ final class TVDBCandidateOrderingTests: XCTestCase {
     // MARK: The year TheTVDB appends to a re-used name
 
     func testTheYearSuffixedNamesakeCountsAsNamingTheQuery() {
-        // TheTVDB disambiguates a re-used name on the *newer* entry, so "Lucky
-        // (2026)" and "Lucky!" both answer to a "Lucky" folder.
         XCTAssertTrue(TVDBClient.namesQueriedTitle("Lucky (2026)", query: key("Lucky")))
         XCTAssertTrue(TVDBClient.namesQueriedTitle("Lucky!", query: key("Lucky")))
     }

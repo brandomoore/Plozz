@@ -62,18 +62,14 @@ final class KeychainReadCacheTests: XCTestCase {
         let cache = KeychainReadCache()
         let key = makeKey(account: "race-key")
 
-        // Reader 1 observes a miss at generation G0.
         let reader1 = cache.lookup(key)
         XCTAssertFalse(reader1.hit)
 
-        // Concurrent writer invalidates (bumps generation to G1) while Reader 1 is in flight.
         cache.invalidate(service: key.service, account: key.account)
 
-        // Reader 1 finishes its stale SecItemCopyMatching and tries to populate with G0.
         cache.store("stale-value", for: key, ifGeneration: reader1.generation)
         XCTAssertFalse(cache.lookup(key).hit, "Stale read must not populate cache after invalidation")
 
-        // Reader 2 starts after invalidation (generation G1) and succeeds.
         let reader2 = cache.lookup(key)
         XCTAssertNotEqual(reader2.generation, reader1.generation)
         cache.store("fresh-value", for: key, ifGeneration: reader2.generation)
@@ -143,14 +139,12 @@ final class KeychainReadCacheTests: XCTestCase {
         cache.store("v3", for: k3, ifGeneration: gen)
         XCTAssertEqual(cache.count, 3)
 
-        // Updating an existing key at capacity does not trigger overflow eviction.
         cache.store("v2-updated", for: k2, ifGeneration: gen)
         XCTAssertEqual(cache.count, 3)
         XCTAssertEqual(cache.lookup(k1).value, "v1")
         XCTAssertEqual(cache.lookup(k2).value, "v2-updated")
         XCTAssertEqual(cache.lookup(k3).value, "v3")
 
-        // Adding a fourth distinct key clears previous entries and stores the new one.
         cache.store("v4", for: k4, ifGeneration: gen)
         XCTAssertEqual(cache.count, 1)
         XCTAssertFalse(cache.lookup(k1).hit)

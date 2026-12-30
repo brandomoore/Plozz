@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// The glyph a library gets in the navigation. The anime rule is the one worth
-/// pinning: it is a *name* match (no backend has an anime collection type), so it
-/// has to be strict enough that an ordinary library can't trip it.
 final class MediaLibraryFlavorTests: XCTestCase {
 
     private func library(

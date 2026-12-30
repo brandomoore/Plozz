@@ -1,15 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Rescuing an episode that carries no external id at all onto its identified
-/// twin on another server.
-///
-/// The regression these exist for: a show held on BOTH a Jellyfin/Plex server and
-/// a plain SMB share appeared twice in Continue Watching — the server's card with
-/// its progress, and the share's with none. Every episode key in
-/// `MediaItemIdentity.identities(for:)` is built from an external id and the title
-/// fallback there is movie-only, so a share episode (everything derived from the
-/// filename, no ids) produced ZERO merge keys and could never join anything.
 final class EpisodeOrphanMergeTests: XCTestCase {
 
     private func episode(
@@ -97,9 +88,6 @@ final class EpisodeOrphanMergeTests: XCTestCase {
     }
 
     func testAmbiguousSameTitledShowsLeaveTheOrphanAlone() {
-        // "The Office" UK and US both carry ids, so they sit in two different
-        // components. Guessing which one an id-less copy belongs to would put a
-        // file under the wrong show, so it is left as its own card instead.
         let uk = episode("jf-uk", series: "The Office", season: 1, number: 1,
                          account: "jellyfin", ids: ["Tvdb": "78107"])
         let us = episode("jf-us", series: "The Office", season: 1, number: 1,
@@ -145,10 +133,6 @@ final class EpisodeOrphanMergeTests: XCTestCase {
     // MARK: - Servers disagreeing about the show's name
 
     func testSeriesNameWithATrailingYearStillMatches() {
-        // Real data: Plex reports "Bodies (2023)" (its folder name) where the
-        // share's filename parse says "Bodies". Requiring equal names left this
-        // one duplicated while Cobra Kai, spelled identically everywhere,
-        // collapsed correctly.
         let plex = episode("plex-1", series: "Bodies (2023)", season: 1, number: 1,
                            account: "plex", ids: ["Imdb": "tt18766898"], resume: 200)
         let share = episode("f:TV Shows/Bodies/Season 1/E01.mkv",
@@ -159,8 +143,6 @@ final class EpisodeOrphanMergeTests: XCTestCase {
     }
 
     func testSeriesNameWithASubtitleStillMatches() {
-        // Real data: Jellyfin reports "Arcane: League of Legends", the share says
-        // "Arcane".
         let jellyfin = episode("jf-1", series: "Arcane: League of Legends",
                                season: 1, number: 9, account: "jellyfin",
                                ids: ["Imdb": "tt15496440"])
@@ -182,8 +164,6 @@ final class EpisodeOrphanMergeTests: XCTestCase {
     }
 
     func testAPrefixPairThatBothCarryIDsIsStillNotGuessed() {
-        // "Star Trek" and "Star Trek Discovery" are prefix-compatible, so an
-        // id-less orphan must not be dropped into one of them at random.
         let trek = episode("jf-1", series: "Star Trek", season: 1, number: 1,
                            account: "jellyfin", ids: ["Imdb": "tt0060028"])
         let disco = episode("jf-2", series: "Star Trek: Discovery", season: 1, number: 1,

@@ -11,13 +11,7 @@ final class SyncRecordMapTests: XCTestCase {
             SyncRecordKey(kind: .profile, id: "com.plozz.profile.default"),
             SyncRecordKey(kind: .membership, id: "P1"),
             SyncRecordKey(kind: .setting, id: "P1", subkey: "com.plozz.appTheme"),
-            // A setting base key that itself contains dots must survive.
             SyncRecordKey(kind: .setting, id: "P1", subkey: "com.plozz.homeLayout.v2"),
-            // Media-share account ids are structured strings that CONTAIN COLONS
-            // (see MediaShareAccountConfigurationService.filesystemID/smbID), so a
-            // descriptor record name has extra colons. These must round-trip or the
-            // receiving device silently drops the share's descriptor (it never appears
-            // in "servers from your other devices" / the detected-setup page).
             SyncRecordKey(kind: .descriptor, id: "share:nfs://192.168.1.5:2049/export#guest"),
             SyncRecordKey(kind: .descriptor, id: "share:host.local/movies#brandon"),
             SyncRecordKey(kind: .removal, id: "share:smb://nas:445/media#guest"),
@@ -36,8 +30,6 @@ final class SyncRecordMapTests: XCTestCase {
         XCTAssertNil(SyncRecordKey.parse(":acct"))              // empty kind
     }
 
-    /// A colon-bearing id (media share) parses to the WHOLE remainder as the id, for
-    /// non-setting kinds — the previous parser rejected these, dropping the record.
     func testRecordKeyColonBearingIDIsWholeRemainder() {
         let parsed = SyncRecordKey.parse("descriptor:share:nfs://host:2049/x#u")
         XCTAssertEqual(parsed?.kind, .descriptor)
@@ -79,12 +71,11 @@ final class SyncRecordMapTests: XCTestCase {
         XCTAssertEqual(ProfileSyncDTO(profile: dto.merged(into: local)), dto)
         XCTAssertEqual(dto.merged(into: local).avatarImageURL, local.avatarImageURL)
 
-        // A peer that hasn't refreshed yet renders the public photo immediately.
         let peer = dto.makeProfile()
         XCTAssertEqual(peer.avatarImageURL, "https://plex.tv/users/kid/avatar")
         XCTAssertEqual(ProfileSyncDTO(profile: peer), dto)
 
-        // An older peer drops the source but echoes the photo instead of erasing it.
+        // Older peers echo the avatar photo without its source.
         var echo = dto
         echo.avatarPhotoSource = nil
         let adopted = echo.merged(into: local)
@@ -111,7 +102,6 @@ final class SyncRecordMapTests: XCTestCase {
     func testProfileDTOExcludesDeviceLocalFields() {
         var p = Profile(name: "Kid", avatarSymbol: "star.fill", colorIndex: 3,
                         avatarEmoji: "🦊", avatarEmojiColorIndex: 7)
-        // Set device-local fields that MUST NOT sync.
         p.linkedAccountID = "acct-9"
         p.plexHomeUserID = "home-1"
         p.plexHomeUserAccountID = "plex-acct"
@@ -127,9 +117,6 @@ final class SyncRecordMapTests: XCTestCase {
     }
 
     func testProfileDTOCanonicalCaptureAfterApplyIsIdentity() {
-        // The core invariant: canonicalCapture(exactApply(record)) == record.value.
-        // Applying a DTO to an existing profile (preserving device-local fields) and
-        // re-capturing must yield byte-identical canonical bytes.
         var local = Profile(id: "P1", name: "Old", avatarSymbol: "person.fill", colorIndex: 0)
         local.plexHomeUserID = "home-xyz"       // device-local, must be preserved + ignored
         local.seerrUserID = 5
@@ -141,13 +128,11 @@ final class SyncRecordMapTests: XCTestCase {
             avatarImageURL: "http://x/y.jpg", avatarEmoji: "🎉", avatarEmojiColorIndex: 2))
         let incomingBytes = CanonicalJSON.encode(incoming)!
 
-        // Exact apply → merge into local (preserving device-local fields).
         let applied = incoming.merged(into: local)
         XCTAssertEqual(applied.plexHomeUserID, "home-xyz", "device-local field lost on apply")
         XCTAssertEqual(applied.seerrUserID, 5)
         XCTAssertEqual(applied.seerrServerIdentity, local.seerrServerIdentity)
 
-        // Re-capture the DTO from the applied profile → must equal what we received.
         let recaptured = CanonicalJSON.encode(ProfileSyncDTO(profile: applied))!
         XCTAssertEqual(recaptured, incomingBytes, "capture(apply(x)) != x — would clobber peers")
     }
@@ -158,7 +143,6 @@ final class SyncRecordMapTests: XCTestCase {
         let a = CanonicalJSON.encode(ProfileSyncDTO(profile: p))!
         let b = CanonicalJSON.encode(ProfileSyncDTO(profile: p))!
         XCTAssertEqual(a, b, "canonical encoding is not deterministic")
-        // Decodes back to an equal DTO.
         let decoded = CanonicalJSON.decode(ProfileSyncDTO.self, from: a)
         XCTAssertEqual(decoded, ProfileSyncDTO(profile: p))
     }
@@ -174,8 +158,6 @@ final class SyncRecordMapTests: XCTestCase {
         XCTAssertFalse(json.lowercased().contains("api_key"))
     }
 
-    /// Applying a stripped DTO must preserve THIS device's local tokenized URL (so the
-    /// image keeps rendering) while capture re-strips it — keeping capture==apply.
     func testMergePreservesLocalTokenWhileCaptureStaysStripped() {
         let tokenized = "https://media.example.com/Users/u/Images/Primary?api_key=SECRETTOKEN"
         let stripped = SyncURLSanitizer.sanitize(string: tokenized)
@@ -183,7 +165,6 @@ final class SyncRecordMapTests: XCTestCase {
                             avatarImageURL: tokenized)
         local.plexHomeUserID = "home-1"
 
-        // Peer sends the (already-stripped) DTO for the same resource.
         var remote = local
         remote.avatarImageURL = stripped
         remote.plexHomeUserID = nil
@@ -193,14 +174,11 @@ final class SyncRecordMapTests: XCTestCase {
         XCTAssertEqual(applied.avatarImageURL, tokenized, "local token must be preserved for rendering")
         XCTAssertEqual(applied.plexHomeUserID, "home-1", "device-local field lost")
 
-        // Re-capture is byte-identical to what we received (no clobber loop).
         let recaptured = CanonicalJSON.encode(ProfileSyncDTO(profile: applied))!
         XCTAssertEqual(recaptured, CanonicalJSON.encode(dto)!, "capture(apply) != x with tokenized local avatar")
     }
 
     func testDescriptorStripsTokenAndPreservesSemantics() {
-        // A descriptor carrying a tokenized avatar URL (as a signed-in Jellyfin
-        // account would produce) must never serialize the token.
         let tokenized = SyncedAccountDescriptor(
             id: "A1", provider: .jellyfin, serverID: "s1", serverName: "Home",
             userID: "u1", userName: "User",
@@ -210,7 +188,6 @@ final class SyncRecordMapTests: XCTestCase {
         let json = String(decoding: CanonicalJSON.encode(clean)!, as: UTF8.self)
         XCTAssertFalse(json.contains("SECRETTOKEN"), "descriptor avatar token leaked")
         XCTAssertFalse(json.contains("T0K3N"), "descriptor candidate-URL token leaked")
-        // Semantic identity intact.
         XCTAssertEqual(clean.serverName, "Home")
         XCTAssertEqual(clean.userID, "u1")
     }
@@ -218,8 +195,6 @@ final class SyncRecordMapTests: XCTestCase {
     // MARK: C5 capture fallback (out-of-order vs deletion)
 
     func testFallbackBackfillsNotYetHydratedChildren() {
-        // Profile P2 hasn't hydrated (absent from both live and the profile fallback),
-        // but its setting arrived earlier → keep it so we don't spuriously delete it.
         let live: [SyncRecordID: Data] = ["profile:P1": Data("p1".utf8)]
         let fallback: [SyncRecordID: Data] = [
             "profile:P1": Data("p1".utf8),
@@ -232,9 +207,6 @@ final class SyncRecordMapTests: XCTestCase {
     }
 
     func testFallbackDoesNotResurrectDeletedProfileChildren() {
-        // Profile P2 was synced (present in fallback) and is being deleted locally
-        // (absent from live + localProfileIDs). Its children must NOT be back-filled,
-        // so they delete too (no iCloud orphans).
         let live: [SyncRecordID: Data] = ["profile:P1": Data("p1".utf8)]
         let fallback: [SyncRecordID: Data] = [
             "profile:P1": Data("p1".utf8),
@@ -256,11 +228,9 @@ final class SyncRecordMapTests: XCTestCase {
     }
 
     func testMergeSanitizesTokenizedIncomingURL() {
-        // A peer / older app version sends a tokenized avatar URL; apply must strip it.
         let tokenized = "https://media.example.com/Users/u/Images/Primary?api_key=SECRETTOKEN"
         var remote = Profile(id: "P1", name: "Kid", avatarSymbol: "star.fill", colorIndex: 1)
         remote.avatarImageURL = tokenized
-        // Bypass init(profile:) sanitization to simulate a raw record from the wire.
         var dto = ProfileSyncDTO(profile: remote)
         dto.avatarImageURL = tokenized
 
@@ -271,14 +241,11 @@ final class SyncRecordMapTests: XCTestCase {
     }
 
     func testStableDescriptorBytesSanitizesLegacyFallback() {
-        // A legacy fallback descriptor with a token in candidateBaseURLs must NOT be
-        // reused verbatim — the returned bytes must be stripped.
         let legacy = SyncedAccountDescriptor(
             id: "A1", provider: .jellyfin, serverID: "s1", serverName: "Home",
             userID: "u1", userName: "User",
             candidateBaseURLs: [URL(string: "http://h:8096?X-Plex-Token=T0K3N")!])
         let fallback = CanonicalJSON.encode(legacy)!
-        // The live (sanitized) descriptor is semantically equal.
         let live = legacy.sanitizingURLs()
         let bytes = AppStateStableDescriptorShim.stableDescriptorBytes(live, fallback: fallback)!
         let json = String(decoding: bytes, as: UTF8.self)
@@ -286,8 +253,6 @@ final class SyncRecordMapTests: XCTestCase {
     }
 }
 
-/// Mirror of the app models' `stableDescriptorBytes` so the pure logic is unit-tested
-/// (the app-layer copies are identical and covered by build + this shim).
 enum AppStateStableDescriptorShim {
     static func stableDescriptorBytes(_ d: SyncedAccountDescriptor, fallback: Data?) -> Data? {
         if let fallback,

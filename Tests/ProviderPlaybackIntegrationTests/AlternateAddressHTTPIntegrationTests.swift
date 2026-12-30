@@ -9,7 +9,6 @@ import ProviderSilo
 import XCTest
 @testable import TestSupportNetworking
 
-/// Controlled provider contracts over real TCP/URLSession, not live upstream servers.
 @MainActor
 final class AlternateAddressHTTPIntegrationTests: XCTestCase {
     func testJellyfinColdAndWarmFallbackWithProxyPaths() async throws {
@@ -299,7 +298,6 @@ final class AlternateAddressHTTPIntegrationTests: XCTestCase {
             let resolver = ServerAddressResolver(baseURL: first, alternatives: [second]) { url in
                 _ = try await http.send(Endpoint(path: "/probe", redirectPolicy: .sameOrigin), baseURL: url)
             }
-            // Confirm the challenged endpoint independently of probe scheduling.
             let selected = try await resolver.resolved(excluding: second)
             XCTAssertEqual(selected, first)
             let routed = ServerAddressHTTPClient(wrapped: http, resolver: resolver)

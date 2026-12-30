@@ -4,8 +4,6 @@ import struct AetherEngine.SubtitleCue
 import EngineTransport
 import XCTest
 
-/// Aether's `\an`/`\pos` placement and colour runs reach Plozz's cue model
-/// instead of being flattened to plain text.
 @MainActor
 final class PlozzigenCueBridgeTests: XCTestCase {
     private func decode(_ body: SubtitleCue.Body, alignment: Int? = nil, position: CGPoint? = nil) throws -> SubtitleText {

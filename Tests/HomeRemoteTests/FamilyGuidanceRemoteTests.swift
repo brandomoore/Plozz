@@ -164,7 +164,6 @@ final class FamilyGuidanceRemoteTests: XCTestCase {
         app.launchArguments = ["--detail-information-fixture", "--detail-cast-crew"]
         app.launch()
         defer { app.terminate() }
-        // The circular control exposes its final caption as the focused AX node.
         let first = app.buttons["Director"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 15))
         XCTAssertTrue(isFocused(first), app.debugDescription)
@@ -410,7 +409,6 @@ final class FamilyGuidanceRemoteTests: XCTestCase {
         for frame in [yearFrame, directorsFrame] {
             let region = frame.insetBy(dx: -10, dy: -10)
             let change = try changedPixelFraction(before, after, frame: region, app: app)
-            // A native rim changes a perimeter, not a fixed percentage of a large text area.
             let minimumChange = 0.5 * (region.width + region.height) / (region.width * region.height)
             XCTAssertGreaterThan(change, minimumChange, "Logical focus without a visible highlight is not sufficient.")
         }
@@ -925,7 +923,6 @@ final class FamilyGuidanceRemoteTests: XCTestCase {
         XCTAssertEqual(first.count, second.count)
         guard first.count == second.count, !first.isEmpty else { return 0 }
         let changed = stride(from: 0, to: first.count, by: 4).filter { offset in
-            // Native glass on a light backdrop can lift each channel by only 4-5 steps.
             (0..<3).reduce(0) { $0 + abs(Int(first[offset + $1]) - Int(second[offset + $1])) } > 12
         }.count
         return Double(changed) / Double(first.count / 4)

@@ -8,8 +8,8 @@ enum PublicMetaDBLiveKeyboard {
         case unreachableKey
     }
 
-    // typeText records a prefix even for secure fields. Use ordinary remote events
-    // without putting credential characters in XCTest query/action arguments.
+    // XCTest logs a prefix of `typeText` input even for secure fields, so enter credentials
+    // with remote events.
     static func enter(_ text: String, in keyboard: XCUIElement) throws {
         let navigation = try Navigation(keyboard)
         for character in text {
@@ -54,7 +54,6 @@ enum PublicMetaDBLiveKeyboard {
             }
             if onlyIfUnselected && keys[target].selected { return }
             for _ in 0..<40 {
-                // tvOS exposes focus on the keyboard; its focused key is enlarged.
                 guard keyboard.keys.element(boundBy: current).frame.height > 70 else {
                     throw Failure.unexpectedLayout
                 }

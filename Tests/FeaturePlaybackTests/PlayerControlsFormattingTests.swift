@@ -2,9 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeaturePlayback
 
-/// Tests the pure subtitle-style label formatters extracted from
-/// `PlayerControls`. These pin the human-readable readouts (precise positions,
-/// signed offsets, preset color names, edge summary) that the style rows show.
 final class PlayerControlsFormattingTests: XCTestCase {
     func testSubtitleFontPickerGroupsSimilarFacesAfterTheDefault() {
         XCTAssertEqual(SubtitleFontFamily.allCases, [
@@ -104,8 +101,6 @@ final class PlayerControlsFormattingTests: XCTestCase {
 
     func testHorizontalOffsetLabelWordsDirection() {
         XCTAssertEqual(String(localized: PlayerControlsFormatting.hOffsetLabel(0)), "Centre")
-        // Interpolated resources carry placeholders, so the resource itself never
-        // equals the finished sentence — render it before comparing.
         XCTAssertEqual(String(localized: PlayerControlsFormatting.hOffsetLabel(20)), "Right 20%")
         XCTAssertEqual(String(localized: PlayerControlsFormatting.hOffsetLabel(-15)), "Left 15%")
     }

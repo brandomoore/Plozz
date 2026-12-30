@@ -28,7 +28,6 @@ struct TrackerHistoryImportFixture: View {
         .sheet(isPresented: $comparing) {
             VStack(alignment: .leading, spacing: 8) {
                 #if os(tvOS)
-                // Keep fixture actions out of the Down path to offscreen Settings rows.
                 if testsOngoingSync { fixtureControls }
                 #endif
                 NavigationStack {

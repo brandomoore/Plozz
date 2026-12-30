@@ -14,9 +14,6 @@ final class SyncPairingSASTests: XCTestCase {
     }
 
     func testSubstitutedKeyYieldsDifferentCode() {
-        // The receiver's SAS is computed from its REAL key; a MITM makes the guest
-        // compute from the ATTACKER's key. The two codes must differ so the human
-        // catches it. (Astronomically unlikely 1e-6 accidental collision aside.)
         let hn = SyncPairingSAS.makeNonce(), gn = SyncPairingSAS.makeNonce()
         let real = SyncPairingSAS.code(hostPublicKey: hostKey, hostNonce: hn, guestNonce: gn, ceremonyID: "c")
         let attackerKey = SyncPairingIdentity().publicKeyData

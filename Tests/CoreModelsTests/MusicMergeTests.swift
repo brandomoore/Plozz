@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests for the unified, de-duplicated music library seam — the single place
-/// that decides "same release across servers" and merges per-source lists into
-/// one combined list while preserving provenance.
 final class MusicMergeTests: XCTestCase {
 
     // MARK: Identity normalization
@@ -76,7 +73,6 @@ final class MusicMergeTests: XCTestCase {
                                 lastPlayedAt: now)
         let mid = MusicAlbum(id: "mid", title: "Mid", artistName: "C", sourceAccountID: "jf",
                              lastPlayedAt: now.addingTimeInterval(-500))
-        // A duplicate of `newest` from the other server, played slightly earlier.
         let newestDup = MusicAlbum(id: "new-dup", title: "new", artistName: "b", sourceAccountID: "jf",
                                    lastPlayedAt: now.addingTimeInterval(-10))
 

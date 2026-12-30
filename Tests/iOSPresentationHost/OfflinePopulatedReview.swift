@@ -11,7 +11,6 @@ import UIKit
 @testable import AppRuntime
 @testable import AppShelliOS
 
-/// Populates the ordinary durable download path, not a replacement browsing UI.
 @MainActor
 enum OfflinePopulatedReview {
     static let accountID = "offline-review-jellyfin"

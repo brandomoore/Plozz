@@ -224,8 +224,6 @@ final class LibraryBrowseViewModelTests: XCTestCase {
                 let optimistic = MediaItemMutation(
                     itemIDs: ["show"], scopedItemIDs: ["a:show"], played: played, item: item)
                 vm.applyWatchedState(optimistic)
-                // Negative observation window: the server deliberately still has
-                // pre-write state, so no count-only refresh may run yet.
                 try await Task.sleep(for: .milliseconds(100))
                 XCTAssertEqual(provider.requestedPages.count, requests)
                 XCTAssertEqual(slot.item?.isPlayed, played)
@@ -300,7 +298,6 @@ final class LibraryBrowseViewModelTests: XCTestCase {
         let (vm, provider) = makeVM(itemCount: 100, pageSize: 10)
         await vm.loadFirstPage()
 
-        // A cell in the third page (indices 20..29) appears.
         await vm.itemAppeared(at: 20)
 
         XCTAssertNotNil(vm.item(at: 20))
@@ -314,7 +311,6 @@ final class LibraryBrowseViewModelTests: XCTestCase {
         let (vm, provider) = makeVM(itemCount: 100, pageSize: 10)
         await vm.loadFirstPage()
 
-        // Index 5 is in the back half of page 0, so page 1 is prefetched.
         await vm.itemAppeared(at: 5)
 
         await waitUntil("Expected prefetch of page 1") {
@@ -330,8 +326,6 @@ final class LibraryBrowseViewModelTests: XCTestCase {
         let (vm, provider) = makeVM(itemCount: 100, pageSize: 10)
         await vm.loadFirstPage()
 
-        // Index 1 is in the front half of page 0; nothing new is fetched
-        // (page 0 already loaded).
         await vm.itemAppeared(at: 1)
 
         XCTAssertEqual(provider.requestedPages.count, 1)
@@ -381,9 +375,6 @@ final class LibraryBrowseViewModelTests: XCTestCase {
         let (vm, provider) = makeVM(itemCount: 200, pageSize: 10)
         await vm.loadFirstPage()
 
-        // A rail jump to a deep letter should proactively load the landing page
-        // (index 100 -> startIndex 100) plus the following page (110), which
-        // covers the rest of the viewport, without waiting for cells to appear.
         vm.prepareJump(toIndex: 100)
 
         await waitUntil("Expected jump target + next page to load ahead of cell appearance") {
@@ -495,13 +486,11 @@ final class LibraryBrowseViewModelTests: XCTestCase {
         provider.failAtStartIndex = 20
         await vm.itemAppeared(at: 20)
 
-        // First page survives; the failure is surfaced separately.
         XCTAssertNotNil(vm.item(at: 0))
         XCTAssertNil(vm.item(at: 20))
         XCTAssertEqual(vm.pageError, .serverUnreachable)
         XCTAssertEqual(vm.state.value, 100)
 
-        // The failed page is not marked loaded, so a reappear retries it.
         await vm.itemAppeared(at: 20)
         XCTAssertNotNil(vm.item(at: 20))
         XCTAssertNil(vm.pageError)
@@ -530,7 +519,6 @@ final class LibraryBrowseViewModelTests: XCTestCase {
         await vm.setSort(newSort)
 
         XCTAssertEqual(vm.sort, newSort)
-        // Paging restarts: only the first page is loaded again under the new sort.
         XCTAssertEqual(vm.loadedCount, 10)
         XCTAssertNil(vm.item(at: 20), "Previously loaded later pages are cleared on re-sort")
         let lastRequest = provider.requestedPages.last
@@ -557,7 +545,6 @@ final class LibraryBrowseViewModelTests: XCTestCase {
         let vm = LibraryBrowseViewModel(provider: provider, containerID: "lib1", containerKind: .movie, defaults: defaults, initialContentMode: .titles)
         await vm.setSort(chosen)
 
-        // A fresh Browse model for the same library restores its choice.
         let restored = LibraryBrowseViewModel(provider: provider, containerID: "lib1", containerKind: .movie, defaults: defaults, initialContentMode: .titles)
         XCTAssertEqual(restored.sort, chosen)
 
@@ -569,12 +556,6 @@ final class LibraryBrowseViewModelTests: XCTestCase {
 
     // MARK: - reappearing must not reload
 
-    /// SwiftUI cancels a `.task` when its view is covered by a push and runs it
-    /// again on reappear, so a grid's load task fires every time the user returns
-    /// from a detail page. Reloading there re-entered `.loading` and cleared the
-    /// slots, which swapped the grid for a spinner, destroyed the `ScrollView`,
-    /// and dropped the user back at the top of a library they had scrolled deep
-    /// into. tvOS guarded this inline; iOS did not.
     func testReappearingDoesNotRefetchAnAlreadyLoadedLibrary() async {
         let (vm, provider) = makeVM(itemCount: 100, pageSize: 10)
         await vm.loadFirstPage()
@@ -589,7 +570,6 @@ final class LibraryBrowseViewModelTests: XCTestCase {
         XCTAssertNotNil(vm.item(at: 50), "already-loaded pages survive the reappear")
     }
 
-    /// The guard must not stop the FIRST load, or a grid would never populate.
     func testFirstAppearanceStillLoads() async {
         let (vm, provider) = makeVM(itemCount: 20, pageSize: 10)
 
@@ -599,8 +579,6 @@ final class LibraryBrowseViewModelTests: XCTestCase {
         XCTAssertEqual(provider.requestedPages.count, 1)
     }
 
-    /// A failed load is worth retrying when the user comes back — bouncing out and
-    /// in is a reasonable way to ask again, and there is no content to lose.
     func testAFailedLibraryRetriesOnReappear() async {
         let (vm, provider) = makeVM(itemCount: 10, pageSize: 10)
         provider.failAtStartIndex = 0

@@ -2,8 +2,6 @@ import CoreModels
 import XCTest
 @testable import MediaDownloads
 
-/// Download management keeps separate files independent; playback can prefer
-/// one of these copies without requiring the selected server version on disk.
 final class VersionScopedDownloadTests: XCTestCase {
     private func makeRegistry() -> DownloadedMediaRegistry {
         DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore())
@@ -56,7 +54,6 @@ final class VersionScopedDownloadTests: XCTestCase {
         XCTAssertEqual(found?.identityKey, hd.identityKey)
     }
 
-    /// Download controls must allow another version to be saved separately.
     func testUndownloadedVersionReportsNoLocalCopy() async throws {
         let registry = makeRegistry()
         let identity = DownloadTestFactory.imdbIdentity("tt1375666")
@@ -75,8 +72,6 @@ final class VersionScopedDownloadTests: XCTestCase {
         )
     }
 
-    /// "Is this title available offline at all?" must still see version-scoped
-    /// copies, otherwise download badges and the offline library go blank.
     func testAnyVersionLookupStillFindsAVersionScopedDownload() async throws {
         let registry = makeRegistry()
         let identity = DownloadTestFactory.imdbIdentity("tt1375666")
@@ -90,7 +85,6 @@ final class VersionScopedDownloadTests: XCTestCase {
         XCTAssertEqual(found?.identityKey, uhd.identityKey)
     }
 
-    /// Records with no version concept keep their historic un-suffixed key.
     func testVersionlessRecordsKeepTheirOriginalKey() {
         let identity = DownloadTestFactory.imdbIdentity("tt1375666")
         XCTAssertEqual(

@@ -74,7 +74,6 @@ struct GuideNavigationFixture: View {
                     end: now.addingTimeInterval(boundaries[index + 1])
                 ))
             }
-            // Hourly listings past the guide's first six hours.
             for hour in 0..<42 {
                 programs.append(LiveTVPrototypeProgram(
                     id: "later-\(row)-\(hour)", channelID: channels[row].id,

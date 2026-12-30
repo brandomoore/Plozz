@@ -136,8 +136,6 @@ final class TrailerFullscreenRemoteTests: XCTestCase {
         }
     }
 
-    // The transport stays mounted at zero opacity. The video fixture is solid
-    // gray, so its lower third only contains bright text when controls render.
     private func hasVisibleTransport(in app: XCUIApplication) -> Bool {
         guard let image = app.screenshot().image.cgImage,
               let region = image.cropping(to: CGRect(

@@ -66,7 +66,8 @@ class PackageStorageTests(unittest.TestCase):
 
     def test_checkout_missing_a_pinned_commit_is_allowed_to_update(self) -> None:
         with tempfile.TemporaryDirectory(prefix="plozz-package-storage-", dir=ROOT / ".build") as temp:
-            repository = Path(temp) / "writer/repositories/Engine-1234"
+            writer, cache = Path(temp) / "writer", Path(temp) / "cache"
+            repository = writer / "repositories/Engine-1234"
             repository.mkdir(parents=True)
 
             def git(*arguments: str) -> str:
@@ -77,16 +78,22 @@ class PackageStorageTests(unittest.TestCase):
 
             git("init", "-q")
             git("commit", "-q", "--allow-empty", "-m", "pinned")
-            for revision, expected in ((git("rev-parse", "HEAD"), True), ("0" * 39 + "1", False)):
+            pinned = git("rev-parse", "HEAD")
+            cases = [(pinned, True, writer), ("0" * 39 + "1", False, writer),
+                     (pinned, True, Path(temp) / "new"), ("0" * 39 + "1", False, Path(temp) / "new")]
+            for revision, expected, checkout in cases:
+                if checkout != writer and not cache.exists():
+                    shutil.copytree(writer, cache)
                 resolved = Path(temp) / "Package.resolved"
                 resolved.write_text(json.dumps({"pins": [
                     {"location": "https://example.com/o/Engine.git", "state": {"revision": revision}}
                 ]}))
                 arguments = subprocess.run(
                     ["/bin/bash", "-c", "source tools/lib/swift-package-storage.sh; "
-                     f"configure_plozz_package_resolution {str(repository.parents[1])!r}; "
+                     f"configure_plozz_package_resolution {str(checkout)!r}; "
                      "printf '%s\\n' \"${PACKAGE_RESOLUTION_ARGS[@]}\""],
-                    cwd=ROOT, env=dict(os.environ, PLOZZ_PACKAGE_RESOLVED=str(resolved)),
+                    cwd=ROOT, env=dict(os.environ, PLOZZ_PACKAGE_RESOLVED=str(resolved),
+                                       PLOZZ_PACKAGE_CACHE_PATH=str(cache)),
                     text=True, capture_output=True, check=True,
                 ).stdout.split()
                 self.assertEqual("-skipPackageUpdates" in arguments, expected)

@@ -239,8 +239,6 @@ final class PlayerGestureInteractionTests: XCTestCase {
         let upper = origin.withOffset(CGVector(dx: frame.midX, dy: frame.minY + frame.height * 0.25))
         let lower = origin.withOffset(CGVector(dx: frame.midX, dy: frame.minY + frame.height * 0.75))
         let below = origin.withOffset(CGVector(dx: frame.midX, dy: frame.maxY + 28))
-        // Prepare coordinates before revealing the 1.2-second HUD so accessibility
-        // snapshots cannot consume its lifetime before the direct contact.
         revealStart.press(forDuration: 0.05, thenDragTo: revealEnd)
         upper.tap()
         try assertLevel(0.75)
@@ -315,7 +313,8 @@ final class PlayerGestureInteractionTests: XCTestCase {
             Double(label.replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespaces)),
             file: file, line: line
         )
-        // UIKit's pan translation excludes the initial recognition slop.
+        // UIKit excludes the movement needed to recognize a pan from its reported
+        // translation.
         XCTAssertEqual(percent / 100, min(max(expected, 0), 1), accuracy: 0.04, file: file, line: line)
         XCTAssertEqual(meter.frame.width, 44, accuracy: 1, file: file, line: line)
         XCTAssertEqual(meter.frame.height, 156, accuracy: 1, file: file, line: line)

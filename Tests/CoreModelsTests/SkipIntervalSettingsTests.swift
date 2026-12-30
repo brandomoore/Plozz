@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Covers the per-profile skip-interval settings: defaults, round-tripping,
-/// upgrade-safe decoding when the fields are absent from older payloads, and
-/// per-profile independence.
 final class SkipIntervalSettingsTests: XCTestCase {
 
     private func makeDefaults() -> (UserDefaults, String) {
@@ -31,7 +28,6 @@ final class SkipIntervalSettingsTests: XCTestCase {
         XCTAssertEqual(SkipInterval.ten.backwardSymbol, "gobackward.10")
         XCTAssertEqual(SkipInterval.thirty.forwardSymbol, "goforward.30")
         XCTAssertEqual(SkipInterval.five.backwardSymbol, "gobackward.5")
-        // 3s has no numbered SF Symbol — falls back to the plain glyph.
         XCTAssertEqual(SkipInterval.three.forwardSymbol, "goforward")
         XCTAssertEqual(SkipInterval.three.backwardSymbol, "gobackward")
     }
@@ -56,7 +52,6 @@ final class SkipIntervalSettingsTests: XCTestCase {
         let loaded = store.load()
         XCTAssertEqual(loaded.skipForwardInterval, .thirty)
         XCTAssertEqual(loaded.skipBackwardInterval, .five)
-        // Unrelated fields stay intact
         XCTAssertEqual(loaded.skipIntros, PlaybackSettings.default.skipIntros)
         XCTAssertTrue(loaded.syncWatchAcrossServers)
     }
@@ -94,13 +89,11 @@ final class SkipIntervalSettingsTests: XCTestCase {
         guestSettings.jumpWithoutShowingControls = false
         guest.save(guestSettings)
 
-        // Guest has custom intervals
         let loadedGuest = guest.load()
         XCTAssertEqual(loadedGuest.skipForwardInterval, .sixty)
         XCTAssertEqual(loadedGuest.skipBackwardInterval, .fifteen)
         XCTAssertFalse(loadedGuest.jumpWithoutShowingControls)
 
-        // Primary is unaffected (still defaults)
         let loadedPrimary = primary.load()
         XCTAssertEqual(loadedPrimary.skipForwardInterval, .ten)
         XCTAssertEqual(loadedPrimary.skipBackwardInterval, .ten)

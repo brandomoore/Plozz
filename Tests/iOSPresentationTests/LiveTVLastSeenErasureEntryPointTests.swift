@@ -9,12 +9,8 @@ import XCTest
 @testable import AppShelliOS
 @testable import FeatureLiveTVCore
 
-/// Destructive LOCAL fixture: opt-in only, on a newly created, signed-out simulator.
-/// The runner must create a new device, select only this suite, disable parallel
-/// workers, and forward that device's UDID. Never run on a reused simulator.
-/// Set TEST_RUNNER_PLOZZ_IOS_ERASURE_FIXTURE=fresh-owned-sandbox and
-/// TEST_RUNNER_PLOZZ_IOS_ERASURE_FIXTURE_SIMULATOR_ID=<new device UDID> on
-/// xcodebuild. Use Debug and the ad-hoc-signed PlozziOSPresentationTests host.
+/// This fixture erases local data, so run it alone on a fresh, signed-out simulator with parallel
+/// workers disabled.
 @MainActor
 final class LiveTVLastSeenErasureEntryPointTests: XCTestCase {
     func testFirstRunResetErasesSnapshotsAndEvictedPreResetProfileKeys() async throws {
@@ -34,8 +30,6 @@ final class LiveTVLastSeenErasureEntryPointTests: XCTestCase {
     func testHouseholdErasureErasesSnapshotsAndKeysBeforeFailingFirstRunReset() async throws {
         let fixture = try await makeFixture()
         let oldProfileIDs = fixture.app.profiles.profiles.map(\.id)
-        // Prevent the second cleanup in resetToFirstRunForDebugging from masking
-        // a missing erase in performCloudSyncErasure. No accounts/providers exist.
         fixture.accountSecrets.rejectAccountRosterRemoval = true
         fixture.app.cloudServerErasureForTesting = { .completed }
 
@@ -107,7 +101,6 @@ final class LiveTVLastSeenErasureEntryPointTests: XCTestCase {
     private func makeFixture() async throws -> LastSeenErasureFixture {
         try requireOwnedSimulator()
         let directory = try XCTUnwrap(LiveTVLastSeenStore.defaultDirectory())
-        // Refuse existing snapshots rather than clearing a potentially reused host.
         if FileManager.default.fileExists(atPath: directory.path) {
             let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
             guard files.isEmpty else { throw FixtureError.nonemptySnapshotDirectory }
@@ -132,8 +125,6 @@ final class LiveTVLastSeenErasureEntryPointTests: XCTestCase {
             app: app, accountSecrets: accountSecrets, directory: directory,
             profileIDs: [active.id, evicted.id]
         )
-        // Teardown is registered before any snapshot/key mutation. It removes only
-        // this fixture's explicitly named keys/files, not a whole keychain service.
         addTeardownBlock { @MainActor in
             try fixture.removeOwnedData()
             defaults.removePersistentDomain(forName: suite)
@@ -187,8 +178,6 @@ private final class LastSeenErasureFixture {
     let accountSecrets: ErasureAccountSecrets
     let directory: URL
     let profileIDs: [String]
-    // Deliberately use the REAL catalog service, not the sources or accounts
-    // service: removing source credentials alone must not satisfy these tests.
     let catalogSecrets = LiveTVSourceStorage.catalogSecrets()
     let unrelatedKey = "erasure-fixture.unrelated." + UUID().uuidString
     private let unrelatedValue = "fixture-catalog-key-must-survive"
@@ -219,7 +208,6 @@ private final class LastSeenErasureFixture {
             XCTAssertNil(try catalogSecrets.readString(for: keyName(profileID)))
             let store = LiveTVLastSeenStore(profileID: profileID, secureStore: catalogSecrets)
             await store.save(snapshot)
-            // A rejected/failed save must not produce a vacuous erasure pass.
             let loaded = await store.load()
             XCTAssertEqual(loaded, snapshot)
             let key = try XCTUnwrap(catalogSecrets.readString(for: keyName(profileID)))
@@ -227,8 +215,8 @@ private final class LastSeenErasureFixture {
             XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL(profileID).path))
         }
         retainedFileBytes = try Data(contentsOf: fileURL(profileIDs[0]))
-        // Cache eviction leaves its catalog key behind. Only the PRE-reset roster
-        // can find this key; enumerating remaining .bin files cannot recover it.
+        // Evicting a cache file leaves its catalog key behind, so only the pre-reset roster
+        // can identify that key.
         try FileManager.default.removeItem(at: fileURL(profileIDs[1]))
         try catalogSecrets.setString(unrelatedValue, for: unrelatedKey)
         try assertRetained()
@@ -270,9 +258,6 @@ private final class LastSeenErasureFixture {
     private func fileURL(_ profileID: String) -> URL { directory.appendingPathComponent(digest(profileID) + ".bin") }
 }
 
-/// Real AccountStore backend with a narrowly armed failure at its clearAll
-/// boundary. This keeps the cloud-call-site regression independent of the later
-/// first-run cleanup, while exercising real snapshot files and catalog keys.
 private final class ErasureAccountSecrets: SecureStore, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: String] = [:]

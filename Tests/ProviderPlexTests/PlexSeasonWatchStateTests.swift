@@ -3,17 +3,8 @@ import CoreModels
 import CoreNetworking
 @testable import ProviderPlex
 
-/// Watch state on **season containers**.
-///
-/// Plex never increments `viewCount` on a container — a series or a season
-/// expresses progress through `leafCount` / `viewedLeafCount`. The mapper applied
-/// that rule to `.series` only, so every *season* reported unplayed no matter how
-/// much of it had been watched.
-///
-/// That is load-bearing rather than cosmetic: anything asking "which season is
-/// the viewer on" resolves over the season containers, so with none of them ever
-/// played the answer was always "the first unwatched one" — i.e. Season 1. A Plex
-/// show watched into Season 5 opened on Season 1.
+/// Plex reports series and season progress through `viewedLeafCount` and `leafCount`, not
+/// `viewCount`.
 final class PlexSeasonWatchStateTests: XCTestCase {
     private func makeSession() -> UserSession {
         UserSession(
@@ -22,8 +13,6 @@ final class PlexSeasonWatchStateTests: XCTestCase {
         )
     }
 
-    /// Three seasons: S1 fully watched, S2 partly, S3 untouched. No `viewCount`
-    /// anywhere, which is exactly what Plex sends for containers.
     private func makeProvider() -> PlexProvider {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/metadata/9/children", json: """
@@ -69,8 +58,6 @@ final class PlexSeasonWatchStateTests: XCTestCase {
         XCTAssertEqual(s3.unwatchedEpisodeCount, 10)
     }
 
-    /// The bug this fixes, stated as behaviour: with S1 complete and S2 started,
-    /// "which season is the viewer on" must answer S2 — not Season 1.
     func testSeasonsResolveToTheOneBeingWatched() async throws {
         let seasons = try await makeProvider().children(of: "9")
         let inProgress = seasons.first { !$0.isPlayed && $0.hasBeenPlayed }
@@ -81,8 +68,6 @@ final class PlexSeasonWatchStateTests: XCTestCase {
                        "S1 is complete, so the first unwatched season is S2")
     }
 
-    /// A season with no episodes must not read as complete: `viewedLeafCount >=
-    /// leafCount` is trivially true at 0 >= 0.
     func testEmptySeasonIsNotComplete() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/metadata/9/children", json: """
@@ -112,8 +97,6 @@ final class PlexSeasonWatchStateTests: XCTestCase {
         XCTAssertEqual(stub.sentPaths.count, 1, "Reading counts must not enumerate episodes")
     }
 
-    /// Episodes keep resume-ratio progress — the container rule must not leak
-    /// into leaves, which do carry a real runtime.
     func testEpisodeProgressStillUsesResumePosition() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/metadata/s1/children", json: """

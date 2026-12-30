@@ -3,9 +3,6 @@ import Foundation
 import MediaTransportCore
 @testable import MediaTransportFTP
 
-/// In-memory FTP server for hermetic tests: an absolute-path → node map with
-/// ranged reads and change detection, standing in for a real server so the
-/// adapter/filesystem/byte-source path runs without a socket.
 final class FakeFTPServer: @unchecked Sendable {
     struct Node {
         let kind: RemoteFileEntryKind
@@ -17,7 +14,6 @@ final class FakeFTPServer: @unchecked Sendable {
     private let lock = NSLock()
     private var nodes: [String: Node] = [:]
     var connectError: Error?
-    /// Whether the fake server affirms `REST` (seekable). Default true.
     var restartSupported = true
 
     func addDirectory(path: String, mtime: Date? = nil) {
@@ -65,8 +61,6 @@ final class FakeFTPServer: @unchecked Sendable {
     }
 }
 
-/// A ``FTPBackend`` backed by a ``FakeFTPServer``. Each connection shares the
-/// same server instance so per-cursor playback backends see the same files.
 final class FakeFTPBackend: FTPBackend, @unchecked Sendable {
     private let server: FakeFTPServer
 

@@ -3,11 +3,6 @@ import XCTest
 @testable import MediaTransportHTTP
 @testable import TestSupportNetworking
 
-/// Coverage for the `stat` (Depth:0, self-entry-preserving) and bounded
-/// whole-file `GET` surface added for the WebDAV media-transport adapter, plus
-/// a regression test asserting the exact `Authorization` value a bearer
-/// credential sends (locks the real header, which is redacted in tooling
-/// displays and could otherwise silently regress to a literal mask).
 final class WebDAVClientStatAndGetTests: XCTestCase {
     override func tearDown() {
         StubURLProtocol.reset()
@@ -187,7 +182,6 @@ final class WebDAVClientStatAndGetTests: XCTestCase {
         let origin = TransportOrigin(url: URL(string: "https://nas.example.com/")!)!
         let root = WebDAVRoot(origin: origin, normalizedPath: "/dav")
         let url = URL(string: "https://nas.example.com/dav/missing.mkv")!
-        // A multistatus whose only response is a 404 propstat → no usable entry.
         let xml = """
         <D:multistatus xmlns:D="DAV:">
           <D:response>
@@ -328,8 +322,6 @@ final class WebDAVClientStatAndGetTests: XCTestCase {
             )
             XCTFail("expected protocolError")
         } catch let error as TransportError {
-            // Must NOT be .rangeNotSupported — a transient 5xx has to stay
-            // classifiable as a (reconnectable) server error.
             guard case .protocolError(let status, _) = error, status == 503 else {
                 return XCTFail("expected protocolError(503), got \(error)")
             }

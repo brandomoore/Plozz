@@ -2,7 +2,6 @@ import XCTest
 import CoreModels
 @testable import MetadataKit
 
-/// A provider that records how many times it actually ran, to prove caching.
 private final class CountingProvider: MetadataEnrichmentProvider, @unchecked Sendable {
     let id: MetadataSource
     let capabilities: Set<MetadataCapability> = [.canonicalText]
@@ -81,7 +80,6 @@ final class ProviderResultCacheTests: XCTestCase {
     func testNamespaceIsolationBySource() async {
         let cache = ProviderResultCache()
         await cache.store(sourced("a", .tvdb), source: .tvdb, version: 1, requestKey: "k")
-        // A different source with the same request key is a different entry.
         let miss = await cache.cached(source: .tmdb, version: 1, requestKey: "k")
         let hit = await cache.cached(source: .tvdb, version: 1, requestKey: "k")
         XCTAssertNil(miss)
@@ -92,8 +90,6 @@ final class ProviderResultCacheTests: XCTestCase {
         let cache = ProviderResultCache()
         await cache.store(sourced("a", .tvdb), source: .tvdb, version: 1, requestKey: "k")
         await cache.store(sourced("b", .tmdb), source: .tmdb, version: 1, requestKey: "k")
-        // Reading TheTVDB at a new version is a miss (policy/version change), while
-        // TMDb at its unchanged version still hits.
         let tvdbNewVersion = await cache.cached(source: .tvdb, version: 2, requestKey: "k")
         let tmdbSame = await cache.cached(source: .tmdb, version: 1, requestKey: "k")
         XCTAssertNil(tvdbNewVersion)
@@ -187,7 +183,6 @@ final class ProviderResultCacheTests: XCTestCase {
     }
 }
 
-/// A tiny thread-safe mutable clock for the expiry test.
 private final class MutableClock: @unchecked Sendable {
     private let lock = NSLock()
     private var _value: Date

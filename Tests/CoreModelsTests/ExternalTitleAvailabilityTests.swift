@@ -9,12 +9,6 @@ final class ExternalTitleAvailabilityTests: XCTestCase {
         return calendar
     }
 
-    /// The hero line is about WHEN a title can be obtained, not where it streams.
-    ///
-    /// Plozz's audience runs its own server; being told a 2018 show is on Philo is
-    /// not what they came to find out, and it crowded out the facts that do change
-    /// what they do. The services are still shown, with their marks, under
-    /// "Release & Availability".
     func testStreamingOffersAreNotHeroNews() {
         let calendar = Calendar(identifier: .gregorian)
         let now = Date(timeIntervalSince1970: 1_700_000_000)
@@ -50,8 +44,6 @@ final class ExternalTitleAvailabilityTests: XCTestCase {
         ))
     }
 
-    /// One service sold through several storefronts is one service. This is what
-    /// keeps the row below from being four Starz tiles and no room for the rest.
     func testStorefrontVariantsCollapseToOneService() {
         for name in [
             "Starz Apple TV Channel",
@@ -65,12 +57,10 @@ final class ExternalTitleAvailabilityTests: XCTestCase {
                 "\(name) should collapse to Starz"
             )
         }
-        // An ad-supported TIER of a subscription is the same service too.
         XCTAssertEqual(
             ExternalTitleAvailability.collapsedServiceName("Amazon Prime Video with Ads"),
             "Amazon Prime Video"
         )
-        // But a service whose own name merely ends in "Channel" is not a variant.
         XCTAssertEqual(
             ExternalTitleAvailability.collapsedServiceName("The Roku Channel"),
             "The Roku Channel"
@@ -99,8 +89,6 @@ final class ExternalTitleAvailabilityTests: XCTestCase {
         XCTAssertFalse(line?.localizedCaseInsensitiveContains("streaming") == true)
     }
 
-    /// Nor does a rental. That a decade-old film can be bought on Apple TV is not
-    /// a reason to occupy the one line the hero has.
     func testRentBuyOffersAreNotHeroNews() {
         let calendar = Calendar(identifier: .gregorian)
         let now = Date(timeIntervalSince1970: 1_700_000_000)
@@ -198,8 +186,6 @@ final class ExternalTitleAvailabilityTests: XCTestCase {
         resource.map { String(localized: $0) }
     }
 
-    /// An older film with no digital release event recorded is not still in
-    /// cinemas — the event is simply missing. Anywhere to watch it is proof.
     func testTheatricalClaimYieldsToEvidenceOfDigitalAvailability() {
         let availability = ExternalTitleAvailability(
             regionCode: "US",

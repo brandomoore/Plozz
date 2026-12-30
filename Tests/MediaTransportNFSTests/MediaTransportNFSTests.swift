@@ -5,8 +5,6 @@ import MediaTransportCore
 import TransportNFS
 import XCTest
 
-/// A stub NFS backend so the adapter/session/filesystem/byte-source can be
-/// proven without a socket — the NFS analogue of the SMB tests' `FakeSMBBackend`.
 final class FakeNFSBackend: NFSTransportBackend, @unchecked Sendable {
     var connectError: Error?
     var validateError: Error?

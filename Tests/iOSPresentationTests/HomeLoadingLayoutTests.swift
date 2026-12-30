@@ -233,13 +233,11 @@ final class HomeLoadingLayoutTests: XCTestCase {
                       coordinator: coordinator, controller: controller, isActive: false,
                       rowBrowser: .constant(nil), showingHomeCustomization: .constant(false))
             }
-            // Boolean assertions keep real media and authenticated URLs out of failure logs.
             func decodedRow() -> HomeLibrarySectionGroup.Row {
                 .init(section: decoded, isLoading: row.isLoading, failure: row.failure,
                       browseItem: row.browseItem, issue: row.issue, collectionCardStyle: row.collectionCardStyle)
             }
             XCTAssertTrue(view(row) == view(row))
-            // Decoding normalizes persisted fields and omits transient selection state.
             let left = decodedRow()
             decoded.items = try JSONDecoder().decode([MediaItem].self, from: encoded)
             XCTAssertTrue(view(left) == view(decodedRow()), "Independently decoded live data must remain equal.")
@@ -494,7 +492,6 @@ final class HomeLoadingLayoutTests: XCTestCase {
             )
             try await fixture.settle()
             let image = renderedImage(fixture.window)
-            // Sample below the host window's title bar and above the first posters.
             let edge = try rightmostHeaderInk(in: image, top: 60, height: 28)
             if let plainEdge {
                 if isMac { XCTAssertGreaterThan(edge, plainEdge + 8) }
@@ -664,8 +661,6 @@ final class HomeLoadingLayoutTests: XCTestCase {
                                 in: width, metrics: metrics, sizeClass: sizeClass, cardStyle: cardStyle, isPoster: true
                             )
                         ] {
-                            // These tiles have no borderless side margin. A touch
-                            // frame starts at the page inset (rather than before it).
                             let span = available - frame
                             let pitch = artwork + 2 * frame + PlozziOSMediaRailLayout.visibleSpacing
                             XCTAssertEqual(span - floor(span / pitch) * pitch, artwork / 4, accuracy: 0.001)
@@ -852,7 +847,6 @@ final class HomeLoadingLayoutTests: XCTestCase {
             XCTAssertEqual(last.upperBound - last.lowerBound, (first.upperBound - first.lowerBound) / 4, accuracy: 1.5)
 
             if editorWidth < width {
-                // Observe the outgoing card alone, before the incoming feed can hide a clipped poster.
                 fixture.mount(ExpandingRow(content: card)
                     .homeRailViewport(width: editorWidth, toolbarInset: width - editorWidth, editing: true)
                     .environment(\.plozzArtworkSettings, ArtworkSettings(preference: .library))
@@ -904,7 +898,6 @@ final class HomeLoadingLayoutTests: XCTestCase {
             try await fixture.settle()
             let image = renderedImage(fixture.window)
             if loading {
-                // Include the placeholder's painted rim, not the black gutter around it.
                 placeholders = try artworkRuns(in: image, y: 78) { _, blue in blue > 12 }
             } else {
                 let artwork = try blueArtworkRuns(in: image, y: 78)
@@ -965,7 +958,6 @@ final class HomeLoadingLayoutTests: XCTestCase {
                     )
                     try await fixture.settle()
                     var image = renderedImage(fixture.window)
-                    // Stay below the unwatched corner and above the date on small release cards.
                     let sampleY: CGFloat = switch rail {
                     case .poster, .mixed: 78
                     case .release: 57
@@ -986,8 +978,6 @@ final class HomeLoadingLayoutTests: XCTestCase {
                     let first = try XCTUnwrap(logical.first)
                     let last = try XCTUnwrap(logical.last)
                     let paintedWidth = first.upperBound - first.lowerBound
-                    // Measure from one leading edge to the next. A playable card's
-                    // inset rim covers some blue pixels; a release card has no rim.
                     let pitch = try XCTUnwrap(logical.dropFirst().first).lowerBound - first.lowerBound
                     if rail == .series { continueWatchingPitch = pitch }
                     if rail == .release {
@@ -1027,7 +1017,6 @@ final class HomeLoadingLayoutTests: XCTestCase {
                             XCTAssertEqual(peek, min(width - last.lowerBound, paintedWidth), accuracy: 1.5)
                         }
                     }
-                    // Personal videos are aspect-fit inside the poster column.
                     for run in logical.dropLast() where rail != .mixed {
                         XCTAssertEqual(run.upperBound - run.lowerBound,
                                        first.upperBound - first.lowerBound, accuracy: 1.5)
@@ -1038,8 +1027,6 @@ final class HomeLoadingLayoutTests: XCTestCase {
     }
 
     func testMacRailsMatchReferenceColumnCountsAndProportions() {
-        // Check the actual desktop window spans, not stale raw widths measured
-        // when the preview was one gap rather than one quarter of a picture.
         let references: [(viewport: CGFloat, inset: CGFloat)] = [(1745, 47), (1621, 65), (1422, 70), (1558, 78)]
         let metrics = PlozzMetrics.desktop(density: .standard)
         for reference in references {
@@ -1062,8 +1049,6 @@ final class HomeLoadingLayoutTests: XCTestCase {
 
     func testMacPostersKeepReferenceColumnsAcrossTheWideWindowBreakpoint() {
         let metrics = PlozzMetrics.desktop(density: .standard)
-        // The paired screenshots put this viewport just above 1,950 points.
-        // The old limit added a ninth full poster here despite keeping the peek.
         for width: CGFloat in [1952, 1960, 1970, 1980] {
             for style in [CardStyle.borderless, .framed] {
                 let resolved = metrics.fittingDesktopRail(in: width, cardStyle: style)
@@ -1212,10 +1197,6 @@ final class HomeLoadingLayoutTests: XCTestCase {
                 if width == 1960, kind == 0 || kind == 4 {
                     XCTAssertEqual(runs.count, 9, "Home and Related must show eight full posters and one preview.")
                 }
-                // The offscreen Mac host renders the heading with a very low
-                // contrast primary colour, so Vision cannot reliably read its
-                // text. Its ink is still present; check that the heading band is
-                // drawn and keeps the same height across rails.
                 let heading = try rightmostHeaderInk(in: image)
                 XCTAssertGreaterThan(heading, 0, "Row \(kind) must render its heading.")
                 if headingHeight == nil { headingHeight = heading }
@@ -2270,9 +2251,6 @@ final class HomeLoadingLayoutTests: XCTestCase {
                 .environment(\.plozzCardStyle, .borderless)
                 .environment(\.plozzMetrics, .touch(density: .standard))
                 .environment(\.themePalette, .dark)
-                // The window's trait alone did not reach SwiftUI's color scheme
-                // on the Mac fixture, so headings rendered with the light-mode
-                // primary colour and the pixel/OCR assertions saw no ink.
                 .environment(\.colorScheme, .dark))
             host.safeAreaRegions = []
             host.overrideUserInterfaceStyle = .dark

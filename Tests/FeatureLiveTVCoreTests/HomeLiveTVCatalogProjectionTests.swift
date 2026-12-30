@@ -138,7 +138,6 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
             configuration: config, loader: HomeNoLoadSource(), serverProviderResolver: { _ in context }
         )
         let model = LiveTVPrototypeModel(channels: [])
-        // Normal Live TV usage populates its authorized server catalog.
         await imports.reload(into: model)
         let before = await provider.calls
         let snapshot = HomeLiveTVCatalogProjection.snapshot(

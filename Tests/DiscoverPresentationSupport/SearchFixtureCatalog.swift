@@ -2,7 +2,6 @@ import CoreModels
 import CoreUI
 import UIKit
 
-/// Original, local poster art keeps rendered search comparisons independent of a server.
 @MainActor
 enum SearchFixtureCatalog {
     static let items: [MediaItem] = {

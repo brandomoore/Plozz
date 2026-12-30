@@ -16,7 +16,6 @@ final class TrackLabelingTests: XCTestCase {
     func testLanguageNameRejectsNilEmptyAndUnknown() {
         XCTAssertNil(TrackLabeling.languageName(forCode: nil))
         XCTAssertNil(TrackLabeling.languageName(forCode: ""))
-        // "und"/"mis" are placeholders, not real languages → no echoed code.
         XCTAssertNil(TrackLabeling.languageName(forCode: "zzz"))
     }
 
@@ -80,10 +79,6 @@ final class TrackLabelingTests: XCTestCase {
     // MARK: subtitle labels
 
     func testRealWorldSubtitleNamesPreserveTranslationEditionAndAccessibilityDetails() {
-        // Track-name metadata only; no subtitle dialogue or media is copied.
-        // https://github.com/ShokoAnime/ShokoServer/blob/89901b743fa1e65787f5fc24e003cb61d89ad7e9/Shoko.Server/MediaInfo/examples/mediainfo.json
-        // https://github.com/ledxdeliveryflopp/MKVRebuilder/blob/428b203059a9e120c6b18bf753a322bf42be1e39/track_info.json
-        // https://github.com/jellyfin/jellyfin/issues/15222
         let samples = [
             ("Signs & Songs [MangaUK (Lyrics by Kiyoshi)]", "en"),
             ("Closed Captions [MangaUK (Lyrics by Kiyoshi)]", "en"),
@@ -157,7 +152,6 @@ final class TrackLabelingTests: XCTestCase {
     }
 
     func testUnrepresentedSourceVersionsSurviveInconsistentDisplayMetadata() {
-        // Synthetic conflicting metadata: preserve the source, not a guessed correction.
         for localeID in ["en", "es"] {
             let locale = Locale(identifier: localeID)
             for sourceTitle in ["French (VFQ)", "French (VFF VFQ)"] {
@@ -297,12 +291,6 @@ final class TrackLabelingTests: XCTestCase {
         XCTAssertEqual(label, TrackLabel(base: .content("English"), qualifiers: [.hearingImpaired]))
     }
 
-    /// Qualifier ORDER is meaningful (the view joins them with ", " in whatever
-    /// order the array holds) and was previously unobservable — the old `String`
-    /// return type only let a test assert the fully-joined text, not that the
-    /// pieces themselves are correctly split and sequenced. This exercises every
-    /// subtitle qualifier at once and pins the order: Forced, SDH, Commentary,
-    /// format hint, then "auto".
     func testSubtitleLabelQualifierOrder() {
         let label = TrackLabeling.subtitleLabel(
             displayTitle: "Track 9", language: nil, codec: "pgssub",
@@ -578,9 +566,6 @@ final class TrackLabelingTests: XCTestCase {
     }
 
     func testAudioLabelLeadsWithLanguageWhenTitleOmitsIt() {
-        // Release-group/encoder titles ("[HR] 5.1 Channels (Doc_Ramen)") look
-        // "rich" but carry no language, so the resolved language must lead instead
-        // of the raw title being shown wholesale.
         XCTAssertEqual(
             TrackLabeling.audioLabel(
                 displayTitle: "[HR] 5.1 Channels (Doc_Ramen)",
@@ -753,9 +738,6 @@ final class TrackLabelingTests: XCTestCase {
         )
     }
 
-    /// Exercises the rare 9+ channel fallback (no known media file has ever hit
-    /// this) together with format + commentary to pin the audio qualifier order:
-    /// format hint, then channel count, then Commentary.
     func testAudioLabelQualifierOrderWithUnnamedChannelCount() {
         XCTAssertEqual(
             TrackLabeling.audioLabel(displayTitle: "Track 5", language: "eng", codec: "dts", channels: 10, isCommentary: true, trackID: 5),
@@ -764,7 +746,6 @@ final class TrackLabelingTests: XCTestCase {
     }
 
     func testSubtitleLabelUsesHearingImpairedFlag() {
-        // No "SDH" in the title, but the container flag is set.
         XCTAssertEqual(
             TrackLabeling.subtitleLabel(displayTitle: "English", language: "eng", codec: "subrip",
                                         isForced: false, isImageBased: false,
@@ -799,7 +780,6 @@ final class TrackLabelingTests: XCTestCase {
 
     func testSortFoldsAlpha3PreferenceAgainstAlpha2Tracks() {
         let tracks = [sub(0, "en"), sub(1, "fr")]
-        // Preferred given as 3-letter; tracks tagged 2-letter must still match.
         XCTAssertEqual(tracks.sortedByPreferredLanguage(["fra"]).map(\.id), [1, 0])
     }
 

@@ -108,7 +108,6 @@ final class ContentRefreshReturnInteractionTests: XCTestCase {
             XCUIDevice.shared.press(.home)
             #endif
             XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
-            // The fixture uses a one-second threshold, not a synthetic notification.
             awaitReturnDelay()
             app.activate()
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))

@@ -5,8 +5,6 @@ import CoreNetworking
 import FoundationNetworking
 #endif
 
-/// Sequenced `HTTPClient` test double: matches by path suffix and can return a
-/// different response each call (for polling scenarios).
 final class StubHTTPClient: HTTPClient, @unchecked Sendable {
     struct StubbedResponse {
         var status: Int
@@ -19,12 +17,10 @@ final class StubHTTPClient: HTTPClient, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var callCount = 0
 
-    /// Adds a response that is returned every time `suffix` matches.
     func stubFixed(pathSuffix: String, json: String) {
         fixed.append((pathSuffix, StubbedResponse(status: 200, json: json)))
     }
 
-    /// Adds a sequence of responses returned in order for `suffix`.
     func stubSequence(pathSuffix: String, jsons: [String]) {
         queues[pathSuffix, default: []].append(contentsOf: jsons.map {
             StubbedResponse(status: 200, json: $0)

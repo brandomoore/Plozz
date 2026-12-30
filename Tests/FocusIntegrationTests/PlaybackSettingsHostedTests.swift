@@ -1042,7 +1042,6 @@ final class PlaybackSettingsHostedTests: XCTestCase {
             add(attachment)
         }
         let request = VNRecognizeTextRequest()
-        // Character recognition avoids prose-model corrections to numeric layouts.
         request.recognitionLevel = crop == nil ? .accurate : .fast
         request.usesLanguageCorrection = crop == nil
         request.recognitionLanguages = ["en-US"]

@@ -9,7 +9,6 @@ import XCTest
 
 @testable import AppRuntime
 
-/// Explicit internal-server measurement; credentials and media identities never enter results.
 @MainActor
 final class UpcomingLivePerformanceTests: XCTestCase {
     func testLivePersonalReleaseLoading() async throws {

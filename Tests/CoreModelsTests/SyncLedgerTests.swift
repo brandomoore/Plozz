@@ -3,13 +3,6 @@ import XCTest
 @testable import CoreModels
 
 // MARK: - Fake CloudKit transport (deterministic, high-fidelity)
-//
-// Models a CloudKit private-DB zone precisely enough to prove SyncLedger converges
-// under the interleavings that broke V2 on real hardware AND the failure modes the
-// two independent reviews flagged: change-tag conflicts (serverRecordChanged),
-// incremental fetch tokens, TOMBSTONELESS full resync after CKErrorChangeTokenExpired
-// (live records only — the fidelity gap that hid the resurrection bug), delete
-// races, out-of-order delivery, in-flight edits/reverts, and partial captures.
 
 private final class FakeCloudServer {
     struct Stored { var value: Data; var editedAt: Int64; var tag: Int; var deleted: Bool }
@@ -29,8 +22,6 @@ private final class FakeCloudServer {
 
     func save(name: String, value: Data, editedAt: Int64, expectedTag: Int?) -> SaveResult {
         if let existing = records[name], existing.deleted {
-            // Save against a tombstone. A client holding a tag saw a prior version →
-            // authoritative deletion (no resurrection). A tag-less create is genuinely new.
             if expectedTag != nil { return .deleted }
         } else if let existing = records[name] {
             if existing.tag != expectedTag {
@@ -52,7 +43,6 @@ private final class FakeCloudServer {
         log.append((name, nextSeq)); nextSeq += 1
     }
 
-    /// Incremental changes strictly after `token` (a log index): saves + deletes.
     func fetch(since token: Int) -> (saved: [SyncRemoteRecord], deleted: [String], token: Int) {
         var saved: [SyncRemoteRecord] = []; var deleted: [String] = []; var seen = Set<String>()
         for entry in log.reversed() where entry.seq > token {
@@ -66,17 +56,10 @@ private final class FakeCloudServer {
         return (saved.reversed(), deleted.reversed(), headToken)
     }
 
-    /// A FULL resync after a token reset: real CloudKit returns LIVE records only —
-    /// NO tombstones for already-deleted records. This is exactly what let deleted
-    /// records resurrect in V3's first draft.
-    /// Records that exist but which the next `fetchLive` will NOT return — models
-    /// CloudKit's eventual consistency, where a record a peer just wrote can be
-    /// missing from an otherwise-successful complete fetch.
+    /// After a change token expires, CloudKit returns no tombstones and can omit recent writes
+    /// even from a successful full fetch.
     var hiddenFromFetch: Set<String> = []
 
-    /// Authoritative per-record existence, i.e. what `CKDatabase.records(for:)`
-    /// answers. Unaffected by `hiddenFromFetch` — that's the whole point: a direct
-    /// lookup sees a record the bulk fetch missed.
     func exists(_ name: String) -> Bool {
         guard let stored = records[name] else { return false }
         return !stored.deleted
@@ -101,8 +84,6 @@ private final class FakeDevice {
     private let server: FakeCloudServer
     var now: Int64
     let name: String
-    /// When set, `capture()` drops these record names to simulate a partial/unhydrated
-    /// snapshot (the mass-deletion foot-gun).
     var hiddenOnCapture: Set<String> = []
 
     init(_ name: String, server: FakeCloudServer, startClock: Int64) {
@@ -122,7 +103,6 @@ private final class FakeDevice {
                                          synthesizeDeletions: synthesizeDeletions)
         for up in plan.uploads { send(up) }
         for name in plan.deletes { sendDelete(name) }
-        // Durability: retry any tombstones not just queued (models a rebuild/partial fail).
         for name in ledger.pendingDeletes() where !plan.deletes.contains(name) { sendDelete(name) }
     }
 
@@ -171,8 +151,6 @@ private final class FakeDevice {
         for (name, value) in changes { applyLocal(name, value) }
     }
 
-    /// Engine-rebuild redownload via the full-resync lifecycle. `tombstoneless` models
-    /// a real CKErrorChangeTokenExpired resync (live records only, no tombstones).
     func redownload(tombstoneless: Bool = true) {
         ledger.beginFullResync()
         let saved: [SyncRemoteRecord]; let token: Int; let deleted: [String]
@@ -180,8 +158,6 @@ private final class FakeDevice {
         else { let r = server.fetch(since: 0); saved = r.saved; token = r.token; deleted = r.deleted }
         let changes = ledger.applyFetched(saved: saved, deleted: deleted, now: advance())
         for (rec, val) in changes { applyLocal(rec, val) }
-        // Mirror the real service: absence from the fetch is only a CANDIDATE for
-        // deletion; ask the server per-record before destroying anything.
         let candidates = ledger.resyncDeletionCandidates()
         let confirmedDeleted = Set(candidates.filter { !server.exists($0) })
         let stillThere = candidates.filter { server.exists($0) }.compactMap { name -> SyncRemoteRecord? in
@@ -258,8 +234,6 @@ final class SyncLedgerTests: XCTestCase {
         for index in 0..<5 { phone.remove("profile:\(index)") }
         phone.sync()
 
-        // An old cursor advanced without applying these deletions. Empty outgoing
-        // queues and successful incremental fetches cannot heal this state.
         tablet.fetchToken = server.headToken
         tablet.sync()
         XCTAssertEqual(phone.store.count, 5)
@@ -495,15 +469,12 @@ final class SyncLedgerTests: XCTestCase {
         assertConverged([a, b], "delete beats edit")
     }
 
-    // Sol #2 / durability: a pending delete survives until confirmed.
     func testPendingDeleteIsDurableUntilConfirmed() {
         let s = FakeCloudServer(); let a = FakeDevice("A", server: s, startClock: 1000)
         a.edit("profile:1", "Alice"); a.edit("profile:2", "Anne"); a.sync()
-        // Reconcile a deletion of profile:2 but DON'T send it (simulate crash before send).
         let plan = a.ledger.reconcileLocal(desired: ["profile:1": Data("Alice".utf8)], now: a.now + 1)
         XCTAssertEqual(plan.deletes, ["profile:2"])
         XCTAssertEqual(a.ledger.pendingDeletes(), ["profile:2"], "delete intent must persist")
-        // A relaunch (Codable round-trip) preserves the pending delete.
         let data = try! JSONEncoder().encode(a.ledger)
         let restored = try! JSONDecoder().decode(SyncLedger.self, from: data)
         XCTAssertEqual(restored.pendingDeletes(), ["profile:2"], "pending delete lost across relaunch")
@@ -516,9 +487,7 @@ final class SyncLedgerTests: XCTestCase {
         let a = FakeDevice("A", server: s, startClock: 1000), b = FakeDevice("B", server: s, startClock: 2000)
         a.edit("profile:1", "Alice"); a.edit("profile:2", "Anne"); drain([a, b])
         XCTAssertEqual(b.value("profile:1"), "Alice")
-        // A deletes profile:1 while B is offline (B never fetches the tombstone).
         a.remove("profile:1"); a.sync()
-        // B's change token expires → full resync returns LIVE records only (no tombstone).
         b.redownload(tombstoneless: true)
         XCTAssertNil(b.value("profile:1"), "deleted record resurrected after tombstoneless resync")
         XCTAssertEqual(b.value("profile:2"), "Anne")
@@ -553,7 +522,6 @@ final class SyncLedgerTests: XCTestCase {
         let s = FakeCloudServer()
         let a = FakeDevice("A", server: s, startClock: 1000), b = FakeDevice("B", server: s, startClock: 2000)
         a.edit("profile:1", "Alice"); a.edit("profile:2", "Anne"); drain([a, b])
-        // B deletes profile:2 locally but hasn't confirmed, then redownloads.
         _ = b.ledger.reconcileLocal(desired: ["profile:1": Data("Alice".utf8)], now: b.now + 1)
         b.store["profile:2"] = nil
         XCTAssertEqual(b.ledger.pendingDeletes(), ["profile:2"])
@@ -590,21 +558,17 @@ final class SyncLedgerTests: XCTestCase {
         XCTAssertEqual(a.ledger.entries["profile:1"]?.localValue, Data("v2".utf8))
     }
 
-    // Sol #1 sharper: revert to baseline while a save is in flight must still re-upload.
     func testInFlightSaveThenRevertReuploadsRevert() {
         let s = FakeCloudServer()
         let a = FakeDevice("A", server: s, startClock: 1000), b = FakeDevice("B", server: s, startClock: 2000)
         a.edit("profile:1", "A"); drain([a, b])           // baseline A on server + both
-        // A edits to B-value, reconcile (queue the save), but before the ack A reverts to A.
         a.edit("profile:1", "Bval")
         let plan = a.ledger.reconcileLocal(desired: a.store, now: a.now + 1)
         XCTAssertEqual(plan.uploads.first?.value, Data("Bval".utf8))
         a.edit("profile:1", "A")                            // revert
         _ = a.ledger.reconcileLocal(desired: a.store, now: a.now + 2)  // clears dirty (A==syncedValue A)
-        // The in-flight Bval save now lands on the server.
         a.ledger.applySendSuccess(recordName: "profile:1", savedValue: Data("Bval".utf8),
                                   savedEditedAt: plan.uploads[0].editedAt, systemFields: FakeCloudServer.tagData(9))
-        // The ledger must know the server now has Bval and re-upload the revert to A.
         XCTAssertEqual(a.ledger.entries["profile:1"]?.syncedValue, Data("Bval".utf8))
         XCTAssertTrue(a.ledger.entries["profile:1"]?.dirty == true, "revert not re-marked dirty")
         let plan2 = a.ledger.reconcileLocal(desired: a.store, now: a.now + 3)
@@ -615,12 +579,10 @@ final class SyncLedgerTests: XCTestCase {
 
     func testOlderFetchAfterNewerDoesNotRollbackClean() {
         let s = FakeCloudServer(); let b = FakeDevice("B", server: s, startClock: 2000)
-        // B holds a clean value v2@editedAt 30.
         let v2 = SyncRemoteRecord(recordName: "profile:1", value: Data("v2".utf8), editedAt: 30,
                                   systemFields: FakeCloudServer.tagData(2))
         _ = b.ledger.applyFetched(saved: [v2], deleted: [], now: 31)
         b.store["profile:1"] = Data("v2".utf8)
-        // A stale re-delivery of v1@editedAt 10 arrives.
         let v1 = SyncRemoteRecord(recordName: "profile:1", value: Data("v1".utf8), editedAt: 10,
                                   systemFields: FakeCloudServer.tagData(1))
         let changes = b.ledger.applyFetched(saved: [v1], deleted: [], now: 32)
@@ -634,9 +596,7 @@ final class SyncLedgerTests: XCTestCase {
     func testConflictAfterRemoteDeleteDoesNotResurrect() {
         let s = FakeCloudServer(); let a = FakeDevice("A", server: s, startClock: 1000)
         a.edit("profile:1", "v1"); a.sync()
-        // A remote deletion removes the entry.
         XCTAssertTrue(a.ledger.applyRemoteDeletion("profile:1"))
-        // A late serverRecordChanged for that record must NOT resurrect it.
         let ghost = SyncRemoteRecord(recordName: "profile:1", value: Data("ghost".utf8), editedAt: 5,
                                      systemFields: FakeCloudServer.tagData(7))
         let change = a.ledger.applySendConflict(ghost, now: a.now + 1)
@@ -649,7 +609,6 @@ final class SyncLedgerTests: XCTestCase {
     func testEmptyCaptureDoesNotWipeServerBackedRecords() {
         let s = FakeCloudServer(); let a = FakeDevice("A", server: s, startClock: 1000)
         a.edit("profile:1", "Alice"); a.edit("profile:2", "Anne"); a.sync()
-        // A hydrating/empty capture must NOT synthesize deletes.
         let plan = a.ledger.reconcileLocal(desired: [:], now: a.now + 1)
         XCTAssertTrue(plan.deletes.isEmpty, "empty capture wiped everything")
         XCTAssertEqual(Set(plan.refusedDeletions), ["profile:1", "profile:2"])
@@ -675,7 +634,6 @@ final class SyncLedgerTests: XCTestCase {
         for (rec, val) in b.ledger.applyFetched(saved: r1.saved, deleted: r1.deleted, now: b.now + 1) {
             if let val { b.store[rec] = val } else { b.store[rec] = nil }
         }
-        // Same window delivered again (duplicate) — must be a no-op, no churn.
         let r2 = s.fetch(since: 0)
         _ = b.ledger.applyFetched(saved: r2.saved, deleted: r2.deleted, now: b.now + 2)
         XCTAssertTrue(b.ledger.pendingUploads().isEmpty, "duplicate delivery caused churn")
@@ -686,15 +644,12 @@ final class SyncLedgerTests: XCTestCase {
 
     // MARK: Review-hardening (C3/C2/C4/C5 primitives)
 
-    /// C3: an aborted (failed/partial) full resync must NEVER delete records — it
-    /// re-asserts the ones it couldn't confirm instead.
     func testAbortFullResyncNeverDeletes() {
         let s = FakeCloudServer(); let a = FakeDevice("A", server: s, startClock: 1000)
         a.edit("profile:1", "Alice"); a.edit("descriptor:x", "srv"); a.sync()
         XCTAssertTrue(a.ledger.hasServerBaseline)
 
         a.ledger.beginFullResync()          // token reset…
-        // …fetch THROWS: no records delivered. Abort instead of finalizing.
         a.ledger.abortFullResync()
 
         XCTAssertNotNil(a.ledger.entries["profile:1"], "abort must not delete unconfirmed records")
@@ -705,22 +660,12 @@ final class SyncLedgerTests: XCTestCase {
         XCTAssertTrue(plan.deletes.isEmpty, "no deletions after an aborted resync")
     }
 
-    /// END-TO-END reproduction of the real-world data loss (Apple TV, 2026-07-25).
-    ///
-    /// B taps "Re-download From iCloud" shortly after A saved a setting. CloudKit's
-    /// complete fetch is eventually consistent, so it doesn't return A's brand-new
-    /// record. The old code read that absence as "deleted on the server" and dropped
-    /// the record — permanently, because the resync also installs a fresh change
-    /// token, so it was never re-fetched. Four settings vanished from one device and
-    /// the ONLY recovery was the very button that destroyed them.
     func testResyncKeepsRecordTheFetchMissedButServerStillHas() {
         let s = FakeCloudServer()
         let a = FakeDevice("A", server: s, startClock: 1000), b = FakeDevice("B", server: s, startClock: 2000)
         a.edit("setting:p1:cardStyle", "grid"); drain([a, b])
         XCTAssertEqual(b.value("setting:p1:cardStyle"), "grid")
 
-        // A saves a new value; the record is on the server but not yet visible to a
-        // bulk fetch (eventual consistency).
         a.edit("setting:p1:cardStyle", "list"); a.sync()
         s.hiddenFromFetch = ["setting:p1:cardStyle"]
 
@@ -734,17 +679,10 @@ final class SyncLedgerTests: XCTestCase {
         assertConverged([a, b], "resync during eventual consistency")
     }
 
-    /// The regression this guards: a record the resync fetch didn't deliver but which
-    /// STILL EXISTS on the server must never be deleted. CloudKit reads are eventually
-    /// consistent, so a setting another device saved moments earlier can be absent from
-    /// an otherwise-successful complete fetch. Inferring deletion from that absence
-    /// silently destroyed 4 real records on an Apple TV — permanently, because the
-    /// resync also installs a fresh change token, so they were never re-fetched.
     func testEndFullResyncKeepsUnconfirmedUnseenRecord() {
         let s = FakeCloudServer(); let a = FakeDevice("A", server: s, startClock: 1000)
         a.edit("profile:1", "Alice"); a.edit("profile:2", "Bob"); a.sync()
         a.ledger.beginFullResync()
-        // The resync delivers only p1 — but p2 was NOT confirmed deleted.
         let live = SyncRemoteRecord(recordName: "profile:1", value: Data("Alice".utf8), editedAt: 2000, systemFields: Data())
         _ = a.ledger.applyFetched(saved: [live], deleted: [], now: 2001)
         let finalized = a.ledger.endFullResync(confirmedDeleted: [])
@@ -755,8 +693,6 @@ final class SyncLedgerTests: XCTestCase {
                       "it should re-upload to restore what we couldn't confirm")
     }
 
-    /// The candidate list is what the service runs its existence check against, so it
-    /// must contain exactly the records at risk — not dirty or pending-delete ones.
     func testResyncDeletionCandidatesListsOnlyUnseenSyncedRecords() {
         let s = FakeCloudServer(); let a = FakeDevice("A", server: s, startClock: 1000)
         a.edit("profile:1", "Alice"); a.edit("profile:2", "Bob"); a.sync()
@@ -766,12 +702,9 @@ final class SyncLedgerTests: XCTestCase {
         XCTAssertEqual(a.ledger.resyncDeletionCandidates(), ["profile:2"])
     }
 
-    /// C3 contrast: a COMPLETE resync (endFullResync) still finalizes a peer's
-    /// deletion of an unseen record.
     func testEndFullResyncFinalizesUnseenDeletion() {
         let s = FakeCloudServer(); let a = FakeDevice("A", server: s, startClock: 1000)
         a.edit("profile:1", "Alice"); a.edit("profile:2", "Bob"); a.sync()
-        // profile:2 was deleted on the server; a tombstoneless resync delivers only p1.
         a.ledger.beginFullResync()
         let live = SyncRemoteRecord(recordName: "profile:1", value: Data("Alice".utf8), editedAt: 2000, systemFields: Data())
         _ = a.ledger.applyFetched(saved: [live], deleted: [], now: 2001)
@@ -784,8 +717,6 @@ final class SyncLedgerTests: XCTestCase {
         XCTAssertNil(a.ledger.entries["profile:2"])
     }
 
-    /// C2: remote-driven applies bump `remoteRevision`; the local publish reconcile
-    /// does NOT — that's how the service detects a fetch interleaving its capture.
     func testRemoteRevisionOnlyBumpsOnRemoteApply() {
         var l = SyncLedger()
         let r0 = l.remoteRevision
@@ -799,7 +730,6 @@ final class SyncLedgerTests: XCTestCase {
         XCTAssertEqual(l.remoteRevision, r1, "reconcileLocal (publish) must NOT bump remoteRevision")
     }
 
-    /// C4/C5: baseline detection + the capture fallback map.
     func testServerBaselineAndSyncedValues() {
         let s = FakeCloudServer(); let a = FakeDevice("A", server: s, startClock: 1000)
         XCTAssertFalse(a.ledger.hasServerBaseline)

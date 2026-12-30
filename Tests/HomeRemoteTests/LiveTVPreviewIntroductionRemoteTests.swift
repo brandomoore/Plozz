@@ -193,7 +193,6 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         XCTAssertTrue(guide.exists)
         let guideTop = (guide.frame.minY - app.frame.minY) * CGFloat(h) / app.frame.height
         var points = CGRect.null
-        // The panel's glass can reflect a stripe of picture color below the actual video.
         for y in 0..<max(0, min(h, Int(guideTop))) {
             for x in 0..<w {
                 let i = (y * w + x) * 4
@@ -215,7 +214,6 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         XCTAssertEqual(guideTop - points.maxY, right, accuracy: 1)
         XCTAssertEqual(right, (app.frame.maxX - guide.frame.maxX) * CGFloat(w) / app.frame.width, accuracy: 1)
         let origin = try XCTUnwrap(points.isNull ? nil : points.origin)
-        // Eight points diagonally in, the guide curve still cuts away the video; the old logo curve did not.
         let cornerX = Int(origin.x + 8 * CGFloat(w) / app.frame.width)
         let cornerY = Int(origin.y + 8 * CGFloat(h) / app.frame.height)
         let corner = (cornerY * w + cornerX) * 4
@@ -441,7 +439,6 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
 
     private func assertGuideEntry(in app: XCUIApplication) {
         assertFocused(app.buttons["live-tv-channel-content-channels-1-whole"])
-        // A collapsed sidebar can still be present offscreen in the native accessibility tree.
         let logo = app.buttons["live-tv-channel-channels-1"]
         XCTAssertLessThan(logo.frame.minX, app.frame.width * 0.1)
         capture("guide-focused-categories-collapsed", in: app)

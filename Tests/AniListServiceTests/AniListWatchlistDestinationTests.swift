@@ -5,9 +5,6 @@ import XCTest
 @testable import AniListService
 @testable import TestSupportNetworking
 
-/// AniList's half of the universal watchlist. The behaviour that matters most
-/// here is what it DECLINES: this destination must be silent about everything
-/// that isn't anime, without anywhere in the app classifying titles.
 final class AniListWatchlistDestinationTests: XCTestCase {
     private func makeDestination(
         http: RecordingHTTPClient,
@@ -36,9 +33,6 @@ final class AniListWatchlistDestinationTests: XCTestCase {
 
     // MARK: - What it declines
 
-    /// The anime-only rule, expressed where it belongs: a title with no anime
-    /// identity simply does not resolve, so the reconciler never asks AniList
-    /// about it. Watchlisting Dune must not reach this service at all.
     func testTitleWithNoAnimeIdentityDoesNotResolve() async throws {
         let destination = makeDestination(http: RecordingHTTPClient())
         let dune = try target(kind: .series, [(.imdb, "tt1160419"), (.tmdb, "438631")])
@@ -48,9 +42,6 @@ final class AniListWatchlistDestinationTests: XCTestCase {
         XCTAssertNil(binding)
     }
 
-    /// An anime FILM is declined too: AniList catalogues films as their own
-    /// works, and a movie in the viewer's library carrying an AniList id is far
-    /// more likely to be a bad match than a real one.
     func testMovieDoesNotResolveEvenWithAnAnimeIdentity() async throws {
         let destination = makeDestination(http: RecordingHTTPClient())
         let film = try target(kind: .movie, [(.aniList, "21519")])
@@ -220,9 +211,6 @@ final class AniListWatchlistDestinationTests: XCTestCase {
         XCTAssertEqual(variables["status"] as? String, "PLANNING")
     }
 
-    /// A MAL id is translated through AniList's own index rather than assumed to
-    /// be an AniList id — the two catalogues number their works differently, and
-    /// guessing would file the wrong show.
     func testMALIdentityIsTranslatedBeforeWriting() async throws {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "", json: detail())
@@ -293,7 +281,6 @@ final class AniListWatchlistDestinationTests: XCTestCase {
 
     func testReadsPlanningEntriesWithBothIdentities() async throws {
         let http = RecordingHTTPClient()
-        // The viewer lookup comes first: AniList reads a list BY user id.
         http.stub(pathSuffix: "", json: """
         {"data":{"Viewer":{"id":7,"name":"someone"}}}
         """)
@@ -449,7 +436,6 @@ final class AniListWatchlistDestinationTests: XCTestCase {
             _ = try await makeDestination(http: http).fetchEntries()
             XCTFail("Expected malformed authoritative entry to fail the read")
         } catch {
-            // Any failed read is safe; publishing an omission is not.
         }
     }
 
@@ -466,11 +452,7 @@ final class AniListWatchlistDestinationTests: XCTestCase {
         }
     }
 
-    /// The case that actually matters for real libraries: Jellyfin and Plex anime
-    /// (Shoko especially) tag only AniDB, so a destination that accepted just its
-    /// own catalogue's ids would decline nearly every anime the viewer owns while
-    /// looking like it worked. Resolving is what makes the title eligible at all;
-    /// the translation itself happens at write time via `AnimeIDMapper`.
+    /// Shoko can give anime on Jellyfin or Plex only an AniDB ID, with no AniList or MAL ID.
     func testAniDBOnlyAnimeStillResolves() async throws {
         let destination = makeDestination(http: RecordingHTTPClient())
         let mushoku = try target(kind: .series, [(.tmdb, "94664"), (.aniDB, "14758")])

@@ -102,9 +102,6 @@ final class TransportOriginTests: XCTestCase {
     }
 
     func testRedirectHTTPToHTTPSCrossOriginStillRejectedButNotDowngrade() {
-        // Upgrading isn't "downgrade", but it's still a different origin —
-        // this module requires exact-origin match to retain auth, so it's
-        // still rejected, just classified as a plain cross-origin rejection.
         let original = URLRequest(url: URL(string: "http://example.com/a")!)
         let newRequest = URLRequest(url: URL(string: "https://example.com/a")!)
 

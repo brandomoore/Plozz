@@ -2,8 +2,6 @@ import XCTest
 import Observation
 @testable import CoreModels
 
-/// Locks down `HeroSettings` value semantics (clamping, de-dup, lenient decode)
-/// and `HeroSettingsStore` persistence (round-trip + per-profile scoping).
 final class HeroSettingsTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName: String!
@@ -327,8 +325,6 @@ final class HeroSettingsTests: XCTestCase {
     }
 
     func testLenientDecodeFillsMissingFieldsWithDefaults() throws {
-        // A partial blob (as an older app version might have written) must decode
-        // with the absent fields at their defaults, not fail the whole decode.
         let json = #"{"isEnabled":false,"maxItems":4}"#
         let decoded = try JSONDecoder().decode(HeroSettings.self, from: Data(json.utf8))
         XCTAssertFalse(decoded.isEnabled)
@@ -477,18 +473,14 @@ final class HeroSettingsTests: XCTestCase {
     // MARK: Adopting a newly-added source
 
     func testAnExistingProfilePicksUpASourceAddedLater() {
-        // Settings store the exact list chosen, so a source added in a later version
-        // would stay invisible to everyone who already has settings — the people
-        // most likely to want it. A case never shown can't be one they declined.
+        // Legacy settings list only selected sources, so an absent source may never have
+        // been offered to the viewer.
         let legacy = #"{"isEnabled":true,"sources":["continueWatching","watchlist"],"maxItems":6}"#
         let decoded = try? JSONDecoder().decode(HeroSettings.self, from: Data(legacy.utf8))
         XCTAssertEqual(decoded?.sources, [.continueWatching, .watchlist, .recentlyAdded])
     }
 
     func testASourceTheUserSwitchedOffStaysOff() {
-        // The decisive case: once a blob records the generation it was offered,
-        // "absent" means declined rather than unseen. Without that, turning Recently
-        // Added off would switch itself back on at the next load.
         var settings = HeroSettings.default
         settings.sources = [.continueWatching, .watchlist]
         let data = try? JSONEncoder().encode(settings)
@@ -497,7 +489,6 @@ final class HeroSettingsTests: XCTestCase {
     }
 
     func testAnEmptySelectionIsNotRepopulated() {
-        // No sources means "hero off by source"; adding one would switch it back on.
         let legacy = #"{"isEnabled":true,"sources":[],"maxItems":6}"#
         let decoded = try? JSONDecoder().decode(HeroSettings.self, from: Data(legacy.utf8))
         XCTAssertEqual(decoded?.sources, [])

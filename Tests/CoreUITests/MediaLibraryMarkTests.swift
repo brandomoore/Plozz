@@ -8,9 +8,6 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Covers which mark a card wears, because the decision is easy to get subtly
-/// wrong in the direction that matters most: the informational mark must survive
-/// Seerr being absent, which is the majority case and the reason it exists.
 final class MediaLibraryMarkTests: XCTestCase {
     private func item(availability: MediaAvailabilityStatus?) -> MediaItem {
         var item = MediaItem(id: "1", title: "A Title", kind: .movie)
@@ -19,15 +16,11 @@ final class MediaLibraryMarkTests: XCTestCase {
     }
 
     func testOrdinaryLibraryItemIsNeverMarked() {
-        // No availability at all is an ordinary library title — the overwhelming
-        // majority of cards in the app must be untouched by this feature.
         XCTAssertNil(MediaLibraryMark.mark(for: item(availability: nil), seerConnected: false))
         XCTAssertNil(MediaLibraryMark.mark(for: item(availability: nil), seerConnected: true))
     }
 
     func testOwnedDiscoveryTitlesAreNeverMarked() {
-        // A featured/discovery title the viewer DOES own resolves to a real
-        // library copy and plays, so marking it would be a lie.
         for availability in [MediaAvailabilityStatus.available, .partiallyAvailable] {
             XCTAssertNil(
                 MediaLibraryMark.mark(for: item(availability: availability), seerConnected: false),
@@ -41,8 +34,6 @@ final class MediaLibraryMarkTests: XCTestCase {
     }
 
     func testUnownedTitlesAreMarkedWithoutSeerr() {
-        // The case this feature exists for: most people never install Seerr, and
-        // an external cast credit still has to say it isn't yours.
         for availability in [MediaAvailabilityStatus.unknown, .pending, .processing, .deleted] {
             XCTAssertEqual(
                 MediaLibraryMark.mark(for: item(availability: availability), seerConnected: false),
@@ -121,8 +112,6 @@ final class MediaLibraryMarkTests: XCTestCase {
             let plusPixels = try XCTUnwrap(plus.dataProvider?.data) as Data
             let clockPixels = try XCTUnwrap(clock.dataProvider?.data) as Data
             let bytesPerPixel = plus.bitsPerPixel / 8
-            // Walk from the face toward the rim along a diagonal clear of both
-            // glyphs. Compare the transparent renders, including their alpha.
             for percent in 68...82 {
                 let x = plus.width * (100 - percent) / 100
                 let y = plus.height * percent / 100
@@ -172,10 +161,6 @@ final class MediaLibraryMarkTests: XCTestCase {
     #endif
 
     func testMarkAgreesWithTheItemPredicateItIsDerivedFrom() {
-        // The mark must never disagree with `isNotInLibraryDiscovery`, which is
-        // what suppresses Play/Watchlist/Watched on the detail page. A card
-        // promising one thing while the page does another is the bug worth
-        // guarding against.
         let cases: [MediaAvailabilityStatus?] = [
             nil, .available, .partiallyAvailable, .unknown, .pending, .processing, .deleted
         ]
@@ -190,9 +175,6 @@ final class MediaLibraryMarkTests: XCTestCase {
     }
 
     func testIndicatorStateCarriesTheSameDecisionAsTheItem() {
-        // Cards render from the narrowed `MediaPlaybackIndicatorState`, not the
-        // item, so the two paths have to agree — otherwise the mark depends on
-        // which view happens to draw it.
         let cases: [MediaAvailabilityStatus?] = [
             nil, .available, .partiallyAvailable, .unknown, .pending, .processing, .deleted
         ]
@@ -210,8 +192,6 @@ final class MediaLibraryMarkTests: XCTestCase {
     }
 
     func testMarkSizeScalesWithTheCardRatherThanBeingFixed() {
-        // The in-player cast poster is 167pt against the person page's 280, so a
-        // fixed point size cannot serve both. Keep the ratio honest.
         let personPage = MediaLibraryMarkView.size(forCardWidth: 280)
         let playerCast = MediaLibraryMarkView.size(forCardWidth: 167)
         XCTAssertEqual(personPage, 42, "a standard poster keeps the watched badge's 42pt")

@@ -84,7 +84,6 @@ final class LiveTVAutomaticChannelsRuntimeTests: XCTestCase {
         )
         bridge.refreshParticipation()
         if cloud {
-            // The settled workload starts after the first successful schedule fetch.
             let category = DeviceSyncCategory.channelSchedules
             let selection = category.participation(defaults: fixture.defaults)
             await bridge.joinScheduleSync(

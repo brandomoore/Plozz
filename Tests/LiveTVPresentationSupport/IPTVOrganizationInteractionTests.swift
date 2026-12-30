@@ -46,7 +46,6 @@ final class IPTVOrganizationInteractionTests: XCTestCase {
         ).firstMatch
         let category = app.staticTexts["International"]
         let count = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '0 of 1 channel'")).firstMatch
-        // The explanation's accessibility frame includes its padding, unlike the stacked labels.
         let text = (explanation.label as NSString).boundingRect(
             with: CGSize(width: explanation.frame.width - 32, height: .greatestFiniteMagnitude),
             options: .usesLineFragmentOrigin, attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote)], context: nil

@@ -145,15 +145,11 @@ final class NativeLibraryPosterRemoteTests: XCTestCase {
         attachment.name = "controlled-\(arm)-calibrated-path"
         attachment.lifetime = .keepAlways
         add(attachment)
-        // Minutes of unchanging picture let the TV suspend the app (the screen saver, or the
-        // panel's static-image protection over HDMI-CEC). Step focus to the next poster and
-        // back every 45 seconds, stopping well before the idle measurement starts.
         while Date().timeIntervalSince1970 < measurementEpoch {
             let remaining = measurementEpoch - Date().timeIntervalSince1970
             try await Task.sleep(for: .seconds(min(45, max(0, remaining))))
             XCTContext.runActivity(named: "Waiting for the recorded startup settling deadline") { _ in }
             if measurementEpoch - Date().timeIntervalSince1970 > 30 {
-                // The calibrated start is the first poster, so Right always has a neighbor.
                 XCUIRemote.shared.press(.right)
                 XCUIRemote.shared.press(.left)
                 try await Task.sleep(for: .milliseconds(500))
@@ -167,7 +163,6 @@ final class NativeLibraryPosterRemoteTests: XCTestCase {
 
     func testControlledBTraversal() throws {
         guard #available(tvOS 26.0, *) else { throw XCTSkip("Native hitch metrics require tvOS 26.") }
-        // Do not reactivate here: foreground refresh work would invalidate the idle comparison.
         let app = try existingApp(activate: false)
         let arm = try XCTUnwrap(Self.controlledArm, "The matched idle test must finish in the same runner first.")
         addTeardownBlock { @MainActor in self.capture(app, name: "controlled-\(arm)-traversal") }
@@ -175,8 +170,6 @@ final class NativeLibraryPosterRemoteTests: XCTestCase {
         try measureControlled(app, arm: arm, path: Self.controlledPath, phase: .scroll)
     }
 
-    /// Back-to-back presses, as fast as the remote API delivers them (about four a second),
-    /// reach rows that have not been drawn yet and return to rows that have scrolled away.
     func testControlledCRapidTraversal() throws {
         guard #available(tvOS 26.0, *) else { throw XCTSkip("Native hitch metrics require tvOS 26.") }
         let app = try existingApp(activate: false)
@@ -186,7 +179,6 @@ final class NativeLibraryPosterRemoteTests: XCTestCase {
         try measureControlled(app, arm: arm, path: Self.controlledPath, phase: .rapid)
     }
 
-    /// Held input must meet a declared depth and return; repeat throughput is observed.
     func testControlledDHeldTraversal() throws {
         guard #available(tvOS 26.0, *) else { throw XCTSkip("Native hitch metrics require tvOS 26.") }
         let app = try existingApp(activate: false)
@@ -230,13 +222,9 @@ final class NativeLibraryPosterRemoteTests: XCTestCase {
     }
 
     private enum Phase: String {
-        /// No input.
         case idle
-        /// Six Down then six Up, one press every two seconds.
         case scroll
-        /// Eighteen Down then eighteen Up, one press every 0.3 seconds.
         case rapid
-        /// Down held for two seconds, then Up held for four, in five-second slots.
         case held
 
         var presses: (count: Int, interval: Double) {
@@ -419,7 +407,6 @@ final class NativeLibraryPosterRemoteTests: XCTestCase {
         executionTimeAllowance = 180
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz")
         XCTAssertNotEqual(app.state, .notRunning, "Never cold-launch or install the application from this runner.")
-        // The external driver must verify that runner activation did not replace the app's PID.
         if activate && app.state != .runningForeground { app.activate() }
         XCTAssertEqual(app.state, .runningForeground)
         return app

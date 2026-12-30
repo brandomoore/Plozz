@@ -19,7 +19,6 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
             let openingRead = OSAllocatedUnfairLock<Range<Int>?>(initialState: nil)
             let server = try IPTVTestHTTPServer { request in
                 let response = IPTVTestHTTPServer.Response.rangedFile(file, size: size, type: "video/x-matroska", request: request)
-                // A parallel suffix prefetch can precede the first read from byte zero.
                 if request.hasPrefix("GET "), response.status == 200 || response.range?.lowerBound == 0 {
                     openingRead.withLock { if $0 == nil { $0 = response.range ?? 0..<size } }
                 }
@@ -55,9 +54,6 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
         XCTAssertGreaterThan(automatic.longestFreeze, 8, "The baseline must actually exhaust its buffer.")
         XCTAssertLessThan(larger.longestFreeze, 3, "The larger buffer must cover the same source outage.")
         XCTAssertGreaterThan(larger.changedFrames, automatic.changedFrames + 80)
-        // tvOS software buffering keeps its independent 96 MiB forward cap.
-        // Require enough source data for the 90 media-second outage (half this
-        // uniform fixture), not an extra 80 MiB beyond the automatic buffer.
         XCTAssertGreaterThan(larger.sourceBytes, size / 2)
         XCTAssertGreaterThan(larger.sourceBytes, automatic.sourceBytes)
         XCTAssertLessThan(larger.startupSeconds, 15, "A larger target must not become a startup fill requirement.")
@@ -131,7 +127,6 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
         let startup = seconds(start.duration(to: .now))
         let frames = try HostedPlaybackFrameProbe(view: video)
         defer { frames.close() }
-        // Both runs get the same opportunity to fill while playback continues.
         try await Task.sleep(for: .seconds(10))
         switch engine.liveSnapshot.route {
         case .localHLS:
@@ -146,7 +141,6 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
             XCTAssertEqual(cache.effectiveBudgetBytes, 96 * 1_024 * 1_024)
             #else
             XCTAssertEqual(cache.storage, .disk)
-            // Disk budgets are clamped to available space, not the tvOS memory limit.
             XCTAssertGreaterThan(cache.effectiveBudgetBytes, 0)
             if preference == .automatic {
                 XCTAssertLessThanOrEqual(cache.effectiveBudgetBytes, 2 << 30)

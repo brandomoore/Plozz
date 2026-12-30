@@ -150,7 +150,6 @@ final class IPTVSetupRemoteTests: XCTestCase {
             min($0, $1, $2) >= 245
         }, "The focused row must have a visible fill.", file: file, line: line)
         XCTAssertGreaterThanOrEqual(fill.height / scale, 74, file: file, line: line)
-        // Exclude rounded corners, not the text/icon margin being measured.
         let interior = fill.insetBy(dx: 6 * scale, dy: 6 * scale)
         let ink = try XCTUnwrap(pixelBounds(bytes, width: image.width, region: interior) {
             max($0, $1, $2) < 100

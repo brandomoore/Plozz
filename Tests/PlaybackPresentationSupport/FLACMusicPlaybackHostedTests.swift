@@ -63,8 +63,6 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
             if value { XCTFail("A retained browser replayed a playback start") }
             cover.isPresented = value
         })
-        // The native sidebar can retain both stacks. Neither owns an app-wide
-        // start, even when one of its album pages comes back into view.
         let root = ZStack {
             NavigationStack {
                 MusicSearchDestination(selection: search, context: context, controller: controller,

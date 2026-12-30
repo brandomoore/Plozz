@@ -3,9 +3,6 @@ import CoreModels
 import CoreSecureStore
 @testable import CloudSyncRuntime
 
-/// The record name is the only part of a tracker sign-in that travels
-/// unencrypted, so it must be derivable from non-secret identifiers and must
-/// round-trip exactly.
 final class TrackerTokenSyncBridgeTests: XCTestCase {
     func testRecordNameRoundTripsServiceAndAccount() {
         let account = SyncedTokenRegistry.Account(
@@ -41,8 +38,6 @@ final class TrackerTokenSyncBridgeTests: XCTestCase {
         }
     }
 
-    /// A device that has never signed in must not publish an empty set and
-    /// delete a sign-in another device made.
     func testCaptureKeepsRecordsItKnowsNothingAbout() {
         let known = TrackerTokenSyncBridge.recordName(
             for: .init(service: "com.plozz.app.tokens", account: "simkl.oauth.p")
@@ -67,8 +62,6 @@ final class TrackerTokenSyncBridgeTests: XCTestCase {
         )
     }
 
-    /// Applying changes that aren't tracker records must be a no-op rather than
-    /// touching the Keychain.
     func testApplyIgnoresForeignRecords() {
         let touched = TrackerTokenSyncBridge.apply([
             "mediaState:abc": Data("x".utf8),
@@ -78,10 +71,6 @@ final class TrackerTokenSyncBridgeTests: XCTestCase {
     }
 }
 
-/// A momentary network failure must never sign someone out. This is what
-/// silently dropped a freshly-synced AniList token: the arriving credential was
-/// validated immediately, the check failed transiently, and the token was
-/// deleted as though the server had rejected it.
 final class CredentialRejectionTests: XCTestCase {
     func testOnlyAServerRejectionDiscardsTheCredential() {
         XCTAssertTrue(CredentialRejection.discardsStoredCredential(AppError.unauthorized))

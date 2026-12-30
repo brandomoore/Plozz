@@ -221,13 +221,11 @@ private struct NativeSidebarFocusVisits: View {
     @State private var count = 0
 
     var body: some View {
-        // Diagnostics must not invalidate the TabView that owns the focus transition.
         Text(verbatim: "\(count)")
             .accessibilityIdentifier("preview-native-focus-visits")
             .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { notification in
                 guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey]
                     as? UIFocusUpdateContext else { return }
-                // Guide cells cannot focus; only the native tab sidebar owns focusable cells.
                 if context.nextFocusedItem is UICollectionViewCell { count += 1 }
             }
     }

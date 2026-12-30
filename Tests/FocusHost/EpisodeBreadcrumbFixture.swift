@@ -194,7 +194,6 @@ private struct MovieOpeningProbe: UIViewRepresentable {
             }
             guard let page, let layer = page.layer.presentation() else { return }
             if measuresHorizontalMoves && horizontalStart == nil { return }
-            // Keep the peak, not just the settled position after a correction.
             maximum = max(maximum, abs(layer.bounds.minY - (horizontalStart ?? -page.adjustedContentInset.top)))
             accessibilityValue = "\(Int(maximum.rounded()))"
         }
@@ -337,7 +336,6 @@ private final class MenuAppearanceObserver: UIView {
         var foundMenu = false
         func visit(_ view: UIView, insideMenu: Bool) {
             let name = String(describing: type(of: view))
-            // Read-only observation of UIKit's menu subtree, never a styling hook.
             let menu = insideMenu || name.contains("ContextMenu")
             if menu {
                 if view is UICollectionView {

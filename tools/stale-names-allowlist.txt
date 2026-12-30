@@ -23,6 +23,7 @@ LocalizationValue
 MediaInfoController
 MediaInfoHelper
 MyFeature
+NSAccessibilityProtocol
 NSInvalidArgumentException
 OperatorTable
 PUBLICMETADB_PAIRING
@@ -38,7 +39,9 @@ TranscodingInfo
 TrueHDObjectAudio
 UniversalAudioController
 codec_tag_string
+complexity_index_type_a
 exportLocalizations
+extension_type_a
 html_url
 initializeWithCopy
 mergeEntitlements

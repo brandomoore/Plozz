@@ -359,7 +359,6 @@ final class IPTVPlaybackRedirectTests: XCTestCase {
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
 
-        // Edge returns 407 on the first 302 target, then 200 on the retry target.
         let badEdge = try IPTVTestHTTPServer { _ in .init(status: 407) }
         let badEdgeURL = try await badEdge.start()
         addTeardownBlock { await badEdge.stop() }
@@ -385,7 +384,6 @@ final class IPTVPlaybackRedirectTests: XCTestCase {
         XCTAssertEqual(sourceOpens.withLock { $0 }, 2)
         await proxy.stop()
 
-        // A 407 from the origin itself (no redirect) must not retry.
         let directOpens = OSAllocatedUnfairLock(initialState: 0)
         let direct407 = try IPTVTestHTTPServer { _ in
             directOpens.withLock { $0 += 1 }
@@ -401,7 +399,6 @@ final class IPTVPlaybackRedirectTests: XCTestCase {
         XCTAssertEqual(directOpens.withLock { $0 }, 1)
         await directProxy.stop()
 
-        // A second consecutive redirected 407 stops after one retry and surfaces 407.
         let repeatedOpens = OSAllocatedUnfairLock(initialState: 0)
         let repeatedSource = try IPTVTestHTTPServer { _ in
             repeatedOpens.withLock { $0 += 1 }
@@ -417,7 +414,6 @@ final class IPTVPlaybackRedirectTests: XCTestCase {
         XCTAssertEqual(repeatedOpens.withLock { $0 }, 2)
         await repeatedProxy.stop()
 
-        // VOD must not retry a redirected 407.
         let vodOpens = OSAllocatedUnfairLock(initialState: 0)
         let vodSource = try IPTVTestHTTPServer { _ in
             vodOpens.withLock { $0 += 1 }

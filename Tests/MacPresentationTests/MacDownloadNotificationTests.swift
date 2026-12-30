@@ -587,7 +587,6 @@ final class MacDownloadNotificationTests: XCTestCase {
         last.snapshot.artworkFileName = "still.tiff"
         last.versionLabel = "Hidden finale"
         try await pin(last, title: "The Crossing", hue: 180, status: .downloading, episode: 2)
-        // The first episode names a missing file. The second has a spoiler still and a safe orange poster.
         let firstCover = try storage.pinnedFolderURL(forKey: first.identityKey).appending(path: "cover.tiff")
         let hiddenStill = try storage.pinnedFolderURL(forKey: last.identityKey).appending(path: "still.tiff")
         try FileManager.default.moveItem(at: firstCover, to: hiddenStill)
@@ -662,7 +661,6 @@ final class MacDownloadNotificationTests: XCTestCase {
         try XCTUnwrap(window.attachedSheet).cancelOperation(nil)
         try await waitForSheet(window, open: false)
         XCTAssertTrue(navigation.path.isEmpty)
-        // The native column dissolves without moving the retained scroll view.
         var hit = host.hitTest(host.convert(show, from: nil))
         while let view = hit, !(view.superview is NSSplitView) { hit = view.superview }
         let column = try XCTUnwrap(hit?.layer)

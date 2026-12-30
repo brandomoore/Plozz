@@ -33,7 +33,6 @@ final class MusicDetailLayoutHostedTests: XCTestCase {
             let snapshots = try covers(in: window).map { poster in
                 (poster, try XCTUnwrap(poster.image), poster.convert(poster.bounds, to: window))
             }
-            // Isolate the shell's depth change from UIKit's whole-page transition.
             for depth in [1, 0] {
                 chrome.setStackDepth(depth)
                 let end = ContinuousClock.now + .milliseconds(500)
@@ -53,7 +52,6 @@ final class MusicDetailLayoutHostedTests: XCTestCase {
     private func checkAlbum(in style: NavigationStyle) async throws {
         try await withMusic(in: style, openAlbum: true) { window, controller, _, library in
             let before = try await measure(window, style: style, playing: false)
-            // Install a paused queue without resolving a stream or opening the player.
             controller.play(tracks: library.tracks, startIndex: 0, resolveStreamURL: { _ in nil })
             controller.pause()
             let after = try await measure(window, style: style, playing: true)
@@ -110,8 +108,6 @@ final class MusicDetailLayoutHostedTests: XCTestCase {
             let frames = try DetailTintFocusProbe.nativeFocusItems(in: window).compactMap {
                 NavigationRowFocusRequester.frame(of: $0, relativeTo: window)
             }
-            // Songs occupy the wide right column; the two transport buttons
-            // and optional card are the only controls below the artwork.
             let songs = frames.filter { $0.width > window.bounds.width / 3 && $0.midX > window.bounds.midX }
             let controls = frames.filter {
                 $0.midX < window.bounds.width / 3 && $0.midY > window.bounds.midY && $0.width > 100
@@ -119,7 +115,6 @@ final class MusicDetailLayoutHostedTests: XCTestCase {
             let current = controls + songs
             stable = current == last && controls.count == (playing ? 3 : 2) && !songs.isEmpty ? stable + 1 : 0
             last = current
-            // Measure the resting Shuffle button, not the lifted Play button.
             guard stable >= 3, let first = songs.min(by: { $0.minY < $1.minY }),
                   let shuffle = controls.max(by: { $0.midX < $1.midX }),
                   let lowest = controls.max(by: { $0.maxY < $1.maxY }) else { continue }
@@ -144,7 +139,6 @@ final class MusicDetailLayoutHostedTests: XCTestCase {
         throw AppError.notFound
     }
 
-    // Read the cover itself, independently of the column's padding and scroll insets.
     private func artworkTop(in image: UIImage) throws -> CGFloat {
         let strip = CGRect(x: (image.size.width / 6).rounded(), y: 0, width: 1, height: image.size.height / 2)
         let source = try XCTUnwrap(image.cgImage?.cropping(to: strip))
@@ -208,8 +202,8 @@ private struct MusicDetailShell: View {
                 chrome: chrome
             )
         case .sidebar:
-            // Host the destination directly. A second sidebar TabView in an
-            // XCTest window can loop in SwiftUI's scroll environment updates.
+            // A second sidebar TabView in an XCTest window can send SwiftUI into a loop
+            // of scroll environment updates.
             NativeSidebarNavigation(
                 selection: selection, handoff: handoff,
                 content: NativeSidebarFocusDestination(

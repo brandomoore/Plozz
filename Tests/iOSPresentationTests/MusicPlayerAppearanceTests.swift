@@ -386,7 +386,6 @@ final class MusicPlayerAppearanceTests: XCTestCase {
             try image.pngData()?.write(to: URL(fileURLWithPath: directory)
                 .appendingPathComponent("music-appearance-\(Int(window.bounds.width)).png"))
         }
-        // Vision can miss short labels at either scale in the five-column layout.
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let logicalImage = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in

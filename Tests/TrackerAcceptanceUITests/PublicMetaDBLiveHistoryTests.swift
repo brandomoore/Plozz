@@ -1028,7 +1028,6 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
     }
 
     private func pasteManualKeyAndConnect(expectedList: String? = nil) async throws {
-        // A failure can leave the field or a system paste prompt onscreen. Never attach this run's UI.
         handlingLiveAPIKey = true
         let field = app.secureTextFields["publicmetadb.key"]
         try tapVisible(field)
@@ -1060,7 +1059,6 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         try tapVisible(connect)
         try assertSavedConnection()
-        // A new connection reports playback by default. Leave connection-only runs disarmed.
         try changeActivation(from: true)
     }
 
@@ -2584,7 +2582,6 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
         app.switches.matching(NSPredicate(format: "identifier BEGINSWITH %@", "tracker-history.sync-server."))
     }
 
-    // The driver never grants permission or broadens a preconfigured test grant.
     private func verifyOngoingImport(categories: Set<String>, fromCurrentSettings: Bool = false) throws {
         if !fromCurrentSettings { try openOngoingImportSettings(relaunch: false) }
         try require(ongoingMaster.waitForExistence(timeout: 10) && ongoingMaster.value as? String == "1",
@@ -2672,7 +2669,6 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
 
     private func showOngoingImportSettings() throws {
         if !ongoingMaster.exists {
-            // Only the deferred comparison harness still has a separate entry.
             try tapVisible(app.buttons["tracker-history.ongoing-sync"])
         }
         try tapVisible(ongoingMaster, tapping: false)
@@ -3595,7 +3591,6 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
         try require(region.exists && popover.exists, "Expected the native popup dismissal surface")
         let bounds = region.frame.intersection(app.frame)
         let popup = popover.frame.insetBy(dx: -8, dy: -8)
-        // Nested iPad forms have their own backdrops; use the frontmost one outside the action.
         let offsets = [CGVector(dx: 0.1, dy: 0.5), CGVector(dx: 0.9, dy: 0.5),
                        CGVector(dx: 0.5, dy: 0.9), CGVector(dx: 0.5, dy: 0.1)]
         let point = try XCTUnwrap(offsets.map {
@@ -3609,7 +3604,6 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
     private func tapVisible(_ target: XCUIElement, tapping: Bool = true, maximumSwipes: Int = 8) throws {
         func safelyHittable() -> Bool {
             guard target.exists, target.isHittable else { return false }
-            // XCTest can call a clipped row hittable inside the home-indicator region.
             let center = CGPoint(x: target.frame.midX, y: target.frame.midY)
             return app.frame.insetBy(dx: 0, dy: 24).contains(center)
         }

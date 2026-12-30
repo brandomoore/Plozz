@@ -191,7 +191,6 @@ final class HomeSectionStatusViewTests: XCTestCase {
                 .fixedSize(horizontal: false, vertical: true)
                 .background(palette.backgroundBase)
                 .ignoresSafeArea()
-        // Native glass controls need an application scene and render-server capture.
         let host = UIHostingController(rootView: content)
         host.safeAreaRegions = []
         let proposal = CGSize(width: width, height: 2_000)

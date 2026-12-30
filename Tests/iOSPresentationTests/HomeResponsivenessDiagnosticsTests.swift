@@ -106,7 +106,6 @@ final class HomeResponsivenessDiagnosticsTests: XCTestCase {
     }
 
     private func blockMainActor() {
-        // Intentional, bounded scheduling fault; this is not a presented-frame test.
         Thread.sleep(forTimeInterval: 0.2)
     }
 

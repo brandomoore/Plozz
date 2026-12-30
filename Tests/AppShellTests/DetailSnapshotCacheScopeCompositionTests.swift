@@ -3,14 +3,7 @@ import CoreModels
 import MetadataKit
 @testable import AppShell
 
-/// End-to-end check of the E1 wiring: the detail-cache scope `RootView` composes
-/// from `HomeRuntimeScope.identityKey` + `accountScopeKey` must change on every
-/// effective-content-identity transition (profile, Plex Home user,
-/// provider enable/disable, credential rotation, account removal/re-add) and stay
-/// stable when nothing changed.
 final class DetailSnapshotCacheScopeCompositionTests: XCTestCase {
-    /// Mirrors the exact composition performed in `RootView` so this test guards the
-    /// real wiring, not a parallel formula.
     private func scope(
         profileID: String,
         plexPlaybackIdentityKey: String,
@@ -56,7 +49,6 @@ final class DetailSnapshotCacheScopeCompositionTests: XCTestCase {
 
     func testAccountRemovalAndReAddChangesScope() {
         let original = account(id: "a")
-        // Re-add mints a new credential revision even when the id is reused.
         var readded = original
         readded.credentialRevision = CredentialRevision()
         let before = scope(profileID: "p", plexPlaybackIdentityKey: "", accounts: [original])

@@ -294,11 +294,8 @@ final class SearchPolicyTests: XCTestCase {
     }
 
     func testIsCurrentIgnoresStaleResponses() {
-        // Response for "dune" is still current when the live field reads "dune".
         XCTAssertTrue(SearchPolicy.isCurrent(requestedQuery: "dune", liveQuery: "dune"))
-        // Whitespace-only differences don't make it stale.
         XCTAssertTrue(SearchPolicy.isCurrent(requestedQuery: "dune", liveQuery: " dune "))
-        // The user kept typing: the in-flight "dune" result is now stale.
         XCTAssertFalse(SearchPolicy.isCurrent(requestedQuery: "dune", liveQuery: "dune 2"))
     }
 }
@@ -339,23 +336,12 @@ final class SearchSectionTests: XCTestCase {
 
     // MARK: Localization invariants
 
-    /// Resolves a resource in an explicit locale.
-    ///
-    /// `String(localized:locale:)` takes a `LocalizationValue`, not a
-    /// `LocalizedStringResource`; for a resource you set `locale` on the resource
-    /// itself and then resolve it.
     private func resolved(_ resource: LocalizedStringResource, in identifier: String) -> String {
         var localized = resource
         localized.locale = Locale(identifier: identifier)
         return String(localized: localized)
     }
 
-    /// A section's identity must not be derived from its displayed title.
-    ///
-    /// If it were, switching language would change every section's SwiftUI
-    /// identity, tearing down and rebuilding the results grid and dropping tvOS
-    /// focus mid-browse. Resolving the title in a different locale must therefore
-    /// leave `id` untouched.
     func testSectionIdentityIsIndependentOfDisplayedTitle() {
         let sections = SearchSection.sections(from: [item("m1", .movie), item("s1", .series)])
 
@@ -369,8 +355,6 @@ final class SearchSectionTests: XCTestCase {
         XCTAssertEqual(spanish.count, english.count)
     }
 
-    /// Locks the English source copy for the Search slice. Translators work from
-    /// these defaults, so a silent edit here is a silent change to every language.
     func testSectionTitlesCarryExpectedEnglishDefaults() {
         let titles = SearchSection.Kind.allCases.map { resolved($0.title, in: "en") }
 
@@ -418,8 +402,6 @@ final class SearchSectionTests: XCTestCase {
             discovery(4, .series, availability: .pending)
         ]
         let section = SearchSection.notInLibrarySection(discoveryResults: results, libraryResults: [])
-        // available / partiallyAvailable are in the library already and are dropped;
-        // unknown (requestable) and pending (already requested) remain.
         XCTAssertEqual(section?.items.map(\.id), ["seer:3", "seer:4"])
     }
 
@@ -1043,7 +1025,6 @@ final class SearchViewModelTests: XCTestCase {
             withObservationTracking {
                 if let top = model.state.value?.first { pages.append(top.items.map(\.id)) }
             } onChange: { [weak model] in
-                // Observation fires before each write; capture the outgoing page without coalescing updates.
                 MainActor.assumeIsolated { if recording, let model { track(model) } }
             }
         }
@@ -1061,7 +1042,6 @@ final class SearchViewModelTests: XCTestCase {
         return SearchViewModel(accounts: accounts, debounceMilliseconds: debounceMilliseconds)
     }
 
-    /// Builds a view model wired to a Seerr discovery search closure.
     private func makeVM(
         providers: [SearchStubProvider],
         seerSearch: @escaping @Sendable (String) async -> [MediaItem],
@@ -1613,7 +1593,6 @@ final class SearchViewModelTests: XCTestCase {
     }
 }
 
-/// Minimal `MediaProvider` stub that only implements `search`.
 private final class MusicSearchStub: SearchStubProvider, MusicSearchProvider, @unchecked Sendable {
     @MainActor var musicError: AppError?
     @MainActor private(set) var librariesSearched: [String]?
@@ -1657,8 +1636,6 @@ private class SearchStubProvider: MediaProvider, @unchecked Sendable {
     let kind: ProviderKind
     let searchesOnDevice: Bool
     let session: UserSession
-    /// The app account id this stub stands in for; the test pins it as the
-    /// `Account.id` so source-tagging assertions are deterministic.
     let accountID: String
     private let results: [MediaItem]
     private let error: AppError?
@@ -1712,9 +1689,6 @@ private func makeItems(_ count: Int) -> [MediaItem] {
     (0..<count).map { MediaItem(id: "i\($0)", title: "Item \($0)", kind: .movie) }
 }
 
-/// A Seerr discovery `MediaItem` (synthetic `seer:<tmdb>` id + TMDB provider id +
-/// an availability status), mirroring what `SeerMapper` produces. File-scope so it
-/// stays nonisolated and is usable inside `@Sendable` search closures.
 private func discoveryItem(_ tmdb: Int, _ title: String, _ kind: MediaItemKind, availability: MediaAvailabilityStatus = .unknown) -> MediaItem {
     MediaItem(id: "seer:\(tmdb)", title: title, kind: kind, providerIDs: ["Tmdb": String(tmdb)], availability: availability)
 }
@@ -1765,7 +1739,6 @@ final class RecentSearchStoreTests: XCTestCase {
             try store.record(.item(item))
             return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: key))) as? [Any])
         }
-        // Recreate the old on-disk order without going through the new duplicate check.
         let rows = try saved(request) + saved(.init(id: "other", title: "Other", kind: .movie)) + saved(show)
         defaults.set(try JSONSerialization.data(withJSONObject: rows), forKey: key)
         XCTAssertEqual(try store.results().map(\.id), ["item:account:plex:show", "item:other"])
@@ -1821,7 +1794,6 @@ final class SearchDeduplicatorTests: XCTestCase {
     }
 
     func testCollapsesSameTitleAcrossServersIntoOneCard() {
-        // The exact same movie on a Plex account and a Jellyfin account.
         let plex = movie("p1", title: "Dune", year: 2021, account: "acct-plex")
         let jellyfin = movie("j1", title: "Dune", year: 2021, account: "acct-jelly")
 
@@ -1845,8 +1817,6 @@ final class SearchDeduplicatorTests: XCTestCase {
     }
 
     func testDoesNotMergeSameTitleWhenYearIsNilAndNoExternalIDs() {
-        // Series with the same name and no external IDs must never be collapsed —
-        // without an external ID there is no safe way to know they're the same show.
         let anime = series("anime", title: "One Piece", account: "acct-jellyfin")
         let liveAction = series("live", title: "One Piece", account: "acct-plex")
 
@@ -1857,9 +1827,6 @@ final class SearchDeduplicatorTests: XCTestCase {
     }
 
     func testDoesNotMergeSeriesWithSameYearButDifferentExternalIDs() {
-        // The One Piece scenario: bad metadata gives the live action year=1999
-        // (matching the anime's real start year). Both are series — title identity
-        // must not be emitted for series at all, so different TMDb IDs keep them apart.
         let liveAction = series("live", title: "One Piece", year: 1999, account: "acct-plex",
                                 providerIDs: ["Tmdb": "392768"])  // bad year
         let anime = series("anime", title: "One Piece", year: 1999, account: "acct-jf",
@@ -1872,7 +1839,6 @@ final class SearchDeduplicatorTests: XCTestCase {
     }
 
     func testMergesSeriesWithSameExternalIDAcrossServers() {
-        // The same show on Plex and Jellyfin — different internal IDs but shared TMDb.
         let plex = series("p1", title: "One Piece", year: 1999, account: "acct-plex",
                           providerIDs: ["Tmdb": "37854"])
         let jellyfin = series("j1", title: "One Piece", year: 1999, account: "acct-jf",
@@ -1885,7 +1851,6 @@ final class SearchDeduplicatorTests: XCTestCase {
     }
 
     func testMergesOnSharedExternalIDDespiteTitleDifferences() {
-        // Different display titles / years but the same IMDb id ⇒ same film.
         let plex = movie("p1", title: "Spider-Man", account: "acct-plex", providerIDs: ["Imdb": "tt0145487"])
         let jellyfin = movie(
             "j1",
@@ -1906,9 +1871,6 @@ final class SearchDeduplicatorTests: XCTestCase {
     }
 
     func testTransitiveMergeAcrossThreeServers() {
-        // a↔b share an IMDb id ⇒ merged. c shares the same IMDb id too ⇒ all three collapse.
-        // (Under the new rules, title identity is suppressed when external IDs are present,
-        // so the bridge must come from a shared external ID, not title+year.)
         let a = movie("a", title: "The Matrix", account: "acct-a", providerIDs: ["Imdb": "tt0133093"])
         let b = movie("b", title: "The Matrix", year: 1999, account: "acct-b", providerIDs: ["Imdb": "tt0133093"])
         let c = movie("c", title: "the  matrix", year: 1999, account: "acct-c", providerIDs: ["Imdb": "tt0133093"])
@@ -1968,15 +1930,6 @@ final class SearchViewModelDedupTests: XCTestCase {
     }
 
     func testSeriesWithSharedExternalIDShowsOneCardAndTwoSources() async {
-        // The SAME series hosted on both a Plex and a Jellyfin server: it shares a
-        // strong external id (Tmdb 37854 — the One Piece anime) AND the same debut
-        // year, because two copies of one show report the same production year.
-        // That pair must collapse to one card carrying both sources for the server
-        // picker. (A large production-year gap here — e.g. the 1999 anime vs the
-        // 2023 live-action sharing one mis-scraped id — is a *different* scenario
-        // the merge split-guard deliberately keeps as two cards; see
-        // CrossServerMergeEdgeTests. Keep both years equal so this test exercises
-        // the genuine same-show twin, not that false-merge case.)
         let plexSeries = MediaItem(
             id: "plex-one-piece",
             title: "One Piece",

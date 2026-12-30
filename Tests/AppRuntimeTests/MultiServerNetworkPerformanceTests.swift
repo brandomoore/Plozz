@@ -70,8 +70,6 @@ final class MultiServerNetworkPerformanceTests: XCTestCase {
                     from: accounts, continueWatchingLimit: count * 20, latestLimit: count * 20,
                     onProgress: { await progress.record($0) }
                 )
-                // Foreground metadata competes with the bulk work, but keeps its
-                // production interactive pool. Two readers request the same detail.
                 let detailStart = ContinuousClock.now
                 let details = try await withThrowingTaskGroup(of: [MediaItem].self) { group in
                     for account in accounts.dropLast(adverse ? 1 : 0) {

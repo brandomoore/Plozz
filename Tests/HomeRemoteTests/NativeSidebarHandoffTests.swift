@@ -199,15 +199,13 @@ final class NativeSidebarHandoffTests: XCTestCase {
         assertFocused(app.buttons["detail-hero-play"].firstMatch, app: app)
         if fromPlayer {
             XCUIRemote.shared.press(.select)
-            // This catalog has no video file. The normal player cover still owns
-            // its Retry action until the dictated search dismisses that cover.
             let retry = app.buttons.matching(NSPredicate(format: "label IN %@", ["Retry", "Try Again"])).firstMatch
             XCTAssertTrue(retry.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
         }
         XCTAssertEqual(notify_post(notification), UInt32(NOTIFY_STATUS_OK))
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
-        // Some tvOS versions append a dictation hint to the field's AX value.
+        // Some tvOS versions append a dictation hint to the field's accessibility value.
         let populated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@ OR value BEGINSWITH %@", "war", "war, "), object: field)
         XCTAssertEqual(XCTWaiter.wait(for: [populated], timeout: 10), .completed, app.debugDescription)
         XCTAssertTrue(app.buttons["War"].firstMatch.waitForExistence(timeout: 10))
@@ -229,8 +227,6 @@ final class NativeSidebarHandoffTests: XCTestCase {
         }
     }
 
-    /// Metadata Providers inside Artwork is a nested page: Back returns to Artwork
-    /// and its button rather than to the Settings root.
     func testMetadataProvidersBackReturnsToArtwork() throws {
         #if targetEnvironment(simulator)
         continueAfterFailure = false
@@ -272,7 +268,6 @@ final class NativeSidebarHandoffTests: XCTestCase {
         let beforeBack = focusTrail(app).count
         XCUIRemote.shared.press(.menu)
         assertFocused(providers, app: app, timeout: 5)
-        // Returning must hand focus straight to the source row: no frame on Back, no other row first.
         let returned = focusTrail(app).entries(after: beforeBack)
         let landed = returned.compactMap { $0 }
         XCTAssertFalse(landed.contains { backFrame.insetBy(dx: -8, dy: -8).contains(CGPoint(x: $0.midX, y: $0.midY)) },
@@ -331,8 +326,6 @@ final class NativeSidebarHandoffTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         let play = app.buttons["detail-hero-play"].firstMatch
         let card = app.buttons["Fixture movie 0"].firstMatch
-        // Returning to the prior tab must restore usable Home content; whether
-        // the system retains the pushed detail isn't part of Settings entry.
         let homeContent = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             self.hasFocus(card, app: app)
                 || (self.hasFocus(play, app: app) && app.staticTexts["Fixture movie 0"].exists)
@@ -427,8 +420,6 @@ final class NativeSidebarHandoffTests: XCTestCase {
         screenshot.name = "Back restored Home top, hero \(showsHero)"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        // After a detail pop, the transformed hero's accessibility frame can
-        // differ from its painted position, which the screenshot checks above.
         if !showsHero {
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
                 predicate: NSPredicate { _, _ in abs(first.frame.minY - initialFrame.minY) < 1 },
@@ -540,8 +531,6 @@ final class NativeSidebarHandoffTests: XCTestCase {
         var screenshot = app.screenshot()
         repeat {
             let image = try XCTUnwrap(screenshot.image.cgImage)
-            // Sample the white focused Play pill, not the title: cached artwork
-            // can replace the fixture title with a colored logo.
             let controls = try XCTUnwrap(image.cropping(to: CGRect(
                 x: Double(image.width) * 0.03, y: Double(image.height) * 0.72,
                 width: Double(image.width) * 0.17, height: Double(image.height) * 0.09
@@ -672,12 +661,10 @@ final class NativeSidebarHandoffTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["native-handoff-status"].label, "ready")
     }
 
-    /// Focus history from the fixture's `--focus-trail` recorder: total count plus recent frames.
     private struct FocusTrail {
         let count: Int
         let recent: [CGRect?]
 
-        /// Entries recorded after `count` had been reached, oldest first.
         func entries(after previous: Int) -> [CGRect?] {
             Array(recent.suffix(max(0, min(recent.count, count - previous))))
         }

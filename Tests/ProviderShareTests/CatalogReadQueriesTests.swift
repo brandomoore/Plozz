@@ -3,13 +3,6 @@ import CoreModels
 import MetadataKit
 @testable import ProviderShare
 
-/// Direct tests for the Batch-17 extraction out of `ShareCatalogStore`:
-/// `CatalogReadQueries` — the pure, transaction-free read/query composition +
-/// `MediaItem` building over one actor-confined `CatalogConnection`. The
-/// whole-behavior net is the `ProviderShareTests` suite (the store facade forwards
-/// its public read API here verbatim after `ensureOpen()`); these prove the
-/// extracted read mechanics in isolation under one serialized connection, without
-/// the store actor, and pin the shared `LocalMetadataPresence` memo contract.
 final class CatalogReadQueriesTests: XCTestCase {
     private func openConnection() -> (CatalogConnection, URL) {
         let url = FileManager.default.temporaryDirectory
@@ -177,7 +170,6 @@ final class CatalogReadQueriesTests: XCTestCase {
         }
     }
 
-    /// Seeds a movie with explicit discovery and file-modification times.
     private func seedMovieTimed(
         _ conn: CatalogConnection,
         relPath: String,
@@ -194,10 +186,6 @@ final class CatalogReadQueriesTests: XCTestCase {
             """))
     }
 
-    /// A film discovered now comes first even though its file is decades old.
-    /// Recently Added means recently added to *this library*, so an old release
-    /// downloaded today must still lead — the newest discovery bucket wins outright
-    /// and the file's own mtime never gets a say across buckets.
     func testANewlyDiscoveredItemLeadsRegardlessOfFileAge() {
         let (conn, _) = openConnection()
         let now = Date().timeIntervalSince1970
@@ -210,16 +198,9 @@ final class CatalogReadQueriesTests: XCTestCase {
         XCTAssertEqual(titles.first, "Old Film")
     }
 
-    /// The case that broke on device. A rebuilt catalog stamps every row with
-    /// essentially the same `first_seen_at`, differing only by the milliseconds it
-    /// took the walk to reach each one — which encodes directory order, not
-    /// recency. Bucketing collapses that, leaving the file's own mtime to order
-    /// them, so the genuinely newest files surface instead of whichever the walk
-    /// happened to reach last.
     func testAfterACatalogRebuildFileTimeDecidesTheOrder() {
         let (conn, _) = openConnection()
         let rebuild = Date().timeIntervalSince1970
-        // Discovered in walk order, which is unrelated to when they arrived.
         seedMovieTimed(conn, relPath: "M/A.mkv", title: "Alpha",
                        firstSeen: rebuild + 0.001, modified: rebuild - 300 * 86_400)
         seedMovieTimed(conn, relPath: "M/B.mkv", title: "Bravo",
@@ -231,8 +212,6 @@ final class CatalogReadQueriesTests: XCTestCase {
         XCTAssertEqual(titles, ["Bravo", "Charlie", "Alpha"])
     }
 
-    /// Identical on every read. Ordering that depends on the order SQLite returns
-    /// rows in makes Recently Added visibly reshuffle whenever Home reloads.
     func testOrderingIsStableAcrossRepeatedReads() {
         let (conn, _) = openConnection()
         let now = Date().timeIntervalSince1970
@@ -246,8 +225,6 @@ final class CatalogReadQueriesTests: XCTestCase {
         XCTAssertEqual(first.count, 12)
     }
 
-    /// Series are ranked the same way, and against movies, so one merged row can
-    /// hold both without either kind clumping.
     func testSeriesAndMoviesInterleaveByTheSameRule() {
         let (conn, _) = openConnection()
         let now = Date().timeIntervalSince1970
@@ -323,7 +300,6 @@ final class CatalogReadQueriesTests: XCTestCase {
         let movies = q.movies(offset: 0, limit: 50)
         XCTAssertEqual(movies.count, 1)
         XCTAssertEqual(movies.first?.title, "Alpha")
-        // Resolve the same movie by its file id and its logical movie id.
         let byFile = q.item(id: ShareCatalogID.file("Movies/Alpha.mkv"))
         XCTAssertNotNil(byFile)
         let byMovie = q.item(id: movies[0].id)
@@ -566,10 +542,8 @@ final class CatalogReadQueriesTests: XCTestCase {
         let presence = LocalMetadataPresence()
         XCTAssertNil(presence.cached, "memo starts unresolved")
         let q = makeQueries(conn, presence: presence)
-        // A read that overlays local metadata resolves the shared memo box exactly once.
         _ = q.movies(offset: 0, limit: 50)
         XCTAssertEqual(presence.cached, false, "no local metadata rows exist → memo resolves to false")
-        // Invalidation (as the store's write paths do) resets the shared box.
         presence.cached = nil
         _ = q.movies(offset: 0, limit: 50)
         XCTAssertEqual(presence.cached, false)

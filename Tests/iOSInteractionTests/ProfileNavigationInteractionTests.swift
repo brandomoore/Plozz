@@ -192,7 +192,6 @@ final class ProfileNavigationInteractionTests: XCTestCase {
                 XCTAssertGreaterThan(avatar.frame.midX, app.frame.midX)
             }
             if !vertical {
-                // Native grouped actions have different padding from a single horizontal item.
                 XCTAssertGreaterThan(avatar.frame.midX, app.frame.maxX - 80)
                 if title == "Home" {
                     XCTAssertEqual(avatar.identifier, "home-profile-menu")

@@ -34,7 +34,8 @@ extension XCTestCase {
         controller.view.layoutIfNeeded()
         XCTAssertEqual(controller.view.bounds.size.width, size.width, accuracy: 0.5)
         XCTAssertFalse(controller.view.subviews.isEmpty)
-        // Hostless package tests cannot reliably use drawHierarchy's render-server path.
+        // Hostless package tests cannot reliably use the render server through
+        // `drawHierarchy`.
         let image = UIGraphicsImageRenderer(size: size).image { context in
             controller.view.layer.render(in: context.cgContext)
         }

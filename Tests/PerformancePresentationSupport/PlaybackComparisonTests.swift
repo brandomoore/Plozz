@@ -34,7 +34,6 @@ final class PlaybackComparisonTests: XCTestCase {
         let filename = softwareFixture ? "glow-software.mkv" : "glow-hd.mp4"
         let targets = softwareFixture ? [4.0, 1, 6, 2] : [11.0, 3, 24, 7]
         #if os(macOS)
-        // The default Mac scaler can expand the 160 × 90 software control to the full display.
         var settings = PlaybackSettings.default
         settings.videoUpscaling = .off
         print("PLAYBACK_COMPARE path=\(directSeeks ? "engine" : "MacPlayer") delay=\(PlaybackControlsDelay.seconds(after: .initialPresentation))")
@@ -91,7 +90,6 @@ final class PlaybackComparisonTests: XCTestCase {
             item?.add(output)
             defer { item?.remove(output) }
 
-            // The transport clock can publish a seek target before a picture exists there.
             var decoded = -1.0
             var previousGeneration: UInt64?
             func decode() -> Bool {
@@ -175,8 +173,6 @@ final class PlaybackComparisonTests: XCTestCase {
     private enum XCTWaiterError: Error { case timeout }
 }
 
-/// Software renderers enqueue ahead of playback. Count only frames whose PTS
-/// has reached the compositor clock, and discard the old queue on a seek flush.
 private final class SoftwareFrameTimes: Sendable {
     private let state = OSAllocatedUnfairLock(initialState: (generation: UInt64(0), times: [Double]()))
 

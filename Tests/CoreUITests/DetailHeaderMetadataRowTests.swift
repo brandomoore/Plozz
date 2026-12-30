@@ -121,8 +121,6 @@ final class DetailHeaderMetadataRowTests: XCTestCase {
             .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    // Deliberately select by independently measured natural widths, not another
-    // ViewThatFits/ForEach: the reference must catch a grouped-candidate regression.
     private func expectedRow(
         ratings: [ExternalRating], badges: [MediaBadge], age: Double?,
         width: CGFloat, textSize: DynamicTypeSize

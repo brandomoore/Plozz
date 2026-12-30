@@ -36,7 +36,6 @@ final class PlayerInfoRevealRemoteTests: XCTestCase {
         func focused(_ element: XCUIElement) -> Bool {
             guard element.exists else { return false }
             if element.hasFocus { return true }
-            // SwiftUI can expose the accessible button separately from its virtual UIKit focus item.
             let rect = NSCoder.cgRect(for: app.staticTexts["player-marker-focus"].label)
             return !rect.isEmpty && element.frame.contains(CGPoint(x: rect.midX, y: rect.midY))
         }

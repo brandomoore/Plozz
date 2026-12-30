@@ -118,14 +118,10 @@ final class LiveTVGuideIndexTests: XCTestCase {
     }
 
     func testChosenUpdateIntervalDecidesWhenASavedGuideIsCheckedAgain() async throws {
-        // (chosen interval, response headers, age that is still reused, age that is checked again)
         let cases: [(TimeInterval?, [String: String], TimeInterval, TimeInterval)] = [
             (3_600, ["ETag": "\"v1\""], 3_599, 3_601),
-            // A day-long interval outlasts the built-in twelve-hour lifetime…
             (86_400, ["ETag": "\"v1\""], 13 * 3_600, 86_401),
-            // …but never a lifetime the server stated.
             (86_400, ["ETag": "\"v1\"", "Cache-Control": "max-age=3600"], 3_599, 3_601),
-            // Off keeps the response's own lifetime.
             (nil, ["ETag": "\"v1\""], 12 * 3_600 - 1, 12 * 3_600 + 1)
         ]
         for (interval, headers, reusedAge, checkedAge) in cases {
@@ -548,7 +544,8 @@ final class LiveTVGuideIndexTests: XCTestCase {
         let writerCache = fixture.cache
         let directory = fixture.directory
         let result = try await reader.cachedPrograms(from: url, channels: channels, range: range) {
-            // Emulate an older process which updates sealed metadata without touching the timestamps.
+            // Older writers can change the sealed metadata without updating the
+            // timestamps.
             try Self.documentSQL(directory, """
             CREATE TRIGGER keep_refresh AFTER UPDATE OF payload ON documents
             BEGIN UPDATE documents SET refreshed=OLD.refreshed WHERE kind=OLD.kind AND source=OLD.source; END
@@ -583,7 +580,6 @@ final class LiveTVGuideIndexTests: XCTestCase {
         XCTAssertEqual(written.map(\.title), ["Replacement"])
         await replacement.lifecycle.setApplicationActive(false, revision: 1)
 
-        // Rename rather than unlink the live database/WAL, and restore its path before closing.
         let parked = fixture.directory.appendingPathExtension("parked")
         let fm = FileManager.default
         try fm.moveItem(at: fixture.directory, to: parked)
@@ -608,7 +604,6 @@ final class LiveTVGuideIndexTests: XCTestCase {
         let directory = fixture.directory
         let invoked = Mutex(false)
         await fixture.cache.setBeforeMemoProgrammeSnapshotForTesting {
-            // An older writer commits after memo validation, before the reader's first SQL read.
             try Self.documentSQL(directory, "BEGIN IMMEDIATE; DELETE FROM programs; DELETE FROM documents; COMMIT")
             invoked.withLock { $0 = true }
         }
@@ -1002,8 +997,6 @@ final class LiveTVGuideIndexTests: XCTestCase {
         let data = Data("""
         <tv><programme channel="news" start="19700101" stop="1970010101"><title>Recovered listing</title></programme></tv>
         """.utf8)
-        // Reproduce the pre-versioned projection and an empty, unexpired index
-        // left by the old parser after it skipped these valid timestamps.
         var legacy = SHA256()
         legacy.update(data: try JSONEncoder().encode(["account-xmltv-stations-v1", nil] as [String?]))
         for channel in channels {
@@ -1208,8 +1201,6 @@ final class LiveTVGuideIndexTests: XCTestCase {
         func show(_ station: String, _ title: String) -> String {
             "<programme channel=\"\(station)\" start=\"19700101000140 +0000\" stop=\"19700101000820 +0000\"><title>\(title)</title></programme>"
         }
-        // "Alibi.uk" is declared twice with listings under one spelling only; "bbc1.uk" has
-        // listings under both.
         let xml = Data(("<tv><channel id=\"Alibi.uk\"><display-name>Alibi</display-name></channel>"
             + "<channel id=\"alibi.uk\"><display-name>Alibi</display-name></channel>"
             + "<channel id=\"BBC1.uk\"><display-name>BBC One</display-name></channel>"

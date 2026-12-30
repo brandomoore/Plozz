@@ -30,7 +30,6 @@ final class CardStyleSettingsStoreTests: XCTestCase {
         XCTAssertEqual(CardStyleSettingsStore(defaults: defaults).load(), .default)
     }
 
-    /// The primary profile (`namespace == nil`) keeps the legacy un-suffixed key.
     func testPrimaryProfileUsesLegacyKey() {
         let defaults = makeDefaults()
         defaults.set(CardStyle.borderless.rawValue, forKey: "com.plozz.cardStyle")
@@ -38,8 +37,6 @@ final class CardStyleSettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.load(), .borderless)
     }
 
-    /// A non-primary profile writes to `"<key>.<namespace>"` and is isolated from
-    /// both the primary profile and other namespaces.
     func testNamespaceIsolatesProfiles() {
         let defaults = makeDefaults()
         let primary = CardStyleSettingsStore(defaults: defaults, namespace: nil)
@@ -54,7 +51,6 @@ final class CardStyleSettingsStoreTests: XCTestCase {
         XCTAssertEqual(alice.load(), .borderless)
         XCTAssertEqual(bob.load(), .framed)
 
-        // The namespaced profile uses the suffixed key, leaving the legacy key alone.
         XCTAssertEqual(defaults.string(forKey: "com.plozz.cardStyle.alice"), CardStyle.borderless.rawValue)
         XCTAssertEqual(defaults.string(forKey: "com.plozz.cardStyle"), CardStyle.framed.rawValue)
     }

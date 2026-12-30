@@ -3,10 +3,6 @@ import CoreModels
 @testable import FeatureSettings
 import XCTest
 
-/// Locks the pure provider-list logic behind the metadata Settings page: the single
-/// ordered list split by the "Disabled" divider (enabled above, disabled below),
-/// derived from the sparse override + build baseline, plus clamped reordering and
-/// cross-divider enable/disable.
 final class MetadataProviderListLogicTests: XCTestCase {
     private let baseline: [MetadataSource] = [.tvdb, .tmdb, .anilist, .tvmaze]
 
@@ -33,7 +29,6 @@ final class MetadataProviderListLogicTests: XCTestCase {
             XCTAssertEqual(navigation.section, .appearance)
             XCTAssertEqual(navigation.path, [.appearance, .artwork])
             XCTAssertEqual(navigation.appearanceRowID, "artwork")
-            // Artwork's Metadata Providers row is a nested route link: Back returns to Artwork.
             #if os(tvOS)
             navigation.pages.animationsEnabled = false
             navigation.pages.push(.metadata, sourceID: UUID())
@@ -225,7 +220,6 @@ final class MetadataProviderListLogicTests: XCTestCase {
             enabled: [.tvdb, .tmdb],
             disabled: [.omdb]
         )
-        // Flattened: tvdb, tmdb, divider, omdb. Move tmdb after divider.
         let next = MetadataProviderListLogic.moving(
             fromOffsets: IndexSet(integer: 1),
             toOffset: 3,
@@ -240,7 +234,6 @@ final class MetadataProviderListLogicTests: XCTestCase {
             enabled: [.tvdb],
             disabled: [.tmdb, .omdb]
         )
-        // Flattened: tvdb, divider, tmdb, omdb. Move tmdb before divider.
         let next = MetadataProviderListLogic.moving(
             fromOffsets: IndexSet(integer: 2),
             toOffset: 1,

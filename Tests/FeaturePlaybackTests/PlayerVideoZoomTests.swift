@@ -345,7 +345,6 @@ final class PlayerVideoZoomTests: XCTestCase {
 
     func testManualZoomCanRemoveEncodedBarsThatBasicFillLeaves() throws {
         let viewport = CGRect(x: 0, y: 0, width: 2622, height: 1206)
-        // The issue's 16:9 raster contains a 2144 x 901 active picture.
         let activeFraction = CGRect(x: 0, y: 153.0 / 1206.0, width: 1, height: 901.0 / 1206.0)
         func picture(_ zoom: PlayerVideoZoom) throws -> CGRect {
             let raster = try XCTUnwrap(zoom.videoRect(in: viewport, aspectRatio: 16 / 9))

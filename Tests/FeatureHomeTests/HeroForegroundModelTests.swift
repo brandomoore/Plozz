@@ -7,12 +7,6 @@ import UIKit
 #endif
 @testable import FeatureHome
 
-/// Pure-logic coverage for the env-gated imperative UIKit hero foreground's value
-/// layer (``HeroForegroundModel`` / ``HeroForegroundModelBuilder``). These lock the
-/// slide → visuals mapping — metadata joining, per-pill label/glyph resolution,
-/// selection clamping, dots presence, spoiler masking and overview gating — with no
-/// view or simulator, so the persistent renderer can stay a thin apply-in-place
-/// layer over a trusted model.
 final class HeroForegroundModelTests: XCTestCase {
     private typealias Builder = HeroForegroundModelBuilder
     private typealias PillInput = HeroForegroundModelBuilder.PillInput
@@ -391,9 +385,6 @@ final class HeroForegroundModelTests: XCTestCase {
     }
 
     func testPlayPillResumeFormUsesRemainingTextAndProgress() {
-        // Resume form (matches PlayResumeButtonLabel): the trailing text is the
-        // remaining-time string — NOT the word "Resume" — and the inline progress
-        // bar carries the resume fraction.
         let pill = Builder.pill(for: PillInput(
             kind: .play, resumeProgress: 0.42, isResume: true, resumeRemainingText: "20m"
         ))
@@ -403,8 +394,6 @@ final class HeroForegroundModelTests: XCTestCase {
     }
 
     func testPlayPillFallsBackToResumeWordWithoutRemainingText() {
-        // Resumable but no remaining-time string: fall back to the plain titled pill
-        // with no inline bar (mirrors PlayResumeButtonLabel's non-resume-form path).
         let pill = Builder.pill(for: PillInput(
             kind: .play, resumeProgress: 0.42, isResume: true, resumeRemainingText: nil
         ))
@@ -441,7 +430,6 @@ final class HeroForegroundModelTests: XCTestCase {
     }
 
     func testPlayPillOmitsSeasonEpisodeForMovies() {
-        // No seasonEpisodeText (movie): plain "Play" and bare remaining, unchanged.
         XCTAssertEqual(Builder.pill(for: PillInput(kind: .play)).localizedTitle, LocalizedStringResource("Play"))
         XCTAssertNil(Builder.pill(for: PillInput(kind: .play)).text)
         XCTAssertEqual(Builder.pill(for: PillInput(

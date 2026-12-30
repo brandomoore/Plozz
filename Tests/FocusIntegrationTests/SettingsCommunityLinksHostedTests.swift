@@ -75,7 +75,6 @@ final class SettingsCommunityLinksHostedTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(ink, 4_000)
-        // The original mark is almost symmetric; the SVG asset compiler warped its left side.
         XCTAssertLessThan(Double(asymmetric) / Double(max(ink, 1)), 0.02)
         let attachment = XCTAttachment(image: image)
         attachment.name = "discord-mark-silhouette"

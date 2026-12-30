@@ -45,7 +45,6 @@ final class PlayerEpisodeRowRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         let spotify = app.buttons["song-service-spotify"]
         XCTAssertTrue(spotify.waitForExistence(timeout: 5))
-        // Service actions are a vertical native menu below the song header.
         for _ in 0..<5 {
             if spotify.hasFocus { break }
             XCUIRemote.shared.press(.down)
@@ -441,8 +440,6 @@ final class PlayerEpisodeRowRemoteTests: XCTestCase {
     ) throws {
         let image = try XCTUnwrap(screenshot.image.cgImage)
         let scale = CGFloat(image.width) / appFrame.width
-        // The fixture has no white artwork. Sample only the lower-left image
-        // interior, excluding the native focus rim and the caption below it.
         let region = CGRect(
             x: (cell.minX + 10 - appFrame.minX) * scale,
             y: (cell.minY + cell.height * 0.6 - appFrame.minY) * scale,

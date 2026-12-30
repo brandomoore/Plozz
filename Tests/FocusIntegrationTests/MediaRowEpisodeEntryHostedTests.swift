@@ -83,8 +83,6 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
                 MediaItem(id: "episode-\($0)", title: "Episode \($0)", kind: .episode,
                           episodeNumber: $0 + 1, posterURL: image)
             }
-            // Item layout, authoritative completion, and entrance focus permission
-            // arrive independently; none should need a remote event to settle.
             try await Task.sleep(for: .milliseconds(400))
             model.phase = .ready
             try await Task.sleep(for: .milliseconds(400))
@@ -388,7 +386,6 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
         let presentation = try XCTUnwrap(window.layer.presentation())
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        // Sample composited pixels without asking UIKit to snapshot/layout the whole hierarchy.
         return UIGraphicsImageRenderer(size: region.size, format: format).image { context in
             context.cgContext.translateBy(x: -region.minX, y: -region.minY)
             presentation.render(in: context.cgContext)
@@ -450,7 +447,6 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
             )
             window.makeKeyAndVisible()
             window.layoutIfNeeded()
-            // Sample the stripes above the centered release label, not the label's material.
             func stripeContrast(_ image: UIImage, around label: CGRect) throws -> Int {
                 let center = Int(label.midX)
                 let values = try stride(from: center - 88, through: center + 88, by: 8).map {
@@ -650,7 +646,6 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
             system.requestFocusUpdate(to: host)
             system.updateFocusIfNeeded()
             await waitUntil { model.events.contains("placeholder") }
-            // Wait for rendered overflow, not merely a FocusState callback.
             let rowFrame = host.row.view.convert(host.row.view.bounds, to: window)
             let x = Int(rowFrame.minX + host.row.view.safeAreaInsets.left + PlozzTheme.Metrics.screenPadding - 4)
             let y = Int(rowFrame.minY + EpisodeColumnCard.artworkSize.height / 2)
@@ -757,7 +752,6 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
                 let x = Int(insetEdge) + offset
                 let original = try pixel(unobscured, x: x, y: y)
                 let faded = try pixel(underSidebar, x: x, y: y)
-                // The 48pt feather starts at 16pt and is fully opaque at 64pt.
                 let t = max(0, min(1, (Double(offset - 16) + 0.5) / 48))
                 let opacity = 0.1 + 0.9 * t * t * (3 - 2 * t)
                 XCTAssertGreaterThan(original[0], 150)
@@ -919,8 +913,6 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
         capture(window, system: system, name: "episode-entry-loaded")
         XCTAssertEqual(model.events.filter { $0.hasPrefix("episode-") }, ["episode-998"])
 
-        // Browse a different real card, return to the hero, and change the server's
-        // resume target. Re-entry must preserve the viewer's browse position.
         await waitUntil { self.neighbor(of: system.focusedItem, in: host.row.view, toLeft: true) != nil }
         let browsed = try XCTUnwrap(neighbor(of: system.focusedItem, in: host.row.view, toLeft: true))
         let beforeBrowsing = model.events.count

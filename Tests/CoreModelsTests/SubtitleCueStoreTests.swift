@@ -37,7 +37,6 @@ final class SubtitleCueStoreTests: XCTestCase {
             textCue(6, 8.9, 9.0)
         ]
         let store = SubtitleCueStore(cues: cues)
-        // Sweep at fine resolution; the indexed store must agree with the O(n) filter.
         var t = -1.0
         while t <= 10.0 {
             let indexed = store.active(at: t).map(\.id).sorted()
@@ -63,7 +62,6 @@ final class SubtitleCueStoreTests: XCTestCase {
 
     func testOffsetShiftsActivation() {
         let store = SubtitleCueStore(cues: [textCue(1, 10.0, 12.0)])
-        // Positive offset shows cues later: at t=10 with +2 offset the cue isn't on yet.
         XCTAssertTrue(store.active(at: 10.0, offset: 2.0).isEmpty)
         XCTAssertEqual(store.active(at: 12.0, offset: 2.0).map(\.id), [1])
     }

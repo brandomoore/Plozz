@@ -1,8 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Locks the ``CacheBudgetSettings`` clamping + persistence contract for the Step 6
-/// user-adjustable cache budgets.
 final class CacheBudgetSettingsTests: XCTestCase {
     func testDefaultsMatchBuildCaps() {
         XCTAssertEqual(CacheBudgetSettings.default.artworkCacheBytes, 64 * 1024 * 1024)

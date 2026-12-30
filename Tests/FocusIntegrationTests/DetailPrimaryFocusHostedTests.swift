@@ -107,8 +107,6 @@ final class DetailPrimaryFocusHostedTests: XCTestCase {
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
         for explicitEpisode in [false, true] {
-            // Each route is a fresh page entrance. Replacing a visible root can
-            // leave its outgoing page suspending the next page's shared model.
             let window = UIWindow(windowScene: scene)
             window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
             let model = PrimaryFocusModel(mode: .seriesPage)
@@ -404,7 +402,6 @@ final class DetailPrimaryFocusHostedTests: XCTestCase {
         capture(window, name: "detail-primary-pending-\(mode)")
         #if arch(arm64) && targetEnvironment(simulator)
         if mode == .ready, !queueDuringEntrance {
-            // The simulator can render a menu that crosses the physical TV's stack guard.
             XCTAssertGreaterThan(model.actions.peakStackBytes, 0)
             XCTAssertLessThan(model.actions.peakStackBytes, 1008 * 1024,
                               "Play and its context menu must fit the Apple TV main stack.")

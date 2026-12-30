@@ -3,12 +3,8 @@ import CoreModels
 import CoreNetworking
 @testable import ProviderJellyfin
 
-/// Jellyfin's Resume / NextUp / Latest feeds don't report each item's owning
-/// library (an episode's `ParentId` is its season), so the provider attributes —
-/// and Home-filters — items by fetching **scoped per library** via `ParentId`
-/// and stamping each result's `libraryID`. These pin down: the scoped path sends
-/// `ParentId`, stamps `libraryID`, the unscoped path (nil) leaves it nil
-/// (fail-open) and sends no `ParentId`, and an empty scope never requests history.
+/// Jellyfin's Resume, NextUp and Latest feeds omit the owning library. An episode's `ParentId`
+/// identifies its season instead.
 final class JellyfinLibraryScopingTests: XCTestCase {
     private func makeSession() -> UserSession {
         UserSession(

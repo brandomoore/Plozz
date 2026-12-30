@@ -284,7 +284,6 @@ final class ArtworkSettingsHostedTests: XCTestCase {
                 ((try? self.nativeFrame($0, in: window).minY) ?? 0)
                     < ((try? self.nativeFrame($1, in: window).minY) ?? 0)
             }
-            // Back and Page precede Recommended's two label controls.
             XCTAssertEqual(rows.count, 4)
             for (index, view) in CardCaptionSettingsPage.recommended.controls.enumerated() {
                 let row = try XCTUnwrap(rows.dropFirst(2).dropFirst(index).first)
@@ -369,8 +368,6 @@ final class ArtworkSettingsHostedTests: XCTestCase {
         func hasContrast(x: Int, y: Int) -> Bool {
             abs(Int(pixels[y * crop.width + x]) - background) > 80
         }
-        // Outlines have taller vertical strokes than the small glyphs. Single-letter
-        // OCR confuses the outlined R with B, so measure each badge's actual ink.
         let columns = (0..<crop.width).filter { x in
             (0..<crop.height).filter { hasContrast(x: x, y: $0) }.count >= 14
         }
@@ -1513,7 +1510,6 @@ final class ArtworkSettingsHostedTests: XCTestCase {
             .min { $0.frame.minY < $1.frame.minY }).frame
         let buttons = try focusItems(in: window).filter {
             let frame = try nativeFrame($0, in: window)
-            // OCR can include the adjacent chevron in the heading's bounds.
             return frame.midX < heading.minX && frame.minY < heading.maxY && frame.maxY > heading.minY
         }
         let frames = try focusItems(in: window).map { try nativeFrame($0, in: window) }
@@ -1602,7 +1598,6 @@ final class ArtworkSettingsHostedTests: XCTestCase {
         )).height
     }
 
-    /// OCR locates the label; actual ink avoids contrast-dependent OCR box padding.
     private func textInkBounds(
         in image: UIImage, frame: CGRect, lightForegroundThreshold: UInt8? = nil
     ) throws -> CGRect {

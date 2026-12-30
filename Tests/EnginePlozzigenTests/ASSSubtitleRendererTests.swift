@@ -205,7 +205,6 @@ final class ASSSubtitleRendererTests: XCTestCase {
                 for tick in 0..<Int(4.5 * hz) {
                     let now = Double(tick) / hz
                     lead.tick(now, uptime: now)
-                    // A scheduled render occupies one worker; no concurrent raster samples.
                     guard now >= available, pacer.admit(now, frameRate: 24, cueBoundary: boundary) else { continue }
                     let frame = try await rasterizer.render(document: doc, events: signs,
                                                            time: lead.time(for: now), snapshotRevision: 1)
@@ -608,7 +607,6 @@ final class ASSSubtitleRendererTests: XCTestCase {
     }
 
     /// Opt-in local reproduction. The copyrighted source and embedded fonts stay
-    /// outside Git; ordinary runs use only the authored synthetic fixtures above.
     func testLocalASSReproduction() async throws {
         guard let path = ProcessInfo.processInfo.environment["PLOZZ_ASS_REPRO_JSON"] else {
             throw XCTSkip("Set PLOZZ_ASS_REPRO_JSON for an explicitly supplied local subtitle reproduction.")

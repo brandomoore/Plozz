@@ -202,7 +202,6 @@ final class MacProfileManagementTests: XCTestCase {
     func testSwitchingEditorsDiscardsUnsavedDraftsWithoutSwitchingViewers() async throws {
         let (session, profiles, ids, profile, peer) = try largeProfile()
         defer { session.library?.deactivate() }
-        // Use the same Picker binding without opening a system menu over the desktop.
         let window = offscreenWindow(size: .init(width: 650, height: 580))
         window.contentView = NSHostingView(rootView: Color.clear.sheet(isPresented: .constant(true)) {
             MacProfileManagement(session: session) { _, _ in XCTFail() }
@@ -393,7 +392,6 @@ final class MacProfileManagementTests: XCTestCase {
         let editor = try XCTUnwrap(sheet.firstResponder as? NSTextView)
         XCTAssertEqual(editor.string, "Cinema")
         editor.insertText("  Harbor  ", replacementRange: .init(location: 0, length: editor.string.utf16.count))
-        // End the synthetic edit before yielding with a live field editor.
         XCTAssertTrue(sheet.makeFirstResponder(nil))
         await Task.yield()
         try click(sheet, at: .init(x: 340, y: 30))

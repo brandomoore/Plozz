@@ -16,7 +16,6 @@ final class IPTVCatalogReuseTests: XCTestCase {
                     VALUES(0) UNION ALL SELECT n + 1 FROM numbers WHERE n < 100000
                 ) SELECT sum(n) FROM numbers
                 """, cancellable: true)) { XCTAssertTrue($0 is CancellationError) }
-            // The cancelled task must still be able to execute rollback/cleanup SQL.
             try catalog.execute("CREATE TABLE cleanup (value INTEGER)")
             try catalog.execute("INSERT INTO cleanup VALUES(1)")
             try catalog.execute("DROP TABLE cleanup")
@@ -62,7 +61,6 @@ final class IPTVCatalogReuseTests: XCTestCase {
             XCTAssertEqual(try catalog.record("old").item.title, "Original")
             XCTAssertEqual(try catalog.state("playlist"), "old")
             XCTAssertEqual(try catalog.count(where: "1 = 1"), 1)
-            // Exercise each restored index rather than allowing SQLite to fall back to a scan.
             for name in [
                 "catalogue_browse", "catalogue_parent", "catalogue_recent", "catalogue_name",
                 "catalogue_year", "catalogue_added", "catalogue_live"

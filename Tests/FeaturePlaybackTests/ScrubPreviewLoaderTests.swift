@@ -199,7 +199,7 @@ final class ScrubPreviewLoaderTests: XCTestCase {
     }
 
     func testPlexBIFLoaderStopsRetryingMissingIndex() async throws {
-        // Plex keeps advertising `indexes` after its preview files are deleted.
+        // Plex can still advertise `indexes` after the preview files are deleted.
         let bifURL = URL(string: "https://example.test/indexes/gone")!
         URLSessionStubProtocol.setResponses(
             [
@@ -255,7 +255,6 @@ final class ScrubPreviewLoaderTests: XCTestCase {
         let nextCell = await loader.thumbnail(forSeconds: 6.0)
         XCTAssertNotNil(nextCell)
 
-        // Both drags inside one 2-second cell decode once, at the cell start.
         XCTAssertEqual(extractor.requestedSeconds, [4, 6])
         XCTAssertEqual(extractor.requestedWidths, [GeneratedScrubThumbnailLoader.maxWidth, GeneratedScrubThumbnailLoader.maxWidth])
     }

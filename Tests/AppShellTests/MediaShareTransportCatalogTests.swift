@@ -4,17 +4,9 @@ import FeatureAuth
 @testable import FeatureShareOnboarding
 @testable import AppShell
 
-/// Drift guard: the unified onboarding descriptors (`MediaShareTransportCatalog`)
-/// must never claim an auth mode or trust requirement that the credential vault
-/// (`MediaCredentialVault`) wouldn't accept. The descriptors restate the vault's
-/// `validate()` matrix as UI-facing data; if the two fall out of sync — e.g. the
-/// UI offers a token field for a transport the vault rejects — onboarding would
-/// collect a credential it can never persist. These tests fail loudly instead.
 @MainActor
 final class MediaShareTransportCatalogTests: XCTestCase {
 
-    /// Every UI auth mode a descriptor offers must map to a vault authentication
-    /// the vault accepts for that transport.
     func testDescriptorAuthModesAreVaultAccepted() throws {
         for descriptor in MediaShareTransportCatalog.all {
             for mode in descriptor.authModes {
@@ -32,8 +24,6 @@ final class MediaShareTransportCatalogTests: XCTestCase {
         }
     }
 
-    /// A transport whose descriptor declares NO auth modes must be the one the
-    /// vault models as credential-free (NFS → `.noCredentials`).
     func testNoAuthModesMeansNoCredentials() throws {
         for descriptor in MediaShareTransportCatalog.all where descriptor.authModes.isEmpty {
             XCTAssertNoThrow(
@@ -47,16 +37,11 @@ final class MediaShareTransportCatalogTests: XCTestCase {
         }
     }
 
-    /// The descriptor's trust kind must agree with the vault's pin rules:
-    /// SFTP requires an SSH host-key pin; WebDAV permits a TLS leaf pin; SMB/NFS
-    /// permit no pin.
     func testTrustKindMatchesVaultPinRules() throws {
         for descriptor in MediaShareTransportCatalog.all {
             switch descriptor.trust {
             case .sshHostKeyRequired:
-                // A host-key pin is accepted…
                 XCTAssertNoThrow(try envelope(descriptor, sshPinned: true))
-                // …and the vault refuses SFTP WITHOUT one.
                 XCTAssertThrowsError(try envelope(descriptor, sshPinned: false))
             case .tlsLeafOnUntrusted:
                 XCTAssertNoThrow(try envelope(descriptor, tlsPinned: true))
@@ -85,7 +70,6 @@ final class MediaShareTransportCatalogTests: XCTestCase {
         )
     }
 
-    /// SMB/WebDAV permit a blank (guest/anonymous) login; SFTP does not.
     func testBlankGuestPolicyMatchesVault() {
         XCTAssertEqual(MediaShareTransportCatalog.descriptor(for: .smb)?.allowsBlankGuest, true)
         XCTAssertEqual(MediaShareTransportCatalog.descriptor(for: .webDAV)?.allowsBlankGuest, true)
@@ -101,7 +85,6 @@ final class MediaShareTransportCatalogTests: XCTestCase {
         switch mode {
         case .usernamePassword:
             var auths: [MediaShareAuthentication] = [.password(username: "u", password: "p")]
-            // Blank fields = guest/anonymous, only where the transport permits it.
             if descriptor.allowsBlankGuest { auths.append(.anonymous) }
             return auths
         case .token:
@@ -129,7 +112,6 @@ final class MediaShareTransportCatalogTests: XCTestCase {
         var trust = MediaShareTrustMaterial()
         if tlsPinned { trust = MediaShareTrustMaterial(tlsLeafCertificateSHA256: try fingerprint()) }
         if sshPinned { trust = MediaShareTrustMaterial(sshHostKeySHA256: try fingerprint()) }
-        // SFTP needs password/anonymous-incompatible auth; use password.
         let resolvedAuth: MediaShareAuthentication = descriptor.kind == .sftp
             ? .password(username: "u", password: "p")
             : auth

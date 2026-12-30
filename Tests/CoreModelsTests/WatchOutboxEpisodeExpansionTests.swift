@@ -1,8 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Applier double that records server writes and lets a test script the
-/// cross-server twin **expansion** the reconciler should perform at drain time.
 private final class ExpandingFakeApplier: WatchMutationApplying, @unchecked Sendable {
     struct PlayedWrite: Equatable { let played: Bool; let accountID: String; let itemID: String }
 
@@ -11,9 +9,7 @@ private final class ExpandingFakeApplier: WatchMutationApplying, @unchecked Send
     private(set) var resumeWrites: [(seconds: TimeInterval, accountID: String, itemID: String)] = []
     private(set) var expandCallCount = 0
 
-    /// Accounts whose writes currently fail (an offline/asleep server).
     var failingAccounts: Set<String> = []
-    /// What `expandTargets` returns. Default: no expansion owed.
     var expansion: WatchTargetExpansion = .none
 
     func setPlayed(_ played: Bool, on target: WatchMutationTarget) async throws {
@@ -66,9 +62,6 @@ private func episodeMutation(
     )
 }
 
-/// Drain-time integration of episode-twin expansion: the reconciler must fan a
-/// played episode out to the resolved twin, keep the origin write sacrosanct, and
-/// retry only when expansion was inconclusive.
 final class WatchOutboxEpisodeExpansionTests: XCTestCase {
     func testEpisodeExpandsToTwinAndConvergesBothServers() async throws {
         let applier = ExpandingFakeApplier()
@@ -98,7 +91,6 @@ final class WatchOutboxEpisodeExpansionTests: XCTestCase {
         let pendingAfterFirst = await reconciler.pendingCount
         XCTAssertEqual(pendingAfterFirst, 1, "Inconclusive expansion keeps the mutation alive to retry")
 
-        // The twin server comes back: now expansion resolves it.
         applier.expansion = WatchTargetExpansion(
             targets: [WatchMutationTarget(accountID: "B", itemID: "B-ep")]
         )
@@ -129,7 +121,6 @@ final class WatchOutboxEpisodeExpansionTests: XCTestCase {
         )
         let reconciler = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier)
 
-        // A movie mutation: expansionPending defaults false.
         let movie = WatchMutation(
             capturedAt: Date(),
             canonicalMediaID: "imdb:tt1",
@@ -150,7 +141,6 @@ final class WatchOutboxEpisodeExpansionTests: XCTestCase {
         applier.expansion = WatchTargetExpansion(
             targets: [WatchMutationTarget(accountID: "B", itemID: "B-ep")]
         )
-        // Origin write fails the first time so the mutation survives a second drain.
         applier.failingAccounts = ["A"]
         let reconciler = WatchStateReconciler(
             store: InMemoryWatchMutationStore(), applier: applier, now: { clock.now }
@@ -169,10 +159,8 @@ final class WatchOutboxEpisodeExpansionTests: XCTestCase {
         XCTAssertEqual(pending, 0)
     }
 
-    /// The reported "Continue Watching is out of order" loop: one household server
-    /// kept rejecting sign-in, so every expansion stayed inconclusive and every
-    /// drain re-added — and rewrote — twins it had already written. Plex stamps
-    /// "last viewed" on each write, so stale titles jumped to the front.
+    /// Plex updates the last-viewed timestamp on every write, so retrying an already applied
+    /// write can move an old title to the front of Continue Watching.
     func testInconclusiveRetriesNeverRewriteATwinAlreadyWritten() async throws {
         let applier = ExpandingFakeApplier()
         applier.expansion = WatchTargetExpansion(
@@ -193,7 +181,6 @@ final class WatchOutboxEpisodeExpansionTests: XCTestCase {
         let pending = await reconciler.pendingCount
         XCTAssertEqual(pending, 1)
 
-        // The missing server comes back and resolves: only it is written.
         applier.expansion = WatchTargetExpansion(targets: [
             WatchMutationTarget(accountID: "B", itemID: "B-ep", providerKind: .plex),
             WatchMutationTarget(accountID: "C", itemID: "C-ep"),
@@ -252,8 +239,6 @@ final class WatchOutboxEpisodeExpansionTests: XCTestCase {
         XCTAssertEqual(pending, 0, "A server that never answers must not keep the watch queued forever")
     }
 
-    /// Queued before the applied-target record existed, a mutation's twins had
-    /// been rewritten on every drain; reading it back must not schedule one more.
     func testLegacyQueuedMutationTreatsTwinsItAlreadyReachedAsWritten() throws {
         var queued = episodeMutation(capturedAt: Date(timeIntervalSince1970: 1_700_000_000))
         queued.optimisticTargets = [
@@ -280,7 +265,6 @@ final class WatchOutboxEpisodeExpansionTests: XCTestCase {
             expansionRetryWindow: 3600
         )
 
-        // Watched offline a day before the device reconnected.
         await reconciler.enqueue(episodeMutation(capturedAt: clock.now.addingTimeInterval(-86_400)))
         await reconciler.drain()
 
@@ -290,7 +274,6 @@ final class WatchOutboxEpisodeExpansionTests: XCTestCase {
     }
 
     func testLegacyOutboxMutationDecodesWithDefaultedExpansionFields() throws {
-        // A pre-feature outbox entry has no `episodeOrigin` / `expansionPending` keys.
         let modern = WatchMutation(
             capturedAt: Date(timeIntervalSince1970: 1_700_000_000),
             canonicalMediaID: "imdb:tt1",

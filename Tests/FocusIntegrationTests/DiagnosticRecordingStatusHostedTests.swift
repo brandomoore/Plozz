@@ -128,8 +128,6 @@ final class DiagnosticRecordingStatusHostedTests: XCTestCase {
         attachment.name = "Recording badge does not take focus"
         attachment.lifetime = .keepAlways
         add(attachment)
-        // Expiration is also armed in Core Animation, so a main-thread stall
-        // cannot leave a stale red recording badge indefinitely.
         try await Task.sleep(for: .seconds(15.2))
         XCTAssertNil(controller.badge)
         XCTAssertNil(controller.phase)
@@ -159,7 +157,6 @@ final class DiagnosticRecordingStatusHostedTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
-        // Moving/detaching the root's probe must not replace the scene receiver.
         controller.attach(to: nil)
         controller.attach(to: cover)
         for phase in DiagnosticRecordingPhase.allCases {

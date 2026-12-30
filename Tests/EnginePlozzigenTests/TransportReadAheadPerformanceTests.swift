@@ -119,7 +119,6 @@ final class TransportReadAheadPerformanceTests: XCTestCase {
                         waitNanoseconds += DispatchTime.now().uptimeNanoseconds - started
                         probes += 1
                     }
-                    // 32 MiB/s consumer work, independent of the download wait.
                     try await Task.sleep(for: .nanoseconds(Int64(count) * 1_000_000_000 / (32 * 1024 * 1024)))
                 }
                 return (consumed, waitNanoseconds, probes)

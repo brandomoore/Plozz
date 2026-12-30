@@ -3,7 +3,6 @@ import XCTest
 
 extension XCUIScreenshot {
     func showsNativeSidebar(in viewport: CGRect) throws -> Bool {
-        // The collapsed label isn't hittable and remains in accessibility behind full-screen pages.
         let image = try XCTUnwrap(self.image.cgImage)
         let scale = CGFloat(image.width) / viewport.width
         let region = CGRect(x: 20 * scale, y: 20 * scale, width: 480 * scale, height: 140 * scale)

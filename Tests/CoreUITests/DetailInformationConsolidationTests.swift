@@ -80,7 +80,6 @@ final class DetailInformationConsolidationTests: XCTestCase {
         let sections = DetailInformationSections(
             item: title, horizontalInset: 22, spoilerSettings: spoilers
         )
-        // Scores remain available to the existing spoiler-protected tiles, not discarded.
         XCTAssertEqual(sections.sortedRatings, [audience, imdb])
     }
 

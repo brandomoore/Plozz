@@ -676,7 +676,6 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         let viewport = app.frame
         XCTAssertGreaterThan(viewport.width, viewport.height)
         let fullscreenFrame = fullscreen.frame
-        // The row leaves 44 pt for Close plus a 12 pt gap in both modes.
         let closeSlot: CGFloat = 44 + 12
         let fullscreenLeading = fullscreenFrame.minX - viewport.minX - closeSlot
         if viewport.size == CGSize(width: 678, height: 466) {
@@ -776,8 +775,6 @@ final class PlayerLayoutInteractionTests: XCTestCase {
             let info = app.buttons[live ? "live-channel-info" : "Info"]
             let timeline = app.descendants(matching: .any)[live ? "live-channel-timeline" : "player-timeline"].firstMatch
             let options = app.buttons[live ? "live-channel-settings" : "player-settings"]
-            // The folded Duo does not reliably honor XCUIDevice orientation
-            // changes. Constrain the fixture scene, not its view dimensions.
             for left in [false, true] {
                 let mask = left ? "--capture-player-landscape-left" : "--capture-player-landscape"
                 app.launchArguments = ["--player-layout-fixture", "--populated-player", "--video", mask] + (live ? ["--live-player"] : [])
@@ -875,8 +872,6 @@ final class PlayerLayoutInteractionTests: XCTestCase {
             app.launchEnvironment["PLOZZ_SHOTS_HOLD_CONTROLS"] = "1"
         }
         XCUIDevice.shared.orientation = .landscapeLeft
-        // A folded phone may keep its scene portrait despite XCUIDevice rotation.
-        // Use the fixture's real landscape scene on phones; keep live rotation on iPad.
         let constrainScene = UIDevice.current.userInterfaceIdiom == .phone
         if constrainScene { app.launchArguments.append("--capture-player-landscape-left") }
         app.launch()
@@ -947,7 +942,6 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         let rotated = NSPredicate { _, _ in app.frame.width > app.frame.height }
         wait(for: [XCTNSPredicateExpectation(predicate: rotated, object: nil)], timeout: 10)
 
-        // The app and its controls can agree on a compatibility-sized window. Measure the display independently.
         let pixels = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
         let frame = app.frame
         let shortSide = CGFloat(min(pixels.width, pixels.height))
@@ -985,7 +979,6 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         XCTAssertEqual(scrubber.frame, original)
         let value = fixture.value as? String ?? ""
         let landing = Int(value.components(separatedBy: "behind:").last?.components(separatedBy: ",").first ?? "")
-        // The bar spans one hour of history plus the programme's remaining 15 minutes.
         XCTAssertEqual(Double(landing ?? -1), 3600 - 4500 * 0.25, accuracy: 20)
         XCTAssertTrue(value.hasSuffix("scrubs:1"))
         let jump = app.buttons["live-channel-go-live"]
@@ -1546,7 +1539,8 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         UIGraphicsImageRenderer(size: screen.size).image { context in
             if screen.width > screen.height, let source = image.cgImage,
                source.width < source.height {
-                // Screen captures retain portrait pixels in landscapeLeft.
+                // In `landscapeLeft`, screen captures still store pixels in
+                // portrait orientation.
                 context.cgContext.translateBy(x: 0, y: screen.height)
                 context.cgContext.rotate(by: -.pi / 2)
                 UIImage(cgImage: source).draw(in: CGRect(

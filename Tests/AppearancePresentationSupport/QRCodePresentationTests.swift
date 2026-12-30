@@ -41,8 +41,8 @@ final class QRCodePresentationTests: XCTestCase {
     }
 
     private func assertPayload(_ expected: String, in window: UIWindow) async throws {
-        // The simulator's first Core Image/QR detector initialization can take
-        // several seconds. Wait for decoded pixels, not a fixed startup sleep.
+        // The simulator can take several seconds to initialize Core Image’s QR detector on
+        // first use.
         let deadline = ContinuousClock.now + .seconds(15)
         var payloads: [String] = []
         repeat {

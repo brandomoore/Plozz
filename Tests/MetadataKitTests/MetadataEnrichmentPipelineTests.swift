@@ -2,8 +2,6 @@ import XCTest
 import CoreModels
 @testable import MetadataKit
 
-/// A deterministic, call-recording ``MetadataEnrichmentProvider`` fake for exercising
-/// the pipeline's routing/stop/merge logic without any network.
 final class FakeEnrichmentProvider: MetadataEnrichmentProvider, @unchecked Sendable {
     let id: MetadataSource
     let capabilities: Set<MetadataCapability>
@@ -28,8 +26,6 @@ final class FakeEnrichmentProvider: MetadataEnrichmentProvider, @unchecked Senda
         lock.lock()
         _calls.append((query, missing))
         lock.unlock()
-        // Mirror real adapters: scalar/art fields are only returned when requested,
-        // while external ids are volunteered wholesale (a lookup yields all it finds).
         var filtered = MetadataEnrichment(externalIDs: output.externalIDs, bannerURL: output.bannerURL, score: output.score)
         if missing.contains(.title) { filtered.title = output.title }
         if missing.contains(.overview) { filtered.overview = output.overview }
@@ -80,8 +76,6 @@ final class MetadataEnrichmentPipelineTests: XCTestCase {
         )
     }
 
-    /// A config whose ordering is exactly `order` for every field (empty priority
-    /// table ⇒ base order drives every field), so tests are fully deterministic.
     private func makeConfig(
         order: [MetadataSource],
         disabled: Set<MetadataSource> = [],
@@ -129,9 +123,6 @@ final class MetadataEnrichmentPipelineTests: XCTestCase {
     }
 
     func testGlobalOrderStillEnforcesCapability() async {
-        // Even at the TOP of the global order, a provider incapable of a field cannot
-        // win it: the frontier asks it, gets nothing, and the field falls through to the
-        // next capable source.
         let posterOnly = FakeEnrichmentProvider(
             id: .tmdb,
             capabilities: [.poster],
@@ -213,8 +204,6 @@ final class MetadataEnrichmentPipelineTests: XCTestCase {
     }
 
     func testGlobalOrderReordersWinner() async {
-        // With usesGlobalOrder, the single global order drives every field: tmdb leads
-        // even though tvdb is listed elsewhere, so tmdb wins overview.
         let a = FakeEnrichmentProvider(
             id: .tvdb,
             capabilities: [.canonicalText],
@@ -328,8 +317,6 @@ final class MetadataEnrichmentPipelineTests: XCTestCase {
 
         XCTAssertEqual(result.externalIDs["Imdb"]?.value, "tt0111161")
         XCTAssertNotNil(result.posterURL)
-        // The poster provider ran after the id provider, so its query must carry the
-        // ids the id provider resolved (an exact-id lookup, not a fresh title search).
         let posterQuery = posterProvider.calls.first?.query
         XCTAssertEqual(posterQuery?.providerIDs["Imdb"], "tt0111161")
         XCTAssertEqual(posterQuery?.providerIDs["Tvdb"], "12345")
@@ -428,9 +415,6 @@ final class MetadataEnrichmentPipelineTests: XCTestCase {
     // MARK: Per-field priority with disagreeing chains (regression)
 
     func testPerFieldPriorityHonoredWhenChainsDisagree() async {
-        // overview is configured to prefer tvmaze; the wide backdrop prefers tvdb.
-        // tvdb is capable of BOTH canonicalText and backdrop, so a naive "ask each
-        // visited provider for every serviceable field" would let tvdb steal overview.
         let policy = MetadataPriorityPolicy(rules: [
             MetadataPriorityRule(
                 context: MetadataPriorityContext(rawValue: "overview.movie"),
@@ -467,7 +451,6 @@ final class MetadataEnrichmentPipelineTests: XCTestCase {
         XCTAssertEqual(result.overview?.value, "tvmaze overview", "overview must follow its own priority chain")
         XCTAssertEqual(result.overview?.source, .tvmaze)
         XCTAssertEqual(result.backdropCandidates.first?.source, .tvdb)
-        // tvdb was asked, but never for overview (it isn't overview's frontmost source).
         let tvdbMissingSets = tvdb.calls.map(\.missing)
         XCTAssertFalse(
             tvdbMissingSets.contains { $0.contains(.overview) },
@@ -476,7 +459,6 @@ final class MetadataEnrichmentPipelineTests: XCTestCase {
     }
 
     func testFallsThroughChainWhenTopSourceMisses() async {
-        // overview chain [tvmaze, tvdb]; tvmaze returns nothing → tvdb fills it.
         let policy = MetadataPriorityPolicy(rules: [
             MetadataPriorityRule(
                 context: MetadataPriorityContext(rawValue: "overview.movie"),

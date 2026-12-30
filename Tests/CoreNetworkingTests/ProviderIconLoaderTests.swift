@@ -33,7 +33,6 @@ final class ProviderIconLoaderTests: XCTestCase {
         for host in ["github.com", "RAW.GITHUBUSERCONTENT.COM.", "gist.githubusercontent.com"] {
             XCTAssertNil(ProviderIconLoader.iconURL(for: try XCTUnwrap(URL(string: "https://\(host)/playlist.m3u"))))
         }
-        // A provider's own Pages site can serve its own artwork.
         XCTAssertEqual(ProviderIconLoader.iconURL(for: try XCTUnwrap(URL(string: "https://example.github.io/live.m3u")))?.host,
                        "example.github.io")
     }

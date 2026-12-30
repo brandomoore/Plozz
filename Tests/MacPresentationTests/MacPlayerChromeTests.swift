@@ -24,7 +24,7 @@ func renderedShelf(_ view: NSView) throws -> NSBitmapImageRep {
 
 @MainActor
 func compositedFixture(_ window: NSWindow) async throws -> NSBitmapImageRep {
-    // Only the app's synthetic fixture window. cacheDisplay omits system glass and hardware layers.
+    // AppKit's `cacheDisplay` omits system glass and hardware video layers.
     let content: SCShareableContent
     do { content = try await SCShareableContent.currentProcess }
     catch {
@@ -150,7 +150,6 @@ final class MacPlayerChromeTests: XCTestCase {
                 let edge = radius - 2
                 let hover = try renderedShelf(host)
                 XCTAssertFalse(highlighted(hover, 0, edge))
-                // Cancel other presses so that Next doesn't replace the fixture's player.
                 let drag = try mouse(.leftMouseDragged, at: .zero)
                 let up = try mouse(.leftMouseUp, at: index == 4 ? point : .zero)
                 window.sendEvent(try mouse(.leftMouseDown, at: point))
@@ -389,7 +388,6 @@ final class MacPlayerChromeTests: XCTestCase {
         let player = try MacPlayer(url: url, title: "Beyond the Horizon")
         player.volume = 0
         defer { player.stop() }
-        // AppKit bitmap capture omits hardware video layers. Use a decoded fixture frame behind the real chrome.
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         let (image, _) = try await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600))
         let host = NSHostingView(rootView: StartupFrame(image: image, player: player))
@@ -559,7 +557,6 @@ final class MacPlayerChromeTests: XCTestCase {
                 XCTAssertEqual(rect.minX, first.content.minX, accuracy: 1)
                 XCTAssertEqual(top + rect.height, first.content.maxY, accuracy: 1)
 
-                // Check visible artwork or subtitle ink, not just the button's hit target.
                 card.changed?(true)
                 await Task.yield()
                 let image = try capture(host, name: "Drawer-\(width)-ContinueWatching-\(captions ? "Labels" : "Artwork")")
@@ -830,7 +827,6 @@ final class MacPlayerChromeTests: XCTestCase {
         try await waitFor("Cancelling widescreen preparation did not restore the browser") {
             window.aspectRatio == .zero && window.frame.size == browserFrame.size
         }
-        // No local width: the playback response must size the window before presenting the player.
         session.play(item, version: MediaVersion(id: "hd", height: 720, container: "mp4"))
         try await waitFor("Missing buffering player") { session.player != nil }
         let loadingFrame = window.frame
@@ -1129,7 +1125,6 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(playlist.items[0]?.id, playlist.items[1]?.id)
         let renderDeadline = ContinuousClock.now + .seconds(5)
         while true {
-            // This standalone shelf has no video or glass layer to composite.
             let frame = try renderedShelf(host)
             let scale = frame.pixelsWide / 682
             if [55, 250, 450].allSatisfy({ x in
@@ -1492,8 +1487,6 @@ final class MacPlayerChromeTests: XCTestCase {
 
         try await checkInfoThumbnail(player)
 
-        // cacheDisplay omits the hardware-decoded layer. Keep the paused engine's
-        // real timeline, but put known, bright pixels behind the production overlay.
         let sizes = [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)]
         for scheme in [ColorScheme.light, .dark] {
             let mode = scheme == .light ? "light" : "dark"
@@ -1630,7 +1623,6 @@ final class MacPlayerChromeTests: XCTestCase {
         func pixel(_ x: Int, _ y: Int) throws -> NSColor {
             try XCTUnwrap(frame.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
         }
-        // The horizontal gradient should stay uninterrupted through the bottom of the art.
         for x in [48, 190] {
             let reference = try pixel(x, 190)
             XCTAssertGreaterThan(reference.saturationComponent, 0.35)

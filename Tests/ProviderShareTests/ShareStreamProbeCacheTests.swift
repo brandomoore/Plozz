@@ -106,8 +106,6 @@ final class ShareStreamProbeCacheTests: XCTestCase {
             let cached = await cache.completedFacts(for: locator)
             XCTAssertNil(cached)
 
-            // A replacement can complete before an uncooperative cancelled
-            // loader drains. The old flight must not overwrite the new proof.
             let retry = await cache.facts(for: locator, requirements: [.atmos, .hdr10Plus]) { _ in
                 .init(videoRangeType: "HDR10Plus")
             }

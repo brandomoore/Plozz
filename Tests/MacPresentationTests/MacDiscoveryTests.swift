@@ -418,7 +418,6 @@ final class MacDiscoveryTests: XCTestCase {
                 Button("Reference") {}.accessibilityValue("Ready")
             }
             .onAppear {
-                // Use the grid's existing focused-card path independently of the Mac's Tab navigation setting.
                 if keyboard { focus = items.first?.stablePresentationID }
             }
         }
@@ -464,7 +463,8 @@ final class MacDiscoveryTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
 
-        // SwiftUI's virtual nodes implement individual AppKit selectors, not the full NSAccessibilityProtocol.
+        // SwiftUI's virtual accessibility nodes implement individual AppKit selectors
+        // without conforming to the full `NSAccessibilityProtocol`.
         func buttons(_ node: Any, _ depth: Int = 0) -> [AnyObject] {
             guard depth < 10 else { return [] }
             let element = node as AnyObject
@@ -767,8 +767,6 @@ final class MacDiscoveryTests: XCTestCase {
         repeat {
             let image = try await compositedFixture(sheet)
             let scale = sheet.backingScaleFactor
-            // The fixture's blue-green gradient reaches the leading edge of every
-            // loaded poster or still, unlike skeletons, labels and placeholders.
             let painted = (0..<Int(sheet.frame.height)).filter { y in
                 guard let pixel = image.colorAt(x: Int(42 * scale), y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB)
                 else { return false }
@@ -1211,7 +1209,6 @@ final class MacDiscoveryTests: XCTestCase {
             let before = discovery.seer.profileConnections
             let connection = try XCTUnwrap(before.selected)
             let point = CGPoint(x: 554, y: try await rendered(row, in: XCTUnwrap(window.contentView)).y)
-            // Retire the owner after the menu opens but before AppKit delivers its action.
             try await choose(replacement, inspect: { menu in
                 XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), [checked])
                 session.addProfile(named: "Guest", sourceIDs: [account])

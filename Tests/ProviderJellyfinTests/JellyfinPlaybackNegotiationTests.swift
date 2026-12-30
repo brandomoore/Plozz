@@ -654,7 +654,6 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
                 let task = Task { try await self.request(provider, streaming: streaming) }
                 await fulfillment(of: [http.decisionRequested, http.detailRequested], timeout: 2)
                 task.cancel()
-                // Model a transport/cache that still delivers its completed response.
                 await http.detailGate.release()
                 do {
                     _ = try await task.value
@@ -819,8 +818,8 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
     }
 }
 
-/// Replays the bitrate decision observed on Emby 4.10.2.0: null/omitted limits
-/// reject even a compatible 1.17 Mbps original. The 200 Mbps case guards the old cap.
+/// Emby 4.10.2.0 rejects even a compatible 1.17 Mbps original if the bitrate limit is null or
+/// absent.
 private actor EmbyBitrateNegotiationHTTP: HTTPClient {
     private let sourceBitrate: Int
 

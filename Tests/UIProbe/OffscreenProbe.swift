@@ -16,7 +16,6 @@ private struct ProbeControls: View {
     }
 }
 
-/// Unhosted XCTest: no app launch, global input, desktop capture or AX permission.
 @MainActor
 final class OffscreenProbe {
     private let panel: NSPanel
@@ -129,7 +128,6 @@ final class OffscreenProbe {
               frame.minX.isFinite, frame.minY.isFinite, frame.maxX.isFinite, frame.maxY.isFinite else {
             throw ProbeError("No accessibility frame: \(name)")
         }
-        // AX frames are in screen points; convert through the hidden panel into the host's flipped coordinates.
         let local = host.convert(panel.convertFromScreen(frame), from: nil)
         let area = host.backingAlignedRect(local, options: .alignAllEdgesOutward).intersection(host.bounds)
         guard !area.isEmpty, let image = host.bitmapImageRepForCachingDisplay(in: area) else {
@@ -147,7 +145,6 @@ final class OffscreenProbe {
                 "height": image.pixelsHigh, "format": "jpeg"]
     }
 
-    // SwiftUI virtual nodes expose individual selectors, not the full AppKit protocol.
     private func elements(_ node: AnyObject, depth: Int = 0) -> [AnyObject] {
         guard depth < 24 else { return [] }
         return [node] + (node.accessibilityChildren?() ?? []).flatMap { elements($0 as AnyObject, depth: depth + 1) }

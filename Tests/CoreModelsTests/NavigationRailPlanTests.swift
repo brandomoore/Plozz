@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// The rail's arrangement rules. These are the ones a user notices immediately if
-/// they're wrong — a library that vanishes when a server is added, an order that
-/// resets, or a hidden library that comes back on relaunch.
 final class NavigationRailPlanTests: XCTestCase {
     func testNewPlexLibrariesAppearAutomaticallyInEveryTVNavigationStyle() {
         let libraries = [
@@ -359,8 +356,6 @@ final class NavigationRailPlanTests: XCTestCase {
     }
 
     func testCombinedEntryIsOmittedWhenThereIsNothingToCombine() {
-        // One library means "All Libraries" would just be a duplicate of it, and
-        // zero means it would open an empty grid.
         let single = [library("1", title: "Movies", account: "a")]
         XCTAssertEqual(
             NavigationRailPlan.entries(visibleLibraries: single, layout: .default).map(\.key),
@@ -380,7 +375,6 @@ final class NavigationRailPlanTests: XCTestCase {
         var layout = NavigationLibraryLayout(
             order: ["a:2", NavigationLibraryLayout.allLibrariesKey, "a:1"]
         )
-        // "a:3" was discovered after the arrangement was saved.
         XCTAssertEqual(
             NavigationRailPlan.entries(visibleLibraries: libraries, layout: layout).map(\.key),
             ["a:2", NavigationLibraryLayout.allLibrariesKey, "a:1", "a:3"]
@@ -456,8 +450,6 @@ final class NavigationRailPlanTests: XCTestCase {
     }
 
     func testApplyingAnEditPreservesTheArrangementOfAnOfflineLibrary() {
-        // A server that is briefly unreachable must not cost the viewer the
-        // arrangement they set for its libraries.
         var layout = NavigationLibraryLayout(
             order: ["a:1", "b:1", "a:2"],
             hiddenKeys: ["b:1"]
@@ -548,7 +540,6 @@ final class NavigationRailPlanTests: XCTestCase {
             .settings
         )
 
-        // Even a style bug that supplies no destinations cannot fall back Home.
         XCTAssertEqual(
             NavigationRailPlan.resolvedSelection(.home, destinations: []),
             .settings

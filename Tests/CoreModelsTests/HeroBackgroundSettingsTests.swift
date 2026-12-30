@@ -93,8 +93,6 @@ final class HeroBackgroundSettingsTests: XCTestCase {
     // MARK: Migration from the legacy single-mode shape
 
     func testLegacyThemeMusicMigratesToDetailOnlyHomeTrailerOff() throws {
-        // Old blob: theme music was always a detail-page thing, and the single mode
-        // wasn't `.trailer`, so the home trailer should end up OFF.
         let data = Data(#"{"mode":"themeMusic","trailerMuted":false}"#.utf8)
         let s = try JSONDecoder().decode(HeroBackgroundSettings.self, from: data)
         XCTAssertEqual(s.detailMode, .themeMusic)

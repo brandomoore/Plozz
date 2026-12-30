@@ -26,13 +26,9 @@ final class SyncPresenceBeaconTests: XCTestCase {
 
     func testEvaluatorOffersContinueOnlyWhenUnconfiguredAndSetupExists() {
         let beacon = SyncPresenceBeacon(setupExists: true, deviceName: "Living Room", serverCount: 2, profileCount: 2)
-        // Fresh device + a real setup elsewhere -> offer.
         XCTAssertTrue(PresenceBeaconEvaluator.shouldOfferContinue(beacon: beacon, thisDeviceIsConfigured: false))
-        // Already configured -> don't nag.
         XCTAssertFalse(PresenceBeaconEvaluator.shouldOfferContinue(beacon: beacon, thisDeviceIsConfigured: true))
-        // No beacon -> nothing to offer.
         XCTAssertFalse(PresenceBeaconEvaluator.shouldOfferContinue(beacon: nil, thisDeviceIsConfigured: false))
-        // Beacon exists but no servers -> nothing useful to bring.
         let empty = SyncPresenceBeacon(setupExists: true, deviceName: "X", serverCount: 0, profileCount: 0)
         XCTAssertFalse(PresenceBeaconEvaluator.shouldOfferContinue(beacon: empty, thisDeviceIsConfigured: false))
     }

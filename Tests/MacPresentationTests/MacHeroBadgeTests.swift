@@ -10,8 +10,6 @@ import XCTest
 
 @MainActor
 func settledHero(in host: NSView, scheme: ColorScheme, playOrigin: CGPoint) async throws -> NSBitmapImageRep {
-    // Selection commits before the foreground finishes fading in. In the opaque
-    // fixture, the leading end of Play reaches the neutral tint in both themes.
     let deadline = ContinuousClock.now + .seconds(5)
     repeat {
         let image = try renderedShelf(host)
@@ -34,8 +32,8 @@ func settledHero(in host: NSView, scheme: ColorScheme, playOrigin: CGPoint) asyn
 
 @MainActor
 func heroActionPanel(size: CGSize) -> NSPanel {
-    // A borderless window can't become key. Overriding appearsActive changes
-    // the label but leaves the system glass material inactive.
+    // A borderless window cannot become key, and overriding `appearsActive` changes the label
+    // but leaves the glass inactive.
     let panel = NSPanel(contentRect: .init(origin: .zero, size: size), styleMask: [.titled, .nonactivatingPanel],
                         backing: .buffered, defer: false)
     panel.hidesOnDeactivate = false
@@ -74,7 +72,6 @@ func activeHeroCapture(_ window: NSPanel) async throws -> NSBitmapImageRep {
 func heroControlFrame(_ id: String, in host: NSView, screenY: CGFloat) -> CGRect? {
     guard let window = host.window else { return nil }
     host.layoutSubtreeIfNeeded()
-    // Scroll views may expose only their AppKit children, not SwiftUI's virtual buttons.
     for x in stride(from: window.frame.minX, to: window.frame.maxX, by: MacPageLayout.headerHeight / 2) {
         let element = host.accessibilityHitTest(.init(x: x, y: screenY)) as AnyObject
         if element.accessibilityIdentifier?() == id { return element.accessibilityFrame?() }
@@ -252,7 +249,6 @@ final class MacHeroBadgeTests: XCTestCase {
                     let y = image.pixelsHigh - Int((CGFloat(102 - row * 68) - dy) * scale)
                     return try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).brightnessComponent
                 }
-                // Compare the original glyphs, progress and fill, excluding the rounded ends.
                 var differences: [CGFloat] = []
                 for dx in stride(from: CGFloat(12), to: plain.width - 12, by: 1) {
                     for dy in -8...8 {
@@ -499,7 +495,6 @@ final class MacHeroBadgeTests: XCTestCase {
         for transparent in [true, false] {
             let window = offscreenWindow(size: .init(width: 960, height: 560))
             defer { window.close() }
-            // Leave the sidebar strip exposed so the capture tests the page, not the system glass.
             let host = NSHostingView(rootView: ScrollView {
                 MacHero(item: movie, detail: true, detailWidth: 800, preparedBackdrop: artwork)
                     .padding(.leading, 160)
@@ -783,7 +778,6 @@ final class MacHeroBadgeTests: XCTestCase {
         XCTAssertEqual(movie.officialRating, "PG-13")
     }
 
-    // Compare rendered glyphs, not image encodings or dithering in the card scrim.
     private func ink(_ image: NSBitmapImageRep) throws -> Set<Int> {
         let width = image.pixelsWide
         let height = image.pixelsHigh
@@ -1027,7 +1021,6 @@ final class MacHeroBadgeTests: XCTestCase {
             let renderer = ImageRenderer(content: badges)
             renderer.scale = 8
             let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
-            // Sample the left bezel and the empty space beside the antenna.
             let frame = try XCTUnwrap(image.colorAt(x: 10, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB))
             XCTAssertGreaterThan(frame.alphaComponent, 0.95)
             XCTAssertEqual(frame.brightnessComponent, palette.isLight ? 0 : 1, accuracy: 0.1)

@@ -21,8 +21,6 @@ final class DiscReviewScreenshotTests: XCTestCase {
     }
 
     private func capture(_ app: XCUIApplication, _ name: String) {
-        // Wait for native menu/rotation animation, then capture the screen rather
-        // than cropping with an application's potentially stale rotated bounds.
         Thread.sleep(forTimeInterval: 0.8)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Disc review - \(name)"
@@ -593,7 +591,6 @@ extension AtlasUI {
         measurement.lifetime = .keepAlways
         add(measurement)
         XCTAssertGreaterThan(redFraction, 0.002, metrics)
-        // A red icon alone is insufficient: the Disconnect title must also render red.
         XCTAssertGreaterThan(columnFraction, 0.1, metrics)
     }
 

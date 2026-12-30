@@ -241,8 +241,6 @@ final class SettingsTabDelegateTests: XCTestCase {
             try await settle()
             try verifyHeading(day)
         }
-        // A selection must replace motion already in progress, even when it repeats
-        // the calendar's current date after the user scrolled elsewhere.
         for day in [35, -5, 5] {
             let calendar = try await picker()
             scroll.contentOffset.y = try XCTUnwrap(detent.todayOffset) + 600
@@ -356,8 +354,6 @@ final class SettingsTabDelegateTests: XCTestCase {
         func sampleMotion(at modelOffset: CGFloat) async throws -> [CGFloat] {
             var samples: [CGFloat] = []
             let deadline = Date().addingTimeInterval(3)
-            // Adding the animation does not mean its atomic offset/translation
-            // transaction has reached the compositor yet.
             while abs((scroll.layer.presentation()?.bounds.origin.y ?? .infinity) - modelOffset) > 0.5,
                   contentLayer.animation(forKey: animationKey) != nil, Date() < deadline {
                 try await Task.sleep(for: .milliseconds(5))
@@ -379,8 +375,6 @@ final class SettingsTabDelegateTests: XCTestCase {
         }
 
         try await beginPull()
-        // Translation requires real touches. Exercise the native handoff here
-        // using the held position; the interaction suite drives the actual pan.
         scroll.contentOffset.y = today - 54.247
         try await returnHeldPull()
         XCTAssertFalse(events.contains(.selection), "Committing the target is not visual arrival")
@@ -683,7 +677,6 @@ final class SettingsTabDelegateTests: XCTestCase {
     func testOverflowUsesOneBarAndRestoresMoreWithoutReplacingTheTabStack() async throws {
         let root = UIViewController()
         let tabs = UpdatingTabs()
-        // Newer runtimes can display more than five tabs without using More.
         let pages = (0..<12).map { _ in UIViewController() }
         let destinationIndex = pages.count - 1
         let nativeTabs = pages.enumerated().map { index, page in
@@ -807,7 +800,6 @@ final class SettingsTabDelegateTests: XCTestCase {
 
         tabs.tabs = nativeTabs.filter { $0.identifier != "Downloads" }
         tabs.view.layoutIfNeeded()
-        // The hidden More controller can still point at the page now shown directly.
         let hiddenMore = tabs.moreNavigationController
         let items = try XCTUnwrap(tabs.tabBar.items)
         XCTAssertEqual(items.count, 5)

@@ -62,7 +62,6 @@ final class AppearanceSettingsPresentationTests: XCTestCase {
                 let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
                     XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
                 }
-                // Sample the swatch, not the surrounding native material and selection animations.
                 let crop = try XCTUnwrap(image.cgImage?.cropping(to: CGRect(
                     x: 48, y: title.minY - 70, width: 120, height: 40
                 )))
@@ -108,7 +107,6 @@ final class AppearanceSettingsPresentationTests: XCTestCase {
                     if width < 600 {
                         XCTAssertGreaterThan(light.minY, dark.maxY, "Phone previews use two rows")
                     } else {
-                        // OCR ink bounds differ slightly for the descender in "Light".
                         XCTAssertEqual(dark.midY, light.midY, accuracy: 4, "Wide panes use a single preview row")
                     }
                     let music = try XCTUnwrap(frames["Music player"])
@@ -147,7 +145,6 @@ final class AppearanceSettingsPresentationTests: XCTestCase {
             var found = Set<String>()
             for _ in 0..<18 {
                 found.formUnion(try self.textFrames(window).keys)
-                // Native List refines estimated row heights as later groups appear.
                 let maximum = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
                 scroll.setContentOffset(CGPoint(x: 0, y: min(scroll.contentOffset.y + 400, maximum)), animated: false)
                 try await Task.sleep(for: .milliseconds(100))
@@ -178,7 +175,6 @@ final class AppearanceSettingsPresentationTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let themeStore = ThemeSettingsStore(defaults: defaults)
         let theme = ThemeSettingsModel(store: themeStore)
-        // Direct XCTest bundle injection lacks the driver's unit-test marker.
         let injected = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
         if injected { setenv("XCTestConfigurationFilePath", "", 1) }
         defer { if injected { unsetenv("XCTestConfigurationFilePath") } }

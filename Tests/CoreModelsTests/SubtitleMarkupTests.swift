@@ -2,8 +2,6 @@ import CoreGraphics
 import XCTest
 @testable import CoreModels
 
-/// Source colour and placement survive parsing, so the renderer can honour
-/// them (or fall back to the viewer's style when a cue declares none).
 final class SubtitleMarkupTests: XCTestCase {
     private struct NotText: Error {}
 

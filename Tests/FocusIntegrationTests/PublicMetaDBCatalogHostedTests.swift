@@ -265,8 +265,6 @@ final class PublicMetaDBCatalogHostedTests: XCTestCase {
             let lines = observations.compactMap { $0.topCandidates(1).first?.string }
             let text = lines.joined(separator: " ")
             let hasSingleLineCode = expectedCode.map { expected in
-                // Vision can split the two groups or include the label in
-                // the same observation. Never join text from different rows.
                 observations.contains { anchor in
                     let row = observations.filter {
                         $0.boundingBox.minY <= anchor.boundingBox.midY

@@ -2,20 +2,6 @@ import XCTest
 import CoreModels
 @testable import AppRuntime
 
-/// Guards the cross-server watch fan-out contract.
-///
-/// `additionalSources` carries the eager identity index's known servers for a
-/// title. Omitting it silently narrows the fan-out to the item's own `sources`,
-/// which is invisible at the call site and produces no error — the other server
-/// simply never gets marked played. iOS shipped without it while tvOS passed it,
-/// so a MOVIE reached from a Home row that only one server populated never
-/// converged.
-///
-/// Scope note: episodes deliberately ignore `additionalSources` for fan-out (see
-/// `targets(for:...)`) because a stale snapshot can hold a different episode of
-/// the same series; they converge via the authoritative episode-expansion path
-/// instead. So this parameter matters for movies and other non-episode kinds.
-/// These tests pin both halves of that contract.
 final class WatchMutationFanoutTests: XCTestCase {
     @MainActor
     func testTrackerRowMenuNeedsNoLiveProvider() {
@@ -246,9 +232,6 @@ final class WatchMutationFanoutTests: XCTestCase {
     }
 
     private func makeItem() -> MediaItem {
-        // A title reached from a Home row that only ONE server populated: it
-        // carries no `sources` of its own, so the index is the only way to learn
-        // about the other servers holding the same title.
         MediaItem(
             id: "jf-1",
             title: "Blade Runner",
@@ -283,7 +266,6 @@ final class WatchMutationFanoutTests: XCTestCase {
         )
     }
 
-    /// The regression itself: this is exactly what iOS was doing.
     func testOmittingAdditionalSourcesSilentlyLosesTheOtherServer() {
         let withoutIndex = WatchMutationFactory.targets(
             for: makeItem(),
@@ -302,9 +284,6 @@ final class WatchMutationFanoutTests: XCTestCase {
         )
     }
 
-    /// The deliberate exception, pinned so nobody "fixes" it by widening the
-    /// episode path: a stale snapshot can hold a different episode of the same
-    /// series, so episodes converge via episode-expansion, not pre-merged peers.
     func testEpisodesDeliberatelyIgnoreAdditionalSourcesForFanout() {
         let episode = MediaItem(
             id: "jf-ep",

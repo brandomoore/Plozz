@@ -37,7 +37,6 @@ final class NightShiftSettingsStoreTests: XCTestCase {
         )
         store.save(settings)
         XCTAssertEqual(store.load(), settings)
-        // A fresh store over the same defaults must read the same value.
         XCTAssertEqual(NightShiftSettingsStore(defaults: defaults).load(), settings)
     }
 
@@ -76,7 +75,6 @@ final class NightShiftRegionTests: XCTestCase {
     }
 
     func testGuessAlwaysResolves() {
-        // Whatever the host zone is, we must land on a real catalog entry.
         let guess = NightShiftRegion.guessFromCurrentTimeZone()
         XCTAssertTrue(NightShiftRegion.catalog.contains(guess))
     }
@@ -97,7 +95,6 @@ final class SolarTimeTests: XCTestCase {
     }
 
     func testPolarNightReturnsNil() {
-        // Far north in deep winter: the sun never rises → no transition.
         let tz = TimeZone(identifier: "America/Anchorage")!
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = tz
@@ -143,11 +140,9 @@ final class NightShiftModelTests: XCTestCase {
         s.fadeMinutes = 60
         let model = makeModel(s)
 
-        // 03:00 is deep inside the overnight window → full strength.
         model.previewDate = todayAt(hour: 3)
         XCTAssertEqual(model.currentIntensity, 1, accuracy: 0.0001)
 
-        // Noon is outside the window → off.
         model.previewDate = todayAt(hour: 12)
         XCTAssertEqual(model.currentIntensity, 0, accuracy: 0.0001)
     }
@@ -158,7 +153,6 @@ final class NightShiftModelTests: XCTestCase {
         s.scheduleMode = .alwaysOn
         let model = makeModel(s)
 
-        // Always-on ignores the clock: full strength at noon and at midnight.
         model.previewDate = todayAt(hour: 12)
         XCTAssertEqual(model.currentIntensity, 1, accuracy: 0.0001)
         model.previewDate = todayAt(hour: 0)
@@ -180,14 +174,11 @@ final class NightShiftModelTests: XCTestCase {
 
         let c = model.channelScalars
         XCTAssertEqual(c.red, 0.45, accuracy: 0.0001)        // 1 - dim
-        // Warm tint loses green and (more) blue, so red > green > blue.
         XCTAssertLessThan(c.green, c.red)
         XCTAssertLessThan(c.blue, c.green)
         XCTAssertTrue(model.isActiveNow)
     }
 
-    /// `Duration`'s abbreviations, not hand-built "m"/"h" — those were English,
-    /// and "1.5h" also assumed a period as the decimal separator.
     func testFadeLabel() {
         let usEnglish = Locale(identifier: "en_US")
         XCTAssertEqual(NightShiftSettingsModel.fadeLabel(minutes: 45, locale: usEnglish), "45 min")
@@ -224,7 +215,6 @@ final class NightShiftModelTests: XCTestCase {
         XCTAssertTrue(String(localized: model.scheduleSummary()).hasPrefix("Off."))
 
         model.settings.isEnabled = true
-        // Active or idle, an enabled manual schedule mentions "Manual".
         XCTAssertTrue(String(localized: model.scheduleSummary()).contains("Manual"))
     }
 
@@ -243,8 +233,6 @@ final class NightShiftModelTests: XCTestCase {
             try XCTUnwrap(SolarTime.sunriseSunset(latitude: region.latitude, longitude: region.longitude,
                                                  on: try date(day, 12), timeZone: region.timeZone))
         }
-        // London falls back on the 26th. Before dawn show the night already in
-        // progress; by noon show the next night, even though its tint is idle.
         for (hour, start, end, intensity) in [(0, 25, 26, 1.0), (12, 26, 27, 0.0), (23, 26, 27, 1.0)] {
             let now = try date(26, hour)
             model.settings.isEnabled = false

@@ -4,11 +4,6 @@ import CoreModels
 @testable import FeatureHome
 @testable import FeatureHomeCore
 
-/// Locks down `HomeRow.rows(for:isLibraryVisible:)`: the data-driven layout that
-/// both the loaded Home view and (later) the skeleton/streaming view render from.
-/// These assert the exact order + visibility rules the view previously applied
-/// inline, so the refactor stays behaviour-preserving and the order/visibility
-/// contract is protected before row customization is layered on.
 final class HomeRowTests: XCTestCase {
     func testWatchlistHomePreviewCapsAtTwentyWithoutTruncatingTheFullList() throws {
         for count in [0, 1, 19, 20, 21, 100] {
@@ -281,8 +276,6 @@ final class HomeRowTests: XCTestCase {
     }
 
     func testEmptyMediaRowsAreOmitted() {
-        // Continue Watching empty, Recently Added present: only the populated row
-        // survives (mirroring MediaRowView hiding itself when empty).
         let c = content(latest: [item("lt")])
         let rows = HomeRow.rows(for: c) { _ in true }
         XCTAssertEqual(rows.map(\.kind), [.recentlyAdded])
@@ -329,9 +322,6 @@ final class HomeRowTests: XCTestCase {
         XCTAssertEqual(styles[.recentlyAdded], .poster)
     }
 
-    /// Titles are `LocalizedStringResource`, so compare the *rendered* English
-    /// rather than the resource: comparing resources would assert the key, which
-    /// is an implementation detail we deliberately allow to be semantic.
     func testTitlesMatchKinds() {
         XCTAssertEqual(String(localized: HomeRowKind.continueWatching.title), "Continue Watching")
         XCTAssertEqual(String(localized: HomeRowKind.watchlist.title), "Watchlist")
@@ -360,8 +350,6 @@ final class HomeRowTests: XCTestCase {
     }
 
     func testUnattributedItemsStayVisibleFailOpen() {
-        // An item without library provenance (item(_:) leaves libraryID nil) must
-        // never be hidden, even by an all-hiding predicate.
         let c = content(latest: [item("noLibrary")])
         let rows = HomeRow.rows(for: c) { _ in false }
         XCTAssertEqual(rows.map(\.kind), [.recentlyAdded])
@@ -369,7 +357,6 @@ final class HomeRowTests: XCTestCase {
     }
 
     func testMediaRowOmittedWhenEveryItemHidden() {
-        // Recently Added holds only hidden-library items → the whole row disappears.
         let c = content(latest: [taggedItem("h1", account: "a", library: "L2")])
         let rows = HomeRow.rows(for: c) { $0 != "a:L2" }
         XCTAssertTrue(rows.isEmpty, "A media row with no surviving items must be omitted entirely")
@@ -382,15 +369,11 @@ final class HomeRowTests: XCTestCase {
             MediaSourceRef(accountID: "jelly", itemID: "j", libraryID: "J9")
         ]
         let c = content(latest: [merged])
-        // Plex library hidden, Jellyfin visible → merged card still shows.
         let rows = HomeRow.rows(for: c) { $0 == "jelly:J9" }
         XCTAssertEqual(rows.first?.items.map(\.id), ["m"])
     }
 
     func testWatchlistIsExemptFromLibraryHiding() {
-        // A watchlisted title from a hidden library must still appear: the
-        // Watchlist row is a deliberate user save and is never library-filtered,
-        // even when the item carries a hidden library's provenance.
         let c = content(watchlist: [taggedItem("saved", account: "a", library: "L2")])
         let rows = HomeRow.rows(for: c) { _ in false } // hide everything
         XCTAssertEqual(rows.map(\.kind), [.watchlist])

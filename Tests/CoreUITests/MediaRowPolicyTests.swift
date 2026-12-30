@@ -311,9 +311,6 @@ final class MediaRowPolicyTests: XCTestCase {
         XCTAssertFalse(candidates.contains(artwork.backdrop))
     }
 
-    /// A landscape card wants the show's wide backdrop, keeping its vertical
-    /// poster as a last resort — a cropped poster still identifies the show, and a
-    /// blank card does not.
     func testPlaceholderModePrefersSeriesBackdropThenSeriesPosterOnLandscape() {
         let artwork = artworkURLs()
         let candidates = MediaArtworkPrefetchPolicy.candidates(
@@ -327,7 +324,6 @@ final class MediaRowPolicyTests: XCTestCase {
         XCTAssertFalse(candidates.contains(artwork.backdrop))
     }
 
-    /// A poster card wants the vertical show poster first — the reverse order.
     func testPlaceholderModePrefersSeriesPosterOnAPosterCard() {
         let artwork = artworkURLs()
         let candidates = MediaArtworkPrefetchPolicy.candidates(
@@ -340,10 +336,6 @@ final class MediaRowPolicyTests: XCTestCase {
         XCTAssertFalse(candidates.contains(artwork.still))
     }
 
-    /// The shape Plex and direct shares sent for years: no `fallbackArtworkURL` at
-    /// all, because neither provider ever populated it. A ladder that knew only
-    /// that field warmed nothing here — which is how "Placeholder Art" became a
-    /// row of grey boxes on two of the three backends.
     func testPlaceholderModeStillFindsArtWithoutASeriesBackdrop() {
         let artwork = artworkURLs()
         let candidates = MediaArtworkPrefetchPolicy.candidates(
@@ -374,9 +366,6 @@ final class MediaRowPolicyTests: XCTestCase {
         )
     }
 
-    /// A poster card of an episode paints the SHOW's poster whatever the spoiler
-    /// mode — there is no episode frame on it to mask — so blur mode must warm the
-    /// series ladder here too, not the still it will never draw.
     func testBlurModePrefetchesSeriesArtworkOnAPosterCard() {
         let artwork = artworkURLs()
         let candidates = MediaArtworkPrefetchPolicy.candidates(
@@ -390,8 +379,6 @@ final class MediaRowPolicyTests: XCTestCase {
                        "the episode's own frame is the one thing a poster card must never warm")
     }
 
-    /// The mask is what changes by shape, not the rule: a landscape card really
-    /// does carry the still, so blur mode keeps warming it.
     func testBlurModeStillPrefetchesTheStillOnALandscapeCard() {
         let artwork = artworkURLs()
         XCTAssertEqual(
@@ -404,9 +391,6 @@ final class MediaRowPolicyTests: XCTestCase {
         )
     }
 
-    /// A watched episode is hidden by no rule, so a poster card goes back to the
-    /// ordinary ladder — the series poster first (a poster grid always wants the
-    /// vertical art), but with the episode's own image restored behind it.
     func testWatchedEpisodeKeepsTheOrdinaryPosterLadder() {
         let artwork = artworkURLs()
         XCTAssertEqual(
@@ -431,9 +415,6 @@ final class MediaRowPolicyTests: XCTestCase {
         )
     }
 
-    /// Series-artwork mode paints show art on every card whatever the watch state,
-    /// so the prefetcher must warm that rather than a thumbnail the card will
-    /// never draw — including for a watched episode, which no spoiler rule hides.
     func testSeriesArtworkModePrefetchesShowArtRegardlessOfWatchState() {
         let artwork = artworkURLs()
         for isPlayed in [false, true] {
@@ -448,8 +429,6 @@ final class MediaRowPolicyTests: XCTestCase {
         }
     }
 
-    /// A movie in Continue Watching already *is* the show, so it keeps its own
-    /// art rather than being routed down the series ladder.
     func testSeriesArtworkModeLeavesNonEpisodesOnTheirOwnArtwork() {
         let backdrop = URL(string: "https://example.com/movie-backdrop.jpg")!
         let poster = URL(string: "https://example.com/movie-poster.jpg")!
@@ -472,11 +451,6 @@ final class MediaRowPolicyTests: XCTestCase {
         )
     }
 
-    /// A movie is never a spoiler candidate, so a poster card draws its OWN
-    /// poster and the prefetcher must warm that. Guards the `.episode` clause in
-    /// the policy: without it, widening the spoiler rule to another kind (as
-    /// `shouldHideRatings` was widened to series and seasons) would have the
-    /// prefetcher warm series art for a card still drawing the item's own.
     func testPosterPolicyLeavesNonEpisodesOnTheirOwnArtwork() {
         let poster = URL(string: "https://example.com/movie-poster.jpg")!
         let fallback = URL(string: "https://example.com/movie-fallback.jpg")!

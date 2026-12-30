@@ -47,8 +47,6 @@ final class MediaRowEpisodeEntryPolicyTests: XCTestCase {
                         renderer.scale = 1
                         let image = try XCTUnwrap(renderer.uiImage)
                         let bitmap = try pixels(image)
-                        // The center remains one opaque surface, without loading text
-                        // or the focus backing showing through the thumbnail.
                         for y in stride(from: 120, through: 300, by: 12) {
                             for x in stride(from: 140, through: 500, by: 12) {
                                 let pixel = (y * bitmap.width + x) * 4

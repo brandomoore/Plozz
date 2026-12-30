@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// A viewer picks a *kind* of file, not a file. These pin the behaviour that
-/// makes that carry across a series, where every episode's files have their own
-/// provider ids and an id-based memory can never match.
 final class MediaVersionDescriptorTests: XCTestCase {
     func testOlderCompactAudioChoicesStillMatchCorrectedBadges() {
         let seven = MediaVersion(id: "seven", audioChannels: 7)
@@ -40,8 +37,6 @@ final class MediaVersionDescriptorTests: XCTestCase {
     }
 
     func testCarriesA4KChoiceOntoTheNextEpisodesOwnFiles() {
-        // The whole point: episode 3's chosen file id appears nowhere in episode
-        // 4's versions, but "2160p Dolby Vision AV1" does.
         let chosen = version(id: "ep3-uhd", height: 2160, range: "DOVI", codec: "av1")
         let descriptor = MediaVersionDescriptor(version: chosen)
 
@@ -53,8 +48,6 @@ final class MediaVersionDescriptorTests: XCTestCase {
     }
 
     func testFallsBackWhenTheEpisodeHasNothingLikeIt() {
-        // A show that drops to a single 480p file for one episode should play its
-        // best available version, not be forced onto a bad "closest" match.
         let descriptor = MediaVersionDescriptor(
             version: version(id: "uhd", height: 2160, range: "DOVI", codec: "av1")
         )
@@ -63,8 +56,6 @@ final class MediaVersionDescriptorTests: XCTestCase {
     }
 
     func testPrefersTheNearestResolutionWhenTheExactOneIsMissing() {
-        // 1440p is a far better stand-in for 2160p than 480p, so a show that
-        // varies its masters still tracks the viewer's intent.
         let descriptor = MediaVersionDescriptor(version: version(id: "uhd", height: 2160))
         let mixed = [
             version(id: "sd", height: 480),
@@ -88,8 +79,6 @@ final class MediaVersionDescriptorTests: XCTestCase {
     }
 
     func testAnExplicitEditionOutranksEveryTechnicalField() {
-        // Edition is a CONTENT choice. A 4K Theatrical cut is the wrong film to
-        // someone who asked for the Director's Cut, however good the file is.
         let chosen = version(id: "dc-1080", height: 1080, name: "Director's Cut 1080p")
         let descriptor = MediaVersionDescriptor(version: chosen)
         XCTAssertNotNil(descriptor.edition, "the edition must be captured for this test to mean anything")
@@ -179,8 +168,6 @@ final class MediaVersionDescriptorTests: XCTestCase {
     }
 
     func testRemembersNothingWhenThereWasNothingToRemember() {
-        // A version with no stated facts carries no intent, so it must not
-        // silently pin the show to whatever file happened to be picked.
         let descriptor = MediaVersionDescriptor(version: version(id: "bare"))
         XCTAssertTrue(descriptor.isEmpty)
         XCTAssertNil([version(id: "other", height: 2160)].bestMatch(for: descriptor))
@@ -197,7 +184,6 @@ final class MediaVersionDescriptorTests: XCTestCase {
     }
 
     func testResolvesTheSameWayEveryTimeForEquallyGoodCandidates() {
-        // Two identical-shape files must not alternate between launches.
         let descriptor = MediaVersionDescriptor(version: version(id: "x", height: 2160))
         let duplicates = [
             version(id: "a", height: 2160, bitrate: 20_000_000),
@@ -209,13 +195,8 @@ final class MediaVersionDescriptorTests: XCTestCase {
     }
 }
 
-/// Independent checks on the cases a real library actually throws at this,
-/// written after the scoring was redesigned around comparable evidence.
 extension MediaVersionDescriptorTests {
     func testAShowThatLabelsEditionsOnlySometimesStillMatches() {
-        // The regression that motivated the redesign: a descriptor carrying an
-        // edition must not disqualify every unlabelled file, or a show that names
-        // the cut on one episode and not the rest falls back forever.
         var chosen = MediaVersion(id: "s1e1", height: 2160)
         chosen.name = "Uncensored 2160p"
         let descriptor = MediaVersionDescriptor(version: chosen)
@@ -229,8 +210,6 @@ extension MediaVersionDescriptorTests {
     }
 
     func testA1080pEpisodeInAnOtherwise4KShowStillPlays() {
-        // One SD-mastered episode shouldn't silently revert the whole show to the
-        // server default; 1080p is the honest best answer to "the 4K one".
         let descriptor = MediaVersionDescriptor(version: MediaVersion(id: "uhd", height: 2160))
         let onlyHD = [MediaVersion(id: "hd", height: 1080)]
         XCTAssertEqual(onlyHD.bestMatch(for: descriptor)?.id, "hd")

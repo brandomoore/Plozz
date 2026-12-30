@@ -192,7 +192,6 @@ final class OfflineModePresentationTests: XCTestCase {
             window.makeKeyAndVisible()
             await settle(window)
             let controls = descendants(window).compactMap { $0 as? UISwitch }
-            // SwiftUI owns accessibility identifiers, not the backing UISwitch.
             let toggle = try XCTUnwrap(controls.min {
                 $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY
             })

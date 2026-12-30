@@ -1,8 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Provider biographies are HTML. Rendering them raw showed tags to the viewer on a
-/// cast member's page, so the conversion is pinned here.
 final class HTMLTextTests: XCTestCase {
     func testStripsInlineTagsAndKeepsProse() {
         XCTAssertEqual(

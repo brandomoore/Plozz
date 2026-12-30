@@ -1,8 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests for the data-driven Music landing layout — the ordered, toggleable list
-/// of sections the landing view iterates instead of a hardcoded body.
 final class MusicLandingLayoutTests: XCTestCase {
 
     func testDefaultOrder() {
@@ -24,8 +22,6 @@ final class MusicLandingLayoutTests: XCTestCase {
     }
 
     func testMissingSectionsAppendInDefaultPositionForwardCompatibility() {
-        // A persisted (older) layout that only knew about two sections still
-        // surfaces the newer ones, appended in their default position.
         let layout = MusicLandingLayout(items: [
             .init(section: .albums),
             .init(section: .artists)

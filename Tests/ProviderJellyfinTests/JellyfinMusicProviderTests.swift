@@ -297,7 +297,6 @@ final class JellyfinMusicProviderTests: XCTestCase {
                     return XCTFail("Expected authenticated audio")
                 }
                 let advertised = try XCTUnwrap(locator.resource.queryItems.first { $0.name == "Container" }?.value)
-                // Reproduce the server's per-container pipe-codec parsing, not the client's helper.
                 let profiles = advertised.split(separator: ",").map { $0.split(separator: "|").map(String.init) }
                 XCTAssertTrue(profiles.allSatisfy { $0.count > 1 }, "No wildcard codec profiles")
                 let serverDirect = profiles.contains {

@@ -187,7 +187,6 @@ final class PublicMetaDBWatchlistTests: XCTestCase {
             try configure(first, http: http, saved: saved, selected: selected)
             try await apply(desired, to: first)
 
-            // The outbox lost its acknowledgement; a remote editor has since reversed the membership.
             let restored = PublicMetaDBWatchlistDestination(receiptStore: store)
             try configure(restored, http: http, saved: saved, selected: selected)
             do { try await apply(desired, to: restored); XCTFail("Replayed a settled delivery") }

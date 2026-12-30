@@ -18,7 +18,6 @@ final class DurableDownloadedMediaStoreTests: XCTestCase {
         return DownloadedMediaRegistryState(records: records)
     }
 
-    // Small payload cap forces the catalog across multiple chunks.
     private func makeStore(
         secure: MemorySecureStore,
         profileID: String = "p1"
@@ -89,7 +88,6 @@ final class DurableDownloadedMediaStoreTests: XCTestCase {
         _ = writerB.load()                                // sees revision 1
         try writerA.save(try makeState(recordCount: 2))   // revision 2
 
-        // writerB still believes it is at revision 1 -> stale write is rejected.
         XCTAssertThrowsError(try writerB.save(try makeState(recordCount: 3))) { error in
             XCTAssertEqual(error as? DurableLocalStateError, .writeConflict)
         }
@@ -101,8 +99,6 @@ final class DurableDownloadedMediaStoreTests: XCTestCase {
         _ = store.load()
         try store.save(try makeState(recordCount: 6))
 
-        // Corrupt the catalog by deleting every chunk key (keep the manifest), so a
-        // fresh store can't reassemble it.
         let manifestSuffix = "." + base64URL("manifest")
         for key in secure.allKeys()
         where key.contains("localMediaDownloads") && !key.hasSuffix(manifestSuffix) {
@@ -110,7 +106,6 @@ final class DurableDownloadedMediaStoreTests: XCTestCase {
         }
 
         let reopened = try makeStore(secure: secure)
-        // Load returns empty (never a partial) AND latches the store closed.
         XCTAssertEqual(reopened.load(), .empty)
         XCTAssertThrowsError(try reopened.save(try makeState(recordCount: 1))) { error in
             XCTAssertEqual(error as? DurableLocalStateError, .malformedPayload)

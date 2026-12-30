@@ -63,9 +63,6 @@ final class SubtitlePreviewLocalizationTests: XCTestCase {
         let resized = try await waitForLines { $0.map(\.bounds.width) != originalWidths }
         XCTAssertEqual(Set(resized.map(ObjectIdentifier.init)), originalIDs)
 
-        // Translation catalogs are not guaranteed in the package-test host.
-        // Even when strings fall back to English, locale identity must refresh
-        // the passive renderer because SubtitleCue equality ignores its text.
         state.locale = Locale(identifier: "de_DE")
         let localized = try await waitForLines {
             Set($0.map(ObjectIdentifier.init)).isDisjoint(with: originalIDs)
@@ -91,7 +88,6 @@ private struct LocaleChangingPreview: View {
     let state: PreviewLocaleState
 
     var body: some View {
-        // No decoder or video lifecycle is needed to test the caption boundary.
         SubtitleStylePreviewCanvas(
             style: state.style, secondaryVisible: true,
             referenceSize: SubtitleStylePreviewMetrics.televisionCanvas,

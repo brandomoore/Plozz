@@ -1,10 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests the pure Skip-button presentation policy extracted from the player
-/// container. Pins the tricky rules: a grace-window seek offers a manual-only
-/// button without stealing focus, Skip OFF suppresses even a grace seek, and
-/// scrubbing / off-surface focus always defer.
 final class SkipPresentationDecisionTests: XCTestCase {
     private typealias D = SkipPresentationDecision
 
@@ -19,8 +15,6 @@ final class SkipPresentationDecisionTests: XCTestCase {
     }
 
     func testGraceSeekSuppressedWhenSkipOff() {
-        // Skip OFF must not resurrect a button the viewer turned off — falls to
-        // the .off branch (tear down if presenting, else nothing).
         XCTAssertEqual(
             D.action(skipMode: .off, wasSeekEntered: true, presentingButton: true,
                      focusIsSurface: true, isScrubbing: false, autoDelayDeadlineReached: false),
@@ -56,7 +50,6 @@ final class SkipPresentationDecisionTests: XCTestCase {
             D.action(skipMode: .on, wasSeekEntered: false, presentingButton: false,
                      focusIsSurface: true, isScrubbing: false, autoDelayDeadlineReached: false),
             .presentManual(stealFocus: true))
-        // Already presenting -> no-op.
         XCTAssertEqual(
             D.action(skipMode: .on, wasSeekEntered: false, presentingButton: true,
                      focusIsSurface: true, isScrubbing: false, autoDelayDeadlineReached: false),
@@ -75,22 +68,18 @@ final class SkipPresentationDecisionTests: XCTestCase {
     }
 
     func testAutoDelayArmsThenFiresAtDeadline() {
-        // Not presenting yet, on surface -> arm the countdown.
         XCTAssertEqual(
             D.action(skipMode: .autoDelay, wasSeekEntered: false, presentingButton: false,
                      focusIsSurface: true, isScrubbing: false, autoDelayDeadlineReached: false),
             .beginAutoDelay)
-        // Presenting, deadline reached -> fire.
         XCTAssertEqual(
             D.action(skipMode: .autoDelay, wasSeekEntered: false, presentingButton: true,
                      focusIsSurface: true, isScrubbing: false, autoDelayDeadlineReached: true),
             .fireAutoDelay)
-        // Presenting, deadline reached, but scrubbing -> defer.
         XCTAssertEqual(
             D.action(skipMode: .autoDelay, wasSeekEntered: false, presentingButton: true,
                      focusIsSurface: true, isScrubbing: true, autoDelayDeadlineReached: true),
             .none)
-        // Presenting, deadline not reached -> wait.
         XCTAssertEqual(
             D.action(skipMode: .autoDelay, wasSeekEntered: false, presentingButton: true,
                      focusIsSurface: true, isScrubbing: false, autoDelayDeadlineReached: false),

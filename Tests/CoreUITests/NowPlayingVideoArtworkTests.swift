@@ -363,9 +363,6 @@ final class NowPlayingVideoArtworkTests: XCTestCase {
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ))
         context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
-        // These fixtures are solid white ink over blue. Integrate the red/green
-        // coverage instead of discarding partially covered pixels at an arbitrary
-        // cutoff: a 40px resample legitimately has 43%-covered boundary pixels.
         var columns = [Double](repeating: 0, count: width)
         var rows = [Double](repeating: 0, count: height)
         for y in 0..<height {

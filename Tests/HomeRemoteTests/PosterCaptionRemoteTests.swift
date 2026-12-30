@@ -130,9 +130,6 @@ final class PosterCaptionRemoteTests: XCTestCase {
     }
 
     private func captionBands(below artwork: CGRect, image: CGImage, scale: CGFloat) throws -> [CGRect] {
-        // TVUIKit's accessibility frame includes focus clearance even at rest.
-        // The fixture's dark artwork lets us find both painted caption lines
-        // without mistaking that reserved frame for the image's bottom edge.
         let region = CGRect(
             x: artwork.minX * scale, y: (artwork.maxY - 24) * scale,
             width: artwork.width * scale, height: 132 * scale

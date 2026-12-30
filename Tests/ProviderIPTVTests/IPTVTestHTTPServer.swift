@@ -143,7 +143,6 @@ actor IPTVTestHTTPServer {
                 guard bodyLength <= 32_768 - separator.upperBound else {
                     throw URLError(.badServerResponse)
                 }
-                // PROPFIND's XML can arrive after its headers; it is not a disconnect.
                 if request.count >= separator.upperBound + bodyLength { break }
             }
             requestCount += 1
@@ -193,7 +192,6 @@ actor IPTVTestHTTPServer {
                 bodyBytesSent += chunk.count
             }
         } catch {
-            // URLSession deliberately closes authentication probes and cancelled test requests.
             print("IPTV test fixture transfer ended: \(type(of: error))")
         }
     }

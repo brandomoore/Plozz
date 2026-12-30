@@ -24,11 +24,6 @@ final class MediaItemActionCatalogTests: XCTestCase {
         XCTAssertNil(legacy.fileBrowserContainerID)
     }
 
-    /// "Episode Info" is offered for every episode, wherever it is shown —
-    /// including inside its own season's list, unlike the other navigation
-    /// actions. The series page shows one episode at a time and episode cards stay
-    /// deliberately sparse, so the rail is exactly where someone needs to inspect a
-    /// different episode's file before playing it.
     func testEpisodeInfoOfferedForEveryEpisodeIncludingInsideItsOwnList() {
         let episode = item(id: "e2", kind: .episode, episodeNumber: 2, seasonID: "s1")
         let inOwnList = MediaItemActionCatalog.actions(
@@ -73,9 +68,6 @@ final class MediaItemActionCatalogTests: XCTestCase {
 
     // MARK: - Download actions
 
-    /// The gap this closes: downloads were only ever offered by the episode rows'
-    /// own hand-rolled menu, so no other surface — Continue Watching included —
-    /// could show them. They're catalog actions now.
     func testDownloadActionFollowsCurrentState() {
         let movie = item(id: "m", kind: .movie)
         func actions(_ state: MediaItemDownloadState?) -> [MediaItemAction] {
@@ -89,9 +81,6 @@ final class MediaItemActionCatalogTests: XCTestCase {
         XCTAssertTrue(actions(.downloaded).contains(.removeDownload))
     }
 
-    /// A surface with no download capability (tvOS) passes `nil` and must be
-    /// offered nothing — the outer optional is the capability, the inner one is
-    /// "nothing downloaded yet".
     func testNoDownloadActionsWhenCapabilityAbsent() {
         let movie = item(id: "m", kind: .movie)
         let actions = MediaItemActionCatalog.actions(
@@ -100,7 +89,6 @@ final class MediaItemActionCatalogTests: XCTestCase {
         XCTAssertFalse(actions.contains { $0.isDownload })
     }
 
-    /// A series resolves to many files, so there's no single download to act on.
     func testNoDownloadActionsForNonDownloadableKinds() {
         for kind in [MediaItemKind.series, .season, .folder] {
             let actions = MediaItemActionCatalog.actions(
@@ -115,8 +103,6 @@ final class MediaItemActionCatalogTests: XCTestCase {
         }
     }
 
-    /// Removing a download destroys local bytes, so it must be styled destructive
-    /// while the other three stay neutral.
     func testOnlyRemoveDownloadIsDestructive() {
         XCTAssertTrue(MediaItemAction.removeDownload.isDestructive)
         for action in [MediaItemAction.startDownload, .pauseDownload, .resumeDownload] {
@@ -127,7 +113,6 @@ final class MediaItemActionCatalogTests: XCTestCase {
     // MARK: - Capability gating
 
     func testNoWatchActionsWhenWatchStateUnsupported() {
-        // Navigation actions remain (Go to Movie); only watched-state actions are gated.
         let movie = item(id: "m", kind: .movie)
         XCTAssertEqual(MediaItemActionCatalog.actions(for: movie, supportsWatchState: false), [.goToMovie])
     }
@@ -200,7 +185,6 @@ final class MediaItemActionCatalogTests: XCTestCase {
     }
 
     func testUpToHereHiddenWhenNothingPrecedingUnwatched() {
-        // Target is the first episode and already nothing earlier is unwatched.
         let e1 = item(id: "e1", kind: .episode, isPlayed: false, episodeNumber: 1)
         let context = MediaItemActionContext(orderedSiblings: [e1])
 
@@ -278,7 +262,6 @@ final class MediaItemActionCatalogTests: XCTestCase {
 
     func testGoToSeasonOfferedForEpisodeOutsideSeasonList() {
         let episode = item(id: "e", kind: .episode, episodeNumber: 3, seasonID: "s1")
-        // No orderedSiblings == not on the season's own page (e.g. Continue Watching).
         let actions = MediaItemActionCatalog.actions(for: episode, supportsWatchState: true)
         XCTAssertTrue(actions.contains(.goToSeason))
     }
@@ -313,7 +296,6 @@ final class MediaItemActionCatalogTests: XCTestCase {
 
     func testGoToMovieOfferedForMovieOutsideList() {
         let movie = item(id: "m", kind: .movie)
-        // No orderedSiblings == not inside a list (e.g. Continue Watching).
         let actions = MediaItemActionCatalog.actions(for: movie, supportsWatchState: true)
         XCTAssertTrue(actions.contains(.goToMovie))
     }

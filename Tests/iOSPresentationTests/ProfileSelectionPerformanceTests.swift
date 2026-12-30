@@ -132,8 +132,6 @@ final class ProfileSelectionPerformanceTests: XCTestCase {
             defer { heartbeat.cancel() }
             for enabled in [false, true, false, true] {
                 if enabled {
-                    // Removing a source removes its row. Restore the fixture's
-                    // membership, not the next server's visible switch.
                     app.setAccount("shell-0", enabled: true, for: profileID)
                 } else {
                     let control = try XCTUnwrap(switches(setupController().view).min {
@@ -452,7 +450,6 @@ final class ProfileSelectionPerformanceTests: XCTestCase {
             defer { heartbeat.cancel() }
             for enabled in [false, true, false, true] {
                 if enabled {
-                    // As in the shell workload, the excluded server no longer has a switch.
                     app.setAccount("selection-0", enabled: true, for: profile.id)
                 } else {
                     let control = try XCTUnwrap(switches(window).min {
@@ -505,8 +502,6 @@ final class ProfileSelectionPerformanceTests: XCTestCase {
         var target = targets[0]
         target.lock = lock
         app.profiles.update(target)
-        // Measure switching within one household, not fresh-profile migrations
-        // and app construction on every sample.
         try await Task.sleep(for: .milliseconds(200))
         try await PerformanceProbe.measure(self, scenario: "mobile-profile-pin-handoff") {
             app.selectProfile(original)

@@ -1,9 +1,6 @@
 import XCTest
 @testable import ProviderShare
 
-/// The budget policy is the answer to "one constant cannot suit both an Apple TV
-/// HD and an M-series iPad". These pin the properties that make it safe on the
-/// weak device and useful on the strong one.
 final class ShareMetadataBudgetTests: XCTestCase {
 
     private struct FakeProcessInfo: ProcessInfoReading {
@@ -24,8 +21,6 @@ final class ShareMetadataBudgetTests: XCTestCase {
         XCTAssertGreaterThan(strong.itemsPerSlice, weak.itemsPerSlice)
     }
 
-    /// Progress must stay perceptible on the weakest supported hardware — a
-    /// budget that rounds to zero would make a large library look stuck.
     func testEvenTheWeakestDeviceKeepsMakingProgress() {
         let budget = ShareMetadataBudget.forCurrentDevice(
             processInfo: FakeProcessInfo(activeProcessorCount: 1)
@@ -35,8 +30,6 @@ final class ShareMetadataBudgetTests: XCTestCase {
         )
     }
 
-    /// Past a point the limit is the provider's rate limit and share I/O, not the
-    /// CPU — so a very wide device must not scale without bound.
     func testAVeryWideDeviceIsStillCapped() {
         let budget = ShareMetadataBudget.forCurrentDevice(
             processInfo: FakeProcessInfo(activeProcessorCount: 64)
@@ -72,7 +65,6 @@ final class ShareMetadataBudgetTests: XCTestCase {
         XCTAssertGreaterThan(critical.delayBetweenSlices, serious.delayBetweenSlices)
     }
 
-    /// Low Power Mode is the user explicitly asking for less work.
     func testLowPowerModeIsRespected() {
         let saving = ShareMetadataBudget.forCurrentDevice(
             processInfo: FakeProcessInfo(isLowPowerModeEnabled: true, activeProcessorCount: 16)
@@ -95,8 +87,6 @@ final class ShareMetadataBudgetTests: XCTestCase {
 
     // MARK: - Feedback
 
-    /// The point of the loop: a device slower than its core count implied is
-    /// DISCOVERED, not assumed.
     func testOverrunningTheBudgetShrinksIt() {
         let budget = ShareMetadataBudget(
             itemsPerSlice: 32, sliceDuration: .seconds(2), delayBetweenSlices: .zero
@@ -113,8 +103,6 @@ final class ShareMetadataBudgetTests: XCTestCase {
         XCTAssertGreaterThan(next.itemsPerSlice, budget.itemsPerSlice)
     }
 
-    /// Shrink must outpace growth, or a device near its limit oscillates instead
-    /// of settling.
     func testShrinkIsFasterThanGrowth() {
         let start = ShareMetadataBudget(
             itemsPerSlice: 16, sliceDuration: .seconds(2), delayBetweenSlices: .zero
@@ -148,9 +136,6 @@ final class ShareMetadataBudgetTests: XCTestCase {
         XCTAssertEqual(budget.itemsPerSlice, ShareMetadataBudget.maximumItemsPerSlice)
     }
 
-    /// A slice that did no device-bound work says nothing about capacity — usually
-    /// it was blocked, or the time went to provider latency — so the caller reports
-    /// no sample at all and the budget must not move.
     func testASliceWithNoDeviceBoundWorkIsNotEvidence() {
         let budget = ShareMetadataBudget(
             itemsPerSlice: 16, sliceDuration: .seconds(2), delayBetweenSlices: .zero
@@ -160,25 +145,15 @@ final class ShareMetadataBudgetTests: XCTestCase {
         XCTAssertNil(next)
     }
 
-    /// The regression this signal exists for: a slice dominated by internet round
-    /// trips must not be read as this device being slow. Measured in the field as
-    /// `items=6 device=32 constrained=false thermal=nominal` — the control loop had
-    /// throttled a healthy M1 iPad to a fifth of its capacity because 32 HTTP
-    /// requests cannot complete inside a 2-second CPU-fairness window.
     func testProviderLatencyDoesNotShrinkTheBudget() {
         let budget = ShareMetadataBudget(
             itemsPerSlice: 32, sliceDuration: .seconds(2), delayBetweenSlices: .zero
         )
-        // Device-bound work finished quickly; the slice's remaining 8 seconds were
-        // spent waiting on metadata providers.
         let deviceBound = ShareMetadataCapacitySample(elapsed: .milliseconds(120), saturated: false)
         let next = budget.adjusted(after: deviceBound.elapsed, saturated: deviceBound.saturated)
         XCTAssertEqual(next.itemsPerSlice, 32)
     }
 
-    /// A partially-filled slice means the QUEUE ran dry, not that the device is
-    /// fast — growing on it would inflate the budget on an almost-complete
-    /// library and then overrun the moment real work arrived.
     func testAPartialSliceDoesNotGrowTheBudget() {
         let budget = ShareMetadataBudget(
             itemsPerSlice: 16, sliceDuration: .seconds(2), delayBetweenSlices: .zero

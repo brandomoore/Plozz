@@ -2,9 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeatureHome
 
-/// Verifies `HomeViewModel` seeds its skeleton layout from the persisted store
-/// and writes back the layout the view reports — the mechanism that makes the
-/// next launch's loading skeleton match the user's real Home.
 @MainActor
 final class HomeViewModelLayoutTests: XCTestCase {
     private func makeAccount() -> ResolvedAccount {
@@ -46,7 +43,6 @@ final class HomeViewModelLayoutTests: XCTestCase {
         ]
         let store = InMemoryHomeLayoutStore(persisted)
         let vm = HomeViewModel(accounts: [makeAccount()], layoutStore: store)
-        // Saving the same structure should leave it intact (and not throw/clear).
         vm.rememberLayout(persisted)
         XCTAssertEqual(vm.skeletonLayout, persisted)
         XCTAssertEqual(store.load(), persisted)

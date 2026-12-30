@@ -2,11 +2,6 @@ import XCTest
 @testable import ProviderShare
 import CoreModels
 
-/// Decisive coverage for the share's *local* watch state — the seam Plex/Jellyfin
-/// never needed because their watch state lives server-side. These tests answer
-/// the on-device question directly: does a resume written during playback survive
-/// an app relaunch (a fresh `ShareWatchStore` reading the same file), and does it
-/// surface in the Continue Watching feed (`resumable`)?
 final class ShareWatchStoreTests: XCTestCase {
     private func makeDurableStore(
         maximumPayloadBytes: Int =
@@ -18,9 +13,6 @@ final class ShareWatchStoreTests: XCTestCase {
         )
     }
 
-    /// The core "gone after restart" reproduction: write a resume, then read it
-    /// back through a BRAND-NEW store instance pointed at the same directory
-    /// (exactly what a relaunch does — a fresh provider builds a fresh store).
     func testResumeSurvivesRestart() async throws {
         let durableStore = try makeDurableStore()
         let itemID = "f:TV Shows/The Show/Season 01/S01E03.mkv"
@@ -31,7 +23,6 @@ final class ShareWatchStoreTests: XCTestCase {
         )
         await live.setResume(842, itemID: itemID, capturedAt: Date())
 
-        // Simulate a relaunch: nothing shared in memory, only the file on disk.
         let afterRestart = ShareWatchStore(
             accountKey: "acct-1",
             durableStore: durableStore
@@ -41,8 +32,6 @@ final class ShareWatchStoreTests: XCTestCase {
         XCTAssertEqual(record?.played, false)
     }
 
-    /// The Continue Watching feed is backed by `resumable`; an in-progress item
-    /// must appear there after a relaunch.
     func testResumableSurfacesAfterRestart() async throws {
         let durableStore = try makeDurableStore()
         let itemID = "f:Movies/Some Movie (2021).mkv"
@@ -61,7 +50,6 @@ final class ShareWatchStoreTests: XCTestCase {
         XCTAssertEqual(resumable.map(\.itemID), [itemID], "an in-progress item must be resumable after restart")
     }
 
-    /// A finished item clears its resume and drops out of the resumable feed.
     func testPlayedClearsResume() async throws {
         let durableStore = try makeDurableStore()
         let itemID = "f:Movies/Done (2020).mkv"
@@ -79,8 +67,6 @@ final class ShareWatchStoreTests: XCTestCase {
         XCTAssertEqual(record?.played, true)
     }
 
-    /// Two shares/accounts keep separate files, so one account's watch state never
-    /// bleeds into another's feed.
     func testAccountsAreIsolated() async throws {
         let durableStore = try makeDurableStore()
         let a = ShareWatchStore(
@@ -99,9 +85,6 @@ final class ShareWatchStoreTests: XCTestCase {
         XCTAssertTrue(bResumable.isEmpty, "account B must not see account A's resume")
     }
 
-    /// Ordering rule the store relies on: a stale (older `capturedAt`) write can't
-    /// clobber a newer one — the mechanism that stops a late-draining queued write
-    /// from resurrecting old state.
     func testStaleWriteIsRejected() async throws {
         let durableStore = try makeDurableStore()
         let itemID = "f:Movies/Ordering (2019).mkv"
@@ -119,9 +102,6 @@ final class ShareWatchStoreTests: XCTestCase {
         XCTAssertEqual(record?.position, 900, "a stale write must not overwrite newer state")
     }
 
-    /// A resume written with a known duration persists that duration across a
-    /// relaunch, so the Continue Watching progress bar (position / duration) can be
-    /// rendered without re-playing the item.
     func testDurationPersistsAcrossRestart() async throws {
         let durableStore = try makeDurableStore()
         let itemID = "f:Movies/Timed (2022).mkv"
@@ -141,8 +121,6 @@ final class ShareWatchStoreTests: XCTestCase {
         XCTAssertEqual(record?.duration, 6000, "duration must persist so the progress bar survives a relaunch")
     }
 
-    /// A subsequent resume tick that lacks duration (e.g. an outbox-drained write
-    /// with no live player) must not wipe a previously-learned duration.
     func testResumeWithoutDurationPreservesLearnedDuration() async throws {
         let durableStore = try makeDurableStore()
         let itemID = "f:Movies/Kept (2023).mkv"

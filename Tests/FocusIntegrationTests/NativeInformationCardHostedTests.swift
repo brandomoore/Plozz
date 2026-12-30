@@ -46,7 +46,6 @@ final class NativeInformationCardHostedTests: XCTestCase {
             XCTAssertTrue(UIFocusSystem.focusSystem(for: window)?.focusedItem === item)
             let pixels = try informationPixels(window)
             let frame = try paintedCardFrame(item, in: window, pixels: pixels, backgroundX: 0)
-            // At 10% of its height, a semicircular end is inset by 20% of the height.
             let h = frame.height
             for y in [frame.minY + 0.1 * h, frame.maxY - 0.1 * h - 1] {
                 for (edge, direction) in [(frame.minX, CGFloat(1)), (frame.maxX - 1, -1)] {
@@ -498,7 +497,6 @@ final class NativeInformationCardHostedTests: XCTestCase {
                 width: title.boundingBox.width * CGFloat(crop.width),
                 height: title.boundingBox.height * CGFloat(crop.height)
             )
-            // OCR locates the word; recognition-box padding is not an ink edge.
             let headingInk = paintedTextBounds(pixels, in: headingRegion.insetBy(dx: -4, dy: -4))
             XCTAssertFalse(
                 headingInk.isNull,
@@ -552,7 +550,6 @@ final class NativeInformationCardHostedTests: XCTestCase {
         guard alpha >= 128 else { return false }
         let channels = pixels[offset..<(offset + 3)]
         guard let high = channels.max(), let low = channels.min() else { return false }
-        // UIKit supplies premultiplied BGRA, not the straight RGB in PNG attachments.
         return Int(high) * 255 / alpha > 160 && Int(high - low) * 255 / alpha > 45
     }
 
@@ -1296,7 +1293,6 @@ final class NativeInformationCardHostedTests: XCTestCase {
                 frame = container.coordinateSpace.convert(item.frame, to: window)
             }
             if let scroll = current as? UIScrollView {
-                // SwiftUI's virtual items omit the scroll content's horizontal safe-area inset.
                 return try XCTUnwrap(frame).offsetBy(dx: scroll.safeAreaInsets.left, dy: 0)
             }
             environment = current.parentFocusEnvironment
@@ -1310,7 +1306,6 @@ final class NativeInformationCardHostedTests: XCTestCase {
         focusedPainted: CGRect, otherPainted: CGRect,
         backgroundX: Int, name: String
     ) throws {
-        // Retain the actual failed scan, not a recapture after the animation advances.
         let full = XCTAttachment(image: image)
         full.name = "information-overlap-\(name)"
         full.lifetime = .keepAlways

@@ -5,14 +5,12 @@ import CoreNetworking
 import FoundationNetworking
 #endif
 
-/// Configurable `HTTPClient` test double that matches requests by path suffix.
 final class StubHTTPClient: HTTPClient, @unchecked Sendable {
     struct Stub {
         var status: Int = 200
         var body: Data
     }
 
-    /// path-suffix → stub
     var responses: [String: Stub] = [:]
     var error: AppError?
     private(set) var sentPaths: [String] = []

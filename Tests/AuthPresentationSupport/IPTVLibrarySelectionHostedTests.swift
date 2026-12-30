@@ -190,7 +190,6 @@ final class IPTVLibrarySelectionHostedTests: XCTestCase {
             var results = request.results ?? []
             if isolateDownloadDetail,
                let title = results.first(where: { $0.topCandidates(1).first?.string == "Downloading guide" }) {
-                // Exclude the spinning glyph, which Vision can merge into an oversized text region.
                 request.regionOfInterest = CGRect(
                     x: title.boundingBox.minX, y: 0,
                     width: 1 - title.boundingBox.minX, height: title.boundingBox.minY

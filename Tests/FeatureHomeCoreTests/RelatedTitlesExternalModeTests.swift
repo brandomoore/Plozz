@@ -4,7 +4,6 @@ import MetadataKit
 import XCTest
 @testable import FeatureHomeCore
 
-/// A provider returning many candidates, for bounding the publish path's work.
 private struct BulkRelatedProvider: RelatedTitlesProviding {
     let id: MetadataSource = .tmdb
     let isEnabled = true
@@ -27,7 +26,6 @@ private struct BulkRelatedProvider: RelatedTitlesProviding {
     }
 }
 
-/// Counts identity-index lookups so the publish path's work can be bounded.
 private final class LookupCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
@@ -231,10 +229,6 @@ final class RelatedTitlesExternalModeTests: XCTestCase {
         XCTAssertTrue(
             loader.entries.first?.item.ownershipPresentation().canPlay == true
         )
-        // Pinned through the ONE shared classifier as well as the item's own
-        // fields: `TitleClassifier` is what both shells' cards and detail routing
-        // consume, so asserting it here is what guarantees neither tvOS nor
-        // iOS/iPadOS can put a request mark on this card.
         guard let item = loader.entries.first?.item else { return XCTFail("no entry") }
         XCTAssertFalse(TitleClassifier.isNotOwnedForBadge(item))
         XCTAssertFalse(TitleClassifier.isDiscoveryRouting(item, identitySources: []))
@@ -317,9 +311,6 @@ final class RelatedTitlesExternalModeTests: XCTestCase {
 
         XCTAssertFalse(loader.entries.first?.isInLibrary == true)
         XCTAssertEqual(loader.entries.first?.item.kind, .series)
-        // The converse, through the same classifier: a title the index cannot
-        // vouch for must still read as unowned, so fixing the owned case can never
-        // start claiming ownership of everything on the row.
         guard let item = loader.entries.first?.item else { return XCTFail("no entry") }
         XCTAssertTrue(TitleClassifier.isNotOwnedForBadge(item))
     }
@@ -364,14 +355,6 @@ final class RelatedTitlesExternalModeTests: XCTestCase {
         )
     }
 
-    /// The ownership lookup now runs on the **publish** path, so it has to stay
-    /// bounded: once per published entry, never per card render, and never more than
-    /// the row can show. A row is at most a dozen posters; a hundred candidates must
-    /// not become a hundred component walks.
-    ///
-    /// This is a thermal guard, not a nicety — the app recently shipped a fix for a
-    /// severe overheating bug caused by exactly this shape of unbounded per-item work
-    /// inside a publication wave.
     func testExternalModeOwnershipLookupIsBoundedByWhatTheRowCanShow() async {
         let lookups = LookupCounter()
         let loader = RelatedTitlesLoader(
@@ -394,9 +377,6 @@ final class RelatedTitlesExternalModeTests: XCTestCase {
         XCTAssertEqual(loader.entries.count, RelatedTitlesLoader.maximumEntries)
     }
 
-    /// And re-entering the same page must not repeat the work: a second load for the
-    /// same seed is a no-op, so scrolling back and forth cannot re-run the lookups or
-    /// republish an unchanged row.
     func testReenteringTheSamePageDoesNotRepeatOwnershipLookups() async {
         let lookups = LookupCounter()
         let loader = RelatedTitlesLoader(

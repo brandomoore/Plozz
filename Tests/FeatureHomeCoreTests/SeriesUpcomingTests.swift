@@ -3,7 +3,6 @@ import CoreModels
 import MetadataKit
 @testable import FeatureHomeCore
 
-/// The rules that decide what an unaired episode looks like on the series page.
 @MainActor
 final class SeriesUpcomingTests: XCTestCase {
     private let calendar = Calendar(identifier: .gregorian)
@@ -73,8 +72,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testDropsEpisodesTheServerAlreadyHas() {
-        // A server can carry an episode before the schedule catches up; showing both
-        // would duplicate the card.
         let items = SeriesUpcoming.placeholders(
             for: 3,
             seriesID: "s1",
@@ -97,8 +94,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testAcceptsAnAbsoluteEntryThatContinuesAnAbsoluteOrderedLibrary() {
-        // A library using absolute ordering (Plex's absolute mode, long-running
-        // shonen) shows E1086, so AniList's absolute 1087 is the next episode.
         let items = SeriesUpcoming.placeholders(
             for: 1,
             seriesID: "s1",
@@ -110,8 +105,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testRejectsAnAbsoluteEntryAgainstAPerSeasonLibrary() {
-        // The same library organised per season shows E4; an "episode 1087" card
-        // beside it would be unrelated to what's on screen.
         let items = SeriesUpcoming.placeholders(
             for: 23,
             seriesID: "s1",
@@ -123,8 +116,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testAcceptsAnAbsoluteEntryForASingleSeasonAnime() {
-        // Seasonal cour anime: absolute and per-season numbering coincide, so
-        // AniList's absolute 5 correctly continues a library showing E1–E4.
         let items = SeriesUpcoming.placeholders(
             for: 1,
             seriesID: "s1",
@@ -136,8 +127,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testRejectsAnAbsoluteEntryWhenNothingIsOwned() {
-        // With no episodes on screen there is no sequence to continue, so there is
-        // nothing to match against and the entry stays out rather than being guessed.
         let items = SeriesUpcoming.placeholders(
             for: 1,
             seriesID: "s1",
@@ -149,8 +138,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testPerSeasonEntriesStillWinWhenBothNumberingsAreOffered() {
-        // AniList and TVmaze can both answer; the per-season entry matches the
-        // library's own shape and must not be crowded out by the absolute one.
         let items = SeriesUpcoming.placeholders(
             for: 1,
             seriesID: "s1",
@@ -226,7 +213,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testNamesTheDateForAnImminentEpisodeRatherThanTheCadence() {
-        // "Fridays" is vaguer than "tomorrow" when it airs tomorrow.
         let line = SeriesUpcoming.heroLine(
             nextEpisode: upcoming(season: 3, episode: 5, daysFromNow: 1),
             cadence: AirCadence(weekdays: [6]),
@@ -268,7 +254,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testNeverClaimsACadenceForAMultiDayRelease() {
-        // Two airing days can't be phrased as "New episodes Xs".
         let line = SeriesUpcoming.heroLine(
             nextEpisode: upcoming(season: 3, episode: 5, daysFromNow: 30),
             cadence: AirCadence(weekdays: [2, 5]),
@@ -385,8 +370,6 @@ final class SeriesUpcomingTests: XCTestCase {
     // MARK: Batch drops
 
     func testNamesAFullSeasonDropRatherThanAPremiere() {
-        // Every upcoming episode of the season shares one date: the whole season
-        // lands at once, which is different news from a weekly premiere.
         let batch = (1...8).map { upcoming(season: 7, episode: $0, daysFromNow: 40) }
         let line = SeriesUpcoming.heroLine(
             nextEpisode: batch[0],
@@ -418,9 +401,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testNamesHowManyEpisodesAStaggeredPremiereOpensWith() {
-        // Reacher opens with three episodes on one day, then goes weekly. "New
-        // season Aug 12" hides the part the viewer actually wants to know, and it
-        // isn't a full-season drop either, so it says what lands that day.
         var run = (1...3).map { upcoming(season: 4, episode: $0, daysFromNow: 40) }
         run += (4...8).map { upcoming(season: 4, episode: $0, daysFromNow: 40 + ($0 - 3) * 7) }
         let line = SeriesUpcoming.heroLine(
@@ -434,14 +414,11 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testStillNamesAFullSeasonDropRatherThanCountingItsEpisodes() {
-        // Every episode shares the premiere date, so there is no "first N" to
-        // distinguish — that reads as a whole season landing at once.
         let batch = (1...8).map { upcoming(season: 7, episode: $0, daysFromNow: 40) }
         XCTAssertNil(SeriesUpcoming.premiereBatchCount(batch, premiere: batch[0], calendar: calendar))
     }
 
     func testLeavesALonePremiereAsANewSeason() {
-        // One episode on opening day and the rest weekly is an ordinary premiere.
         let run = (1...8).map { upcoming(season: 5, episode: $0, daysFromNow: 40 + ($0 - 1) * 7) }
         let line = SeriesUpcoming.heroLine(
             nextEpisode: run[0],
@@ -454,7 +431,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testASingleKnownEpisodeIsNotABatch() {
-        // One dated episode says nothing about how the rest of the season lands.
         let only = [upcoming(season: 4, episode: 1, daysFromNow: 30)]
         let line = SeriesUpcoming.heroLine(
             nextEpisode: only[0],
@@ -485,7 +461,6 @@ final class SeriesUpcomingTests: XCTestCase {
     // MARK: Weekly runs
 
     func testClaimsEveryFridayOnlyWhenTheDatesProveIt() {
-        // Three episodes, each a week apart: the pattern is visible in the data.
         let run = (5...8).map { upcoming(season: 3, episode: $0, daysFromNow: ($0 - 5) * 7 + 10) }
         let line = SeriesUpcoming.heroLine(
             nextEpisode: run[0],
@@ -498,7 +473,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testDoesNotClaimEveryWeekFromASingleRemainingEpisode() {
-        // A lone finale says nothing about a continuing schedule.
         let finale = [upcoming(season: 3, episode: 10, daysFromNow: 12)]
         let line = SeriesUpcoming.heroLine(
             nextEpisode: finale[0],
@@ -511,7 +485,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testDoesNotClaimEveryWeekAcrossAMidSeasonBreak() {
-        // A gap breaks the run, so the weekly claim would be wrong past the break.
         let broken = [
             upcoming(season: 3, episode: 5, daysFromNow: 10),
             upcoming(season: 3, episode: 6, daysFromNow: 17),
@@ -528,7 +501,6 @@ final class SeriesUpcomingTests: XCTestCase {
     }
 
     func testFallsBackToTheStatedDayWhenTheRunIsUnproven() {
-        // Only the provider's stated slot is known, so it is phrased without "every".
         let sparse = [upcoming(season: 3, episode: 5, daysFromNow: 20)]
         let line = SeriesUpcoming.heroLine(
             nextEpisode: sparse[0],

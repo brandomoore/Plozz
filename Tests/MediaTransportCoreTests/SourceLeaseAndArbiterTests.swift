@@ -58,8 +58,6 @@ private final class BlockingForceCloseScannerResource: MediaIOScannerResource, @
     }
 }
 
-/// cancel and forceClose both block on gates that the test controls, so neither
-/// ever returns on its own — the arbiter must bound both under one deadline.
 private final class HangingScannerResource: MediaIOScannerResource, @unchecked Sendable {
     enum FakeError: Error { case closeFailed }
 
@@ -85,8 +83,6 @@ private final class HangingScannerResource: MediaIOScannerResource, @unchecked S
     }
 }
 
-/// cancel blocks forever, but force-close returns cleanly — proves a cancel that
-/// consumes its whole graceful slice still leaves the force-close reserve.
 private final class CancelHangsForceCloseSucceedsResource: MediaIOScannerResource, @unchecked Sendable {
     let cancelGate = AsyncTestGate()
     private let lock = NSLock()
@@ -102,8 +98,6 @@ private final class CancelHangsForceCloseSucceedsResource: MediaIOScannerResourc
     }
 }
 
-/// cancel returns immediately but the resource never signals drained; force-close
-/// then establishes closure within the remaining budget.
 private final class NeverDrainsResource: MediaIOScannerResource, @unchecked Sendable {
     private let lock = NSLock()
     private var forceCloseCountStorage = 0
@@ -311,9 +305,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
     }
 
     func testPlaybackReservationPreemptsScannerReplacement() async throws {
-        // Scanner A active, replacement B mid-drain, then playback arrives. Playback
-        // reserves ahead of the replacement; B must yield resourceBusy and playback
-        // must win deterministically after A drains (finding A2).
         let drainGate = AsyncTestGate()
         let arbiter = MediaIOArbiter(
             accountID: "account",
@@ -325,14 +316,11 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
         let replacement = Task {
             try await arbiter.acquireScanner(resource: secondResource)
         }
-        // Wait until B is inside the drain-verification of A (blocked on the gate).
         await drainGate.waitUntilEntered()
 
         let playbackTask = Task { try await arbiter.acquirePlayback() }
-        // Deterministically wait for playback to register its priority reservation.
         _ = await waitUntilAsync { await arbiter.pendingPlaybackReservations() == 1 }
 
-        // Completing A's drain lets the replacement observe the reservation and yield.
         drainGate.open()
 
         do {
@@ -371,11 +359,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
             1,
             "force-close must be invoked within the absolute deadline even when cancel blocks"
         )
-        // ONE absolute deadline: a blocked cancel is bounded at its start-anchored
-        // cutoff, then the blocked force-close is bounded at the same start-anchored
-        // final deadline — so total elapsed tracks drainTimeout, NOT the additive sum
-        // of per-stage durations (which would be ~2x). The tolerance covers CI
-        // actor-scheduling jitter around the two start-anchored cutoffs.
         let tolerance = Duration.milliseconds(150)
         XCTAssertGreaterThanOrEqual(
             elapsed,
@@ -393,7 +376,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
         resource.forceCloseGate.open()
     }
 
-    /// A zero deadline must fail in time instead of borrowing extra time to force a close.
     func testZeroDeadlineReservesNoForceCloseAndReportsBoundedFailure() async throws {
         let resource = HangingScannerResource()
         let arbiter = MediaIOArbiter(
@@ -422,8 +404,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
             0,
             "a zero deadline must reserve no graceful-cancel window either"
         )
-        // No blocking stage was awaited, so the failure is reported almost
-        // immediately; the only slack is actor-scheduling jitter, never a floor.
         XCTAssertLessThan(
             elapsed,
             .milliseconds(50),
@@ -483,7 +463,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
             )
             weakArbiter = arbiter
             lease = try await arbiter.acquireScanner(resource: resource)
-            // Force a drain that times out against a permanently blocked resource.
             do {
                 _ = try await arbiter.acquirePlayback()
                 XCTFail("playback admitted despite an unclosable scanner")
@@ -491,8 +470,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
                 XCTAssertEqual(error, .resourceBusy)
             }
         }
-        // Drop the only arbiter-retaining handle. The detached cancel/force-close
-        // operation tasks hold the resource and their latch, never the arbiter.
         lease = nil
         _ = await waitUntilAsync { weakArbiter == nil }
         XCTAssertNil(
@@ -554,7 +531,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
 
     func testShutdownAndDrainRejectsNewAdmissionWithNoLeases() async throws {
         let arbiter = MediaIOArbiter(accountID: "shutdown-empty")
-        // No scanner and no lease: retirement completes immediately.
         await arbiter.shutdownAndDrain()
 
         let permits = await arbiter.permitsBackgroundWork()
@@ -599,7 +575,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
             done.set()
         }
 
-        // The live lease keeps retirement pending, but new admission is already rejected.
         try? await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertFalse(done.isSet, "retirement must wait for the held playback lease to drain")
         do {
@@ -617,10 +592,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
     // MARK: - shutdownAndDrain vs. in-flight admission races (Batch 3 follow-up)
 
     func testShutdownDuringScannerReplacementDrainRejectsInstallation() async throws {
-        // Scanner A active; replacement B suspended mid-drain of A. Retirement begins
-        // while B is draining. When the drain releases, B must observe the retirement at
-        // its post-drain installation guard and throw resourceBusy — it must NOT install
-        // a scanner after shutdown began, or the coordinator would drop a live arbiter.
         let drainGate = AsyncTestGate()
         let arbiter = MediaIOArbiter(
             accountID: "shutdown-vs-scanner",
@@ -632,11 +603,8 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
         let replacement = Task {
             try await arbiter.acquireScanner(resource: secondResource)
         }
-        // Wait until B is inside the drain-verification of A (blocked on the gate).
         await drainGate.waitUntilEntered()
 
-        // Retire the arbiter while B is mid-drain, then wait until the flag is set so the
-        // gate release is deterministically observed after shutdown began.
         let done = ShutdownDoneFlag()
         let shutdown = Task {
             await arbiter.shutdownAndDrain()
@@ -644,7 +612,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
         }
         _ = await waitUntilAsync { await arbiter.isRetired() }
 
-        // Releasing A's drain lets B reach its post-drain guard, which now sees shutdown.
         drainGate.open()
 
         do {
@@ -667,10 +634,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
     }
 
     func testShutdownWaitsForReservationBlockedBehindTransition() async throws {
-        // A playback reservation is parked behind an in-progress scanner transition when
-        // retirement begins. Retirement must NOT return while that reservation is still
-        // mid-admission; the reservation must be rejected (no lease); only then may
-        // shutdown complete.
         let drainGate = AsyncTestGate()
         let arbiter = MediaIOArbiter(
             accountID: "shutdown-vs-reservation",
@@ -683,7 +646,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
         }
         await drainGate.waitUntilEntered()
 
-        // Reservation R parks behind the in-progress transition.
         let reservation = Task { try await arbiter.acquirePlayback() }
         _ = await waitUntilAsync { await arbiter.pendingPlaybackReservations() == 1 }
 
@@ -694,12 +656,9 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
         }
         _ = await waitUntilAsync { await arbiter.isRetired() }
 
-        // While the reservation is still parked, retirement cannot have completed.
         try? await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertFalse(done.isSet, "retirement must not return while a reservation is in-flight")
 
-        // Release the transition: the replacement yields, the reservation is rejected,
-        // and only then does retirement complete.
         drainGate.open()
 
         do {
@@ -722,9 +681,6 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
     }
 
     func testShutdownWithMultipleReservationsAndCancellationLeavesCleanCounts() async throws {
-        // Two reservations parked behind a transition; one is cancelled and one is
-        // rejected by retirement. Both must exit, the reservation count must return to
-        // zero, and a second shutdownAndDrain() must be idempotent (no leaked waiter).
         let drainGate = AsyncTestGate()
         let arbiter = MediaIOArbiter(
             accountID: "shutdown-multi-reservation",
@@ -755,9 +711,7 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
             _ = try await cancelled.value
             XCTFail("a cancelled reservation must not be granted a lease")
         } catch is CancellationError {
-            // expected
         } catch let error as MediaTransportError {
-            // A teardown-timing race may surface as resourceBusy; either is a clean exit.
             XCTAssertEqual(error, .resourceBusy)
         }
         do {
@@ -772,13 +726,11 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
         XCTAssertTrue(done.isSet)
         let pending = await arbiter.pendingPlaybackReservations()
         XCTAssertEqual(pending, 0, "all reservation counts released")
-        // Idempotent: a second retirement returns immediately with no leaked waiter.
         await arbiter.shutdownAndDrain()
         _ = first
     }
 }
 
-/// Thread-safe completion flag for the concurrent shutdown-drain test.
 private final class ShutdownDoneFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false

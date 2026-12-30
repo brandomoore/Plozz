@@ -103,7 +103,6 @@ final class IPTVGuideDiagnosticsTests: XCTestCase {
         _ = try await load(provider)
         let cached = report(since: second)
         XCTAssertTrue(cached.contains("stage=parse outcome=succeeded requests=0 http=unknown response=unknown bytes=5 cached=true rows=1"))
-        // The batch response is reused; neither load asks the native API.
         XCTAssertEqual(IPTVFixture.state.requests.count, 1)
         XCTAssertFalse(cached.contains("Private program"))
         await provider.teardown()

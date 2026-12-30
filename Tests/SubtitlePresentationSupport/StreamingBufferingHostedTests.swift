@@ -263,8 +263,6 @@ final class StreamingBufferingHostedTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         let advancedDuringGap = player.currentTime().seconds - initialPosition
-        // Automatic buffering cannot predict an arbitrary server production gap.
-        // Once all segments are available, the same player must recover unaided.
         try await Task.sleep(for: .seconds(3))
         let recoveryPosition = player.currentTime().seconds
         let recoveryDeadline = ContinuousClock.now + .seconds(5)

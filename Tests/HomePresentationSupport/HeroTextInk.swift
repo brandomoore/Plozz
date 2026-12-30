@@ -24,9 +24,7 @@ enum HeroTextInk {
             ))
             context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
         }
-        // Vision occasionally splits the leading glyph of a native button into a
-        // bullet and misreads "Play" as "Plav" at some sizes; the rendered pixels
-        // are the evidence, so accept the known OCR variant for matching.
+        // At some sizes Vision reads the native Play button's label as “Plav”.
         let aliases: [String: [String]] = ["Play": ["Plav"]]
         return try Dictionary(uniqueKeysWithValues: terms.map { term in
             let spellings = [term] + (aliases[term] ?? [])
@@ -41,20 +39,15 @@ enum HeroTextInk {
             let text = try XCTUnwrap(observation.topCandidates(1).first)
             let range = try XCTUnwrap(text.string.range(of: match.1, options: .caseInsensitive))
             let box = try XCTUnwrap(text.boundingBox(for: range)).boundingBox
-            // Character estimates can miss the baseline; the detected line owns vertical bounds.
             let recognized = CGRect(
                 x: box.minX * CGFloat(crop.width), y: (1 - observation.boundingBox.maxY) * CGFloat(crop.height),
                 width: box.width * CGFloat(crop.width), height: observation.boundingBox.height * CGFloat(crop.height)
             )
-            // Exclude adjacent badge borders from Vision's loose substring bounds.
             let rect = recognized.insetBy(dx: recognized.width * 0.1, dy: -2 * image.scale)
-            // A translucent horizontal border can still cross the padded line bounds.
             let minimumChannel: UInt8 = brightTerms.contains(term) ? 200 : 72
             var ink = CGRect.null
             let columns = max(0, Int(rect.minX))..<min(crop.width, Int(ceil(rect.maxX)))
             for y in max(0, Int(rect.minY))..<min(crop.height, Int(ceil(rect.maxY))) {
-                // Vision can extend past a white pill into its dark surroundings.
-                // Its letters must sit between light background pixels on that row.
                 let lightColumns = darkPillTerms.contains(term) ? columns.filter { x in
                     let offset = (y * crop.width + x) * 4
                     return pixels[offset] > 200 && pixels[offset + 1] > 200 && pixels[offset + 2] > 200

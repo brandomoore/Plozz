@@ -1,7 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Progress eligibility is independent of optional recency restrictions.
 final class ContinueWatchingPolicyTests: XCTestCase {
     func testAdaptiveProgressAdmissionAtExactBoundaries() {
         let cases: [(TimeInterval?, TimeInterval)] = [
@@ -71,8 +70,6 @@ final class ContinueWatchingPolicyTests: XCTestCase {
 
     // MARK: In-progress titles are never retired
 
-    /// The case that must never regress: something stopped halfway is where the
-    /// viewer left off, however long ago. Dropping it loses their place.
     func testAnInProgressTitleSurvivesAnyAge() {
         XCTAssertTrue(policy.keeps(item(id: "a", resume: 1_200, lastPlayedDaysAgo: 3_650), now: now))
     }
@@ -91,8 +88,6 @@ final class ContinueWatchingPolicyTests: XCTestCase {
         XCTAssertFalse(policy.keeps(item(id: "a", lastPlayedDaysAgo: 200), now: now))
     }
 
-    /// Exactly at the boundary the title stays. A cutoff should retire what is
-    /// past it, not what has just reached it.
     func testTheBoundaryItselfIsInclusive() {
         XCTAssertTrue(policy.keeps(item(id: "a", lastPlayedDaysAgo: 90), now: now))
         XCTAssertFalse(policy.keeps(item(id: "b", lastPlayedDaysAgo: 90.5), now: now))
@@ -100,8 +95,6 @@ final class ContinueWatchingPolicyTests: XCTestCase {
 
     // MARK: Fail-open
 
-    /// A missing timestamp is an absence of evidence. Guessing from it would
-    /// silently delete titles on any backend that doesn't report recency.
     func testASuggestionWithNoTimestampIsKept() {
         XCTAssertTrue(policy.keeps(item(id: "a"), now: now))
     }
@@ -131,8 +124,6 @@ final class ContinueWatchingPolicyTests: XCTestCase {
         XCTAssertEqual(policy.curated(items, now: now).map(\.id), ["a", "b"])
     }
 
-    /// Curation must be safe to apply more than once — the aggregator runs it per
-    /// account, and a provider may already have curated its own feed.
     func testCurationIsIdempotent() {
         let items = [
             item(id: "keep", resume: 60, lastPlayedDaysAgo: 500),
@@ -165,17 +156,6 @@ final class ContinueWatchingPolicyTests: XCTestCase {
         XCTAssertEqual(ContinueWatchingPolicy(refreshAfter: -1).refreshAfter, 0)
     }
 
-    /// The window has to leave ordinary navigation alone: stepping into a title
-    /// and straight back out must not refetch, or the row reshuffles under the
-    /// viewer for no new information.
-    /// The window is bounded at both ends, and the upper bound is the one that
-    /// caused trouble: at ninety seconds, removing a title in the Plex app and
-    /// coming back to the TV took several attempts before Home noticed, which
-    /// looked exactly like the staleness bug the window exists to fix.
-    ///
-    /// The lower bound stops a flick between tabs re-running a fan-out across every
-    /// signed-in account. Note what is *not* being protected against: a skeleton
-    /// flash or a focus reset, because the refresh this gates is silent.
     func testRefreshWindowIsShortEnoughToNoticeAChangeMadeElsewhere() {
         XCTAssertLessThanOrEqual(
             ContinueWatchingPolicy.default.refreshAfter,

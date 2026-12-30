@@ -428,7 +428,6 @@ final class DownloadActivityLifecycleTests: XCTestCase {
         let url = try await server.start()
         let profile = "subtitle-expiration-\(UUID().uuidString)"
         let policyKey = "downloads.policy.\(profile)"
-        // Registry iteration order must not let the blocked video starve the subtitle fixture.
         UserDefaults.standard.set(
             try JSONEncoder().encode(DownloadNetworkPolicy(maxConcurrentDownloads: 2)),
             forKey: policyKey

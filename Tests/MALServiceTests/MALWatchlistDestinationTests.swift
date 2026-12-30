@@ -5,15 +5,12 @@ import XCTest
 @testable import MALService
 @testable import TestSupportNetworking
 
-/// MyAnimeList's half of the universal watchlist.
 final class MALWatchlistDestinationTests: XCTestCase {
     private func makeDestination(
         http: RecordingHTTPClient,
         tokens: MALTokens? = MALTokens(
             accessToken: "acc",
             refreshToken: "ref",
-            // A concrete date, not `.distantFuture`: subtracting the refresh
-            // margin from that overflows and reads as already expired.
             expiresAt: Date().addingTimeInterval(3_600)
         )
     ) -> MALWatchlistDestination {
@@ -48,10 +45,6 @@ final class MALWatchlistDestinationTests: XCTestCase {
         XCTAssertNil(resolved)
     }
 
-    /// An AniList id resolves, because `AnimeIDMapper` can translate it — the
-    /// same keyless, cached lookup the scrobbler uses. The guard against putting
-    /// the wrong show on someone's list lives at WRITE time instead: a title the
-    /// mapper cannot translate fails permanently rather than being guessed at.
     func testAniListIdentityResolvesViaTranslation() async throws {
         let destination = makeDestination(http: RecordingHTTPClient())
         let frieren = try target(kind: .series, [(.aniList, "154587")])
@@ -219,9 +212,6 @@ final class MALWatchlistDestinationTests: XCTestCase {
         XCTAssertTrue(body.contains("plan_to_watch"), "body was: \(body)")
     }
 
-    /// MAL answers 404 when there was no entry to delete. For a removal that
-    /// means the desired state already holds, so it must not be reported as a
-    /// failure and retried forever.
     func testRemovingPlanningEntryThatDisappearedSucceeds() async throws {
         let http = RecordingHTTPClient()
         stubDetail(http, status: "plan_to_watch")
@@ -481,11 +471,6 @@ final class MALWatchlistDestinationTests: XCTestCase {
         XCTAssertFalse(http.sentPaths.contains { $0.hasSuffix("/my_list_status") })
     }
 
-    /// The case that actually matters for real libraries: Jellyfin and Plex anime
-    /// (Shoko especially) tag only AniDB, so a destination that accepted just its
-    /// own catalogue's ids would decline nearly every anime the viewer owns while
-    /// looking like it worked. Resolving is what makes the title eligible at all;
-    /// the translation itself happens at write time via `AnimeIDMapper`.
     func testAniDBOnlyAnimeStillResolves() async throws {
         let destination = makeDestination(http: RecordingHTTPClient())
         let mushoku = try target(kind: .series, [(.tmdb, "94664"), (.aniDB, "14758")])

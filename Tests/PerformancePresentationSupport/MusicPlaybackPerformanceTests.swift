@@ -26,7 +26,6 @@ final class MusicPlaybackPerformanceTests: XCTestCase {
         do {
             try await measure(provider: .subsonic)
         } catch {
-            // Network errors may carry a credentialed URL; never attach them.
             XCTFail("Live Subsonic validation failed: \(type(of: error)), code \((error as NSError).code)")
         }
     }
@@ -168,7 +167,6 @@ final class MusicPlaybackPerformanceTests: XCTestCase {
                 counters["\(name)OldStopMilliseconds"] = stopped ?? elapsed
                 counters["\(name)ResetMilliseconds"] = reset ?? elapsed
                 XCTAssertFalse(controller.playbackFailed)
-                // Require sustained progress, not merely a ready item or a spinner disappearing.
                 let startTime = try XCTUnwrap(publisher.player).currentTime().seconds
                 try await Task.sleep(for: .milliseconds(500))
                 XCTAssertGreaterThan(try XCTUnwrap(publisher.player).currentTime().seconds, startTime + 0.3)

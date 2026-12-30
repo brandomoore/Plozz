@@ -2,8 +2,6 @@ import XCTest
 @testable import ProviderShare
 import CoreModels
 
-/// Coverage for discovery grouping (flat services → per-device boxes) and the
-/// curated Channel-B port sweep (offline, with an injected probe).
 final class MediaShareDiscoveryGroupingTests: XCTestCase {
 
     // MARK: - Grouping
@@ -70,7 +68,6 @@ final class MediaShareDiscoveryGroupingTests: XCTestCase {
 
     // MARK: - Sweep (Channel B)
 
-    /// A stub protocol probe that confirms a fixed set of target ports.
     private struct StubProbe: MediaShareServiceProbing {
         let confirmed: Set<Int>
         func confirms(

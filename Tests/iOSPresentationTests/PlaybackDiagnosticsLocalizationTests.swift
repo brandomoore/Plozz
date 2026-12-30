@@ -671,8 +671,6 @@ final class PlaybackDiagnosticsLocalizationTests: XCTestCase {
         attachment.name = "Diagnostics \(locale)"
         attachment.lifetime = .keepAlways
         add(attachment)
-        // Vision downsamples tall or TV-wide panels. Overlapping tiles retain
-        // the rendered font size and complete words in both presentations.
         var lines: [String] = []
         for y in stride(from: 0, to: image.height, by: 1000) {
             for x in stride(from: 0, to: image.width, by: 600) {

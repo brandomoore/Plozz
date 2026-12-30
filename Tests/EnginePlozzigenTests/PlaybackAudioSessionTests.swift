@@ -73,7 +73,6 @@ final class PlaybackAudioSessionTests: XCTestCase {
     func testLiveAudioSessionActivationSkipsWhenAttemptInvalidatedOrCancelled() async {
         let current = OSAllocatedUnfairLock<UInt64?>(initialState: 2)
 
-        // Invalidated live attempt (e.g. engine.stop() raced activation) must not call setActive(true).
         do {
             try await PlozzigenVideoEngine.activateLiveAudioSession(
                 for: 1, current: current, activate: { XCTFail("Stale activation") }
@@ -129,7 +128,6 @@ final class PlaybackAudioSessionTests: XCTestCase {
     }
 
     private var requestWithoutSource: PlaybackRequest {
-        // Exercise the real load entry points without starting decoding or network I/O.
         var request = PlaybackRequest(
             item: MediaItem(id: "audio-session", title: "Audio session", kind: .movie),
             streamURL: URL(fileURLWithPath: "/unused.mp4")

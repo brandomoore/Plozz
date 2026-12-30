@@ -195,7 +195,6 @@ final class MusicNavigationEntryHostedTests: XCTestCase {
                     )
                 }
                 .overlay(alignment: .leading) {
-                    // The expanded rail overlaps the leading controls, but has a different native owner.
                     NavigationRowFocusRequester(request: nil) { _, _ in }
                         .frame(width: 520)
                 }

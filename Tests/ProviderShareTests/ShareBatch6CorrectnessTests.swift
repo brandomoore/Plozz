@@ -5,10 +5,6 @@ import MediaTransportCore
 @testable import ProviderShare
 import XCTest
 
-/// Batch 6 adversarial coverage: JSON-decoded catalog ordering (B4), root-aware
-/// NFO field acceptance across parser/encoder/projection (C1), strict impossible-date
-/// rejection (C2), path-private aggregate scan diagnostics (C3), and the one-shot
-/// parser-version reread of already-indexed sidecars.
 final class ShareBatch6CorrectnessTests: XCTestCase {
 
     // MARK: - Fixtures / helpers
@@ -57,8 +53,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
 
     private static func nfo(_ xml: String) -> Data { Data(xml.utf8) }
 
-    /// Local equivalent of the ShareNFOParserTests `parsed` helper (that one is private
-    /// to its file): parse and unwrap the `ParsedNFO`, or nil for a non-parsed outcome.
     private func parsedDoc(_ xml: String) -> ParsedNFO? {
         guard case .parsed(let value) = ShareNFOParser.parse(Data(xml.utf8)) else { return nil }
         return value
@@ -72,13 +66,9 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
 
     // MARK: - B4: JSON-decoded ordering
 
-    /// json1 (`json_valid`/`json_extract`) must be available on the deployment SQLite;
-    /// the new ordering expression depends on it. This proves the scalar decode against
-    /// the real bundled library — including escape decoding — before relying on it.
     func testJSON1FunctionsAvailableOnDeploymentSQLite() async throws {
         let fixture = ShareCatalogSQLiteFixture()
         defer { fixture.cleanup() }
-        // Force the catalog file into existence via a real store op.
         let store = fixture.makeStore()
         _ = await store.movies(offset: 0, limit: 1)
 
@@ -92,15 +82,8 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
                        "an escaped backslash decodes to a single backslash")
     }
 
-    /// Movie sort titles containing quotes, backslashes, and Unicode must order by the
-    /// DECODED scalar (BINARY byte order), not the escaped JSON text — a quoted phrase
-    /// (`"Round"`, first byte 0x22) must sort ahead of `Alpha` (0x41), which the old
-    /// `substr` expression (leaving a leading backslash 0x5C) got wrong. Verified across
-    /// page boundaries with no duplicate or skip.
     func testMovieSortTitlesDecodeForOrderingAcrossPages() async throws {
         let store = ShareCatalogStore(accountKey: "b4-movie-sort", directory: tempDir())
-        // (folder, display title, sort title). Expected BINARY order by decoded sort key:
-        //   "Round" (0x22) < Alpha (0x41) < Zulu (0x5A) < a\b (0x61) < Ñ (0xC3).
         let specs: [(folder: String, title: String, sort: String)] = [
             ("Zulu (2001)", "ZuluMovie", "Zulu"),
             ("Round (2002)", "RoundMovie", "&quot;Round&quot;"),
@@ -126,7 +109,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
         let full = await store.movies(offset: 0, limit: 10).map(\.title)
         XCTAssertEqual(full, expected, "decoded scalar ordering (BINARY bytes), not escaped JSON")
 
-        // Same order must hold across page boundaries with no dup/skip.
         var paged: [String] = []
         for offset in stride(from: 0, to: expected.count, by: 2) {
             paged += await store.movies(offset: offset, limit: 2).map(\.title)
@@ -134,9 +116,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
         XCTAssertEqual(paged, expected, "pagination preserves the decoded order exactly")
     }
 
-    /// A legacy/malformed non-JSON `sortTitle` row must not abort the paging query: the
-    /// `json_valid` guard falls back to the scan-derived sort title and the item still
-    /// lists.
     func testInvalidLegacyJSONSortTitleFallsBackWithoutError() async throws {
         let fixture = ShareCatalogSQLiteFixture(accountKey: "b4-bad-json")
         defer { fixture.cleanup() }
@@ -148,7 +127,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
         ]
         await makeScanner(store: store, tree: tree).scan()
 
-        // Seed a deliberately INVALID JSON localNFO sort-title row for the movie item.
         try fixture.execute("""
         INSERT INTO metadata_values(item_id, field, source, value_json)
         VALUES ('f:Movies/Solo (2018)/Solo (2018).mkv', 'sortTitle', 'localNFO', 'not-valid-json');
@@ -158,8 +136,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
         XCTAssertEqual(movies.count, 1, "an invalid legacy JSON sort key must not drop or abort the row")
     }
 
-    /// The same decoded ordering applies to the series paging query (which decodes an
-    /// aggregated `MIN(value_json)` scalar).
     func testSeriesSortTitlesDecodeForOrdering() async throws {
         let store = ShareCatalogStore(accountKey: "b4-series-sort", directory: tempDir())
         let specs: [(folder: String, sort: String)] = [
@@ -190,8 +166,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
 
     // MARK: - C1: episode-only fields never leak to non-episodes
 
-    /// The PARSER must reject `season`/`episode`/`aired` unless the document root is
-    /// `episodedetails` (first defense boundary).
     func testParserRejectsEpisodeFieldsOutsideEpisodeRoot() {
         let tvshow = parsedDoc(
             "<tvshow><title>Show</title><season>3</season><episode>7</episode><aired>2001-01-01</aired></tvshow>"
@@ -215,8 +189,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
         XCTAssertEqual(episode?.aired, "1999-03-04")
     }
 
-    /// End-to-end: a `tvshow.nfo` carrying stray season/episode values must never
-    /// project them onto the series item.
     func testTVShowNFOSeasonEpisodeNeverProjectToSeries() async throws {
         let store = ShareCatalogStore(accountKey: "c1-series", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [
@@ -240,7 +212,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
         XCTAssertNil(series.episodeNumber, "a tvshow.nfo must never set a series episode")
     }
 
-    /// A valid `episodedetails` NFO still projects season/episode onto the episode item.
     func testEpisodeNFOProjectsSeasonAndEpisode() async throws {
         let store = ShareCatalogStore(accountKey: "c1-episode", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [
@@ -269,9 +240,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
         XCTAssertEqual(ep.episodeNumber, 5)
     }
 
-    /// The PROJECTION kind guard (final defense boundary): even if season/episode rows
-    /// somehow reach persistence for a non-episode item, they must never overlay onto a
-    /// movie/series item — but must still overlay onto an episode.
     func testProjectionKindGuardRejectsEpisodeFieldsOnNonEpisode() {
         let fields: [MetadataField: ShareCatalogReadProjection.LocalFieldRow] = [
             .seasonNumber: .init(source: .localNFO, valueJSON: "3"),
@@ -298,8 +266,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
 
     // MARK: - C2: strict impossible-date rejection
 
-    /// `normalizeDate` is private to the parser's delegate, so validate it through the
-    /// public parse boundary using a movie's `<premiered>` (root-agnostic) field.
     private func premiered(_ date: String) -> String? {
         parsedDoc("<movie><title>M</title><premiered>\(date)</premiered></movie>")?.premiered
     }
@@ -327,7 +293,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
 
     // MARK: - C3: path-private aggregate scan diagnostics
 
-    /// The bounded category mapper classifies by domain/code only — never the message.
     func testListFailureCategoryMapping() {
         func category(_ error: Error) -> ShareScanListFailureCategory {
             ShareScanListFailureCategory(error)
@@ -345,9 +310,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
         XCTAssertEqual(category(NSError(domain: "SomethingElse", code: 999)), .other)
     }
 
-    /// A directory listing failure whose error embeds a private share path must never
-    /// appear in captured logs; the aggregate `share.scan done` line reports only bounded
-    /// category counts.
     func testScannerFailureDiagnosticsArePathPrivateAndAggregated() async throws {
         let store = ShareCatalogStore(accountKey: "c3-private", directory: tempDir())
         let sentinel = "PRIVATE-SENTINEL-\(UUID().uuidString)/secret-library/Movie (2020).mkv"
@@ -388,11 +350,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
 
     // MARK: - Parser-version reread of already-indexed sidecars
 
-    /// After a parser-rule upgrade, an already-processed sidecar whose stored
-    /// `parser_version` predates the current parser is reread EXACTLY ONCE — even though
-    /// its transport fingerprint is unchanged — picking up the corrected parse. The mark
-    /// is idempotent (subsequent scans/slices reread nothing) and touches neither the
-    /// external enrichment row nor the local materialization version.
     func testParserUpgradeRereadsUnchangedSidecarOnceAndIsIdempotent() async throws {
         let store = ShareCatalogStore(accountKey: "parser-reread", directory: tempDir())
         let itemID = "f:Movies/Dune (2021)/Dune (2021).mkv"
@@ -418,15 +375,11 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
         XCTAssertEqual(movie.overview, "Old plot.")
         XCTAssertEqual(spy.readCount, 1, "one read for the initial process")
 
-        // Seed an INDEPENDENT external enrichment row and capture the local state so we
-        // can prove the reread leaves both untouched.
         let externalRecord = EnrichmentRecord(overview: "External overview.")
         _ = await store.saveEnrichment(itemID: itemID, externalRecord, version: 14)
         let localBefore = await store.localEnrichmentState(itemID: itemID)
         let externalBefore = await store.pendingEnrichmentCount(version: 14)
 
-        // Simulate a pre-upgrade (v1) cache: restamp the processed sidecar as parser
-        // version 1 without changing its association/fingerprint.
         let candidates = await store.candidateSidecars(forItemID: itemID)
         let sidecar = try XCTUnwrap(candidates.first)
         _ = await store.markSidecarProcessed(
@@ -437,9 +390,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
             parserVersion: 1
         )
 
-        // Change the on-disk content WITHOUT changing the transport fingerprint. Under
-        // normal fingerprint-based reread this would be skipped; the parser-version reread
-        // must force it.
         spy.setFile(
             Self.nfo("<movie><title>Dune</title><plot>New plot.</plot></movie>"),
             at: nfoPath
@@ -454,7 +404,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
         XCTAssertEqual(movie.overview, "New plot.", "the forced reread applied the corrected parse")
         XCTAssertEqual(spy.readCount, 2, "exactly one additional read for the reread")
 
-        // Idempotent: a second upgrade pass marks nothing and drives no further reads.
         let markedAgain = await store.markSidecarsPendingForParserUpgrade()
         XCTAssertEqual(markedAgain, 0, "no sidecar rereads on subsequent scans/slices")
         spy.setFile(
@@ -467,7 +416,6 @@ final class ShareBatch6CorrectnessTests: XCTestCase {
         XCTAssertEqual(movie.overview, "New plot.", "an unchanged, current-version sidecar is not reread")
         XCTAssertEqual(spy.readCount, 2, "read count is stable after the one-shot upgrade")
 
-        // External + local materialization state are untouched by the parser reread.
         let localAfter = await store.localEnrichmentState(itemID: itemID)
         XCTAssertEqual(localBefore?.version, localAfter?.version,
                        "local materialization version is unchanged by a parser reread")

@@ -88,10 +88,8 @@ final class HomeScheduleRowBuilderTests: XCTestCase {
 
     func testAiringSoonSortedSoonestFirstMissingSortedMostRecentFirst() {
         let contexts = [
-            // Airing soon (future), out of order.
             SeriesScheduleContext(series: series("A"), upcoming: upcoming("A", season: 1, episode: 2, airOffset: 3 * 86400), presence: noEpisodes),
             SeriesScheduleContext(series: series("B"), upcoming: upcoming("B", season: 1, episode: 2, airOffset: 1 * 86400), presence: noEpisodes),
-            // Aired + absent past grace, out of order.
             SeriesScheduleContext(series: series("C"), upcoming: upcoming("C", season: 1, episode: 5, airOffset: -10 * 86400), presence: noEpisodes),
             SeriesScheduleContext(series: series("D"), upcoming: upcoming("D", season: 1, episode: 5, airOffset: -2 * 86400), presence: noEpisodes),
         ]
@@ -103,12 +101,9 @@ final class HomeScheduleRowBuilderTests: XCTestCase {
     func testPresentGraceAndRequestedExcludedFromRows() {
         let owned = { () -> MediaItem in var e = MediaItem(id: "e", title: "e", kind: .episode); e.seasonNumber = 1; e.episodeNumber = 2; return e }()
         let contexts = [
-            // Present -> excluded.
             SeriesScheduleContext(series: series("P"), upcoming: upcoming("P", season: 1, episode: 2, airOffset: -5 * 86400),
                                   presence: EpisodePresenceIndex(ownedEpisodes: [owned])),
-            // Grace period (aired 1h ago) -> excluded.
             SeriesScheduleContext(series: series("G"), upcoming: upcoming("G", season: 1, episode: 2, airOffset: -3600), presence: noEpisodes),
-            // Requested (aired, absent, but Seerr in flight) -> excluded from missing.
             SeriesScheduleContext(series: series("R"), upcoming: upcoming("R", season: 1, episode: 2, airOffset: -5 * 86400),
                                   presence: noEpisodes, seerStatus: .processing),
         ]

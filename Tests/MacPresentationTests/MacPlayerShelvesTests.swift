@@ -147,7 +147,6 @@ final class MacPlayerShelvesTests: XCTestCase {
         viewer.playback.settings.versionSelectionMode = .serverOrder
         viewer.spoilers.settings.isEnabled = false
         let item = try await library.provider.item(id: "orbit").taggingSource(library.account.id)
-        // Mount the drawer alone: the player owns the paused session, but no decoder is started.
         session.open(URL(fileURLWithPath: "/fixture"), title: item.title)
         let player = try XCTUnwrap(session.player)
         XCTAssertEqual(player.engine.volume, 0)

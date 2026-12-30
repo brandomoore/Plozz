@@ -3,9 +3,6 @@ import CoreModels
 import CoreNetworking
 @testable import ProviderPlex
 
-/// Phase 1: Plex on-demand subtitle search/download parity with Jellyfin. The
-/// keyless, server-proxied search maps `<Stream>` results to `RemoteSubtitle`,
-/// and the download PUTs the chosen result's `key` back to the item.
 final class PlexRemoteSubtitleTests: XCTestCase {
     func testSubtitleDiscoveryUsesRequestedVersionAndRejectsMissingVersion() async throws {
         let stub = StubHTTPClient()
@@ -122,7 +119,6 @@ final class PlexRemoteSubtitleTests: XCTestCase {
         stub.stub(pathSuffix: "/library/metadata/rk1/subtitles", json: #"{"MediaContainer":{"Stream":[]}}"#)
         let provider = PlexProvider(session: makeSession(), http: stub)
 
-        // Plex wants ISO-639-1; a 3-letter code must be folded to 2-letter.
         _ = try await provider.remoteSubtitleSearch(itemID: "rk1", language: "eng")
         let query = stub.queryItems(forPathSuffix: "/library/metadata/rk1/subtitles") ?? []
         XCTAssertTrue(query.contains { $0.name == "language" && $0.value == "en" })

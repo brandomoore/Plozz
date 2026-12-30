@@ -5,15 +5,6 @@ import XCTest
 @testable import ProviderShare
 @testable import TestSupportPerformance
 
-/// Batch 3 (findings A5 + A7): explicit scan outcomes drive *conditional* background
-/// completion stamping (a cancelled/superseded/invalidated pass must never suppress the
-/// next needed scan), every non-completing scan is attributed to an exact secret-safe
-/// owner, and a per-account arbiter is retired (drained + removed) once its account is
-/// invalidated so arbiters never accumulate.
-///
-/// These are behavior tests against the real `ShareCatalogCoordinator`/`ShareScanner`
-/// (only the transport session + diagnostics sink are injected), so they exercise the
-/// production completion-gating, owner-attribution, and arbiter-retirement paths.
 final class ShareScanLifecycleTests: XCTestCase {
 
     private final class ListingLoad: @unchecked Sendable {
@@ -131,8 +122,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         }
     }
 
-    /// Captures the secret-safe non-completion records the coordinator emits so a test
-    /// can assert the exact owner/generation of each scan that did not stamp completion.
     private final class ScanDiagnosticsSpy: ShareScanDiagnostics, @unchecked Sendable {
         private let lock = NSLock()
         private var storage: [ShareScanCancellationRecord] = []
@@ -142,12 +131,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         }
     }
 
-    /// Controls a scan's directory walk deterministically:
-    /// - optionally *blocks* the root listing until the scan task is cancelled OR the
-    ///   session is force-closed (mirroring a real SMB read aborting on teardown),
-    /// - counts how many real walks reached the root (so a coalesced re-access proves it
-    ///   spawned no new scan),
-    /// - can inject a subdirectory whose listing fails, forcing a `.completedPartial`.
     private final class LifecycleListController: @unchecked Sendable {
         private let lock = NSLock()
         private var openedFlag = false
@@ -220,7 +203,6 @@ final class ShareScanLifecycleTests: XCTestCase {
             }
         }
 
-        /// Blocks the root listing until force-close (open) or task cancellation.
         func blockRoot() async {
             guard lock.withLock({ blocksRootFlag }) else { return }
             if ignoresTaskCancellation {
@@ -314,9 +296,6 @@ final class ShareScanLifecycleTests: XCTestCase {
             await shutdownGate?.wait()
         }
 
-        /// Always healthy: this fake models a stateless session, so the registry
-        /// reuses it while idle. Health-driven eviction is covered by
-        /// `ResolverStaleSessionTests`.
         func isHealthy() async -> Bool { true }
     }
 
@@ -677,8 +656,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         await coordinator.invalidate(accountKey: accountID)
     }
 
-    /// A clean pass stamps completion, and a subsequent access within the coalesce
-    /// window spawns no additional walk (fresh no-op). No non-completion record.
     func testCleanScanStampsCompletionAndCoalesces() async throws {
         let accountID = "clean-\(UUID().uuidString)"
         let revision = CredentialRevision()
@@ -697,7 +674,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         XCTAssertTrue(stamped, "a clean completed pass must stamp background completion")
         XCTAssertTrue(diagnostics.records.isEmpty, "a clean pass records no non-completion")
 
-        // A burst of further accesses within the window must coalesce (no new walk).
         for _ in 0..<5 {
             _ = await coordinator.store(
                 accountKey: accountID, displayName: "NAS",
@@ -710,8 +686,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         await coordinator.invalidate(accountKey: accountID)
     }
 
-    /// A scan cancelled by playback admission never stamps completion, is attributed to
-    /// the playback owner, and the *next* access (after the lease releases) rescans.
     func testCancelledScanByPlaybackLeavesCompletionNilAndRescans() async throws {
         let accountID = "cancel-\(UUID().uuidString)"
         let revision = CredentialRevision()
@@ -731,7 +705,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         )
         await controller.waitUntilListing()
 
-        // Playback admission drains (cancels) the in-flight scan.
         XCTAssertEqual(controller.rootLists, 1, "the scan must reach its blocked listing")
         let playback: MediaIOPlaybackLease
         do {
@@ -753,7 +726,6 @@ final class ShareScanLifecycleTests: XCTestCase {
             "exactly one owner-attributed record"
         )
 
-        // Releasing the lease and re-accessing must spawn a fresh scan (not suppressed).
         await playback.releaseAndWait()
         _ = await coordinator.store(
             accountKey: accountID, displayName: "NAS",
@@ -1186,8 +1158,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         await coordinator.invalidate(accountKey: accountID)
     }
 
-    /// A rescan ("Scan now") supersedes an in-flight background pass. The superseded
-    /// pass is attributed to the rescan owner and never stamps completion.
     func testRescanSupersessionRecordsRescanOwner() async throws {
         let accountID = "rescan-\(UUID().uuidString)"
         let revision = CredentialRevision()
@@ -1218,9 +1188,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         await coordinator.invalidate(accountKey: accountID)
     }
 
-    /// A credential rotation replaces the scanner. The superseded (old-revision) pass is
-    /// attributed to the credential-change owner and is recorded against the OLD
-    /// credential revision — it cannot stamp the replacement generation.
     func testCredentialSupersessionRecordsOldGenerationOwner() async throws {
         let accountID = "cred-\(UUID().uuidString)"
         let revisionOne = CredentialRevision()
@@ -1241,7 +1208,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         )
         await controller.waitUntilListing()
 
-        // A new credential revision rotates the scanner, superseding the blocked pass.
         _ = await coordinator.store(
             accountKey: accountID, displayName: "NAS",
             credentialRevision: revisionTwo, sessionFactory: factoryTwo
@@ -1264,8 +1230,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         await coordinator.invalidate(accountKey: accountID)
     }
 
-    /// Account invalidation during an in-flight scan attributes that scan to the
-    /// account-invalidation owner (and — see A7 — retires the arbiter).
     func testAccountInvalidationDuringScanRecordsOwner() async throws {
         let accountID = "invalidate-scan-\(UUID().uuidString)"
         let revision = CredentialRevision()
@@ -1292,9 +1256,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         XCTAssertEqual(count, 0, "invalidation with no leases retires the arbiter")
     }
 
-    /// A completed *partial* pass (a listing failed, so pruning was skipped) still stamps
-    /// completion — preserving the approved throttle so a permanently-inaccessible folder
-    /// cannot cause a re-scan storm — and is NOT recorded as a cancellation.
     func testCompletedPartialScanStampsCompletionAndCoalesces() async throws {
         let accountID = "partial-\(UUID().uuidString)"
         let revision = CredentialRevision()
@@ -1334,8 +1295,6 @@ final class ShareScanLifecycleTests: XCTestCase {
 
     // MARK: - A7: arbiter lifecycle retirement
 
-    /// Invalidating an account whose scan already finished (no leases) removes the
-    /// arbiter immediately.
     func testInvalidationWithNoLeasesRemovesArbiterImmediately() async throws {
         let accountID = "retire-\(UUID().uuidString)"
         let revision = CredentialRevision()
@@ -1359,8 +1318,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         XCTAssertEqual(after, 0, "invalidation retires the arbiter")
     }
 
-    /// Invalidation while a playback lease is held rejects new admission, waits for the
-    /// lease to drain, retires the old arbiter, and permits a fresh generation after.
     func testInvalidationWithHeldPlaybackLeaseWaitsThenRetires() async throws {
         let accountID = "retire-lease-\(UUID().uuidString)"
         let revision = CredentialRevision()
@@ -1380,8 +1337,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         let lease = try await coordinator.acquirePlayback(accountKey: accountID)
         let invalidation = Task { await coordinator.invalidate(accountKey: accountID) }
 
-        // While the lease is held the arbiter is shutting down: it rejects new admission
-        // yet remains retained (it must not disappear before the live lease drains).
         try? await Task.sleep(nanoseconds: 80_000_000)
         do {
             _ = try await coordinator.acquirePlayback(accountKey: accountID)
@@ -1397,7 +1352,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         let afterDrain = await coordinator.arbiterCount()
         XCTAssertEqual(afterDrain, 0, "the arbiter retires once the final lease drains")
 
-        // A re-add installs a fresh arbiter generation.
         _ = await coordinator.store(
             accountKey: accountID, displayName: "NAS",
             credentialRevision: revision, sessionFactory: factory
@@ -1408,7 +1362,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         await coordinator.invalidate(accountKey: accountID)
     }
 
-    /// Many add/invalidate cycles must leave zero retained arbiters (finding A7: no leak).
     func testRepeatedAddInvalidateCyclesLeaveArbiterCountZero() async throws {
         let accountID = "cycles-\(UUID().uuidString)"
         let revision = CredentialRevision()
@@ -1432,10 +1385,6 @@ final class ShareScanLifecycleTests: XCTestCase {
 
     // MARK: - B18: playback-vs-removal race (never lazily revive a runtime/arbiter)
 
-    /// A playback request for an account that was never registered must fail bounded
-    /// and must NOT lazily install an arbiter/runtime for it. Before B18 `acquirePlayback`
-    /// called a lazy `arbiter(for:)` that conjured (and retained) an arbiter for an
-    /// account with no store; now an arbiter exists iff a live runtime exists.
     func testPlaybackForUnregisteredAccountInstallsNoArbiter() async {
         let accountID = "absent-\(UUID().uuidString)"
         let coordinator = makeCoordinator(diagnostics: ScanDiagnosticsSpy())
@@ -1457,10 +1406,6 @@ final class ShareScanLifecycleTests: XCTestCase {
         )
     }
 
-    /// After an account is fully invalidated (its runtime + arbiter retired to zero), a
-    /// playback request racing the removal must fail bounded and must not revive a fresh
-    /// arbiter for the torn-down account. Only an explicit re-registration (`store`)
-    /// creates a new runtime generation.
     func testPlaybackAfterInvalidationDoesNotReviveRuntime() async throws {
         let accountID = "revive-\(UUID().uuidString)"
         let revision = CredentialRevision()
@@ -1494,7 +1439,6 @@ final class ShareScanLifecycleTests: XCTestCase {
             "a playback request racing removal must not install a replacement arbiter"
         )
 
-        // Only an explicit re-registration creates a fresh runtime/arbiter generation.
         _ = await coordinator.store(
             accountKey: accountID, displayName: "NAS",
             credentialRevision: revision, sessionFactory: factory
@@ -1570,33 +1514,25 @@ final class ShareScanLifecycleTests: XCTestCase {
 
     // MARK: - Late cancellation-reason leak (Batch 3 follow-up)
 
-    /// A reason stamped for a task AFTER `recordScanOutcome` already consumed its first
-    /// reason (a racing playback/rescan targeting the still-present task) must be
-    /// discarded by `clearScanTask`, or it would leak in `pendingCancellationReasons`
-    /// forever. Exercised through the real stamp/consume/clear methods.
     func testReasonStampedInRecordClearWindowIsDiscardedOnClear() async {
         let accountID = "reason-leak-\(UUID().uuidString)"
         let taskID = UUID()
         let coordinator = makeCoordinator(diagnostics: ScanDiagnosticsSpy())
 
-        // 1. Playback admission stamps the task's owner before cancelling it.
         await coordinator.stampCancellationReasonForTesting(
             accountID, taskID: taskID, owner: .playbackAdmission
         )
-        // 2. recordScanOutcome consumes that first reason.
         let consumed = await coordinator.takeCancellationReasonForTesting(accountID, taskID: taskID)
         XCTAssertEqual(consumed, .playbackAdmission)
         var pending = await coordinator.pendingCancellationReasonCount(accountID)
         XCTAssertEqual(pending, 0, "the consumed reason is gone")
 
-        // 3. A racing action stamps a NEW reason in the record→clear window.
         await coordinator.stampCancellationReasonForTesting(
             accountID, taskID: taskID, owner: .rescanSuperseded
         )
         pending = await coordinator.pendingCancellationReasonCount(accountID)
         XCTAssertEqual(pending, 1, "a late stamp lands while the task is still present")
 
-        // 4. clearScanTask must discard it — otherwise the reason leaks.
         await coordinator.clearScanTaskForTesting(accountID, taskID: taskID)
         pending = await coordinator.pendingCancellationReasonCount(accountID)
         XCTAssertEqual(pending, 0, "clearScanTask discards a reason stamped after consumption")

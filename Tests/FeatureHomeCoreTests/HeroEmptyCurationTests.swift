@@ -2,8 +2,6 @@ import CoreModels
 import XCTest
 @testable import FeatureHomeCore
 
-/// An empty curation looks identical whether the hero ran out of content or a
-/// fetch failed, and the two demand opposite responses.
 final class HeroEmptyCurationTests: XCTestCase {
     private func settings(_ sources: [HeroSourceKind]) -> HeroSettings {
         HeroSettings(
@@ -42,7 +40,6 @@ final class HeroEmptyCurationTests: XCTestCase {
     }
 
     func testOnlyEnabledSourcesCount() {
-        // Continue Watching is full, but the hero doesn't draw from it.
         XCTAssertTrue(
             HeroEmptyCuration.isAuthoritative(
                 settings: settings([.watchlist]),
@@ -89,8 +86,6 @@ final class HeroEmptyCurationTests: XCTestCase {
     }
 
     func testAConnectedSeerrBlocksAuthorityRatherThanGrantingIt() {
-        // A Featured-only hero makes Seerr the ONLY vote, so treating its empty
-        // answer as authoritative would let an outage blank the carousel.
         XCTAssertFalse(
             HeroEmptyCuration.isAuthoritative(
                 settings: settings([.featured]),
@@ -114,8 +109,6 @@ final class HeroEmptyCurationTests: XCTestCase {
     }
 
     func testAnUnconfiguredSeerrAbstainsSoTheOtherSourcesDecide() {
-        // With no Seerr there is genuinely no pool, so it must not keep a hero
-        // alive that every local source has stopped feeding.
         XCTAssertTrue(
             HeroEmptyCuration.isAuthoritative(
                 settings: settings([.featured]),

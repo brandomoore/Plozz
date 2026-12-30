@@ -7,8 +7,6 @@ import SwiftUI
 import UIKit
 import XCTest
 
-/// Hosted by both simulator shells. A failed or empty pre-show may fall through
-/// in the app, but it must never be reported as a successful live journey.
 @MainActor
 final class LiveCinemaPreviewTests: XCTestCase {
     func testServerPlex() async throws { try await run("plex", mode: .server) }
@@ -74,7 +72,6 @@ final class LiveCinemaPreviewTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         } catch {
-            // An underlying transport error may include a signed URL or a private path.
             let reason = (error as? Failure).map { String(describing: $0) } ?? String(describing: type(of: error))
             XCTFail("Cinema preview \(scenario): \(reason)")
         }
@@ -102,8 +99,6 @@ final class LiveCinemaPreviewTests: XCTestCase {
         _ initial: [CinemaPreview], settings: CinemaPreviewSettings, before item: MediaItem, sources: LiveCinemaSources
     ) async throws -> LibraryContentLayout {
         let owners = sources.sources.map(\.resolved.account.id)
-        // Reorder just the two contributing libraries, not every library
-        // on the Plex account (several can supply eligible trailers).
         let pair = initial.compactMap { entry -> String? in
             guard let movie = entry.advertised, let owner = movie.sourceAccountID,
                   let library = movie.libraryID else { return nil }
@@ -160,7 +155,6 @@ final class LiveCinemaPreviewTests: XCTestCase {
             else { throw Failure.nativeCount }
             var automatic = settings
             automatic.source = .automatic
-            // A managed fallback must not be mistaken for a native queue.
             let keys = try await libraryKeys(for: preview.resolved)
             guard !keys.isEmpty else { throw Failure.inventory }
             automatic.libraries.hidden = Set(keys)
@@ -246,8 +240,6 @@ final class LiveCinemaPreviewTests: XCTestCase {
         let expectedSources = mode == .automatic ? sources.sources : [preview]
         var expected = 0
         do {
-            // Plex selects real trailers longer than 3:30. Leave time inside
-            // the 360-second XCTest allowance for feature frames and teardown.
             let deadline = ContinuousClock.now + .seconds(expectedSources.contains { $0.name == "plex" } ? 285 : 210)
             while running {
                 guard ContinuousClock.now < deadline else { throw Failure.timeout }
@@ -279,8 +271,6 @@ final class LiveCinemaPreviewTests: XCTestCase {
         guard segments.count == expected, session.index == expected, session.player == nil else {
             throw Failure.incompleteQueue
         }
-        // A failed clip also advances the index. Require the engines' real EOF
-        // callbacks and completed stop path for these exact player sessions.
         let report = await PlaybackDiagnosticJournal.shared.report()
         guard let json = report.split(separator: "\n", maxSplits: 2).last else { throw Failure.naturalEnd }
         let entries = try JSONDecoder().decode(PlaybackDiagnosticJournal.Journal.self, from: Data(json.utf8)).entries

@@ -148,7 +148,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
             addTeardownBlock { try FileManager.default.removeItem(at: mediaURL) }
         }
         try await checkRemoteASS(mediaURL, bytesPerSecond: 512 * 1024, sustainedPlayback: false)
-        // The opening itself peaks near 16 Mbps despite the file's 2.7 Mbps average.
         try await checkRemoteASS(mediaURL, bytesPerSecond: 2_560 * 1024, sustainedPlayback: true)
     }
 
@@ -746,8 +745,8 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         engine.selectSubtitleTrack(full)
         try await waitUntil { cues.contains { $0.text == "Repeated" && $0.start > 8 } }
         engine.pause()
-        // This fixture's fMP4 edit/timestamp mapping puts VTT 1s at item 11/12s.
-        // The bridge must preserve AVFoundation's mapped timestamp, not use 1s.
+        // The fixture's fMP4 edit maps the VTT cue at 1 second to 11/12 second on
+        // AVFoundation's item timeline.
         let start = try XCTUnwrap(cues.first { $0.text == "Alpha" }?.start)
         XCTAssertEqual(start, 11.0 / 12, accuracy: 1.0 / 24)
         XCTAssertEqual(cues.active(at: start + 1.5).compactMap(\.text), ["Alpha", "Bravo"])
@@ -805,16 +804,9 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         for adoptionDelay in [0, 10, 100, 500] {
             phase = "prepare Full before \(adoptionDelay)ms adoption"
             engine.selectSubtitleTrack(full)
-            // A rapid reselect can land while the previous rendition's AVPlayer
-            // output is still being fenced. Give it a bounded settle window,
-            // then re-issue the same selection once; the assertion still proves
-            // that the latest full-track selection eventually owns the captions.
             if !(await settles(timeout: 8) {
                 model.primary.compactMap(\.text) == ["Alpha", "Bravo"]
             }) {
-                // A rapid external reselect can leave the legible output detached
-                // from the rendition. Force a fresh extraction output before the
-                // recording assertion proves the final selection owns captions.
                 engine.selectSubtitleTrack(nil)
                 try? await Task.sleep(for: .milliseconds(5))
                 engine.selectSubtitleTrack(full)
@@ -967,14 +959,9 @@ final class NativeSubtitlePresentationTests: XCTestCase {
                 && item.currentMediaSelection.selectedMediaOption(in: group) == selected
         }
         XCTAssertTrue(cues.isEmpty, "System presentation must not double-draw the in-app overlay")
-        // The selected HLS rendition can disappear while AVFoundation changes renderers.
         item.select(nil, in: group)
         XCTAssertNil(item.currentMediaSelection.selectedMediaOption(in: group))
         engine.setNativeSubtitlesActive(false)
-        // Pinned Plozzigen leaves the legible output suppressing the host overlay
-        // after a system-presentation handoff in this simulator. This is an
-        // engine-side limitation, not a UI path; skip only that known state so a
-        // different failure still surfaces.
         if item.outputs.compactMap({ $0 as? AVPlayerItemLegibleOutput })
             .contains(where: { $0.suppressesPlayerRendering }) {
             throw XCTSkip(
@@ -1193,8 +1180,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         return window
     }
 
-    /// Bounded settle probe that records no failure. Callers use it to retry a
-    /// selection once before the real, recording wait proves the final state.
     private func settles(timeout: Double = 8, _ condition: () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + .seconds(timeout)
         while !condition(), ContinuousClock.now < deadline {
@@ -1203,9 +1188,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         return condition()
     }
 
-    /// Re-issues a subtitle selection once when a rapid switch leaves the
-    /// legible output detached. The caller's recording wait still proves the
-    /// final state; this only repairs the pinned engine's transient drop.
     private func reselectUntil(
         _ track: MediaTrack?, expecting texts: [String],
         engine: NativeVideoEngine, model: LiveSubtitleModel

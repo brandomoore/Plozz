@@ -10,8 +10,6 @@ import FeatureAuth
 @testable import AppShelliOS
 #endif
 
-/// Uses production detail views and lifecycle delivery; only server data and
-/// the five-minute waiting period are replaced for bounded interaction tests.
 struct ContentRefreshReturnFixture: View {
     private let provider: RefreshReturnProvider
     @State private var coordinator: ContentRefreshCoordinator

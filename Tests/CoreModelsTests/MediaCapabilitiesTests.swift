@@ -29,7 +29,6 @@ final class MediaCapabilitiesPolicyTests: XCTestCase {
             supportsHLG: true,
             supportsDolbyVision: true
         )
-        // P5 (DOVI) + the three P8 cross-compatible variants — and nothing else.
         XCTAssertEqual(caps.allowedHDRRanges, [
             .sdr, .hlg, .hdr10, .hdr10Plus,
             .dolbyVision, .dolbyVisionWithHDR10, .dolbyVisionWithHLG, .dolbyVisionWithSDR
@@ -109,14 +108,11 @@ final class MediaCapabilitiesPolicyTests: XCTestCase {
     }
 
     func testRecommendedChannelsNeverBelowStereo() {
-        // The initializer floors the stored value at 2…
         XCTAssertEqual(MediaCapabilities(maxOutputChannels: 1).recommendedMaxAudioChannels, 2)
         XCTAssertEqual(MediaCapabilities(maxOutputChannels: 0).recommendedMaxAudioChannels, 2)
     }
 
     func testRecommendedChannelsNotHardcodedToEight() {
-        // Regression guard against the old hard-coded "8": a stereo route must
-        // recommend 2, not 8.
         XCTAssertEqual(MediaCapabilities(maxOutputChannels: 2).recommendedMaxAudioChannels, 2)
     }
 

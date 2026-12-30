@@ -2,8 +2,6 @@ import XCTest
 import CoreModels
 @testable import ProviderPlex
 
-/// Verifies the Plex capability-expansion policy: the `hybridEngineEnabled` flag
-/// advertises the linked engine's input formats independently of native output.
 final class PlexHybridDirectPlayTests: XCTestCase {
 
     private func makeClient(_ caps: MediaCapabilities, hybrid: Bool) -> PlexClient {
@@ -65,9 +63,6 @@ final class PlexHybridDirectPlayTests: XCTestCase {
     // MARK: DoVi-in-MKV is decoded on-device when the device supports Dolby Vision
 
     func testDolbyVisionMatroskaDirectPlaysWhenHybridOn() throws {
-        // AVPlayer can't demux MKV and a DoVi transcode is unreliable, so a DoVi
-        // MKV is decoded on-device (HEVC base layer) when the device supports DoVi —
-        // matching Infuse.
         let json = """
         {"id":1,"container":"mkv","videoCodec":"hevc","audioCodec":"ac3",
          "Part":[{"id":2,"key":"/library/parts/2/16000/file.mkv","container":"mkv","Stream":[
@@ -93,8 +88,6 @@ final class PlexHybridDirectPlayTests: XCTestCase {
     }
 
     func testHDR10MatroskaDirectPlaysOnHDRDisplayWithHybridOn() throws {
-        // Plain HDR10 (not DoVi) in an MKV is decoded on-device and presented on an
-        // HDR10-capable display — no needless server transcode (matches Infuse).
         let json = """
         {"id":1,"container":"mkv","videoCodec":"hevc","audioCodec":"dts",
          "Part":[{"id":2,"key":"/library/parts/2/16000/file.mkv","container":"mkv","Stream":[
@@ -193,8 +186,6 @@ final class PlexHybridDirectPlayTests: XCTestCase {
     // MARK: FLAC audio — always decodable by AVFoundation
 
     func testFLACInMP4DirectPlaysNativelyWithoutHybrid() throws {
-        // FLAC has been natively decodable in AVFoundation since tvOS 11, so it
-        // must direct-play regardless of the hybrid flag.
         let json = """
         {"id":1,"container":"mp4","videoCodec":"h264","audioCodec":"flac",
          "Part":[{"id":2,"key":"/library/parts/2/16000/file.mp4","container":"mp4","Stream":[
@@ -226,8 +217,6 @@ final class PlexHybridDirectPlayTests: XCTestCase {
     }
 
     func testOpusInAppleContainerDirectPlaysWhenHybridOn() throws {
-        // Opus in an MP4/MOV container — AVPlayer can't decode Opus in these, but
-        // when hybrid is on the router sends it to Plozzigen.
         let json = """
         {"id":1,"container":"mp4","videoCodec":"h264","audioCodec":"opus",
          "Part":[{"id":2,"key":"/library/parts/2/16000/file.mp4","container":"mp4","Stream":[
@@ -264,12 +253,10 @@ final class PlexHybridDirectPlayTests: XCTestCase {
     """
 
     func testM2TSTranscodesWhenHybridOff() throws {
-        // AVPlayer's file-based TS demux has broken seeking; must transcode.
         XCTAssertFalse(try canDirectPlay(sdrM2TS, caps: .default, hybrid: false))
     }
 
     func testM2TSDirectPlaysWhenHybridOn() throws {
-        // Plozzigen handles M2TS with correct seeking.
         XCTAssertTrue(try canDirectPlay(sdrM2TS, caps: .default, hybrid: true))
     }
 

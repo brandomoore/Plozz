@@ -45,7 +45,6 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         XCTAssertEqual(prepared.preparedInstallCount, 1)
         assertSame(prepared, direct)
 
-        // A build prepared before browsing changed is not what the guide should show.
         let changed = cleaning()
         await changed.prepareCatalog(channels: lineup)
         changed.category = "G3"
@@ -59,7 +58,6 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         assertSame(changed, reference)
         XCTAssertEqual(changed.visibleChannels.count, 43)
 
-        // Nor is one prepared for a different lineup.
         let other = cleaning()
         await other.prepareCatalog(channels: Array(lineup.dropLast()))
         try other.replaceCatalog(channels: lineup, programs: [])
@@ -78,7 +76,6 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         XCTAssertEqual(model.catalogRevision, revision)
         XCTAssertEqual(model.guideChannels, rows)
 
-        // Guide-only rows follow listings, so they are always derived again.
         model.guideOnly = true
         let guideOnly = model.catalogRevision
         model.reloadPreferences()
@@ -1171,7 +1168,6 @@ final class LiveTVPrototypeModelTests: XCTestCase {
             return model.recordWatched(id)
         }
 
-        // 0 -> 1 -> 2 -> 3 growth fallback
         var revision = model.guideChannelsRevision
         XCTAssertTrue(watch("ch-1"))
         XCTAssertGreaterThan(model.guideChannelsRevision, revision)
@@ -1188,7 +1184,6 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         XCTAssertEqual(model.guideChannels.prefix(3).map(\.channel.id), ["ch-3", "ch-2", "ch-1"])
         XCTAssertEqual(model.guideChannels.filter { $0.section == .recent }.count, 3)
 
-        // 3-recent reorder fast path (replacePrefix)
         revision = model.guideChannelsRevision
         XCTAssertTrue(watch("ch-1"))
         XCTAssertGreaterThan(model.guideChannelsRevision, revision)
@@ -1199,12 +1194,10 @@ final class LiveTVPrototypeModelTests: XCTestCase {
             XCTAssertEqual(model.guideRowIndex(near: row.id), index)
         }
 
-        // Re-watching the current top recent channel leaves guide rows unchanged.
         revision = model.guideChannelsRevision
         XCTAssertTrue(watch("ch-1"))
         XCTAssertEqual(model.guideChannelsRevision, revision)
 
-        // Watching a 4th channel replaces the 3-recent prefix and evicts ch-2 from .recent.
         XCTAssertTrue(watch("ch-4"))
         XCTAssertEqual(model.guideChannels.prefix(3).map(\.channel.id), ["ch-4", "ch-1", "ch-3"])
         XCTAssertNil(model.guideEntry(for: .init(channelID: "ch-2", section: .recent)))
@@ -1215,7 +1208,6 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         XCTAssertEqual(model.guideRowIndex(near: .init(channelID: "ch-1", section: .recent)), 1)
         XCTAssertEqual(model.guideRowIndex(near: .init(channelID: "ch-3", section: .recent)), 2)
 
-        // showsRecentChannels == false skips recent guide rows entirely.
         model.showsRecentChannels = false
         revision = model.guideChannelsRevision
         XCTAssertTrue(watch("ch-5"))
@@ -1223,7 +1215,6 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         XCTAssertTrue(model.guideChannels.allSatisfy { $0.section != .recent })
         XCTAssertEqual(model.guideChannelsRevision, revision)
 
-        // Hidden or filtered recent channels are excluded and fallback keeps indices consistent.
         model.showsRecentChannels = true
         XCTAssertTrue(model.hideChannel(channels[4]))
         XCTAssertEqual(model.guideChannels.filter { $0.section == .recent }.map(\.channel.id), ["ch-4", "ch-1"])
@@ -1247,13 +1238,11 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         }
         let model = LiveTVPrototypeModel(channels: channels)
 
-        // Empty categoryFavoriteIDs fast path: returns unhidden explicit favorites only.
         model.toggleFavorite("ch-1")
         model.toggleFavorite("ch-2")
         XCTAssertTrue(model.hideChannel(channels[1]))
         XCTAssertEqual(model.homeFavoriteChannelIDs, ["ch-1"])
 
-        // Mixed explicit + category favorites: deduplicates explicit favorites and skips hidden channels.
         XCTAssertTrue(model.showChannel("ch-2"))
         model.toggleFavorite("ch-\(limit + 1)")
         XCTAssertTrue(model.hideChannel(channels[limit + 1]))
@@ -1264,7 +1253,6 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         XCTAssertEqual(Set(mixed).count, mixed.count)
         XCTAssertTrue(mixed.contains("ch-\(limit + 3)"))
 
-        // explicit.count >= limit fast path: caps at limit and ignores category favorites.
         for index in 3...(limit + 2) {
             if !model.favoriteIDs.contains("ch-\(index)") {
                 model.toggleFavorite("ch-\(index)")
@@ -1312,7 +1300,6 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         XCTAssertEqual(model.currentProgram(for: "ch1")?.id, "p1")
         XCTAssertEqual(model.nextProgram(for: "ch1")?.id, "p2")
 
-        // When in a gap before the first upcoming show, nextProgram returns the earliest upcoming program.
         model.synchronizeClock(to: base.addingTimeInterval(-300))
         XCTAssertNil(model.currentProgram(for: "ch1"))
         XCTAssertEqual(model.nextProgram(for: "ch1")?.id, "p1")

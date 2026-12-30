@@ -22,7 +22,6 @@ fileprivate final class HeldHomeArtworkState {
     var completed = 0
 }
 
-// Observing these in ProductionHomeFixture would rebuild Home for every request.
 private struct HeldHomeArtworkCounts: View {
     var body: some View {
         Text(verbatim: "\(HeldHomeArtworkState.shared.started)")
@@ -41,8 +40,6 @@ private actor HeldHomeArtworkLoader: ArtworkNetworkFileLoading {
     }
 }
 
-/// #472: keep the first shelf's SwiftUI focus report pending across both remote
-/// presses. The real row controller still receives UIKit's focus commit.
 struct StaleShowcaseEntryFixture: View {
     @Namespace private var heroFocusScope
     @State private var trailer = HeroTrailerController()
@@ -112,8 +109,6 @@ struct StaleShowcaseEntryFixture: View {
     }
 }
 
-/// Only the account and its catalog are fixtures. RootView owns the title push,
-/// native sidebar, destination handoff and Settings navigation.
 struct NativeSidebarDetailFixture: View {
     @State private var app: AppState?
     @State private var searchInbox = TVSearchIntentInbox()
@@ -213,7 +208,6 @@ struct ProductionHomeFixture: View {
     @State private var heroBoundaryLatencyReport = "waiting"
 
     private var isPinned: Bool { ProcessInfo.processInfo.arguments.contains("--pinned-home") }
-    /// `--focus-style=<name>` picks a card focus style; native system focus otherwise.
     private static var focusStyle: CardFocusStyle {
         ProcessInfo.processInfo.arguments
             .first { $0.hasPrefix("--focus-style=") }
@@ -268,8 +262,6 @@ struct ProductionHomeFixture: View {
                                 )
                                 .environment(\.plozzTopNavigationScroll, nativeSidebarScroll)
                                 .background {
-                                    // Native tabs can share a hosting ancestor. Keep the
-                                    // measured hero region disjoint from Settings' target.
                                     GeometryReader { geometry in
                                         NativeFocusRegionObserver {
                                             if expectedNativeDestination == .settings {
@@ -1130,7 +1122,6 @@ struct ProductionHomeFixture: View {
             let delayThisMove = delayedCommit && firstMove
             firstMove = false
             if delayThisMove {
-                // Model cold layout/focus work before the run loop submits its transaction.
                 CATransaction.begin()
                 stage.present(expanded: expanded, focus: !geometryOnly)
                 Thread.sleep(forTimeInterval: 0.5)
@@ -1449,7 +1440,6 @@ private final class ProductionHomeState {
     private let provider: ProductionHomeProvider
     private var details: [String: ItemDetailViewModel] = [:]
 
-    /// Read-only decoded-memory witness; never starts an artwork request.
     func decodedPosters(_ ids: String) -> String {
         let resident = ids.split(separator: ",").compactMap { Int($0) }.filter { index in
             let url = ProductionHomeProvider.artworkURL(provider.poster, index: index)
@@ -1546,7 +1536,6 @@ private final class ProductionHomeState {
             contentStore: InMemoryHomeContentStore(),
             currentVisibility: { visibility.visibility },
             recentlyAppliedRecency: {
-                // Four successful detail feeds reconcile before the merged row.
                 if partialFailure, await reads.next() > 4 {
                     await MainActor.run { resumePublication.isWaiting = true }
                     await provider.waitForResumePublication()
@@ -1576,7 +1565,6 @@ private final class ProductionHomeState {
             settings.autoAdvanceSeconds = 8
         }
         settings.trailersEnabled = false
-        // Settings persist between launches, so every launch picks its layout.
         settings.style = ProcessInfo.processInfo.arguments.contains("--hero-showcase-home")
             ? .heroShowcase
             : ProcessInfo.processInfo.arguments.contains("--immersive-home") ? .followsFocus : .carousel
@@ -1666,7 +1654,6 @@ private final class ProductionHomeState {
         }
         if ProcessInfo.processInfo.arguments.contains("--slow-home-load")
             || ProcessInfo.processInfo.arguments.contains("--progressive-home-load") {
-            // Show Home at once and let its rows arrive late, over the skeleton.
             Task { await state.model.load() }
         } else {
             await state.model.load()
@@ -1815,7 +1802,6 @@ private struct ProductionHomeProvider: MediaTagProviding, WatchlistProviding {
     func waitForResumePublication() async { await resumePublicationGate.wait() }
 
     func featuredContent(limit: Int) async -> [MediaItem] {
-        // A cancelled curation must not release the next pending-Hero request.
         let gate = ProcessInfo.processInfo.arguments.contains("--pending-featured-hero")
             ? FixtureLoadGate(notificationKey: "PLOZZ_HOME_DISCOVER_RELEASE_NOTIFICATION")
             : discoverGate
@@ -1979,7 +1965,6 @@ private struct ProductionHomeProvider: MediaTagProviding, WatchlistProviding {
         if ProcessInfo.processInfo.arguments.contains("--failed-home-browse") { throw AppError.serverUnreachable }
         return try await homeRowPrefixPage(feed, startIndex: startIndex, limit: limit)
     }
-    /// Keeps Home on its loading skeleton for a while so it can be captured.
     private func holdForSlowLoad() async throws {
         guard ProcessInfo.processInfo.arguments.contains("--slow-home-load") else { return }
         try await Task.sleep(for: .seconds(6))

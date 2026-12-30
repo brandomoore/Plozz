@@ -123,7 +123,6 @@ final class HeroGlassButtonPresentationTests: XCTestCase {
         await plozziOSPollHeroSeasonRequests(interval: .milliseconds(1)) {
             lookups += 1
             if lookups == 1 {
-                // The sheet wins the first lookup; its authoritative state still has a pending season.
                 return
             }
             hasInFlightSeasons = false

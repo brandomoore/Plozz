@@ -17,10 +17,7 @@ final class JellyfinCapabilityProfileTests: XCTestCase {
             .compactMap { $0["Container"] as? String }
         XCTAssertTrue(videoContainers.contains("mp4,m4v"))
         XCTAssertTrue(videoContainers.contains("mov"))
-        // Transport-stream profile: mpegts + m2ts/mts in one entry.
         XCTAssertTrue(videoContainers.contains { $0.contains("mpegts") })
-        // MKV is intentionally absent — AVPlayer cannot demux it, so it must
-        // fall through to the HLS transcoding profile.
         XCTAssertFalse(videoContainers.contains { $0.contains("mkv") })
     }
 
@@ -56,8 +53,6 @@ final class JellyfinCapabilityProfileTests: XCTestCase {
         let properties = conditions.compactMap { $0["Property"] as? String }
         XCTAssertTrue(properties.contains("VideoLevel"))
         XCTAssertTrue(properties.contains("VideoProfile"))
-        // Conditions must be advisory, not required, so unknown properties don't
-        // force a needless transcode.
         XCTAssertTrue(conditions.allSatisfy { ($0["IsRequired"] as? Bool) == false })
     }
 
@@ -108,7 +103,6 @@ final class JellyfinCapabilityProfileTests: XCTestCase {
             Set(doviTokens),
             ["DOVI", "DOVIWithHDR10", "DOVIWithHLG", "DOVIWithSDR"]
         )
-        // No Profile 7 / dual-layer tokens.
         XCTAssertFalse(tokens.contains { $0.contains("Profile7") || $0.contains("EL") })
     }
 
@@ -133,7 +127,6 @@ final class JellyfinCapabilityProfileTests: XCTestCase {
         let withDTS = MediaCapabilities(supportsDTSPassthrough: true)
         let withoutDTS = MediaCapabilities(supportsDTSPassthrough: false)
 
-        // TS container entry is now "mpegts,m2ts,mts" — match by prefix.
         for containerPrefix in ["mp4", "mov", "mpegts"] {
             let on = try directPlayAudio(encoded(.appleTV(capabilities: withDTS)), containerPrefix: containerPrefix)
             let off = try directPlayAudio(encoded(.appleTV(capabilities: withoutDTS)), containerPrefix: containerPrefix)
@@ -143,7 +136,6 @@ final class JellyfinCapabilityProfileTests: XCTestCase {
     }
 
     func testEAC3AtmosDirectPlayAlwaysPresent() throws {
-        // eac3 (Atmos JOC carrier) must remain direct-playable regardless of DTS.
         let stereo = MediaCapabilities(supportsDTSPassthrough: false)
         let audio = try directPlayAudio(encoded(.appleTV(capabilities: stereo)), containerPrefix: "mp4")
         XCTAssertTrue(audio.split(separator: ",").contains("eac3"))
@@ -182,9 +174,7 @@ final class JellyfinCapabilityProfileTests: XCTestCase {
     // MARK: - Opus / Vorbis: native vs. hybrid
 
     func testOpusAbsentFromNativeMP4Profile() throws {
-        // AVPlayer cannot decode Opus in an MP4/MOV/TS container — the file plays
-        // video with no sound. Opus must NOT appear in the base audio list when
-        // the hybrid engine is disabled.
+        // AVPlayer can play video silently when MP4, MOV or TS carries Opus audio.
         let json = try encoded(.appleTV(capabilities: .default, hybridEngineEnabled: false))
         let direct = try XCTUnwrap(json["DirectPlayProfiles"] as? [[String: Any]])
         for entry in direct where (entry["Type"] as? String) == "Video" {
@@ -195,8 +185,6 @@ final class JellyfinCapabilityProfileTests: XCTestCase {
     }
 
     func testOpusPresentInHybridMP4Profile() throws {
-        // When the hybrid engine is on, Plozzigen decodes Opus, so we can advertise it
-        // even in Apple containers (the router sends Opus-in-MP4 to Plozzigen).
         let json = try encoded(.appleTV(capabilities: .default, hybridEngineEnabled: true))
         let direct = try XCTUnwrap(json["DirectPlayProfiles"] as? [[String: Any]])
         let mp4 = try XCTUnwrap(direct.first {
@@ -219,7 +207,6 @@ final class JellyfinCapabilityProfileTests: XCTestCase {
     // MARK: - M2TS / TS containers
 
     func testM2TSInTransportStreamProfile() throws {
-        // m2ts and mts should be included alongside mpegts for direct play.
         let json = try encoded(.appleTV(capabilities: .init(supportsHEVC: true)))
         let direct = try XCTUnwrap(json["DirectPlayProfiles"] as? [[String: Any]])
         let containers = direct
@@ -237,7 +224,6 @@ final class JellyfinCapabilityProfileTests: XCTestCase {
 
     func testSRTSubtitleHasExternalMethod() throws {
         let subs = try subtitleProfiles(encoded(.appleTV()))
-        // Both "srt" and "subrip" (the canonical IANA token) should be External.
         let srtMethods = subs.filter { ($0["Format"] as? String) == "srt" }.compactMap { $0["Method"] as? String }
         let subripMethods = subs.filter { ($0["Format"] as? String) == "subrip" }.compactMap { $0["Method"] as? String }
         XCTAssertTrue(srtMethods.contains("External") || subripMethods.contains("External"),
@@ -266,7 +252,6 @@ final class JellyfinCapabilityProfileTests: XCTestCase {
     }
 
     func testHLSVTTMethodStillPresent() throws {
-        // Regression guard: the original Hls method for vtt must not be removed.
         let subs = try subtitleProfiles(encoded(.appleTV()))
         let vttMethods = subs.filter { ($0["Format"] as? String) == "vtt" }.compactMap { $0["Method"] as? String }
         XCTAssertTrue(vttMethods.contains("Hls"), "vtt/Hls profile must remain for HLS manifest subtitles")

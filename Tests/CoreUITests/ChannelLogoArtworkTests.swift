@@ -187,7 +187,6 @@ final class ChannelLogoArtworkTests: XCTestCase {
                     let titleLeft = try XCTUnwrap(title.map(\.x).min())
                     let signatureLeft = try XCTUnwrap(signature.map(\.x).min())
                     XCTAssertGreaterThanOrEqual(titleLeft, size.width * 0.11)
-                    // Ink may start inside the pixel containing the fractional inset.
                     XCTAssertGreaterThanOrEqual(signatureLeft, floor(size.width * 0.12))
                     XCTAssertEqual(titleLeft, signatureLeft, accuracy: 3 * size.height / 128)
                     XCTAssertLessThan(try XCTUnwrap(signature.map(\.y).max()), size.height * 0.84)
@@ -348,7 +347,6 @@ final class ChannelLogoArtworkTests: XCTestCase {
             backgroundPlate: HeroBackgroundSample(red: 1, green: 1, blue: 1, luminance: 1)
         )
         XCTAssertEqual(ChannelLogoPlate(tone: tone, prefersLight: true).color, Color(red: 1, green: 1, blue: 1))
-        // A dark theme never hands out a white plate, and a boxed logo keeps its own pixels.
         XCTAssertFalse(ChannelLogoPlate(tone: tone).isLight)
         XCTAssertFalse(ChannelLogoPlate.rendersInkLight(tone, prefersLight: false))
     }
@@ -500,7 +498,6 @@ final class ChannelLogoArtworkTests: XCTestCase {
         let background = (4 * rendered.width + rendered.width / 2) * 4
         XCTAssertEqual(pixels[background + 3], 255)
         XCTAssertGreaterThan(pixels[background], pixels[background + 1])
-        // The default theme is dark, whose plates are always charcoal.
         XCTAssertLessThan(max(pixels[background], pixels[background + 1], pixels[background + 2]), 70)
     }
 

@@ -166,8 +166,6 @@ final class UniversalWatchlistActionTests: XCTestCase {
         )
 
         coordinator.perform(.addToWatchlist, on: item, context: .none)
-        // Feedback is raised before the write, so it is no longer the signal that
-        // the work finished — wait on the write itself.
         await waitUntil { localCalls.count == 1 }
 
         XCTAssertEqual(localCalls.map(\.0), [true])
@@ -176,13 +174,6 @@ final class UniversalWatchlistActionTests: XCTestCase {
         XCTAssertEqual(providerResolutions, 0)
     }
 
-    /// Feedback is raised BEFORE the write, deliberately.
-    ///
-    /// The ledger write posts a change notification every watchlist surface
-    /// rebuilds from, and that work can hold the main thread long enough for a
-    /// 1.6s toast to be set and expire without a single frame being drawn with it
-    /// on screen — a press appeared to do nothing at all. The confirmation belongs
-    /// to the tap, not to the end of the fan-out.
     func testFeedbackPrecedesPersistenceSoAPressIsAcknowledgedImmediately() async {
         var feedback: [String] = []
         var events: [String] = []
@@ -252,7 +243,6 @@ final class UniversalWatchlistActionTests: XCTestCase {
         let item = MediaItem(id: "m", title: "Movie", kind: .movie)
         successful.perform(.addToWatchlist, on: item, context: .none)
         await gate.waitUntilStarted()
-        // Acknowledged the moment it is pressed, without waiting on the write.
         XCTAssertEqual(feedback, ["Added to Watchlist"])
         XCTAssertEqual(acknowledgements, 1)
         XCTAssertEqual(failures, 0)
@@ -288,8 +278,6 @@ final class UniversalWatchlistActionTests: XCTestCase {
         XCTAssertTrue(failureCalled)
         XCTAssertEqual(failures, 1)
         XCTAssertEqual(confirmations, 0)
-        // A failure now says so. Optimistic acknowledgement means silence would
-        // leave a confirmation standing for something that never happened.
         XCTAssertEqual(
             feedback,
             [
@@ -445,10 +433,6 @@ final class UniversalWatchlistActionTests: XCTestCase {
         }
     }
 
-    /// Resolving membership walks the identity index's component graph and builds
-    /// alias evidence. `actions(for:)` runs from every card's `body`, so doing that
-    /// per call cost sustained 200-500 ms main-thread stalls on an idle Apple TV
-    /// Home. It must be resolved once per world, not once per body.
     func testMembershipIsResolvedOncePerWorldNotPerCardBody() {
         var resolutions = 0
         var revision: UInt64 = 1
@@ -467,26 +451,21 @@ final class UniversalWatchlistActionTests: XCTestCase {
         let a = MediaItem(id: "1", title: "A", kind: .movie, sourceAccountID: "acct")
         let b = MediaItem(id: "2", title: "B", kind: .movie, sourceAccountID: "acct")
 
-        // A row of cards re-evaluating many times over an unchanged world.
         for _ in 0..<50 {
             _ = coordinator.isWatchlisted(a)
             _ = coordinator.isWatchlisted(b)
         }
         XCTAssertEqual(resolutions, 2, "one resolution per distinct item, not per call")
 
-        // A changed world must be seen — a stale heart is the bug this replaced.
         revision = 2
         XCTAssertTrue(coordinator.isWatchlisted(a))
         XCTAssertEqual(resolutions, 3)
 
-        // Two cards showing the same copy share one answer.
         let aAgain = MediaItem(id: "1", title: "A", kind: .movie, sourceAccountID: "acct")
         _ = coordinator.isWatchlisted(aAgain)
         XCTAssertEqual(resolutions, 3)
     }
 
-    /// The same title on two different servers is two copies and must be asked
-    /// about separately — the cache key must not collapse them.
     func testMembershipCacheIsScopedByAccount() {
         var asked: [String] = []
         let coordinator = MediaItemActionCoordinator(
@@ -510,13 +489,6 @@ final class UniversalWatchlistActionTests: XCTestCase {
         XCTAssertEqual(asked, ["plex", "jellyfin"])
     }
 
-    /// The process-wide membership memo has to be droppable, not just re-keyed.
-    ///
-    /// Its key is a hash of COUNTS, and a removal of a title whose presence came
-    /// from a destination's own list moves none of them — only a tombstone lands.
-    /// Without an explicit drop the pre-removal set is served back under the same
-    /// key and the bookmark keeps rendering "on the watchlist". Every local
-    /// mutation calls `invalidate()` through `announceUniversalWatchlistDidChange`.
     func testMembershipMemoCanBeDroppedUnderAnUnchangedRevision() {
         let cache = UniversalWatchlistMembershipCache.shared
         let series = MediaAliasID()

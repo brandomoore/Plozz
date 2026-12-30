@@ -226,7 +226,6 @@ final class AniListDiscoveryProviderTests: XCTestCase {
     }
 }
 
-/// Per-test actor transport shared only by the three public-feed fixture suites.
 actor PublicFeedDiscoveryTestTransport {
     enum Reply: Sendable {
         case response(String, Int, [String: String])

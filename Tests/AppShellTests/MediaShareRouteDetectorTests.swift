@@ -4,9 +4,6 @@ import Foundation
 import XCTest
 
 final class MediaShareRouteDetectorTests: XCTestCase {
-    /// `httpServersAt` = URLs where an HTTP server answers (any status, incl.
-    /// a 401 auth challenge) — these route to WebDAV. Everything else is
-    /// unreachable over HTTP and falls back to SMB.
     private func detect(
         _ address: String,
         httpServersAt: Set<String> = []
@@ -33,7 +30,6 @@ final class MediaShareRouteDetectorTests: XCTestCase {
     }
 
     func testUnknownSchemeIsInvalid() async {
-        // A scheme no claimant owns must not be silently probed/guessed.
         let result = await detect("gopher://nas.local/pub")
         XCTAssertEqual(result, .failure(.invalidAddress))
     }
@@ -53,7 +49,6 @@ final class MediaShareRouteDetectorTests: XCTestCase {
     }
 
     func testExplicitHTTPSchemeWith445IsStillWebDAV() async {
-        // Port 445 is only decisive for SMB when NO scheme was typed.
         let route = try? await detect("http://nas.local:445/dav").get()
         XCTAssertEqual(route, .webDAV(baseURL: URL(string: "http://nas.local:445/dav")!, insecureHTTP: true))
     }
@@ -64,7 +59,6 @@ final class MediaShareRouteDetectorTests: XCTestCase {
     }
 
     func testFTPWellKnownPort21RoutesToFTP() async {
-        // Port 21 with no scheme is decisive for FTP.
         let route = try? await detect("nas.local:21").get()
         XCTAssertEqual(route, .ftp(baseURL: URL(string: "ftp://nas.local:21")!, insecure: true))
     }
@@ -101,7 +95,6 @@ final class MediaShareRouteDetectorTests: XCTestCase {
     }
 
     func testNFSSchemeWinsOverProbeWithoutNetwork() async {
-        // A typed nfs:// address must never trigger a WebDAV network probe.
         let route = try? await detect("nfs://nas.local/media", httpServersAt: ["https://nas.local/media"]).get()
         XCTAssertEqual(route, .nfs(host: "nas.local", port: nil, exportPath: "/media"))
     }
@@ -109,10 +102,8 @@ final class MediaShareRouteDetectorTests: XCTestCase {
     // MARK: - Probe-based detection (the real fix)
 
     func testBareHostWithNonStandardPortDetectsWebDAV() async {
-        // Brandon's case: an auth-gated Apache mod_dav server on a non-standard
-        // port, typed WITHOUT a scheme and WITHOUT a path. Its unauthenticated
-        // OPTIONS returns 401 (no DAV header) — still an HTTP server, so it must
-        // route to WebDAV.
+        // Apache mod_dav can answer an unauthenticated OPTIONS request with 401 and no DAV
+        // header.
         let route = try? await detect(
             "192.168.68.71:8384",
             httpServersAt: ["http://192.168.68.71:8384"]
@@ -145,7 +136,6 @@ final class MediaShareRouteDetectorTests: XCTestCase {
     }
 
     func testSMBOnlyHostFallsBackToSMB() async {
-        // Nothing answers over HTTP (SMB-only NAS) -> SMB.
         let route = try? await detect("192.168.2.5").get()
         XCTAssertEqual(route, .smb(host: "192.168.2.5", port: nil))
     }
@@ -177,17 +167,12 @@ final class MediaShareRouteDetectorTests: XCTestCase {
 
     // MARK: - Registry is additive
 
-    /// Proves the detector is generic over claimants: a hypothetical new
-    /// transport (here a fake "NFS" that decisively owns port 2049) routes with
-    /// NO change to the detector — exactly how a real NFS transport would plug
-    /// in. `.smb(host:port:)` is reused only as a stand-in output.
     func testCustomClaimantExtendsDetection() async {
         let detector = MediaShareRouteDetector(
             claimants: [FakePortClaimant(port: 2049), SMBClaimant()],
             fallback: { .smb(host: $0.host, port: $0.port) }
         )
         let route = try? await detector.detect(address: "nas.local:2049").get()
-        // FakePortClaimant claims 2049 first, before SMB's fallback.
         XCTAssertEqual(route, .webDAV(baseURL: URL(string: "http://claimed")!, insecureHTTP: true))
     }
 
@@ -205,8 +190,6 @@ private struct StubProbe: WebDAVReachabilityProbing {
     }
 }
 
-/// A stand-in claimant that decisively owns one well-known port, used to prove
-/// the detector routes to a new transport with no detector changes.
 private struct FakePortClaimant: TransportClaimant {
     let port: Int
     var transportName: String { "Fake" }

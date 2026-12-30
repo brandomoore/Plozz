@@ -423,7 +423,6 @@ final class PlayerOrientationTests: XCTestCase {
             player.present(picker, animated: true) { continuation.resume() }
         }
 
-        // Selection resumes preparation before SwiftUI commits the sheet dismissal.
         player.orientation.beginPlayback()
         XCTAssertTrue(player.orientation.isRotatingIntoPlayback)
         try await Task.sleep(for: .milliseconds(150))
@@ -460,7 +459,6 @@ final class PlayerOrientationTests: XCTestCase {
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
             try await waitUntil { scene.effectiveGeometry.interfaceOrientation == .portrait }
             var requests = 0
-            // UIKit may rotate from mask invalidation alone; control both sides of the rejected request.
             var reportedOrientation = UIInterfaceOrientation.portrait
             var delayedFailure: (@MainActor (Error) -> Void)?
             let orientation = PlozziOSPlayerOrientation(preference: .landscape, isPlaybackActive: false)

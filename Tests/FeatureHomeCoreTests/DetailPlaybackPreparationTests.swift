@@ -610,7 +610,6 @@ final class DetailPlaybackPreparationTests: XCTestCase {
         for _ in 0..<10 { await Task.yield() }
         let cancellationsBeforeRevocation = await counter.count
         XCTAssertEqual(cancellationsBeforeRevocation, 0)
-        // A live scope change must invalidate even an already-handed-off reservation.
         coordinator.update(candidate: candidate, environment: .disabled, isActive: false)
         await fulfillment(of: [cancelled], timeout: 1)
     }

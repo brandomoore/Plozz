@@ -428,7 +428,6 @@ final class MetadataKitTests: XCTestCase {
     }
 
     func testSavingPrivateRyanRankingCanSelectOriginalWhiteArtwork() {
-        // Representative TMDb metadata: the white SVG outranks the dark flag PNG.
         let logos = [
             TMDbMetadataProvider.Image(
                 file_path: "/vLkIhkELQkSEzprWGLss5egANUq.svg", iso_639_1: "en", vote_average: 3.334

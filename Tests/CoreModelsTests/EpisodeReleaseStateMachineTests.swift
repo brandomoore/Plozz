@@ -44,7 +44,6 @@ final class EpisodeReleaseStateMachineTests: XCTestCase {
 
     func testPresentAcrossSeveralOwnedCopiesPicksOne() {
         let up = westernUpcoming(season: 2, episode: 3, airDate: epoch)
-        // Two sources each expose the same episode; the index keeps the first.
         let a = episode(season: 2, number: 3, id: "a")
         let b = episode(season: 2, number: 3, id: "b")
         let presence = EpisodePresenceIndex(ownedEpisodes: [a, b])
@@ -58,11 +57,9 @@ final class EpisodeReleaseStateMachineTests: XCTestCase {
         let air = epoch
         let up = westernUpcoming(season: 1, episode: 5, airDate: air)
         let presence = EpisodePresenceIndex(ownedEpisodes: [])
-        // 1h after air, default 6h grace -> just aired.
         XCTAssertEqual(
             EpisodeReleaseStateMachine.state(upcoming: up, presence: presence, now: air.addingTimeInterval(3600)),
             .airedGracePeriod(up))
-        // 7h after air -> missing.
         XCTAssertEqual(
             EpisodeReleaseStateMachine.state(upcoming: up, presence: presence, now: air.addingTimeInterval(7 * 3600)),
             .airedMissing(up))
@@ -74,7 +71,6 @@ final class EpisodeReleaseStateMachineTests: XCTestCase {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "America/New_York")!
         let grace = EpisodeGraceConfig(exactGrace: 6 * 3600, calendar: cal)
-        // Air day start (local midnight) for 2030-05-01.
         var comps = DateComponents()
         comps.year = 2030; comps.month = 5; comps.day = 1
         comps.timeZone = cal.timeZone
@@ -84,11 +80,9 @@ final class EpisodeReleaseStateMachineTests: XCTestCase {
             seasonNumber: 1, episodeNumber: 1,
             airDate: airDay, datePrecision: .dateOnly, source: .tvdb, refreshedAt: epoch)
         let presence = EpisodePresenceIndex(ownedEpisodes: [])
-        // Same local day, evening -> still "aired today".
         XCTAssertEqual(
             EpisodeReleaseStateMachine.state(upcoming: up, presence: presence, now: airDay.addingTimeInterval(20 * 3600), grace: grace),
             .airedGracePeriod(up))
-        // Next local day -> missing.
         XCTAssertEqual(
             EpisodeReleaseStateMachine.state(upcoming: up, presence: presence, now: airDay.addingTimeInterval(25 * 3600), grace: grace),
             .airedMissing(up))
@@ -102,7 +96,6 @@ final class EpisodeReleaseStateMachineTests: XCTestCase {
         XCTAssertEqual(
             EpisodeReleaseStateMachine.state(upcoming: up, presence: empty, now: epoch.addingTimeInterval(10 * 3600)),
             .airedMissing(up))
-        // The episode later shows up on a source; recompute yields present.
         let owned = episode(season: 1, number: 2, id: "late")
         let arrived = EpisodePresenceIndex(ownedEpisodes: [owned])
         XCTAssertEqual(
@@ -114,7 +107,6 @@ final class EpisodeReleaseStateMachineTests: XCTestCase {
 
     func testAnimeAbsolutePresentInFlatLayout() {
         let up = animeUpcoming(absolute: 1075, airDate: epoch.addingTimeInterval(3600))
-        // Flat anime layout: season 1 (or nil), episode number == absolute.
         let owned = episode(season: 1, number: 1075, id: "abs")
         let presence = EpisodePresenceIndex(ownedEpisodes: [owned, episode(season: nil, number: 1074)])
         XCTAssertEqual(
@@ -124,8 +116,6 @@ final class EpisodeReleaseStateMachineTests: XCTestCase {
 
     func testAnimeAbsoluteDoesNotConvertAcrossRealSeasons() {
         let up = animeUpcoming(absolute: 26, airDate: epoch.addingTimeInterval(3600))
-        // Owned uses real multi-season numbering (S2E2). We must NOT guess that
-        // S2E2 == absolute 26 -> the episode reads as not-yet-present (upcoming).
         let presence = EpisodePresenceIndex(ownedEpisodes: [episode(season: 2, number: 2)])
         XCTAssertEqual(
             EpisodeReleaseStateMachine.state(upcoming: up, presence: presence, now: epoch),
@@ -133,7 +123,6 @@ final class EpisodeReleaseStateMachineTests: XCTestCase {
     }
 
     func testWesternScheduleIgnoresAbsoluteOnlyOwned() {
-        // A per-season schedule must not match an absolute-only owned set by number.
         let up = westernUpcoming(season: 3, episode: 4, airDate: epoch.addingTimeInterval(3600))
         let presence = EpisodePresenceIndex(ownedEpisodes: [episode(season: 1, number: 4)])
         XCTAssertEqual(
@@ -158,7 +147,6 @@ final class EpisodeReleaseStateMachineTests: XCTestCase {
                 upcoming: up, presence: presence, seerStatus: .pending,
                 now: epoch.addingTimeInterval(10 * 3600)),
             .requested(up))
-        // Available is not a "requested" reflection (it becomes present via library).
         XCTAssertEqual(
             EpisodeReleaseStateMachine.state(
                 upcoming: up, presence: presence, seerStatus: .available,

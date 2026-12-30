@@ -5,11 +5,6 @@ import MediaTransportCore
 @testable import MediaTransportWebDAV
 import XCTest
 
-/// Table-driven coverage that every `TransportError` maps to a
-/// `MediaTransportError` whose reconnect classification is correct for
-/// `ProviderShare.ShareTransportBrowser.shouldReconnect`. Getting this wrong
-/// either retry-loops a permanent failure or gives up on a transient blip, so
-/// each case is pinned explicitly.
 final class WebDAVTransportErrorTests: XCTestCase {
     func testMappingRetainsHTTPFailureEvidenceWithoutUntrustedDetails() throws {
         let wasEnabled = HandoffDiagnostics.isEnabled
@@ -24,8 +19,6 @@ final class WebDAVTransportErrorTests: XCTestCase {
         XCTAssertFalse(line.contains("private"))
     }
 
-    /// Mirror of `ShareTransportBrowser.shouldReconnect` (private there): only
-    /// `.timeout`/`.transport` reconnect; everything else is terminal.
     private func reconnects(_ error: MediaTransportError) -> Bool {
         switch error {
         case .timeout, .transport:
@@ -37,7 +30,6 @@ final class WebDAVTransportErrorTests: XCTestCase {
         }
     }
 
-    /// A stable label for a `MediaTransportError`'s case, for table assertions.
     private func category(_ error: MediaTransportError) -> String {
         switch error {
         case .invalidInput: return "invalidInput"
@@ -79,7 +71,6 @@ final class WebDAVTransportErrorTests: XCTestCase {
             (.cancelled, "cancelled", false),
             (.transport(code: 54), "transport", true),
             (.deliveryConnectionFailed, "transport", true),
-            // HTTP statuses surfaced as protocolError.
             (.protocolError(status: 401, detail: ""), "authentication", false),
             (.protocolError(status: 403, detail: ""), "permissionDenied", false),
             (.protocolError(status: 408, detail: ""), "timeout", true),
@@ -104,7 +95,6 @@ final class WebDAVTransportErrorTests: XCTestCase {
         XCTAssertEqual(category(mapWebDAVError(URLError(.timedOut))), "transport")
         XCTAssertTrue(reconnects(mapWebDAVError(URLError(.timedOut))))
         XCTAssertEqual(category(mapWebDAVError(URLError(.cancelled))), "cancelled")
-        // A MediaTransportError passes through unchanged.
         XCTAssertEqual(category(mapWebDAVError(MediaTransportError.permissionDenied)), "permissionDenied")
     }
 }

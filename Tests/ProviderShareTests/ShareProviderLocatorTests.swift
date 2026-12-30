@@ -4,11 +4,6 @@ import MediaTransportCore
 @testable import ProviderShare
 import XCTest
 
-/// Coverage for the representation identity `ShareProvider.networkFileLocator`
-/// builds: a WebDAV `stat` carrying a strong ETag must produce a `.strongETag`
-/// identity (so the byte source can `If-Match`-revalidate every read), while an
-/// SMB-style entry (modification time, no ETag) falls back to
-/// `.modificationTime`, and an entry with neither is rejected.
 final class ShareProviderLocatorTests: XCTestCase {
     func testLinkFindsUnindexedFileWithoutMetadataAndNeverSubstitutesAnotherFile() async throws {
         let dir = try RemoteFileEntry(relativePath: "Personal", kind: .directory)
@@ -1063,7 +1058,6 @@ private final class LocatorFakeSession: MediaTransportSession, @unchecked Sendab
     let fileSystem: any MediaTransportFileSystem
 
     init(fileSystem: any MediaTransportFileSystem) {
-        // Force-try in a test helper: the endpoint inputs are valid constants.
         // swiftlint:disable:next force_try
         key = MediaTransportSessionKey(
             accountID: "account",
@@ -1080,9 +1074,6 @@ private final class LocatorFakeSession: MediaTransportSession, @unchecked Sendab
     }
 
     func shutdown() async {}
-    /// Always healthy: this fake models a stateless session, so the registry
-    /// reuses it while idle. Health-driven eviction is covered by
-    /// `ResolverStaleSessionTests`.
     func isHealthy() async -> Bool { true }
 }
 

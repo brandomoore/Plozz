@@ -129,7 +129,6 @@ final class ArtworkLoadRecoveryTests: XCTestCase {
             loadDeadlineScheduler: deadlines.schedule
         )
         cache.configure(networkFileService: ArtworkNetworkFileService(loader: loader))
-        // More tiles than there are download permits.
         let stuck = try (0..<4).map { index in
             let reference = try networkReference(accountID: "slow-share", id: "folder-\(index)")
             return Task { await cache.image(for: reference, variant: .posterCard) }
@@ -352,7 +351,6 @@ private final class ManualArtworkDeadlines: @unchecked Sendable {
     }
 }
 
-/// Holds the preparation of one share's artwork until released.
 private actor StuckPreparationLoader: ArtworkNetworkFileLoading {
     let stuckAccountID: String
     let data: Data

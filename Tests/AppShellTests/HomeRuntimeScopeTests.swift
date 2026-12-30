@@ -3,11 +3,6 @@ import CoreModels
 import CoreUI
 @testable import AppShell
 
-/// Locks the profile-isolation invariant behind the Home tab's `.id`: the
-/// retained ``HomeHeroRuntimeState`` must reset whenever the active profile or the
-/// Plex Home user changes, so one profile's watched overlays / curated
-/// hero items can never leak into another. The `.id` string is the mechanism, so
-/// asserting it changes on those transitions guards the invariant.
 final class HomeRuntimeScopeTests: XCTestCase {
     @MainActor
     func testRetainedResumeModelIsOnlyVisibleInItsOwnScope() {
@@ -95,11 +90,6 @@ final class HomeRuntimeScopeTests: XCTestCase {
 
     // MARK: - homeScopeKey (the Home/Search subtree identity)
 
-    /// The regression this exists for: two profiles sharing the same servers
-    /// produced an identical `accountScopeKey`, so SwiftUI kept the Home subtree
-    /// and its cached view model went on serving the previous profile's rows —
-    /// the watchlist most visibly. The key must move when the profile does, even
-    /// when nothing about the accounts has.
     func testHomeScopeKeyChangesOnProfileSwitchWithIdenticalAccounts() {
         let accounts = [account(id: "a"), account(id: "b")]
         let alice = HomeRuntimeScope.homeScopeKey(profileID: "alice", accounts: accounts)
@@ -116,8 +106,6 @@ final class HomeRuntimeScopeTests: XCTestCase {
         XCTAssertNotEqual(before, after)
     }
 
-    /// Stable for an unchanged profile + account set: the key is a SwiftUI `.id`,
-    /// so a spurious change tears down and rebuilds Home and Search.
     func testHomeScopeKeyIsStableForTheSameInputs() {
         let accounts = [account(id: "a"), account(id: "b")]
         XCTAssertEqual(
@@ -126,8 +114,6 @@ final class HomeRuntimeScopeTests: XCTestCase {
         )
     }
 
-    /// Account ORDER is not identity — the underlying key sorts — so a reshuffled
-    /// list must not rebuild the world.
     func testHomeScopeKeyIgnoresAccountOrder() {
         let accounts = [account(id: "a"), account(id: "b")]
         XCTAssertEqual(

@@ -2,8 +2,6 @@ import XCTest
 import CoreModels
 @testable import ProviderJellyfin
 
-/// Verifies the capability-expansion policy: turning the hybrid engine on/off
-/// selects engine input capabilities rather than imposing native output limits.
 final class JellyfinHybridProfileTests: XCTestCase {
     private func encoded(_ profile: JellyfinCapabilityProfile) throws -> [String: Any] {
         let data = try JSONEncoder().encode(profile)
@@ -28,10 +26,6 @@ final class JellyfinHybridProfileTests: XCTestCase {
     }
 
     func testDefaultProfileUnchangedByFlagAddition() throws {
-        // The default (no flag) and the explicit hybrid-off profile must be
-        // byte-for-byte identical, proving the flag defaults to no expansion.
-        // Sort keys so the comparison is deterministic (the profile contains
-        // dictionaries whose key order is otherwise unstable across encodings).
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let a = try encoder.encode(JellyfinCapabilityProfile.appleTV(capabilities: caps))
@@ -65,7 +59,6 @@ final class JellyfinHybridProfileTests: XCTestCase {
     }
 
     func testHybridOffKeepsDTSGatedOnPassthrough() throws {
-        // Without passthrough and without hybrid, mp4 audio must NOT advertise DTS.
         let json = try encoded(.appleTV(capabilities: caps, hybridEngineEnabled: false))
         let direct = try XCTUnwrap(json["DirectPlayProfiles"] as? [[String: Any]])
         let mp4 = try XCTUnwrap(direct.first { ($0["Container"] as? String) == "mp4,m4v" })
@@ -89,8 +82,6 @@ final class JellyfinHybridProfileTests: XCTestCase {
     }
 
     func testHybridOnAdvertisesAV1Matroska() throws {
-        // AV1-in-MKV must be advertised for on-device decode even though the Apple
-        // TV has no AV1 hardware decoder — the on-device engine software-decodes it.
         let noAV1 = MediaCapabilities(supportsHEVC: true, supportsAV1: false)
         let json = try encoded(.appleTV(capabilities: noAV1, hybridEngineEnabled: true))
 
@@ -116,8 +107,6 @@ final class JellyfinHybridProfileTests: XCTestCase {
     }
 
     func testHybridOffHasNoContainerScopedCodecProfiles() throws {
-        // The Container key must be entirely absent from codec profiles when off,
-        // keeping the emitted JSON identical to today's.
         let json = try encoded(.appleTV(capabilities: caps, hybridEngineEnabled: false))
         let codecs = try XCTUnwrap(json["CodecProfiles"] as? [[String: Any]])
         XCTAssertFalse(codecs.contains { $0["Container"] != nil })
@@ -149,8 +138,6 @@ final class JellyfinHybridProfileTests: XCTestCase {
     }
 
     func testHybridOnEmbedsImageSubtitles() throws {
-        // Plozzigen renders bitmap subs, so the server must keep them embedded in the
-        // direct-played container instead of forcing a burn-in (video) transcode.
         let json = try encoded(.appleTV(capabilities: caps, hybridEngineEnabled: true))
         for format in ["pgssub", "dvdsub", "dvbsub", "xsub"] {
             XCTAssertEqual(try subtitleMethods(json, format: format), ["Embed"],
@@ -159,15 +146,12 @@ final class JellyfinHybridProfileTests: XCTestCase {
     }
 
     func testHybridOnEmbedsStyledSubtitles() throws {
-        // Plozzigen (libass) renders ASS/SSA faithfully, so embed rather than burn in.
         let json = try encoded(.appleTV(capabilities: caps, hybridEngineEnabled: true))
         XCTAssertEqual(try subtitleMethods(json, format: "ass"), ["Embed"])
         XCTAssertEqual(try subtitleMethods(json, format: "ssa"), ["Embed"])
     }
 
     func testHybridOffBurnsInImageAndStyledSubtitles() throws {
-        // Native-only build: AVPlayer can't draw image/styled subs, so the server
-        // must burn them in (Encode). Non-regression for today's behaviour.
         let json = try encoded(.appleTV(capabilities: caps, hybridEngineEnabled: false))
         for format in ["pgssub", "dvdsub", "dvbsub", "xsub", "ass", "ssa"] {
             XCTAssertEqual(try subtitleMethods(json, format: format), ["Encode"],
@@ -176,7 +160,6 @@ final class JellyfinHybridProfileTests: XCTestCase {
     }
 
     func testHybridDoesNotChangeTextSubtitleDelivery() throws {
-        // Text/sidecar formats are unaffected by the hybrid flag.
         let on = try encoded(.appleTV(capabilities: caps, hybridEngineEnabled: true))
         let off = try encoded(.appleTV(capabilities: caps, hybridEngineEnabled: false))
         for format in ["srt", "subrip"] {

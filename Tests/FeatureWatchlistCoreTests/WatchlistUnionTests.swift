@@ -2,13 +2,6 @@ import CoreModels
 import XCTest
 @testable import FeatureWatchlistCore
 
-/// The watchlist a viewer sees is durable intent PLUS what the servers they have
-/// switched on currently hold, minus what they explicitly removed.
-///
-/// These cover the failure that motivated the read-time view: the old import
-/// promoted "server X's list holds this" into "the viewer wants this", which made
-/// it unretractable — switching the server off left everything it had contributed
-/// behind, and the only way out was deleting each title by hand.
 @MainActor
 final class WatchlistUnionTests: XCTestCase {
     private let plex = WatchlistDestinationID(rawValue: "plex")!
@@ -252,8 +245,6 @@ final class WatchlistUnionTests: XCTestCase {
         return value
     }
 
-    /// The whole point: a server's titles show up without becoming intent, so
-    /// there is nothing durable to retract later.
     func testNativeEntryAppearsWithoutWritingAnIntent() throws {
         let model = WatchlistModel()
         let alias = MediaAliasID()
@@ -271,8 +262,6 @@ final class WatchlistUnionTests: XCTestCase {
         XCTAssertNil(model.activeSnapshot.intent(for: alias))
     }
 
-    /// Switching a server off retracts its contribution for free. This is the
-    /// bug report: "I turned the server off and the titles are still there."
     func testDisablingADestinationRemovesItsTitlesAndLeavesTheLedgerAlone() throws {
         let model = WatchlistModel()
         let owned = MediaAliasID()
@@ -296,12 +285,9 @@ final class WatchlistUnionTests: XCTestCase {
 
         XCTAssertEqual(enabled.orderedEntries.count, 2)
         XCTAssertEqual(disabled.orderedEntries.map(\.aliasID), [owned])
-        // Nothing was undone, because nothing was ever written.
         XCTAssertEqual(model.activeSnapshot.orderedEntries.count, 1)
     }
 
-    /// One server going quiet must not empty the watchlist, and one that answers
-    /// with nothing must not be papered over. Home learned this the hard way.
     func testFailedReadKeepsTitlesWhileSuccessfulEmptyReadClearsThem() throws {
         let model = WatchlistModel()
         let alias = MediaAliasID()
@@ -316,8 +302,6 @@ final class WatchlistUnionTests: XCTestCase {
             enabledDestinationIDs: [plex]
         )
         XCTAssertTrue(offline.contains(aliasID: alias))
-        // Callers can say the list may be incomplete rather than present it as
-        // the whole truth.
         XCTAssertTrue(offline.hasStaleDestinations)
 
         nativeView.applySuccess(destinationID: plex, entries: [])
@@ -331,12 +315,6 @@ final class WatchlistUnionTests: XCTestCase {
         XCTAssertFalse(cleared.hasStaleDestinations)
     }
 
-    /// Switching "watching as" must not show one person the other's watchlist.
-    ///
-    /// A Plex destination is `plex.<accountID>` whatever Home user the profile
-    /// plays as, so the previous person's entries sit under the same key — and a
-    /// failed read deliberately KEEPS what it has, which would have made that
-    /// stick indefinitely rather than for a moment.
     func testEntriesReadAsAnotherIdentityAreDropped() {
         var stored = NativeWatchlistView(identityScope: "p#1")
         stored.applySuccess(
@@ -358,8 +336,6 @@ final class WatchlistUnionTests: XCTestCase {
         XCTAssertEqual(switchedIdentity.identityScope, "p#2")
     }
 
-    /// A destination that has never been read successfully gets no bucket at
-    /// all. Inventing an empty one would claim knowledge we don't have.
     func testFailureBeforeAnySuccessfulReadRecordsNothing() {
         var nativeView = NativeWatchlistView()
         nativeView.applyFailure(destinationID: plex)
@@ -526,7 +502,6 @@ final class WatchlistUnionTests: XCTestCase {
         XCTAssertNil(migrated.bucket(for: tracker))
     }
 
-    /// Two servers listing the same film is one row, not two.
     func testSameTitleOnTwoServersAppearsOnce() throws {
         let model = WatchlistModel()
         let alias = MediaAliasID()
@@ -677,9 +652,6 @@ final class WatchlistUnionTests: XCTestCase {
         }
     }
 
-    /// An explicit add that a server also lists stays the viewer's own, and
-    /// keeps its place at the front rather than being re-sorted into the
-    /// server's order.
     func testExplicitAddAlsoHeldByAServerStaysExplicitAndKeepsItsPlace() throws {
         let model = WatchlistModel()
         let owned = MediaAliasID()
@@ -757,13 +729,6 @@ final class WatchlistUnionTests: XCTestCase {
     }
 }
 
-/// Picking the right COPY of a correctly identified title.
-///
-/// The alias ledger answers "what title is this?"; it does not answer "and which
-/// item on your servers is it?". The watchlist row's own items come from Plex
-/// Discover and carry "not in your library" by construction, so matching one by
-/// alias and handing it straight back shows a film you own as something to
-/// request. Right title, wrong copy.
 @MainActor
 final class WatchlistPresentationRetargetTests: XCTestCase {
     func testDiscoveryCandidateIsUpgradedToTheOwnedLibraryCopy() throws {
@@ -786,7 +751,6 @@ final class WatchlistPresentationRetargetTests: XCTestCase {
             aliasSnapshot: .empty,
             enabledDestinationIDs: []
         )
-        // What a Plex watchlist row actually offers: the Discover copy.
         var discovery = MediaItem(
             id: "discover-1",
             title: "The Unhealer",
@@ -818,14 +782,8 @@ final class WatchlistPresentationRetargetTests: XCTestCase {
         XCTAssertNil(item.availability)
     }
 
-    /// Before the index has warmed there IS no owned copy to find, and the
-    /// entry must say so.
-    ///
-    /// A Plex watchlist entry is a Discover row carrying no availability at all.
-    /// Handing that back unmarked made the UI read it as an ordinary library
-    /// title: no way to request it, and opening it asked the server for the
-    /// children of an id it has never heard of — a page with no play button, no
-    /// episodes, and nothing to do.
+    /// Plex watchlist entries can lack availability even though their Discover IDs are unknown
+    /// to the local library server.
     func testUnresolvedCandidateIsMarkedAsDiscoveryNotLibrary() throws {
         let aliasID = MediaAliasID()
         let union = WatchlistUnion(
@@ -851,7 +809,6 @@ final class WatchlistPresentationRetargetTests: XCTestCase {
             locallyValidatedPlayableSource: false
         )
 
-        // Nothing indexed yet — the scan hasn't finished.
         let resolved = WatchlistPresentationResolver.resolve(
             union: union,
             aliasSnapshot: .empty,
@@ -868,12 +825,6 @@ final class WatchlistPresentationRetargetTests: XCTestCase {
         )
     }
 
-    /// The server's own answer needs no index at all.
-    ///
-    /// This is the point of asking it: the index can only answer once a full
-    /// catalogue scan has completed AND published, and until then a film sitting
-    /// in the library reads as one to go and request. The server answered with
-    /// the watchlist itself.
     func testServerAnsweredCopyResolvesWithNoIndex() throws {
         let aliasID = MediaAliasID()
         let destination = WatchlistDestinationID(rawValue: "plex")!
@@ -925,7 +876,6 @@ final class WatchlistPresentationRetargetTests: XCTestCase {
             union: union,
             aliasSnapshot: .empty,
             currentItemsByAliasID: [aliasID: discovery],
-            // No index whatsoever — the scan has not run.
             indexedSources: { _ in [] }
         )
 
@@ -948,8 +898,6 @@ final class WatchlistPresentationRetargetTests: XCTestCase {
         XCTAssertEqual(item.artworkSourceAccountID, "plex-account")
     }
 
-    /// And with no live candidate either — a watchlisted title that appears in
-    /// no other row still resolves to the copy the server named.
     func testServerAnsweredCopyResolvesWithoutALiveCandidate() throws {
         let aliasID = MediaAliasID()
         let destination = WatchlistDestinationID(rawValue: "plex")!
@@ -1042,8 +990,6 @@ final class WatchlistPresentationRetargetTests: XCTestCase {
         XCTAssertEqual(try resolve(current, ownedTitle: "Older match").title, native.title)
     }
 
-    /// The upgrade must never invent a match. Retargeting on title+year alone
-    /// wouldn't just mislabel a card, it would route playback to another work.
     func testCandidateWithoutAStrongIDIsLeftAlone() throws {
         let aliasID = MediaAliasID()
         let union = WatchlistUnion(
@@ -1090,9 +1036,8 @@ final class WatchlistPresentationRetargetTests: XCTestCase {
         XCTAssertEqual(item.availability, .unknown)
     }
 
-    /// v1 native-view files already on devices have an owned source but no
-    /// `ownedPresentation` field. They must decode intact so the source keeps the
-    /// badge correct while the next refresh fills the local artwork once.
+    /// A v1 native watchlist file can contain an owned source without an `ownedPresentation`
+    /// field.
     func testOwnedSourceWithoutOwnedPresentationStillDecodes() throws {
         let entry = try XCTUnwrap(NativeWatchlistEntry(
             aliasID: MediaAliasID(),
@@ -1284,12 +1229,8 @@ final class WatchlistPresentationRetargetTests: XCTestCase {
     }
 }
 
-/// What reaches CloudKit, and what the one-shot migration keeps.
 @MainActor
 final class WatchlistNativeRetirementTests: XCTestCase {
-    /// Only what the viewer asked for syncs. A title that is here purely because
-    /// a server lists it must never become a record on another device, where
-    /// that server may not even be signed in.
     func testSyncCapturesExplicitIntentOnly() throws {
         let model = WatchlistModel()
         let owned = MediaAliasID()
@@ -1325,11 +1266,8 @@ final class WatchlistNativeRetirementTests: XCTestCase {
         ).recordName])
     }
 
-    /// The migration drops what the import wrote and nothing else.
-    ///
-    /// `.legacyHomeSeed` stays because it came from the old cached Home row, not
-    /// from a live server — there may be no native source left to restore it, so
-    /// dropping it would silently lose titles.
+    /// A `legacyHomeSeed` comes from a cached Home row and may be the only surviving copy of a
+    /// watchlist entry.
     func testRetirementDropsImportedIntentsAndKeepsTheRest() throws {
         let store = InMemoryWatchlistIntentStore(
             WatchlistIntentStoreState(intents: [
@@ -1350,13 +1288,9 @@ final class WatchlistNativeRetirementTests: XCTestCase {
             Set(model.activeSnapshot.intentsByAliasID.values.map(\.origin)),
             [.local, .legacyHomeSeed, .cloud]
         )
-        // Once only: a second pass must not re-run on every launch.
         XCTAssertEqual(try model.retireNativeImports(profileID: "p"), 0)
     }
 
-    /// A removal with no recorded supersession keeps hiding the title. Treating
-    /// an unknown removal as already answered would un-hide things people
-    /// deleted, including ones that arrived as tombstones over sync.
     func testUnknownRemovalStillSuppresses() {
         XCTAssertTrue(
             WatchlistIntentMetadata().suppressesNativePresence
@@ -1375,8 +1309,6 @@ final class WatchlistNativeRetirementTests: XCTestCase {
         )
     }
 
-    /// The supersession timestamp has to survive the round trip, or a device
-    /// that syncs a superseded removal would start hiding the title again.
     func testSupersessionSurvivesSyncRoundTrip() throws {
         let value = WatchlistIntent(
             aliasID: MediaAliasID(),

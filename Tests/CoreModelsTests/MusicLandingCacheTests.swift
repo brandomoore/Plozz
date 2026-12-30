@@ -1,8 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests for the stale-while-revalidate disk cache that paints the Music landing
-/// page instantly from the last merged snapshot.
 final class MusicLandingCacheTests: XCTestCase {
 
     private func makeCache(maxAge: TimeInterval = 60 * 60) -> (MusicLandingCache, URL) {

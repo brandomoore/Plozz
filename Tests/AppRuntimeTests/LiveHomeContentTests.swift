@@ -76,7 +76,6 @@ private actor LiveRowReads: HTTPClient {
     }
 }
 
-/// Experiment only: change Plex list transport, not production provider defaults.
 private actor LiveInventoryHTTP: HTTPClient {
     private struct RequestTiming: Encodable {
         let category: String
@@ -210,7 +209,6 @@ private actor LiveInventoryProjection {
     }
 }
 
-/// Read-only production-provider checks using a private, ephemeral credential broker.
 final class LiveHomeContentTests: XCTestCase {
     @MainActor func testLiveJellyfinViewAll() async throws { try await verifyViewAll(.jellyfin) }
     @MainActor func testLiveEmbyViewAll() async throws { try await verifyViewAll(.emby) }
@@ -415,7 +413,6 @@ final class LiveHomeContentTests: XCTestCase {
                 if fixed {
                     output = await HeroMetadataEnricher.withShowcasePresentations(batch) { await enricher.enrich(batch) }
                 } else {
-                    // This is the pinning behavior used by Showcase before #472, in the same binary.
                     output = await HeroMetadataEnricher.withPinnedSeries({ batch }) { await enricher.enrich(batch) }
                 }
                 let micros = Self.nanoseconds(started.duration(to: .now)) / 1_000
@@ -729,8 +726,6 @@ final class LiveHomeContentTests: XCTestCase {
                 counters[name + "Items"] = inventory.count
                 counters[name + "Dated"] = inventory.filter { $0.librarySortValues?.dateAdded != nil }.count
                 if name != "series-nextUp" { XCTAssertFalse(inventory.isEmpty, "\(name): no live data") }
-                // A wider request can regroup lone episodes into series on MediaBrowser servers.
-                // Compare membership against one terminal native response, not our own paged inventory.
                 if kind != .plex, case let .recommendation(id, media) = source.feed,
                    id == LibraryHomeRowKind.recentlyAdded.rawValue, let library = source.libraryID {
                     let reference = try await http.checking("\(kind) \(name) terminal native reference") {
@@ -771,7 +766,6 @@ final class LiveHomeContentTests: XCTestCase {
                 }
                 let afterWarm = await http.requests
                 counters["warmRequests", default: 0] += afterWarm - priorWarm
-                // Default global Recently Added reads the existing Home snapshot, not this server pager.
                 if source.home == nil {
                     let bounded = freshPager(expand: false)
                     let start = ContinuousClock.now
@@ -782,7 +776,6 @@ final class LiveHomeContentTests: XCTestCase {
                     counters[name + "DefaultRequests"] = await http.requests - afterWarm
                     XCTAssertTrue(preview.failures.isEmpty && preview.items.count <= 20, "\(name): default preview")
                     XCTAssertEqual(preview.items.isEmpty, inventory.isEmpty, "\(name): default preview population")
-                    // A narrower native TV shelf may represent a series by a newly added episode.
                     if name != "series-recentlyAdded" {
                         XCTAssertTrue(preview.items.map(\.id) == inventory.prefix(20).map(\.id), "\(name): default order")
                     }
@@ -867,7 +860,6 @@ final class LiveHomeContentTests: XCTestCase {
             for field in HomeContentQuery.sortFields {
                 for direction in [SortDirection.ascending, .descending] {
                     let sort = SortDescriptor(field: field, direction: direction)
-                    // The original comparator is an independent path from the cached-key index sort.
                     let expected = await Task.detached {
                         inventory.sorted { MediaItemSortOrder.isOrderedBefore($0, $1, sort: sort) }
                             .map(\.stablePresentationID)
@@ -1339,8 +1331,6 @@ final class LiveHomeContentTests: XCTestCase {
                 XCTAssertTrue(page.failures.isEmpty, "\(kind): combined row had \(page.failures.count) failed sources")
                 let ids = page.items.map(\.stablePresentationID)
                 XCTAssertEqual(Set(ids).count, ids.count, "\(kind): duplicate cards")
-                // Richer copies may become the display primary. Native source
-                // references must survive in their original relative order.
                 let retainedPositions = previous.compactMap { old in
                     page.items.firstIndex { item in
                         item.stablePresentationID == old.stablePresentationID

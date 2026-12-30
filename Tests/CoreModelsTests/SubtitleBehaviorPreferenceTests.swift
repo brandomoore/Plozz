@@ -1,8 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Forward/back-compat for the per-profile `SubtitleBehavior`, including the new
-/// SDH/Forced accessibility preferences (Phase 2).
 final class SubtitleBehaviorPreferenceTests: XCTestCase {
     func testDefaultsAreNonSDHNonForced() {
         let d = SubtitleBehavior.default
@@ -28,8 +26,6 @@ final class SubtitleBehaviorPreferenceTests: XCTestCase {
     }
 
     func testDecodesLegacyBlobWithoutNewKeys() throws {
-        // A blob persisted before the SDH/Forced keys existed must still decode,
-        // defaulting the new preferences.
         let legacy = #"{"subtitleMode":"all","autoDownloadSubtitles":true}"#
         let decoded = try JSONDecoder().decode(SubtitleBehavior.self, from: Data(legacy.utf8))
         XCTAssertTrue(decoded.autoDownloadSubtitles)

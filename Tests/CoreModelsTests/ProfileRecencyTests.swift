@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// The picker leads with whoever watched on this device most recently, because
-/// tvOS opens focus on the first tile and that's the likeliest pick on a shared
-/// Apple TV.
 @MainActor
 final class ProfileRecencyTests: XCTestCase {
 
@@ -19,7 +16,6 @@ final class ProfileRecencyTests: XCTestCase {
         let a = model.add(name: "A", activeAccountIDs: [])
         let b = model.add(name: "B", activeAccountIDs: [])
 
-        // The default profile is first, then creation order.
         let ordered = model.profilesByRecency.map(\.id)
         XCTAssertEqual(ordered, [ProfileStore.defaultProfileID, a.id, b.id])
     }
@@ -44,7 +40,6 @@ final class ProfileRecencyTests: XCTestCase {
 
         let ordered = model.profilesByRecency.map(\.id)
         XCTAssertEqual(ordered.first, a.id)
-        // Everyone else keeps creation order behind the used ones.
         XCTAssertEqual(ordered.count, 3)
     }
 
@@ -61,8 +56,6 @@ final class ProfileRecencyTests: XCTestCase {
         XCTAssertEqual(model.profilesByRecency.first?.id, a.id)
     }
 
-    /// Ordering must not lose or duplicate anyone — a picker that dropped a
-    /// profile would be far worse than one in the wrong order.
     func testOrderingIsAPermutation() {
         let model = makeModel()
         let a = model.add(name: "A", activeAccountIDs: [])
@@ -74,15 +67,12 @@ final class ProfileRecencyTests: XCTestCase {
         XCTAssertTrue(model.profilesByRecency.contains { $0.id == a.id })
     }
 
-    /// The recency map is keyed by id, so a deleted profile's entry must not
-    /// linger and resurface if an id is ever reused.
     func testRemovedProfilesAreDroppedFromTheRecencyMap() {
         let model = makeModel()
         let a = model.add(name: "A", activeAccountIDs: [])
         let b = model.add(name: "B", activeAccountIDs: [])
         model.select(a.id)
         model.remove(a.id)
-        // A later write prunes ids that no longer exist.
         model.select(b.id)
 
         XCTAssertFalse(model.profilesByRecency.contains { $0.id == a.id })

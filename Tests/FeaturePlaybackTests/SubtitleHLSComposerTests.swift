@@ -225,7 +225,6 @@ final class SubtitleHLSComposerTests: XCTestCase {
         XCTAssertTrue(master.contains("DEFAULT=YES"))
         XCTAssertTrue(master.contains("FORCED=YES"))
         XCTAssertTrue(master.contains("SUBTITLES=\"subs\""))
-        // Subtitle rendition URIs and the video variant use the custom scheme.
         XCTAssertTrue(master.contains("URI=\"plozzcc://cc/sub-2.m3u8\""))
         XCTAssertTrue(master.contains("plozzcc://cc/video.m3u8"))
     }

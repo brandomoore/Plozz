@@ -2,13 +2,6 @@ import XCTest
 import CoreModels
 @testable import MetadataKit
 
-/// Guards the rule that an anime provider resolving by fuzzy title search must
-/// prove the hit is the title asked for.
-///
-/// The regression these exist for: House of the Dragon rendered *Dragon Goes
-/// House-Hunting*'s poster on the Watchlist, under the correct title and year.
-/// Kitsu's `filter[text]` is a relevance search that always answers, AniList was
-/// down and so never got to answer first, and nothing checked what came back.
 final class AnimeTitleMatchTests: XCTestCase {
 
     private func query(
@@ -144,7 +137,6 @@ final class AnimeTitleMatchTests: XCTestCase {
     }
 
     func testKitsuReturnsNothingWhenNoCandidateNamesTheTitle() throws {
-        // The exact payload Kitsu answers `filter[text]=House of the Dragon` with.
         let candidates = [
             try kitsuAttributes("""
             {"canonicalTitle": "Dragon, Ie wo Kau.",

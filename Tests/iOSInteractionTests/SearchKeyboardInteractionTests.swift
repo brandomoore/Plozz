@@ -142,7 +142,6 @@ final class SearchKeyboardInteractionTests: XCTestCase {
             if app.frame.width < 1024 {
                 XCTAssertGreaterThan(episode.frame.minY, series.frame.minY, "Fit two readable results across an 11-inch iPad.")
             }
-            // The fixture poster is dark teal under its white unwatched flag.
             let posterWidth = series.frame.height * 2 / 3
             let corner = CGPoint(x: series.frame.minX + posterWidth, y: series.frame.minY)
             func pixel(atInset fraction: CGFloat) throws -> [UInt8] {
@@ -155,7 +154,6 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         } else if app.frame.width < 500 {
             XCTAssertEqual(movie.frame.minX, series.frame.minX, accuracy: 2)
             XCTAssertGreaterThan(movie.frame.minY, series.frame.minY)
-            // Just inside the enlarged flag's diagonal, outside the old 20 pt flag.
             let flag = try sampleColor(screenshot, in: CGRect(
                 x: series.frame.minX + 44, y: series.frame.midY - 32, width: 1, height: 1
             ))
@@ -195,8 +193,6 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         app.buttons["search-scope-topResults"].tap()
         assertKeyboardDismissed()
 
-        // Both discovery rows have no poster bitmap in this fixture. The plus
-        // and the requested clock should both paint the top-trailing corner.
         let shot = app.screenshot()
         @MainActor func cornerContrast(_ row: XCUIElement) throws -> Int {
             let center = CGPoint(x: row.frame.minX + 42, y: row.frame.midY - 28)
@@ -208,7 +204,6 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         }
         XCTAssertGreaterThan(try cornerContrast(outside), 90)
         XCTAssertGreaterThan(try cornerContrast(pending), 90)
-        // Compare the upper-left face on identical placeholders, clear of both glyphs.
         @MainActor func backing(_ row: XCUIElement) throws -> [UInt8] {
             try sampleColor(shot, in: CGRect(x: row.frame.minX + 35, y: row.frame.midY - 35.5, width: 2, height: 1))
         }
@@ -351,7 +346,6 @@ final class SearchKeyboardInteractionTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
 
-            // The mascot has colored strokes; blank space and the system search glyph are neutral.
             let image = try XCTUnwrap(screenshot.image.cgImage)
             let width = CGFloat(image.width), height = CGFloat(image.height)
             let content = try XCTUnwrap(image.cropping(to: CGRect(
@@ -467,7 +461,6 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         }
         let filterFrame = filter.frame
         let posterCenter = CGPoint(x: first.frame.minX + 28, y: first.frame.midY)
-        // A later row stays in the viewport even if SwiftUI discards the first row's AX node.
         let anchor = app.staticTexts["Search Navigation item 05"].firstMatch
         let initialAnchorY = anchor.frame.minY
         func scroll(_ initialY: CGFloat, to targetY: CGFloat) -> CGFloat {
@@ -509,7 +502,6 @@ final class SearchKeyboardInteractionTests: XCTestCase {
                 let pixel = try sampleColor(screenshot, in: CGRect(x: posterCenter.x - 2, y: y, width: 4, height: 2))
                 return min(Int(pixel[0]), Int(pixel[2])) - Int(pixel[1])
             }
-            // The same solid poster spans the inset; there should be no uniform bar ending at the field.
             let upper = try posterColor(at: topInset * 0.14)
             let lower = try posterColor(at: topInset * 0.88)
             XCTAssertGreaterThan(lower, 150, "Artwork should still show just inside the safe area: \(lower)")
@@ -663,7 +655,6 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertNotEqual(label, firstLabel)
         let poster = railCards.matching(NSPredicate(format: "label == %@", label)).firstMatch
         let original = poster.frame
-        // Move the top of the artwork behind the field, leaving a strip exposed below it.
         let distance = original.minY - restingY + 115
         let start = point(app.frame.midX, app.frame.height * 0.74)
         drag(start, to: start.withOffset(CGVector(dx: 0, dy: -distance)))
@@ -708,7 +699,6 @@ final class SearchKeyboardInteractionTests: XCTestCase {
                     let pageFill = try sampleColor(background, in: fillArea)
                     let pageEdge = try sampleColor(background, in: edgeArea)
                     let pageShadow = try sampleColor(background, in: shadowArea)
-                    // Light uses elevation shadow; Black uses its rim; gradient surfaces use a wash.
                     let separation = max(
                         colorDistance(fill, pageFill), colorDistance(edge, pageEdge), colorDistance(shadow, pageShadow)
                     )
@@ -726,7 +716,6 @@ final class SearchKeyboardInteractionTests: XCTestCase {
     }
 
     private func fieldFillArea(_ frame: CGRect) -> CGRect {
-        // The accessibility frame can cover the full 44-point capsule, not just the text.
         CGRect(x: frame.midX, y: frame.midY - 17, width: 8, height: 3)
     }
 

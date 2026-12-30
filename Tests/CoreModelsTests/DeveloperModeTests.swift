@@ -18,13 +18,11 @@ final class DeveloperModeTests: XCTestCase {
     func testSevenActivationsUnlock() {
         let model = DeveloperModeModel(store: makeStore())
         let base = Date()
-        // The first six report progress and leave it off.
         for i in 1...6 {
             let outcome = model.registerUnlockActivation(now: base.addingTimeInterval(Double(i) * 0.2))
             XCTAssertEqual(outcome, .progress(remaining: DeveloperModeModel.requiredActivations - i))
             XCTAssertFalse(model.isEnabled)
         }
-        // The seventh crosses the threshold.
         let outcome = model.registerUnlockActivation(now: base.addingTimeInterval(1.4))
         XCTAssertEqual(outcome, .justEnabled)
         XCTAssertTrue(model.isEnabled)
@@ -42,12 +40,10 @@ final class DeveloperModeTests: XCTestCase {
     func testStaleTapsResetTheStreak() {
         let model = DeveloperModeModel(store: makeStore())
         let base = Date()
-        // Six quick taps, then a long pause resets the count.
         for i in 1...6 {
             model.registerUnlockActivation(now: base.addingTimeInterval(Double(i) * 0.2))
         }
         XCTAssertFalse(model.isEnabled)
-        // A tap far outside the window restarts at 1, so this alone can't unlock.
         let outcome = model.registerUnlockActivation(now: base.addingTimeInterval(60))
         XCTAssertEqual(outcome, .progress(remaining: DeveloperModeModel.requiredActivations - 1))
         XCTAssertFalse(model.isEnabled)

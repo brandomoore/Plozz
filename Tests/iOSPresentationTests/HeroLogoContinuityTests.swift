@@ -187,7 +187,6 @@ final class HeroLogoContinuityTests: XCTestCase {
         fixture.host.rootView = AnyView(Color.black)
         try await waitUntil { try fixture.artworkSample().values[1] < 10 }
 
-        // A new destination from an ordinary row has no displayed Home-hero handoff.
         state.sourceReady = false
         state.item.backdropURL = nil
         fixture.host.rootView = AnyView(ArtworkFixture(state: state).environment(\.plozziOSDetailArtworkReplay, replay))
@@ -652,7 +651,6 @@ final class HeroLogoContinuityTests: XCTestCase {
         let query = MetadataQuery(movie).forArtworkLanguage("en")
         let key = ArtworkRouter.providerCacheKey(query: query, kind: .logo, source: .tmdb)
         await MetadataDiskCache.shared.storeForLookup(online, for: key)
-        // A discarded card's lookup completes after another consumer found the logo.
         await Task {
             withUnsafeCurrentTask { $0?.cancel() }
             await MetadataDiskCache.shared.storeForLookup(nil, for: key)
@@ -716,7 +714,6 @@ final class HeroLogoContinuityTests: XCTestCase {
             .environment(\.horizontalSizeClass, .compact)
             .environment(\.plozzMetrics, .touch(density: .standard, dynamicTypeSize: .large)))
             try await waitUntil { try fixture.hasRedLogo() }
-            // A red pixel from the outgoing card must not count as a warm detail logo.
             fixture.host.rootView = AnyView(Color.black)
             try await waitUntil { try !fixture.hasRedLogo() }
             let target = PlozziOSHomeMediaCard.resolvedItem(item, appModel: app, playsDirectly: false)

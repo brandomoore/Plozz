@@ -72,7 +72,6 @@ final class PlaybackInfoRequestCoordinatorTests: XCTestCase {
             }
         }
         await waitForReaders(2, in: coordinator)
-        // A different server remains independent while this one is blocked.
         _ = try await coordinator.run(server: "other") { try Self.response() }
         let startsBeforeRelease = await nextStarted.value
         XCTAssertEqual(startsBeforeRelease, 0)

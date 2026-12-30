@@ -5,14 +5,9 @@ import CoreModels
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// The contract behind the "Highlight" focus style: with the focus outline gone,
-/// a focused card must still cover at least the ground the outlined card covered
-/// — outline included.
 final class CardFocusHighlightScaleTests: XCTestCase {
     private typealias Metrics = PlozzTheme.Metrics
 
-    /// The binding case: a borderless poster, whose halo reaches
-    /// `circleFocusPadding` past the artwork on every edge.
     func testHighlightCoversTheOutlinedCardOnBothAxes() {
         let artwork = CGSize(width: 280, height: 420)
         let reach: CGFloat = 8
@@ -30,9 +25,6 @@ final class CardFocusHighlightScaleTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(artwork.height * scale, outlinedHeight - 0.001)
     }
 
-    /// The rule has to hold for every shape the app draws, not just the one it
-    /// was derived from — a short, wide card's outline is a bigger share of its
-    /// height than of its width, and vice versa.
     func testHighlightCoversTheOutlinedCardForEveryCardShape() {
         let shapes: [CGSize] = [
             CGSize(width: 280, height: 420),   // borderless poster
@@ -62,8 +54,6 @@ final class CardFocusHighlightScaleTests: XCTestCase {
         }
     }
 
-    /// A card that asked for no lift at all (Reduce Motion) must not be handed
-    /// one by the multiplier.
     func testNoLiftRequestedStaysNoLift() {
         XCTAssertEqual(
             Metrics.highlightFocusScale(
@@ -75,13 +65,6 @@ final class CardFocusHighlightScaleTests: XCTestCase {
         )
     }
 
-    /// A card whose outline lives INSIDE its own bounds — every framed card —
-    /// loses no ground when that outline stops lighting up, so it must keep
-    /// exactly the scale it always had.
-    ///
-    /// The regression: zero reach fell through to the unmeasured fallback and
-    /// grew every framed card by 11% on top of its focus scale, which is the
-    /// "framed cards are too big" this was supposed to fix.
     func testNoOutlineReachMeansNoExtraGrowth() {
         for outlineScale in [Metrics.focusedCardScale, Metrics.mediumFocusedCardScale, Metrics.readOnlyFocusedCardScale] {
             XCTAssertEqual(
@@ -93,7 +76,6 @@ final class CardFocusHighlightScaleTests: XCTestCase {
                 outlineScale,
                 "a card with nothing outside its bounds must not grow further"
             )
-            // Also true before it has been measured.
             XCTAssertEqual(
                 Metrics.highlightFocusScale(
                     outlineScale: outlineScale,
@@ -105,9 +87,6 @@ final class CardFocusHighlightScaleTests: XCTestCase {
         }
     }
 
-    /// Before a card *with* reach has been measured, the fallback still has to
-    /// satisfy the rule for the smallest card in the app, whose outline is
-    /// proportionally largest.
     func testUnmeasuredCardFallsBackToASafeGrowth() {
         let scale = Metrics.highlightFocusScale(
             outlineScale: Metrics.mediumFocusedCardScale,
@@ -123,8 +102,6 @@ final class CardFocusHighlightScaleTests: XCTestCase {
         )
     }
 
-    /// Growth is capped so a small or oddly-shaped card can't be blown up into
-    /// its neighbours.
     func testGrowthIsCapped() {
         let scale = Metrics.highlightFocusScale(
             outlineScale: Metrics.mediumFocusedCardScale,
@@ -134,9 +111,6 @@ final class CardFocusHighlightScaleTests: XCTestCase {
         XCTAssertEqual(scale, Metrics.mediumFocusedCardScale * Metrics.highlightFocusMaxRatio, accuracy: 0.0001)
     }
 
-    /// The outlined style keeps exactly the animation it has always had; only the
-    /// highlight style springs, and it leaves more slowly than it arrives so a
-    /// card settles rather than snapping back.
     func testOnlyTheHighlightStyleChangesTheFocusAnimation() {
         let outlinedIn = Metrics.cardFocusAnimation(isFocused: true, focusStyle: .outlined, reduceMotion: false)
         let outlinedOut = Metrics.cardFocusAnimation(isFocused: false, focusStyle: .outlined, reduceMotion: false)
@@ -148,7 +122,6 @@ final class CardFocusHighlightScaleTests: XCTestCase {
         XCTAssertNotEqual(highlightIn, highlightOut)
         XCTAssertNotEqual(highlightIn, .easeOut(duration: 0.18))
 
-        // Reduce Motion takes the plain ease in either style.
         XCTAssertEqual(
             Metrics.cardFocusAnimation(isFocused: true, focusStyle: .highlight, reduceMotion: true),
             .easeOut(duration: 0.18)

@@ -2,7 +2,6 @@ import Darwin
 import Foundation
 import XCTest
 
-/// Test-only, process-wide measurements. Resident memory is a snapshot, not allocations or a leak verdict.
 @MainActor
 enum PerformanceProbe {
     static func requireEnabled() throws {
@@ -62,7 +61,6 @@ enum PerformanceProbe {
         let samples: [Sample]
     }
 
-    // Let queued work and autoreleases drain outside timing; the caller still owns its fixture.
     static func attachMemoryAfterOneSecond(_ test: XCTestCase, scenario: String) async throws {
         try await Task.sleep(for: .seconds(1))
         let data = try JSONEncoder().encode(memoryUsage())
@@ -98,7 +96,6 @@ enum PerformanceProbe {
         ]
     }
 
-    // Test-only attribution after teardown; never a production memory-management strategy.
     static func releaseUnusedHeapForDiagnosis() -> Int64 {
         Int64(malloc_zone_pressure_relief(nil, 0))
     }

@@ -178,8 +178,6 @@ final class VideoSafeAreaPresentationTests: XCTestCase {
         let zoom = PlayerVideoZoomModel()
         let viewport = VideoSubtitleViewport()
         let host = UIHostingController(rootView: VideoSafeAreaFixture(engine: engine, zoom: zoom, viewport: viewport))
-        // Emulates the fullscreen SwiftUI video host. The window remains the
-        // authoritative inset source even when the hosting view ignores them.
         host.safeAreaRegions = []
         window.rootViewController = host
         window.makeKeyAndVisible()

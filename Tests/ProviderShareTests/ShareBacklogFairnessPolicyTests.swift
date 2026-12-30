@@ -8,7 +8,6 @@ final class ShareBacklogFairnessPolicyTests: XCTestCase {
         age: Duration,
         now: ContinuousClock.Instant
     ) -> ShareBacklogFairnessPolicy.Candidate {
-        // enqueuedAt = now - age (older entries sort first).
         .init(accountKey: key, isPreferred: preferred, enqueuedAt: now.advanced(by: .zero - age))
     }
 

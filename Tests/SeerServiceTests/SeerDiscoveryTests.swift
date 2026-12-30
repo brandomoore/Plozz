@@ -3,15 +3,10 @@ import CoreModels
 import CoreNetworking
 @testable import SeerService
 
-/// Fake `HTTPClient` that branches by request **host**, not just path —
-/// `SeerRecordingHTTPClient` (used by the rest of `SeerServiceTests`) matches
-/// on path suffix only, which can't tell two discovery candidates apart.
 private final class HostRoutedHTTPClient: HTTPClient, @unchecked Sendable {
     indirect enum Behavior {
         case json(String, status: Int = 200)
         case error(AppError)
-        /// Sleeps before responding — used to prove `discover(timeout:)`
-        /// actually cuts a slow/hung probe off instead of waiting on it.
         case delay(TimeInterval, then: Behavior)
     }
 
@@ -138,9 +133,6 @@ final class SeerDiscoveryTests: XCTestCase {
         }
     }
 
-    /// All these tests inject `subnetHosts: { [] }` so results come only from
-    /// `hostHints` — fully hermetic, no dependency on the test machine's real
-    /// network interfaces.
     private func makeDiscovery(_ http: HostRoutedHTTPClient) -> SeerDiscovery {
         SeerDiscovery(http: http, port: 5055, concurrency: 4, subnetHosts: { [] })
     }
@@ -173,8 +165,6 @@ final class SeerDiscoveryTests: XCTestCase {
     }
 
     func testResponseWithoutVersionIsRejected() async {
-        // Guards against an unrelated device answering 200 with arbitrary
-        // JSON on port 5055 — must not be mistaken for a Seerr server.
         let http = HostRoutedHTTPClient()
         http.stub(host: "10.0.0.5", .json(#"{"unrelated":true}"#))
         let discovery = makeDiscovery(http)
@@ -249,9 +239,6 @@ final class SeerDiscoveryTests: XCTestCase {
     }
 
     func testSubnetSweepCandidatesAreAlsoProbed() async {
-        // hostHints is empty here — the only candidate comes from the
-        // injected `subnetHosts` closure, confirming the sweep path (not just
-        // hints) feeds the same probe/yield pipeline.
         let http = HostRoutedHTTPClient()
         http.stub(host: "192.168.1.77", .json(#"{"version":"1.20.0"}"#))
         let discovery = SeerDiscovery(http: http, port: 5055, concurrency: 4, subnetHosts: { ["192.168.1.77"] })
@@ -283,9 +270,6 @@ final class SeerDiscoveryTests: XCTestCase {
     }
 
     func testTimeoutCutsOffSlowProbes() async {
-        // A host that never answers within the timeout must not be waited
-        // on — `discover` should finish at `timeout`, not at the probe's own
-        // (much longer) delay.
         let http = HostRoutedHTTPClient()
         http.stub(host: "10.0.0.9", .delay(5, then: .json(#"{"version":"1.0.0"}"#)))
         let discovery = makeDiscovery(http)

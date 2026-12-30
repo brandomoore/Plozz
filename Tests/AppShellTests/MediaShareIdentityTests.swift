@@ -3,13 +3,6 @@ import CoreModels
 import FeatureAuth
 @testable import AppShell
 
-/// Regression coverage for media-share account identity.
-///
-/// A share is identified by its path (host/port/share), not a random UUID, so
-/// re-adding the same share — e.g. to update its password — updates the existing
-/// account in place instead of forking a duplicate. The bug this guards against:
-/// re-adding a share produced two accounts for the same server (one with a stale
-/// password), which broke whole-share browsing and playback.
 @MainActor
 final class MediaShareIdentityTests: XCTestCase {
 
@@ -32,8 +25,6 @@ final class MediaShareIdentityTests: XCTestCase {
     }
 
     func testFilesystemIDDistinguishesDifferentCasePrincipals() {
-        // Regression: distinct POSIX users (Admin vs admin) must be distinct
-        // accounts, or adding one overwrites the other's pinned host key.
         let upper = AppState.mediaShareFilesystemID(
             scheme: "sftp", host: "nas", port: 22, path: "/media", principal: "Admin"
         )
@@ -117,8 +108,6 @@ final class MediaShareIdentityTests: XCTestCase {
         XCTAssertEqual(afterFirst.count, 1)
         let firstRevision = try XCTUnwrap(afterFirst.first).credentialRevision
 
-        // Re-add the SAME share (different username casing + new password) — the
-        // "my NAS password changed, let me reconnect" flow.
         harness.state.didConfigureShare(
             host: "192.168.1.10", port: nil, share: "Media",
             username: "Copilot2", password: "new-pw", displayName: "Media"
@@ -168,7 +157,6 @@ final class MediaShareIdentityTests: XCTestCase {
         let shares = harness.state.accountsProviders.accounts.filter { $0.server.provider == .mediaShare }
         XCTAssertEqual(shares.count, 2, "Distinct users on the same share must each get an account")
         XCTAssertEqual(Set(shares.map(\.id)).count, 2)
-        // Each account keeps its own credential.
         for account in shares {
             let expected = account.userName == "brandon" ? "b-pw" : "s-pw"
             XCTAssertEqual(harness.store.token(for: account.id), expected)

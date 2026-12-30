@@ -4,9 +4,6 @@ import Foundation
 @testable import AppShell
 import XCTest
 
-/// Coverage for WebDAV media-share persistence: identity/dedup, the
-/// envelope-based store path (bearer + TLS pin, which the SMB token path can't
-/// carry), and the fail-closed URL/credential guards.
 @MainActor
 final class WebDAVShareOnboardingTests: XCTestCase {
 
@@ -16,16 +13,13 @@ final class WebDAVShareOnboardingTests: XCTestCase {
         let https = AppState.webDAVShareID(
             scheme: "https", host: "NAS.example.com", port: nil, path: "/DAV/Movies", principal: "anon"
         )
-        // Host folds (DNS case-insensitive); scheme + path are preserved.
         XCTAssertEqual(https, "share:https://nas.example.com/DAV/Movies#anon")
 
-        // http vs https are different origins → different identities.
         let http = AppState.webDAVShareID(
             scheme: "http", host: "nas.example.com", port: nil, path: "/DAV/Movies", principal: "anon"
         )
         XCTAssertNotEqual(https, http)
 
-        // Path case matters (WebDAV paths are case-sensitive).
         let lowerPath = AppState.webDAVShareID(
             scheme: "https", host: "nas.example.com", port: nil, path: "/dav/movies", principal: "anon"
         )
@@ -33,7 +27,6 @@ final class WebDAVShareOnboardingTests: XCTestCase {
     }
 
     func testWebDAVShareIDCanonicalizesDefaultPortAndTrailingSlash() {
-        // Explicit default port == implicit; trailing slash == no trailing slash.
         let implicit = AppState.webDAVShareID(
             scheme: "https", host: "nas.example.com", port: nil, path: "/dav", principal: "anon"
         )
@@ -46,7 +39,6 @@ final class WebDAVShareOnboardingTests: XCTestCase {
         XCTAssertEqual(implicit, explicit443, "an explicit default port must dedup with the implicit one")
         XCTAssertEqual(implicit, trailingSlash, "a trailing slash must not fork the account")
 
-        // A non-default port is still distinguished.
         let explicit8443 = AppState.webDAVShareID(
             scheme: "https", host: "nas.example.com", port: 8443, path: "/dav", principal: "anon"
         )
@@ -66,8 +58,6 @@ final class WebDAVShareOnboardingTests: XCTestCase {
         XCTAssertEqual(afterFirst.count, 1)
         let account = try XCTUnwrap(afterFirst.first)
 
-        // The credential lives in the vault as a WebDAV bearer envelope — proving
-        // the envelope path, not the SMB token path, was used.
         let envelope = try harness.store.mediaShareCredential(for: account.id)
         XCTAssertEqual(envelope.transport, .webDAV)
         guard case .bearer = envelope.authentication else {
@@ -75,8 +65,6 @@ final class WebDAVShareOnboardingTests: XCTestCase {
         }
         let firstRevision = account.credentialRevision
 
-        // Re-adding the same URL with a new token replaces in place (one account,
-        // rotated revision) — the "my token changed" flow.
         harness.state.didConfigureWebDAVShare(
             baseURL: url, auth: .bearer(token: "tok-2"), trustPin: nil, displayName: "DAV"
         )
@@ -107,8 +95,6 @@ final class WebDAVShareOnboardingTests: XCTestCase {
     // MARK: - Fail-closed guards
 
     func testPasswordOverPlainHTTPIsAllowed() throws {
-        // Credentials over http are now permitted for a LAN media share (the UI
-        // warns); only a TLS pin still requires https.
         let harness = try makeState()
         harness.state.didConfigureWebDAVShare(
             baseURL: URL(string: "http://nas.example.com/dav")!,

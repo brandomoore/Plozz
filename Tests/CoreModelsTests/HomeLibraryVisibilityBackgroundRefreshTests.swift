@@ -129,14 +129,12 @@ final class HomeLibraryVisibilityBackgroundRefreshTests: XCTestCase {
         let (account, provider) = makeAccount(layouts: [initialLayout, updatedLayout])
         let accounts = [account]
 
-        // Cold pass persists the server layout to disk.
         let coldModel = HomeLibraryVisibilityModel(store: store)
         coldModel.useRowDefaults(.matchServer)
         await coldModel.prepareServerDefaults(accounts: accounts, refreshCachedInBackground: true)
         XCTAssertEqual(provider.layoutCallCount, 1)
         XCTAssertEqual(coldModel.visibility.rowCustomization?.resolvedDefaults?.serverRows.map(\.section.id), ["sec-1"])
 
-        // Warm launch: gate the network refresh so blocking would deadlock.
         let warmModel = HomeLibraryVisibilityModel(store: store)
         warmModel.restoreServerDefaults(accounts: accounts)
         XCTAssertEqual(warmModel.visibility.rowCustomization?.resolvedDefaults?.serverRows.map(\.section.id), ["sec-1"])
@@ -154,14 +152,12 @@ final class HomeLibraryVisibilityBackgroundRefreshTests: XCTestCase {
             onBackgroundUpdate: { backgroundUpdates += 1 }
         )
 
-        // Returned immediately with cached defaults without waiting for the gated network fetch.
         XCTAssertEqual(
             warmModel.visibility.rowCustomization?.resolvedDefaults?.serverRows.map(\.section.id),
             ["sec-1"]
         )
         XCTAssertEqual(backgroundUpdates, 0)
 
-        // Release network refresh and wait for the updated layout to land.
         await networkGate.open()
         for _ in 0..<200 {
             if backgroundUpdates > 0 { break }

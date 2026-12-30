@@ -7,7 +7,6 @@ import UIKit
 @testable import AppRuntime
 @testable import AppShelliOS
 
-/// Real application surfaces with isolated, non-networked preview accounts.
 struct OfflineModeReviewFixture: View {
     private static var preparedModel: PlozziOSAppModel?
     @State private var app: PlozziOSAppModel

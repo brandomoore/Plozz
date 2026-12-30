@@ -312,8 +312,6 @@ final class NativeFocusRequestHostedTests: XCTestCase {
         XCTAssertTrue(requester.requestFocus())
         XCTAssertEqual(focus.request.wrappedValue.generation, generation)
         XCTAssertFalse(focus.request.wrappedValue.wantsFocus)
-        // UIKit publishes the restored focus state on its next focus update, so
-        // give the already-focused source one bounded turn to report it.
         try await waitUntil { focus.focusState.wrappedValue }
         XCTAssertTrue(focus.focusState.wrappedValue)
         try await waitUntil { (try? XCTUnwrap(nativePoster(in: fixture.window)))?.isFocused == true }
@@ -1449,7 +1447,6 @@ final class NativeFocusRequestHostedTests: XCTestCase {
             if let match = view as? T { return [match] }
             return view.subviews.flatMap { descendants(type, in: $0) }
         }
-        // Measure focus on completed artwork, not a pending placeholder composition.
         let artworkURL = try XCTUnwrap(URL(
             string: "https://example.invalid/caption-clearance-\(UUID()).png"
         ))
@@ -1524,7 +1521,6 @@ final class NativeFocusRequestHostedTests: XCTestCase {
                     system.requestFocusUpdate(to: host)
                     system.updateFocusIfNeeded()
                     try await waitUntil { poster.isFocused == focused }
-                    // TVCardView's spring outlasts the focus-state callback.
                     try await Task.sleep(for: .milliseconds(600))
                     let artwork = try XCTUnwrap(
                         NativeFocusProjection.artworkFrame(of: poster.artworkView, in: fixture.window)
@@ -1566,8 +1562,6 @@ final class NativeFocusRequestHostedTests: XCTestCase {
                             .frame(width: width)
                     }
                 }
-                // Compare the same proposed slots, independently of the row's
-                // responsive 6.25-card density covered by Home tests.
                 HStack(spacing: metrics.cardSpacing) {
                     ForEach(items) { item in
                         PosterCardView(

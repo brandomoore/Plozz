@@ -50,7 +50,6 @@ final class LiveJellyfinWatchActionTests: XCTestCase {
             if action == .markWatched {
                 XCTAssertTrue(feed.contains { $0.id == fixture.config.secondEpisodeID })
             }
-            // A fresh user play is independent of the old menu action.
             try await fixture.provider.setPlayed(false, itemID: original.id)
             try await fixture.provider.setResumePosition(900, itemID: original.id, capturedAt: Date())
             let resumed = try await fixture.provider.continueWatching(limit: .max)

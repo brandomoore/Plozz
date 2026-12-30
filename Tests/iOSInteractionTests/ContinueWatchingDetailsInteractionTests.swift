@@ -134,9 +134,6 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
         }
     }
 
-    /// Tapping the same card again after backing out must still open it. A
-    /// NavigationLink kept its presented/highlighted state on the source card in
-    /// some stacks, leaving that one card inert until a different link activated.
     func testTheSameCardOpensAgainAfterReturning() {
         launch()
         let card = app.buttons.matching(
@@ -164,7 +161,6 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
     }
 
     func testSeasonsThatDoNotFitSwitchFromAMenuInServerOrder() {
-        // More than the widest iPad can show as tabs.
         launch(["--season-count", "16", "--adaptive-seasons", "--harness-no-session-driver"])
         openCard("E2")
         let menu = app.buttons["series-season-menu"]
@@ -326,7 +322,6 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
             XCTAssertTrue(heading.waitForExistence(timeout: 10), app.debugDescription)
             for _ in 0..<3 where !heading.isHittable { app.swipeUp() }
             heading.tap()
-            // The same movie is also present on Home. Wait for the destination toolbar first.
             let sort = app.buttons["home-row-sort-menu"]
             XCTAssertTrue(sort.wait(for: \.isHittable, toEqual: true, timeout: 10))
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Browse movie 0"))

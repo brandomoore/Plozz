@@ -5,14 +5,6 @@ import CoreNetworking
 import FoundationNetworking
 #endif
 
-/// Recording `HTTPClient` test double. Matches stubbed responses by path suffix
-/// and captures the requests it sent (path, decoded JSON body, headers) so tests
-/// can assert on a service's payloads and the sequence of polled requests.
-///
-/// Shared by every watchlist-destination service suite (Trakt, Simkl, AniList,
-/// MAL) and anything else that talks to a JSON API through `HTTPClient`. It used
-/// to be four byte-identical copies, three of which had already drifted to
-/// describe the wrong service in their doc comment.
 final class RecordingHTTPClient: HTTPClient, @unchecked Sendable {
     struct Sent {
         let baseURL: URL
@@ -33,9 +25,6 @@ final class RecordingHTTPClient: HTTPClient, @unchecked Sendable {
         var headers: [String: String]
     }
 
-    /// Per-suffix queues of responses. Each call pops the next response, falling
-    /// back to the last one once the queue is drained — handy for "fail N times
-    /// then succeed" polling scenarios.
     private var responses: [String: [Stub]] = [:]
     var error: AppError?
     private(set) var sent: [Sent] = []
@@ -53,7 +42,6 @@ final class RecordingHTTPClient: HTTPClient, @unchecked Sendable {
         )
     }
 
-    /// Convenience for an empty 200 (scrobble / revoke responses we ignore).
     func stubEmpty(pathSuffix: String, status: Int = 201) {
         stub(pathSuffix: pathSuffix, json: "{}", status: status)
     }

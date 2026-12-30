@@ -7,8 +7,6 @@ import XCTest
 @testable import EnginePlozzigen
 
 final class FrameASSArtworkTests: XCTestCase {
-    /// Exercise ordinary engine + track selection on supplied media without a
-    /// server account, synthetic track IDs or a global software-route override.
     @MainActor
     func testPlaybackModelAdmitsAuthoredFramesOnSuppliedSDRMedia() async throws {
         guard let paths = ProcessInfo.processInfo.environment["PLOZZ_ASS_PLAYBACK_FILES"] else {
@@ -162,7 +160,6 @@ private struct LocalPlaybackFile: MediaProvider {
     }
     func item(id: String) async throws -> MediaItem { .init(id: id, title: "Test", kind: .movie) }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest {
-        // A server can offer its own rendition alongside the same embedded track.
         let sidecar = MediaTrack(id: 3, kind: .subtitle, displayTitle: "English", language: "en",
                                  codec: "webvtt", deliverySource: .localFile(url.appendingPathExtension("vtt")),
                                  isExternal: true)

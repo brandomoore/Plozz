@@ -132,7 +132,6 @@ final class OnlineTrailerTests: XCTestCase {
         XCTAssertEqual(MediaItem.strippingTrailerSuffix(from: "Dune - Trailer"), "Dune")
         XCTAssertEqual(MediaItem.strippingTrailerSuffix(from: "Dune: Teaser"), "Dune")
         XCTAssertEqual(MediaItem.strippingTrailerSuffix(from: "Dune Official Trailer"), "Dune Official")
-        // A title that merely contains the word elsewhere is left intact.
         XCTAssertEqual(MediaItem.strippingTrailerSuffix(from: "Trailer Park Boys"), "Trailer Park Boys")
     }
 }

@@ -648,7 +648,6 @@ final class PlayerEpisodeArtworkHostedTests: XCTestCase {
             } else {
                 XCTAssertEqual(label.frame.maxX, 228, accuracy: 0.1)
             }
-            // Solid test ink isolates the mask from individual glyph shapes.
             let ink = UIView(frame: caption.bounds)
             ink.backgroundColor = .white
             caption.addSubview(ink)
@@ -782,7 +781,6 @@ final class PlayerEpisodeArtworkHostedTests: XCTestCase {
             let poster = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem as? PlayerEpisodeNativeCell)
             let scroll = try XCTUnwrap(self.scrollView(in: window))
             try await self.waitUntil { !scroll.isDecelerating && !scroll.isDragging }
-            // Preserve even a viewport parked between card slots.
             scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x + 47, y: 0), animated: false)
             try await Task.sleep(for: .milliseconds(100))
             let frame = poster.convert(poster.bounds, to: window)
@@ -1331,7 +1329,6 @@ final class PlayerEpisodeArtworkHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
         let focusSystem = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
-        // Activate native focus before reissuing the fixture's SwiftUI entry request.
         try await waitUntil {
             window.layoutIfNeeded()
             focusSystem.requestFocusUpdate(to: host)
@@ -1375,8 +1372,6 @@ final class PlayerEpisodeArtworkHostedTests: XCTestCase {
         file: StaticString = #filePath, line: UInt = #line,
         _ condition: () async -> Bool
     ) async throws {
-        // Hosted focus can take several seconds to install on a cold, loaded
-        // runner; the previous 5 s deadline turned that into a flaky failure.
         let deadline = ContinuousClock.now + .seconds(10)
         while ContinuousClock.now < deadline {
             if await condition() { return }

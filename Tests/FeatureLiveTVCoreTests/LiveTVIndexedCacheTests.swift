@@ -485,7 +485,6 @@ final class LiveTVIndexedCacheTests: XCTestCase {
         XCTAssertTrue(model.favoriteIDs.contains(deniedID))
         XCTAssertNil(model.currentProgram(for: deniedID))
 
-        // This is the restricted profile's approval-filtered configuration, not a view filter.
         let approvedOnly = LiveTVPrototypeImportModel(
             configuration: .init(playlists: [sources[1]]), loader: loader, cache: fixture.reopen()
         )

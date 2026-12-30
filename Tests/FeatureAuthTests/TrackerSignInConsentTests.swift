@@ -35,7 +35,6 @@ final class TrackerSignInConsentTests: XCTestCase {
         try SyncedTokenRegistry.preserveDeviceSignIn(account: "tracker", source: cloud, local: local)
         XCTAssertEqual(box.load(), "login")
         XCTAssertTrue(local.values.isEmpty)
-        // Even a failed cleanup that left a local copy cannot override a tombstone.
         try local.setString("\"login\"", for: "tracker")
         try cloud.removeValue(for: "tracker")
         SyncedTokenRegistry.shared.markSignedOut(.init(service: service, account: "tracker"))

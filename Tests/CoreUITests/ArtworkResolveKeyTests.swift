@@ -3,9 +3,6 @@ import CoreModels
 @testable import CoreUI
 
 final class ArtworkResolveKeyTests: XCTestCase {
-    /// The regression: posterless cards have no direct references, but their
-    /// async fallback closures resolve different titles. Those sessions must not
-    /// share a memo key.
     func testPosterlessCardsUseTheirPinnedSubjectInTheKey() {
         let first = ArtworkResolveKey.make(
             references: [],
@@ -23,7 +20,6 @@ final class ArtworkResolveKeyTests: XCTestCase {
         XCTAssertNotEqual(first, second)
     }
 
-    /// Rebuilding the same card must still find the memo entry it wrote.
     func testSameSubjectAndInputsRemainStable() {
         let arguments = (
             references: [ArtworkReference.remote(URL(string: "https://art.example/poster.jpg")!)],
@@ -47,7 +43,6 @@ final class ArtworkResolveKeyTests: XCTestCase {
         )
     }
 
-    /// Callers without a subject identity keep the old reference-based sharing.
     func testNilPinKeepsMatchingReferencesShareable() {
         let references = [
             ArtworkReference.remote(URL(string: "https://art.example/poster.jpg")!)

@@ -4,9 +4,6 @@ import XCTest
 
 @testable import MediaTransportSFTP
 
-/// Hermetic coverage of the pure SFTP v3 wire encode/decode layer — no network,
-/// no event loop. This is the trickiest, most security-adjacent code (packet
-/// framing, 64-bit offsets, attribute parsing), so it is exercised directly.
 final class SFTPWireProtocolTests: XCTestCase {
     private let allocator = ByteBufferAllocator()
 
@@ -31,13 +28,11 @@ final class SFTPWireProtocolTests: XCTestCase {
         body.writeInteger(UInt32(7))
         let full = SFTP.frame(type: .status, body: body, allocator: allocator)
 
-        // Feed all but the last byte: no complete packet yet.
         var partial = full
         let last = partial.readableBytes - 1
         var truncated = partial.readSlice(length: last)!
         XCTAssertNil(try SFTP.nextPacket(from: &truncated))
 
-        // Feed everything: one packet, buffer fully consumed.
         var complete = full
         let packet = try XCTUnwrap(try SFTP.nextPacket(from: &complete))
         XCTAssertEqual(packet.type, SFTP.PacketType.status.rawValue)
@@ -118,7 +113,6 @@ final class SFTPWireProtocolTests: XCTestCase {
     }
 
     func testParseAttributesDerivesKindSizeAndModifiedAt() throws {
-        // flags = SIZE | PERMISSIONS | ACMODTIME
         var payload = allocator.buffer(capacity: 32)
         payload.writeInteger(UInt32(0x0000_0001 | 0x0000_0004 | 0x0000_0008))
         payload.writeInteger(UInt64(123_456)) // size
@@ -149,12 +143,10 @@ final class SFTPWireProtocolTests: XCTestCase {
     func testParseNameEntries() throws {
         var payload = allocator.buffer(capacity: 64)
         payload.writeInteger(UInt32(2)) // count
-        // entry 1: a directory
         payload.writeSSHString("Movies")
         payload.writeSSHString("drwxr-xr-x  ... Movies") // longname (ignored)
         payload.writeInteger(UInt32(0x0000_0004))
         payload.writeInteger(UInt32(0o040_755))
-        // entry 2: a file with a size + mtime
         payload.writeSSHString("movie.mkv")
         payload.writeSSHString("-rw-r--r--  ... movie.mkv")
         payload.writeInteger(UInt32(0x0000_0001 | 0x0000_0004 | 0x0000_0008))

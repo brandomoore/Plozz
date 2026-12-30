@@ -134,7 +134,6 @@ final class FocusHeroMetadataTests: XCTestCase {
         await pending.value
         XCTAssertEqual(newHome.item(for: item).genres, ["New profile"])
         XCTAssertFalse(oldHome.hasDetails(for: item))
-        // Retry the same admitted key on the cancelled request's owner, not a fresh cache.
         await oldHome.load(item) { items in
             items.map { var full = $0; full.genres = ["Retry"]; return full }
         }
@@ -187,8 +186,6 @@ final class FocusHeroMetadataTests: XCTestCase {
                 }
             }
             await fulfillment(of: [started], timeout: 2)
-            // The focused caller reaches load before this main-actor task
-            // can release the held batch. No polling or network timing.
             let release = Task { @MainActor in
                 if cancelNeighbor { warming.cancel() }
                 gate.continuation.finish()

@@ -1,10 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// The local ordering used to k-way-merge pages from many servers into one sorted
-/// grid. What matters here is that it is a **total order** (so the merge is
-/// stable), that unknown values sink rather than float, and that it is honest
-/// about the fields it cannot reproduce.
 final class MediaItemSortOrderTests: XCTestCase {
     func testPrecomputedNamesPreserveEverySortAndTieBreak() {
         let items: [MediaItem] = (0..<120).map { index in

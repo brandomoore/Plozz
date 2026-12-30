@@ -194,7 +194,6 @@ final class PlexAuthViewModelTests: XCTestCase {
             _ = try await race.value
             XCTFail("Expected cancellation")
         } catch is CancellationError {
-            // Expected.
         } catch {
             XCTFail("Unexpected error: \(error)")
         }

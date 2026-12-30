@@ -343,7 +343,6 @@ final class SubtitleOverlayGeometryTests: XCTestCase {
             videoRect: video, limits: limits, minimum: 250
         )
         XCTAssertEqual(wrap, 850)
-        // A short first row and the longest row the wrap allows start at the same x.
         for width in [CGFloat(200), wrap] {
             let origin = SubtitleOverlayGeometry.anchoredOrigin(
                 anchor: anchor, alignment: .topLeft,
@@ -364,7 +363,6 @@ final class SubtitleOverlayGeometryTests: XCTestCase {
         }
         XCTAssertEqual(wrap(0.73, .topCenter), 440)
         XCTAssertEqual(wrap(0.73, .topRight), 680)
-        // Too close to the edge for readable text: keep the minimum and clamp instead.
         XCTAssertEqual(wrap(0.97, .topLeft), 250)
     }
 

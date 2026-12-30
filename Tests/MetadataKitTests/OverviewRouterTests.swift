@@ -26,9 +26,6 @@ final class OverviewRouterTests: XCTestCase {
     // MARK: - Caching (no network: a cached negative is honoured)
 
     func testCachedNegativeIsReturnedWithoutRefetch() async {
-        // Music resolves to nil synchronously (no provider), so the first lookup
-        // caches `.some(nil)`; the second must return the cached negative. This
-        // exercises the positive+negative cache path without touching the network.
         let router = OverviewRouter()
         let item = MediaItem(id: "x", title: "Some Album", kind: .unknown)
         var query = MetadataQuery(item)

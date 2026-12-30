@@ -42,7 +42,6 @@ final class WatchlistActionFastPathTests: XCTestCase {
         XCTAssertEqual(coordinator.watchlistAction(for: item, context: .none), .removeFromWatchlist)
         XCTAssertEqual(membershipQueries, 2)
 
-        // The complete menu still prepares its other actions when requested.
         XCTAssertTrue(coordinator.actions(for: item, context: .none).contains(.removeFromWatchlist))
         XCTAssertEqual(identityQueries, 1)
         XCTAssertEqual(downloadQueries, 1)

@@ -11,11 +11,8 @@ final class ProfileSettingsTransferTests: XCTestCase {
 
     func testCaptureThenApplyRoundTripsAcrossStores() {
         let source = makeDefaults()
-        // Seed a couple of transferable settings for the default profile (nil ns)
-        // using representative value types (Data + primitives).
         source.set(Data([1, 2, 3]), forKey: "com.plozz.playbackSettings")
         source.set(true, forKey: "musicLyricsEnabled")
-        // Non-transferable, device-local keys that must NOT travel.
         source.set("sidebar", forKey: "navigationStyle")
         source.set(true, forKey: "preventsAccidentalExit")
         source.set(true, forKey: "detailZoomEnabled")
@@ -48,7 +45,6 @@ final class ProfileSettingsTransferTests: XCTestCase {
         let target = makeDefaults()
         ProfileSettingsTransfer.apply(entries, namespace: "kid", defaults: target)
         XCTAssertEqual(target.data(forKey: SettingsKey.scoped("com.plozz.appTheme", namespace: "kid")), Data([9]))
-        // The default-namespace key stays untouched.
         XCTAssertNil(target.data(forKey: "com.plozz.appTheme"))
     }
 
@@ -88,12 +84,7 @@ final class ProfileSettingsTransferTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(ProfileSettingsSnapshot.self, from: data), snap)
     }
 
-    /// The regression that caused the endless republish storm: a JSON `Data` blob
-    /// whose object key order differs (as `JSONEncoder` emits `Dictionary`
-    /// properties in non-deterministic order on each re-encode) MUST capture to the
-    /// SAME bytes, or the sync mirror sees a phantom change and re-stamps forever.
     func testCaptureIsByteStableAcrossJSONKeyOrder() {
-        // Two encodings of the same logical object, keys in different order.
         let orderA = Data(#"{"b":2,"a":1,"c":3}"#.utf8)
         let orderB = Data(#"{"c":3,"a":1,"b":2}"#.utf8)
 
@@ -108,9 +99,6 @@ final class ProfileSettingsTransferTests: XCTestCase {
                        "capture must be byte-stable regardless of JSON key ordering")
     }
 
-    /// Capturing the SAME value twice is idempotent (no phantom changes), and a
-    /// non-JSON `Data` blob is preserved verbatim (canonicalization only touches
-    /// values that actually parse as JSON).
     func testCaptureIdempotentAndPreservesNonJSONData() {
         let d = makeDefaults()
         d.set(Data(#"{"z":1,"a":2}"#.utf8), forKey: "com.plozz.subtitleStyle")
@@ -120,7 +108,6 @@ final class ProfileSettingsTransferTests: XCTestCase {
         let second = ProfileSettingsTransfer.capture(namespace: nil, defaults: d)
         XCTAssertEqual(first, second, "capture must be deterministic for unchanged input")
 
-        // Non-JSON blob round-trips byte-for-byte through apply.
         let target = makeDefaults()
         ProfileSettingsTransfer.apply(first, namespace: nil, defaults: target)
         XCTAssertEqual(target.data(forKey: "com.plozz.appTheme"), Data([0xFF, 0x00, 0x42]))

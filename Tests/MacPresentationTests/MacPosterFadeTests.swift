@@ -472,7 +472,6 @@ final class MacPosterFadeTests: XCTestCase {
                 }
                 return peak
             }
-            // The reserved genre line should update in place, not inherit the cast fade.
             let genre = top - MacPageLayout.sectionSpacing - 24 - 36 - 12 - 24
             XCTAssertLessThan(try brightness(at: top), 0.1)
             XCTAssertLessThan(try brightness(at: genre), 0.1)
@@ -727,7 +726,6 @@ final class MacPosterFadeTests: XCTestCase {
         var title = MediaItem(id: kind == .episode ? "pilot" : "bay", title: "Bay", kind: kind,
                               runtime: 5400, resumePosition: 600, backdropURL: url, sourceAccountID: library.account.id)
         if kind == .episode {
-            // Home's image differs from the parent seed's first choice.
             library.cards.artwork.applyPreset(.online)
             title.seriesID = "bay"
             title.parentTitle = "Bay"

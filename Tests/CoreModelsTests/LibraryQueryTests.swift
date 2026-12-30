@@ -43,7 +43,8 @@ final class LibraryQueryTests: XCTestCase {
             MediaSourceRef(accountID: "b", itemID: "two")
         ]
 
-        // 53 UTF-8 bytes, two genre entries at 24 bytes, and two provider entries at 48 bytes.
+        // The 197 bytes include 53 UTF-8 bytes, two 24-byte genre entries and two 48-byte
+        // provider entries.
         let expected = MemoryLayout<LibraryQueryRecord>.stride
             + 2 * MemoryLayout<MediaSourceRef>.stride + 197
         XCTAssertEqual(record.estimatedStorageBytes, expected)

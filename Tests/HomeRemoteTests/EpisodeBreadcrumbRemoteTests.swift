@@ -199,7 +199,6 @@ final class EpisodeBreadcrumbRemoteTests: XCTestCase {
         XCTAssertTrue(season.waitForExistence(timeout: 25))
         XCTAssertEqual(app.staticTexts["detail-entry-request-count"].label, "0")
         attach(app.screenshot(), name: "detail-request-ready-chooser")
-        // A real explicit season selection is still required.
         for _ in 0..<5 where !season.hasFocus { XCUIRemote.shared.press(.down) }
         XCTAssertTrue(season.hasFocus)
         XCUIRemote.shared.press(.select)

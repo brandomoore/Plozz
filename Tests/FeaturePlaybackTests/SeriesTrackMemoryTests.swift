@@ -2,12 +2,7 @@ import XCTest
 import CoreModels
 @testable import FeaturePlayback
 
-/// Tests the per-series audio/subtitle memory collaborator extracted from
-/// `PlayerViewModel`. These pin the dual-provider promise: a remembered choice
-/// keys first on the cross-server show identity so it follows a show between Plex
-/// and Jellyfin, and audio/subtitle reconcile independently.
 final class SeriesTrackMemoryTests: XCTestCase {
-    /// Dictionary-backed fake store — no persistence, deterministic for tests.
     private final class FakeStore: SeriesTrackPreferenceStoring, @unchecked Sendable {
         var storage: [String: SeriesTrackPreference] = [:]
         func preference(forKey key: String) -> SeriesTrackPreference? { storage[key] }
@@ -277,7 +272,6 @@ final class SeriesTrackMemoryTests: XCTestCase {
 
     func testReconcileImportsCrossServerAudioWhenNotChanged() {
         let store = FakeStore()
-        // Cross-server key already holds a choice made on another server.
         store.storage["show:tvdb:12345"] = SeriesTrackPreference(audioLanguage: "ja")
         let m = memory(store)
         let ep = episode(seriesID: "s1", providerIDs: ["seriestvdb": "12345"])
@@ -285,13 +279,11 @@ final class SeriesTrackMemoryTests: XCTestCase {
         let outcome = m.reconcile(item: ep, viewerChangedAudio: false, viewerChangedSubtitle: false)
 
         XCTAssertEqual(outcome.importedAudio?.language, "ja")
-        // Backfilled onto the per-server key so later same-server episodes resolve it.
         XCTAssertEqual(store.storage["acct-a:s1"]?.audioLanguage, "ja")
     }
 
     func testReconcileMirrorsViewerAudioChangeOntoAllKeys() {
         let store = FakeStore()
-        // A switch made before enrich resolved wrote only the per-server key.
         store.storage["acct-a:s1"] = SeriesTrackPreference(audioLanguage: "fr")
         let m = memory(store)
         let ep = episode(seriesID: "s1", providerIDs: ["seriestvdb": "12345"])

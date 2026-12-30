@@ -16,14 +16,16 @@ configure_plozz_package_resolution() {
     -packageCachePath "$package_cache"
     -onlyUsePackageVersionsFromResolvedFile
   )
-  # Skipping updates is only safe while the checkout has every pinned commit.
-  if plozz_package_checkout_has_pins "$cloned_source_packages"; then
+  # Skipping updates is only safe while the checkout, or the cache a new one is cloned
+  # from, has every pinned commit.
+  if plozz_package_checkout_has_pins "$cloned_source_packages" "$package_cache"; then
     PACKAGE_RESOLUTION_ARGS+=(-skipPackageUpdates)
   fi
 }
 
 plozz_package_checkout_has_pins() {
   local repositories="$1/repositories" resolved="${PLOZZ_PACKAGE_RESOLVED:-Package.resolved}"
+  [[ -d "$repositories" ]] || repositories="$2/repositories"
   local name revision repository
   [[ -d "$repositories" && -f "$resolved" ]] || return 0
   while read -r name revision; do

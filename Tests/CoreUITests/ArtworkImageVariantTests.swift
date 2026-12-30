@@ -9,8 +9,6 @@ final class ArtworkImageVariantTests: XCTestCase {
     private let url = URL(string: "https://media.example.com/Items/abc/Images/Primary?maxWidth=1280")!
 
     func testMaxPixelSizeBoundsPerVariant() {
-        // Cards are aggressively bounded; the hero is high-fidelity but still capped;
-        // only `.original` decodes at native source size.
         XCTAssertNil(ArtworkImageVariant.original.maxPixelSize)
         XCTAssertEqual(ArtworkImageVariant.musicThumbnail.maxPixelSize, 256)
         XCTAssertEqual(ArtworkImageVariant.posterPreview.maxPixelSize, 320)
@@ -21,9 +19,6 @@ final class ArtworkImageVariantTests: XCTestCase {
     }
 
     func testCardVariantsAreSmallerThanHero() {
-        // Sanity-check the size ordering the whole optimization rests on: cards must
-        // never decode larger than the hero, and every bounded variant must be
-        // smaller than an unbounded `.original`.
         let poster = ArtworkImageVariant.posterCard.maxPixelSize!
         let posterPreview = ArtworkImageVariant.posterPreview.maxPixelSize!
         let landscape = ArtworkImageVariant.landscapeCard.maxPixelSize!
@@ -37,8 +32,6 @@ final class ArtworkImageVariantTests: XCTestCase {
     }
 
     func testVariantsProduceDistinctCacheKeysForSameURL() {
-        // The same source URL must be cacheable at every variant at once (an episode
-        // card's small backdrop and the detail hero's large one) without collision.
         let keys = ArtworkImageVariant.allCases.map { $0.cacheKey(for: url) }
         XCTAssertEqual(Set(keys).count, keys.count)
     }
@@ -113,7 +106,6 @@ final class ArtworkImageVariantTests: XCTestCase {
                 XCTAssertEqual(height, Double(min(bounds.1, cap)))
                 XCTAssertEqual(query.first { $0.name == "minSize" }?.value, "0")
                 XCTAssertEqual(query.first { $0.name == "upscale" }?.value, "0")
-                // Plex's fit-without-upscale contract, for landscape, portrait and small originals.
                 for original in [(5333.0, 3000.0), (3000.0, 4500.0), (120.0, 80.0)] {
                     let scale = min(1, width / original.0, height / original.1)
                     XCTAssertLessThanOrEqual(max(original.0 * scale, original.1 * scale).rounded(), Double(cap))

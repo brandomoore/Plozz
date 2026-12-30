@@ -18,14 +18,12 @@ final class SyncSetupCoordinatorTests: XCTestCase {
         XCTAssertEqual(snap.profileMemberships["p1"], ["a1", "a2"])
         XCTAssertEqual(snap.profileMemberships["p2"], [])          // empty preserved
         XCTAssertNil(snap.profileMemberships["nope"])              // unset stays absent
-        // Survives the wire.
         let data = try! JSONEncoder().encode(snap)
         let back = try! JSONDecoder().decode(SyncConfigSnapshot.self, from: data)
         XCTAssertEqual(back.profileMemberships, snap.profileMemberships)
     }
 
     func testLegacySnapshotWithoutMembershipsDecodesToEmpty() {
-        // A pre-membership sender omits the key entirely; the receiver must not choke.
         let legacy = #"{"accounts":[],"profiles":[],"schemaVersion":1}"#
         let snap = try! JSONDecoder().decode(SyncConfigSnapshot.self, from: Data(legacy.utf8))
         XCTAssertTrue(snap.profileMemberships.isEmpty)
@@ -83,17 +81,13 @@ final class SyncSetupCoordinatorTests: XCTestCase {
 
     func testApplyOutcomeClassifiesFailures() {
         typealias O = SyncSetupService.ApplyOutcome
-        // Nothing credentialed expected → not a failure (config-only transfer).
         XCTAssertFalse(O(expectedCredentialed: 0, addedCredentialed: 0, failedAccountIDs: [], importedProfiles: 2).isTotalCredentialFailure)
-        // Expected some, added none → total failure.
         let total = O(expectedCredentialed: 2, addedCredentialed: 0, failedAccountIDs: ["a1", "a2"], importedProfiles: 1)
         XCTAssertTrue(total.isTotalCredentialFailure)
         XCTAssertFalse(total.isPartialFailure)
-        // Added some, one failed → partial (not total).
         let partial = O(expectedCredentialed: 2, addedCredentialed: 1, failedAccountIDs: ["a2"], importedProfiles: 1)
         XCTAssertFalse(partial.isTotalCredentialFailure)
         XCTAssertTrue(partial.isPartialFailure)
-        // All added → clean.
         let clean = O(expectedCredentialed: 2, addedCredentialed: 2, failedAccountIDs: [], importedProfiles: 1)
         XCTAssertFalse(clean.isTotalCredentialFailure)
         XCTAssertFalse(clean.isPartialFailure)

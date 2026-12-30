@@ -97,8 +97,6 @@ final class SubtitleSelectionTests: XCTestCase {
     }
 
     func testOffNeverSelectsEvenWithMatches() {
-        // Off must win over any candidate, including a forced or default track in
-        // the preferred language.
         let candidates = [sub(0, "en"), sub(1, "en", forced: true), sub(2, "en", isDefault: true)]
         XCTAssertEqual(SubtitleSelector.decide(candidates: candidates, mode: .off, preferredLanguage: "en"), .none)
     }
@@ -148,9 +146,6 @@ final class SubtitleSelectionTests: XCTestCase {
     }
 
     func testAllDoesNotSelectTaggedForeignDefaultWhenNoLanguageMatch() {
-        // A tagged foreign-language default (German) must NOT be auto-enabled for
-        // an English preference — picking a language the viewer didn't ask for is
-        // the bug. Leave subtitles off.
         let candidates = [sub(0, "fr"), sub(1, "de", isDefault: true)]
         XCTAssertEqual(
             SubtitleSelector.decide(candidates: candidates, mode: .all, preferredLanguage: "en"),
@@ -159,8 +154,6 @@ final class SubtitleSelectionTests: XCTestCase {
     }
 
     func testAllFallsBackToUntaggedDefaultWhenNoLanguageMatch() {
-        // An *untagged* default is the best guess for genuinely untagged content,
-        // so it is still honored.
         let candidates = [sub(0, "fr"), sub(1, nil, isDefault: true)]
         XCTAssertEqual(
             SubtitleSelector.decide(candidates: candidates, mode: .all, preferredLanguage: "en"),
@@ -295,7 +288,6 @@ final class RemoteSubtitleBestMatchTests: XCTestCase {
     }
 
     func testDefaultPreferNonSDHDeRanksHigherRatedSDH() {
-        // A higher-rated SDH candidate must NOT win under the default prefer-non-SDH.
         let results = [
             hi("sdh", lang: "eng", rating: 9, sdh: true),
             hi("plain", lang: "eng", rating: 5, sdh: false)
@@ -337,7 +329,6 @@ final class RemoteSubtitleBestMatchTests: XCTestCase {
     }
 
     func testForcedOnlyModeOverridesForcedPreference() {
-        // mode .forcedOnly must win even if the profile prefers non-forced.
         let results = [remote("a", lang: "eng", rating: 9), remote("b", lang: "eng", rating: 1, forced: true)]
         let pref = SubtitleSearchPreference(forced: .preferNonForced)
         XCTAssertEqual(results.bestMatch(forLanguage: "en", mode: .forcedOnly, preference: pref)?.id, "b")
@@ -348,12 +339,9 @@ final class RemoteSubtitleBestMatchTests: XCTestCase {
             hi("plain", lang: "eng", rating: 9, sdh: false),
             hi("sdh", lang: "eng", rating: 1, sdh: true)
         ]
-        // Prefer SDH → sdh first, plain still present.
         let ordered = results.applying(SubtitleSearchPreference(hearingImpaired: .preferSDH))
         XCTAssertEqual(ordered.map(\.id), ["sdh", "plain"])
-        // Only-SDH with an SDH present → filters to just sdh.
         XCTAssertEqual(results.applying(SubtitleSearchPreference(hearingImpaired: .onlySDH)).map(\.id), ["sdh"])
-        // Only SDH is strict even when no result is labelled.
         let nonSDH = [hi("a", lang: "eng", rating: 1), hi("b", lang: "eng", rating: 2)]
         XCTAssertTrue(nonSDH.applying(SubtitleSearchPreference(hearingImpaired: .onlySDH)).isEmpty)
         XCTAssertTrue([hi("sdh", lang: "en", sdh: true)].applying(.init(hearingImpaired: .onlyNonSDH)).isEmpty)
@@ -364,7 +352,6 @@ final class RemoteSubtitleBestMatchTests: XCTestCase {
         XCTAssertTrue(RemoteSubtitle.nameSuggestsHearingImpaired("Show S01E01 [HI]"))
         XCTAssertTrue(RemoteSubtitle.nameSuggestsHearingImpaired("Episode (hearing impaired)"))
         XCTAssertTrue(RemoteSubtitle.nameSuggestsHearingImpaired("english-cc"))
-        // Must NOT false-positive on substrings.
         XCTAssertFalse(RemoteSubtitle.nameSuggestsHearingImpaired("Hindi"))
         XCTAssertFalse(RemoteSubtitle.nameSuggestsHearingImpaired("Ghibli.eng.srt"))
         XCTAssertFalse(RemoteSubtitle.nameSuggestsHearingImpaired("Chino"))
@@ -391,8 +378,6 @@ final class SubtitleBehaviorTests: XCTestCase {
     }
 
     func testLegacyCaptionSettingsMigratesIntoSplitModels() throws {
-        // A blob persisted by an older build under the legacy CaptionSettings
-        // shape, carrying both appearance and behaviour fields.
         let legacyJSON = """
         {"fontScale":1.5,"textColor":{"red":1,"green":1,"blue":1,"alpha":1},
         "backgroundColor":{"red":0,"green":0,"blue":0,"alpha":0.5},
@@ -402,15 +387,11 @@ final class SubtitleBehaviorTests: XCTestCase {
         """
         let legacy = try JSONDecoder().decode(LegacyCaptionSettings.self, from: Data(legacyJSON.utf8))
 
-        // Behaviour half of the migration.
         let behavior = SubtitleBehavior(from: legacy)
         XCTAssertTrue(behavior.autoDownloadSubtitles)
         XCTAssertEqual(behavior.subtitleMode, .forcedOnly)
         XCTAssertEqual(behavior.preferredSubtitleLanguage, "fr")
 
-        // Appearance half of the migration. The legacy `.uniform` edge folds
-        // into the single Outline (border) control (see SubtitleStyle), so the
-        // migrated style carries the outline via `border`, not the edge.
         let style = SubtitleStyle(from: legacy)
         XCTAssertEqual(style.fontScale, 1.5)
         XCTAssertEqual(style.edge.style, .none)
@@ -419,10 +400,8 @@ final class SubtitleBehaviorTests: XCTestCase {
     }
 
     func testLegacyFollowSystemStyleNormalizesToPlozzRendering() throws {
-        // The old flag was honoured only on the AVPlayer path and is ignored by
-        // Plozz's own overlay renderer, so migration deliberately normalises it to
-        // `false` (Plozz owns subtitle appearance everywhere) rather than carrying
-        // a legacy `true` that would render inconsistently across the two paths.
+        // Only AVPlayer honors the legacy flag, so preserving true would make subtitle
+        // appearance depend on the renderer.
         let legacyJSON = """
         {"fontScale":1.0,"textColor":{"red":1,"green":1,"blue":1,"alpha":1},
         "backgroundColor":{"red":0,"green":0,"blue":0,"alpha":0.5},
@@ -434,8 +413,6 @@ final class SubtitleBehaviorTests: XCTestCase {
     }
 
     func testLegacyDecodeFallsBackForMissingBehaviourFields() throws {
-        // JSON persisted before the subtitle behaviour fields existed: only the
-        // old appearance keys are present, so behaviour must fall back to defaults.
         let legacyJSON = """
         {"fontScale":1.5,"textColor":{"red":1,"green":1,"blue":1,"alpha":1},
         "backgroundColor":{"red":0,"green":0,"blue":0,"alpha":0.5},

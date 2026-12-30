@@ -3,10 +3,6 @@ import CoreModels
 import Synchronization
 @testable import FeatureHome
 
-/// Verifies the unmerged Home aggregation: global Continue Watching / Watchlist
-/// stay at the top, the full inventory feeds the Libraries tiles, and only the
-/// per-library rows the user **opted in** (Recently Added / discovery hubs) build
-/// a block — Home stays lean by default.
 @MainActor
 final class HomeAggregatorUnmergedTests: XCTestCase {
     func testTopShelfDoesNotExportProfileLaunchCacheBeforeLiveViewerLoad() async {
@@ -168,7 +164,6 @@ final class HomeAggregatorUnmergedTests: XCTestCase {
     }
 
 
-    /// Enables the given per-library row kinds for `libraryKey` on top of a base.
     private func vis(_ rows: [(String, LibraryHomeRowKind)],
                      merge: Bool = false,
                      disabled: Set<String> = [],
@@ -185,7 +180,6 @@ final class HomeAggregatorUnmergedTests: XCTestCase {
             hubsByLibrary: ["L1": [LibrarySection(id: "genre", title: "More in Drama", style: .poster, items: [item("h1")])]]
         )
         let accounts = [resolved("acct", provider: stub)]
-        // L1 opts into both rows; L2 opts into Recently Added only.
         let visibility = vis([
             ("acct:L1", .recentlyAdded), ("acct:L1", .hubs),
             ("acct:L2", .recentlyAdded)
@@ -194,16 +188,11 @@ final class HomeAggregatorUnmergedTests: XCTestCase {
         let content = await HomeAggregator().unmergedContent(from: accounts, visibility: visibility)
 
         XCTAssertEqual(content.librarySections.map(\.library.key), ["acct:L1", "acct:L2"])
-        // L1: Recently Added (titled per-library) + the discovery hub. No per-library
-        // Continue Watching — that's always the single global row.
         XCTAssertEqual(content.librarySections[0].sections.map(\.title),
                        ["Recently Added in Movies", "More in Drama"])
-        // L2: just its opted-in Recently Added row.
         XCTAssertEqual(content.librarySections[1].sections.map(\.title),
                        ["Recently Added in Shows"])
-        // Items tagged with the owning account for routing.
         XCTAssertEqual(content.librarySections[0].sections[0].items.first?.sourceAccountID, "acct")
-        // Full inventory still available for the Libraries tiles.
         XCTAssertEqual(content.libraries.map(\.library.id), ["L1", "L2"])
     }
 
@@ -214,7 +203,6 @@ final class HomeAggregatorUnmergedTests: XCTestCase {
         )
         let accounts = [resolved("acct", provider: stub)]
 
-        // Default: nothing opted in → lean Home (tiles only, no row blocks).
         let content = await HomeAggregator().unmergedContent(from: accounts, visibility: HomeLibraryVisibility(mergeLibrariesOnHome: false))
 
         XCTAssertTrue(content.librarySections.isEmpty, "No rows opted in → no per-library blocks")
@@ -267,7 +255,6 @@ final class HomeAggregatorUnmergedTests: XCTestCase {
             hubsByLibrary: ["L1": [LibrarySection(id: "genre", title: "More in Drama", style: .poster, items: [item("h1")])]]
         )
         let accounts = [resolved("acct", provider: stub)]
-        // Opt into hubs ONLY — Recently Added must not appear or be fetched.
         let visibility = vis([("acct:L1", .hubs)])
 
         let content = await HomeAggregator().unmergedContent(from: accounts, visibility: visibility)
@@ -282,7 +269,6 @@ final class HomeAggregatorUnmergedTests: XCTestCase {
             itemsByContainer: ["L1": [item("m1")]]
         )
         let accounts = [resolved("acct", provider: stub)]
-        // Row opted in, but the library is disabled app-wide → excluded.
         let visibility = vis([("acct:L1", .recentlyAdded)], disabled: ["acct:L1"])
 
         let content = await HomeAggregator().unmergedContent(from: accounts, visibility: visibility)
@@ -330,8 +316,6 @@ final class HomeAggregatorUnmergedTests: XCTestCase {
             itemsByContainer: ["L1": [item("m1")]]
         )
         let accounts = [resolved("acct", provider: stub)]
-        // Nothing opted into per-library rows, but the global Recently Added feed
-        // must still be carried so the (checked) global row can render.
         let content = await HomeAggregator().unmergedContent(from: accounts, visibility: HomeLibraryVisibility(mergeLibrariesOnHome: false))
 
         XCTAssertEqual(content.latest.map(\.id), ["newMovie"],
@@ -675,7 +659,6 @@ final class HomeAggregatorUnmergedTests: XCTestCase {
             itemsByContainer: ["L1": [item("m1")], "M1": [item("album1")]]
         )
         let accounts = [resolved("acct", provider: stub)]
-        // Even if the user somehow opted a music row in, music never sections.
         let visibility = vis([("acct:L1", .recentlyAdded), ("acct:M1", .recentlyAdded)])
 
         let content = await HomeAggregator().unmergedContent(from: accounts, visibility: visibility)
@@ -706,10 +689,6 @@ final class HomeAggregatorUnmergedTests: XCTestCase {
     // MARK: - In-place mutations reach the unmerged per-library rows
 
     func testApplyWatchedStateAlsoUpdatesUnmergedLibraryRows() async {
-        // Regression: marking a title watched must update its card in the unmerged
-        // per-library row too, not just the global rows — otherwise the same title
-        // reads watched in the global "Recently Added" but unwatched in "Recently
-        // Added in Movies" on the same screen until relaunch.
         let stub = UnmergedStub(
             libraries: [lib("L1", "Movies", .movie)],
             itemsByContainer: ["L1": [item("m1")]]
@@ -774,8 +753,6 @@ private final class UnmergedStub: MediaProvider, @unchecked Sendable {
     var continueWatchingScopes: [[String]?] { scopedCalls.withLock { $0 } }
     private let nextUpCalls = Mutex<[String]>([])
     var nextUpRequests: [String] { nextUpCalls.withLock { $0 } }
-    /// Whether `items(in:)` (Recently Added) was requested — lets a test prove a
-    /// non-opted-in row is never fetched.
     private(set) var itemsRequested = false
     private let hubCalls = Mutex(0)
     var hubsRequested: Bool { hubCalls.withLock { $0 > 0 } }

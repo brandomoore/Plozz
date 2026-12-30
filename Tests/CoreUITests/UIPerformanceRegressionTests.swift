@@ -6,8 +6,6 @@ import SwiftUI
 import UIKit
 import XCTest
 
-/// Regression coverage for the tvOS Home/Showcase navigation UI (NEON point 4)
-/// and the season chip backing (NEON point 5) that live in CoreUI.
 @MainActor
 final class UIPerformanceRegressionTests: XCTestCase {
     // MARK: - Poster update gating
@@ -102,10 +100,6 @@ final class UIPerformanceRegressionTests: XCTestCase {
     func testOnlyTheSelectedSeasonChipMountsAGlassBacking() throws {
         XCTAssertTrue(PlozzSeasonTabStyle.mountsBasePill(isSelected: true))
         XCTAssertFalse(PlozzSeasonTabStyle.mountsBasePill(isSelected: false))
-        // A hosted layer census cannot tell the two apart: SwiftUI materializes
-        // no layers for the old zero-opacity glass in an offscreen window, so
-        // the census passed with the fix reverted. The predicate above is the
-        // single switch `TabBody.pill` mounts `basePill` behind.
     }
 
     // MARK: - Hosting helpers
@@ -174,8 +168,6 @@ private struct PosterHarness: View {
         NativeTVPoster(
             image: nil, treatment: .original, aspectRatio: 2.0 / 3.0, fallbackWidth: 200,
             title: .content("Poster"), subtitle: nil,
-            // The closure makes the overlay value incomparable, exactly like the
-            // production overlays, so only the gate can keep it from re-rendering.
             overlay: CountingOverlay(onBody: { state.overlayBodies += 1 }, label: tokenFollowsTick ? "\(tick)" : "stable"),
             overlayContentToken: tokenFollowsTick ? NativePosterOverlayContentToken(tick) : token,
             focus: $focused, action: {}

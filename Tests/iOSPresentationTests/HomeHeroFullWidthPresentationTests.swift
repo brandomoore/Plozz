@@ -53,8 +53,6 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
             ) { window, host in
                 host.rootView = AnyView(picture { _ in
                     guard rebuilt == nil else { return }
-                    // Capture the replacement synchronously, before the full-quality
-                    // await can finish. This is the carousel's landing-frame boundary.
                     rebuilt = ImageRenderer(content: picture()).uiImage
                 })
                 let deadline = ContinuousClock.now + .seconds(3)
@@ -470,7 +468,6 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
                                 XCTAssertGreaterThan(bounds.height, 25)
                                 XCTAssertLessThan(bounds.height, 28)
                                 XCTAssertLessThan(bounds.width, bounds.height * 0.4)
-                                // The native hover highlight must not leave a permanent pill.
                                 XCTAssertEqual(try pixel(image, at: CGPoint(x: centerX, y: 335))[0], 0)
                             } else {
                                 XCTAssertNil(ink, "Only a multi-title Mac hero should have paging arrows.")
@@ -1399,7 +1396,6 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
 
     func testDetailArtworkKeepsItsCropWhileItsNavigationFrameMoves() async throws {
         let item = try await artworkItem(marksSides: true)
-        // Measure page translation, not a cold artwork reveal in the reference frame.
         let url = try XCTUnwrap(item.backdropURL)
         let resolved = await ArtworkImageCache.shared.image(for: url, variant: .heroBackdrop)
         let handoff = try XCTUnwrap(resolved)
@@ -1864,7 +1860,6 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
-        // An auto-advancing hero's dwell gauge is never at rest.
         if autoAdvanceSeconds == nil { try await waitForHostedLayout(window) }
         try await exercise(window, host)
     }
@@ -1951,7 +1946,6 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
             ))
             context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
         }
-        // Below the status controls, above hero text, and outside the rail's buttons.
         for x in [CGFloat(3), image.size.width - 3] {
             let y = image.size.height * 0.32
             let offset = (Int(y * image.scale) * cgImage.width + Int(x * image.scale)) * 4

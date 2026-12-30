@@ -3,11 +3,6 @@ import XCTest
 import CoreModels
 @testable import FeaturePlayback
 
-/// Guardrail tests for the offline-download playback hook
-/// (`PlayerViewModel.applyingOfflineRewrite`): when a completed local copy exists
-/// the request must be rewritten to the local file in the field BOTH engines read,
-/// route to the SAME engine a normal local play of that file would, and when NO
-/// local copy exists it must be a strict, byte-identical no-op.
 final class OfflineRequestRewriteTests: XCTestCase {
 
     private func localURL() -> URL {
@@ -46,9 +41,6 @@ final class OfflineRequestRewriteTests: XCTestCase {
 
         let rewritten = PlayerViewModel.applyingOfflineRewrite(to: request, localURL: localURL())
 
-        // Correct field: the local file lands in the legacy `streamURL` field that
-        // BOTH engines consume for a direct file; every network/managed source is
-        // cleared and it is a non-manifest direct play.
         XCTAssertEqual(rewritten.streamURL, localURL())
         XCTAssertNil(rewritten.playbackSource)
         XCTAssertNil(rewritten.originalFileSource)
@@ -62,7 +54,6 @@ final class OfflineRequestRewriteTests: XCTestCase {
 
     func testRewrittenRequestRoutesLikeANormalLocalPlay_native() throws {
         let item = MediaItem(id: "m1", title: "Movie", kind: .movie)
-        // A source with NO on-device-decode facts routes to the native engine.
         var networkRequest = PlaybackRequest(
             item: item, streamURL: URL(string: "https://example.test/movie.m3u8")!)
         networkRequest.playbackSource = .networkFile(try networkFileLocator())
@@ -70,15 +61,11 @@ final class OfflineRequestRewriteTests: XCTestCase {
         let rewritten = PlayerViewModel.applyingOfflineRewrite(to: networkRequest, localURL: localURL())
         let baseline = PlaybackRequest(item: item, streamURL: localURL())
 
-        // Same engine decision as constructing the local play directly.
         XCTAssertEqual(route(rewritten), route(baseline))
     }
 
     func testRewrittenRequestRoutesLikeANormalLocalPlay_onDeviceDecode() throws {
         let item = MediaItem(id: "m1", title: "Movie", kind: .movie)
-        // 10-bit H.264 forces the on-device (Plozzigen) engine; the rewrite must
-        // route identically to a direct local play carrying the same facts, with the
-        // file in the shared `streamURL` field the engine reads.
         let metadata = MediaSourceMetadata(
             container: "mkv",
             video: MediaSourceMetadata.VideoStream(codec: "h264", bitDepth: 10))

@@ -1210,7 +1210,6 @@ final class IPTVIntegrationTests: XCTestCase {
         XCTAssertEqual(downloads, [], "A saved guide that answered is neither re-read nor downloaded")
         XCTAssertFalse(IPTVFixture.state.requests.contains { $0.url?.path == "/prefix/xmltv.php" })
 
-        // An explicit refresh without a usable saved guide downloads the batch.
         await provider.invalidateLiveTVGuideCache()
         await index.forget()
         _ = try await provider.liveTVGuide(channelIDs: ["live:10", "live:11"], from: from, to: to)
@@ -1382,7 +1381,6 @@ final class IPTVIntegrationTests: XCTestCase {
         func lineupRequests() -> Int {
             IPTVFixture.state.requests.filter { $0.url?.query?.contains("action=get_live_streams") == true }.count
         }
-        // An interval of zero makes the saved lineup due at once.
         let due = try await makeXtreamGuideProvider(guideIndex: SavedGuideIndex(saved: nil, updateInterval: 0)) {
             _, _, _, _, _ in []
         }
@@ -1603,7 +1601,6 @@ final class IPTVIntegrationTests: XCTestCase {
     func testUnsavedGuideIndexDownloadsBatchBeforeNativeListings() async throws {
         IPTVFixture.state.handler = { request in
             if request.url?.path == "/prefix/xmltv.php" {
-                // The whole guide is requested first.
                 return (200, [:], Data("<tv/>".utf8))
             }
             return try Self.xtream(request)
@@ -1707,7 +1704,6 @@ final class IPTVIntegrationTests: XCTestCase {
                 )
                 XCTFail("An incomplete batch must retain its failure.")
             } catch where status == 401 || status == 403 {
-                // Access denial must reach the guide owner, never as a partial answer.
                 XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied)
             } catch {
                 let partial = try XCTUnwrap(error as? ServerLiveTVPartialGuideError, "HTTP \(status): \(error)")
@@ -1762,7 +1758,6 @@ final class IPTVIntegrationTests: XCTestCase {
         XCTAssertEqual(first.first?.groups, ["News"])
         await provider.teardown()
 
-        // Make every sealed live record unreadable: only the saved lineup can answer now.
         let files = try FileManager.default.subpathsOfDirectory(atPath: root.path).filter { $0.hasSuffix(".sqlite") }
         let path = root.appendingPathComponent(try XCTUnwrap(files.first)).path
         XCTAssertEqual(files.count, 1)
@@ -2438,7 +2433,6 @@ final class IPTVIntegrationTests: XCTestCase {
             let first = try makeClient()
             let catalog = await first.catalog
             try catalog.setState(IPTVClient.guideBackoffStateKey, raw)
-            // A non-overload failure does not clear valid state, so nil proves removal on read.
             IPTVFixture.state.handler = { _ in (401, [:], Data()) }
             let reopened = try makeClient()
             let count = IPTVFixture.state.requests.count
@@ -2508,7 +2502,6 @@ final class IPTVIntegrationTests: XCTestCase {
                     XCTAssertGreaterThanOrEqual(saved.deadline, before + minimumDelay)
                     XCTAssertLessThanOrEqual(saved.deadline, after + maximumDelay)
 
-                    // The in-memory refusal must preserve the original error kind too.
                     do {
                         try await requestGuide(first)
                         XCTFail("In-memory backoff must prevent an early retry")
@@ -2539,7 +2532,6 @@ final class IPTVIntegrationTests: XCTestCase {
         let (url, makeClient) = try backoffClients()
         let first = try makeClient()
         let catalog = await first.catalog
-        // Model one hour elapsed since a two-hour grant, well beyond the old five-minute fallback.
         let raw = String(decoding: try JSONSerialization.data(withJSONObject: [
             "deadline": Date().addingTimeInterval(3_600).timeIntervalSince1970,
             "failures": 1, "status": 503, "grantedDelay": 7_200
@@ -2925,7 +2917,8 @@ final class IPTVIntegrationTests: XCTestCase {
             defer { session.invalidateAndCancel() }
             let (first, _) = try await session.data(from: url)
             let (second, _) = try await session.data(from: url)
-            // AVPlayer fails a live playlist whose MEDIA-SEQUENCE entries change URL between refreshes.
+            // AVPlayer can fail a live playlist if the URL for a given media sequence
+            // number changes between refreshes.
             XCTAssertEqual(String(decoding: first, as: UTF8.self), String(decoding: second, as: UTF8.self))
             let lines = String(decoding: first, as: UTF8.self).split(separator: "\n").filter { $0.hasPrefix("http") }
             XCTAssertEqual(Set(lines).count, 2)

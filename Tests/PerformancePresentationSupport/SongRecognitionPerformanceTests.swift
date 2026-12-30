@@ -166,7 +166,6 @@ final class SongRecognitionPerformanceTests: XCTestCase {
                     return .ended
                 }
                 return await SongRecognizer.watch(stream, makeSession: {
-                    // This exact catalog was validated above; a fresh session owns each copy.
                     let session = SHSession(catalog: try! SHCustomCatalog(dataRepresentation: catalogData))
                     stats.track(session)
                     return session

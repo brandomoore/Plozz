@@ -41,7 +41,6 @@ final class NativeCollectionCoverTests: XCTestCase {
                     source: source, key: key, environment: environment
                 )
                 try assertFilled(try XCTUnwrap(asynchronous?.cgImage))
-                // A different scale exercises the synchronous route instead of reusing the cached image.
                 let synchronous = NativeLibraryPosterBitmap.image(
                     source: source,
                     key: .init(image: source, presentation: presentation, size: outputSize, scale: 2),

@@ -43,8 +43,6 @@ final class LiveSeekableWindowTests: XCTestCase {
 
     @MainActor
     func testGoLiveOnlyWhenTheViewerIsActuallyBehind() {
-        // A channel nobody touched: HLS's normal delay swings as segments land,
-        // and none of it counts as being behind.
         for behind in [0.5, 3, 6, 9, 18, 24] as [TimeInterval] {
             XCTAssertFalse(LiveChannelPlayerModel.isBehindLive(behind, timeShifted: false), "\(behind)s")
         }

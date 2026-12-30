@@ -112,7 +112,6 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             let revision = ContinuousClock.now
             NotificationCenter.default.post(name: .watchlistIntentDidChange, object: nil)
             try await Fixture.waitUntil { runtime.completedKey?.watchlistMembershipRevision == 1 }
-            // Neighbor prefetch also enriches metadata, but only curation asks for hero artwork.
             XCTAssertEqual(metadata.artworkRequests.map(\.id).sorted(), [item.id, second.id].sorted())
             let firstRequest = try XCTUnwrap(metadata.artworkRequests.first)
             XCTAssertGreaterThanOrEqual(revision.duration(to: firstRequest.time), .milliseconds(800))
@@ -198,7 +197,6 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             card.sendActions(for: .primaryActionTriggered)
         }
         XCTAssertEqual(selections, [1, 2, 3], "A retained card must route through the latest Home callbacks.")
-        // Replacing the outer host forwards its environment even to identical shelves.
         XCTAssertEqual(fits, beforeRehost, "Shell updates must not remeasure unchanged shelves.")
         let beforeEdit = updates
         visibility.setHomeRowName("New titles", for: .global(.recentlyAdded))
@@ -222,10 +220,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         try await fixture.prepareFocus()
         let first = try fixture.poster(named: "Layout 0-0")
         let second = try fixture.poster(named: "Layout 1-0")
-        // The rows-only layout first releases its entry reservation on focus.
         try await Fixture.waitUntil { second.isEnabled && second.canBecomeFocused }
-        // UIKit may forward the environment to every host. Count the actual
-        // content builders and action discovery, not representable callbacks.
         fixture.probe.builtRows.removeAll()
         fixture.state.handler?.items.removeAll()
         var row = fixture.state.rows[1]
@@ -537,8 +532,6 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             if sample.nestingDepth > 0 { reentrantCalls += 1 }
         }
 
-        // Durations are inclusive host-call time, not independent work to sum
-        // across nesting. Reentrant calls are reported explicitly.
         var counters: [String: Int] {
             [
                 "motionSizeThatFitsCalls": rowCalls + columnCalls + maskCalls,
@@ -663,8 +656,6 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         }
     }
 
-    /// Pass through the production row's proposal/result unchanged. This counts
-    /// inner SwiftUI row queries, not all calls to the outer representable.
     private struct MeasuredRow: Layout {
         let probe: Probe
         let id: String
@@ -709,8 +700,6 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
                     leadingInset: environment.plozzNavigationContentInset
                 )
             } else {
-                // Read the scope identity only, never its observable properties:
-                // the measurement view must not create another artwork consumer.
                 probe.artwork = environment.heroArtworkDisplayState
                 probe.ambient = environment.ambientBackdropModel
             }
@@ -879,7 +868,6 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             XCTAssertGreaterThan(probe.fitting.rowCalls, 0, "The scoped hook must see the production row hosts.")
             XCTAssertGreaterThan(probe.fitting.columnCalls, 0)
             XCTAssertGreaterThan(probe.fitting.maskCalls, 0)
-            // Warm both ambient keys, including their deliberate 180 ms first-use delay.
             _ = try await adopt(0)
             let redPixel = try pixel(at: CGPoint(x: 1700, y: 220))
             _ = try await adopt(1)
@@ -889,9 +877,6 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(950))
         }
 
-        /// Cold view graph with already-decoded artwork, not a cold network or
-        /// four-minute provider refresh. The interval includes initial layout
-        /// and automatic renderer publication, unlike the settled-artwork probe.
         func remountAndWaitForArtwork() async throws -> Int {
             let previousArtwork = probe.artwork
             probe.artwork?.release(owner: owner)
@@ -935,13 +920,9 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             withObservationTracking { _ = display.displayed } onChange: {
                 MainActor.assumeIsolated { publications.count += 1 }
             }
-            // The sampler clears its previous answer first; count the eventual
-            // matching answer below rather than mistaking that reset for work done.
             withObservationTracking { _ = ambient.colors } onChange: {
                 MainActor.assumeIsolated { palettes.count += 1 }
             }
-            // Exactly the existing same-slide bitmap adoption/report boundary.
-            // No rootView replacement, focus move, or row mutation is timed here.
             backdrop?.frontImage = next.image
             reporter?.publish(next, itemID: itemID)
             try await Task.sleep(for: .milliseconds(1))
@@ -1020,8 +1001,6 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             let dark = try pixel(at: point)
             XCTAssertEqual(firstPortrait.convert(firstPortrait.bounds, to: window), visible)
             XCTAssertTrue(focusSystem.focusedItem === middlePortrait)
-            // PinnedSidebarFeather deliberately retains only 10% beneath the
-            // icons. Subtract the same background instead of requiring opacity.
             XCTAssertEqual(Double(white[0] - dark[0]), 255 * 0.1, accuracy: 5,
                            "The overscan gutter must paint the real bitmap through the 10% sidebar feather.")
         }

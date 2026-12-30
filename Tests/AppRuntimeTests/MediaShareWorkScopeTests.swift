@@ -132,7 +132,6 @@ final class MediaShareWorkScopeTests: XCTestCase {
         XCTAssertTrue(arrived)
         state.active = ["share"]
         state.authorized = false
-        // Membership changed, but the locked profile still has no eligible work.
         for _ in 0..<100 { await Task.yield() }
         state.authorized = true
         arrived = await recorder.waitForCount(5)

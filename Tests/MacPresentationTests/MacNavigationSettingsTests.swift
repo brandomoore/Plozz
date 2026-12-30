@@ -268,8 +268,6 @@ final class MacNavigationSettingsTests: XCTestCase {
         let content = try XCTUnwrap(window.contentView)
         let button = NSButton(frame: .init(x: 30, y: 110, width: 40, height: 30))
         content.addSubview(button)
-        // Recreate the titlebar configuration where hitting content walks
-        // through the overlapping accessory again before reaching the button.
         let spacer = MacSidebarToolbarInset.SpacerView(frame: .init(x: 20, y: 100, width: 300, height: 52))
         content.addSubview(spacer)
         let search = NSSearchField(frame: .init(x: 100, y: 10, width: 180, height: 30))
@@ -366,7 +364,6 @@ final class MacNavigationSettingsTests: XCTestCase {
             Label("Home", systemImage: "house")
             Label("Search", systemImage: "magnifyingglass")
         }.listStyle(.sidebar).padding(.top, MacSidebarHeader.height)
-        // Force a real difference between the window and the usable detail width.
         let inset: CGFloat = 12
         var cardWidth: CGFloat?
         let splitView = MacSidebarSplit(presentation: sidebar, navigation: navigation) {
@@ -574,8 +571,6 @@ final class MacNavigationSettingsTests: XCTestCase {
         }
         try await waitForLayout { find(NSTableView.self, in: host)?.selectedRow == 0 }
         let split = try XCTUnwrap(find(NSSplitView.self, in: host))
-        // macOS extends the detail container under the pinned column. Measure the
-        // rendered second title instead: it stays clear of the overlay in both states.
         let pinned = try await renderedPoint("The Crossing", in: host, capture: "Sidebar-Pinned")
         let pinnedTable = try XCTUnwrap(find(NSTableView.self, in: split))
         let pinnedWidth = pinnedTable.bounds.width
@@ -783,7 +778,6 @@ final class MacNavigationSettingsTests: XCTestCase {
         window.ignoresMouseEvents = false
         window.alphaValue = 1
         window.makeKeyAndOrderFront(nil)
-        // The scene can restore a hidden sidebar from the last app session.
         while find(NSSplitView.self, in: host)?.arrangedSubviews.count != 2, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -816,7 +810,6 @@ final class MacNavigationSettingsTests: XCTestCase {
         let host = NSHostingView(rootView: MacBrowser(library: root).environment(session)
             .defaultAppStorage(defaults).environment(\._accessibilityReduceMotion, false))
         let window = offscreenWindow(size: .init(width: 1040, height: 680))
-        // Keep the offscreen window composited to observe intermediate row positions.
         window.alphaValue = 1
         host.sizingOptions = []
         window.contentView = host

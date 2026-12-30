@@ -133,9 +133,6 @@ final class SessionStateMachineTests: XCTestCase {
     }
 
     func testFirstRunAuthDetoursThroughProfileSetup() {
-        // First-ever account: auth success routes into the one-time profile
-        // setup (confirm → appearance pickers), not straight to the app. Profiles are
-        // always on, so there is no opt-out prompt in between.
         var m = SessionStateMachine(state: .onboarding(.authenticating(server), canReturnToApp: false))
         m.apply(.accountAuthenticatedNeedsProfile)
         XCTAssertEqual(m.state, .onboarding(.confirmProfile, canReturnToApp: true))
@@ -150,8 +147,6 @@ final class SessionStateMachineTests: XCTestCase {
     }
 
     func testPlexUserSelectionThenFirstRunProfileSetup() {
-        // Plex with 2+ Home users on first run: pick the Plex user, then confirm
-        // the seeded profile.
         var m = SessionStateMachine(state: .onboarding(.authenticating(server), canReturnToApp: false))
         m.apply(.plexUserSelectionRequired)
         XCTAssertEqual(m.state, .onboarding(.selectPlexUser, canReturnToApp: true))
@@ -191,8 +186,6 @@ final class SessionStateMachineTests: XCTestCase {
     }
 
     func testPlexUserSelectionOnLaterAddReturnsToApp() {
-        // Plex with 2+ Home users added later (not first run): pick the user,
-        // then straight back to the app — no profile-setup detour.
         var m = SessionStateMachine(state: .onboarding(.authenticating(server), canReturnToApp: true))
         m.apply(.plexUserSelectionRequired)
         XCTAssertEqual(m.state, .onboarding(.selectPlexUser, canReturnToApp: true))
@@ -201,8 +194,6 @@ final class SessionStateMachineTests: XCTestCase {
     }
 
     func testAddAnotherAccountNeverShowsProfileSetup() {
-        // Adding a server later uses the plain `.accountAuthenticated` event and
-        // must not detour through the profile-setup sub-flow.
         var m = SessionStateMachine(state: .onboarding(.authenticating(server), canReturnToApp: true))
         m.apply(.accountAuthenticated)
         XCTAssertEqual(m.state, .ready)
@@ -221,9 +212,6 @@ final class SessionStateMachineTests: XCTestCase {
     }
 
     func testCancelQuickConnectWhenAddingReturnsToPickerNotApp() {
-        // Cancelling the Quick Connect step while adding another account steps
-        // back to the picker (preserving return-to-app), rather than jumping to
-        // the Home screen.
         var m = SessionStateMachine(state: .onboarding(.authenticating(server), canReturnToApp: true))
         m.apply(.cancelOnboarding)
         XCTAssertEqual(m.state, .onboarding(.selectingServer, canReturnToApp: true))

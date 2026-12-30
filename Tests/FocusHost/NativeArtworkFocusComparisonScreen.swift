@@ -66,7 +66,6 @@ final class NativeArtworkFocusComparisonController: UIViewController {
             ).addClip()
             pattern.draw(in: CGRect(origin: .zero, size: artworkSize))
         }
-        // Freeze overlay chrome to isolate native motion; a real card must also handle content updates.
         let compositedImage = composite(image, focused: false)
         for variant in Variant.allCases {
             let control: TVLockupView
@@ -166,7 +165,6 @@ final class NativeArtworkFocusComparisonController: UIViewController {
     }
 
     private func fill(_ child: UIView, in parent: UIView) {
-        // TVUIKit owns these animated bounds; do not feed hosted intrinsic sizes back into them.
         child.frame = parent.bounds
         child.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     }

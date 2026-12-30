@@ -5,7 +5,6 @@ import EnginePlozzigen
 import SwiftUI
 import UIKit
 
-/// A credential-free direct stream supplied by a short-lived lab relay.
 struct StreamSyncProbe: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
         guard let address = ProcessInfo.processInfo.environment["PLOZZ_SYNC_STREAM"],
@@ -116,7 +115,6 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
         return player
     }
 
-    // Sample just the transparent subtitle host, never the movie or controls.
     private static func inkCount(_ view: UIView) -> Int? {
         guard !view.bounds.isEmpty else { return nil }
         let width = 240, height = 135
@@ -131,7 +129,6 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
         }
     }
 
-    /// Video frame PTS relative to the item's presentation clock, not HDMI audio latency.
     @MainActor
     private final class FrameClock {
         private weak var item: AVPlayerItem?

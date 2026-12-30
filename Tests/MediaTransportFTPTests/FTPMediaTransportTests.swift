@@ -4,10 +4,6 @@ import MediaTransportCore
 @testable import MediaTransportFTP
 import XCTest
 
-/// Hermetic coverage for the FTP adapter/filesystem/byte-source composition,
-/// driven through an in-memory ``FakeFTPServer`` (no socket) — the FTP analogue
-/// of the WebDAV stub-URLProtocol and SMB fake-backend tests. The real
-/// `NWConnection` engine is exercised separately (integration), like SMB's.
 final class FTPMediaTransportTests: XCTestCase {
     private let revision = CredentialRevision()
 
@@ -198,8 +194,6 @@ final class FTPMediaTransportTests: XCTestCase {
     }
 
     func testExplicitTLSRejectedByNetworkBackend() async throws {
-        // The real backend rejects explicit FTPS before opening any socket, so
-        // this is hermetic (no network).
         let endpoint = try MediaTransportEndpointIdentity(
             transportIdentifier: "ftps",
             host: "nas.example.com",
@@ -299,7 +293,6 @@ final class FTPMediaTransportTests: XCTestCase {
         XCTAssertEqual(head, payload.subdata(in: 0..<10))
         let mid = try await cursor.read(at: 500, length: 20)
         XCTAssertEqual(mid, payload.subdata(in: 500..<520))
-        // Read past EOF returns empty (normal AVIO end-of-stream probe).
         let tail = try await cursor.read(at: 1000, length: 16)
         XCTAssertTrue(tail.isEmpty)
         cursor.close()
@@ -314,7 +307,6 @@ final class FTPMediaTransportTests: XCTestCase {
         let session = try await adapter.connect(for: try makeKey())
 
         do {
-            // Locator claims a different size than the server currently reports.
             _ = try await session.fileSystem.openSource(
                 for: try locator(relativePath: "movie.mkv", size: 999, modifiedAt: now)
             )
@@ -369,7 +361,6 @@ final class FTPMediaTransportTests: XCTestCase {
         let adapter = makeAdapter(server: server)
         let session = try await adapter.connect(for: try makeKey())
 
-        // Honest capability: no REST → list-but-not-seekable (fail-closed).
         let probe = try await session.fileSystem.probe()
         XCTAssertEqual(probe.capabilities.byteRangeBehavior, .bounded)
     }

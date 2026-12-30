@@ -1,10 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Covers the per-profile "resume rewind" setting: the `ResumeRewindInterval`
-/// enum + its `applied(to:)` maths, `PlaybackSettings` defaults, round-tripping,
-/// upgrade-safe decoding when the field is absent from older payloads, and
-/// per-profile independence.
 final class ResumeRewindSettingsTests: XCTestCase {
 
     private func makeDefaults() -> (UserDefaults, String) {
@@ -85,7 +81,6 @@ final class ResumeRewindSettingsTests: XCTestCase {
                        "60s is the largest preset")
     }
 
-    /// The non-uniform "dial-in" ladder: 1s steps to 10, 5s steps to 30, 15s to 60.
     func testPresetLadderProgression() {
         XCTAssertEqual(
             ResumeRewindInterval.allCases.map(\.rawValue),
@@ -115,11 +110,8 @@ final class ResumeRewindSettingsTests: XCTestCase {
         XCTAssertEqual(ResumeRewindInterval.off.effectDescription, "Rewind on resume is off.")
     }
 
-    /// One resource with the count as an argument, so the singular form lives in
-    /// the catalog's plural variations rather than in a Swift branch. The
-    /// assertions build the resource the same way instead of comparing rendered
-    /// English: the test host has no catalog, so rendering here would only ever
-    /// produce the "other" wording.
+    /// The test host has no plural catalog, so rendering the resource always selects the other
+    /// form, even for one.
     func testEffectDescriptionForEachRewind() {
         XCTAssertEqual(ResumeRewindInterval.one.effectDescription,
                        "Media will resume \(1) seconds earlier.")
@@ -146,14 +138,11 @@ final class ResumeRewindSettingsTests: XCTestCase {
     }
 
     func testStartOverPositionIsNeverRewound() {
-        // A non-positive base ("start over" / fresh start) is returned unchanged so
-        // the nudge never pushes below the beginning.
         XCTAssertEqual(ResumeRewindInterval.five.applied(to: 0), 0)
         XCTAssertEqual(ResumeRewindInterval.ten.applied(to: -5), -5)
     }
 
     func testResumeSmallerThanRewindClampsToZero() {
-        // A resume point closer to the start than the rewind simply starts over.
         XCTAssertEqual(ResumeRewindInterval.ten.applied(to: 3), 0)
         XCTAssertEqual(ResumeRewindInterval.five.applied(to: 5), 0)
     }
@@ -175,7 +164,6 @@ final class ResumeRewindSettingsTests: XCTestCase {
 
         let loaded = store.load()
         XCTAssertEqual(loaded.resumeRewindInterval, .thirty)
-        // Unrelated fields stay intact.
         XCTAssertEqual(loaded.skipForwardInterval, .ten)
         XCTAssertTrue(loaded.syncWatchAcrossServers)
     }
@@ -218,9 +206,7 @@ final class ResumeRewindSettingsTests: XCTestCase {
         guestSettings.resumeRewindInterval = .off
         guest.save(guestSettings)
 
-        // Guest opted out.
         XCTAssertEqual(guest.load().resumeRewindInterval, .off)
-        // Primary is unaffected (still the default).
         XCTAssertEqual(primary.load().resumeRewindInterval, .five)
     }
 

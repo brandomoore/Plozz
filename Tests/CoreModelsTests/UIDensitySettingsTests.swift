@@ -29,7 +29,6 @@ final class UIDensitySettingsStoreTests: XCTestCase {
         XCTAssertEqual(UIDensitySettingsStore(defaults: defaults).load(), .default)
     }
 
-    /// The primary profile (`namespace == nil`) keeps the legacy un-suffixed key.
     func testPrimaryProfileUsesLegacyKey() {
         let defaults = makeDefaults()
         defaults.set(UIDensity.spacious.rawValue, forKey: "com.plozz.uiDensity")
@@ -37,8 +36,6 @@ final class UIDensitySettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.load(), .spacious)
     }
 
-    /// A non-primary profile writes to `"<key>.<namespace>"` and is isolated from
-    /// both the primary profile and other namespaces.
     func testNamespaceIsolatesProfiles() {
         let defaults = makeDefaults()
         let primary = UIDensitySettingsStore(defaults: defaults, namespace: nil)
@@ -53,7 +50,6 @@ final class UIDensitySettingsStoreTests: XCTestCase {
         XCTAssertEqual(alice.load(), .extraLarge)
         XCTAssertEqual(bob.load(), .spacious)
 
-        // The namespaced profile uses the suffixed key, leaving the legacy key alone.
         XCTAssertEqual(defaults.string(forKey: "com.plozz.uiDensity.alice"), UIDensity.extraLarge.rawValue)
         XCTAssertEqual(defaults.string(forKey: "com.plozz.uiDensity"), UIDensity.compact.rawValue)
     }
@@ -67,8 +63,6 @@ final class UIDensitySettingsStoreTests: XCTestCase {
     }
 
     func testScaleAndColumnsRampMonotonically() {
-        // Higher density → larger scale and fewer poster columns. The settings
-        // ladder relies on this ordering being monotonic.
         let order: [UIDensity] = [.extraCompact, .compact, .standard, .spacious, .extraLarge]
         for (lhs, rhs) in zip(order, order.dropFirst()) {
             XCTAssertLessThan(lhs.scale, rhs.scale, "\(lhs) should scale smaller than \(rhs)")

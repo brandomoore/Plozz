@@ -10,8 +10,6 @@ import XCTest
 
 @testable import FeaturePlayback
 
-/// System-style matching draws Plozz's subtitles in the device's
-/// look: the device decides how text looks, Plozz still decides where it sits.
 @MainActor
 final class SystemCaptionAppearanceTests: XCTestCase {
     private let largeYellowOnBlackBox = SystemCaptionAppearance(

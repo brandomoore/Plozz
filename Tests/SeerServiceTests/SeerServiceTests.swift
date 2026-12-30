@@ -73,9 +73,6 @@ final class SeerMapperTests: XCTestCase {
     }
 
     func testMissingMediaInfoMapsToUnknownAvailability() {
-        // An untracked featured title (no mediaInfo) isn't owned and hasn't been
-        // requested — the hero must offer Request, so availability defaults to
-        // `.unknown` (requestable), never `nil` (which would read as a library item).
         let result = SeerDiscoverResult(id: 3, mediaType: "movie", title: "Untracked")
         XCTAssertEqual(SeerMapper.mediaItem(from: result)?.availability, .unknown)
     }
@@ -421,10 +418,6 @@ final class SeerMapperTests: XCTestCase {
 
 final class SeerConfigTests: XCTestCase {
     func testNormalizedBaseURLAddsSchemeAndStripsTrailingSlash() {
-        // Scheme-less input defaults to **http** (self-hosted LAN servers are
-        // virtually never TLS) plus Overseerr's default port 5055 — matching
-        // `ServerURLNormalizer`'s Jellyfin behavior, just with a different
-        // default port.
         XCTAssertEqual(SeerConfig.normalizedBaseURL(from: "requests.example.com")?.absoluteString, "http://requests.example.com:5055")
         XCTAssertEqual(SeerConfig.normalizedBaseURL(from: "192.168.68.71:5055")?.absoluteString, "http://192.168.68.71:5055")
         XCTAssertEqual(SeerConfig.normalizedBaseURL(from: "http://host:5055/")?.absoluteString, "http://host:5055")
@@ -572,7 +565,6 @@ final class SeerServiceTests: XCTestCase {
         let items = try await service.trending(limit: 5)
         XCTAssertEqual(items.map(\.id), ["seer:movie:10", "seer:series:12"])
         XCTAssertEqual(items.first?.availability, .available)
-        // Auth header injected; browse runs as ADMIN (no X-API-User).
         let sent = http.lastSent(pathSuffix: "/discover/trending")
         XCTAssertEqual(sent?.headers["X-Api-Key"], "KEY")
         XCTAssertNil(sent?.headers["X-API-User"], "Browse calls run as admin")
@@ -590,9 +582,6 @@ final class SeerServiceTests: XCTestCase {
 
     func testUsersFetchesAllPagesSortedByName() async throws {
         let http = SeerRecordingHTTPClient()
-        // Two pages (take=100 each). First page full-ish, second short → stop.
-        // The stub matches on path suffix only, so both /user calls return this
-        // page; assert the merge + sort, and that pagination terminates.
         http.stub(pathSuffix: "/user", json: """
         {"pageInfo":{"pages":1,"page":1,"results":2},"results":[
           {"id":3,"displayName":"Zoe","email":"z@x.com"},
@@ -604,7 +593,6 @@ final class SeerServiceTests: XCTestCase {
         XCTAssertEqual(users.map(\.name), ["Amy", "Zoe"], "Sorted by display name")
         XCTAssertEqual(users.map(\.id), [1, 3])
         XCTAssertTrue(users.allSatisfy { $0.serverIdentity == seerServerIdentity })
-        // Admin identity for the user list.
         XCTAssertNil(http.lastSent(pathSuffix: "/user")?.headers["X-API-User"])
     }
 
@@ -640,7 +628,6 @@ final class SeerServiceTests: XCTestCase {
             _ = try await fetch.value
             XCTFail("Expected stale paged user fetch to be cancelled")
         } catch is CancellationError {
-            // Expected.
         } catch {
             XCTFail("Expected CancellationError, got \(error)")
         }
@@ -873,7 +860,6 @@ final class SeerServiceTests: XCTestCase {
     }
 
     func testTVDBSeasonUsesEpisodeCoordinatesInsteadOfTheCountHeader() async {
-        // 3 Body Problem S1: real TVDB episode IDs, in Seerr 3.5.2's wire format.
         let ids = [9009579, 9931618, 9931619, 9931620, 9931621, 9931622, 9931623, 9931624]
         let episodes = ids.enumerated().map { index, id in
             #"{"id":\#(id),"seasonNumber":1,"episodeNumber":\#(index + 1),"showId":108545,"airDate":"2024-03-21"}"#
@@ -1376,8 +1362,6 @@ final class SeerServiceTests: XCTestCase {
 
     func testRequestAsMappedUserSendsHeaderAndOmitsServerDefaults() async throws {
         let http = SeerRecordingHTTPClient()
-        // Even if a radarr default exists, a mapped user must NOT seed it — let
-        // Overseerr apply that user's own defaults.
         http.stub(pathSuffix: "/service/radarr", json: """
         [{"id":1,"isDefault":true,"activeDirectory":"/movies","activeProfileId":4}]
         """)
@@ -1397,7 +1381,6 @@ final class SeerServiceTests: XCTestCase {
         XCTAssertNil(body?["serverId"], "Mapped user omits server so Overseerr uses their default")
         XCTAssertNil(body?["profileId"])
         XCTAssertNil(body?["rootFolder"])
-        // The admin radarr-default lookup should NOT even be attempted for a mapped user.
         XCTAssertTrue(http.sentPaths.filter { $0.hasSuffix("/service/radarr") }.isEmpty)
     }
 
@@ -1600,8 +1583,6 @@ final class SeerServiceTests: XCTestCase {
     }
 
     func testAdmin401IsNotInvalidActingUser() async {
-        // On the admin path (no X-API-User) a 401 means a bad admin key, NOT an
-        // invalid acting user — it must not be misclassified as invalidActingUser.
         let http = SeerRecordingHTTPClient()
         http.stub(pathSuffix: "/service/radarr", json: "[]")
         http.stub(pathSuffix: "/request", json: #"{"message":"Unauthorized"}"#, status: 401)
@@ -1929,8 +1910,6 @@ final class SeerServiceTests: XCTestCase {
     func testMigrationPromotesFirstConfiguredConnection() async {
         let http = SeerRecordingHTTPClient()
         http.stub(pathSuffix: "/status", json: #"{"version":"1.0"}"#)
-        // Legacy: default profile (nil ns) unconfigured; a secondary profile "kid"
-        // has a connection. First CONFIGURED wins — never empty-over-configured.
         let legacy = InMemorySeerCredentialStore()
         legacy.setNamespace("kid")
         try? legacy.save(SeerCredentials(baseURL: seerBaseURL, apiKey: "LEGACY", userId: nil))
@@ -1943,7 +1922,6 @@ final class SeerServiceTests: XCTestCase {
         XCTAssertTrue(result.didPromote)
         XCTAssertEqual(household.load()?.apiKey, "LEGACY")
         XCTAssertTrue(service.isConfigured, "Household connection adopted after migration")
-        // Legacy item consumed.
         legacy.setNamespace("kid")
         XCTAssertNil(legacy.load(), "Legacy per-profile connection cleared after promotion")
     }
@@ -1985,9 +1963,6 @@ final class SeerServiceTests: XCTestCase {
     }
 
     func testMigrationKeepsLegacyIntactWhenHouseholdSaveFails() async {
-        // Loss-safe guarantee: if the household Keychain write fails, the legacy
-        // per-profile connection MUST survive so the next launch can retry — never
-        // delete it and report a promotion that didn't persist.
         let http = SeerRecordingHTTPClient()
         let legacy = InMemorySeerCredentialStore()
         legacy.setNamespace("kid")
@@ -2006,8 +1981,6 @@ final class SeerServiceTests: XCTestCase {
     }
 }
 
-/// A connection store whose `save` always throws, to exercise the migration's
-/// loss-safe path (legacy must not be cleared when the household write fails).
 private final class FailingSeerConnectionStore: SeerConnectionStoring, @unchecked Sendable {
     func load() -> SeerConnection? { nil }
     func save(_ connection: SeerConnection) throws { throw SeerConnectionStoreError.encodingFailed }

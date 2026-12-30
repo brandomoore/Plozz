@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// One rule decides which child every detail page loads first. It used to be a
-/// series-only helper, which is why a season page and a collection each waited for
-/// a view pass before fetching what they were going to show anyway.
 final class DetailOpeningSelectionTests: XCTestCase {
     private func item(_ id: String, _ kind: MediaItemKind) -> MediaItem {
         MediaItem(id: id, title: id, kind: kind)
@@ -34,7 +31,6 @@ final class DetailOpeningSelectionTests: XCTestCase {
     }
 
     func testSeasonPageHasNoOpeningSeason() {
-        // A season page's children are the episodes the rail shows directly.
         let children = [item("e1", .episode), item("e2", .episode)]
         XCTAssertNil(
             DetailOpeningSelection.openingSeasonID(children: children, resumeSeasonID: nil)

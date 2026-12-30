@@ -9,8 +9,6 @@ import XCTest
 import UIKit
 #endif
 
-/// Covers for the plain folders of Browse Files: a scan's own inventory answers
-/// first, and a folder no scan has listed is only listed when its tile asks.
 final class ShareFolderCoverTests: XCTestCase {
     private let revision = CredentialRevision()
 
@@ -42,7 +40,6 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(listed, ["Films"], "the scan already knows both answers")
     }
 
-    /// A scan walks these folders for videos alone, so it cannot say that one has no picture.
     func testScannedExtrasFoldersStillShowTheirCovers() async throws {
         let share = CoverShare([
             "": [dir("Films")],
@@ -118,7 +115,6 @@ final class ShareFolderCoverTests: XCTestCase {
         var listed = await share.listed
         XCTAssertEqual(listed, [""], "opening a folder costs one listing however many folders it holds")
 
-        // The tile asks once for its preview and once for its full size.
         let cover = try XCTUnwrap(networkReference(folders[7]))
         async let preview = fixture.locator(for: cover)
         async let full = fixture.locator(for: cover)
@@ -131,7 +127,6 @@ final class ShareFolderCoverTests: XCTestCase {
     func testFolderWithoutACoverIsAskedOnce() async throws {
         let share = CoverShare([
             "": [dir("Plain")],
-            // Neither belongs to the folder: one is a film's poster, one a backdrop.
             "Plain": [file("Plain/Heat-poster.jpg"), file("Plain/fanart.jpg")],
         ])
         let fixture = makeFixture(share)
@@ -145,7 +140,6 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(listed, ["", "Plain"])
     }
 
-    /// The download runs under a permit every share needs, so it may not list.
     func testDownloadStepNeverListsTheFolder() async throws {
         let share = CoverShare(["": [dir("Drama")], "Drama": [file("Drama/folder.jpg")]])
         let fixture = makeFixture(share)
@@ -238,7 +232,7 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(found?.representation.size, 2_000)
     }
 
-    /// NFS tells versions apart by a token, even where size and date agree.
+    /// NFS can distinguish file versions by token even when size and modification time match.
     func testRepairedCoverWithTheSameSizeAndDateIsShown() async throws {
         func folderJPG(_ token: String) -> RemoteFileEntry {
             try! RemoteFileEntry(
@@ -260,7 +254,6 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(found?.relativePath, "Drama/folder.jpg")
     }
 
-    /// A tile resolves its references once, and an unlisted folder has only one.
     func testLoadMovesOnToTheNextPictureByItself() async throws {
         for size: Int64 in [1_000, 64 << 20] {
             let share = CoverShare([
@@ -342,7 +335,6 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(downloads, ["Drama/folder.jpg", "Drama/poster.jpg"])
     }
 
-    /// Both sizes of a tile load at once, so a damaged file fails twice.
     func testImageCacheShowsTheNextPictureAndLaterTheRepairedOne() async throws {
         let repaired = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 8, height: 4)).pngData { _ in })
         func folderJPG(_ token: String) -> RemoteFileEntry {
@@ -402,8 +394,6 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(found?.relativePath, "Drama/folder.jpg")
     }
 
-    /// Home keeps its rows on disk, references included. The path behind one is
-    /// gone after a relaunch, so the refreshed row has to make its tile load again.
     func testPersistedFolderTileLoadsAgainAfterARelaunch() async throws {
         let share = CoverShare(["": [dir("Drama")], "Drama": [file("Drama/folder.jpg")]])
         let accountID = "folder-cover-\(UUID().uuidString)"
@@ -427,7 +417,6 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(locator?.relativePath, "Drama/folder.jpg")
     }
 
-    /// The old tile can still be loading when the refreshed row replaces it.
     func testPersistedTileDoesNotTakeTheRefreshedTilesAnswer() async throws {
         let share = CoverShare(["": [dir("Drama")], "Drama": [file("Drama/folder.jpg")]])
         let accountID = "folder-cover-\(UUID().uuidString)"
@@ -467,7 +456,6 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(open, browsing)
     }
 
-    /// Each refresh brings new references for the same folders.
     func testOnlyTheLatestAnswersAreKept() async throws {
         let names = ["A", "B", "C"]
         var tree = ["": names.map { dir($0) }]
@@ -483,7 +471,6 @@ final class ShareFolderCoverTests: XCTestCase {
         await share.forgetListings()
         await resolver.prepare(covers[0])
         await resolver.prepare(covers[1])
-        // The first tile is still loading, so the second answer is the oldest.
         var found = await resolver.locator(for: covers[0])
         XCTAssertEqual(found?.relativePath, "A/folder.jpg")
         await resolver.prepare(covers[2])
@@ -531,8 +518,6 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(visible?.relativePath, "Drama/folder.jpg")
     }
 
-    /// The second request can pass the first check, then wait for the catalog until
-    /// the first one is done.
     func testRequestOvertakenByAnotherDoesNotListAgain() async throws {
         let share = CoverShare(["": [dir("Drama")], "Drama": [file("Drama/folder.jpg")]])
         let fixture = makeFixture(share)
@@ -574,7 +559,6 @@ final class ShareFolderCoverTests: XCTestCase {
         XCTAssertEqual(listed, ["", "Drama"])
     }
 
-    /// The protocol's default does nothing, so losing this step would go unnoticed.
     func testShareArtworkLoaderPreparesTheFolder() async throws {
         let share = CoverShare(["": [dir("Drama")], "Drama": [file("Drama/folder.jpg")]])
         let fixture = makeFixture(share)
@@ -632,13 +616,11 @@ final class ShareFolderCoverTests: XCTestCase {
         let rotateCredentials: @Sendable () async -> Void
         let share: CoverShare
 
-        /// What a tile does: prepare outside the download permits, then load.
         func locator(for reference: NetworkArtworkReference) async -> NetworkFileLocator? {
             await coordinator.prepareArtwork(for: reference)
             return await coordinator.artworkLocator(for: reference)
         }
 
-        /// The Drama folder's cover as its tile gets it some hours from now.
         func reference(after hours: Double = 0) async throws -> NetworkArtworkReference {
             if hours == 0 { _ = try await provider.children(of: "share:root") }
             let shown = await store().foldersWithCovers(
@@ -660,7 +642,6 @@ final class ShareFolderCoverTests: XCTestCase {
             XCTAssertEqual(outcome, .completedClean)
         }
 
-        /// The catalog's own answer, before covers are added.
         func browse(_ container: String) async throws -> [MediaItem] {
             let browser = ShareTransportBrowser(role: .metadata, sessionFactory: { _ in CoverSession(share) })
             let live = try await ShareLibraryStore(browser: browser, serverName: "DAV").entries(forContainerID: container)
@@ -709,7 +690,6 @@ final class ShareFolderCoverTests: XCTestCase {
         )
     }
 
-    /// The app's loader over a session that serves the share's files.
     private func makeLoader(_ fixture: Fixture) async throws -> MediaShareArtworkLoader {
         let session = CoverSession(
             fixture.share, accountID: fixture.accountID, credentialRevision: revision, role: .playback
@@ -738,8 +718,6 @@ final class ShareFolderCoverTests: XCTestCase {
         }
     }
 
-    /// Unless told otherwise, `CoverShare` serves a picture for this size and text
-    /// for any other.
     private func picture(_ path: String) -> RemoteFileEntry { file(path, size: Int64(CoverShare.png.count)) }
 
     private func networkReference(_ item: MediaItem?) -> NetworkArtworkReference? {
@@ -760,7 +738,6 @@ final class ShareFolderCoverTests: XCTestCase {
 }
 
 private extension ShareCatalogStore {
-    /// Keeps the catalog busy, as a large query does.
     func wait(for signal: DispatchSemaphore) { signal.wait() }
 }
 
@@ -770,7 +747,6 @@ private struct UnusedResolver: MediaTransportNetworkFileResolving {
     }
 }
 
-/// An in-memory share that records every directory it is asked for.
 private actor CoverShare {
     static let png = Data(base64Encoded:
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="

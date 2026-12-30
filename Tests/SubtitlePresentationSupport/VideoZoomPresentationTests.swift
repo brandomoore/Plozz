@@ -135,7 +135,6 @@ final class VideoZoomPresentationTests: XCTestCase {
             XCTAssertEqual(peak, 0.44, accuracy: 0.04,
                            "The outline must be 20% dimmer than its previous 55% opacity.")
             XCTAssertGreaterThan(peak, 0)
-            // Snapshot scaling can distribute an edge pixel across two samples.
             XCTAssertEqual(border.reduce(0, +) / peak, Float(borderPixels), accuracy: 0.25,
                            "Integrated stroke coverage must equal two physical pixels plus one point.")
             XCTAssertLessThan(abs(border[borderPixels]), 0.08)
@@ -214,7 +213,6 @@ final class VideoZoomPresentationTests: XCTestCase {
         surface.backgroundColor = .blue
         let glow = VideoAudioGlowState()
         if !reduceMotion {
-            // A decoded palette makes the first part of the ramp measurable in the 8-bit window snapshot.
             glow.updatePalette(Array(repeating: SIMD4<Float>(0.6, 0.8, 1, 0.9), count: 3))
         }
         func fixture(_ active: Bool, glowID: Int = 0) -> some View {
@@ -434,7 +432,6 @@ final class VideoZoomPresentationTests: XCTestCase {
         format.scale = 1
         let renderer = UIGraphicsImageRenderer(bounds: host.bounds, format: format)
         let context = CIContext()
-        // Pillarbox, letterbox, then both (e.g. encoded bars inside an already fitted frame).
         for (dx, dy): (CGFloat, CGFloat) in [(12, 0), (0, 60), (12, 60)] {
             let picture = host.bounds.insetBy(dx: dx, dy: dy)
             lighting.update(in: host, picture: picture, engine: engine)
@@ -859,7 +856,6 @@ final class VideoZoomPresentationTests: XCTestCase {
         await engine.seek(to: 2)
         _ = try await waitForPicture(engine: engine, cropped: true)
         engine.pause()
-        // Consume the final displayed frame before checking paused evidence lifetime.
         _ = await engine.sampleActivePicture()
         try await Task.sleep(for: .milliseconds(600))
         let paused = await engine.sampleActivePicture()
@@ -1332,7 +1328,6 @@ final class VideoZoomPresentationTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
         let url = try XCTUnwrap(SubtitleHDRPreview.assetURL)
-        // Exercise both native conversion policies on the same authored HDR frame.
         for range in [SourceDynamicRange.hdr10, .dolbyVision] {
             let engine = NativeVideoEngine(startsMuted: true)
             let analyzer = PlozzigenNativePictureAnalyzer()

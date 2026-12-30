@@ -234,8 +234,6 @@ final class TransportCursorDownloadEngineTests: XCTestCase {
         let dest = dir.appendingPathComponent("media.mkv")
         let record = try DownloadTestFactory.record()
 
-        // First attempt: short reads that fail once offset reaches 150 -> a 150-byte
-        // partial file is left on disk.
         let interrupting = FakeByteReader(bytes: payload, maxChunk: 50, failAtOffset: 150)
         let engine1 = TransportCursorDownloadEngine(
             opener: FakeOpener([interrupting]), chunkSize: 50
@@ -244,12 +242,10 @@ final class TransportCursorDownloadEngineTests: XCTestCase {
             _ = try await engine1.download(record: record, to: dest) { _, _ in }
             XCTFail("expected the interrupted download to throw")
         } catch is CancellationError {
-            // expected
         }
         let partialSize = try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int
         XCTAssertEqual(partialSize, 150)
 
-        // Second attempt resumes from the 150 bytes already on disk.
         let completing = FakeByteReader(bytes: payload, maxChunk: 50)
         let engine2 = TransportCursorDownloadEngine(
             opener: FakeOpener([completing]), chunkSize: 50
@@ -261,7 +257,6 @@ final class TransportCursorDownloadEngineTests: XCTestCase {
     }
 
     func testResumeOffsetPastEOFRestartsCleanly() async throws {
-        // Pre-seed a stale, oversized partial (server file shrank/changed).
         let dir = DownloadTestFactory.tempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let dest = dir.appendingPathComponent("media.mkv")

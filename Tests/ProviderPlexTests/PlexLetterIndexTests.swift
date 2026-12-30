@@ -3,10 +3,6 @@ import CoreModels
 import CoreNetworking
 @testable import ProviderPlex
 
-/// Verifies the Plex alphabet fast-scroll index. Plex's `firstCharacter` facet
-/// returns one entry per present letter (ascending, with its item count), so a
-/// single request yields every offset — meaning, unlike Jellyfin, the real
-/// offsets are assertable here.
 final class PlexLetterIndexTests: XCTestCase {
     func testNonLatinFacetKeepsItsNativePositionAndSeriesScope() async throws {
         let stub = StubHTTPClient()
@@ -31,7 +27,6 @@ final class PlexLetterIndexTests: XCTestCase {
         )
     }
 
-    /// 2 items under "#", 3 under "A", 5 under "C" = 10 total, ascending.
     private func stubFacet() -> StubHTTPClient {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/firstCharacter", json: """

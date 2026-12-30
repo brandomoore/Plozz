@@ -128,8 +128,6 @@ final class LibraryChannelHistorySettingsTests: XCTestCase {
             writerFinished.signal()
         }
 
-        // A notification must not synchronously wait for the main actor while
-        // that actor waits for concurrent preferences work to finish.
         XCTAssertEqual(writerFinished.wait(timeout: .now() + 2), .success)
         await fulfillment(of: [changed], timeout: 2)
         XCTAssertTrue(settings.isEnabled)

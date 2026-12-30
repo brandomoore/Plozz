@@ -130,7 +130,6 @@ final class LiveChannelOutputGroupTests: XCTestCase {
         XCTAssertFalse(overlappingAudio)
         XCTAssertFalse(first.outputPolicy.isAudible)
         XCTAssertTrue(second.outputPolicy.isAudible)
-        // A delayed old-view update must not mute the newly selected pane.
         group.setAudible(false, id: firstID)
         XCTAssertTrue(second.outputPolicy.isAudible)
         first.onOutputPolicy = nil

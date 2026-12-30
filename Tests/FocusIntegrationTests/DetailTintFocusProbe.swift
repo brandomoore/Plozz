@@ -2,7 +2,6 @@
 import UIKit
 import XCTest
 
-/// Includes SwiftUI's virtual native-card focus items, not just UIView-backed controls.
 @MainActor
 enum DetailTintFocusProbe {
     static func nativeFocusItems(in window: UIWindow) throws -> [any UIFocusItem] {
@@ -46,7 +45,8 @@ enum DetailTintFocusProbe {
                 frame = container.coordinateSpace.convert(item.frame, to: window)
             }
             if let scroll = current as? UIScrollView {
-                // SwiftUI virtual items omit the scroll content's horizontal safe area.
+                // SwiftUI reports virtual focus frames without the scroll content's
+                // horizontal safe-area inset.
                 return try XCTUnwrap(frame).offsetBy(dx: scroll.safeAreaInsets.left, dy: 0)
             }
             environment = current.parentFocusEnvironment

@@ -1,10 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests for the additive, non-breaking music scaffold (`MusicModels`,
-/// `MusicProvider`, `ProviderCapability`). These prove the new types compile and
-/// that capability detection (which gates all music UI) works, without touching
-/// the existing `MediaProvider` contract.
 final class MusicScaffoldTests: XCTestCase {
 
     // MARK: Value types

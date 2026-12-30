@@ -54,7 +54,6 @@ final class NativeGridMediaHostedTests: XCTestCase {
         XCTAssertNil(first.layer.animation(forKey: key), "A cached first frame must not fade.")
         let artwork = try XCTUnwrap(descendant(NativePosterImageView.self, in: cell))
         let placeholder = try XCTUnwrap(artwork.image)
-        // The middle stays inside the tile throughout the 100-point scroll.
         let center = artwork.convert(CGPoint(x: artwork.bounds.midX, y: artwork.bounds.midY), to: window)
         let tile = try renderedPosterPixel(in: window, at: center)
         XCTAssertLessThan(abs(Int(tile[0]) - Int(tile[2])), 5, "Start on the gray placeholder, not the red page.")
@@ -287,7 +286,6 @@ final class NativeGridMediaHostedTests: XCTestCase {
         var minY = height
         var maxX = 0
         var maxY = 0
-        // Excludes the second card and the window's unrelated chrome.
         for y in 80..<min(height, 950) {
             for x in 80..<min(width, 560) {
                 let offset = (y * width + x) * 4

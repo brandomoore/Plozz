@@ -123,7 +123,6 @@ final class PlozzigenHDR10PlusProbeTests: XCTestCase {
                 limits: limits, budget: budget
             )
             if kind == 2 {
-                // Reaching the per-pass packet cap is unknown, not a negative.
                 XCTAssertEqual(result?.carriesHDR10PlusMetadata, false)
             } else {
                 XCTAssertNil(result)
@@ -174,7 +173,6 @@ final class PlozzigenHDR10PlusProbeTests: XCTestCase {
         let result = await PlozzigenStreamProbeExecutor.runDetailProbe(
             reader: reader, requirements: .hdr10Plus, budget: budget
         ) { _, _, _, _, _, _ in
-            // Model a recovered demuxer that still has a positive buffered packet.
             budget.cancel()
             return ProbeTestResults.make(carriesHDR10Plus: true)
         }

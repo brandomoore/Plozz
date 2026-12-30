@@ -42,7 +42,6 @@ final class SubtitleStylePlayerBoundsHostedTests: XCTestCase {
         while ContinuousClock.now < ready {
             window.layoutIfNeeded()
             editor = scrolls(host.view).first {
-                // UIKit adds focus margins outside the logical panel content.
                 abs($0.contentSize.width - SubtitleStylePanel.panelWidth) < 1
                     && $0.bounds.height > 440
                     && $0.contentSize.height > $0.bounds.height + 40

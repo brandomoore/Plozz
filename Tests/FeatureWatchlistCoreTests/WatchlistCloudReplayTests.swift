@@ -413,8 +413,6 @@ final class WatchlistCloudReplayTests: XCTestCase {
     }
 
     private func receive(_ remote: SyncRemoteRecord, ledger: inout SyncLedger, model: WatchlistModel) throws {
-        // Production fetch ordering: resolve against the persisted sync ledger,
-        // then apply the winners before the post-fetch local capture runs.
         let changes = ledger.applyFetched(saved: [remote], deleted: [], now: restartTime)
         try apply(changes, to: model, ledger: ledger)
         _ = ledger.reconcileLocal(

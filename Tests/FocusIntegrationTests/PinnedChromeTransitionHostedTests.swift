@@ -229,7 +229,6 @@ final class PinnedChromeTransitionHostedTests: XCTestCase {
             $0.convert($0.bounds, to: fixture.window).midY < $1.convert($1.bounds, to: fixture.window).midY
         }
         XCTAssertEqual(rows.count, 24)
-        // Profile, Home, Search, then library 0 through library 19.
         let selected = try XCTUnwrap(rows.dropFirst(9).first)
         var ancestor = selected.superview
         while ancestor != nil, !(ancestor is UIScrollView) { ancestor = ancestor?.superview }
@@ -272,8 +271,6 @@ final class PinnedChromeTransitionHostedTests: XCTestCase {
         }
         try await settle(window)
 
-        // A library's rows can finish loading in the same pass that releases the
-        // destination's focus gate, before the rows' own host renders.
         gate.showsRows = true
         updateGraphsOutsideTheRows(of: root)
         gate.isWaiting = false
@@ -537,8 +534,6 @@ final class PinnedChromeTransitionHostedTests: XCTestCase {
         }
     }
 
-    /// Runs the graphs of the hosts that own the gate without laying out the
-    /// rows' newly created host.
     private func updateGraphsOutsideTheRows(of root: UIViewController) {
         var views = [root.view!]
         func visit(_ controller: UIViewController) {

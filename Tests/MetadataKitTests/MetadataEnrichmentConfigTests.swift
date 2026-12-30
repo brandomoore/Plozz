@@ -18,7 +18,6 @@ final class MetadataEnrichmentConfigTests: XCTestCase {
     }
 
     func testDefaultPolicyOrdersMoviePoster() {
-        // The Step 3 movie-poster table leads with tmdb then tvdb.
         let config = MetadataEnrichmentConfig()
         let order = config.orderedSources(for: .posterURL, query: makeQuery(.movie))
         XCTAssertEqual(order.first, .tmdb)
@@ -50,7 +49,6 @@ final class MetadataEnrichmentConfigTests: XCTestCase {
 
     func testUnruledFieldFallsBackToBaseOrder() {
         let config = MetadataEnrichmentConfig()
-        // Ids have no per-field table; the base order should drive them.
         let order = config.orderedSources(for: .providerID("Imdb"), query: makeQuery(.tvShow))
         XCTAssertEqual(order.first, MetadataEnrichmentConfig.defaultBaseOrder.first)
     }

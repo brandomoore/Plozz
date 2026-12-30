@@ -2,11 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeatureHome
 
-/// Verifies that a brand-new *in-progress* resume for a title not already on the
-/// Continue Watching row triggers a silent re-aggregation so the just-started card
-/// appears — the "I played something new and it never showed in Continue Watching
-/// until I relaunched" gap. Completing an episode also refreshes the row to fetch
-/// the next episode; movies and in-place progress do not need that refresh.
 @MainActor
 final class HomeViewModelNewResumeReloadTests: XCTestCase {
     func testUnconfirmedBriefResumeAndTrailerCannotBypassCurationViaOptimisticUpdates() async {
@@ -89,8 +84,6 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
         )
     }
 
-    /// Polls until `predicate` holds or a short budget elapses, letting the silent
-    /// reload's detached `Task` run to completion.
     private func waitUntil(
         file: StaticString = #filePath, line: UInt = #line,
         _ predicate: () -> Bool
@@ -229,8 +222,6 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
 
     func testNewResumeTriggersSilentReloadThatSurfacesTheCard() async {
         let provider = FakeMediaProvider(allItems: [])
-        // Home already has one unrelated title on Continue Watching, so it loads to
-        // `.loaded` (an empty Home renders a different state entirely).
         provider.continueWatchingItems = [MediaItem(id: "m0", title: "Old", kind: .movie)]
         let vm = makeViewModel(provider: provider)
         await vm.load()
@@ -238,8 +229,6 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
         XCTAssertEqual(cw(vm).count, 1)
         XCTAssertFalse(cw(vm).contains { $0.id == "m1" })
 
-        // The user plays a brand-new title; its provider now reports it as
-        // resumable (a media share persists this to disk before the mutation posts).
         provider.continueWatchingItems = [
             MediaItem(id: "m1", title: "Movie", kind: .movie),
             MediaItem(id: "m0", title: "Old", kind: .movie)
@@ -253,8 +242,6 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
             )
         )
 
-        // The silent reload re-aggregates and the new card slots in — no user-visible
-        // reload was needed.
         await waitUntil { self.cw(vm).contains { $0.id == "m1" } }
         XCTAssertEqual(provider.librariesCallCount, 2, "a new resume should trigger exactly one silent re-aggregation")
         XCTAssertTrue(cw(vm).contains { $0.id == "m1" })
@@ -293,7 +280,6 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
         XCTAssertEqual(provider.librariesCallCount, 1)
         XCTAssertEqual(cw(vm).count, 1)
 
-        // Progress on a title already on the row updates in place — no reload.
         vm.applyWatchedState(
             MediaItemMutation(itemIDs: ["m1"], scopedItemIDs: ["a:m1"], resumePosition: 240, playedPercentage: 0.2)
         )
@@ -309,8 +295,6 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
         await vm.load()
         XCTAssertEqual(provider.librariesCallCount, 1)
 
-        // A completed play (played=true, resume cleared) for a title not on the row
-        // must never force a reload to "insert" a finished title.
         vm.applyWatchedState(
             MediaItemMutation(
                 itemIDs: ["m1"], scopedItemIDs: ["a:m1"], played: true, resumePosition: 0, playedPercentage: 1,
@@ -454,8 +438,6 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
             itemIDs: ["e1"], scopedItemIDs: ["a:e1"], played: true, resumePosition: 0,
             item: finished
         ))
-        // Let the playback-driven request reach the active-load coalescer before
-        // releasing the old request, whose feed was captured before completion.
         await Task.yield()
         releaseMetadata.finish()
         await existingRefresh.value
@@ -527,8 +509,6 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
         let vm = makeViewModel(provider: provider)
         await vm.load()
         provider.continueWatchingItems = []
-        // No HomeView or .onReceive subscription exists: the persistent model
-        // must keep observing while playback/detail navigation hides Home.
         MediaItemMutation(
             itemIDs: ["e3"], scopedItemIDs: ["a:e3"], played: true, resumePosition: 0, item: episode
         ).post()

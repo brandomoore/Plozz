@@ -1,14 +1,8 @@
 import XCTest
 @testable import CoreModels
 
-/// Which profile owns the un-namespaced settings keys must be RECORDED, not
-/// derived from list position.
-///
-/// It used to be "the sentinel default, or else whichever profile sorts first".
-/// That made the owner move when the list did, so deleting the first profile
-/// would have silently handed its stored settings to whoever became first next —
-/// which is why deleting it was refused outright, leaving ordinary profiles
-/// permanently undeletable for the accident of being first.
+/// Legacy settings without a namespace belong to the default profile if present, otherwise to the
+/// first profile in sort order.
 final class ProfileNamespaceOwnershipTests: XCTestCase {
     private func makeDefaults() -> UserDefaults {
         let suite = "ProfileNamespaceOwnershipTests.\(UUID().uuidString)"
@@ -17,8 +11,6 @@ final class ProfileNamespaceOwnershipTests: XCTestCase {
         return defaults
     }
 
-    /// The upgrade must not move anybody's settings: whoever owned the bare keys
-    /// under the old derived rule still owns them once ownership is recorded.
     @MainActor
     func testExistingInstallKeepsItsLegacyKeys() {
         let defaults = makeDefaults()
@@ -33,8 +25,6 @@ final class ProfileNamespaceOwnershipTests: XCTestCase {
         )
     }
 
-    /// The heart of it: deleting the owner must not hand its settings to the
-    /// profile that takes its place at the head of the list.
     @MainActor
     func testDeletingTheOwnerDoesNotBequeathItsSettings() {
         let defaults = makeDefaults()
@@ -44,7 +34,6 @@ final class ProfileNamespaceOwnershipTests: XCTestCase {
 
         let owner = model.profiles[0]
         let second = model.add(name: "Second")
-        // The second profile has its own namespace and its own theme.
         ThemeSettingsStore(
             defaults: defaults,
             namespace: second.settingsNamespace(isDefault: model.isDefault(second))
@@ -69,7 +58,6 @@ final class ProfileNamespaceOwnershipTests: XCTestCase {
         )
     }
 
-    /// The one invariant that genuinely has to hold.
     @MainActor
     func testTheLastProfileCannotBeDeleted() {
         let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
@@ -80,7 +68,6 @@ final class ProfileNamespaceOwnershipTests: XCTestCase {
         XCTAssertEqual(model.profiles.count, 1, "a household always keeps one profile")
     }
 
-    /// Being first in the list is no longer a reason to be undeletable.
     @MainActor
     func testAnOrdinaryFirstProfileIsDeletable() {
         let defaults = makeDefaults()
@@ -95,7 +82,6 @@ final class ProfileNamespaceOwnershipTests: XCTestCase {
         XCTAssertFalse(model.profiles.contains { $0.id == first.id })
     }
 
-    /// Ownership survives a relaunch, so the answer can't drift between runs.
     @MainActor
     func testDeletingOwnerKeepsSurvivorNamespaceAcrossRelaunch() {
         let defaults = makeDefaults()
@@ -129,8 +115,6 @@ final class ProfileNamespaceOwnershipTests: XCTestCase {
         XCTAssertTrue(reloaded.isDefault(reloaded.profiles.first { $0.id == ownerID }!))
     }
 
-    /// Once the owner is gone, nobody owns the bare keys — including a profile
-    /// added later, which must get its own namespace rather than the leftovers.
     @MainActor
     func testAProfileAddedAfterTheOwnerIsGoneGetsItsOwnNamespace() {
         let defaults = makeDefaults()

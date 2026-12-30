@@ -11,8 +11,6 @@ import UIKit
 @MainActor
 final class SeekScrubCoordinatorTests: XCTestCase {
 
-    /// Keeps spy hosts alive for the test's duration — the coordinator holds a
-    /// *weak* host, so without this the seam would drop mid-test.
     private var retainedHosts: [SeekSpyHost] = []
 
     override func tearDown() {
@@ -35,7 +33,6 @@ final class SeekScrubCoordinatorTests: XCTestCase {
         retainedHosts.append(host)
         let sut = SeekScrubCoordinator(host: host, controls: controls, commitDebounce: commitDebounce)
         host.onApplyPaused = { [weak controls] paused in
-            // Mirror the real VM's setPaused funnel enough for the give-up path.
             controls?.isPaused = paused
             controls?.intendsPause = paused
             controls?.isResumeConfirming = false
@@ -54,18 +51,14 @@ final class SeekScrubCoordinatorTests: XCTestCase {
             if condition() { return }
             try? await Task.sleep(nanoseconds: 1_000_000)
         }
-        // Returning silently on timeout would leave the following assertions to
-        // report some confusing downstream symptom instead of "the thing I waited
-        // for never happened", and would do it `timeout` seconds later.
         XCTFail("condition never became true within \(timeout)s", file: file, line: line)
     }
 
     // MARK: End-guard clamp (network-file EOF-fault guard)
 
     func testCommittedSeekPastEndClampsBelowDuration() {
-        // Scrubbing to the very end must not drop the engine exactly on EOF: a
-        // network-file source faults its demuxer there. The committed target lands
-        // one endGuard shy of duration so the stream plays out to a clean onEnded.
+        // Seeking exactly to EOF can fault the network-file demuxer instead of signaling
+        // the end of playback.
         let (sut, _, engine, controls) = makeSUT(intendsPlayback: false)
         engine.duration = 1_000
         sut.requestSeek(to: 1_000)
@@ -85,8 +78,6 @@ final class SeekScrubCoordinatorTests: XCTestCase {
     }
 
     func testUnknownDurationOnlyFloorsAtZero() {
-        // Early bring-up: duration not yet known → only the lower bound applies,
-        // preserving prior behaviour (no upper clamp against a bogus 0 duration).
         let (sut, _, engine, _) = makeSUT(intendsPlayback: false)
         engine.duration = 0
         XCTAssertEqual(sut.clampedSeekTarget(12_345), 12_345, accuracy: 0.0001)
@@ -104,8 +95,6 @@ final class SeekScrubCoordinatorTests: XCTestCase {
     // MARK: isSeeking clear-on-return (forever-spinner guard)
 
     func testIsSeekingClearsAfterDrainReturns() async {
-        // Pause-to-seek so we skip the (slow) resume-confirm loop; the drain still
-        // must clear isSeeking exactly once it returns.
         let (sut, _, engine, controls) = makeSUT(intendsPlayback: false)
         sut.requestSeek(to: 42)
         XCTAssertTrue(controls.isSeeking, "isSeeking is asserted synchronously on request")
@@ -117,20 +106,15 @@ final class SeekScrubCoordinatorTests: XCTestCase {
     // MARK: duration-gate (DV·SMB "seek during load snaps to start" guard)
 
     func testCommittedSeekWaitsForDurationBeforeReachingEngine() async {
-        // Engine has reported .ready (scrubber revealed) but hasn't published a
-        // duration yet — AetherEngine would clamp min(target, 0) == 0 and snap
-        // playback to the start. The coordinator must hold the engine seek until a
-        // real duration is known, then issue it at the true target.
+        // AetherEngine can report ready before it publishes a duration, then clamp a seek
+        // to zero.
         let (sut, _, engine, controls) = makeSUT(intendsPlayback: false)
         engine.duration = 0
         sut.requestSeek(to: 500)
-        // Give the debounce + a few drain ticks time to run; no seek may reach the
-        // engine while duration is unknown.
         try? await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertTrue(engine.seekLog.isEmpty, "no committed seek may reach the engine while duration is 0")
         XCTAssertTrue(controls.isSeeking, "the seek is still in flight, pinned on screen")
         XCTAssertEqual(controls.currentSeconds, 500, "the optimistic position holds the requested target")
-        // Duration lands → the held seek fires at the true target, not clamped to 0.
         engine.duration = 1_000
         await waitUntil { !controls.isSeeking }
         XCTAssertEqual(engine.seekLog.count, 1, "exactly one committed seek once duration is known")
@@ -153,7 +137,6 @@ final class SeekScrubCoordinatorTests: XCTestCase {
 
     func testRapidPressesCollapseToSingleFinalExactSeek() async {
         let (sut, _, engine, controls) = makeSUT(intendsPlayback: false, commitDebounce: 30_000_000)
-        // A burst of presses inside the debounce window.
         sut.requestSeek(to: 10)
         sut.requestSeek(to: 20)
         sut.requestSeek(to: 90)
@@ -174,8 +157,6 @@ final class SeekScrubCoordinatorTests: XCTestCase {
     // MARK: resume confirmation
 
     func testResumeConfirmClearsWhenClockAdvances() async {
-        // An engine whose clock advances while playing should resolve the
-        // resume-confirm loop and leave playback running (never re-paused).
         let (sut, _, engine, controls) = makeSUT(intendsPlayback: true, autoAdvance: true)
         sut.requestSeek(to: 15)
         await waitUntil(timeout: 5) { !controls.isResumeConfirming && !controls.isSeeking }
@@ -191,7 +172,6 @@ final class SeekScrubCoordinatorTests: XCTestCase {
             engine.nowPlayingPlayer = SeekTimeControlPlayer(status: status)
             sut.requestSeek(to: 15)
             await waitUntil { engine.playCount == 1 && !controls.isSeeking }
-            // Observe multiple retry intervals while the buffered output is stationary.
             try? await Task.sleep(for: .seconds(1))
             XCTAssertEqual(engine.pauseCount, 0)
             XCTAssertEqual(engine.playCount, 1)
@@ -218,12 +198,10 @@ final class SeekScrubCoordinatorTests: XCTestCase {
         engine.isDrivingPostSeekPlayback = true
         sut.requestSeek(to: 154.6)
         await waitUntil { engine.playCount == 1 && !controls.isSeeking }
-        // The first Left landed before the next pair; its confirmation is superseded.
         sut.requestSeek(to: 144.6)
         sut.requestSeek(to: 134.6)
         await waitUntil { engine.playCount == 2 && !controls.isSeeking }
         XCTAssertEqual(engine.lastSeekTarget, 134.6)
-        // Longer than the old non-AVPlayer give-up window, as on the reported landing.
         try? await Task.sleep(for: .seconds(5))
         XCTAssertEqual(engine.pauseCount, 0)
         XCTAssertEqual(engine.playCount, 2)
@@ -286,9 +264,6 @@ final class SeekScrubCoordinatorTests: XCTestCase {
     }
 
     func testCancelAllStopsInFlightSeek() async {
-        // With a stalled (non-advancing) engine and intendsPlayback, the drain
-        // would enter the resume-confirm loop; cancelAll must tear it down and
-        // clear the suppression flag.
         let (sut, _, _, controls) = makeSUT(intendsPlayback: true, autoAdvance: false)
         sut.requestSeek(to: 25)
         await waitUntil { !controls.isSeeking } // drain landed, resume-confirm running
@@ -1064,8 +1039,6 @@ private final class SeekSpyEngine: VideoEngine {
     var nowPlayingPlayer: AVPlayer?
     var isDrivingPostSeekPlayback = false
 
-    /// When true, `currentTime` advances with wall-clock while playing, so the
-    /// resume-confirm loop observes forward motion and resolves.
     var autoAdvance = false
     private var baseTime: TimeInterval = 0
     private var playStartedAt: Date?

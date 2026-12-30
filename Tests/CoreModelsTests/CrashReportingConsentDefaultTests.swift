@@ -3,8 +3,6 @@ import XCTest
 
 @MainActor
 final class CrashReportingConsentDefaultTests: XCTestCase {
-    /// In-memory store whose persisted value we control precisely, so we can
-    /// exercise the "unset" vs "explicit choice" branches without UserDefaults.
     private final class MemoryStore: CrashReportingSettingsStoring, @unchecked Sendable {
         private var stored: CrashReportingSettings?
         init(stored: CrashReportingSettings?) { self.stored = stored }
@@ -148,10 +146,6 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         XCTAssertEqual(AppReleaseChannel.baked("debug"), .debug)
     }
 
-    /// A local build leaves the setting empty, and a project generated without
-    /// the bake leaves the literal `$(PLOZZ_RELEASE_CHANNEL)` behind. Neither is
-    /// an answer, so both must fall through to runtime detection rather than
-    /// being mistaken for a channel name.
     func testAbsentOrUnresolvedBakeYieldsNoAnswer() {
         XCTAssertNil(AppReleaseChannel.baked(nil))
         XCTAssertNil(AppReleaseChannel.baked(""))

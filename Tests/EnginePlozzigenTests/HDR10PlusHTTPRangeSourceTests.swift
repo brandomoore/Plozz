@@ -129,8 +129,7 @@ final class HDR10PlusHTTPRangeSourceTests: XCTestCase {
         let result = await Task.detached { source.read(at: 0, count: 16) }.value
         XCTAssertNil(result)
         try? await Task.sleep(for: .milliseconds(80))
-        // URLProtocol/CFNetwork may enqueue one chunk before honoring the
-        // response disposition. It must stop instead of draining the body.
+        // CFNetwork can enqueue one chunk before it honors the response disposition.
         XCTAssertLessThanOrEqual(fixture.snapshot.delivered, 128 * 1024)
         XCTAssertEqual(fixture.snapshot.requests, 1)
         XCTAssertGreaterThan(fixture.snapshot.stops, 0)

@@ -47,7 +47,6 @@ final class LiveTVGuideAutoUpdateTests: XCTestCase {
                 if count == 4 { throw CancellationError() }
             }
         )
-        // Start delay, then the due date, then a retry after a failure, then a full interval.
         XCTAssertEqual(waits.withLock { $0 }, [60, 1_800, 900, 3_600])
         let updates = await iptv.updates
         let others = await server.updates

@@ -1,8 +1,6 @@
 import Foundation
 import FeatureHomeCore
 
-/// Deterministic driver for `ContentRefreshCoordinator` tests. The fake clock is
-/// intentionally explicit so a test never depends on wall-clock timing.
 @MainActor
 public final class ContentRefreshHarness {
     public let coordinator: ContentRefreshCoordinator

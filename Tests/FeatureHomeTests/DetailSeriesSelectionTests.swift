@@ -4,10 +4,6 @@ import CoreModels
 import MetadataKit
 @testable import FeatureHome
 
-/// Deterministic state-machine tests for ``DetailSeriesSelection`` owned by
-/// ``ItemDetailViewModel``, verifying that series Play target and technical
-/// badge resolution happen independently of whether a lazy episode browser has
-/// mounted.
 @MainActor
 final class DetailSeriesSelectionTests: XCTestCase {
     private func show(_ id: String = "show", account: String = "s") -> MediaItem {
@@ -102,8 +98,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         let loadTask = Task { await vm.load() }
         await waitUntil { vm.state.value?.childrenLoaded == true }
 
-        // Children loaded, but resume is still resolving — must wait rather than
-        // speculatively fetching Season 1.
         XCTAssertEqual(vm.seriesSelection.playResolution, .pending)
         XCTAssertNil(provider.childrenCallCount["s1"])
 
@@ -167,7 +161,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
     }
 
     func testLooseEpisodesAndStandaloneSeasonAndEmptySeries() async {
-        // 1. Seasonless series with loose episodes
         let looseProvider = FakeMediaProvider(allItems: [show()])
         looseProvider.childrenByParent = [
             "show": [episode("e1", season: 1, number: 1), episode("e2", season: 1, number: 2)]
@@ -179,7 +172,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         await looseVM.load()
         XCTAssertEqual(looseVM.seriesSelection.playTarget?.id, "e1")
 
-        // 2. Unredirected standalone .season item
         let standaloneSeason = season("s-alone", number: 1, seriesID: "show")
         let seasonProvider = FakeMediaProvider(allItems: [standaloneSeason])
         seasonProvider.childrenByParent = [
@@ -192,7 +184,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         await seasonVM.load()
         XCTAssertEqual(seasonVM.seriesSelection.playTarget?.id, "se1")
 
-        // 3. Genuinely empty series resolves .empty (never stays .pending)
         let emptyProvider = FakeMediaProvider(allItems: [show()])
         emptyProvider.childrenByParent = ["show": []]
         let emptyVM = ItemDetailViewModel(
@@ -242,7 +233,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         await vm.load()
         await waitUntil { vm.seriesSelection.playTarget?.id == "e1" }
 
-        // User finished S1 and started S2E1 in playback, then returned to detail.
         provider.continueWatchingItems = [ep2]
         await vm.refreshSeriesContextAfterReturn()
         await waitUntil { vm.seriesSelection.playTarget?.id == "e2" }
@@ -255,7 +245,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         let provider = FakeMediaProvider(allItems: [show()])
         let ep1 = episode("e1", season: 1, number: 1, seasonID: "s1")
         provider.childrenByParent = ["show": [season("s1", number: 1)], "s1": [ep1]]
-        // Fail both the initial load and the automatic retry; succeed on the 3rd (manual retry).
         provider.childrenFailuresByParent = ["s1": [1, 2]]
 
         let vm = ItemDetailViewModel(
@@ -286,7 +275,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         await vm.load()
         await waitUntil { vm.seriesSelection.playTarget?.id == "e1" }
 
-        // Second request (forced refresh) fails — must preserve authoritative episodes.
         await vm.loadEpisodes(for: "s1", forceRefresh: true)
 
         XCTAssertEqual(vm.seasonLoadState(for: "s1").authoritativeEpisodes?.map(\.id), ["e1"])
@@ -309,7 +297,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         ]
 
         let providerB = FakeMediaProvider(allItems: [show("show-b", account: "acct-b")], accountID: "acct-b")
-        // Same season/episode numbers, different provider IDs (and colliding season ID "s2").
         providerB.childrenByParent = [
             "show-b": [season("b-s1", number: 1, seriesID: "show-b", account: "acct-b"),
                        season("s2", number: 2, seriesID: "show-b", account: "acct-b")],
@@ -338,14 +325,12 @@ final class DetailSeriesSelectionTests: XCTestCase {
         await vm.load()
         await waitUntil { vm.seriesSelection.playTarget?.id == "e-a-2" }
 
-        // Switch to Source B: must clear A's target and re-resolve S2E2 on B.
         await vm.switchToSource(accountID: "acct-b")
         await waitUntil {
             vm.seriesSelection.playTarget?.id == "e-b-2"
                 && vm.seriesSelection.playTarget?.sourceAccountID == "acct-b"
         }
 
-        // Switch back to Source A: must resolve S2E2 on A cleanly.
         await vm.switchToSource(accountID: "acct-a")
         await waitUntil {
             vm.seriesSelection.playTarget?.id == "e-a-2"
@@ -375,16 +360,13 @@ final class DetailSeriesSelectionTests: XCTestCase {
 
         let loadTask = Task { await vm.load() }
         await showChildrenStarted.wait()
-        // Page leaves screen while seasons are still loading.
         vm.suspendEnrichment()
         await showChildrenGate.open()
         await loadTask.value
 
-        // While suspended, opening season fetch must not start.
         XCTAssertEqual(vm.seriesSelection.playResolution, SeriesPlayResolution.pending)
         XCTAssertNil(provider.childrenCallCount["s1"])
 
-        // Returning to the page resumes enrichment and resolves the opening season.
         vm.resumeEnrichmentIfNeeded()
         await waitUntil { vm.seriesSelection.playTarget?.id == "e1" }
         XCTAssertEqual(provider.childrenCallCount["s1"], 1)
@@ -400,8 +382,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         let season1 = season("s1", number: 1)
         let liveEp = episode("e1", season: 1, number: 1, seasonID: "s1", is4K: true)
 
-        // Seed disk snapshot with empty season episodes to verify empty snapshot
-        // never produces .empty while live fetch is pending.
         let snapshot = DetailSnapshotCache.Snapshot(
             item: showItem,
             children: [season1],
@@ -428,7 +408,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         let loadTask = Task { await vm.load() }
         await waitUntil { provider.childrenCallCount["s1"] == 1 }
 
-        // Even though the snapshot had `s1: []`, resolution stays .pending (never .empty).
         XCTAssertEqual(vm.seriesSelection.playResolution, SeriesPlayResolution.pending)
 
         await seasonGate.open()
@@ -471,8 +450,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         XCTAssertEqual(vm.seriesSelection.playTarget?.id, "e2")
         XCTAssertNil(provider.childrenCallCount["s1"])
 
-        // Changing metadata language on the same source preserves the Season 2
-        // hint and active selection.
         vm.updateMetadataLanguage("fr")
         await vm.load()
         await waitUntil { vm.seriesSelection.playTarget?.id == "e2" }
@@ -500,8 +477,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         )
         vm.configureSeriesSelection()
 
-        // Even before children(of:) completes, the validated same-source resume
-        // seed publishes Play and technical badges immediately.
         XCTAssertFalse(vm.state.value?.childrenLoaded ?? true)
         XCTAssertEqual(vm.seriesSelection.playTarget?.id, "e3")
         XCTAssertEqual(vm.seriesSelection.playTarget?.mediaInfo?.resolutionBadge?.label, "4K")
@@ -514,7 +489,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
     }
 
     func testEmptyOpeningSeasonFallsBackBoundedlyAndAllowsBrowsedPromotion() async {
-        // Part A: Season 1 empty, Season 2 playable -> automatic fallback resolves S2E1.
         let showItem = show()
         let s1 = season("s1", number: 1)
         let s2 = season("s2", number: 2)
@@ -533,9 +507,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         XCTAssertEqual(vmA.seriesSelection.selectedSeasonID, "s2")
         XCTAssertEqual(vmA.seriesSelection.railTargetID, "e2")
 
-        // Part B: Seasons 1..4 all empty, Season 5 & 6 playable -> bounded auto-probe
-        // stops at 4, tapping Season 5 promotes S5E1 into hero Play, and browsing
-        // Season 6 or returning to empty Season 1 preserves S5E1 as hero Play.
         let seasons = (1...6).map { season("s\($0)", number: $0) }
         let e5 = episode("e5", season: 5, number: 1, seasonID: "s5")
         let e6 = episode("e6", season: 6, number: 1, seasonID: "s6")
@@ -559,12 +530,10 @@ final class DetailSeriesSelectionTests: XCTestCase {
         XCTAssertEqual(vmB.seriesSelection.selectedSeasonID, "s5")
         XCTAssertEqual(vmB.seriesSelection.railTargetID, "e5")
 
-        // Browsing Season 6 updates only the rail; promoted hero Play stays e5.
         vmB.selectSeriesSeason("s6")
         await waitUntil { vmB.seriesSelection.railTargetID == "e6" }
         XCTAssertEqual(vmB.seriesSelection.playTarget?.id, "e5")
 
-        // Returning to empty Season 1 preserves promoted hero Play e5.
         vmB.selectSeriesSeason("s1")
         await waitUntil { vmB.seriesSelection.selectedSeasonID == "s1" }
         XCTAssertEqual(vmB.seriesSelection.playTarget?.id, "e5")
@@ -594,17 +563,13 @@ final class DetailSeriesSelectionTests: XCTestCase {
         let loadTask = Task { await vm.load() }
         await waitUntil { vm.state.value?.childrenLoaded == true && vm.isResolvingServerResume }
 
-        // User browses Season 3 while resume lookup is still in flight.
         vm.selectSeriesSeason("s3")
         await waitUntil { vm.seriesSelection.railTargetID == "e3" }
 
-        // Season 3 loaded for the rail, Season 1 was NOT speculatively fetched,
-        // and hero Play stays pending until resume answers.
         XCTAssertEqual(provider.childrenCallCount["s3"], 1)
         XCTAssertNil(provider.childrenCallCount["s1"])
         XCTAssertEqual(vm.seriesSelection.playResolution, .pending)
 
-        // Resume resolves Season 2 Episode 4 -> hero updates to e2 while rail stays on s3.
         await resumeGate.open()
         await loadTask.value
         await waitUntil { vm.seriesSelection.playTarget?.id == "e2" }
@@ -665,8 +630,6 @@ final class DetailSeriesSelectionTests: XCTestCase {
         await openingStarted.wait()
         await waitUntil { vm.state.value?.childrenLoaded == true }
 
-        // Even after snapshot restores seasons and s1 episodes while openingResolver
-        // is still in flight, hero must wait for resume rather than flashing S1E1.
         XCTAssertEqual(vm.seriesSelection.playResolution, .pending)
         XCTAssertNil(provider.childrenCallCount["s1"])
 

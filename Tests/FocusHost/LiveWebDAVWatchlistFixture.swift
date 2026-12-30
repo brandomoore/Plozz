@@ -4,8 +4,6 @@ import CoreModels
 import CoreNetworking
 import SwiftUI
 
-/// Uses the production shell and stores across launches on an owned simulator.
-/// Only initial account setup comes from the private, opt-in credential broker.
 struct LiveWebDAVWatchlistFixture: View {
     @State private var app: AppState?
     @State private var failed = false
@@ -31,7 +29,6 @@ struct LiveWebDAVWatchlistFixture: View {
             guard app == nil, !failed else { return }
             do {
                 guard !AppState.isRunningUnitTests else { throw AppError.invalidResponse }
-                // This simulator lane measures local persistence, not CloudKit delivery.
                 SyncSetupFeatureFlag().isEnabled = false
                 let state = AppState()
                 if state.accountsProviders.accountStore.loadAccounts().isEmpty {

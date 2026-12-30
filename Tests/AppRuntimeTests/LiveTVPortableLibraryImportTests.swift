@@ -58,7 +58,6 @@ final class LiveTVPortableLibraryImportTests: XCTestCase {
         let snapshots = RetainingImportSnapshots()
         try await snapshots.seed(snapshot, profileID: id)
         let local = PortableImportDefinitions(values: [automatic])
-        // An upgrade can have captured local journal files without ever reaching the server.
         let legacy = f.bridge(definitions: local, snapshots: snapshots)
         let pending = await legacy.capture(fallback: [:])
         XCTAssertFalse(pending.isEmpty)
@@ -132,8 +131,6 @@ final class LiveTVPortableLibraryImportTests: XCTestCase {
         let library = LibraryChannelLibrary(accountID: "account", libraryID: "library")
         let date = Date(timeIntervalSince1970: 1_700_000_000)
         let recipe = LibraryChannelRecipe(name: "Movies", libraries: [library])
-        // Five published snapshots overlap in membership. These are schedule entries,
-        // not 212,752 channels or 212,752 distinct movies.
         let title = String(repeating: "Movie title ", count: 43)
         let items = try (0..<42_551).map { index in
             try LibraryChannelItem(

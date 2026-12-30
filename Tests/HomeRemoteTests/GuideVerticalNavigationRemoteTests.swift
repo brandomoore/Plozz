@@ -48,14 +48,12 @@ final class GuideVerticalNavigationRemoteTests: XCTestCase {
     }
 
     func testHorizontalBrowsingExtendsPastTheFirstSixHours() {
-        // Reaches 28 hours in: past the first six hours and past a day.
         let app = launchGuide()
         defer { app.terminate() }
         for title in ["Future 0.1", "Future 0.2", "Future 0.3"] {
             XCUIRemote.shared.press(.right)
             assertSelected(title, in: app)
         }
-        // Each step lands on the next hour, well beyond the initial window.
         for hour in 1...22 {
             XCUIRemote.shared.press(.right)
             assertSelected("Later 0.\(hour)", in: app)

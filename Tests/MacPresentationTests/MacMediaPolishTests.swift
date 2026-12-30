@@ -294,7 +294,6 @@ final class MacMediaPolishTests: XCTestCase {
             }
         }
 
-        // Gate each capture on the visible cover, not the provider completing a request.
         func rendered(_ name: String, x: Int = 84, rows: Range<Int>, count: Int = 1, capture: Bool = true,
                       matches: (NSColor) -> Bool) async throws -> CGPoint {
             let deadline = ContinuousClock.now + .seconds(5)
@@ -432,7 +431,6 @@ final class MacMediaPolishTests: XCTestCase {
         try await waitFor("Returning to Music did not refresh listening history") {
             await server.requests.filter { $0.target.contains("DatePlayed") && $0.target.contains("IncludeItemTypes=Audio") }.count == 2
         }
-        // The second history response is still suspended. Only the retained song can be red.
         _ = try await rendered("Reopened Music", rows: 100..<270, matches: red)
         refresh.continuation.finish()
         for index in 1...3 {

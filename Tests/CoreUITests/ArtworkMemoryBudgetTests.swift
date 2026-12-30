@@ -11,8 +11,6 @@ final class ArtworkMemoryBudgetTests: XCTestCase {
     }
 
     func testAppleTV4KHoldsAReturningRetinaBrowseTraversal() {
-        // Seven six-column rows: a 6 Down + 6 Up traversal plus the visible grid,
-        // at 2x with 960px decoded sources and 260x390pt composites.
         let posters = 42
         for memory: UInt64 in [3 << 30, 2_900 << 20, 4 << 30] {
             let budget = ArtworkMemoryBudget(physicalMemory: memory)

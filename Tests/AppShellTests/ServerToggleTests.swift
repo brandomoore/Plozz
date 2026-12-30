@@ -5,15 +5,6 @@ import MediaTransportCore
 @testable import AppRuntime
 @testable import AppShell
 
-/// End-to-end coverage for the per-profile "Your Servers & Libraries" master
-/// server toggle (Settings → ‹Profile›). The toggle flips a server on/off by
-/// including/excluding its account(s) in the active profile's set via
-/// `AppState.setAccount(_:includedInActiveProfile:)`, and the switch's on/off
-/// state is read straight back from `isAccountIncludedInActiveProfile`.
-///
-/// Regression guard for the bug where turning a server off — especially the
-/// **last** remaining server — did nothing: an intentional empty selection was
-/// silently re-expanded to "watch every account", so the switch snapped back on.
 @MainActor
 final class ServerToggleTests: XCTestCase {
     private func makeDefaults() -> UserDefaults {
@@ -322,7 +313,6 @@ final class ServerToggleTests: XCTestCase {
         )
     }
 
-    /// Builds an AppState over in-memory stores seeded with the given accounts.
     private func makeAppState(accountIDs: [(String, String)]) throws -> AppState {
         let store = AccountStore(secureStore: InMemorySecureStore())
         for (id, host) in accountIDs {
@@ -334,34 +324,26 @@ final class ServerToggleTests: XCTestCase {
         return state
     }
 
-    /// A single-server household: turning it off must stick (this is the case
-    /// that was completely dead — the toggle could never leave "On").
     func testTurningOffTheOnlyServerSticks() throws {
         let state = try makeAppState(accountIDs: [("a", "a.example.com")])
 
-        // Default: the only account is active, so the server reads "On".
         XCTAssertTrue(state.profileFlow.isAccountIncludedInActiveProfile("a"))
 
-        // Turn it off.
         state.profileFlow.setAccount("a", includedInActiveProfile: false)
         XCTAssertFalse(
             state.profileFlow.isAccountIncludedInActiveProfile("a"),
             "Turning off the last remaining server must actually turn it off, not snap back on."
         )
 
-        // Turn it back on.
         state.profileFlow.setAccount("a", includedInActiveProfile: true)
         XCTAssertTrue(state.profileFlow.isAccountIncludedInActiveProfile("a"))
     }
 
-    /// The intentional "watch nothing" state must survive a reload (e.g. the
-    /// Settings page reappearing / a relaunch), not silently re-expand to all.
     func testEmptySelectionSurvivesReload() throws {
         let state = try makeAppState(accountIDs: [("a", "a.example.com")])
         state.profileFlow.setAccount("a", includedInActiveProfile: false)
         XCTAssertFalse(state.profileFlow.isAccountIncludedInActiveProfile("a"))
 
-        // A fresh bootstrap (relaunch) must preserve the explicit empty choice.
         state.bootstrap()
         XCTAssertFalse(
             state.profileFlow.isAccountIncludedInActiveProfile("a"),
@@ -369,8 +351,6 @@ final class ServerToggleTests: XCTestCase {
         )
     }
 
-    /// A multi-server household: toggling one server off leaves the others on,
-    /// and the last one can still be turned off.
     func testTurningServersOffIndependently() throws {
         let state = try makeAppState(accountIDs: [
             ("a", "a.example.com"),
@@ -383,7 +363,6 @@ final class ServerToggleTests: XCTestCase {
         XCTAssertFalse(state.profileFlow.isAccountIncludedInActiveProfile("a"))
         XCTAssertTrue(state.profileFlow.isAccountIncludedInActiveProfile("b"))
 
-        // Turning off the now-last server must also stick.
         state.profileFlow.setAccount("b", includedInActiveProfile: false)
         XCTAssertFalse(state.profileFlow.isAccountIncludedInActiveProfile("a"))
         XCTAssertFalse(state.profileFlow.isAccountIncludedInActiveProfile("b"))

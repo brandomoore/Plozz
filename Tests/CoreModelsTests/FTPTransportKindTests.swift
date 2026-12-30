@@ -1,7 +1,6 @@
 import CoreModels
 import XCTest
 
-/// Wiring coverage for the new `.ftp` transport kind in the shared model.
 final class FTPTransportKindTests: XCTestCase {
     func testSchemeMapping() {
         XCTAssertEqual(MediaShareTransportKind(mediaShareScheme: "ftp"), .ftp)

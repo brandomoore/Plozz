@@ -490,7 +490,6 @@ final class MacCustomRowEditorTests: XCTestCase {
                                choices: choices)
         let home = host
         try click(window, at: await renderedPoint("Done", in: host))
-        // Lazy stacks can retain an offscreen NSScrollView. Check the actual visible poster.
         func posterVisible() -> Bool? {
             home.layoutSubtreeIfNeeded()
             window.displayIfNeeded()

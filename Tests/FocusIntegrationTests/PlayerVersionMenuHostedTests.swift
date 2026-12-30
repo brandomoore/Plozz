@@ -274,7 +274,6 @@ final class PlayerVersionMenuHostedTests: XCTestCase {
         let crop = focusedFrame.applying(CGAffineTransform(scaleX: image.scale, y: image.scale)).integral
         let focusedPixels = try XCTUnwrap(pixels.cropping(to: crop))
         let focusedText = textRequest()
-        // The full-frame OCR pass can miss small format text; keep the same pixels and scope a second pass.
         try VNImageRequestHandler(cgImage: focusedPixels).perform([focusedText])
         let visibleText = ((text.results ?? []) + (focusedText.results ?? []))
             .compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
@@ -323,7 +322,6 @@ final class PlayerVersionMenuHostedTests: XCTestCase {
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         }
         var minX = width, maxX = -1, minY = height, maxY = -1
-        // The fixture is black outside the glass; ignore its faint outer shadow.
         for y in 0..<height {
             for x in 0..<width {
                 let index = (y * width + x) * 4

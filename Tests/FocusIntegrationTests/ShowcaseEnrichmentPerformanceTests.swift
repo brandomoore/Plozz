@@ -32,8 +32,6 @@ final class ShowcaseEnrichmentPerformanceTests: XCTestCase {
                 MediaItem(id: "show-\($0)", title: "Row \($0)", kind: .series, sourceAccountID: accountID)
             }
             let metadata = FocusHeroMetadata()
-            // Exercise the real .store path, including the batch's pinned-series scope.
-            // Checking just item(for:) would hide erroneous replacement by a playable episode.
             await metadata.prefetch([row]) { batch in
                 let full = await enrich(batch)
                 XCTAssertEqual(full.map(\.id), batch.map(\.id))
@@ -61,8 +59,6 @@ final class ShowcaseEnrichmentPerformanceTests: XCTestCase {
             let selected = await http.takeCounts()
             XCTAssertEqual(selected, .init(details: 0, series: 1, seasons: 2))
 
-            // Carousel uses the same closure, but (without a pinned slide) publishes
-            // the actual resume episode, not its parent. Capture its cost separately.
             let carousel = await HeroMetadataEnricher.withPinnedSeries({ [] }) { await enrich([row[0]]) }
             XCTAssertEqual(carousel.first?.id, play?.id)
             XCTAssertEqual(carousel.first?.kind, .episode)
@@ -121,8 +117,6 @@ final class ShowcaseEnrichmentRegressionTests: XCTestCase {
                 XCTAssertEqual(metadata.item(for: show).ratings, parentRatings, "\(kind): \(show.id)")
             }
 
-            // Prove the provider really maps a different episode score. The sparse row
-            // has no score; enrichment must use its series' rating, not its own detail.
             let leaf = try await provider.item(id: "episode")
             XCTAssertEqual(leaf.ratings, [.init(source: .community, value: 3.5, scale: .outOfTen)])
             let sparse = MediaItem(id: leaf.id, title: "Episode", kind: .episode,
@@ -138,7 +132,6 @@ final class ShowcaseEnrichmentRegressionTests: XCTestCase {
     }
 }
 
-/// Deliberately accepts no children endpoints: even a failed, swallowed walk fails the test.
 private actor RatedDetailHTTP: HTTPClient {
     let kind: ProviderKind
     private(set) var detailIDs: [String] = []
@@ -173,8 +166,6 @@ private actor RatedDetailHTTP: HTTPClient {
     }
 }
 
-/// Real providers map these responses. Series have two seasons; the resume
-/// episode is in season two, so returning the first available episode fails.
 private actor ShowcaseHTTP: HTTPClient {
     struct Counts: Equatable {
         var details = 0

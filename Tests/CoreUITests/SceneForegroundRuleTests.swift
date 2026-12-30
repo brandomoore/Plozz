@@ -4,7 +4,6 @@ import Testing
 import UIKit
 @testable import CoreUI
 
-/// The sequences are the ones recorded on an Apple TV (tvOS 27.4).
 struct SceneForegroundRuleTests {
     @Test func openedBehindTheProfileScreenItIsInFrontOnceThatScreenCloses() {
         var rule = SceneForegroundRule()
@@ -22,11 +21,9 @@ struct SceneForegroundRuleTests {
         rule.focusChanged(hasFocus: true)
         rule.activated()
         #expect(!rule.looksInFrontUnannounced, "the system says so itself")
-        // Control Center takes the focus along.
         rule.deactivated()
         rule.focusChanged(hasFocus: false)
         #expect(!rule.looksInFrontUnannounced)
-        // Uncovered, but the activation that belongs to it is missing.
         rule.focusChanged(hasFocus: true)
         #expect(rule.looksInFrontUnannounced)
     }
@@ -75,7 +72,6 @@ struct SceneForegroundRuleTests {
         #expect(!foreground.isInFrontUnannounced, "at once when the system says so")
     }
 
-    /// Through `start()`, so that a notification nobody listens to any more fails here.
     @MainActor @Test func theSystemsNotificationsDriveIt() async throws {
         var focused = false
         let center = NotificationCenter()

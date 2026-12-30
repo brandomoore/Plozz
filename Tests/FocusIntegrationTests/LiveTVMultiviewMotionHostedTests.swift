@@ -109,8 +109,6 @@ final class LiveTVMultiviewMotionHostedTests: XCTestCase {
             XCTFail("The symbol must contain visible pixels.")
             return 0
         }
-        // Integrate alpha through the top half of a picture, away from dividers
-        // and insets. Tiny antialiased gaps need not contain a fully clear pixel.
         let x = minX + Int(CGFloat(maxX - minX) * horizontalFraction)
         let end = CGFloat(minY) + CGFloat(maxY - minY + 1) * topBandFraction
         var coverage: CGFloat = 0
@@ -1106,8 +1104,6 @@ final class LiveTVMultiviewMotionHostedTests: XCTestCase {
             CGPoint(x: frame.minX + 12, y: frame.maxY - 12),
             CGPoint(x: frame.maxX - 12, y: frame.maxY - 12)
         ]
-        // Exercise coverage within the native floating clip, including content
-        // displaced in each direction rather than only its resting geometry.
         for offset in [CGPoint.zero, CGPoint(x: 8, y: 8), CGPoint(x: -8, y: -8),
                        CGPoint(x: 8, y: -8), CGPoint(x: -8, y: 8)] {
             content.transform = CGAffineTransform(translationX: offset.x, y: offset.y)

@@ -25,9 +25,6 @@ final class AppErrorTests: XCTestCase {
             .quickConnectUnavailable, .quickConnectExpired, .cancelled, .decoding, .unknown("x")
         ]
         for error in cases {
-            // `userMessage` is a LocalizedStringResource now, so resolve it in an
-            // explicit locale before asserting — and resolving also proves the
-            // English default is actually reachable, not just declared.
             var resource = error.userMessage
             resource.locale = Locale(identifier: "en")
             XCTAssertFalse(String(localized: resource).isEmpty, "\(error) should have a message")
@@ -55,9 +52,6 @@ final class SubtitleStyleCodableTests: XCTestCase {
         style.followsSystemStyle = false
         style.fontScale = 1.5
         style.textColor = .yellow
-        // Use a persisting edge style: `.uniform` is intentionally folded into
-        // the Outline (border) control on decode, so it wouldn't round-trip as
-        // an edge — that folding is covered by its own test below.
         style.edge.style = .raised
 
         let data = try JSONEncoder().encode(style)
@@ -66,11 +60,6 @@ final class SubtitleStyleCodableTests: XCTestCase {
     }
 
     func testUniformEdgeFoldsIntoOutlineOnDecode() throws {
-        // Shadow and outline are two independent concerns now. A persisted style
-        // (or migrated legacy data) that expressed an outline via the legacy
-        // `.uniform` edge decodes into the single Outline (border) control: the
-        // edge becomes `.none` and the border turns on carrying the old edge's
-        // colour + thickness, so old data keeps its outline through one control.
         var style = SubtitleStyle.default
         style.border = SubtitleStyle.Border(isEnabled: false)
         style.edge = SubtitleStyle.Edge(style: .uniform, color: .yellow, thickness: 3)
@@ -85,8 +74,6 @@ final class SubtitleStyleCodableTests: XCTestCase {
     }
 
     func testDefaultUsesOwnRenderer() {
-        // The appearance model owns its look by default (Plozz's own renderer)
-        // rather than deferring to the system caption style.
         XCTAssertFalse(SubtitleStyle.default.followsSystemStyle)
     }
 }
@@ -229,13 +216,8 @@ final class SpoilerSettingsTests: XCTestCase {
     }
 
     func testMaskedTitleUsesEpisodeNumber() {
-        // `maskedTitle` returns a `LocalizedStringResource` built with the
-        // episode number interpolated in ("Episode %lld" + arg), so it is not
-        // `Equatable` to a plain `"Episode 7"` literal (that's key "Episode 7"
-        // with no format args — a different resource). Compare the resolved
-        // `String(localized:)` output instead, which is fine in a test (unlike
-        // in production code, this doesn't freeze a live-displayed value) and
-        // still proves the count is interpolated correctly.
+        // An interpolated LocalizedStringResource and a literal with the same rendered text
+        // have different keys and compare unequal.
         XCTAssertEqual(String(localized: enabled.maskedTitle(for: episode(number: 7))), "Episode 7")
         XCTAssertEqual(String(localized: enabled.maskedTitle(for: episode(number: nil))), "Episode")
     }
@@ -275,8 +257,6 @@ final class SpoilerSettingsTests: XCTestCase {
     }
 
     func testHideRatingsAppliesToSeriesAndSeason() {
-        // A series page is what you read BEFORE starting a show, so its aggregate
-        // score is the most spoiling number on screen, not an exempt one.
         XCTAssertTrue(ratingsHidden.shouldHideRatings(for: MediaItem(id: "s", title: "Show", kind: .series)))
         XCTAssertTrue(ratingsHidden.shouldHideRatings(for: MediaItem(id: "se", title: "Season 1", kind: .season)))
     }
@@ -291,7 +271,6 @@ final class SpoilerSettingsTests: XCTestCase {
     }
 
     func testHideRatingsSkipsKindsWithNoWatchedState() {
-        // Nothing to finish, so hiding would be permanent rather than deferred.
         XCTAssertFalse(ratingsHidden.shouldHideRatings(
             for: MediaItem(id: "c", title: "Marvel", kind: .collection)
         ))
@@ -315,10 +294,7 @@ final class SpoilerSettingsTests: XCTestCase {
     }
 }
 
-/// `MediaItem.releaseDate` — the day a title came out, which every backend
-/// reports differently and only one of them reports cleanly.
 final class MediaItemReleaseDateTests: XCTestCase {
-    /// The stored contract: UTC midnight on the day in question.
     private func utcDay(_ year: Int, _ month: Int, _ day: Int) -> Date {
         var components = DateComponents()
         components.year = year
@@ -343,8 +319,6 @@ final class MediaItemReleaseDateTests: XCTestCase {
         )
     }
 
-    /// Some agents write a full timestamp into the same attribute; the leading
-    /// ten characters are the calendar day either way.
     func testParsesACalendarDayOutOfALongerTimestamp() {
         XCTAssertEqual(
             MediaItem.calendarDayReleaseDate(from: "2019-04-14T00:00:00Z"),
@@ -366,10 +340,8 @@ final class MediaItemReleaseDateTests: XCTestCase {
 
     // MARK: Shifted midnights (Jellyfin `PremiereDate`)
 
-    /// Jellyfin stamps a bare air date with the SERVER's zone before converting
-    /// to UTC, so the same premiere arrives as a different instant — and for an
-    /// eastern server, a different UTC day — depending on where the server sits.
-    /// Every one of these means 14 April 2019.
+    /// Jellyfin converts server-local midnight to UTC, so a premiere east of UTC can arrive on
+    /// the preceding day.
     func testSnapsAServerZoneShiftedMidnightBackToItsIntendedDay() {
         let intended = utcDay(2019, 4, 14)
         let cases: [(offsetHours: Int, label: String)] = [
@@ -383,7 +355,6 @@ final class MediaItemReleaseDateTests: XCTestCase {
             (12, "New Zealand, standard time")
         ]
         for (offsetHours, label) in cases {
-            // What the server transmits: local midnight expressed in UTC.
             let transmitted = intended.addingTimeInterval(TimeInterval(-offsetHours * 3600))
             XCTAssertEqual(
                 MediaItem.calendarDayReleaseDate(snapping: transmitted),
@@ -393,7 +364,6 @@ final class MediaItemReleaseDateTests: XCTestCase {
         }
     }
 
-    /// A half-hour and three-quarter-hour zone is still a shifted midnight.
     func testSnapsOffsetsThatAreNotWholeHours() {
         let intended = utcDay(2019, 4, 14)
         for offsetMinutes in [330, -210, 345, 570] {   // India, Newfoundland, Nepal, Australia/Eucla
@@ -407,8 +377,7 @@ final class MediaItemReleaseDateTests: XCTestCase {
     }
 
     func testSnappingLeavesACleanUTCMidnightAlone() {
-        // The NFO path: Jellyfin reads those with AssumeUniversal, so they were
-        // already right and the snap has to be a fixed point for them.
+        // Jellyfin treats NFO dates as UTC, so those dates need no adjustment.
         XCTAssertEqual(
             MediaItem.calendarDayReleaseDate(snapping: utcDay(2019, 4, 14)),
             utcDay(2019, 4, 14)
@@ -416,27 +385,18 @@ final class MediaItemReleaseDateTests: XCTestCase {
         XCTAssertNil(MediaItem.calendarDayReleaseDate(snapping: nil))
     }
 
-    /// Exactly half a day in is a tie, and it resolves to the LATER day. That is
-    /// a deliberate trade, not an oversight: the tie is where a UTC+12 midnight
-    /// lands (New Zealand, Fiji, Kamchatka, the Marshall Islands — millions of
-    /// people, fixed by this) and equally where a UTC−12 one lands (Baker and
-    /// Howland Islands — nobody, broken by this). Flip the comparison to `>` and
-    /// you swap which of those two is correct.
     func testSnappingResolvesTheMiddayTieToTheLaterDay() {
         let midday = utcDay(2019, 4, 14).addingTimeInterval(12 * 60 * 60)
         XCTAssertEqual(
             MediaItem.calendarDayReleaseDate(snapping: midday),
             utcDay(2019, 4, 15)
         )
-        // One second earlier is not a tie, and stays on the earlier day.
         XCTAssertEqual(
             MediaItem.calendarDayReleaseDate(snapping: midday.addingTimeInterval(-1)),
             utcDay(2019, 4, 14)
         )
     }
 
-    /// Pre-1970 instants are negative, so the floor has to go the same direction
-    /// there as it does after the epoch — truncation would round them up.
     func testSnapsInstantsBeforeTheEpoch() {
         let intended = utcDay(1942, 8, 13)   // Bambi
         for offsetHours in [-8, 0, 10] {
@@ -452,8 +412,6 @@ final class MediaItemReleaseDateTests: XCTestCase {
     // MARK: Display
 
     func testFormatsTheStoredDayInUTCRegardlessOfDeviceZone() {
-        // The point of storing and formatting in UTC: the label must not change
-        // with where the viewer is standing.
         let label = MediaItem.releaseDateLabel(for: utcDay(2019, 4, 14))
         XCTAssertNotNil(label)
         XCTAssertTrue(label?.contains("2019") == true, label ?? "nil")
@@ -477,7 +435,6 @@ final class MediaItemReleaseDateTests: XCTestCase {
         XCTAssertEqual(decoded.releaseDate, item.releaseDate)
     }
 
-    /// Payloads cached before the field existed must still decode.
     func testDecodesLegacyPayloadWithoutAReleaseDate() throws {
         let legacy = #"{"id":"m","title":"Film","kind":"movie"}"#.data(using: .utf8)!
         let decoded = try JSONDecoder().decode(MediaItem.self, from: legacy)
@@ -485,7 +442,6 @@ final class MediaItemReleaseDateTests: XCTestCase {
         XCTAssertEqual(decoded.title, "Film")
     }
 
-    /// Folding two copies of one title must not lose a date only one of them had.
     func testFoldingDonatesAReleaseDateToACopyThatLacksOne() {
         var survivor = MediaItem(id: "a", title: "Film", kind: .movie)
         var donor = MediaItem(id: "b", title: "Film", kind: .movie)
@@ -581,8 +537,6 @@ final class MediaItemReleaseDateTests: XCTestCase {
     }
 }
 
-/// `MediaItem.seasonEpisodeLabel` — the spaced designation Continue Watching
-/// draws inside its resume chip.
 final class SeasonEpisodeLabelTests: XCTestCase {
     private func episode(season: Int?, number: Int?) -> MediaItem {
         MediaItem(
@@ -601,15 +555,12 @@ final class SeasonEpisodeLabelTests: XCTestCase {
         XCTAssertEqual(episode(season: 4, number: 1).subtitle, "S4 · E1", "subtitle keeps its dotted form")
     }
 
-    /// A half-built "S4" says nothing useful, so both numbers are required.
     func testRequiresBothNumbers() {
         XCTAssertNil(episode(season: 4, number: nil).seasonEpisodeLabel)
         XCTAssertNil(episode(season: nil, number: 1).seasonEpisodeLabel)
         XCTAssertNil(episode(season: nil, number: nil).seasonEpisodeLabel)
     }
 
-    /// Unlike `subtitle`, it never falls back to the series title — the artwork
-    /// is already showing that, and a duplicate would read as a stutter.
     func testNeverFallsBackToTheSeriesTitle() {
         let numberless = episode(season: nil, number: nil)
         XCTAssertEqual(numberless.subtitle, "The Show")

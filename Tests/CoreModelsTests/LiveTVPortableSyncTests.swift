@@ -1346,7 +1346,7 @@ final class LiveTVPortableSyncTests: XCTestCase {
             records.merge(batch, uniquingKeysWith: { _, new in new })
         }
         XCTAssertGreaterThan(records.values.reduce(0) { $0 + $1.count }, 64 * 1_024 * 1_024)
-        // Recreate a shipped journal, just beyond 128 MiB in v1 but under budget without Base64.
+        // Base64 pushes this legacy journal over 128 MiB even though its raw payload fits.
         let directory = try journalRecordURL(in: fixture).deletingLastPathComponent()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]

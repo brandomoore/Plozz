@@ -7,8 +7,6 @@ import MetadataKit
 @testable import FeatureShareOnboarding
 @testable import AppShell
 
-/// Locks the Step 6 facet forwarding: the metadata settings surface delegates
-/// diagnostics, cache-budget application, and clear to the underlying runtime.
 @MainActor
 final class MediaShareRuntimeFacetMetadataTests: XCTestCase {
     private func makeDefaults() -> UserDefaults {

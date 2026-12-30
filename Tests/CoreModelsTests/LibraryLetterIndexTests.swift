@@ -1,10 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Exercises the provider-agnostic alphabet fast-scroll offset math shared by
-/// Jellyfin (`NameLessThan` cumulative offsets) and Plex (`firstCharacter`
-/// per-letter counts). All the tricky ascending-vs-descending index arithmetic
-/// lives here so it is verified without a network.
 final class LibraryLetterIndexTests: XCTestCase {
     func testDeferredTargetsNeverInventOffsets() {
         let entries = LibraryLetterIndex.deferredEntries(direction: .descending)
@@ -82,7 +78,6 @@ final class LibraryLetterIndexTests: XCTestCase {
         XCTAssertEqual(LibraryLetterIndex.bucket(forPrefix: "3 Days"), "#")
         XCTAssertEqual(LibraryLetterIndex.bucket(forPrefix: "$$$"), "#")
         XCTAssertEqual(LibraryLetterIndex.bucket(forPrefix: ""), "#")
-        // A non-Latin first character has no A–Z rail bucket, so it folds to "#".
         XCTAssertEqual(LibraryLetterIndex.bucket(forPrefix: "économie"), "#")
     }
 
@@ -114,8 +109,6 @@ final class LibraryLetterIndexTests: XCTestCase {
         let entries = LibraryLetterIndex.entries(
             bucketCountsAscending: buckets, direction: .descending
         )
-        // Descending name sort shows C…A…# top-to-bottom; each letter's first
-        // item is at total - (itemsUpToAndIncludingIt).
         XCTAssertEqual(entries, [
             LibraryLetterIndexEntry(letter: "C", startIndex: 0),
             LibraryLetterIndexEntry(letter: "A", startIndex: 5),
@@ -140,8 +133,6 @@ final class LibraryLetterIndexTests: XCTestCase {
 
     // MARK: entries(lessThanOffsetsByLetter:totalCount:direction:)
 
-    /// `NameLessThan` offsets that describe the same library as the bucket tests
-    /// above: 2 items before "A" (the "#" bucket), 3 A's, 0 B's, 5 C's = 10 total.
     private func sampleLessThanOffsets() -> [String: Int] {
         var offsets: [String: Int] = [:]
         for scalar in UnicodeScalar("A").value...UnicodeScalar("Z").value {
@@ -186,7 +177,6 @@ final class LibraryLetterIndexTests: XCTestCase {
     }
 
     func testAllItemsAfterZFallIntoZBucket() {
-        // Every item sorts >= "Z" (nothing before any letter): all land in "Z".
         var offsets: [String: Int] = [:]
         for scalar in UnicodeScalar("A").value...UnicodeScalar("Z").value {
             offsets[String(UnicodeScalar(scalar)!)] = 0

@@ -23,7 +23,6 @@ struct SearchKeyboardInteractionFixture: View {
         return .palette(for: theme, systemColorScheme: arguments.contains("--search-system-light") ? .light : .dark)
     }
 
-    // A redraw must not create another viewer and rewrite the observed settings mid-gesture.
     private static let modelForLaunch: PlozziOSAppModel = {
         SyncSetupFeatureFlag().isEnabled = false
         UserDefaults.standard.set(false, forKey: OfflineMode.preferenceKey)

@@ -13,8 +13,6 @@ final class StorageSuspensionTests: XCTestCase {
         return url
     }
 
-    // A successful checkpoint does not prove that the WAL connection released
-    // its main-file SHARED lock. Exclusive locking probes that actual lock.
     private func exclusiveAccess(_ url: URL) throws -> Int32 {
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)

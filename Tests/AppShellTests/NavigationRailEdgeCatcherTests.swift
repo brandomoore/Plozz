@@ -8,8 +8,6 @@ import CoreUI
 final class NavigationRailEdgeCatcherTests: XCTestCase {
     func testRowSwipeUsesMovementOriginRatherThanTouchDownCoordinates() {
         var travel = NavigationRailEdgeCatcher.SwipeTravel()
-        // Measured scrolling-row input: touch-down was x=1919.5, but the first
-        // movement sample jumps into the wide row's coordinate frame.
         travel.moved(to: CGPoint(x: 25655.846, y: 835.542))
         XCTAssertNil(travel.direction)
         travel.moved(to: CGPoint(x: 25447.068, y: 838.552))

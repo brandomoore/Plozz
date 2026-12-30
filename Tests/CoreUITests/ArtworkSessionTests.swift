@@ -21,10 +21,8 @@ final class ArtworkSessionTests: XCTestCase {
         XCTAssertEqual(ArtworkSession.resourceTimeoutSeconds, 30)
         let cache = config.urlCache
         XCTAssertNotNil(cache)
-        // The modernized directory-based URLCache keeps the same managed capacities.
         XCTAssertEqual(cache?.memoryCapacity, ArtworkSession.memoryCapacityBytes)
         XCTAssertEqual(cache?.diskCapacity, ArtworkSession.diskCapacityBytes)
-        // It is a dedicated instance, not the tiny process-wide shared URLCache.
         XCTAssertFalse(cache === URLCache.shared)
     }
 }

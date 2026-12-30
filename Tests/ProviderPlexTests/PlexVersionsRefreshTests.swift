@@ -3,8 +3,6 @@ import CoreModels
 import CoreNetworking
 @testable import ProviderPlex
 
-/// Tests for Feature A (version mapping from Plex `Media[]`) and Feature C
-/// (metadata refresh) on the Plex provider.
 final class PlexVersionsRefreshTests: XCTestCase {
     private func makeSession() -> UserSession {
         UserSession(

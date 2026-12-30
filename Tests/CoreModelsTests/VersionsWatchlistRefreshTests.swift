@@ -5,8 +5,6 @@ import XCTest
 
 final class MediaItemVersionsCodableTests: XCTestCase {
     func testLegacyJSONWithoutVersionsOrFavoriteDecodes() throws {
-        // JSON written before `versions`/`isFavorite` existed must still decode,
-        // defaulting the new fields rather than throwing.
         let legacy = #"{"id":"i1","title":"Old Movie","kind":"movie"}"#
         let item = try JSONDecoder().decode(MediaItem.self, from: Data(legacy.utf8))
         XCTAssertEqual(item.id, "i1")
@@ -67,7 +65,6 @@ final class MediaItemVersionsCodableTests: XCTestCase {
         let json = String(data: try JSONEncoder().encode(item), encoding: .utf8)!
         XCTAssertFalse(json.contains("selectedVersionID"))
 
-        // And it does not survive a round trip — it's per-play UI state.
         let decoded = try JSONDecoder().decode(MediaItem.self, from: Data(json.utf8))
         XCTAssertNil(decoded.selectedVersionID)
     }
@@ -176,10 +173,6 @@ final class MediaItemMutationOptionalTests: XCTestCase {
     }
 
     func testTargetsMatchesNonPrimarySourceItemID() {
-        // A merged card whose PRIMARY is server A's id, but which also lists a
-        // twin on server B. A mutation built against server B (e.g. the user
-        // finished the copy there, or the index was cold so the fan-out never
-        // reached server A's id) must still match this card via its sources.
         let item = MediaItem(
             id: "A-id", title: "Dune", kind: .movie,
             sources: [
@@ -366,7 +359,6 @@ final class VersionPreferenceStoreTests: XCTestCase {
         let (store, _) = makeStore()
         store.setPreferredVersionID("v-4k", forTitle: "movie-1")
         XCTAssertEqual(store.preferredVersionID(forTitle: "movie-1"), "v-4k")
-        // Distinct titles are independent.
         XCTAssertNil(store.preferredVersionID(forTitle: "movie-2"))
     }
 

@@ -102,7 +102,6 @@ final class CloudSyncSchemaTests: XCTestCase {
                               recordID: CloudSyncSchema.recordID(forRecordName: name))
         up.populate(record)
 
-        // Decoding the populated record reproduces the value + editedAt.
         let decoded = SyncRemoteRecord(ckRecord: record)
         XCTAssertNotNil(decoded)
         XCTAssertEqual(decoded?.recordName, name)
@@ -200,15 +199,8 @@ final class CloudSyncSchemaTests: XCTestCase {
         XCTAssertEqual(configuration.schema, .configV3)
     }
 
-    /// Apple permits exactly one active `CKSyncEngine` per private database, so
-    /// Config V3 and `mediaStateV1` must be multiplexed onto ONE
-    /// `CloudConfigSyncService` instead of two separate service instances. This
-    /// constructs the service the way the app shells do (a primary Config V3
-    /// `Configuration` plus a media-state `ChannelConfiguration`) and asserts the
-    /// two channels' schemas/state files are exposed and fully disjoint, while the
-    /// primary channel's own defaults remain exactly as before multiplexing.
-    /// Construction never touches `CKContainer` (it's built lazily), so this is
-    /// safe to run in a unit-test host with no iCloud entitlement.
+    /// CloudKit allows only one active `CKSyncEngine` per private database, so the two channels
+    /// must share it.
     func testOneServiceMultiplexesConfigAndMediaChannelsWithDisjointSchemasAndStateFiles() {
         let mediaChannel = CloudConfigSyncService.ChannelConfiguration(
             schema: .mediaStateV1,
@@ -225,11 +217,9 @@ final class CloudSyncSchemaTests: XCTestCase {
         )
         let service = CloudConfigSyncService(configuration, channels: [mediaChannel])
 
-        // Primary channel's convenience properties are unchanged by multiplexing.
         XCTAssertEqual(service.schema, .configV3)
         XCTAssertEqual(service.stateFileURL.lastPathComponent, "unused-config-cloud-state.json")
 
-        // Both channels are exposed, primary first, and are fully disjoint.
         XCTAssertEqual(service.channelSchemas, [.configV3, .mediaStateV1])
         XCTAssertEqual(
             service.channelStateFileURLs.map(\.lastPathComponent),
@@ -254,7 +244,6 @@ final class CloudSyncSchemaTests: XCTestCase {
     func testDecodeRejectsMissingFields() {
         let id = CloudSyncSchema.recordID(forRecordName: "profile:1")
         let record = CKRecord(recordType: CloudSyncSchema.recordType, recordID: id)
-        // No value / editedAt set.
         XCTAssertNil(SyncRemoteRecord(ckRecord: record), "must reject records missing required fields")
     }
 

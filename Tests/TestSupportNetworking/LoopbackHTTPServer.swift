@@ -1,7 +1,6 @@
 import Foundation
 import Network
 
-/// A real loopback-only HTTP listener for exercising URLSession, not URLProtocol.
 actor LoopbackHTTPServer {
     struct Request: Sendable {
         let method: String
@@ -16,7 +15,6 @@ actor LoopbackHTTPServer {
         var body = Data()
         var delay: Duration = .zero
         var disconnect = false
-        /// Keep an unbounded-length live response connected after sending the fixture.
         var liveDuration: Duration?
 
         static func json(_ value: String, status: Int = 200) -> Self {

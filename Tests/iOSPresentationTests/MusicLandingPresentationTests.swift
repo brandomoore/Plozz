@@ -92,7 +92,6 @@ final class MusicLandingPresentationTests: XCTestCase {
                         try XCTUnwrap(labels[title], "Missing browse destination: \(title)")
                     }
                     for frame in frames {
-                        // OCR measures ink, so descenders shift a label's box within the same baseline.
                         XCTAssertEqual(frame.midY, frames[0].midY, accuracy: 4)
                         XCTAssertGreaterThan(frame.minX, 20)
                         XCTAssertLessThan(frame.maxX, width - 20)

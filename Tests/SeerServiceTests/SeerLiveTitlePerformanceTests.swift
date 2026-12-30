@@ -69,7 +69,6 @@ final class SeerLiveTitlePerformanceTests: XCTestCase {
                                       user: SeerUser(id: me.id, name: "Fixture")),
                                 expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
 
-        // Separate first-touch keys per strategy; identical, prewarmed keys for direct paired comparisons.
         let schedules = [("serial", 1), ("rolling2", 2), ("rolling4", 4), ("batch4", 4), ("rolling6", 6), ("rolling8", 8)]
         var movies: [Int] = [], series: [Int] = []
         let needed = 30 + 6 * schedules.count * 4

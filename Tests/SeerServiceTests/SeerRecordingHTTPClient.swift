@@ -5,9 +5,6 @@ import CoreNetworking
 import FoundationNetworking
 #endif
 
-/// Recording `HTTPClient` test double for Seerr. Matches stubbed responses by
-/// path suffix and captures sent requests (path, headers, body) so tests can
-/// assert on request payloads (e.g. the POST /request body).
 final class SeerRecordingHTTPClient: HTTPClient, @unchecked Sendable {
     struct Sent {
         let baseURL: URL
@@ -92,9 +89,6 @@ final class SeerRecordingHTTPClient: HTTPClient, @unchecked Sendable {
         }
     }
 
-    /// Records the request, then returns the stubbed `(data, response)` for **any**
-    /// status (only an injected transport `error` or a missing stub throws) — so
-    /// createRequest can inspect the status code + error body.
     func sendRaw(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         lock.lock()
         sent.append(

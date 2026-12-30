@@ -3,11 +3,6 @@ import XCTest
 
 @testable import FeaturePlayback
 
-/// Pins the scrub gesture state machine that historically broke silently on a
-/// TV: an axis lock that let a vertical drift move the head, a pause-to-seek gate
-/// that leaked a seek, a flick misread as a landing (seek + rebuffer churn), or a
-/// multi-swipe traversal that reset its momentum on each swipe. All pure, so the
-/// whole gesture is driven here without UIKit.
 final class ScrubGestureInterpreterTests: XCTestCase {
 
     private func makeInterpreter() -> ScrubGestureInterpreter {
@@ -107,7 +102,6 @@ final class ScrubGestureInterpreterTests: XCTestCase {
     func testHorizontalPastDeadZoneKeepsTheTravelBeyondTheDeadZone() {
         var g = makeInterpreter()
         g.begin()
-        // The threshold consumes 18 points, not the whole first delivered sample.
         let outcome = g.changed(translationX: 20, translationY: 3, velocityX: 800,
                                 isScrubbing: false, seekWithoutPausing: true, isPaused: true)
         guard case let .advance(delta, smoothed, beginScrub, continueTraversal) = outcome else {
@@ -116,7 +110,6 @@ final class ScrubGestureInterpreterTests: XCTestCase {
         XCTAssertEqual(delta, 2, accuracy: 0.0001)
         XCTAssertTrue(beginScrub)
         XCTAssertFalse(continueTraversal)
-        // Fresh scrub resets smoothing to 0 first, then EMA: 800 * 0.25 = 200.
         XCTAssertEqual(smoothed, 200, accuracy: 0.0001)
         XCTAssertEqual(g.axis, .horizontal)
     }
@@ -128,7 +121,6 @@ final class ScrubGestureInterpreterTests: XCTestCase {
                                 isScrubbing: false, seekWithoutPausing: true, isPaused: true)
         XCTAssertEqual(outcome, .enterControlBar)
         XCTAssertEqual(g.axis, .verticalIgnored)
-        // Subsequent samples in the same gesture do nothing (locked vertical).
         let next = g.changed(translationX: 90, translationY: 70, velocityX: 500,
                              isScrubbing: false, seekWithoutPausing: true, isPaused: true)
         XCTAssertEqual(next, .ignore)
@@ -186,9 +178,6 @@ final class ScrubGestureInterpreterTests: XCTestCase {
     // MARK: Vertical navigation distance
 
     func testRightSwipeWhoseFirstSampleLeansDownStillScrubs() {
-        // The pan's first delivered sample can catch the thumb rolling downward
-        // before it travels right. Locking there opened Info and the rest of the
-        // swipe moved focus to Cast; it must wait and then scrub.
         for (firstX, firstY) in [(8.0, 20.0), (2.0, 19.0), (12.0, 50.0)] {
             var g = makeInterpreter()
             g.begin()
@@ -215,7 +204,6 @@ final class ScrubGestureInterpreterTests: XCTestCase {
             g.changed(translationX: 6, translationY: 24, velocityX: 0,
                       isScrubbing: false, seekWithoutPausing: true, isPaused: true),
             .ignore)
-        // The lift is the only other sample a coalesced flick delivers.
         let lift = g.changed(translationX: 260, translationY: 30, velocityX: 1200,
                              isScrubbing: false, seekWithoutPausing: true, isPaused: true)
         guard case let .advance(delta, _, beginScrub, _) = lift else {
@@ -248,8 +236,6 @@ final class ScrubGestureInterpreterTests: XCTestCase {
     func testSwipeDownWithSidewaysWobbleStillEntersControlBar() {
         var g = makeInterpreter()
         g.begin()
-        // Waiting for vertical travel never hands a downward swipe to scrubbing:
-        // horizontal still needs at least as much x as y.
         for (x, y) in [(3.0, 30.0), (20.0, 45.0), (25.0, 89.0)] {
             XCTAssertEqual(
                 g.changed(translationX: x, translationY: y, velocityX: 300,
@@ -299,8 +285,6 @@ final class ScrubGestureInterpreterTests: XCTestCase {
         g.begin()
         _ = g.changed(translationX: 20, translationY: 0, velocityX: 400,
                       isScrubbing: false, seekWithoutPausing: true, isPaused: true)
-        // A later sample drifts more vertically than horizontally, but the axis is
-        // already locked horizontal → it must still advance, never bleed vertical.
         let outcome = g.changed(translationX: 25, translationY: 90, velocityX: 400,
                                 isScrubbing: true, seekWithoutPausing: true, isPaused: true)
         guard case let .advance(delta, _, beginScrub, _) = outcome else {
@@ -315,12 +299,10 @@ final class ScrubGestureInterpreterTests: XCTestCase {
     func testPauseToSeekGateFlashesAndSuppressesWhilePlaying() {
         var g = makeInterpreter()
         g.begin()
-        // seekWithoutPausing off AND playing → horizontal swipe must NOT scrub.
         let outcome = g.changed(translationX: 30, translationY: 2, velocityX: 900,
                                 isScrubbing: false, seekWithoutPausing: false, isPaused: false)
         XCTAssertEqual(outcome, .flashAndSuppress)
         XCTAssertEqual(g.axis, .verticalIgnored)
-        // Rest of the gesture is suppressed.
         let next = g.changed(translationX: 120, translationY: 2, velocityX: 900,
                              isScrubbing: false, seekWithoutPausing: false, isPaused: false)
         XCTAssertEqual(next, .ignore)
@@ -329,7 +311,6 @@ final class ScrubGestureInterpreterTests: XCTestCase {
     func testPauseToSeekGateDoesNotFireWhenAlreadyPaused() {
         var g = makeInterpreter()
         g.begin()
-        // Paused → scrub engages even with seekWithoutPausing off.
         let outcome = g.changed(translationX: 30, translationY: 2, velocityX: 400,
                                 isScrubbing: false, seekWithoutPausing: false, isPaused: true)
         guard case .advance(_, _, let beginScrub, _) = outcome else {
@@ -343,10 +324,8 @@ final class ScrubGestureInterpreterTests: XCTestCase {
     func testSmoothedSpeedCarriesMomentumAcrossSamples() {
         var g = makeInterpreter()
         g.begin()
-        // Begin: reset to 0 then EMA → 1000*0.25 = 250.
         _ = g.changed(translationX: 20, translationY: 0, velocityX: 1000,
                       isScrubbing: false, seekWithoutPausing: true, isPaused: true)
-        // Next: 250 + (2000-250)*0.25 = 687.5.
         let outcome = g.changed(translationX: 40, translationY: 0, velocityX: 2000,
                                 isScrubbing: true, seekWithoutPausing: true, isPaused: true)
         guard case let .advance(_, smoothed, _, _) = outcome else {
@@ -395,10 +374,6 @@ final class ScrubGestureInterpreterTests: XCTestCase {
     func testContinueTraversalWhenAlreadyScrubbing() {
         var g = makeInterpreter()
         g.begin()
-        // A fresh gesture whose first horizontal sample lands while a prior flick
-        // left isScrubbing true → continue the session (no begin), and momentum
-        // is preserved (smoothing not reset to 0).
-        // Prime some momentum on a first gesture.
         _ = g.changed(translationX: 20, translationY: 0, velocityX: 4000,
                       isScrubbing: false, seekWithoutPausing: true, isPaused: true)
         g.begin()
@@ -410,8 +385,6 @@ final class ScrubGestureInterpreterTests: XCTestCase {
         XCTAssertEqual(delta, 12, accuracy: 0.0001)
         XCTAssertTrue(continueTraversal)
         XCTAssertFalse(beginScrub)
-        // Momentum from the first gesture (1000) decays but was NOT reset to 0:
-        // 1000 + (0-1000)*0.25 = 750.
         XCTAssertEqual(smoothed, 750, accuracy: 0.0001)
     }
 
@@ -467,7 +440,6 @@ final class ScrubGestureInterpreterTests: XCTestCase {
     func testEndWithoutHorizontalScrubIsNoOp() {
         var g = makeInterpreter()
         g.begin()
-        // Never locked horizontal → nothing to commit.
         let end = g.ended(gestureEnded: true, velocityX: 5000, isScrubbing: false)
         XCTAssertEqual(end, .none)
     }

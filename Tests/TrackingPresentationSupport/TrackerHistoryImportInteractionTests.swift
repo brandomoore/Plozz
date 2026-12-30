@@ -534,7 +534,6 @@ final class TrackerHistoryImportInteractionTests: XCTestCase {
     private func cancelConfirmation() {
         #if os(iOS)
         if app.popovers.firstMatch.exists {
-            // Native iPad confirmation popovers omit Cancel and dismiss on an outside tap.
             let outside = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.95))
             XCTAssertFalse(app.popovers.firstMatch.frame.contains(outside.screenPoint))
             outside.tap()
@@ -573,7 +572,6 @@ final class TrackerHistoryImportInteractionTests: XCTestCase {
     private func activate(_ target: XCUIElement) {
         #if os(tvOS)
         XCTAssertTrue(target.waitForExistence(timeout: 5), app.debugDescription)
-        // Native menu buttons can delegate focus to their label container.
         let focusedChild = target.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
         var focused: Bool { target.hasFocus || focusedChild.exists }
         if app.sheets.firstMatch.exists {

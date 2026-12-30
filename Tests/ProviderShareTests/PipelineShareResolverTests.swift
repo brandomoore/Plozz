@@ -4,9 +4,6 @@ import MetadataKit
 @testable import ProviderShare
 import XCTest
 
-/// A fake capability provider for driving `PipelineShareResolver` end-to-end without
-/// network. Records the `missing` set it was asked for (to prove present-field
-/// seeding) and can report a health for outage tests.
 private final class FakePipelineProvider: MetadataEnrichmentProvider, @unchecked Sendable {
     let id: MetadataSource
     let capabilities: Set<MetadataCapability>
@@ -161,7 +158,6 @@ final class PipelineShareResolverTests: XCTestCase {
         XCTAssertEqual(record.posterURL, URL(string: "https://p/p.jpg"))
         XCTAssertEqual(record.backdropURL, URL(string: "https://b/b.jpg"))
         XCTAssertTrue(record.isUsable)
-        // Provenance is preserved (Step 2/3): overview attributed to TheTVDB.
         XCTAssertEqual(record.provenance[.overview]?.source, .tvdb)
         XCTAssertEqual(record.provenance[.providerID("Tvdb")]?.source, .tvdb)
     }
@@ -177,9 +173,7 @@ final class PipelineShareResolverTests: XCTestCase {
 
         _ = await resolver.resolve(request(knownProviderIDs: ["tvdb": "12345"]))
 
-        // The already-known Tvdb id is not re-requested...
         XCTAssertFalse(tvdb.lastMissing.contains(.providerID("Tvdb")))
-        // ...and it is present on the query for exact-id lookups.
         XCTAssertEqual(tvdb.lastQuery?.providerIDs.providerID(.tvdb), "12345")
     }
 
@@ -198,7 +192,6 @@ final class PipelineShareResolverTests: XCTestCase {
                 backdropCandidates: [SourcedValue(value: URL(string: "https://a/banner.jpg")!, source: .anilist)]
             )
         )
-        // anilist ahead of tvdb for art; both contribute ids.
         let pipeline = MetadataEnrichmentPipeline(providers: [anilist, tvdb], config: flatConfig([.anilist, .tvdb]))
         let resolver = PipelineShareResolver(pipeline: pipeline)
 

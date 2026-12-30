@@ -1,11 +1,6 @@
 import XCTest
 @testable import FeaturePlayback
 
-/// Tests the pure velocity-accelerated scrub transfer function. These prove the
-/// properties that fix the "fast swipe gets stuck / won't drag far enough" feel:
-/// at low speed the gain is ~1:1 precise, but as pan speed rises the gain ramps
-/// up steeply (so a fast flick crosses far more of the runtime), the result is
-/// directional in the pan, and the position stays clamped to the runtime.
 final class ScrubGeometryTests: XCTestCase {
     #if canImport(SwiftUI)
     func testLiveTouchPreviewCapPreservesLargerVODPreviewAndFitsSmallViewports() {
@@ -34,7 +29,6 @@ final class ScrubGeometryTests: XCTestCase {
     private let duration = 3600.0
 
     func testNoAccelerationBelowOnsetSpeed() {
-        // A slow, deliberate drag (below the onset speed) stays 1:1 precise.
         let mult = ScrubGeometry.accelerationMultiplier(
             speedPointsPerSecond: 200, tuning: tuning)
         XCTAssertEqual(mult, 1, accuracy: 0.0001)
@@ -45,15 +39,12 @@ final class ScrubGeometryTests: XCTestCase {
     }
 
     func testGainReachesCeilingAtSaturation() {
-        // At (and above) the saturation speed the gain is exactly the ceiling.
         let mult = ScrubGeometry.accelerationMultiplier(
             speedPointsPerSecond: 3500, tuning: tuning)
         XCTAssertEqual(mult, tuning.maxAccelMultiplier, accuracy: 0.0001)
     }
 
     func testGainIsHalfwayAtMidpointSpeed() {
-        // Smoothstep is symmetric: at the midpoint speed the gain is exactly
-        // halfway between 1 and the ceiling (1 + (max-1) * 0.5).
         let midSpeed = (tuning.accelOnsetSpeed + tuning.accelSaturationSpeed) / 2
         let mult = ScrubGeometry.accelerationMultiplier(
             speedPointsPerSecond: midSpeed, tuning: tuning)
@@ -77,8 +68,6 @@ final class ScrubGeometryTests: XCTestCase {
     }
 
     func testFastFlickReachesMuchFurtherThanSlowDrag() {
-        // The crux of the user's complaint: the *same* physical travel must move
-        // the head far further when flicked quickly than when dragged slowly.
         let slow = ScrubGeometry.scrubDeltaSeconds(
             translationDeltaPoints: 300, speedPointsPerSecond: 200, tuning: tuning)
         let fast = ScrubGeometry.scrubDeltaSeconds(
@@ -87,7 +76,6 @@ final class ScrubGeometryTests: XCTestCase {
     }
 
     func testAdvanceIsDirectional() {
-        // Negative travel scrubs backward; positive forward.
         let back = ScrubGeometry.advance(
             scrubSeconds: 1000, translationDeltaPoints: -50,
             speedPointsPerSecond: 100, tuning: tuning, duration: duration)
@@ -112,8 +100,6 @@ final class ScrubGeometryTests: XCTestCase {
     }
 
     func testAccumulatedDragMatchesSingleEquivalentDrag() {
-        // Splitting a constant-speed drag into many small samples accumulates to
-        // the same place as one big sample — no per-sample drift.
         let speed = 300.0
         var accumulated = 1000.0
         for _ in 0..<60 {

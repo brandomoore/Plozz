@@ -693,7 +693,6 @@ final class LiveTVPreviewControllerTests: XCTestCase {
         XCTAssertTrue(model.recentChannelIDs.isEmpty)
         XCTAssertFalse(model.recordWatched(model.channels[1].id))
         XCTAssertTrue(model.recentChannelIDs.isEmpty)
-        // The playback host calls this only after the selected stream's matching first frame.
         XCTAssertTrue(model.recordWatched(watched))
         preview.returnToGuide()
         preview.completeGuideFocusRestore(preview.focusRestoreRequest, focusedChannelID: watched)

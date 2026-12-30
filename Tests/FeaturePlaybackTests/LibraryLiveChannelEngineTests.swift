@@ -1138,7 +1138,6 @@ private final class UniversalLiveDecoder: LiveChannelEngine {
         events.append("load:\(source)")
         status = .loading
         await loadHook?()
-        // Deliberately ignores cancellation, to exercise the adapter's drain barrier.
         activeSource = source
         currentTime = position
         status = .ready

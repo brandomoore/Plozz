@@ -107,8 +107,6 @@ final class PlozzigenStreamProbeExecutorTests: XCTestCase {
                 return ProbeTestResults.make()
             }
         }
-        // The serial slot still contains the first native call, even though its
-        // async waiter has already received cancellation.
         XCTAssertEqual(laterCalls.value, 0)
         release.signal()
         let nextResult = await next.value

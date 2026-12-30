@@ -33,7 +33,6 @@ final class LiveTouchGestureTimelinePresentationTests: XCTestCase {
         window.layoutIfNeeded()
         let layout = tracks.subtitles.controlsLayout
         try await waitUntil { layout.frame(for: .timeline) != nil && layout.frame(for: .title) != nil }
-        // The window-safe-area reader settles after the first presented frame.
         _ = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
         }

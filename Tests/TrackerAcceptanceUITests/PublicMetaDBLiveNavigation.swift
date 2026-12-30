@@ -100,7 +100,6 @@ enum PublicMetaDBLiveNavigation {
 
     private static func hasFocus(_ target: XCUIElement) -> Bool {
         guard target.exists, target.isEnabled else { return false }
-        // Settings categories expose their actual native FocusState through selection.
         if target.identifier.hasPrefix("settings-section-"), target.isSelected { return true }
         return target.hasFocus || target.descendants(matching: .any)
             .matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists

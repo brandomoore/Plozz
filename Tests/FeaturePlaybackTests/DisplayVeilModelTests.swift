@@ -2,12 +2,6 @@
 import XCTest
 @testable import FeaturePlayback
 
-/// Gated sleeper that records each requested duration so a test can release a
-/// specific pending sleep by its duration (the cap vs. the fallback vs. an
-/// adaptive post-settle hold). Unlike the simpler helper in
-/// `HDRTransitionModelTests`, this one is **cancellation-aware**: cancelling the
-/// awaiting task (as the model does when it re-arms a timer) removes the sleep
-/// from the pending set, so `hasPending`/`pendingCount` reflect only live timers.
 private final class TaggedSleeper: @unchecked Sendable {
     private let lock = NSLock()
     private struct Waiter { let id: Int; let seconds: TimeInterval; let continuation: CheckedContinuation<Void, Error> }
@@ -24,7 +18,6 @@ private final class TaggedSleeper: @unchecked Sendable {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
                 lock.lock()
                 if cancelledIDs.remove(id) != nil {
-                    // Cancellation raced ahead of registration — resolve immediately.
                     lock.unlock()
                     cont.resume(throwing: CancellationError())
                 } else {
@@ -45,8 +38,6 @@ private final class TaggedSleeper: @unchecked Sendable {
         }
     }
 
-    /// Resumes the first pending sleep whose duration matches `seconds`. A no-op if
-    /// none is pending (e.g. it was already cancelled/removed).
     func release(matching seconds: TimeInterval) {
         lock.lock()
         let index = waiters.firstIndex { abs($0.seconds - seconds) < 1e-6 }
@@ -55,7 +46,6 @@ private final class TaggedSleeper: @unchecked Sendable {
         waiter?.continuation.resume()
     }
 
-    /// Whether a sleep of the given duration is currently pending.
     func hasPending(_ seconds: TimeInterval) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return waiters.contains { abs($0.seconds - seconds) < 1e-6 }
@@ -67,8 +57,6 @@ private final class TaggedSleeper: @unchecked Sendable {
     }
 }
 
-/// A clock whose value the test sets explicitly, so the engage→settle gap that
-/// drives the adaptive hold is fully deterministic.
 private final class MutableClock: @unchecked Sendable {
     private let lock = NSLock()
     private var value: TimeInterval
@@ -145,8 +133,6 @@ final class DisplayVeilModelTests: XCTestCase {
         XCTAssertEqual(model.veilOpacity, 1)
         XCTAssertTrue(model.isEngaged)
         XCTAssertTrue(model.isVeiled)
-        // Both the no-settle fallback (2.5) and the absolute safety cap (6.0) are
-        // armed immediately, so coverage is guaranteed even with zero callbacks.
         await assertEventually { sleeper.pendingCount == 2 }
         XCTAssertTrue(sleeper.hasPending(2.5))
         XCTAssertTrue(sleeper.hasPending(6.0))
@@ -160,7 +146,6 @@ final class DisplayVeilModelTests: XCTestCase {
         model.engage()
         await assertEventually { sleeper.pendingCount == 2 }
 
-        // No settle ever arrives; the blind fallback must still clear the veil.
         sleeper.release(matching: 2.5)
         await assertEventually { model.veilOpacity == 0 }
         XCTAssertFalse(model.isEngaged)
@@ -174,8 +159,6 @@ final class DisplayVeilModelTests: XCTestCase {
         model.engage()
         await assertEventually { sleeper.pendingCount == 2 }
 
-        // The absolute cap is the last-resort net — releasing it clears the veil
-        // regardless of any pending fallback/settle hold.
         sleeper.release(matching: 6.0)
         await assertEventually { model.veilOpacity == 0 }
         XCTAssertFalse(model.isEngaged)
@@ -191,11 +174,8 @@ final class DisplayVeilModelTests: XCTestCase {
         model.engage() // engagedAt = 0
         await assertEventually { sleeper.pendingCount == 2 }
 
-        // Reported settle arrives 1.5s after engage → hold ≈ 1.5s (proportional).
         clock.set(1.5)
         model.displayDidSettle()
-        // The fallback (2.5) is replaced by the adaptive hold (1.5); the cap (6.0)
-        // keeps running underneath.
         await assertEventually { sleeper.hasPending(1.5) }
         XCTAssertTrue(sleeper.hasPending(6.0))
         XCTAssertFalse(sleeper.hasPending(2.5), "no-settle fallback must be cancelled once a settle arrives")
@@ -213,7 +193,6 @@ final class DisplayVeilModelTests: XCTestCase {
         model.engage()
         await assertEventually { sleeper.pendingCount == 2 }
 
-        // A near-instant settle (fast TV) still holds the minimum so Home never flashes.
         clock.set(0.1)
         model.displayDidSettle()
         await assertEventually { sleeper.hasPending(0.8) }
@@ -229,7 +208,6 @@ final class DisplayVeilModelTests: XCTestCase {
         model.engage()
         await assertEventually { sleeper.pendingCount == 2 }
 
-        // A very slow settle is capped so the exit can't feel indefinitely laggy.
         clock.set(10.0)
         model.displayDidSettle()
         await assertEventually { sleeper.hasPending(2.2) }
@@ -245,13 +223,10 @@ final class DisplayVeilModelTests: XCTestCase {
         model.engage()
         await assertEventually { sleeper.pendingCount == 2 }
 
-        // First settle at +1.0 schedules a 1.0s hold.
         clock.set(1.0)
         model.displayDidSettle()
         await assertEventually { sleeper.hasPending(1.0) }
 
-        // A second mode-switch-end at +2.0 (the real physical switch) reschedules
-        // to a 2.0s hold; releasing the now-cancelled 1.0 hold must NOT clear black.
         clock.set(2.0)
         model.displayDidSettle()
         await assertEventually { sleeper.hasPending(2.0) }
@@ -273,8 +248,6 @@ final class DisplayVeilModelTests: XCTestCase {
     }
 
     func testFadeOutDurationFollowsTheTransitionKind() {
-        // The frame-rate exit has nothing visibly settling underneath, so its
-        // fade IS the whole transition and must be the slower of the two.
         let model = DisplayVeilModel(
             configuration: .init(fadeOut: 0.4, frameRateFadeOut: 0.9)
         )
@@ -283,16 +256,11 @@ final class DisplayVeilModelTests: XCTestCase {
 
         model.engage(kind: .frameRate)
         XCTAssertEqual(model.fadeOutDuration, 0.9, accuracy: 1e-9)
-        // Still readable after lowering, so the fade-out transaction that is
-        // running can't have its duration yanked out from under it.
         model.lower()
         XCTAssertEqual(model.fadeOutDuration, 0.9, accuracy: 1e-9)
     }
 
     func testFrameRateTrimsTheTailButNotThePostSettleFloor() {
-        // The frame-rate exit is trimmed at the top end only. Its FLOOR must stay
-        // equal to the dynamic-range one: that floor is what holds black past the
-        // panel blank, and cutting it is what made the picture snap in.
         let model = DisplayVeilModel(
             configuration: .init(
                 frameRateMaxPostSettle: 1.6,
@@ -301,13 +269,9 @@ final class DisplayVeilModelTests: XCTestCase {
                 settleLagMultiplier: 1.0
             )
         )
-        // Floor: identical for both kinds.
         XCTAssertEqual(model.postSettleHold(forGap: 0.1, kind: .frameRate), 0.8, accuracy: 1e-9)
         XCTAssertEqual(model.postSettleHold(forGap: 0.1, kind: .dynamicRange), 0.8, accuracy: 1e-9)
-        // Proportional band: identical while under the lower ceiling.
         XCTAssertEqual(model.postSettleHold(forGap: 1.2, kind: .frameRate), 1.2, accuracy: 1e-9)
-        // Ceiling: frame rate caps sooner, so a slow-reporting TV can't stretch an
-        // SDR exit as far as a Dolby Vision one.
         XCTAssertEqual(model.postSettleHold(forGap: 5.0, kind: .frameRate), 1.6, accuracy: 1e-9)
         XCTAssertEqual(model.postSettleHold(forGap: 5.0, kind: .dynamicRange), 2.2, accuracy: 1e-9)
     }
@@ -342,7 +306,6 @@ final class DisplayVeilModelTests: XCTestCase {
 
         model.engage()
         await assertEventually { sleeper.pendingCount == 2 }
-        // Re-engaging cancels the prior timers and arms a fresh pair (no stacking).
         model.engage()
         await assertEventually { sleeper.pendingCount == 2 }
         XCTAssertEqual(model.veilOpacity, 1)

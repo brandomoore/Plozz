@@ -5,9 +5,6 @@ import XCTest
 @testable import SimklService
 @testable import TestSupportNetworking
 
-/// Simkl's half of the universal watchlist. These pin the translation between
-/// Plozz's identity vocabulary and Simkl's payloads — the part that has to be
-/// right for a title saved on the Apple TV to appear on simkl.com.
 final class SimklWatchlistDestinationTests: XCTestCase {
     private func configured() -> SimklConfig {
         SimklConfig(clientID: "client")
@@ -201,9 +198,6 @@ final class SimklWatchlistDestinationTests: XCTestCase {
         XCTAssertEqual(entries.count, 2)
     }
 
-    /// Simkl returns numeric ids as a number in some payloads and a string in
-    /// others. Both have to land on the same value or the same title read twice
-    /// would look like two titles.
     func testNumericIDsDecodeWhetherStringOrNumber() async throws {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "/sync/all-items/movies/plantowatch", json: """
@@ -263,8 +257,6 @@ final class SimklWatchlistDestinationTests: XCTestCase {
         }
     }
 
-    /// Dropping an unidentifiable title would make a prior confirmation look
-    /// externally removed, so the whole read must fail closed instead.
     func testEntryWithNoSharedIdentityRejectsTheIncompleteRead() async throws {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "/sync/all-items/movies/plantowatch", json: """
@@ -307,7 +299,6 @@ final class SimklWatchlistDestinationTests: XCTestCase {
         XCTAssertEqual(movies[0]["to"] as? String, "plantowatch")
         let ids = try XCTUnwrap(movies[0]["ids"] as? [String: Any])
         XCTAssertEqual(ids["imdb"] as? String, "tt1160419")
-        // A movie must not be filed as a show.
         XCTAssertNil(sent.json?["shows"])
     }
 
@@ -449,8 +440,6 @@ final class SimklWatchlistDestinationTests: XCTestCase {
         }
     }
 
-    /// The same shape guard Trakt's destination applies: something that isn't
-    /// `tt` + digits is not an IMDb id, and sending it would match nothing.
     func testMalformedIMDbIDIsRejectedRatherThanSent() async throws {
         let http = RecordingHTTPClient()
         http.stubEmpty(pathSuffix: "/sync/add-to-list", status: 200)
@@ -477,7 +466,6 @@ final class SimklWatchlistDestinationTests: XCTestCase {
             aliasID: MediaAliasID(UUID()),
             kind: .movie,
             externalIDs: [
-                // Trakt ids mean nothing to Simkl and must not be chosen.
                 WatchlistExternalID(namespace: .trakt, value: "500")!,
                 WatchlistExternalID(namespace: .tmdb, value: "438631")!,
             ],
@@ -496,7 +484,6 @@ final class SimklWatchlistDestinationTests: XCTestCase {
             _ = try await destination.fetchEntries()
             XCTFail("expected an authentication failure")
         } catch let error as WatchlistDestinationError {
-            // Not `.transient`: retrying without a token can never succeed.
             XCTAssertEqual(error, .authenticationRequired)
         } catch {
             XCTFail("unexpected error: \(error)")

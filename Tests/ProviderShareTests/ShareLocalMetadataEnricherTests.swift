@@ -4,10 +4,6 @@ import MediaTransportCore
 @testable import ProviderShare
 import XCTest
 
-/// End-to-end coverage for the LOCAL (NFO / explicit-id) metadata pass: sidecar
-/// association, bounded parsing through a fake `.metadata` transport, priority
-/// against external/legacy data, and independence from the existing external
-/// enrichment version/attempts.
 final class ShareLocalMetadataEnricherTests: XCTestCase {
     private func tempDir() -> URL {
         let dir = FileManager.default.temporaryDirectory
@@ -214,10 +210,6 @@ final class ShareLocalMetadataEnricherTests: XCTestCase {
         return (store, "f:Movies/Dune (2021)/Dune (2021).mkv")
     }
 
-    /// A `CancellationError` thrown by the transport read must NOT be recorded as a
-    /// transient failure, and must NOT trigger a reconnect/retry: cancellation is a
-    /// deliberate stop, not a recoverable fault. Exactly one read attempt, zero
-    /// `local_attempts`, sidecar left pending (finding A4).
     func testCancellationErrorDuringLocalReadBurnsNoAttempt() async throws {
         let (store, itemID) = await seedPendingMovieSidecar(accountKey: "a4-cancel-read")
         let fileSystem = LocalMetaFakeFileSystem(files: [:], readError: CancellationError())
@@ -233,10 +225,6 @@ final class ShareLocalMetadataEnricherTests: XCTestCase {
         XCTAssertEqual(sidecar.status, "pending", "the sidecar remains pending after cancellation")
     }
 
-    /// A mapped `MediaTransportError.cancelled` surfaced AFTER the task's cancellation
-    /// state is no longer observable (`Task.isCancelled == false`) must still classify
-    /// as cancellation: exactly one read (no reconnect), zero burned attempts, and no
-    /// fall-through to external work through the real composition seam (finding A4).
     func testMappedCancelledTransportErrorBurnsNoAttemptAndSkipsExternal() async throws {
         let (store, itemID) = await seedPendingMovieSidecar(accountKey: "a4-mapped-cancel")
         let fileSystem = LocalMetaFakeFileSystem(files: [:], readError: MediaTransportError.cancelled)
@@ -260,8 +248,6 @@ final class ShareLocalMetadataEnricherTests: XCTestCase {
         XCTAssertEqual(sidecar.status, "pending")
     }
 
-    /// A cancellation observed BEFORE the read (the enclosing task is already
-    /// cancelled) skips the read entirely and burns no attempt.
     func testCancellationBeforeLocalReadSkipsReadAndBurnsNoAttempt() async throws {
         let (store, itemID) = await seedPendingMovieSidecar(accountKey: "a4-cancel-pre")
         let fileSystem = LocalMetaFakeFileSystem(files: [
@@ -284,10 +270,6 @@ final class ShareLocalMetadataEnricherTests: XCTestCase {
         XCTAssertEqual(sidecar.status, "pending")
     }
 
-    /// Guard against over-swallowing: a genuine (non-cancellation) transport error
-    /// while the task is NOT cancelled still records a transient failure and burns
-    /// exactly one attempt, preserving the existing retry semantics. A
-    /// non-reconnectable protocol violation is read exactly once.
     func testGenuineTransportErrorStillBurnsTransientAttempt() async throws {
         let (store, itemID) = await seedPendingMovieSidecar(accountKey: "a4-transient")
         let fileSystem = LocalMetaFakeFileSystem(
@@ -306,10 +288,6 @@ final class ShareLocalMetadataEnricherTests: XCTestCase {
         XCTAssertEqual(sidecar.status, "pending")
     }
 
-    /// A genuinely reconnectable transport error (a timeout) must still reconnect
-    /// exactly once — the cancellation short-circuit must not suppress legitimate
-    /// retry/reconnect behavior. Two reads, then a transient failure burning one
-    /// attempt (finding A4 regression guard).
     func testGenuineTimeoutStillReconnectsOnceAndBurnsTransientAttempt() async throws {
         let (store, itemID) = await seedPendingMovieSidecar(accountKey: "a4-timeout")
         let fileSystem = LocalMetaFakeFileSystem(files: [:], readError: MediaTransportError.timeout)
@@ -344,8 +322,6 @@ final class ShareLocalMetadataEnricherTests: XCTestCase {
             result = await localEnricher.resolvePendingSlice(maxItems: 10, maxDuration: .seconds(5))
         }
 
-        // A later EXTERNAL save for the same representative file must not erase
-        // the local overview, and must still persist its own artwork/ids.
         var record = EnrichmentRecord()
         record.overview = "External overview should not win."
         record.posterURL = URL(string: "https://example.com/poster.jpg")
@@ -407,9 +383,6 @@ final class ShareLocalMetadataEnricherTests: XCTestCase {
             result = await localEnricher.resolvePendingSlice(maxItems: 10, maxDuration: .seconds(5))
         }
 
-        // No `ShareEnricher`/resolver is ever constructed or invoked in this
-        // test — the local pass alone fully projects title/overview/ids, and
-        // provenance carries no sourceURL/host/credential material.
         let movies = await store.movies(offset: 0, limit: 10)
         let item = try XCTUnwrap(movies.first)
         XCTAssertEqual(item.title, "Arrival")
@@ -735,8 +708,6 @@ final class ShareLocalMetadataEnricherTests: XCTestCase {
     }
 }
 
-/// Records external fill-missing calls so a test can prove the local→external
-/// composition seam fences a cancelled local outcome before external work starts.
 private actor SpyExternalRunning: ShareExternalMetadataRunning {
     private(set) var sliceCalls = 0
     private(set) var itemCalls = 0
@@ -774,9 +745,6 @@ private final class LocalMetaFakeSession: MediaTransportSession, @unchecked Send
     }
 
     func shutdown() async {}
-    /// Always healthy: this fake models a stateless session, so the registry
-    /// reuses it while idle. Health-driven eviction is covered by
-    /// `ResolverStaleSessionTests`.
     func isHealthy() async -> Bool { true }
 }
 

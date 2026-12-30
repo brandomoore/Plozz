@@ -1,12 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Covers taking a title off Continue Watching from inside Plozz.
-///
-/// The row collects things by accident as readily as by intent — a trailer left
-/// running, the wrong episode, a film abandoned ten minutes in. Until this action
-/// the only way off was to open the server's own app, which is a strange thing
-/// for a client to require of its user.
 final class RemoveFromContinueWatchingCatalogTests: XCTestCase {
 
     private func item(
@@ -31,7 +25,6 @@ final class RemoveFromContinueWatchingCatalogTests: XCTestCase {
         XCTAssertTrue(actions(for: item(resume: 600)).contains(.removeFromContinueWatching))
     }
 
-    /// Nothing to remove: the action would be a no-op dressed as a choice.
     func testNotOfferedForATitleThatWasNeverStarted() {
         XCTAssertFalse(actions(for: item()).contains(.removeFromContinueWatching))
     }
@@ -45,8 +38,6 @@ final class RemoveFromContinueWatchingCatalogTests: XCTestCase {
         XCTAssertFalse(MediaItemActionCatalog.actions(for: item(kind: .season), supportsWatchState: true, context: context).contains(.removeFromContinueWatching))
     }
 
-    /// A rewatch is exactly the case someone wants to undo — and, since a resume
-    /// point now outranks the watched mark elsewhere, it must be offered here too.
     func testOfferedForARewatchOfSomethingAlreadySeen() {
         XCTAssertTrue(
             actions(for: item(resume: 600, isPlayed: true)).contains(.removeFromContinueWatching)
@@ -57,8 +48,6 @@ final class RemoveFromContinueWatchingCatalogTests: XCTestCase {
         XCTAssertTrue(actions(for: item(kind: .episode, resume: 300)).contains(.removeFromContinueWatching))
     }
 
-    /// A container's progress is a count of watched episodes rather than a
-    /// position, so there is nothing here to clear — the episode owns the action.
     func testNotOfferedForContainers() {
         for kind in [MediaItemKind.series, .season] {
             XCTAssertFalse(
@@ -68,7 +57,6 @@ final class RemoveFromContinueWatchingCatalogTests: XCTestCase {
         }
     }
 
-    /// A provider that cannot write watch state cannot clear a resume point.
     func testNotOfferedWhenTheProviderCannotWriteWatchState() {
         let offered = MediaItemActionCatalog.actions(
             for: item(resume: 600),
@@ -87,12 +75,6 @@ final class RemoveFromContinueWatchingCatalogTests: XCTestCase {
     }
 }
 
-/// Covers where the action sits in the menu.
-///
-/// Position is not decoration here. Every other action on this menu acts on the
-/// title in front of the viewer; this one changes what Home shows. Landing on it
-/// while reaching for "Mark as Watched" is precisely the kind of accident that
-/// makes people want the action in the first place.
 final class RemoveFromContinueWatchingMenuOrderTests: XCTestCase {
 
     func testItComesLastSoItIsNotHitOnTheWayToSomethingElse() {
@@ -115,8 +97,6 @@ final class RemoveFromContinueWatchingMenuOrderTests: XCTestCase {
         XCTAssertTrue(MediaItemAction.removeFromContinueWatching.isSetApartInMenu)
     }
 
-    /// Only the actions that take a title off Home share that section, or the
-    /// separation stops meaning anything.
     func testOnlyHomeRemovalActionsAreSetApart() {
         let setApart = MediaItemAction.allCases.filter(\.isSetApartInMenu)
         XCTAssertEqual(setApart, [.removeFromContinueWatching, .dropShow, .undropShow])

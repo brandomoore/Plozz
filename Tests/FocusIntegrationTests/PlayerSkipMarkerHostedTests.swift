@@ -33,7 +33,6 @@ final class PlayerSkipMarkerHostedTests: XCTestCase {
             let card = try XCTUnwrap(system.focusedItem)
             let resting = try DetailTintFocusProbe.nativeFocusFrame(card, in: window)
             XCTAssertTrue(window.bounds.contains(resting))
-            // Measure the visible focus ring, not just the button's layout frame.
             let rightEdge = try XCTUnwrap((0..<Int(window.bounds.width)).last {
                 restingImage.color($0, Int(resting.midY)).allSatisfy { $0 > 150 }
             })
@@ -277,7 +276,6 @@ final class PlayerSkipMarkerHostedTests: XCTestCase {
     }
 
     private func render(in window: UIWindow) async throws -> Frame {
-        // Native glass can still be transitioning after the first completed layout.
         let deadline = ContinuousClock.now + .seconds(6)
         var frame = try capture(in: window)
         var stableFrames = 0

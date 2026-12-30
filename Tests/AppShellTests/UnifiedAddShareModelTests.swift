@@ -125,8 +125,6 @@ final class UnifiedAddShareModelTests: XCTestCase {
         }
 
         XCTAssertEqual(model.webDAVScheme, "http")
-        // Compare the resource, not rendered English — the assertion must survive
-        // translation.
         XCTAssertEqual(
             model.connectError,
             "This WebDAV server uses HTTP. Review the security warning, then Connect again."
@@ -474,7 +472,6 @@ final class UnifiedAddShareModelTests: XCTestCase {
             return XCTFail("expected failed load, got \(model.locationLoad)")
         }
 
-        // Manual fallback: type the export path, normalized to a leading slash.
         model.manualShare = "volume1/Media"
         model.chooseNFSManualExport()
 
@@ -602,7 +599,6 @@ final class UnifiedAddShareModelTests: XCTestCase {
             if model.connectError != nil { break }
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
-        // Must stay on the Connect page with a credential error, not advance.
         XCTAssertEqual(model.step, .connect)
         XCTAssertEqual(model.connectError, "That username or password was rejected.")
         XCTAssertNil(result)
@@ -735,7 +731,6 @@ final class UnifiedAddShareModelTests: XCTestCase {
         XCTAssertEqual(model.locations.map(\.name), ["Movies", "TV"])
         XCTAssertTrue(model.locations.allSatisfy(\.isBrowsable))
 
-        // Drill into Movies, then use it as the share root.
         await model.loadSFTPFolders(path: "/Movies")
         XCTAssertEqual(model.currentPath, "/Movies")
         model.chooseFilesystemRoot()
@@ -786,7 +781,6 @@ final class UnifiedAddShareModelTests: XCTestCase {
         }
         model.rejectTrust()
         XCTAssertEqual(model.step, .connect)
-        // With the pin discarded, a save must not fabricate an SFTP config.
         model.chooseFilesystemRoot()
         XCTAssertNil(result)
     }

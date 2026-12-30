@@ -5,11 +5,6 @@ import FeatureMusic
 @testable import AppRuntime
 @testable import AppShell
 
-/// Unit tests for ``ProfileFlowModel`` — the profile-flow + household facet split
-/// out of ``AppState``. Cover the picker-state machine (request / cancel / launch
-/// picker / new-profile appearance) deterministically. The full switch/save/remove and
-/// household-membership orchestration stays covered end-to-end by ServerToggleTests,
-/// which now exercises it through `state.profileFlow.*`.
 @MainActor
 final class ProfileFlowModelTests: XCTestCase {
 
@@ -375,8 +370,6 @@ final class ProfileFlowModelTests: XCTestCase {
 
     func testPrepareLaunchPickerHiddenForSingleProfile() {
         let (model, _) = makeModel()
-        // A brand-new household has one (default) profile → no launch picker,
-        // and the launch picker is always mandatory (not cancelable).
         model.prepareLaunchPicker()
         XCTAssertFalse(model.isChoosingProfile)
         XCTAssertFalse(model.isProfileSelectionCancelable)
@@ -748,8 +741,6 @@ final class ProfileFlowModelTests: XCTestCase {
         XCTAssertNotNil(env.flow.pendingLockedProfile)
     }
 
-    /// Installs a live unprotected Plex Home-user override for the ACTIVE profile on
-    /// `accountID`, so a later re-scope has an override to drop.
     private func installActiveOverride(_ env: Env, accountID: String) async {
         env.plex.plexHomeUsersFetch = { _, _ in
             [PlexHomeUser(id: "hu-\(accountID)", name: "HU", requiresPIN: false)]
@@ -763,11 +754,6 @@ final class ProfileFlowModelTests: XCTestCase {
         await drainMainActor()
     }
 
-    /// Regression for the fix: removing the ACTIVE profile must re-apply the
-    /// FALLBACK's Plex identity (ensurePlexIdentityForActiveProfile). The removed
-    /// profile held a Home-user token override the fallback doesn't want, so after
-    /// removal that override must be dropped (proving ensure ran) — without the fix
-    /// it would linger on the fallback until the next explicit switch.
     func testRemoveActiveProfileReAppliesFallbackPlexIdentity() async throws {
         let env = try makeEnv(accounts: [("a", .plex)])
         env.store.setActiveAccountIDs(["a"])
@@ -781,14 +767,10 @@ final class ProfileFlowModelTests: XCTestCase {
 
         env.flow.removeProfile(id: second.id)
 
-        // Fallback selected AND its (binding-less) identity re-applied → the removed
-        // profile's stale override is gone (resolvedToken falls back to the admin token).
         XCTAssertEqual(env.profiles.activeProfileID, fallbackID)
         XCTAssertEqual(env.plex.resolvedToken(for: "a"), "admin-a")
     }
 
-    /// Removing a NON-active profile must not re-scope the active one: no tracker
-    /// re-point, active profile + its settings unchanged, only the target is gone.
     func testRemoveNonActiveProfileDoesNotReScope() throws {
         var trackerReScopes = 0
         let env = try makeEnv(updateTrackers: { trackerReScopes += 1 })
@@ -817,14 +799,6 @@ final class ProfileFlowModelTests: XCTestCase {
         XCTAssertEqual(env.profiles.storedActiveAccountIDs(for: env.profiles.activeProfileID), ["stale-removed", "b"])
     }
 
-    /// switchProfile runs the full re-scope: selects the target, re-points trackers,
-    /// dismisses the picker, and re-applies the target's Plex identity (dropping the
-    /// previous profile's override since the target has no binding).
-    ///
-    /// The tracker re-point is now awaited rather than fired and forgotten, so the
-    /// assertion yields first — see
-    /// `testWatchlistIsNotActivatedUntilTrackersArePointedAtTheNewProfile` for why
-    /// that ordering matters.
     func testSwitchProfileRunsFullReScopeIncludingPlexEnsure() async throws {
         var trackerReScopes = 0
         let env = try makeEnv(accounts: [("a", .plex)], updateTrackers: { trackerReScopes += 1 })
@@ -832,7 +806,6 @@ final class ProfileFlowModelTests: XCTestCase {
         let second = env.profiles.add(name: "Second")
         env.hub.reloadAccounts()
 
-        // Install an override under the CURRENT (default) profile.
         await installActiveOverride(env, accountID: "a")
         XCTAssertEqual(env.plex.resolvedToken(for: "a"), "override-a")
         let trackersBefore = trackerReScopes
@@ -842,26 +815,16 @@ final class ProfileFlowModelTests: XCTestCase {
 
         XCTAssertEqual(env.profiles.activeProfileID, second.id, "target selected")
         XCTAssertFalse(env.flow.isChoosingProfile, "picker dismissed")
-        // The new profile did not connect this source. It gets neither credential.
         XCTAssertNil(env.plex.resolvedToken(for: "a"))
 
         await settle()
         XCTAssertEqual(trackerReScopes, trackersBefore + 1, "trackers re-pointed once")
     }
 
-    /// The regression that put another profile's watchlist on disk.
-    ///
-    /// The universal watchlist import reads whatever credentials the trackers
-    /// currently hold. When the re-point was fire-and-forget, the import could run
-    /// first and pull the PREVIOUS profile's Simkl/AniList/MAL/Plex watchlist into
-    /// the profile just opened — and persist it. Order is the fix, so the order is
-    /// what's asserted.
     func testWatchlistIsNotActivatedUntilTrackersArePointedAtTheNewProfile() async throws {
         var events: [String] = []
         let env = try makeEnv(
             updateTrackers: {
-                // Model the real thing: setActiveProfile suspends per service, and
-                // those suspension points are exactly where the import used to slip in.
                 await Task.yield()
                 events.append("trackers")
             },
@@ -875,8 +838,6 @@ final class ProfileFlowModelTests: XCTestCase {
         XCTAssertEqual(events, ["trackers", "watchlist"], "trackers must be re-pointed first")
     }
 
-    /// Switching away again before the re-point finishes must hand the import to the
-    /// LATER switch — otherwise the abandoned one imports into a profile nobody is on.
     func testSupersededSwitchDoesNotActivateTheWatchlist() async throws {
         var activations = 0
         let env = try makeEnv(
@@ -894,7 +855,6 @@ final class ProfileFlowModelTests: XCTestCase {
         XCTAssertEqual(activations, 1, "only the surviving switch prepares the watchlist")
     }
 
-    /// Lets queued MainActor work drain before asserting.
     private func settle() async {
         for _ in 0 ..< 10 { await Task.yield() }
     }
@@ -904,7 +864,6 @@ final class ProfileFlowModelTests: XCTestCase {
 
 extension ProfileFlowModelTests {
 
-    /// Fast rounds keep the suite quick; the derivation is identical.
     private static func lock(pin: String) -> ProfileLock {
         ProfileLock.make(pin: pin, iterations: 64)!
     }
@@ -925,7 +884,6 @@ extension ProfileFlowModelTests {
         let (model, profiles) = makeModel()
         let original = profiles.activeProfileID
         let locked = addLockedProfile(profiles)
-        // `add` activates the new profile, so start from a known-unlocked one.
         model.switchProfile(to: original)
         XCTAssertNil(model.pendingLockedProfile)
 
@@ -1002,7 +960,6 @@ extension ProfileFlowModelTests {
         let accepted = await model.submitProfileLockPIN("4821")
         XCTAssertTrue(accepted)
 
-        // Simulate Settings changing the PIN.
         locked.lock = Self.lock(pin: "9999")
         profiles.update(locked)
         model.forgetUnlock(for: locked.id)
@@ -1052,11 +1009,8 @@ extension ProfileFlowModelTests {
         XCTAssertFalse(model.isUnlockedThisRun(locked.id))
     }
 
-    /// Regression: deleting your own profile used to drop you straight into the
-    /// fallback profile, so a child could delete theirs to get into a locked one.
     func testDeletingTheActiveProfileCannotLandInsideALockedFallback() {
         let (model, profiles) = makeModel()
-        // The default profile is `profiles.first` and so is the deletion fallback.
         var fallback = profiles.activeProfile
         fallback.lock = Self.lock(pin: "4821")
         profiles.update(fallback)
@@ -1070,7 +1024,6 @@ extension ProfileFlowModelTests {
         XCTAssertFalse(model.isProfileSelectionCancelable)
     }
 
-    /// A single locked profile still needs a launch gate without trusted sign-in.
     func testLaunchPickerIsForcedWhenTheRestoredProfileIsLocked() {
         let (model, profiles) = makeModel()
         var active = profiles.activeProfile

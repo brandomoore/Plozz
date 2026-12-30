@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests for the per-profile per-series remembered audio/subtitle preference
-/// store: a manual track switch is remembered by language and re-applied to the
-/// rest of that show's episodes.
 final class SeriesTrackPreferenceStoreTests: XCTestCase {
 
     private func makeDefaults() -> UserDefaults {
@@ -44,7 +41,6 @@ final class SeriesTrackPreferenceStoreTests: XCTestCase {
     }
 
     func testCrossServerKeysEmptyWithoutSeriesIDs() {
-        // Episode-level ids (no Series* prefix) must NOT produce a cross-server key.
         XCTAssertTrue(SeriesTrackPreferenceKey.crossServerKeys(providerIDs: [
             "Tvdb": "999",
             "Imdb": "tt1"
@@ -58,8 +54,6 @@ final class SeriesTrackPreferenceStoreTests: XCTestCase {
     }
 
     func testCrossServerKeyStableAcrossServers() {
-        // The same show served by Plex (with TVDB) and Jellyfin (with TVDB+TMDB)
-        // shares the TVDB key, so a preference written under one is found by the other.
         let plex = SeriesTrackPreferenceKey.crossServerKeys(providerIDs: ["SeriesTvdb": "555"])
         let jellyfin = SeriesTrackPreferenceKey.crossServerKeys(providerIDs: [
             "SeriesTvdb": "555", "SeriesTmdb": "888"
@@ -70,11 +64,9 @@ final class SeriesTrackPreferenceStoreTests: XCTestCase {
 
     func testCrossServerTransferReadsPreferenceWrittenUnderSharedKey() {
         let store = SeriesTrackPreferenceStore(defaults: makeDefaults())
-        // Watched on Plex: choice stored under the shared cross-server key.
         let plexKeys = SeriesTrackPreferenceKey.crossServerKeys(providerIDs: ["SeriesTvdb": "555"])
         for key in plexKeys { store.setAudioLanguage("ja", forKey: key) }
 
-        // Next episode only on Jellyfin: it resolves the same TVDB key and finds the choice.
         let jellyfinKeys = SeriesTrackPreferenceKey.crossServerKeys(providerIDs: [
             "SeriesTvdb": "555", "SeriesTmdb": "888"
         ])

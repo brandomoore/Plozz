@@ -7,8 +7,6 @@ import SwiftUI
 import UIKit
 import XCTest
 
-/// A loaded detail page stays as it was when playback covers it or another page is
-/// pushed over it; revealing it again must not repeat the page's initial load.
 @MainActor
 final class DetailReturnHostedTests: XCTestCase {
     func testMountingAfterACompletedLoadKeepsTheLoadedPage() async throws {
@@ -54,7 +52,6 @@ final class DetailReturnHostedTests: XCTestCase {
         XCTAssertEqual(fixture.detail.state.value?.item.id, fixture.provider.seed.id)
     }
 
-    /// Without the repeated load, the return refresh alone carries server changes.
     func testReturnRefreshUpdatesProgressAfterAPushedPage() async throws {
         let leaf = ContentRefreshRule(foregroundAfter: 0, surfaceReturnAfter: 0, action: .refreshWatchStateOnly)
         let coordinator = ContentRefreshCoordinator(profile: .init(
@@ -92,7 +89,6 @@ private final class DetailReturnFixture {
             sourceAccountID: "fixture", onlineTrailerResolver: { _ in [] },
             playableVideoIDResolver: { _ in nil }, trailerCache: TrailerResolutionCache()
         )
-        // Matches the mounted locale; a different language is a real reload.
         detail.updateMetadataLanguage(DetailReturnRoot.locale.identifier)
         await detail.load()
         XCTAssertEqual(provider.itemRequests, 1)
@@ -114,7 +110,6 @@ private final class DetailReturnFixture {
         try await waitUntil("page appearance \(count)", file: file, line: line) { self.probe.appearances >= count }
     }
 
-    /// A restarted appearance task requests the item within a few frames.
     func observeQuietPeriod() async throws {
         try await Task.sleep(for: .seconds(1))
     }

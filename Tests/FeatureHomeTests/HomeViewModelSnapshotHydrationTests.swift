@@ -3,11 +3,6 @@ import CoreModels
 import CoreNetworking
 @testable import FeatureHome
 
-/// Verifies the instant-launch behaviour: `HomeViewModel` hydrates the last
-/// content snapshot synchronously at construction (so the hero + rows paint with
-/// no network), then the first appearance refreshes SILENTLY (never flashing a
-/// loading skeleton), persists fresh content, and never lets a transient empty
-/// aggregate blank out good content already on screen.
 @MainActor
 final class HomeViewModelSnapshotHydrationTests: XCTestCase {
     func testDurableHomeRebuildAfterSaveAndColdScopeSwitch() async throws {
@@ -754,7 +749,6 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
             XCTAssertEqual(home.state.value?.latest.first?.id, "latest")
             XCTAssertTrue(home.loadingRows.contains(.continueWatching))
 
-            // Settings can change while Home's view-owned task is absent.
             visibility.setGlobalRowEnabled(false, for: .watchlist)
             gate.open()
             await load.value
@@ -849,9 +843,6 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         XCTAssertEqual(provider.librariesCallCount, 2)
         XCTAssertEqual(home.state.value?.latest.first?.id, "latest")
         XCTAssertTrue(home.isRefreshing)
-        // The row already has cards on screen; it must keep them while the refresh
-        // is in flight rather than swapping them for placeholders (the reported
-        // "starts out blank"). `isRefreshing` still reports the in-flight work.
         XCTAssertFalse(home.loadingRows.contains(.continueWatching))
         secondResumeGate.open()
         let finishDeadline = Date().addingTimeInterval(2)
@@ -996,7 +987,6 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         )
     }
 
-    /// A view model for a profile that watches NO servers.
     private func makeSourcelessViewModel(contentStore: HomeContentStoring) -> HomeViewModel {
         HomeViewModel(
             accounts: [],
@@ -1019,7 +1009,6 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
     func testHydratesCachedSnapshotSynchronouslyAtInit() {
         let store = InMemoryHomeContentStore(snapshot(cwIDs: ["cachedA", "cachedB"]))
         let vm = makeViewModel(provider: FakeMediaProvider(allItems: []), contentStore: store)
-        // Painted from cache BEFORE any load — no network, no skeleton.
         XCTAssertEqual(loadedContent(vm)?.continueWatching.map(\.id), ["cachedA", "cachedB"])
         XCTAssertTrue(vm.continueWatchingForDetail.isEmpty, "A launch cache is not a current resume answer")
     }
@@ -1034,7 +1023,6 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
     func testFirstAppearanceRefreshesSilentlyAndSwapsFreshContentIn() async {
         let store = InMemoryHomeContentStore(snapshot(cwIDs: ["cachedA"]))
         let provider = FakeMediaProvider(allItems: [])
-        // Fresh server content differs from the cache.
         provider.continueWatchingItems = [
             MediaItem(id: "freshA", title: "Fresh A", kind: .movie),
             MediaItem(id: "freshB", title: "Fresh B", kind: .movie)
@@ -1050,15 +1038,12 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
     }
 
     func testSilentRefreshNeverEntersLoadingState() async {
-        // Observe the state the moment loadIfNeeded runs: it must never become
-        // `.loading` (which would render the skeleton over the instant cached hero).
         let store = InMemoryHomeContentStore(snapshot(cwIDs: ["cachedA"]))
         let provider = FakeMediaProvider(allItems: [])
         provider.continueWatchingItems = [MediaItem(id: "freshA", title: "Fresh", kind: .movie)]
         let vm = makeViewModel(provider: provider, contentStore: store)
 
         await vm.loadIfNeeded(for: .default)
-        // Ends loaded (not empty/loading) with the fresh content.
         XCTAssertEqual(loadedContent(vm)?.continueWatching.map(\.id), ["freshA"])
     }
 
@@ -1668,7 +1653,6 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         provider.continueWatchingItems = [MediaItem(id: "freshA", title: "Fresh", kind: .movie)]
         let vm = makeViewModel(provider: provider, contentStore: store)
 
-        // No cache ⇒ a normal (loud) load; it should persist the fresh content.
         await vm.loadIfNeeded(for: .default)
         for _ in 0..<100 where store.load() == nil {
             await Task.yield()
@@ -1679,10 +1663,6 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
 
     // MARK: Watching nothing
 
-    /// Turning every server off left the previous library on screen: the cached
-    /// snapshot was hydrated at init regardless of whether the profile still had
-    /// anything to aggregate, and it survived relaunches because `save` refuses
-    /// to overwrite good content with an empty one.
     func testAProfileWithNoServersDoesNotPaintTheCachedSnapshot() async {
         let store = InMemoryHomeContentStore(snapshot(cwIDs: ["cachedA"]))
         let vm = makeSourcelessViewModel(contentStore: store)
@@ -1692,8 +1672,6 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         XCTAssertNil(store.load(), "and the stale snapshot must not survive to the next launch")
     }
 
-    /// The other half: an empty aggregate from a profile with no sources is the
-    /// ANSWER, not a failed fetch, so the keep-cached rule must stand aside.
     func testLoadingWithNoServersEndsEmptyRatherThanKeepingContent() async {
         let store = InMemoryHomeContentStore()
         let vm = makeSourcelessViewModel(contentStore: store)
@@ -1705,8 +1683,6 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         XCTAssertNil(store.load())
     }
 
-    /// The fix strips SERVER-derived rows, not everything: the universal
-    /// watchlist is the user's own and isn't a server's to take away.
     func testAProfileWithNoServersKeepsItsUniversalWatchlist() {
         var snapshot = self.snapshot(cwIDs: ["cachedA"])
         snapshot.watchlist = [MediaItem(id: "wl", title: "Watchlisted", kind: .movie)]

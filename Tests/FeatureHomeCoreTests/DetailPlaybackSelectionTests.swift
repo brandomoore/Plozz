@@ -2,8 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeatureHomeCore
 
-/// An episode's preference key is its SERIES', so a per-file id stored there can
-/// only ever match the one episode it was saved from.
 final class DetailPlaybackSelectionTests: XCTestCase {
     func testAutomaticRecognizesNumberedTitleAndPrefersInspectedFileOverPackEstimate() {
         var item = MediaItem(id: "episode", title: "The Hero's Melancholy", kind: .episode,
@@ -317,9 +315,6 @@ final class DetailPlaybackSelectionTests: XCTestCase {
     }
 
     func testAnEpisodeIgnoresAStoredFileIDAndUsesTheRememberedKind() {
-        // The bug this guards: picking a version on episode 3 stored that file's
-        // id under the series key, so replaying episode 3 returned it while every
-        // other episode matched the remembered shape — one show behaving two ways.
         var hevc = MediaVersion(id: "ep3-hevc", height: 1080)
         hevc.videoCodec = "hevc"
         var av1 = MediaVersion(id: "ep3-av1", height: 1080)
@@ -328,7 +323,6 @@ final class DetailPlaybackSelectionTests: XCTestCase {
         let store = VersionPreferenceStore(
             defaults: UserDefaults(suiteName: "plozz.tests.episode-id-\(UUID().uuidString)")!
         )
-        // A stale explicit pick, plus the shape the viewer actually wants.
         store.setPreferredVersionID("ep3-hevc", forTitle: "series-1")
         store.setPreferredVersionDescriptor(
             MediaVersionDescriptor(version: av1),
@@ -351,8 +345,6 @@ final class DetailPlaybackSelectionTests: XCTestCase {
     }
 
     func testAMovieStillHonoursItsExactFile() {
-        // The id remains right where the key IS the item's own: same title, same
-        // files, and the viewer picked that one.
         var small = MediaVersion(id: "movie-1080", height: 1080)
         small.videoCodec = "h264"
         var large = MediaVersion(id: "movie-2160", height: 2160)

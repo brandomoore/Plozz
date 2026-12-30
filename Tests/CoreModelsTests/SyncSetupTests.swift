@@ -8,15 +8,11 @@ final class SyncSetupTests: XCTestCase {
     // MARK: Feature flag
 
     func testFeatureFlagDefaultsOnAndPreservesExplicitOptOut() {
-        // Existing installations keep the historical default. Fresh launches
-        // prepare the onboarding choice before creating any sync services.
         let d = UserDefaults(suiteName: "syncsetup.test.\(UUID().uuidString)")!
         let flag = SyncSetupFeatureFlag(defaults: d)
         XCTAssertTrue(flag.isEnabled, "unset flag should default ON")
-        // An explicit opt-out the user chose must be preserved (not re-defaulted ON).
         flag.isEnabled = false
         XCTAssertFalse(SyncSetupFeatureFlag(defaults: d).isEnabled, "explicit OFF must stick")
-        // And it can be turned back on.
         flag.isEnabled = true
         XCTAssertTrue(SyncSetupFeatureFlag(defaults: d).isEnabled)
     }
@@ -98,7 +94,6 @@ final class SyncSetupTests: XCTestCase {
         XCTAssertEqual(desc.serverID, "srv1")
         XCTAssertEqual(desc.userName, "Brandon")
         XCTAssertEqual(desc.candidateBaseURLs.count, 2)
-        // Round-trips as Codable without any token field existing.
         let data = try! JSONEncoder().encode(desc)
         let json = String(data: data, encoding: .utf8)!
         XCTAssertFalse(json.lowercased().contains("token"))
@@ -225,8 +220,6 @@ final class SyncSetupTests: XCTestCase {
         let server = MediaServer(id: "plex-machine-1", name: "Brandoland", baseURL: url("https://plex.example"), provider: .plex)
         let s1 = UserSession(server: server, userID: "u-brandon", userName: "brandon", deviceID: "dev-A", accessToken: "tok1")
         let s2 = UserSession(server: server, userID: "u-brandon", userName: "brandon", deviceID: "dev-B", accessToken: "tok2")
-        // Same server+user on two devices / two sign-ins → SAME id (so re-adding
-        // updates in place and sync/pairing can't fork a duplicate).
         XCTAssertEqual(Account.stableID(for: s1), Account.stableID(for: s2))
     }
 
@@ -243,8 +236,7 @@ final class SyncSetupTests: XCTestCase {
     }
 
     func testStableIDPreservesMediaShareIdentity() {
-        // Media shares keep their existing deterministic id (server.id) so persisted
-        // credentials aren't orphaned.
+        // Saved share credentials use the server ID as the account key.
         let share = MediaServer(id: "share:nfs://host:2049/media#guest", name: "Media", baseURL: url("nfs://host/media"), provider: .mediaShare)
         let session = UserSession(server: share, userID: "guest", userName: "guest", deviceID: "d", accessToken: "")
         XCTAssertEqual(Account.stableID(for: session), "share:nfs://host:2049/media#guest")
@@ -256,14 +248,12 @@ final class SyncSetupTests: XCTestCase {
         var auth = LocalAuthorization(id: "acc1", state: .authorized, deviceID: "dev-A")
         auth.trustedOrigins = [LocalAuthorization.origin(of: url("https://jelly.example.com"))]
 
-        // A synced descriptor tries to introduce an attacker origin.
         let desc = SyncedAccountDescriptor(
             id: "acc1", provider: .jellyfin, serverID: "srv1", serverName: "Home",
             userID: "u1", userName: "Brandon",
             candidateBaseURLs: [url("https://jelly.example.com"), url("https://evil.example.net")]
         )
 
-        // Only the already-trusted origin is usable; the new one is withheld.
         let allowed = auth.allowedURLs(from: desc)
         XCTAssertEqual(allowed, [url("https://jelly.example.com")])
         XCTAssertTrue(auth.requiresReverification(for: desc))

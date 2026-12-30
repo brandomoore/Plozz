@@ -73,7 +73,6 @@ struct LargeNativeNavigationFixture: View {
         }
         .environment(\.themePalette, .dark)
         .environment(\.colorScheme, .dark)
-        // Keep the Live TV tab focused until a real Down press, like a deferred startup entry.
         .environment(\.navigationStartupFocusAllowed, !ProcessInfo.processInfo.arguments.contains("--guide-tab-first"))
         .environment(\.plozzNavigationStyle, isSidebar ? .sidebar : .tabBar)
         .environment(\.plozzCardFocusStyle,
@@ -138,7 +137,6 @@ struct LargeNativeNavigationFixture: View {
             })
     }
 
-    /// Position native focus on the tab, then leave all subsequent input to the remote.
     private struct LiveTVTabMarker: UIViewRepresentable {
         func makeUIView(context: Context) -> UIView {
             let marker = UIView()
@@ -339,8 +337,6 @@ struct LargeNativeNavigationFixture: View {
         }
     }
 
-    /// Simulator fallback when testmanager cannot deliver remote events. The
-    /// system still has to land on the programme in the requested collection cell.
     @MainActor
     private final class GuideTravelProbe: NSObject {
         private var stamps = [Double]()

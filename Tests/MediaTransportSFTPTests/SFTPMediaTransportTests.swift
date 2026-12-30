@@ -5,9 +5,6 @@ import XCTest
 
 @testable import MediaTransportSFTP
 
-/// Hermetic coverage of the SFTP adapter / session / filesystem / byte-source
-/// against an in-memory ``SFTPTransportBackend`` — no SSH, no network — exactly
-/// how `MediaTransportSMBTests` stubs its backend.
 final class SFTPMediaTransportTests: XCTestCase {
     func testConnectResolvesRootScopesListingAndPassesCredentialAndPin() async throws {
         let revision = CredentialRevision()
@@ -94,7 +91,6 @@ final class SFTPMediaTransportTests: XCTestCase {
         let lease = try await session.fileSystem.openSource(for: locator)
         XCTAssertEqual(lease.byteSize, 10)
 
-        // The seekability proof reads one byte at the last offset.
         XCTAssertTrue(backend.reads.contains(where: { $0.offset == 9 && $0.length == 1 }))
 
         let cursor = try XCTUnwrap(lease.makeCursor())
@@ -125,11 +121,8 @@ final class SFTPMediaTransportTests: XCTestCase {
         let lease = try await session.fileSystem.openSource(for: locator)
         let cursor = try XCTUnwrap(lease.makeCursor())
 
-        // First read succeeds against the matching representation.
         _ = try await cursor.read(at: 0, length: 4)
 
-        // The file is rewritten underneath the open handle (new mtime). The next
-        // read must fail closed rather than mixing versions.
         backend.entriesByPath["/media/movie.mkv"] =
             entry(name: "movie.mkv", kind: .file, size: 10, modifiedAt: Date(timeIntervalSince1970: 200))
 
@@ -147,8 +140,6 @@ final class SFTPMediaTransportTests: XCTestCase {
         backend.entriesByPath["/media/movie.mkv"] =
             entry(name: "movie.mkv", kind: .file, size: 10, modifiedAt: modifiedAt)
         backend.dataByPath["/media/movie.mkv"] = Data(0..<10)
-        // A large interval throttles mid-playback revalidation off for the test's
-        // duration, so a change within the window is intentionally not re-checked.
         let session = try await connect(backend: backend, revision: revision, revalidationInterval: 3600)
 
         let locator = try makeLocator(revision: revision, size: 10, modifiedAt: modifiedAt)
@@ -156,7 +147,6 @@ final class SFTPMediaTransportTests: XCTestCase {
         let cursor = try XCTUnwrap(lease.makeCursor())
 
         _ = try await cursor.read(at: 0, length: 4)
-        // File changes underneath, but within the throttle window it isn't re-fstat'd.
         backend.entriesByPath["/media/movie.mkv"] =
             entry(name: "movie.mkv", kind: .file, size: 10, modifiedAt: Date(timeIntervalSince1970: 200))
         let bytes = try await cursor.read(at: 4, length: 4)
@@ -172,7 +162,6 @@ final class SFTPMediaTransportTests: XCTestCase {
         backend.entriesByPath["/media/link.mkv"] =
             entry(name: "link.mkv", kind: .file, size: 10, modifiedAt: modifiedAt)
         backend.dataByPath["/media/link.mkv"] = Data(0..<10)
-        // The path resolves (via symlink) to a file OUTSIDE the configured root.
         backend.realPathMapping["/media/link.mkv"] = "/etc/secret"
         let session = try await connect(backend: backend, revision: revision)
 
@@ -336,8 +325,6 @@ final class SFTPMediaTransportTests: XCTestCase {
         revision: CredentialRevision = CredentialRevision(),
         revalidationInterval: TimeInterval = 0
     ) async throws -> any MediaTransportSession {
-        // Tests default to interval 0 (revalidate every read) so drift detection is
-        // deterministic; the throttle test overrides it.
         let adapter = SFTPMediaTransportAdapter(
             configurationProvider: { _, _ in
                 SFTPMediaTransportConfiguration(
@@ -406,14 +393,12 @@ final class FakeSFTPBackend: SFTPTransportBackend, @unchecked Sendable {
 
     private let lock = NSLock()
 
-    // Configuration (set by tests before use).
     var connectError: Error?
     var realPathMapping: [String: String] = [:]
     var childrenByDir: [String: [SFTPBackendEntry]] = [:]
     var entriesByPath: [String: SFTPBackendEntry] = [:]
     var dataByPath: [String: Data] = [:]
 
-    // Recorded interactions.
     private(set) var connectedHost: String?
     private(set) var connectedPort: Int?
     private(set) var connectedCredential: SFTPMediaTransportCredential?

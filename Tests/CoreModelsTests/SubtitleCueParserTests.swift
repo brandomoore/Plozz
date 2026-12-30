@@ -349,8 +349,6 @@ final class SubtitleCueParserTests: XCTestCase {
     }
 
     func testASSTextWithCommasPreserved() {
-        // The Text column is last and may contain commas; they must survive the
-        // capped split rather than truncating the line.
         let ass = """
         [Script Info]
         [Events]
@@ -415,13 +413,11 @@ final class SubtitleCueParserTests: XCTestCase {
     }
 
     func testDecodeWindows1252SmartQuotes() {
-        // 0x93/0x94 are curly quotes in Windows-1252 and invalid as bare UTF-8.
         let bytes: [UInt8] = [0x93, 0x48, 0x69, 0x94]
         XCTAssertEqual(SubtitleCueParser.decodeText(Data(bytes)), "\u{201C}Hi\u{201D}")
     }
 
     func testDecodeLatin1Accent() {
-        // "café" with 0xE9 (é): invalid UTF-8, decoded by the Western fallbacks.
         let bytes: [UInt8] = [0x63, 0x61, 0x66, 0xE9]
         XCTAssertEqual(SubtitleCueParser.decodeText(Data(bytes)), "café")
     }
@@ -437,8 +433,6 @@ final class SubtitleCueParserTests: XCTestCase {
     }
 
     func testDecodedNonUTF8SRTParsesEndToEnd() {
-        // The actual production bug: a non-UTF-8 SRT must decode AND parse, not
-        // silently vanish.
         let srt = "1\n00:00:01,000 --> 00:00:02,000\ncafé\n"
         let latin1 = srt.data(using: .isoLatin1)!
         let text = SubtitleCueParser.decodeText(latin1)
@@ -449,10 +443,6 @@ final class SubtitleCueParserTests: XCTestCase {
     }
 
     func testDecodeMostlyUTF8WithStrayByteKeepsAccents() {
-        // A file that is valid UTF-8 apart from a stray bad byte must decode as
-        // UTF-8 (accents preserved), NOT fall through to CP1252 which would
-        // mojibake every multi-byte character (é -> Ã©). The bad byte becomes a
-        // single replacement character; everything else survives.
         var bytes = [UInt8]("café déjà".utf8)   // several multi-byte sequences
         bytes.append(0xFF)                       // one stray invalid byte
         let decoded = SubtitleCueParser.decodeText(Data(bytes))
@@ -463,9 +453,6 @@ final class SubtitleCueParserTests: XCTestCase {
     }
 
     func testDecodeGenuineWindows1252StillUsesCodepage() {
-        // A real single-byte codepage file (no valid multi-byte UTF-8 runs) must
-        // still take the CP1252 path, not be misread as broken UTF-8.
-        // 0x93/0x94 = curly quotes, 0xE9 = é in Windows-1252.
         let bytes: [UInt8] = [0x93, 0x63, 0x61, 0x66, 0xE9, 0x94]  // “café”
         XCTAssertEqual(SubtitleCueParser.decodeText(Data(bytes)), "\u{201C}caf\u{00E9}\u{201D}")
     }

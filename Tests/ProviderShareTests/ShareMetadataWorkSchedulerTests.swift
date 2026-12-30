@@ -925,11 +925,6 @@ final class ShareMetadataWorkSchedulerTests: XCTestCase {
 
     // MARK: - A3: stale work discarded on replacement DURING admission (no requeue)
 
-    /// Regression for finding A3: work taken from the queue and suspended inside
-    /// `mayRun` must be DISCARDED — never requeued into or run under — a replacement
-    /// registration that received no new enqueue. The existing test above covers the
-    /// running path AND enqueues fresh work; this covers the dequeue/admission gap
-    /// with NO new enqueue, so a passing result proves the replacement stays idle.
     func testStaleBacklogDiscardedWhenRegistrationReplacedDuringAdmission() async {
         let recorder = Recorder()
         let gate = AdmissionGate()
@@ -951,10 +946,8 @@ final class ShareMetadataWorkSchedulerTests: XCTestCase {
             runItem: { _ in }
         )
         await scheduler.enqueueBacklog(accountKey: "a")
-        // Old backlog work is now taken and suspended inside `mayRun`.
         await gate.waitUntilFirstCallStarts()
 
-        // Replace the registration with NO new enqueue.
         await scheduler.remove(accountKey: "a")
         await scheduler.register(
             accountKey: "a",
@@ -966,7 +959,6 @@ final class ShareMetadataWorkSchedulerTests: XCTestCase {
             },
             runItem: { _ in }
         )
-        // Let the suspended admission resume and the worker settle.
         await gate.releaseFirstCall()
         try? await Task.sleep(for: .milliseconds(60))
 
@@ -982,8 +974,6 @@ final class ShareMetadataWorkSchedulerTests: XCTestCase {
         XCTAssertEqual(snapshot.queuedBacklogs, 0, "stale work must be discarded, not requeued")
     }
 
-    /// The same gap for urgent opened-item work: a taken+suspended urgent item must
-    /// not requeue into a replacement registration that never re-enqueued it.
     func testStaleUrgentItemDiscardedWhenRegistrationReplacedDuringAdmission() async {
         let recorder = Recorder()
         let gate = AdmissionGate()
@@ -1029,11 +1019,6 @@ final class ShareMetadataWorkSchedulerTests: XCTestCase {
 
     // MARK: - A6: bounded preferred-backlog fairness and aging
 
-    /// Under an INFINITE stream of preferred backlog work, a runnable non-preferred
-    /// account must still be admitted within the burst quota — proving the preferred
-    /// bias is bounded, not starving. With `delayBetweenSlices: .zero` the preferred
-    /// account is continuously admissible, so pure preferred-first ordering would run
-    /// it forever and never admit the non-preferred account.
     func testNonPreferredBacklogAdmittedWithinBurstQuotaUnderInfinitePreferred() async {
         let recorder = Recorder()
         let scheduler = ShareMetadataWorkScheduler(adaptiveBudget: false, configuration: .init(
@@ -1083,8 +1068,6 @@ final class ShareMetadataWorkSchedulerTests: XCTestCase {
         )
     }
 
-    /// Independently of the burst counter, a long-waiting non-preferred account is
-    /// promoted by age. Burst is set impossibly high so ONLY aging can surface it.
     func testAgedNonPreferredBacklogRunsUnderSteadyPreferred() async {
         let recorder = Recorder()
         let scheduler = ShareMetadataWorkScheduler(adaptiveBudget: false, configuration: .init(
@@ -1135,9 +1118,6 @@ final class ShareMetadataWorkSchedulerTests: XCTestCase {
         )
     }
 
-    /// A blocked (non-runnable) non-preferred account surfaced by the burst quota
-    /// must NOT consume that quota: its failed admission leaves the counter intact,
-    /// so preferred work keeps making progress and is never stalled by the block.
     func testBlockedNonPreferredCannotConsumePreferredBurstQuota() async {
         let recorder = Recorder()
         let scheduler = ShareMetadataWorkScheduler(adaptiveBudget: false, configuration: .init(

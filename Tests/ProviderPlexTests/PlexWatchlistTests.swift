@@ -3,9 +3,6 @@ import CoreModels
 import CoreNetworking
 @testable import ProviderPlex
 
-/// Feature B (unified Watchlist) on the Plex provider: the account-level
-/// plex.tv Discover writes keyed by the global `plex://` guid, plus the guid
-/// stashing that makes them addressable.
 final class PlexWatchlistTests: XCTestCase {
     private func makeSession() -> UserSession {
         UserSession(
@@ -134,9 +131,6 @@ final class PlexWatchlistTests: XCTestCase {
         XCTAssertNil(items.first?.watchlistAddedAt)
     }
 
-    /// Regression: the watchlist READ must hit `discover.provider.plex.tv`, not
-    /// the legacy `metadata.provider.plex.tv` host (which now 404s — reads were
-    /// migrated to the Discover host, matching the write action's host).
     func testWatchlistReadUsesDiscoverHost() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/sections/watchlist/all", json: """
@@ -150,14 +144,6 @@ final class PlexWatchlistTests: XCTestCase {
         XCTAssertEqual(host, "discover.provider.plex.tv")
     }
 
-    /// Regression: the watchlist read must ASK for external ids.
-    ///
-    /// Without `includeGuids=1` Plex returns only its own `plex://` guid, which
-    /// identifies a title inside Plex and nowhere else. Every watchlisted title
-    /// then arrived with no evidence of what it IS and could only be matched on
-    /// title+year — so a watchlisted film couldn't be recognised as the copy
-    /// already in the library ("not in your library — request it"), and its
-    /// detail page couldn't tell it was on the watchlist at all.
     func testWatchlistReadAsksForExternalIDs() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/sections/watchlist/all", json: """
@@ -172,8 +158,8 @@ final class PlexWatchlistTests: XCTestCase {
             query?.first { $0.name == "includeGuids" }?.value,
             "1"
         )
-        // `includeFields` is an ALLOW-LIST: asking Plex to inline `Guid` while
-        // omitting it from the whitelist silently drops it again.
+        // Plex omits `Guid` if it is absent from `includeFields`, even when the request
+        // asks for inline GUIDs.
         let fields = query?.first { $0.name == "includeFields" }?.value ?? ""
         XCTAssertTrue(
             fields.split(separator: ",").contains("Guid"),
@@ -181,8 +167,6 @@ final class PlexWatchlistTests: XCTestCase {
         )
     }
 
-    /// The external ids Plex returns have to reach the mapped item, or the
-    /// watchlist entry still can't say what the title is.
     func testWatchlistCarriesExternalIDsOntoItems() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/sections/watchlist/all", json: """
@@ -196,20 +180,12 @@ final class PlexWatchlistTests: XCTestCase {
 
         let items = try await provider.watchlist()
 
-        // Through the same accessor `PlexWatchlistDestination` uses to build the
-        // entry's external ids — asserting the raw dictionary keys would pass on
-        // a value the destination can't actually reach.
         let item = try XCTUnwrap(items.first)
         XCTAssertEqual(item.providerID(.imdb), "tt1160419")
         XCTAssertEqual(item.providerID(.tmdb), "438631")
         XCTAssertEqual(item.providerIDs["PlexGuid"], "plex://movie/5d776b9a")
     }
 
-    /// The LIBRARY scan must ask for external ids too — it does so through the
-    /// shared `containerQuery` helper rather than at this call site, which is
-    /// exactly the kind of thing worth pinning: the identity index scans this
-    /// endpoint, and without ids every library item would be indexed by title
-    /// and year alone.
     func testLibraryScanAsksForExternalIDs() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/sections/1/all", json: """
@@ -230,13 +206,6 @@ final class PlexWatchlistTests: XCTestCase {
         )
     }
 
-    /// Regression: the watchlist read must PAGINATE.
-    ///
-    /// Plex serves this endpoint in pages, and asked for no particular window it
-    /// returns only its own default one — so a 139-title watchlist arrived as
-    /// the first 20-odd titles and the rest simply didn't exist as far as Plozz
-    /// was concerned. A short page is indistinguishable from a short list, so
-    /// nothing surfaced the shortfall.
     func testWatchlistReadsEveryPage() async throws {
         let stub = StubHTTPClient()
         let full = (0..<100).map {
@@ -264,9 +233,6 @@ final class PlexWatchlistTests: XCTestCase {
         XCTAssertEqual(items.last?.title, "Film 102")
     }
 
-    /// Discover can transiently return a short first window even while reporting
-    /// that the watchlist contains many more titles. Treating every short page as
-    /// terminal made a large watchlist collapse to four cards until app relaunch.
     func testWatchlistContinuesAfterShortPageWhenTotalReportsMore() async throws {
         let stub = StubHTTPClient()
         let remainder = (4..<104).map {
@@ -330,8 +296,6 @@ final class PlexWatchlistTests: XCTestCase {
         }
     }
 
-    /// A later empty page cannot turn a partial read into authoritative success
-    /// while the service still reports unseen titles.
     func testWatchlistRejectsIncompleteEmptyPage() async throws {
         let stub = StubHTTPClient()
         let firstPage = (0..<100).map {
@@ -359,8 +323,6 @@ final class PlexWatchlistTests: XCTestCase {
         }
     }
 
-    /// The request cap is a safety boundary, not permission to publish a list the
-    /// service itself says is incomplete.
     func testWatchlistRejectsIncompleteReadAtRequestCap() async throws {
         let stub = StubHTTPClient()
         let pages = (0..<100).map { page in
@@ -404,10 +366,8 @@ final class PlexWatchlistTests: XCTestCase {
         XCTAssertEqual(host, "discover.provider.plex.tv")
     }
 
-    /// Regression: the Discover watchlist serializes `Media`/`Part`/`Stream` ids
-    /// as **strings** (global ids), unlike the PMS API's integers. One string id
-    /// must not abort the decode of the whole payload (previously it threw
-    /// `typeMismatch: Expected Int … found a string`, yielding an empty row).
+    /// Plex Discover sends `Media`, `Part` and `Stream` IDs as strings, while Plex Media Server
+    /// sends integers.
     func testWatchlistDecodesDiscoverStringPartIDs() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/sections/watchlist/all", json: """
@@ -551,16 +511,6 @@ final class PlexWatchlistTests: XCTestCase {
         }
     }
 
-    /// Regression — the reported bug: **removing a TV SHOW from the Plex
-    /// watchlist did nothing while removing a movie worked.**
-    ///
-    /// A series page fronts its hero on the episode Play would run, so the
-    /// bookmark's subject is the show *promoted* from that episode — an item that
-    /// carries no ids of its own. Everything downstream of that promotion has to
-    /// keep working on a show exactly as it does on a film: the show's global
-    /// `plex://show/<id>` guid is the account-level list's key, and a removal must
-    /// address `removeFromWatchlist` with it. A movie was never affected because a
-    /// movie hero already IS the movie.
     func testUniversalDestinationRemovesSeriesUsingShowGuid() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/actions/removeFromWatchlist", json: "{}")
@@ -590,11 +540,6 @@ final class PlexWatchlistTests: XCTestCase {
         )
     }
 
-    /// Regression: a mutation target assembled from the **ledger record** — all a
-    /// promoted series subject has, since it carries no provider ids itself — must
-    /// keep the `plexGuid`. It was dropped on the way out of the record, so such a
-    /// target resolved to nothing on Plex and its removal was discarded as an
-    /// unsupported identity: the confirmation appeared, the show stayed.
     func testMutationTargetKeepsPlexGuidFromAliasRecord() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/actions/removeFromWatchlist", json: "{}")
@@ -630,9 +575,6 @@ final class PlexWatchlistTests: XCTestCase {
         XCTAssertTrue(query.contains { $0.name == "ratingKey" && $0.value == "5d9c0874" })
     }
 
-    /// A show only ever seen through the watchlist READ has no guid of its own on
-    /// the target — just the binding the import corroborated. Removal must still
-    /// address the Discover id, not fall through to "unsupported identity".
     func testUniversalDestinationRemovesSeriesFromCorroboratedBinding() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/sections/watchlist/all", json: """
@@ -690,13 +632,6 @@ final class PlexWatchlistTests: XCTestCase {
     }
 }
 
-/// Covers the order the watchlist is asked for.
-///
-/// The row was arriving in an order that matched neither when titles were added
-/// nor one read to the next — "seemingly random when I open the app". Nothing
-/// downstream shuffles it: the union preserves each destination's own list
-/// position, and that position is the order this read returned. So an unordered
-/// read is an unordered row, and asking for no order was the whole of it.
 final class PlexWatchlistOrderTests: XCTestCase {
     private func makeSession() -> UserSession {
         UserSession(
@@ -727,8 +662,6 @@ final class PlexWatchlistOrderTests: XCTestCase {
         )
     }
 
-    /// The order returned is the order presented, so it must survive the read
-    /// exactly rather than being re-sorted on some other key.
     func testTheReturnedOrderIsPreserved() async throws {
         let stub = StubHTTPClient()
         stub.stub(
@@ -747,11 +680,8 @@ final class PlexWatchlistOrderTests: XCTestCase {
         XCTAssertEqual(items.map(\.title), ["Newest", "Middle", "Oldest"])
     }
 
-    /// These endpoints are undocumented and change without notice. A sort the
-    /// service refuses must cost the ordering, never the watchlist.
     func testARefusedSortFallsBackToAnUnorderedReadRatherThanFailing() async throws {
         let stub = StubHTTPClient()
-        // First attempt (with the sort) fails; the retry without it succeeds.
         stub.stubSequence(pathSuffix: "/library/sections/watchlist/all", responses: [
             (json: #"{"error":"unsupported sort"}"#, status: 400),
             (json: #"{"MediaContainer":{"size":1,"totalSize":1,"Metadata":[{"ratingKey":"k1","type":"movie","title":"Kept","year":2020}]}}"#, status: 200)
@@ -802,10 +732,6 @@ final class PlexWatchlistOrderTests: XCTestCase {
     }
 }
 
-/// A paged watchlist read must not splice two orderings together.
-///
-/// An offset only means anything within one ordering, so continuing unsorted from
-/// where a sorted read left off repeats some titles and silently loses others.
 final class PlexWatchlistSortFallbackPagingTests: XCTestCase {
     private func makeSession() -> UserSession {
         UserSession(
@@ -820,10 +746,8 @@ final class PlexWatchlistSortFallbackPagingTests: XCTestCase {
             #"{"ratingKey":"k\#($0)","type":"movie","title":"Film \#($0)","year":2020}"#
         }.joined(separator: ",")
         stub.stubSequence(pathSuffix: "/library/sections/watchlist/all", responses: [
-            // Page 1 sorted, then the service refuses page 2's sort.
             (json: "{\"MediaContainer\":{\"size\":100,\"totalSize\":102,\"Metadata\":[\(firstPage)]}}", status: 200),
             (json: #"{"error":"unsupported sort"}"#, status: 400),
-            // The restart: both pages again, unsorted.
             (json: "{\"MediaContainer\":{\"size\":100,\"totalSize\":102,\"Metadata\":[\(firstPage)]}}", status: 200),
             (json: #"""
             {"MediaContainer":{"size":2,"totalSize":102,"Metadata":[

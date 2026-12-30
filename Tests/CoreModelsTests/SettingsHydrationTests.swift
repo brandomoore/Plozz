@@ -13,7 +13,6 @@ final class SettingsHydrationTests: XCTestCase {
             let captions = CardCaptionSettingsStore(defaults: defaults, namespace: namespace)
             let expectedArtwork = artwork.load()
             let expectedCaptions = captions.load()
-            // Exercise the saved-data paths as well as a migrated default with no blob.
             for saved in [false, true] {
                 if saved {
                     artwork.save(expectedArtwork)

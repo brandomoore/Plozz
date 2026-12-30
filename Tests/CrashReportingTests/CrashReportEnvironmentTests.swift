@@ -2,7 +2,6 @@ import XCTest
 import CoreModels
 @testable import CrashReporting
 
-/// Covers automatic build-channel tagging and the reporter lifecycle.
 final class CrashReportEnvironmentTests: XCTestCase {
     // MARK: - Context
 
@@ -17,8 +16,6 @@ final class CrashReportEnvironmentTests: XCTestCase {
         XCTAssertEqual(context.environment, "testflight")
     }
 
-    /// The release name is what separates a per-branch sideload from the real app
-    /// in Sentry, so it must keep carrying the bundle id.
     func testReleaseNameIdentifiesTheBundle() {
         let context = CrashReportContext.make(
             bundleIdentifier: "com.thatcube.Plozz.my-branch",
@@ -131,7 +128,6 @@ final class CrashReportEnvironmentTests: XCTestCase {
         XCTAssertEqual(spy.screens, [.startup, .startup])
     }
 
-    /// A build with no DSN must stay inert no matter what consent says.
     @MainActor
     func testUnconfiguredBuildNeverStarts() {
         let spy = SpyReporter()

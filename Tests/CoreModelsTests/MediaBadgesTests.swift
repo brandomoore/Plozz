@@ -25,7 +25,6 @@ final class MediaBadgesTests: XCTestCase {
     }
 
     func testResolutionInfersFromWidthWhenHeightMissing() {
-        // 3840 wide, no height -> ~2160 lines -> 4K.
         let meta = MediaSourceMetadata(video: .init(width: 3840, height: nil))
         XCTAssertEqual(meta.resolutionBadge?.label, "4K")
     }
@@ -36,14 +35,11 @@ final class MediaBadgesTests: XCTestCase {
     }
 
     func testLetterboxedCinemaWidthClassifiesByWidth() {
-        // A 2.40:1 movie mastered at full-HD width is 1920×804; keying off the
-        // cropped height alone would misread it as 720p.
         let meta = MediaSourceMetadata(video: .init(width: 1920, height: 804))
         XCTAssertEqual(meta.resolutionBadge?.label, "1080p")
     }
 
     func testUltrawide4KClassifiesByWidth() {
-        // 3840×1600 (2.40:1 UHD) is 4K despite its 1600-line height.
         let meta = MediaSourceMetadata(video: .init(width: 3840, height: 1600))
         XCTAssertEqual(meta.resolutionBadge?.label, "4K")
     }
@@ -71,8 +67,6 @@ final class MediaBadgesTests: XCTestCase {
             video: .init(codec: "hevc", width: 1920, height: 1080, videoRange: "HDR", videoRangeType: "HDR10"),
             audio: .init(codec: "eac3", profile: "Dolby Atmos")
         )
-        // The video codec (HEVC) is intentionally excluded from the headline badge
-        // row; it remains available via `videoCodecBadge` for the diagnostics overlay.
         XCTAssertEqual(meta.technicalBadges.map(\.label), ["1080p", "HDR10", "Dolby Digital+", "Dolby Atmos"])
     }
 
@@ -188,14 +182,12 @@ final class MediaBadgesTests: XCTestCase {
 
     func testDolbyVisionFromRangeType() {
         let meta = MediaSourceMetadata(video: .init(videoRangeType: "DOVIWithHDR10"))
-        // DoVi with an HDR10 base layer advertises both badges (Plex "DoVi/HDR10").
         XCTAssertEqual(meta.dynamicRangeBadges.map(\.label), ["Dolby Vision", "HDR10"])
         XCTAssertEqual(meta.dynamicRangeBadges.first?.style, .dolby)
         XCTAssertEqual(meta.dynamicRangeBadges.last?.style, .hdr)
     }
 
     func testPureDolbyVisionHasNoHDR10Badge() {
-        // Profile 5 DoVi has no HDR10 fallback, so it shows Dolby Vision alone.
         let meta = MediaSourceMetadata(video: .init(videoRangeType: "DOVI"))
         XCTAssertEqual(meta.dynamicRangeBadges.map(\.label), ["Dolby Vision"])
     }
@@ -221,25 +213,19 @@ final class MediaBadgesTests: XCTestCase {
     }
 
     func testSDRBadgeFromExplicitToken() {
-        // Jellyfin reports an explicit SDR range token.
         let meta = MediaSourceMetadata(video: .init(videoRange: "SDR"))
         XCTAssertEqual(meta.dynamicRangeBadges.map(\.label), ["SDR"])
         XCTAssertEqual(meta.dynamicRangeBadges.first?.style, .sdr)
     }
 
     func testNoDynamicRangeBadgeWhenOnlyDimensionsKnown() {
-        // Plex's coarse media-level fallback knows the resolution but has no
-        // way to confirm the dynamic range — the trimmed children response can
-        // strip the HDR display-title hint without meaning the content is SDR.
-        // Stay silent rather than asserting a wrong "SDR" pill on a real
-        // DoVi/HDR episode.
+        // Plex can trim the HDR hint from a children response while retaining the
+        // resolution, even for Dolby Vision content.
         let meta = MediaSourceMetadata(video: .init(width: 1920, height: 1080))
         XCTAssertTrue(meta.dynamicRangeBadges.isEmpty)
     }
 
     func testNoDynamicRangeBadgeWhenStreamHasNothingToClassify() {
-        // A bare codec with no dimensions or range token stays unbadged rather
-        // than asserting SDR on no evidence.
         let meta = MediaSourceMetadata(video: .init(codec: "h264"))
         XCTAssertTrue(meta.dynamicRangeBadges.isEmpty)
     }
@@ -341,15 +327,12 @@ final class MediaBadgesTests: XCTestCase {
 
     func testRepresentativeBadgesPicksBestOfEachCategory() {
         let episodes = [
-            // 1080p SDR stereo.
             MediaItem(id: "1", title: "E1", kind: .episode,
                       mediaInfo: .init(video: .init(width: 1920, height: 1080),
                                        audio: .init(codec: "aac", channels: 2))),
-            // 4K Dolby Vision, Dolby Digital+ 5.1.
             MediaItem(id: "2", title: "E2", kind: .episode,
                       mediaInfo: .init(video: .init(width: 3840, height: 2160, videoRangeType: "DOVI"),
                                        audio: .init(codec: "eac3", channels: 6, channelLayout: "5.1"))),
-            // 1080p HDR10, Dolby Atmos.
             MediaItem(id: "3", title: "E3", kind: .episode,
                       mediaInfo: .init(video: .init(width: 1920, height: 1080, videoRange: "HDR", videoRangeType: "HDR10"),
                                        audio: .init(codec: "eac3", profile: "Dolby Atmos", channels: 8))),
@@ -510,17 +493,6 @@ final class MediaBadgesTests: XCTestCase {
         XCTAssertTrue(item.cardRuntimeIsRemaining)
     }
 
-    /// A saved resume point outranks having seen the title before, matching how
-    /// the progress bar already behaves (`testProgressTakesPriorityOverWatchedBadge`).
-    /// The two disagreed: the bar treated progress as the stronger fact, the label
-    /// treated "watched" as the stronger one, so a rewatch drew a part-filled bar
-    /// beside its full runtime.
-    ///
-    /// The risk this accepts: a server can leave a stale position behind on a title
-    /// marked watched, and that now reads as remaining time. Nothing on the item
-    /// distinguishes a stale position from a genuine restart — but a viewer who has
-    /// actually started again is the far commoner case, and the row exists to tell
-    /// them where they are.
     func testCardRuntimeTextPrefersRemainingOverWatchedWhenAResumePointExists() {
         let item = MediaItem(
             id: "1",
@@ -534,8 +506,6 @@ final class MediaBadgesTests: XCTestCase {
         XCTAssertTrue(item.cardRuntimeIsRemaining)
     }
 
-    /// Without a resume point, "watched" stands: the percentage of 1 such a title
-    /// reports describes the previous viewing, not a current one.
     func testCardRuntimeTextUsesOverallWhenWatchedWithNoResumePoint() {
         let item = MediaItem(
             id: "1",
@@ -661,9 +631,8 @@ final class MediaBadgesTests: XCTestCase {
     }
 
     func testResumeProgressFractionNilWhenResumePositionIsZero() {
-        // Providers (e.g. Jellyfin PlaybackPositionTicks: 0, Plex viewOffset: 0)
-        // report a non-nil but zero resume position for unwatched items — the hero
-        // Play button must read "Play", not "Resume".
+        // Jellyfin and Plex can send a zero playback offset rather than omit it for an
+        // unwatched item.
         let item = MediaItem(
             id: "1",
             title: "Movie",
@@ -679,9 +648,6 @@ final class MediaBadgesTests: XCTestCase {
         XCTAssertNil(item.resumeProgressFraction)
     }
 
-    /// The detail page's Play button reads this, which is why restarting a film
-    /// already seen left that button showing nothing while the same title's card in
-    /// a library row showed its progress correctly. Same gate, fourth place.
     func testResumeProgressFractionSurvivesTheWatchedMarkWhenThereIsAResumePoint() {
         let item = MediaItem(
             id: "1",
@@ -725,13 +691,6 @@ final class MediaBadgesTests: XCTestCase {
     }
 }
 
-/// A Continue Watching card was drawing its progress bar with no time beside it.
-///
-/// The bar needs only a *fraction*, which a provider can report directly; the label
-/// needs a duration in seconds, and some titles arrive with the first and not the
-/// second — a share file has no runtime until it has been played once, and a server
-/// whose media was never probed reports none. The card then said a film was
-/// part-watched without saying how much was left.
 final class RecoveredRuntimeTests: XCTestCase {
 
     private func movie(
@@ -750,7 +709,6 @@ final class RecoveredRuntimeTests: XCTestCase {
         return item
     }
 
-    /// The reported bug: a bar, and nothing beside it.
     func testAProgressBarWithoutARuntimeNowShowsATime() {
         let item = movie(resume: 3_600, percentage: 0.5)
         XCTAssertNotNil(item.resumeProgressFraction, "the bar was always drawn")
@@ -758,31 +716,24 @@ final class RecoveredRuntimeTests: XCTestCase {
         XCTAssertTrue(item.cardRuntimeIsRemaining)
     }
 
-    /// 3600s at the halfway mark is a two-hour film, so an hour is left.
     func testPositionOverFractionRecoversTheRuntime() {
         XCTAssertEqual(movie(resume: 3_600, percentage: 0.5).cardRuntimeText, 3_600.runtimeBadgeText)
     }
 
-    /// The file's own duration is the true length and outranks the derivation.
     func testTheFilesDurationIsPreferredOverTheDerivation() {
         let item = movie(resume: 600, percentage: 0.5, versionDuration: 7_200)
-        // 7200 × (1 − 0.5) = 3600 left, NOT the 600 the ratio would have implied.
         XCTAssertEqual(item.cardRuntimeText, 3_600.runtimeBadgeText)
     }
 
-    /// A stated runtime always wins; none of this may perturb a normal item.
     func testAStatedRuntimeIsUnchanged() {
         let item = movie(runtime: 7_200, resume: 1_800, percentage: 0.25)
         XCTAssertEqual(item.cardRuntimeText, 5_400.runtimeBadgeText)
     }
 
-    /// Dividing by a tiny fraction multiplies its rounding error into a wild
-    /// duration. A confident "3h 40m left" that is invented is worse than a blank.
     func testAVanishinglySmallFractionIsNotExtrapolated() {
         XCTAssertNil(movie(resume: 60, percentage: 0.001).cardRuntimeText)
     }
 
-    /// Nothing to work from stays blank rather than guessing.
     func testNoPositionMeansNoTime() {
         XCTAssertNil(movie(percentage: 0.4).cardRuntimeText)
         XCTAssertNil(movie().cardRuntimeText)

@@ -99,7 +99,6 @@ final class IPTVLineupProbeTests: XCTestCase {
                     )
                     XCTFail("A missing committed ID must fail the request.")
                 } catch AppError.notFound {
-                    // Not an empty guide or a partial source failure.
                 }
                 let actual = try await window.read(provider)
                 XCTAssertEqual(actual, window.expected)
@@ -123,7 +122,6 @@ final class IPTVLineupProbeTests: XCTestCase {
                     reached.fulfill()
                     for await _ in release { break }
                 }
-                // Separate writer connection: a forced sign-in has not yet committed its replacement.
                 let replacement = Task { try await fixture.replacePlaylist() }
                 await fulfillment(of: [reached], timeout: 5)
                 do {
@@ -156,7 +154,6 @@ final class IPTVLineupProbeTests: XCTestCase {
                 let changedProjections = try await fixture.savedProjections()
                 XCTAssertNotEqual(changedProjections, initialProjections)
 
-                // Change only display artwork. Keep the same writer's matching edit in the next body.
                 await edits.install(old: "tvg-id=\"station-0\",Renamed 0",
                                     new: "tvg-id=\"station-0\" tvg-logo=\"https://fixture.invalid/logo.png\",Renamed 0")
                 try await fixture.replacePlaylist()
@@ -197,7 +194,6 @@ final class IPTVLineupProbeTests: XCTestCase {
                 let window = fixture.windows[0]
                 let originalIDs = Array(window.ids.prefix(2))
                 try await fixture.withReader(observingCache: { provider, cache in
-                    // Keep the first feed warm. Only the second feed needs to reach transport.
                     let credential = try IPTVCredential.decode(fixture.context.session.accessToken)
                     let second = try XCTUnwrap(credential.explicitGuideURLs.dropFirst().first)
                     try await cache.removeDownloadedGuide(sourceID: LiveTVGuideIndex.sourceID(second), sourceURL: second)
@@ -207,7 +203,6 @@ final class IPTVLineupProbeTests: XCTestCase {
                     }
                     await fulfillment(of: [reached], timeout: 5)
                     do {
-                        // Swap matching IDs without changing the count or leaving duplicate guide IDs.
                         await edits.install(old: "tvg-id=\"station-0\",Station 0", new: "tvg-id=\"station-2\",Station 0")
                         await edits.install(old: "tvg-id=\"station-2\",Station 2", new: "tvg-id=\"station-0\",Station 2")
                         try await fixture.replacePlaylist()
@@ -394,7 +389,6 @@ final class IPTVLineupProbeTests: XCTestCase {
 
         static func bodies(extraGuideStations: Int) -> [String: Data] {
             let playlist = "#EXTM3U\n" + (0..<channelCount).map { channel in
-                // One unguided station outside the requested set; the lineup is not guided-only.
                 let guide = channel == channelCount - 1 ? "" : " tvg-id=\"station-\(channel)\""
                 return "#EXTINF:-1\(guide),Station \(channel)\nhttps://fixture.invalid/live/\(channel).ts\n"
             }.joined()
@@ -519,7 +513,6 @@ final class IPTVLineupProbeTests: XCTestCase {
         }
 
         func withReader<T>(observingCache run: (IPTVProvider, LiveTVIndexedCache) async throws -> T) async throws -> T {
-            // Same authorized files and key, but new client, index actor and open SQLite connection.
             let lifecycle = ApplicationStorageLifecycle()
             let cache = makeCache(lifecycle: lifecycle)
             let adapter = IPTVAccountGuideIndex(index: LiveTVGuideIndex(cache: cache, preferredLanguage: nil),

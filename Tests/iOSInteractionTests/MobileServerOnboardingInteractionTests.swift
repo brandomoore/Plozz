@@ -600,7 +600,6 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
                 (0..<3).reduce(0) { $0 + abs(Int(pixels[current + $1]) - Int(pixels[previous + $1])) }
             }
             let edgeRange = Int(7 * scale)
-            // Measure the outer rim, not whichever interior glass highlight is strongest.
             let leading = try XCTUnwrap(differences.indices.prefix(edgeRange).first {
                 differences[$0] > 12
             }, "The visible leading edge must be measurable")

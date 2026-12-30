@@ -4,11 +4,6 @@ import CoreModels
 import MediaTransportCore
 import SQLite3
 
-/// Coverage for the SQLite-backed share catalog — the index that makes a share's
-/// Recently Added / Search / Movies-TV-Anime libraries work without a live SMB
-/// walk. These are the on-device questions a server never had to answer:
-/// does "date added" stay first-discovery across re-scans, does the index survive
-/// a relaunch, and do the id shapes resolve back to rich items?
 final class ShareCatalogStoreTests: XCTestCase {
     private func tempDir() -> URL {
         let dir = FileManager.default.temporaryDirectory
@@ -878,9 +873,6 @@ final class ShareCatalogStoreTests: XCTestCase {
             .legacyUnknown
         )
 
-        // The one-shot repair clears attempt counts that the fast-track path
-        // inflated, so a previously "exhausted" miss returns to the backlog with
-        // its real budget. Retry.mkv (under the cap) was always pending.
         let pending = await store.pendingEnrichment(version: 7, limit: 20)
         XCTAssertEqual(pending.map(\.itemID).sorted(), [
             "f:Movies/Exhausted.mkv",
@@ -888,8 +880,6 @@ final class ShareCatalogStoreTests: XCTestCase {
         ])
 
         let state = try queryMigrationState(at: url)
-        // v3 adds local-artwork inventory without changing the legacy normalized
-        // metadata/enrichment lanes.
         XCTAssertEqual(state.userVersion, 4)
         XCTAssertEqual(state.metadataValueCount, 14)
         XCTAssertEqual(state.enrichmentStateCount, 5)
@@ -1172,16 +1162,6 @@ final class ShareCatalogStoreTests: XCTestCase {
             """), 7)
     }
 
-    /// A large first-time regroup may take a few hundred milliseconds overall,
-    /// but must yield the catalog actor so a Movies-grid page can complete without
-    /// waiting for the whole regroup.
-    ///
-    /// Measures the CONTENTION the regroup adds, not the browse's absolute wall
-    /// time. The query itself costs ~200ms against a synthetic 15k-file catalog
-    /// on an Apple TV simulator, so the original absolute 100ms bound could never
-    /// pass no matter how well the actor interleaved — it was measuring query
-    /// cost, not blocking. Comparing against a baseline taken on the same store
-    /// isolates the thing the test is named for and makes it machine-independent.
     func testLargeMovieRegroupDoesNotBlockBrowseReads() async {
         let store = ShareCatalogStore(accountKey: "perf", directory: tempDir())
         let assets: [CatalogAsset] = (0..<15_000).map { index in
@@ -1201,7 +1181,6 @@ final class ShareCatalogStoreTests: XCTestCase {
 
         let clock = ContinuousClock()
 
-        // Baseline: the same page, with nothing else touching the actor.
         let baselineStart = clock.now
         _ = await store.movies(offset: 0, limit: 60)
         let baseline = baselineStart.duration(to: clock.now)
@@ -1215,8 +1194,6 @@ final class ShareCatalogStoreTests: XCTestCase {
         await rebuild.value
         let rebuildDuration = rebuildStart.duration(to: clock.now)
 
-        // The regroup must be long enough for the browse to land inside it,
-        // otherwise this proves nothing.
         XCTAssertGreaterThan(
             rebuildDuration,
             browseDuration,
@@ -1233,8 +1210,6 @@ final class ShareCatalogStoreTests: XCTestCase {
         )
     }
 
-    /// One unusually large directory must not hold the catalog actor for its
-    /// entire insert; the chunked upsert yields between bounded transactions.
     func testLargeDirectoryUpsertDoesNotBlockBrowseReads() async {
         let store = ShareCatalogStore(accountKey: "perf-upsert", directory: tempDir())
         await store.upsert([movie("Movies/Existing (2000).mkv", title: "Existing", year: 2000)], scanID: 1)
@@ -1286,7 +1261,6 @@ final class ShareCatalogStoreTests: XCTestCase {
         let t3 = Date(timeIntervalSince1970: 3_000)
         await store.upsert([movie("Movies/A (2000).mkv", title: "A", year: 2000)], scanID: 1, now: t1)
         await store.upsert([movie("Movies/B (2001).mkv", title: "B", year: 2001)], scanID: 1, now: t2)
-        // Re-scan sees A again at t3 — its first_seen must NOT jump to t3.
         await store.upsert([movie("Movies/A (2000).mkv", title: "A", year: 2000)], scanID: 2, now: t3)
         let latest = await store.latest(limit: 10)
         XCTAssertEqual(latest.map(\.title), ["B", "A"], "a re-seen file keeps its original date added")
@@ -1314,9 +1288,6 @@ final class ShareCatalogStoreTests: XCTestCase {
         XCTAssertTrue(s1.allSatisfy { $0.kind == .episode && $0.parentTitle == "Breaking Bad" })
     }
 
-    /// Regression: normalized-equivalent episode titles/library classifications
-    /// must not emit duplicate season tabs with identical ids (which makes tvOS
-    /// focus collapse onto only one of the visually duplicated buttons).
     func testSeasonsDeduplicateVariantSeriesMetadataBySeasonNumber() async {
         let store = ShareCatalogStore(accountKey: "korra", directory: tempDir())
         let canonical = "The Legend of Korra"
@@ -1355,8 +1326,6 @@ final class ShareCatalogStoreTests: XCTestCase {
             movie("Movies/The Batman (2022).mkv", title: "The Batman", year: 2022),
             movie("Movies/Avatar (2009).mkv", title: "Avatar", year: 2009),
             episode("TV/Yellowstone/S01E01.mkv", series: "Yellowstone", season: 1, episode: 1),
-            // Episode titles intentionally sort differently; the grid must use the
-            // SERIES title, not "Zulu"/"Alpha".
             CatalogAsset(
                 relPath: "TV/The Bear/S01E01.mkv", basename: "S01E01.mkv",
                 size: 1_000, modifiedAt: Date(), kind: .episode, library: .tv,
@@ -1462,8 +1431,6 @@ final class ShareCatalogStoreTests: XCTestCase {
             episode("Anime/Z/E01.mkv", series: "Time After Time", season: 1, episode: 1, library: .anime),
             movie("Movies/Z3.mkv", title: "100%_Real", year: 2002)
         ]
-        // Differently named editions are one logical hit, not one slot per
-        // title in the leading range (or another slot in the contains pass).
         for (i, title) in ["%_Real", "%_Real Extended", "An %_Real Cut"].enumerated() {
             var version = movie("Movies/Edition\(i).mkv", title: title, year: 2001)
             version.movieKey = "literal-editions"
@@ -1555,7 +1522,6 @@ final class ShareCatalogStoreTests: XCTestCase {
             movie("Movies/Keep (2000).mkv", title: "Keep", year: 2000),
             movie("Movies/Gone (2001).mkv", title: "Gone", year: 2001),
         ], scanID: 1)
-        // Next full scan only re-saw "Keep".
         await store.upsert([movie("Movies/Keep (2000).mkv", title: "Keep", year: 2000)], scanID: 2)
         await store.pruneNotSeen(inScan: 2)
         let movies = await store.movies(offset: 0, limit: 10)
@@ -1567,14 +1533,12 @@ final class ShareCatalogStoreTests: XCTestCase {
         let live = ShareCatalogStore(accountKey: "acct", directory: dir)
         await live.upsert([movie("Movies/Persisted (2010).mkv", title: "Persisted", year: 2010)], scanID: 1)
 
-        // Fresh store on the same dir == a relaunch (only the DB file remains).
         let reopened = ShareCatalogStore(accountKey: "acct", directory: dir)
         let movies = await reopened.movies(offset: 0, limit: 10)
         XCTAssertEqual(movies.map(\.title), ["Persisted"])
     }
 
     func testSeasonIdRoundTripsWithColonInKey() {
-        // seriesKey never contains a colon, but guard the decoder anyway.
         let key = "breaking-bad"
         let id = ShareCatalogID.season(key, 3)
         let decoded = ShareCatalogID.seasonComponents(forSeasonID: id)
@@ -1625,12 +1589,9 @@ final class ShareCatalogStoreTests: XCTestCase {
     }
 
     func testTitlesNearlyIdentical() {
-        // Typo / plural of one show.
         XCTAssertTrue(ShareTitleSimilarity.titlesNearlyIdentical("Peaky Blinder", "Peaky Blinders"))
         XCTAssertTrue(ShareTitleSimilarity.titlesNearlyIdentical("The Handmaids Tale", "The Handmaid's Tale"))
-        // A digit difference is a deliberate distinction — never "nearly identical".
         XCTAssertFalse(ShareTitleSimilarity.titlesNearlyIdentical("1883", "1923"))
-        // Too short / too different.
         XCTAssertFalse(ShareTitleSimilarity.titlesNearlyIdentical("Fargo", "Cargo"))
         XCTAssertFalse(ShareTitleSimilarity.titlesNearlyIdentical("Lost", "Loki"))
         XCTAssertFalse(ShareTitleSimilarity.titlesNearlyIdentical("The Office", "The Wire"))
@@ -1642,21 +1603,15 @@ final class ShareCatalogStoreTests: XCTestCase {
         XCTAssertEqual(ShareSeriesReconciler.resolveAlias("b", in: map), "c")
         XCTAssertEqual(ShareSeriesReconciler.resolveAlias("x", in: map), "y")
         XCTAssertEqual(ShareSeriesReconciler.resolveAlias("z", in: map), "z")
-        // A cycle terminates (rather than looping forever) at a cycle member.
         XCTAssertTrue(["a", "b"].contains(ShareSeriesReconciler.resolveAlias("a", in: ["a": "b", "b": "a"])))
     }
 
     func testAddsVariantWordBlocksParodyUpgrade() {
-        // "sword art online" must never upgrade to "sword art online abridged".
         XCTAssertTrue(ShareTitleSimilarity.addsVariantWord(base: "sword art online", extended: "sword art online abridged"))
-        // A genuine subtitle extension is allowed ("avatar" → "avatar the last airbender").
         XCTAssertFalse(ShareTitleSimilarity.addsVariantWord(base: "avatar", extended: "avatar the last airbender"))
     }
 
     func testEpisodeHintsSkipSyntheticPlaceholders() async {
-        // A show with bare-numbered early seasons stores "S1·E01" placeholder titles;
-        // those must be excluded from disambiguation hints so the real later-season
-        // titles are used (the Outlander bug).
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         func ep(_ path: String, _ season: Int, _ episode: Int, title: String) -> CatalogAsset {
             CatalogAsset(relPath: path, basename: (path as NSString).lastPathComponent, size: 1,
@@ -1678,10 +1633,6 @@ final class ShareCatalogStoreTests: XCTestCase {
     }
 
     func testSearchAlternatesExcludeShorterAbbreviations() async {
-        // A cryptic filename abbreviation ("TP" under a "The Punisher" folder) must
-        // NOT be offered as a search alternate — only a RICHER (more-word) filename
-        // title qualifies (the Punisher bug). A generic folder with a longer filename
-        // title ("Avatar" folder, "Avatar The Last Airbender" files) still yields one.
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         func ep(_ path: String, series: String, key: String, _ s: Int, _ e: Int) -> CatalogAsset {
             CatalogAsset(relPath: path, basename: (path as NSString).lastPathComponent, size: 1,
@@ -1703,10 +1654,6 @@ final class ShareCatalogStoreTests: XCTestCase {
 
     // MARK: - Incremental scan (directory state)
 
-    /// THE safety invariant. `pruneNotSeen` deletes every row whose `last_scan`
-    /// isn't the current scan, so a directory whose listing is skipped must still
-    /// have its contents stamped — otherwise the optimization silently erases the
-    /// library it was meant to speed up.
     func testTouchingSkippedDirectoryPreservesItsFilesThroughPrune() async {
         let store = ShareCatalogStore(accountKey: "incr", directory: tempDir())
         let assets = [
@@ -1727,20 +1674,15 @@ final class ShareCatalogStoreTests: XCTestCase {
         let initial = await store.movies(offset: 0, limit: 10)
         XCTAssertEqual(initial.count, 2)
 
-        // Scan 2 "skips" Movies/ — nothing is re-upserted, only touched.
         await store.touchDirectoryContents(relPath: "Movies", scanID: 2)
         await store.pruneNotSeen(inScan: 2)
 
         let titles = Set(await store.movies(offset: 0, limit: 10).map(\.title))
         XCTAssertTrue(titles.contains("Alpha"), "a skipped directory's file must survive the prune")
-        // Beta lives one level deeper, so touching Movies/ must NOT have covered it:
-        // the walk descends into subdirectories separately, and a touch that reached
-        // them would mask a genuine deletion.
         XCTAssertFalse(titles.contains("Beta"), "touch must be direct children only")
     }
 
-    /// The walk still has to descend: a directory's mtime only reflects its DIRECT
-    /// children, so an unchanged folder's subdirectories must remain reachable.
+    /// A directory's mtime can stay unchanged when files in its subdirectories change.
     func testRecordedSubdirectoriesReturnsDirectChildrenOnly() async {
         let store = ShareCatalogStore(accountKey: "incr2", directory: tempDir())
         for path in ["Movies", "Movies/Deep", "Movies/Deep/Deeper", "TV"] {
@@ -1754,17 +1696,10 @@ final class ShareCatalogStoreTests: XCTestCase {
         XCTAssertEqual(movies, ["Movies/Deep"], "direct children only, not Deeper")
     }
 
-    /// A server that doesn't report directory mtimes must keep scanning exactly as
-    /// before rather than silently skipping everything.
     func testMissingDirectoryMTimeIsStoredAsNonMatching() async {
         let store = ShareCatalogStore(accountKey: "incr3", directory: tempDir())
         await store.recordDirectory(relPath: "Movies", modifiedAt: nil, scanID: 1)
-        // Only a COMPLETED scan's rows are skippable, so mark it complete first.
         await store.markDirectoryStateComplete(scanID: 1)
-        // Omitted entirely rather than returned as 0. The requirement is that a
-        // directory whose mtime the server never reported can't be skipped, and
-        // absence guarantees that more strongly than a sentinel value does —
-        // there is nothing for a real mtime to be compared against.
         let stored = await store.directoryModifiedSeconds()["Movies"]
         XCTAssertNil(stored)
     }
@@ -1772,15 +1707,8 @@ final class ShareCatalogStoreTests: XCTestCase {
 
     // MARK: Incremental skip: precision and batching
 
-    /// A sub-second mtime must survive storage and still compare equal.
-    ///
-    /// This is why the comparison is done in raw seconds rather than on `Date`.
-    /// `Date` counts from 2001 internally, so a round trip through
-    /// `timeIntervalSince1970` adds and subtracts 978307200 — about nine
-    /// significant digits of a double. Whole-second values survive that exactly;
-    /// sub-second ones fail roughly half the time. Every directory whose mtime
-    /// had a fractional part then looked changed on every pass and was re-listed
-    /// forever, which is most of them on a real server.
+    /// Converting between Date's 2001 epoch and Unix time can round fractional seconds, making
+    /// an unchanged directory look modified.
     func testSubSecondDirectoryMTimeRoundTripsExactly() async {
         let store = ShareCatalogStore(accountKey: "incrPrecision", directory: tempDir())
         let mtime = Date(timeIntervalSince1970: 1_763_000_000.123456)
@@ -1795,9 +1723,6 @@ final class ShareCatalogStoreTests: XCTestCase {
         )
     }
 
-    /// The batched stamp keeps the per-directory version's semantics: a skipped
-    /// directory's own files survive the prune, and a deeper file does not — a
-    /// touch that reached into subdirectories would mask a genuine deletion.
     func testBatchedTouchStampsDirectChildrenOnly() async {
         let store = ShareCatalogStore(accountKey: "incrBatch", directory: tempDir())
         let assets = [
@@ -1826,7 +1751,6 @@ final class ShareCatalogStoreTests: XCTestCase {
         XCTAssertFalse(titles.contains("Beta"), "the stamp must not reach into subdirectories")
     }
 
-    /// Many directories in one call, which is the whole point of the batch.
     func testBatchedTouchHandlesManyDirectories() async {
         let store = ShareCatalogStore(accountKey: "incrBatchMany", directory: tempDir())
         let assets = (0..<50).map { index in
@@ -1853,8 +1777,6 @@ final class ShareCatalogStoreTests: XCTestCase {
         )
     }
 
-    /// An empty batch must be a no-op, not a statement that stamps everything or
-    /// leaves a transaction open.
     func testBatchedTouchWithNoDirectoriesIsHarmless() async {
         let store = ShareCatalogStore(accountKey: "incrBatchEmpty", directory: tempDir())
         await store.upsert(
@@ -1875,8 +1797,6 @@ final class ShareCatalogStoreTests: XCTestCase {
         )
     }
 
-    /// Directory rows follow the same prune rule as everything else, so a folder
-    /// removed from the share doesn't linger and keep its children "known".
     func testDirectoryStateIsPrunedWhenNotSeen() async {
         let store = ShareCatalogStore(accountKey: "incr4", directory: tempDir())
         await store.recordDirectory(relPath: "Gone", modifiedAt: Date(), scanID: 1)
@@ -1890,22 +1810,12 @@ final class ShareCatalogStoreTests: XCTestCase {
 
 
 
-    /// Directory state from an INTERRUPTED scan must never be skippable.
-    ///
-    /// A directory is recorded when it is listed, but its children are walked
-    /// afterwards — so a scan that dies in between records the parent while part
-    /// of its subtree never is. Trusting that row would skip the parent, yield an
-    /// incomplete child set, leave the rest of the subtree unvisited, and then
-    /// prune those files as missing. On device this deleted ~3,500 rows from a
-    /// 13,818-file catalog before the completion gate was added.
     func testDirectoryStateFromIncompleteScanIsNotTrusted() async {
         let store = ShareCatalogStore(accountKey: "incr5", directory: tempDir())
-        // Scan 1 listed these but never finished.
         await store.recordDirectory(relPath: "Movies", modifiedAt: Date(timeIntervalSince1970: 100), scanID: 1)
         let beforeCompletion = await store.directoryModifiedSeconds()
         XCTAssertTrue(beforeCompletion.isEmpty, "no completed scan yet — nothing may be skipped")
 
-        // Scan 2 completed.
         await store.recordDirectory(relPath: "Movies", modifiedAt: Date(timeIntervalSince1970: 200), scanID: 2)
         await store.markDirectoryStateComplete(scanID: 2)
         let afterCompletion = await store.directoryModifiedSeconds()
@@ -1914,8 +1824,6 @@ final class ShareCatalogStoreTests: XCTestCase {
             "a completed scan's rows are trustworthy"
         )
 
-        // Scan 3 was interrupted: its rows must not be trusted, and the stale
-        // completed-scan rows must not resurface either.
         await store.recordDirectory(relPath: "Movies", modifiedAt: Date(timeIntervalSince1970: 300), scanID: 3)
         let afterInterruption = await store.directoryModifiedSeconds()
         XCTAssertNil(
@@ -1924,12 +1832,6 @@ final class ShareCatalogStoreTests: XCTestCase {
         )
     }
 
-    /// The retry budget bounds the BACKLOG. The fast-track path has its own
-    /// limiter (a per-item cooldown), so it must not spend the counter —
-    /// otherwise browsing alone exhausts an item the background never tried, and
-    /// the item is then excluded from the backlog query forever. Field catalogs
-    /// reached 55-72 attempts against a cap of 3 exactly this way, which is why a
-    /// 2,185-title library sat at a few hundred posters.
     func testFastTrackMissesDoNotSpendTheBacklogRetryBudget() async {
         let directory = tempDir()
         let store = ShareCatalogStore(accountKey: "budget", directory: directory)
@@ -1947,7 +1849,6 @@ final class ShareCatalogStoreTests: XCTestCase {
         let stillPending = await store.pendingEnrichment(version: 3, limit: 10)
         XCTAssertEqual(stillPending.map(\.itemID), ["f:Movies/Blank (2020).mkv"])
 
-        // Background attempts DO spend it, and the item settles at the cap.
         for _ in 0..<EnrichmentRepository.maxEnrichAttempts {
             _ = await store.saveEnrichment(itemID: "f:Movies/Blank (2020).mkv", miss, version: 3)
         }
@@ -1957,9 +1858,6 @@ final class ShareCatalogStoreTests: XCTestCase {
     // MARK: Cast
 
     func testCastSurvivesTheRoundTripToDiskAndBack() async throws {
-        // The feature shipped inert once: provenance was recorded but the value was
-        // dropped when the record was built, so every share persisted an empty cast
-        // while builds and tests stayed green.
         let directory = tempDir()
         let store = ShareCatalogStore(accountKey: "cast", directory: directory)
         await store.upsert([
@@ -1984,8 +1882,6 @@ final class ShareCatalogStoreTests: XCTestCase {
     }
 
     func testASecondEnrichmentPassAdoptsCastItDidNotHaveBefore() async {
-        // Re-enriching at the same version merges into the existing record, so a
-        // record written before cast existed has to be able to gain it.
         let directory = tempDir()
         let store = ShareCatalogStore(accountKey: "cast2", directory: directory)
         await store.upsert([

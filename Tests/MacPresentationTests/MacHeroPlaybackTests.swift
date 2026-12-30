@@ -605,7 +605,6 @@ final class MacHeroPlaybackTests: XCTestCase {
         addTeardownBlock { await remote.stop() }
         let session = try await session(using: local)
         let address = try await remote.start()
-        // IPv4-mapped loopback reaches the same test host but ranks as remote.
         let port = try XCTUnwrap(address.port)
         let mapped = try XCTUnwrap(URL(string: "http://[::ffff:127.0.0.1]:\(port)"))
         session.choosingServer = true
@@ -791,7 +790,6 @@ final class MacHeroPlaybackTests: XCTestCase {
         XCTAssertFalse(try showsResume(in: host))
         try click(window, at: resumePoint(in: host))
         XCTAssertFalse(session.busy)
-        // Only a fresh verification on the original slide may restore the action.
         try click(window, at: next)
         try await wait("Paging back did not restore Resume") { try self.showsResume(in: host) }
         XCTAssertNil(session.player)

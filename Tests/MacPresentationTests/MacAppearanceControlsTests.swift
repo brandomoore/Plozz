@@ -102,14 +102,12 @@ final class MacAppearanceControlsTests: XCTestCase {
             try XCTUnwrap(bitmap(rect).representation(using: .png, properties: [:]))
         }
 
-        // Sample the unobstructed welcome background, not the grouped Settings surface.
         func blue(offset: CGFloat = 5) throws -> CGFloat {
             let patch = try bitmap(.init(x: width * 0.6, y: controlsHeight + offset, width: 3, height: 3))
             return try XCTUnwrap(patch.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB)).blueComponent
         }
 
         try await wait("Theme controls were not laid out") { controlsHeight > 100 }
-        // Compare the system override with actual device-space renders, not unconverted palette values.
         var measured: [AppTheme: CGFloat] = [:]
         for (index, choice) in AppTheme.pickerOrder.enumerated() {
             try press(x: width * (CGFloat(index) + 0.5) / 4, top: 36)
@@ -146,7 +144,6 @@ final class MacAppearanceControlsTests: XCTestCase {
             defaults.string(forKey: "com.plozz.logo") == PlozzLogoChoice.mascot.rawValue
         }
         XCTAssertEqual(try pixels(gradientRow), original, "Logo selection must not change the gradient control")
-        // A native bordered button can draw a smaller corner than its requested border shape.
         let edge = try bitmap(.init(x: 0, y: 0, width: 28, height: 8))
         func edgeBlue(_ x: Int) throws -> CGFloat {
             let sample = edge.colorAt(x: edge.pixelsWide * x / 28, y: edge.pixelsHigh * 3 / 8)

@@ -87,7 +87,6 @@ final class PlozzigenLiveProbeTests: XCTestCase {
         XCTAssertTrue(ranges.allSatisfy { $0 == range }, "Do not publish the engine's SDR reset value.")
         transition.update(range: facts.range, hasPresentedFrame: false, failed: false)
         XCTAssertTrue(transition.veil.isVeiled)
-        // Rendering is covered separately; exercise the actual adapter facts at the frame/settle seam.
         transition.update(range: facts.range, hasPresentedFrame: true, failed: false)
         let revealDeadline = ContinuousClock.now + .seconds(1)
         while transition.veil.isVeiled, ContinuousClock.now < revealDeadline {

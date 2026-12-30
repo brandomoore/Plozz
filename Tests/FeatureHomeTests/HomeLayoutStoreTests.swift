@@ -1,8 +1,6 @@
 import XCTest
 @testable import FeatureHome
 
-/// Locks down `HomeLayoutStore` persistence: round-trip, per-profile scoping,
-/// and defensive filtering of unknown row kinds from older persisted values.
 final class HomeLayoutStoreTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName: String!
@@ -46,7 +44,6 @@ final class HomeLayoutStoreTests: XCTestCase {
     }
 
     func testUnknownRawValuesAreFilteredOut() {
-        // Simulate a persisted value that includes a now-removed row kind.
         let key = "com.plozz.homeLayout.v2"
         let json = #"[{"kind":"continueWatching","count":3},{"kind":"bogus","count":9},{"kind":"libraries","count":5}]"#
         defaults.set(Data(json.utf8), forKey: key)
@@ -58,8 +55,6 @@ final class HomeLayoutStoreTests: XCTestCase {
     }
 
     func testPreV2ArrayValueIsIgnored() {
-        // A legacy bare `[String]` value under the old key must not crash or
-        // corrupt the v2 read; the store simply falls back to "nothing persisted".
         defaults.set(["continueWatching", "libraries"], forKey: "com.plozz.homeLayout")
         let store = HomeLayoutStore(defaults: defaults, namespace: nil)
         XCTAssertTrue(store.load().isEmpty)

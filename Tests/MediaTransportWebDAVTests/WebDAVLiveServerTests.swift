@@ -3,8 +3,6 @@ import Foundation
 @testable import MediaTransportWebDAV
 import XCTest
 
-/// Opt-in real-network coverage. Supply PLOZZ_WEBDAV_LIVE_CONFIG as JSON in
-/// the test scheme's environment; never commit credentials or demo URLs.
 final class WebDAVLiveServerTests: XCTestCase {
     private struct Target: Decodable {
         let name: String

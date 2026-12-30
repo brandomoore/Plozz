@@ -2,10 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeatureHome
 
-/// Locks the pure hero candidate watch-state enrichment domain logic: folding live
-/// historical watch state onto discovery-only items, skipping work when no library
-/// copy exists or the candidate is already known watched, bounded concurrency, and
-/// the oversampling `HeroCandidatePool` request math.
 final class HeroCandidateWatchStateEnricherTests: XCTestCase {
     private actor FetchProbe {
         private(set) var active = 0
@@ -234,7 +230,6 @@ final class HeroCandidateWatchStateEnricherTests: XCTestCase {
                     do {
                         try await Task.sleep(for: .seconds(30))
                     } catch is CancellationError {
-                        // Simulate a provider delivering a late response despite cancellation.
                     } catch {
                         XCTFail("Unexpected delay failure: \(error)")
                     }

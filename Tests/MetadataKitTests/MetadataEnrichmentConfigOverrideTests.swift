@@ -2,10 +2,6 @@ import XCTest
 import CoreModels
 @testable import MetadataKit
 
-/// Locks the user-override merge (enabled + order) on top of the Info.plist baseline:
-/// Recommended is a no-op, Custom uses its single global order and disabled set,
-/// and stale/foreign tokens are
-/// filtered without re-enabling a disabled provider.
 final class MetadataEnrichmentConfigOverrideTests: XCTestCase {
     private func makeQuery(_ type: ContentType = .movie) -> MetadataQuery {
         MetadataQuery(
@@ -130,10 +126,8 @@ final class MetadataEnrichmentConfigOverrideTests: XCTestCase {
         overrides.setEnabledOrder([.anilist, .tvdb]) // user promotes two sources
         let merged = baseline.merged(withUserOverrides: overrides)
 
-        // User order leads; omitted baseline sources keep their order, appended.
         XCTAssertEqual(merged.order, [.anilist, .tvdb, .tmdb, .tvmaze])
         XCTAssertTrue(merged.usesGlobalOrder)
-        // The single global order now drives every field.
         XCTAssertEqual(merged.orderedSources(for: .title, query: makeQuery()).first, .anilist)
     }
 
@@ -155,7 +149,6 @@ final class MetadataEnrichmentConfigOverrideTests: XCTestCase {
 
     func testOrderOverrideIgnoresUnknownTokens() {
         let baseline = MetadataEnrichmentConfig(order: [.tvdb, .tmdb, .anilist])
-        // A persisted order carrying a stale/foreign token must not add a phantom source.
         let overrides = MetadataProviderSettings(
             orderMode: .custom,
             enabledOrder: ["anilist", "ghostsource", "tvdb"]
@@ -167,8 +160,6 @@ final class MetadataEnrichmentConfigOverrideTests: XCTestCase {
 
     func testUnknownDisabledTokenCannotEnableAnything() {
         let baseline = MetadataEnrichmentConfig(order: [.tvdb, .tmdb])
-        // A foreign disabled token is simply dropped (no such source to disable) and
-        // never flips any real source on.
         let overrides = MetadataProviderSettings(
             orderMode: .custom,
             disabledOrder: ["ghostsource"]

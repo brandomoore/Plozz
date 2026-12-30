@@ -304,7 +304,6 @@ final class WatchProgressReporterTests: XCTestCase {
     }
 
     func testReportHonorsPositionOverrideForScrobblePercent() async {
-        // At stop() the engine reads 0; the override must drive the scrobble percent.
         let (sut, _, _, scrobbler, _) = makeSUT()
         await sut.report(event: .stop, isPaused: true, positionOverride: 900)
         let scrobbles = await scrobbler.calls
@@ -486,13 +485,11 @@ final class WatchProgressReporterTests: XCTestCase {
 
     func testStateChangeBeforeStartIsDeferredThenFlushedWhenDifferent() async {
         let (sut, _, provider, _, _) = makeSUT()
-        // A pause arrives before .start — must NOT report yet.
         sut.reportStateChange(paused: true)
         await Task.yield()
         var events = await provider.events
         XCTAssertTrue(events.isEmpty, "a state change before start must be deferred")
 
-        // Start unpaused → flush the deferred pause (differs from started state).
         await sut.reportStart(isPaused: false, positionOverride: 0)
         events = await provider.events
         XCTAssertEqual(events.map(\.event), [.start, .pause])
@@ -501,7 +498,6 @@ final class WatchProgressReporterTests: XCTestCase {
     func testDeferredStateMatchingStartIsNotReplayed() async {
         let (sut, _, provider, _, _) = makeSUT()
         sut.reportStateChange(paused: true)
-        // Start ALSO paused → nothing to replay.
         await sut.reportStart(isPaused: true, positionOverride: 0)
         let events = await provider.events
         XCTAssertEqual(events.map(\.event), [.start], "a deferred state equal to the start state isn't replayed")
@@ -511,7 +507,6 @@ final class WatchProgressReporterTests: XCTestCase {
         let (sut, _, provider, _, _) = makeSUT()
         await sut.reportStart(isPaused: false, positionOverride: 0)
         sut.reportStateChange(paused: true)
-        // reportStateChange spawns a Task; poll until it lands.
         let events = await waitForEvents(provider, count: 2)
         XCTAssertEqual(events.map(\.event), [.start, .pause])
     }
@@ -625,7 +620,6 @@ private actor RecordingProvider: VideoPlaybackSessionReleasing {
         ))
     }
 
-    // Unused MediaProvider surface.
     func libraries() async throws -> [MediaLibrary] { [] }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }

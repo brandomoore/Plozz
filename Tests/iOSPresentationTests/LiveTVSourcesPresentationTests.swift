@@ -1121,7 +1121,6 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         let bottom = min(Int(image.size.height), Int(ceil(header.maxY)) + 2)
         let right = min(Int(image.size.width), Int(ceil(header.maxX)) + 2)
         var leading: Int?
-        // Vision's line box can extend beyond the glyphs; ignore faint panel shadows.
         scan: for x in 0..<right {
             for y in top..<bottom {
                 let point = CGPoint(x: x, y: y)
@@ -1151,7 +1150,6 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
     }
 
     private func toastSurfaceBottom(in image: UIImage, x: CGFloat? = nil) throws -> CGFloat {
-        // Sample the flat surface beside the compact tab pill, which can cover its center during motion.
         for y in stride(from: Int(image.size.height) - 1, through: Int(image.size.height / 2), by: -1) {
             let color = try pixel(image, at: CGPoint(x: x ?? image.size.width / 2 - 60, y: CGFloat(y)))
             if color.allSatisfy({ (50...110).contains($0) }) {
@@ -1183,7 +1181,6 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         }
         let left = try XCTUnwrap(xs.first)
         let right = try XCTUnwrap(xs.last)
-        // The leading inset clears both the rounded corners and the row's content.
         let x = left + 20
         var top = y
         while top > 0, try isSurface(CGPoint(x: x, y: top - 1)) {

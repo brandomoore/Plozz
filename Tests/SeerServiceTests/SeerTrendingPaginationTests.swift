@@ -291,7 +291,6 @@ final class SeerTrendingPaginationTests: XCTestCase {
             _ = try await fetch.value
             XCTFail("Expected cancellation")
         } catch is CancellationError {
-            // Expected.
         } catch {
             XCTFail("Expected CancellationError, got \(error)")
         }
@@ -313,7 +312,6 @@ final class SeerTrendingPaginationTests: XCTestCase {
             _ = try await fetch.value
             XCTFail("Expected cancellation, not stale completed pool")
         } catch is CancellationError {
-            // Expected.
         } catch {
             XCTFail("Expected CancellationError, got \(error)")
         }
@@ -341,7 +339,6 @@ final class SeerTrendingPaginationTests: XCTestCase {
                 _ = try await fetch.value
                 XCTFail("Expected replaced connection to cancel trending")
             } catch is CancellationError {
-                // Expected.
             } catch {
                 XCTFail("Expected CancellationError, got \(error)")
             }
@@ -367,7 +364,6 @@ final class SeerTrendingPaginationTests: XCTestCase {
             _ = try await fetch.value
             XCTFail("Expected disconnect to cancel trending")
         } catch is CancellationError {
-            // Expected.
         } catch {
             XCTFail("Expected CancellationError, got \(error)")
         }

@@ -4,12 +4,8 @@ import FeatureAuth
 import MediaTransportCore
 @testable import AppShell
 
-/// Batch 11 unit coverage for `MediaShareAccountService` (media-share account
-/// lifecycle routing) plus source-inspection gates proving AppState no longer
-/// owns adapter/session-key/credential construction policy or a split init.
 final class MediaShareAccountServiceTests: XCTestCase {
 
-    /// Minimal runtime spy for the service-level tests.
     private final class RuntimeSpy: MediaShareRuntime, @unchecked Sendable {
         private final class NullResolver: MediaTransportNetworkFileResolving, @unchecked Sendable {
             func resolve(_ locator: NetworkFileLocator) async throws -> MediaTransportResolvedSource {
@@ -93,7 +89,6 @@ final class MediaShareAccountServiceTests: XCTestCase {
     // MARK: - Source-inspection gates
 
     private func appStateSource() throws -> String {
-        // Tests/AppShellTests/<this file> -> repo root -> Sources/AppShell/AppState.swift
         let thisFile = URL(fileURLWithPath: #filePath)
         let root = thisFile.deletingLastPathComponent()
             .deletingLastPathComponent()

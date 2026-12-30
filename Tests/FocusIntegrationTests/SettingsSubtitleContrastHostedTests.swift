@@ -145,7 +145,6 @@ final class SettingsSubtitleContrastHostedTests: XCTestCase {
                         XCTAssertEqual(background, scheme == .dark ? 1 : 0, accuracy: 0.05,
                                        "The production row must actually show its inverted focus background.")
                     }
-                    // Exclude the title, checkmark and padding; only subtitle glyphs can pass.
                     let subtitle = CGRect(
                         x: frame.minX + 20, y: frame.midY + 2,
                         width: frame.width - 100, height: frame.height / 2 - 14

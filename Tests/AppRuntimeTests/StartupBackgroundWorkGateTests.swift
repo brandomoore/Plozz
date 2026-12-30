@@ -33,7 +33,6 @@ final class StartupBackgroundWorkGateTests: XCTestCase {
         XCTAssertTrue(resumedA)
         XCTAssertTrue(resumedB)
 
-        // Subsequent waiter returns immediately without blocking.
         var resumedC = false
         await gate.waitUntilReleased()
         resumedC = true

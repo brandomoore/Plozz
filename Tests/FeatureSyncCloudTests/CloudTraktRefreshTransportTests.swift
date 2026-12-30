@@ -117,7 +117,6 @@ final class CloudTraktRefreshTransportTests: XCTestCase {
         XCTAssertEqual(schema.recordType, "PlozzTrackerTokensV1Record")
         XCTAssertEqual(schema.zoneName, "PlozzTrackerTokensV1Zone")
         XCTAssertTrue(schema.encryptsValue)
-        // Legacy capture understands this grammar and retains the opaque value.
         XCTAssertTrue(name.hasPrefix("trackerToken:"))
         XCTAssertEqual(schema.kind(forRecordName: name), "trackerToken")
     }
@@ -181,7 +180,6 @@ final class CloudTraktRefreshTransportTests: XCTestCase {
     func testUnitTestHostDoesNotConstructCloudKitContainer() {
         XCTAssertFalse(CloudTraktRefreshTransport.isAvailable(containerIdentifier: "iCloud.com.thatcube.Plozz"))
         XCTAssertFalse(CloudTraktRefreshTransport.requiresCoordination(containerIdentifier: "iCloud.com.thatcube.Plozz"))
-        // Construction stays lazy even when an unentitled caller bypasses bootstrap.
         _ = CloudTraktRefreshTransport(containerIdentifier: "iCloud.not.entitled")
     }
 }

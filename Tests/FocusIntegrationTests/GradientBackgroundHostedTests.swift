@@ -90,7 +90,6 @@ final class GradientBackgroundHostedTests: XCTestCase {
                         .environment(\.colorScheme, palette.isLight ? .light : .dark)
                 )
                 let reference = try XCTUnwrap(renderer.uiImage)
-                // Corners keep their colors as the interior mesh vertices drift.
                 for x in [CGFloat(8), 1912] {
                     for y in [CGFloat(8), 1072] {
                         let point = CGPoint(x: x, y: y)
@@ -126,7 +125,6 @@ final class GradientBackgroundHostedTests: XCTestCase {
                     }).boundingBox
                     let leading = playlist.minX * image.size.width
                     let y = (1 - playlist.midY) * image.size.height
-                    // Compare blank space inside the resting row's leading padding to the adjacent glass.
                     let row = try pixel(image, at: CGPoint(x: leading - 8, y: y))
                     let panel = try pixel(image, at: CGPoint(x: leading - 72, y: y))
                     for (inside, outside) in zip(row, panel) {
@@ -447,7 +445,6 @@ final class GradientBackgroundHostedTests: XCTestCase {
                     )
                     XCTAssertGreaterThanOrEqual(cardPoints.count, 2)
                     if !enabled || reduceTransparency {
-                        // Compare the same native material, not the retired custom card wash.
                         let focused = UIFocusSystem.focusSystem(for: window)?.focusedItem
                         backdropState.reversed = true
                         window.layoutIfNeeded()
@@ -602,10 +599,6 @@ final class GradientBackgroundHostedTests: XCTestCase {
         state.visible = false
         try await Task.sleep(for: .seconds(1))
         let inactive = try pixel(capture(window), at: CGPoint(x: 600, y: 400))
-        // The tint is presentation, not a live readout. Holding the last artwork
-        // palette while Home is covered is what stops every return from crossfading
-        // the whole page to stock and back (the reported re-render). It changes when
-        // a different slide is displayed, not merely because Home went off screen.
         XCTAssertGreaterThan(inactive[0], inactive[2] + 10,
                              "Hidden Home keeps its last artwork palette until a different slide shows.")
         XCTAssertEqual(card.cardBackgroundColor, tintedCard)
@@ -663,8 +656,6 @@ final class GradientBackgroundHostedTests: XCTestCase {
     private func detailSummaryCardPoints(
         in window: UIWindow, cardCount: Int
     ) throws -> [CGPoint] {
-        // The fixed-width fixture starts with a single About/score row.
-        // Later targets are unboxed facts, not resting card surfaces.
         let items = try DetailTintFocusProbe.nativeFocusItems(in: window)
         let summary = Array(items.prefix(cardCount))
         XCTAssertEqual(summary.count, cardCount, "Every About/score target must be present.")

@@ -46,7 +46,6 @@ final class ShareFolderBrowserHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
             model.stopScan()
         }
-        // Exclude the root table's asynchronous self-sizing from folder-navigation timing.
         try await wait {
             window.layoutIfNeeded()
             guard let table = self.scrollViews(in: window).compactMap({ $0 as? UITableView }).first else {
@@ -91,11 +90,6 @@ final class ShareFolderBrowserHostedTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
             print(measurement)
-            // The lazy-rendering guarantee is the visible-cell bound below; this
-            // wall-clock bound is a hang guard and must tolerate CI-runner jitter.
-            // Hang guard, not the lazy-rendering guarantee (visibleCells below).
-            // A loaded CI runner can overshoot 250 ms without eagerly rendering
-            // anything; keep the bound strict but not below runner jitter.
             XCTAssertLessThan(milliseconds, 500, "An instant folder listing must not eagerly render every row.")
             XCTAssertNotNil(UIFocusSystem.focusSystem(for: window)?.focusedItem)
             let scroll = try XCTUnwrap(scrollViews(in: window).first {

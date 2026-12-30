@@ -3,7 +3,6 @@ import CoreModels
 
 @testable import SongRecognitionKit
 
-/// Refs #351: what the background song watch is willing to show.
 final class SongRecognitionTests: XCTestCase {
     private let start: TimeInterval = 1_000
 

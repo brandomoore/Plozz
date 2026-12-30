@@ -48,7 +48,6 @@ final class HEVCInitializationPlaybackHostedTests: XCTestCase {
         addTeardownBlock { await server.stop() }
         let base = try await server.start()
 
-        // The exact same synthetic stream must reproduce Apple's header rejection.
         let original = AVPlayerItem(url: base.appendingPathComponent("media.m3u8"))
         let originalPlayer = AVPlayer(playerItem: original)
         defer {
@@ -76,8 +75,6 @@ final class HEVCInitializationPlaybackHostedTests: XCTestCase {
         )
         request.streamingOptions = .init(quality: .low)
         request.negotiatedStreamingVideoCodec = .hevc
-        // Verify the current engine still needs Plozz's custom AVAsset repair,
-        // rather than preserving a native exception based on an old comment.
         let aether = try PlozzigenVideoEngine()
         defer { aether.stop() }
         await aether.load(request: request, startPosition: 0)

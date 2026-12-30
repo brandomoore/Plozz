@@ -3,8 +3,6 @@ import XCTest
 
 @MainActor
 extension XCTestCase {
-    /// Keep the window ordered so SwiftUI runs its normal appearance and layout
-    /// lifecycle, but don't take focus or show the fixture on any display.
     func offscreenWindow(size: CGSize) -> NSPanel {
         let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)

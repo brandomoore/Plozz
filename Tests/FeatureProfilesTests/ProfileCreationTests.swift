@@ -29,8 +29,6 @@ struct ProfileCreationTests {
         draft.activeAccountIDs = ["another-profiles-account"]
         let created = model.addAwaitingSetup(draft, isKids: false)
         #expect(model.storedActiveAccountIDs(for: created.id) == [])
-        // The whole point: until this clears, the watchlist import is gated and
-        // the profile can't inherit the household's aggregate list.
         #expect(created.needsSetup)
         #expect(model.profiles.first { $0.id == created.id }?.needsSetup == true)
     }
@@ -84,9 +82,6 @@ struct ProfileCreationTests {
         let created = model.addAwaitingSetup(makeDraft(), isKids: false)
         #expect(model.finishSetup(for: created.id))
         #expect(model.profiles.first { $0.id == created.id }?.needsSetup == false)
-        // A second call must report false: the caller uses the return value to
-        // decide whether to kick off the import, and running it twice would race
-        // two imports against each other.
         #expect(model.finishSetup(for: created.id) == false)
     }
 

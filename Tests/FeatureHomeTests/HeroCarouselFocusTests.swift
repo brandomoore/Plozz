@@ -2,10 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeatureHome
 
-/// Locks down `HeroCarouselFocus` — the exact carousel focus/paging model:
-/// interior button moves, edge-advance keeping the button index, always-forward
-/// wrap, backward-wrap only in Top-Bar nav, and Sidebar-escape at the first
-/// item's left edge.
 final class HeroCarouselFocusTests: XCTestCase {
     private func resolve(
         _ direction: HeroFocusDirection,
@@ -40,7 +36,6 @@ final class HeroCarouselFocusTests: XCTestCase {
     // MARK: Forward advance + wrap
 
     func testRightAtLastButtonAdvancesKeepingButton() {
-        // 3 buttons (last = 2); right at button 2 advances to next item.
         XCTAssertEqual(resolve(.right, itemIndex: 0, focusedButton: 2), .advance(toItem: 1, keepButton: 2))
     }
 
@@ -49,7 +44,6 @@ final class HeroCarouselFocusTests: XCTestCase {
     }
 
     func testForwardWrapsEvenInSidebarNav() {
-        // Forward wrap is unconditional (both nav styles).
         XCTAssertEqual(resolve(.right, itemIndex: 2, itemCount: 3, focusedButton: 2, nav: .sidebar), .advance(toItem: 0, keepButton: 2))
     }
 

@@ -1,8 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Locks the Step 6 attribution lookup: required credits are present, internal
-/// sources have none, and `all` is ordered with required credits first.
 final class MetadataSourceAttributionTests: XCTestCase {
     func testRequiredSourcesPresentAndFlagged() {
         let tvdb = MetadataSourceAttribution.for(.tvdb)
@@ -24,10 +22,8 @@ final class MetadataSourceAttributionTests: XCTestCase {
     func testAllListsExternalSourcesRequiredFirst() {
         let all = MetadataSourceAttribution.all
         XCTAssertFalse(all.isEmpty)
-        // TheTVDB + TMDB (the required ones) lead the list.
         XCTAssertEqual(all.first?.source, .tvdb)
         XCTAssertEqual(all[1].source, .tmdb)
-        // Every entry has non-empty display copy.
         for entry in all {
             XCTAssertFalse(entry.name.isEmpty)
             XCTAssertFalse(entry.notice.isEmpty)

@@ -17,9 +17,6 @@ private final class DirectoryEnumerationSpy: @unchecked Sendable {
     }
 }
 
-/// Records enumerations and blocks inside the first (and every) directory scan until
-/// explicitly released, so a test can hold a prune mid-enumeration and prove reads
-/// are not serialized behind it.
 private final class BlockingDirectoryEnumerationSpy: @unchecked Sendable {
     let started = DispatchSemaphore(value: 0)
     let release = DispatchSemaphore(value: 0)
@@ -75,7 +72,6 @@ final class DetailSnapshotCacheTests: XCTestCase {
         let writer = DetailSnapshotCache(directory: dir)
         await writer.store(snapshot, for: "acct|series-1")
 
-        // A *fresh* instance (simulating a new app launch) restores it from disk.
         let reader = DetailSnapshotCache(directory: dir)
         let restored = await reader.snapshot(for: "acct|series-1")
         XCTAssertEqual(restored?.item.id, "series-1")
@@ -97,9 +93,6 @@ final class DetailSnapshotCacheTests: XCTestCase {
         let dir = makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let spy = DirectoryEnumerationSpy()
-        // A long debounce means no timer fires during the test; `awaitPendingPrune`
-        // (the coordinator's deterministic settle) flushes the single coalesced
-        // pending prune, so enumeration counts are exact.
         let cache = DetailSnapshotCache(
             directory: dir,
             maxEntries: 100,
@@ -109,8 +102,6 @@ final class DetailSnapshotCacheTests: XCTestCase {
         await cache.awaitPendingPrune()
         XCTAssertEqual(spy.count, 1, "startup prune performs exactly one directory scan")
 
-        // A burst of writes coalesces into ONE pending prune rather than one scan
-        // per write (the D3 behavior change).
         for index in 0..<50 {
             await cache.store(
                 .init(
@@ -127,7 +118,6 @@ final class DetailSnapshotCacheTests: XCTestCase {
             "a burst of 50 writes coalesces into a single directory scan"
         )
 
-        // A later, separated burst schedules exactly one new prune.
         for index in 50..<80 {
             await cache.store(
                 .init(
@@ -149,7 +139,6 @@ final class DetailSnapshotCacheTests: XCTestCase {
         let dir = makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        // Seed one snapshot on disk so the read under test has a real hit.
         let seeder = DetailSnapshotCache(directory: dir)
         await seeder.store(
             .init(item: MediaItem(id: "hit", title: "Hit", kind: .movie), children: []),
@@ -164,13 +153,8 @@ final class DetailSnapshotCacheTests: XCTestCase {
             debounce: .milliseconds(1),
             directoryContents: spy.contents
         )
-        // The startup prune fires almost immediately and blocks mid-enumeration on
-        // the coordinator's serial queue.
         spy.started.wait()
 
-        // A read runs on the concurrent I/O queue and touches no directory
-        // enumeration, so it must complete even though a prune is held. If reads
-        // were serialized behind the prune this would hang until the test times out.
         let restored = await cache.snapshot(for: "hit-key")
         XCTAssertEqual(restored?.item.id, "hit")
 
@@ -184,7 +168,6 @@ final class DetailSnapshotCacheTests: XCTestCase {
             item: MediaItem(id: "m1", title: "Old", kind: .movie),
             children: []
         )
-        // Zero max-age ⇒ anything already saved is immediately stale.
         let cache = DetailSnapshotCache(directory: dir, maxAge: 0)
         await cache.store(snapshot, for: "k")
         let restored = await cache.snapshot(for: "k")
@@ -263,10 +246,6 @@ final class DetailSnapshotCacheTests: XCTestCase {
             )
             await cache.store(snap, for: "key-\(index)")
         }
-        // `store` runs the LRU prune off the write path on a separate serial queue,
-        // so the directory isn't guaranteed pruned the instant the last `store`
-        // returns. Await the pending prune deterministically (a sentinel on that
-        // serial queue runs after every enqueued prune) instead of racing it.
         await cache.awaitPendingPrune()
         let files = (try? FileManager.default.contentsOfDirectory(
             at: dir.appendingPathComponent(DetailSnapshotCache.schemaDirName).appendingPathComponent("default"),

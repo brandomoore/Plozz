@@ -13,7 +13,6 @@ final class MusicPlayerSettingsStoreTests: XCTestCase {
         let store = MusicPlayerSettingsStore(defaults: makeDefaults())
         XCTAssertEqual(store.loadAppearance(), .default)
         XCTAssertEqual(store.loadAppearance(), .matchTheme)
-        // "Show extra info" is off by default (UserDefaults.bool → false when unset).
         XCTAssertFalse(store.loadShowTrackDetails())
     }
 
@@ -23,7 +22,6 @@ final class MusicPlayerSettingsStoreTests: XCTestCase {
         for appearance in MusicPlayerAppearance.allCases {
             store.saveAppearance(appearance)
             XCTAssertEqual(store.loadAppearance(), appearance, "\(appearance) did not round-trip")
-            // A fresh store over the same defaults must read the same value.
             XCTAssertEqual(MusicPlayerSettingsStore(defaults: defaults).loadAppearance(), appearance)
         }
     }
@@ -45,11 +43,8 @@ final class MusicPlayerSettingsStoreTests: XCTestCase {
         XCTAssertEqual(MusicPlayerSettingsStore(defaults: defaults).loadAppearance(), .default)
     }
 
-    /// The primary profile (`namespace == nil`) must keep the legacy un-suffixed
-    /// keys so existing installs inherit their values with no migration.
     func testPrimaryProfileUsesLegacyKeys() {
         let defaults = makeDefaults()
-        // Seed values directly under the legacy keys, as a pre-per-profile install would.
         defaults.set(MusicPlayerAppearance.pureBlack.rawValue, forKey: "musicPlayerAppearance")
         defaults.set(true, forKey: "musicShowTrackDetails")
 
@@ -58,8 +53,6 @@ final class MusicPlayerSettingsStoreTests: XCTestCase {
         XCTAssertTrue(store.loadShowTrackDetails(), "primary profile should read the legacy show-details key")
     }
 
-    /// A non-primary profile writes to `"<key>.<namespace>"` and is isolated from
-    /// both the primary profile and other namespaces.
     func testNamespaceIsolatesProfiles() {
         let defaults = makeDefaults()
         let primary = MusicPlayerSettingsStore(defaults: defaults, namespace: nil)
@@ -73,7 +66,6 @@ final class MusicPlayerSettingsStoreTests: XCTestCase {
         bob.saveAppearance(.pureBlack)
         bob.saveShowTrackDetails(false)
 
-        // Each profile reads back only its own values.
         XCTAssertEqual(primary.loadAppearance(), .dark)
         XCTAssertFalse(primary.loadShowTrackDetails())
         XCTAssertEqual(alice.loadAppearance(), .light)
@@ -81,7 +73,6 @@ final class MusicPlayerSettingsStoreTests: XCTestCase {
         XCTAssertEqual(bob.loadAppearance(), .pureBlack)
         XCTAssertFalse(bob.loadShowTrackDetails())
 
-        // A namespaced profile uses the suffixed key, leaving the legacy key untouched.
         XCTAssertEqual(defaults.string(forKey: "musicPlayerAppearance.alice"), MusicPlayerAppearance.light.rawValue)
         XCTAssertEqual(defaults.string(forKey: "musicPlayerAppearance"), MusicPlayerAppearance.dark.rawValue)
     }

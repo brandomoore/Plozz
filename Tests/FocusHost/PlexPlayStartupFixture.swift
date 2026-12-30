@@ -7,7 +7,6 @@ import ProviderPlex
 import SwiftUI
 @testable import AppShell
 
-/// A real remote Select, the production player cover, and a single native-compatible Plex movie.
 @MainActor
 struct PlexPlayStartupFixture: View {
     private struct Configuration: Decodable {

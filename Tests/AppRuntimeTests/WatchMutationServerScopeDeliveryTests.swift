@@ -79,8 +79,6 @@ final class WatchMutationServerScopeDeliveryTests: XCTestCase {
         let reconciler = WatchStateReconciler(store: store, applier: first.applier())
         await reconciler.beginLiveSession(accountID: "plex", itemID: "item", serverScope: scope)
 
-        // Engine teardown completes only after Watching as has changed within
-        // the same Plozz profile and the replacement credential is installed.
         try await first.activate("b")
         let delayedStop = try stop(scope: scope)
         await reconciler.finishLiveSession(
@@ -92,8 +90,6 @@ final class WatchMutationServerScopeDeliveryTests: XCTestCase {
         XCTAssertEqual(pending.pending.count, 1)
         XCTAssertEqual(pending.pending.first?.attempts, 0)
 
-        // A real Codable round-trip drops all runtime objects/credential
-        // revisions, unlike handing the same in-memory mutation to another actor.
         let persisted = try JSONEncoder().encode(pending)
         let restored = try JSONDecoder().decode(WatchOutboxState.self, from: persisted)
         let relaunched = try fixture()

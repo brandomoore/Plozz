@@ -2,7 +2,6 @@ import XCTest
 import CoreModels
 @testable import FeatureHomeCore
 
-/// Unclassified library art must not change preference when a hero logo arrives.
 final class HeroArtworkPlacementTests: XCTestCase {
     func testCompactHeroesPreferSquareBackgroundWithoutChangingPostersOrLogos() throws {
         let square = try XCTUnwrap(URL(string: "https://library.example.test/square.jpg"))
@@ -88,8 +87,6 @@ final class HeroArtworkPlacementTests: XCTestCase {
         }
     }
 
-    /// The poster must remain reachable as a fallback; this narrows preference,
-    /// it does not discard artwork.
     func testPosterRemainsAvailableAsAFallback() {
         let references = HeroPresentation(
             item: makeItem(hasLogo: true),

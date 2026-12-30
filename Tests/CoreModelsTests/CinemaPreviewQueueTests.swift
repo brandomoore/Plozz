@@ -85,7 +85,6 @@ final class CinemaPreviewQueueTests: XCTestCase {
         }
     }
 
-    /// Simulate a provider that ignores cancellation until its transport returns.
     @MainActor
     private final class DeadlineGate {
         let started = AsyncStream<Void>.makeStream()

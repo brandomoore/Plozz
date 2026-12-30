@@ -1,10 +1,6 @@
 import XCTest
 @testable import FeaturePlayback
 
-/// Tests the pure duration/watched-percentage arithmetic extracted from
-/// `PlayerViewModel`. These pin the rules that keep resume points and Trakt
-/// scrobbles honest: which duration source wins, and how a captured stop
-/// position maps to a 0...100 percentage.
 final class WatchProgressMathTests: XCTestCase {
     // MARK: knownDuration
 
@@ -48,8 +44,6 @@ final class WatchProgressMathTests: XCTestCase {
     }
 
     func testWatchedPercentPrefersEngineDurationOverRuntime() {
-        // Engine says the real container is 1000s even though catalog runtime is
-        // 2000s; the percentage must use the engine duration.
         let p = WatchProgressMath.watchedPercent(
             position: 500, engineDuration: 1000, itemRuntime: 2000)
         XCTAssertEqual(p, 50, accuracy: 0.0001)

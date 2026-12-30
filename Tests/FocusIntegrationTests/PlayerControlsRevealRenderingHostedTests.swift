@@ -253,8 +253,6 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
             }
             return best.count >= minimum ? best : nil
         }
-        // Sample the solid native Info focus pill and the synthetic artwork
-        // rectangle, excluding title glyphs, borders, and the thin seek track.
         guard let tab = longestBand(try band(x: 75, width: 70), threshold: 85, minimum: 25),
               let artwork = longestBand(try band(x: 310, width: 90), threshold: 16, minimum: 140)
         else { return nil }
@@ -315,7 +313,6 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
         await audio.refresh().value
     }
 
-    // Full hierarchy snapshots can take longer than the transition on first-generation 4K TVs.
     private func presentationFrame(_ window: UIWindow, scale: CGFloat = 1) throws -> UIImage {
         let layer = try XCTUnwrap(window.layer.presentation())
         let format = UIGraphicsImageRendererFormat()

@@ -2,21 +2,6 @@ import XCTest
 @testable import CoreModels
 @testable import FeatureHome
 
-/// Pins down the one thing `reconcileContinueWatching` cannot do, and the helper
-/// that makes it visible.
-///
-/// The overlay exists to stop a reload reverting Continue Watching to pre-play
-/// order while a server catches up. It can drop a card and it can restamp one —
-/// but it will not fabricate a card the feed did not return, and that is the
-/// correct call: inventing rows from local state is how a client starts showing
-/// titles the server has no idea about.
-///
-/// The cost of that correctness is a real gap. A title the viewer just started
-/// which the server has not yet listed has nowhere to be placed, so it simply
-/// does not appear — and nothing in the load path treats that as noteworthy.
-/// Reaching a title from Search is the everyday way to land here, because a
-/// title found by searching is by definition one that was not already on the row.
-/// These tests fix that behaviour in place and prove the helper names it.
 final class HomeViewModelUnmatchedPendingTests: XCTestCase {
 
     private func cwItem(id: String, account: String, lastPlayedAt: Date?) -> MediaItem {
@@ -46,9 +31,6 @@ final class HomeViewModelUnmatchedPendingTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 1_000)
     private let t1 = Date(timeIntervalSince1970: 2_000)
 
-    /// The reported symptom, reduced: play something the row has never carried,
-    /// and reloading Home does not surface it — the overlay holds the play but has
-    /// no card to attach it to.
     func testFreshPlayForATitleTheFeedOmittedNeverReachesTheRow() {
         let fetched = [cwItem(id: "already-on-row", account: "plex", lastPlayedAt: t0)]
         let pending = [mutation(account: "plex", itemID: "just-started-from-search", capturedAt: t1, resume: 300)]
@@ -62,8 +44,6 @@ final class HomeViewModelUnmatchedPendingTests: XCTestCase {
         )
     }
 
-    /// The same play, named. This is what turns "nothing appeared" into a
-    /// reportable observation in the device log.
     func testUnmatchedHelperNamesThePlayTheRowCouldNotShow() {
         let fetched = [cwItem(id: "already-on-row", account: "plex", lastPlayedAt: t0)]
         let pending = [mutation(account: "plex", itemID: "just-started-from-search", capturedAt: t1, resume: 300)]
@@ -74,8 +54,6 @@ final class HomeViewModelUnmatchedPendingTests: XCTestCase {
         )
     }
 
-    /// A play the feed already covers is not a gap — the overlay restamps it in
-    /// place, which is exactly what it is for.
     func testPlayThatMatchesAFetchedCardIsNotReportedAsAGap() {
         let fetched = [cwItem(id: "a", account: "plex", lastPlayedAt: t0)]
         let pending = [mutation(account: "plex", itemID: "a", capturedAt: t1, resume: 300)]
@@ -83,8 +61,6 @@ final class HomeViewModelUnmatchedPendingTests: XCTestCase {
         XCTAssertTrue(HomeViewModel.unmatchedPendingTargets(in: fetched, pending: pending).isEmpty)
     }
 
-    /// A *finished* play is supposed to be missing from Continue Watching, so its
-    /// absence is the intended outcome rather than something to flag.
     func testFinishedPlayAbsentFromTheFeedIsNotAGap() {
         let fetched = [cwItem(id: "a", account: "plex", lastPlayedAt: t0)]
         let pending = [mutation(account: "plex", itemID: "finished", capturedAt: t1, played: true)]
@@ -92,8 +68,6 @@ final class HomeViewModelUnmatchedPendingTests: XCTestCase {
         XCTAssertTrue(HomeViewModel.unmatchedPendingTargets(in: fetched, pending: pending).isEmpty)
     }
 
-    /// Cards are matched on their source refs too, not just the card's own id, so
-    /// a cross-server merged card covers the play on any of its servers.
     func testMatchesAgainstEverySourceRefOnAMergedCard() {
         var merged = MediaItem(id: "jf-1", title: "Merged", kind: .movie)
         merged.sourceAccountID = "jellyfin"
@@ -116,8 +90,6 @@ final class HomeViewModelUnmatchedPendingTests: XCTestCase {
     }
 }
 
-/// Guards the reading the feed diagnostics apply to a row, since the whole point
-/// of the telemetry is to separate "the server said so" from "we got it wrong".
 final class ContinueWatchingDiagnosticsRowTests: XCTestCase {
 
     func testWatchedWithNoResumeOffsetIsFlaggedAsSuspect() {
@@ -144,8 +116,6 @@ final class ContinueWatchingDiagnosticsRowTests: XCTestCase {
         XCTAssertFalse(row.looksAlreadyWatched)
     }
 
-    /// A next-episode suggestion has no offset and no watch count. It belongs in
-    /// the feed and must not be mistaken for a stale entry.
     func testNextUpSuggestionIsNotSuspect() {
         let row = ContinueWatchingDiagnostics.ServerRow(
             id: "4", kind: "episode", title: "Next up", viewOffsetMS: nil, durationMS: 7_200_000, viewCount: 0
@@ -189,19 +159,14 @@ final class ContinueWatchingDiagnosticsRowTests: XCTestCase {
     }
 }
 
-/// Covers the feed-versus-hub diff, which is the only way to see a dismissal.
-///
-/// A title removed from Continue Watching keeps its resume position and reads as
-/// ordinary half-watched content in a resume feed — there is no field that says
-/// the viewer dismissed it. Only the hub applies the exclusion, so the difference
-/// between the two lists *is* the evidence.
+/// Plex hides dismissed titles from the Continue Watching hub but leaves their resume positions in
+/// the feed without a dismissal flag.
 final class ContinueWatchingDiagnosticsDiffTests: XCTestCase {
 
     private func row(_ id: String, _ title: String, pct: Int = 40) -> ContinueWatchingDiagnostics.ServerRow {
         .init(id: id, kind: "movie", title: title, viewOffsetMS: pct * 100, durationMS: 10_000, viewCount: nil)
     }
 
-    /// The reported symptom: we show it, Plex does not.
     func testTitleInFeedButNotInHubIsFlagged() {
         let line = ContinueWatchingDiagnostics.feedVersusHubLine(
             feed: [row("1", "Kept"), row("2", "Dismissed")],
@@ -214,8 +179,6 @@ final class ContinueWatchingDiagnosticsDiffTests: XCTestCase {
         XCTAssertTrue(line.contains("Dismissed"))
     }
 
-    /// A dismissed title is mid-progress and otherwise unremarkable — proving the
-    /// diff catches what the per-row heuristic cannot.
     func testDismissedTitleIsNotOtherwiseSuspicious() {
         let dismissed = row("2", "Dismissed", pct: 40)
         XCTAssertFalse(
@@ -240,7 +203,6 @@ final class ContinueWatchingDiagnosticsDiffTests: XCTestCase {
         XCTAssertFalse(line.contains("<<"), "Order alone is not a disagreement")
     }
 
-    /// The mirror case — Plex offers something we never show.
     func testTitleInHubButNotInFeedIsReportedSeparately() {
         let line = ContinueWatchingDiagnostics.feedVersusHubLine(
             feed: [],
@@ -251,7 +213,6 @@ final class ContinueWatchingDiagnosticsDiffTests: XCTestCase {
         XCTAssertTrue(line.contains("<<PLEX-SHOWS-IT-WE-DO-NOT"))
     }
 
-    /// A failed request must never read as a dismissal — the whole diff is void.
     func testUnavailableHubIsNotReadAsDismissal() {
         let line = ContinueWatchingDiagnostics.feedVersusHubLine(
             feed: [row("1", "A")],

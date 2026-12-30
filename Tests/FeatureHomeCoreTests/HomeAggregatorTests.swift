@@ -306,15 +306,12 @@ final class HomeAggregatorTests: XCTestCase {
 
         let content = await HomeAggregator().content(from: accounts)
 
-        // Continue Watching: round-robin interleaved and source-tagged.
         XCTAssertEqual(content.continueWatching.map(\.id), ["p-cw1", "j-cw1"])
         XCTAssertEqual(content.continueWatching.first?.sourceAccountID, "acct-plex")
         XCTAssertEqual(content.continueWatching.last?.sourceAccountID, "acct-jelly")
 
-        // Recently Added: p-l1, j-l1, p-l2 (one from each, then the remainder).
         XCTAssertEqual(content.latest.map(\.id), ["p-l1", "j-l1", "p-l2"])
 
-        // Libraries: tagged with account/provider metadata and a stable key.
         XCTAssertEqual(content.libraries.count, 2)
         let first = content.libraries[0]
         XCTAssertEqual(first.accountID, "acct-plex")
@@ -355,7 +352,6 @@ final class HomeAggregatorTests: XCTestCase {
         let libraries = await HomeAggregator().libraries(from: accounts)
 
         XCTAssertEqual(libraries.map(\.key), ["acct-plex:L1", "acct-plex:L2", "acct-jelly:L1"])
-        // Same underlying library id on two accounts stays distinct via the key.
         XCTAssertEqual(Set(libraries.map(\.key)).count, 3)
     }
 
@@ -381,9 +377,6 @@ final class HomeAggregatorTests: XCTestCase {
     }
 
     func testContentNeverMergesSameTitleLibraryTilesAcrossAccounts() async {
-        // The bug: two accounts each expose a "Movies" library (same kind+title).
-        // Library TILES must NOT be merged across accounts — each must get its own
-        // tile keyed `accountID:library.id`, so the second one never vanishes.
         let plex = AggregatorStub(libraries: [library("movies-plex", "Movies"), library("anime-plex", "Anime")])
         let jelly = AggregatorStub(libraries: [library("movies-jelly", "Movies")])
         let accounts = [
@@ -397,20 +390,16 @@ final class HomeAggregatorTests: XCTestCase {
         XCTAssertEqual(content.libraries.map(\.key),
                        ["acct-plex:movies-plex", "acct-plex:anime-plex", "acct-jelly:movies-jelly"],
                        "First account first, then each account's own order — matches the Settings checklist")
-        // Each tile stays single-source so its browse targets its own server only.
         for tile in content.libraries {
             XCTAssertEqual(tile.library.allSourceAccountIDs.count, 1,
                            "Un-merged tiles are single-source")
         }
-        // The two same-named "Movies" tiles are distinct, each on its own account.
         let movies = content.libraries.filter { $0.library.title == "Movies" }
         XCTAssertEqual(movies.count, 2)
         XCTAssertEqual(Set(movies.map(\.accountID)), ["acct-plex", "acct-jelly"])
     }
 
     func testContentKeepsEveryAccountsTileEvenWithIdenticalLibraryIDs() async {
-        // Two accounts whose libraries collide on raw id ("1") AND title still
-        // produce two tiles — the visibility key namespaces by account.
         let a = AggregatorStub(libraries: [library("1", "Movies")])
         let b = AggregatorStub(libraries: [library("1", "Movies")])
         let accounts = [
@@ -424,8 +413,6 @@ final class HomeAggregatorTests: XCTestCase {
     }
 
     func testContentDedupesSameTitleAcrossServersAndUnifiesState() async {
-        // The same movie (shared Tmdb id) on Plex and Jellyfin, watched more
-        // recently on Jellyfin.
         let plexCopy = MediaItem(id: "p-dune", title: "Dune", kind: .movie,
                                  productionYear: 2021, providerIDs: ["Tmdb": "438631"])
         let jellyCopy = MediaItem(id: "j-dune", title: "Dune", kind: .movie,
@@ -448,24 +435,10 @@ final class HomeAggregatorTests: XCTestCase {
         XCTAssertEqual(card.resumePosition, 240, "Unified watch-state reflects the newer Jellyfin progress")
         XCTAssertEqual(card.sources.first { $0.accountID == "acct-jelly" }?.itemID, "j-dune",
                        "Each server's own item id is retained for playback")
-        // Server labels come from the resolved accounts.
         XCTAssertEqual(card.sources.first?.providerKind, .plex)
     }
 
     func testContinueWatchingNextUpKeepsItsOwnServersRecencyAcrossMerge() async {
-        // Regression for the reported "Continue Watching shifts / isn't what I
-        // watched last" bug. Server A's activity is OLD: an in-progress episode
-        // (T1) followed by its "Next Up" suggestion whose series-recency stamp
-        // failed, so it arrives untimestamped. Server B has a FRESH in-progress
-        // card (T2 > T1). The two feeds round-robin interleave to
-        // [A-inprogress, B-inprogress, A-nextup].
-        //
-        // An earlier positional carry-forward walked that interleaved row and let
-        // A-nextup inherit B's fresh T2, floating a stale show's next episode to the
-        // #2 slot. With that carry removed, an untimestamped card gets NO recency and
-        // sorts to the tail — it can never steal a foreign server's timestamp. The
-        // correct order is therefore B's fresh card, then server A's old in-progress
-        // card, then its still-unknown Next Up.
         let old = Date(timeIntervalSince1970: 1_000)
         let fresh = Date(timeIntervalSince1970: 9_000)
         let aInProgress = MediaItem(id: "a-ip", title: "A In Progress", kind: .episode,
@@ -490,18 +463,6 @@ final class HomeAggregatorTests: XCTestCase {
     }
 
     func testContinueWatchingUntimestampedNextUpDoesNotStealNeighborRecency() async {
-        // The definitive regression for the removed positional carry-forward. A real
-        // provider feed is ordered "timestamped first, untimestamped tail" — NOT
-        // in-progress/next-up pairs — so an untimestamped card sits below an UNRELATED
-        // show's timestamped card in the same feed.
-        //
-        // Server A feed: showX in-progress (T=100), then showY's Next Up whose series
-        // stamp failed (untimestamped). Server B: showZ in-progress (T=50) — genuine,
-        // older progress on a real show.
-        //
-        // The old carry-forward gave showY-next server A's T=100, floating a show the
-        // user never watched ABOVE showZ (real, if older, progress). Without carry,
-        // showY-next has no recency and sorts last, so showZ correctly outranks it.
         let x = Date(timeIntervalSince1970: 100)
         let z = Date(timeIntervalSince1970: 50)
         let xInProgress = MediaItem(id: "x-ip", title: "Show X", kind: .episode,
@@ -526,12 +487,6 @@ final class HomeAggregatorTests: XCTestCase {
     }
 
     func testContinueWatchingStampedNextUpRanksByItsSeriesRecency() async {
-        // Models the real provider pipeline: each provider stamps a "Next Up"
-        // suggestion with its SERIES' recency before the feed reaches the aggregator
-        // (JellyfinProvider/PlexProvider stampingSeriesRecency). A properly-stamped
-        // Next Up therefore ranks by real recency — here A's active show and its next
-        // episode both lead server B's older card — via the correct mechanism
-        // (provider stamping) rather than the removed positional carry-forward.
         let recent = Date(timeIntervalSince1970: 5_000)
         let seriesStamp = Date(timeIntervalSince1970: 4_900)
         let older = Date(timeIntervalSince1970: 3_000)
@@ -548,7 +503,6 @@ final class HomeAggregatorTests: XCTestCase {
             resolved("acct-b", user: "B", server: "S-B", kind: .jellyfin, provider: b)
         ]
 
-        // Even decades-old next-up episodes remain eligible under the Home default.
         let content = await HomeAggregator().content(from: accounts)
 
         XCTAssertEqual(
@@ -622,11 +576,6 @@ final class HomeAggregatorTests: XCTestCase {
 
         _ = await HomeAggregator().content(from: accounts, continueWatchingLimit: 1, latestLimit: 1)
 
-        // Fan-out is bounded (never unbounded) so a large server list can't swamp
-        // the launch-time network/decoding pipeline. The bound is sized to fully
-        // parallelize a typical multi-server household (~5) in a single wave while
-        // still capping pathological (many-server) cases: 8 accounts here must
-        // still run at most 5 at a time.
         XCTAssertLessThanOrEqual(
             tracker.maxConcurrent,
             5,
@@ -635,9 +584,6 @@ final class HomeAggregatorTests: XCTestCase {
     }
 
     func testContentDedupesSeriesAcrossServersWhenExternalIDsPresent() async {
-        // Series identity is external-id-only (never title/year), so this must
-        // collapse only because both servers carry the same TMDb id AND the same
-        // debut year (a genuine cross-server duplicate of one show).
         let plexCopy = MediaItem(id: "p-op", title: "One Piece", kind: .series,
                                  productionYear: 1999, providerIDs: ["Tmdb": "37854"])
         let jellyCopy = MediaItem(id: "j-op", title: "ONE PIECE (Subtitled)", kind: .series,
@@ -659,10 +605,8 @@ final class HomeAggregatorTests: XCTestCase {
     }
 
     func testContentSplitsSeriesWithLargeYearGapDespiteSharedExternalID() async {
-        // The One Piece false-merge: the 1999 anime and the 2023 live-action are
-        // bridged by one server emitting the same TMDb id for both. A shared id
-        // alone would hide one show from Home; the large production-year gap splits
-        // them back into two cards so both stay visible.
+        // A server reports the same TMDb ID for the 1999 anime and its 2023 live-action
+        // adaptation.
         let anime = MediaItem(id: "p-op", title: "One Piece", kind: .series,
                               productionYear: 1999, providerIDs: ["Tmdb": "37854"])
         let live = MediaItem(id: "j-op", title: "One Piece", kind: .series,
@@ -710,7 +654,6 @@ final class HomeAggregatorTests: XCTestCase {
     }
 }
 
-/// Configurable `MediaProvider` stub for aggregation tests.
 private final class AggregatorStub: CompleteWatchHistoryProviding, ContinueWatchingRemovable, @unchecked Sendable {
     let kind: ProviderKind
     let session: UserSession

@@ -86,16 +86,13 @@ final class IPTVPortalFailoverTests: XCTestCase {
             ["http://primary.test", "http://backup-1.test", "https://backup-2.test:8443/panel"]
         )
 
-        // Custom headers apply to all configured portals, never to unrelated hosts.
         XCTAssertEqual(credential.headers(for: try XCTUnwrap(URL(string: "http://backup-1.test/live/u/p/1.ts"))), ["X-Custom": "secret"])
         XCTAssertEqual(credential.headers(for: try XCTUnwrap(URL(string: "https://backup-2.test:8443/panel/live/u/p/1.ts"))), ["X-Custom": "secret"])
         XCTAssertEqual(credential.headers(for: try XCTUnwrap(URL(string: "http://other.test/live/u/p/1.ts"))), [:])
 
-        // Encode/decode round-trip preserves alternate addresses, identity, and catalogKey.
         let decoded = try IPTVCredential.decode(try credential.encoded())
         XCTAssertEqual(decoded, credential)
 
-        // Replacing alternates preserves identity and catalogKey.
         let replaced = try credential.replacingAlternateAddresses([backup2])
         XCTAssertEqual(replaced.identity, credential.identity)
         XCTAssertEqual(replaced.catalogKey, credential.catalogKey)

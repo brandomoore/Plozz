@@ -18,8 +18,6 @@ final class PlaybackStopFanOutTests: XCTestCase {
         let lookup = MutableIdentityLookup()
         let recorder = PlaybackStopRecorder()
         let stopped = expectation(description: "Stop handled")
-        // Live reader returns OFF: the stop must scope to the origin server only,
-        // even though the warm identity union knows peer servers.
         let bridge = WatchOutboxBridge(
             beginLiveSession: { _, _ in },
             finishPlayback: { accountID, itemID, _, mutation, item in
@@ -152,8 +150,6 @@ final class PlaybackStopFanOutTests: XCTestCase {
             MediaSourceRef(accountID: "plex", itemID: "plex-item", providerKind: .plex)
         ]
 
-        // A partial mid-play position (~50%): converge resume to every server, but
-        // never end the live session (that only happens at stop).
         handler(50, 50)
         await fulfillment(of: [checkpointed], timeout: 2)
 
@@ -259,8 +255,6 @@ final class PlaybackStopFanOutTests: XCTestCase {
             liveAccountID: "shared-plex", liveItemID: fixture.item.id,
             watchBridge: bridge, identitySources: { _ in [] }
         )
-        // Persisting the selected viewer can precede the asynchronous credential
-        // switch. Both identities must be fenced, not just credential revision.
         app.profilesModel.update(app.profilesModel.activeProfile.settingHomeUserBinding(
             PlexHomeUserBinding(homeUserID: "replacement", name: "Replacement"),
             forPlexAccount: "shared-plex"
@@ -422,9 +416,6 @@ private final class PlaybackStopRecorder: @unchecked Sendable {
         let accountID: String?
         let itemID: String
         let mutation: WatchMutation?
-        /// The played card. Carried so a surface can show a title it was not
-        /// already showing — the first play of something is precisely the case
-        /// Continue Watching has no existing card to update.
         let item: MediaItem?
     }
 

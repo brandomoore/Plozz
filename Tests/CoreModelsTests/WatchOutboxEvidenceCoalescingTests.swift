@@ -1,16 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// The outbox coalesces two writes for **one title** into one, but its
-/// `coalesceKey` is derived from `canonicalMediaID`, which picks the first strong
-/// namespace present on *that* payload. Two servers holding the same film routinely
-/// expose different id sets, so marking it watched from a page backed by one server
-/// and then the other produced two queued writes for one title that raced on the
-/// wire.
-///
-/// `canonicalMediaID` is deliberately frozen — it roots the persisted stale-write
-/// clock and the tracker idempotency keys — so the fix is additive, matching on the
-/// identity evidence mutations already persist.
 final class WatchOutboxEvidenceCoalescingTests: XCTestCase {
     private struct NoopWatchMutationApplier: WatchMutationApplying {
         func setPlayed(_ played: Bool, on target: WatchMutationTarget) async throws {}
@@ -70,7 +60,6 @@ final class WatchOutboxEvidenceCoalescingTests: XCTestCase {
         )
     }
 
-    /// The bug: one film, two servers, two different canonical ids.
     func testTwoServersWithDifferentIDSetsCoalesceIntoOneWrite() {
         let imdb = MediaIdentity.external(source: "imdb", value: "tt1160419")
         let tmdb = MediaIdentity.external(source: "tmdb", value: "438631")
@@ -107,8 +96,6 @@ final class WatchOutboxEvidenceCoalescingTests: XCTestCase {
         )
     }
 
-    /// The split guard applies here too: a shared id can be a mis-tag, and merging
-    /// two different works would mark the wrong title watched.
     func testContradictingTitlesDoNotCoalesce() {
         let shared = MediaIdentity.external(source: "tmdb", value: "5")
         let now = Date()
@@ -133,7 +120,6 @@ final class WatchOutboxEvidenceCoalescingTests: XCTestCase {
         )
     }
 
-    /// TMDb and TVDb reuse one integer space across movies and series.
     func testCrossKindEvidenceDoesNotCoalesce() {
         let shared = MediaIdentity.external(source: "tmdb", value: "550")
         let now = Date()
@@ -160,8 +146,6 @@ final class WatchOutboxEvidenceCoalescingTests: XCTestCase {
         )
     }
 
-    /// Two different episodes of one series share the series' identities; they are
-    /// separate writes.
     func testDifferentEpisodesDoNotCoalesce() {
         let series = MediaIdentity.external(source: "series-tmdb:s1e1", value: "99")
         let now = Date()
@@ -192,8 +176,6 @@ final class WatchOutboxEvidenceCoalescingTests: XCTestCase {
         )
     }
 
-    /// Mutations enqueued before the identity fields existed carry none, and must
-    /// keep exactly their old behavior rather than coalescing by accident.
     func testLegacyMutationsWithoutIdentitiesKeepTodaysBehavior() {
         let now = Date()
         let existing = mutation(

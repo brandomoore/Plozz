@@ -166,8 +166,8 @@ final class PlexCollectionBrowsingTests: XCTestCase {
 
     func testSmartCollectionDoesNotAcceptEmptyMetadataChildrenAlias() async throws {
         let http = StubHTTPClient()
-        // A real smart collection returns HTTP 200 with zero counts through
-        // the metadata alias, even though its collection endpoint has members.
+        // Plex can return HTTP 200 and zero counts for a smart collection's metadata alias
+        // even when its collection endpoint lists members.
         http.stub(pathSuffix: "/library/metadata/13/children", json: """
         {"MediaContainer":{"size":0,"totalSize":0,"offset":0,
           "identifier":"com.plexapp.plugins.library","viewGroup":"movie"}}
@@ -455,8 +455,8 @@ final class PlexCollectionBrowsingTests: XCTestCase {
     }
 
     func testDiscoveryRejectsNonemptyEnvelopeWhoseMetadataWasOmitted() async {
-        // Plex's documented includeElements whitelist can omit child elements
-        // while leaving the successful container and its counts intact.
+        // Plex's `includeElements` filter can omit child elements without changing the
+        // reported counts or HTTP success status.
         for json in [
             #"{"MediaContainer":{"size":2}}"#,
             #"{"MediaContainer":{"size":2,"Metadata":[]}}"#,
@@ -477,8 +477,6 @@ final class PlexCollectionBrowsingTests: XCTestCase {
 
     }
 
-    /// Models documented response customization on either discovery route, so
-    /// this regression does not depend only on matching a chosen URL.
     private struct CollectionWhitelistHTTPClient: HTTPClient {
         func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
             guard endpoint.path == "/library/sections/2/all"

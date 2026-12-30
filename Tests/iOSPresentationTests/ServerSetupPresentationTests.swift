@@ -733,7 +733,6 @@ final class ServerSetupPresentationTests: XCTestCase {
             max(-scroll.adjustedContentInset.top,
                 scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
         }
-        // Lazy grids replace estimated row heights as scrolling realizes them.
         while settled < 2, ContinuousClock.now < deadline {
             scroll.setContentOffset(CGPoint(x: 0, y: bottom()), animated: false)
             window.layoutIfNeeded()

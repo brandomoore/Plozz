@@ -1,11 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Exercises ``EpisodeTwinResolver`` — the per-episode cross-server twin finder
-/// that closes the "an episode watch only converges on its origin server" gap.
-/// Confidence gating and inconclusive-vs-conclusive outcomes are the contract
-/// under test, so every assertion is about *whether a twin target is emitted* and
-/// *whether the account is retried*.
 final class EpisodeTwinResolverTests: XCTestCase {
     // MARK: - Fixtures
 
@@ -24,7 +19,6 @@ final class EpisodeTwinResolverTests: XCTestCase {
         MediaItem(id: id, title: "E\(episode)", kind: .episode, seasonNumber: season, episodeNumber: episode)
     }
 
-    /// A single-server library tree the closures read from, keyed by container id.
     private struct Library {
         var seriesHits: [MediaItem]
         var children: [String: [MediaItem]]
@@ -75,7 +69,6 @@ final class EpisodeTwinResolverTests: XCTestCase {
 
     func testMatchByTvdbWhenTitlesDiffer() async throws {
         let origin = series(id: "A-series", title: "Euphoria", tmdb: nil, tvdb: "85552")
-        // Other server stores the show under a different display title but same TVDb.
         var hit = series(id: "B-series", title: "Euphoria (US)", tmdb: nil, tvdb: "85552")
         hit.title = "Euphoria — Original"
         let library = Library(
@@ -91,7 +84,6 @@ final class EpisodeTwinResolverTests: XCTestCase {
     }
 
     func testEpisodesDirectlyUnderSeriesAreMatched() async throws {
-        // A server that returns episodes flat under the series (no season layer).
         let origin = series(id: "A-series")
         let library = Library(
             seriesHits: [series(id: "B-series")],
@@ -141,7 +133,6 @@ final class EpisodeTwinResolverTests: XCTestCase {
     }
 
     func testNoStrongSeriesIdentityGivesUpConclusively() async throws {
-        // Series with no imdb/tmdb/tvdb id ⇒ can't match a twin safely.
         let origin = series(id: "A-series", tmdb: nil, tvdb: nil)
         let library = Library(seriesHits: [series(id: "B-series")], children: [:])
         let result = await resolve(originSeries: origin, season: 1, episode: 1, libraries: ["B": library])
@@ -185,7 +176,6 @@ final class EpisodeTwinResolverTests: XCTestCase {
 
     func testChildrenFailureIsInconclusive() async throws {
         let origin = series(id: "A-series")
-        // Series matches, but the series' children can't be enumerated.
         let library = Library(seriesHits: [series(id: "B-series")], children: [:])
         let result = await resolve(originSeries: origin, season: 1, episode: 1, libraries: ["B": library])
         XCTAssertTrue(result.targets.isEmpty)
@@ -223,7 +213,6 @@ final class EpisodeTwinResolverTests: XCTestCase {
     }
 }
 
-/// Minimal thread-safe flag for asserting a closure never ran.
 private final class LockedFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var flag = false

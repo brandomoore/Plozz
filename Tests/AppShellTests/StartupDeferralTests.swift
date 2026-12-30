@@ -212,7 +212,6 @@ final class StartupDeferralTests: XCTestCase {
 
         XCTAssertTrue(gate.isReleased, "Settling initial Home load must release startupBackgroundWorkGate")
 
-        // The preloaded HomeViewModel must be reused under the exact same scope key.
         XCTAssertNotNil(homeBox.existingValue(forKey: appState.currentHomeScopeKey))
     }
 
@@ -289,7 +288,6 @@ final class StartupDeferralTests: XCTestCase {
         let (store, registry) = try makeSeededStore()
         let profileStore = ProfileStore(defaults: defaults)
         let profilesModel = ProfilesModel(store: profileStore)
-        // Adding a second profile triggers the launch profile picker so active profile is not yet authorized.
         _ = profilesModel.add(name: "Guest")
         let gate = StartupBackgroundWorkGate(fallbackDelay: .seconds(30))
         let appState = AppState(

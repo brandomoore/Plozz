@@ -90,8 +90,6 @@ private actor RandomCollectionPagesHTTPClient: HTTPClient {
         let count = min(serverCap, min(limit, max(0, rows.count - start)))
         let page: [[String: Any]]
         if query["SortBy"] == "Random", start > 0 {
-            // A valid new server shuffle can place previously returned items in
-            // this page's window. With cap 200, item 201 becomes item 1 again.
             page = Array(rows.prefix(count))
         } else {
             page = Array(rows.dropFirst(start).prefix(count))

@@ -643,7 +643,6 @@ final class DownloadQueueTests: XCTestCase {
                 try await enqueue.value
                 XCTFail("Retired queue persisted a replacement")
             } catch is CancellationError {
-                // Retirement must reject the actual persistence, not just scheduling.
             }
             let retained = await registry.record(forKey: original.identityKey)
             XCTAssertEqual(retained?.status, .completed)
@@ -775,7 +774,6 @@ final class DownloadQueueTests: XCTestCase {
 
     func testNetworkGatePausesWhenPolicyDisallows() async throws {
         let registry = DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore())
-        // Wi‑Fi‑only policy + an expensive (cellular) path -> must not download.
         let (queue, dir) = makeQueue(
             registry: registry,
             engine: FakeDownloadEngine.completing(at: 100),

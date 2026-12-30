@@ -72,8 +72,6 @@ final class KeylessArtworkProviderTests: XCTestCase {
     }
 
     func testFilenameIgnoresNonStringClaimValues() throws {
-        // A claim whose datavalue is an object (e.g. a wikibase-entityid) must not
-        // crash decoding and must be skipped.
         let json = """
         {"entities":{"Q1":{"claims":{
           "P18":[{"mainsnak":{"datavalue":{"value":{"id":"Q42"},"type":"wikibase-entityid"}}}]

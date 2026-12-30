@@ -550,7 +550,6 @@ final class MusicPlayerPresentationTests: XCTestCase {
                 )
             }
             let artwork = try artworkRange(in: image)
-            // The lossless badge sits between the timeline and pause glyph.
             let transport = try playerInkRange(
                 in: image, x: centerX - 20, width: 40, range: titleBottom + 105..<size.height - 60,
                 matches: { red, green, blue in red > 220 && green > 220 && blue > 220 }
@@ -558,8 +557,6 @@ final class MusicPlayerPresentationTests: XCTestCase {
             let side = artwork.upperBound - artwork.lowerBound
             let leading = centerX - side / 2
             XCTAssertGreaterThan(side, 200)
-            // Vision pads the recognized word differently at each window size.
-            // Measure the first letter's visible stem on the artwork keyline.
             let stem = try playerInkRange(
                 in: image, x: leading, width: 5, range: titleBottom - 22..<titleBottom + 3,
                 matches: { red, _, _ in red > 190 }

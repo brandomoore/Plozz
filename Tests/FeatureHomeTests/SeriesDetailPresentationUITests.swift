@@ -8,7 +8,6 @@ import SwiftUI
 import UIKit
 import XCTest
 
-/// NEON point 5: instant, hitch-free tvOS Series & Season detail presentation.
 @MainActor
 final class SeriesDetailPresentationUITests: XCTestCase {
     func testExtraArtworkFallsBackToCurrentMovieWithoutChangingPlayback() throws {
@@ -27,8 +26,6 @@ final class SeriesDetailPresentationUITests: XCTestCase {
         XCTAssertEqual(candidates(), [thumbnail])
     }
 
-    /// A hero↔browser recede flips `isReceded`. Read in a leaf modifier, that
-    /// must move the browser column without re-running the page body above it.
     func testRecedeOffsetMovesTheColumnWithoutReevaluatingItsParent() throws {
         let probe = RecedeProbe()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))

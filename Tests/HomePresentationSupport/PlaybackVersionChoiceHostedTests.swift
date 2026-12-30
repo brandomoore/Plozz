@@ -48,8 +48,6 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
             : """
               {"Id":"42","Name":"Example movie","Type":"Movie","MediaSources":[\(sources)]}
               """
-        // Even unknown/single-file metadata has a working inventory endpoint;
-        // merely opening the menu must not call it to discover more choices.
         let inventory = """
         {"MediaSources":[\(mediaBrowserSources.joined(separator: ","))]}
         """
@@ -500,7 +498,6 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
         XCTAssertNil(probe.selected)
         XCTAssertNil(probe.error)
         let introduction = try await visibleText(in: window, name: "version-introduction-\(Int(width))-\(typeSize)")
-        // OCR can read the adjacent Info glyph between lines of the wrapped title.
         for label in ["How should", "versions be", "selected", "Ask every time", "Choose automatically", "Use first from server", "Settings"] {
             XCTAssertTrue(introduction.localizedCaseInsensitiveContains(label), "Missing \(label): \(introduction)")
         }
@@ -543,8 +540,6 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
         for fact in ["Choose a version", "4K", "42 GB", "English", "TrueHD"] {
             XCTAssertTrue(choices.localizedCaseInsensitiveContains(fact), "Missing \(fact): \(choices)")
         }
-        // Vision routinely drops the three-letter HEVC badge on CI while every
-        // other fact renders; the typography test covers it when it is visible.
         if choices.localizedCaseInsensitiveContains("HEVC") {
             XCTAssertTrue(choices.contains("HEVC"))
         }
@@ -678,9 +673,6 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
             previousImage = bytes
         }
         _ = try XCTUnwrap(settledImage, "Native focus must settle before measuring badge typography.")
-        // Two identical frames can still precede asynchronous badge content on a
-        // slow CI runner. Measure the picker after it has actually had time to
-        // paint, not merely after focus stopped moving.
         try await Task.sleep(for: .seconds(1))
         window.layoutIfNeeded()
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
@@ -700,7 +692,6 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
         request.usesLanguageCorrection = false
         request.minimumTextHeight = 0.001
         request.customWords = ["4K", "1080P", "HEVC", "SDR", "HDR10"]
-        // HDR10 shares the range typography without the short DV label's OCR ambiguity.
         let minimumHeights: [String: CGFloat] = [
             "Choose a version": 20, "4K": 12, "1080P": 12,
             "HEVC": 12, "English": 12, "SDR": 12, "HDR10": 12
@@ -722,8 +713,6 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
         }
         for recognitionImage in [cgImage, invertedImage] {
             let observations = try measure(recognitionImage, pointHeight: image.size.height)
-            // Whole-screen OCR downsamples compact labels. Preserve point units in cropped passes.
-            // A merged badge row's box can be taller than the compact glyphs it contains.
             for observation in observations {
                 let box = observation.boundingBox
                 let region = CGRect(
@@ -788,8 +777,6 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
     private func visibleText(in window: UIWindow, name: String, screenshotsOnly: Bool = false) async throws -> String {
         var result = ""
         let scrolls = scrollViews(in: window).filter { !$0.isHidden && $0.window != nil }
-        // Capture the initial layout and the bottom of each native scroll area,
-        // including accessible text that does not fit a compact sheet at once.
         for index in 0...scrolls.count {
             if index > 0 {
                 let scroll = scrolls[index - 1]
@@ -807,8 +794,6 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
             attachment.name = "\(name)-\(index)"
             attachment.lifetime = .keepAlways
             add(attachment)
-            // Geometry checks need these screenshots, not OCR of pathological
-            // filenames whose rectification can exceed simulator texture limits.
             if screenshotsOnly { continue }
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
@@ -819,12 +804,10 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
             let cgImage = try XCTUnwrap(image.cgImage)
             let inverted = CIImage(cgImage: cgImage).applyingFilter("CIColorInvert")
             let invertedImage = try XCTUnwrap(CIContext().createCGImage(inverted, from: inverted.extent))
-            // Vision can omit small white-on-black resolution chips in a whole-screen pass.
             for recognitionImage in [cgImage, invertedImage] {
                 try VNImageRequestHandler(cgImage: recognitionImage).perform([request])
                 let observations = request.results ?? []
                 result += " " + observations.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-                // Tiny badge lettering needs a cropped pass on both platforms, not a downsampled whole screen.
                 for observation in observations where observation.boundingBox.height * image.size.height < 24 {
                     let box = observation.boundingBox
                     let rect = CGRect(
@@ -837,7 +820,6 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
                     )
                     var regions = [rect]
                     #if os(iOS)
-                    // The isolated resolution pill may be omitted entirely. Include its actual badge row.
                     if observation.topCandidates(1).first?.string.contains("HEVC") == true {
                         for x in stride(from: CGFloat(0), to: CGFloat(cgImage.width), by: 160 * image.scale) {
                             regions.append(CGRect(

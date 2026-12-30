@@ -7,8 +7,6 @@ import XCTest
 import FoundationNetworking
 #endif
 
-/// Gates native status operations without observing task cancellation. Tests
-/// explicitly release every gate, including requests retired by the service.
 final class SeerDiscoveryStatusHTTPClient: HTTPClient, @unchecked Sendable {
     struct Request: Sendable {
         let id: Int

@@ -8,7 +8,6 @@ import UIKit
 import XCTest
 @testable import AppShelliOS
 
-/// Run each phase in a separate test-host process; see MediaDownloads/README.md.
 @MainActor
 final class OfflineDownloadPlaybackHostedTests: XCTestCase {
     private struct Context {

@@ -2,10 +2,6 @@ import XCTest
 @testable import CoreModels
 @testable import FeatureHome
 
-/// Tests the cross-server Library-browse provider (criterion 1, browse half):
-/// concurrent bounded paging across servers with **no full-library scan**, the
-/// shared `MediaItemMerger` collapsing the same title into one card, resilience
-/// when a server is offline, and correct exhaustion/total accounting.
 final class AggregatedLibraryProviderTests: XCTestCase {
 
     private func movie(_ id: String, title: String, year: Int, tmdb: String) -> MediaItem {
@@ -47,9 +43,6 @@ final class AggregatedLibraryProviderTests: XCTestCase {
     }
 
     func testMergesServersInSortOrderWithoutFullScan() async throws {
-        // The grid claims a sort in its own menu, so the stitched result has to
-        // honour it: a k-way merge on the sort key, NOT a round-robin interleave
-        // (which produced "P0, J0, P1, J1…" under a menu reading "Name A–Z").
         let plexItems = (0..<6).map { movie("p\($0)", title: "P\($0)", year: 2000 + $0, tmdb: "10\($0)") }
         let jellyItems = (0..<6).map { movie("j\($0)", title: "J\($0)", year: 2000 + $0, tmdb: "20\($0)") }
         let plex = FakeMediaProvider(allItems: plexItems)
@@ -61,8 +54,6 @@ final class AggregatedLibraryProviderTests: XCTestCase {
         XCTAssertEqual(first.items.map(\.id), ["j0", "j1", "j2", "j3"], "Name-sorted across servers")
         XCTAssertEqual(first.totalCount, 12, "Both small libraries fully drained → exact merged total")
 
-        // No deep paging: each server was asked for exactly one bounded chunk
-        // (limit >= 20) starting at 0 — never a full-library walk.
         XCTAssertEqual(plex.requestedPages.count, 1)
         XCTAssertEqual(jelly.requestedPages.count, 1)
         XCTAssertEqual(plex.requestedPages.first?.startIndex, 0)
@@ -255,12 +246,6 @@ final class AggregatedLibraryProviderTests: XCTestCase {
     }
 
     func testTransientFailureDoesNotPermanentlyExhaustSource() async throws {
-        // r8-agg-transient-exhaust: a one-off network blip on a healthy server used
-        // to trip the one-way `markExhausted` latch, silencing that server for the
-        // whole browse session. A nil page must now mean "skip this batch, retry
-        // later" — only a genuine end-of-list (empty / total-reached page) exhausts.
-        // Here Jelly throws once on its first page then recovers; within the same
-        // fill loop Plex drains and Jelly is re-fetched, so every title still lands.
         let plex = FakeMediaProvider(allItems: (0..<3).map {
             movie("p\($0)", title: "P\($0)", year: 2000 + $0, tmdb: "1\($0)")
         })
@@ -309,7 +294,6 @@ final class AggregatedLibraryProviderTests: XCTestCase {
         var collected: [String] = []
         var start = 0
         let limit = 10
-        // Drain page by page, exactly as a scrolling grid would.
         while true {
             let result = try await page(provider, start: start, limit: limit)
             collected.append(contentsOf: result.items.map(\.id))
@@ -320,7 +304,6 @@ final class AggregatedLibraryProviderTests: XCTestCase {
 
         XCTAssertEqual(collected.count, 60, "Every unique title surfaced")
         XCTAssertEqual(Set(collected).count, 60, "No duplicates across pages")
-        // Bounded fetching: 30 items at chunk 20 ⇒ at most 2 requests per server.
         XCTAssertLessThanOrEqual(plex.requestedPages.count, 2)
         XCTAssertLessThanOrEqual(jelly.requestedPages.count, 2)
     }

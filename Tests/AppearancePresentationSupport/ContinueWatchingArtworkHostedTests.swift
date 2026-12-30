@@ -143,7 +143,6 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
         ) { window in
             try await waitUntil { try self.coloredPixels(window)[0] > 10_000 }
             #if os(tvOS)
-            // Native focus enlarges the displayed image; sample its composited bitmap.
             let image = try XCTUnwrap(nativePoster(in: window)?.image)
             let column = try self.artworkPixels(image).centerRed
             let height = CGFloat(column.count)
@@ -318,7 +317,6 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
                 if modes[step] == .detailed {
                     return text.contains { $0.contains("POSTER") } && text.contains { $0.contains("45m") }
                 }
-                // The ordinary bar intentionally overlays the poster's bottom edge.
                 return try !text.contains { $0.contains("45m") }
                     && self.artworkPixels(window).lightRun > 42
                     && self.coloredPixels(window)[0] > 10_000
@@ -371,7 +369,6 @@ final class ContinueWatchingArtworkHostedTests: XCTestCase {
                 try await withCard(fixture.item, store: store, style: cardStyle, settings: policy.settings) { window in
                     #if os(tvOS)
                     if cardStyle == .borderless {
-                        // Native artwork composition is asynchronous even when its source bitmap is prepared.
                         try await waitUntil {
                             guard let image = self.nativePoster(in: window)?.image else { return false }
                             return try self.artworkPixels(image).colors[expected] > 500

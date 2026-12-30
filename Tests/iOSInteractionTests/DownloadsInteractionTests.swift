@@ -30,7 +30,6 @@ final class DownloadsInteractionTests: XCTestCase {
         let homeProfile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings for ")).firstMatch
         XCTAssertTrue(homeProfile.waitForExistence(timeout: 10))
         let reference = homeProfile.frame
-        // Vertical toolbars have a different native layout, not a larger horizontal standard.
         guard reference.midX > app.frame.width / 2 else {
             throw XCTSkip("This comparison requires a horizontal iPhone toolbar.")
         }
@@ -360,7 +359,6 @@ final class DownloadsInteractionTests: XCTestCase {
             XCTAssertGreaterThan(request.midY, final.midY)
         } else {
             XCTAssertEqual(axis, "horizontal")
-            // Native horizontal glass adds a two-point inset when a second item joins.
             XCTAssertEqual(final.midX, initial.midX, accuracy: 2)
             XCTAssertEqual(request.midY, final.midY, accuracy: 1)
             XCTAssertLessThan(request.midX, final.midX)
@@ -1050,7 +1048,6 @@ final class DownloadsInteractionTests: XCTestCase {
         if app.buttons["Cancel"].exists {
             app.buttons["Cancel"].tap()
         } else {
-            // The popover covers the title; its dismiss region's center overlaps a selectable row.
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.9)).tap()
         }
     }

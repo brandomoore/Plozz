@@ -286,7 +286,6 @@ final class PosterZoomInteractionTests: XCTestCase {
 
     private func swipeBack(to x: CGFloat) {
         let y = 220 / app.frame.height
-        // A proportional start can miss iPadOS 18's narrow edge recognizer.
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: y))
             .withOffset(CGVector(dx: 1, dy: 0))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))

@@ -24,7 +24,6 @@ struct UpcomingCaptureFixture: View {
         self.calendarLayout = calendarLayout
         self.pinned = pinned || ProcessInfo.processInfo.arguments.contains("--capture-pinned")
         guard calendarLayout == nil else { return }
-        // The layout persists, so an earlier run must not decide where this one starts.
         for key in UserDefaults.standard.dictionaryRepresentation().keys
         where key.contains("upcoming.prototypeLayout") {
             UserDefaults.standard.removeObject(forKey: key)
@@ -293,7 +292,6 @@ struct UpcomingCaptureFixture: View {
             guard let episode = text.first(where: { $0.0.contains("S38") && $0.0.contains("E6") })?.1 else {
                 preconditionFailure("Missing episode caption")
             }
-            // The subtitle distinguishes the caption from title lettering inside poster artwork.
             guard let first = text.filter({ $0.0.hasPrefix("The Simps") && $0.1.maxY < today.minY })
                 .map(\.1).min(by: { abs($0.minY - episode.maxY) < abs($1.minY - episode.maxY) }) else {
                 preconditionFailure("Missing Upcoming poster caption: The Simpsons")

@@ -8,7 +8,6 @@ final class SyncURLSanitizerTests: XCTestCase {
         let cleaned = SyncURLSanitizer.sanitize(url)
         XCTAssertFalse(cleaned.absoluteString.contains("SECRETTOKEN"))
         XCTAssertFalse(cleaned.absoluteString.lowercased().contains("api_key"))
-        // Non-sensitive query + path/host preserved.
         XCTAssertTrue(cleaned.absoluteString.contains("tag=xyz"))
         XCTAssertEqual(cleaned.host, "media.example.com")
         XCTAssertEqual(cleaned.path, "/Users/abc/Images/Primary")
@@ -89,7 +88,6 @@ final class SyncURLSanitizerTests: XCTestCase {
         XCTAssertEqual(SyncURLSanitizer.sanitize(string: ""), "")
         let cleaned = SyncURLSanitizer.sanitize(string: "https://s.example.com/i?api_key=S")
         XCTAssertFalse(cleaned!.contains("api_key"))
-        // A non-decomposable string is returned unchanged.
         XCTAssertEqual(SyncURLSanitizer.sanitize(string: "not a url"), "not a url")
     }
 

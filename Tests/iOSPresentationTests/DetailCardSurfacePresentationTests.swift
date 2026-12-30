@@ -497,7 +497,6 @@ final class DetailCardSurfacePresentationTests: XCTestCase {
                 let channels = bytes[offset..<(offset + 3)]
                 let high = Int(channels.max() ?? 0)
                 let low = Int(channels.min() ?? 0)
-                // Include the colored marks' antialiased edges against this fixture's black backdrop.
                 if colored ? high > 80 && high - low > 45 : low > 140 {
                     bounds = bounds.union(CGRect(x: x, y: y, width: 1, height: 1))
                 }

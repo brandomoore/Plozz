@@ -219,7 +219,6 @@ final class ServerAddressNavigationInteractionTests: XCTestCase {
     #endif
 
     private func capture(_ name: String) {
-        // Let native sheet and focus animations finish before retaining visual evidence.
         Thread.sleep(forTimeInterval: 1)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "server-addresses-\(name)"

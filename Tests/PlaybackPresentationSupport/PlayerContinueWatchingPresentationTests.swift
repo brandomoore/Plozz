@@ -62,7 +62,6 @@ final class PlayerContinueWatchingPresentationTests: XCTestCase {
                             return max(pixels[offset], pixels[offset + 1], pixels[offset + 2]) > 80
                         }
                     })
-                    // Isolate the trailing duration: the adjacent bar confuses OCR's leading "1".
                     let left = max(0, lastColumn - durationWidth - 6)
                     let durationImage = try XCTUnwrap(image.cropping(to: CGRect(
                         x: left, y: 0, width: lastColumn - left + 4, height: image.height

@@ -173,7 +173,6 @@ final class DownloadedMediaRegistryTests: XCTestCase {
 
         _ = try await registry.beginDownload(record)
 
-        // A fresh registry over the SAME store sees the persisted record.
         let reloaded = DownloadedMediaRegistry(store: store)
         let loaded = await reloaded.record(forKey: record.identityKey)
         XCTAssertEqual(loaded?.identityKey, record.identityKey)
@@ -185,7 +184,6 @@ final class DownloadedMediaRegistryTests: XCTestCase {
         let registry = DownloadedMediaRegistry(store: store)
         let identity = DownloadTestFactory.imdbIdentity()
 
-        // First marker, then real progress recorded.
         _ = try await registry.beginDownload(
             try DownloadTestFactory.record(identity: identity, status: .downloading)
         )
@@ -195,8 +193,6 @@ final class DownloadedMediaRegistryTests: XCTestCase {
             totalBytes: 100
         )
 
-        // Re-issuing the begin marker (e.g. after a relaunch) must NOT rewind the
-        // 40 bytes already on disk back to zero.
         let reissued = try await registry.beginDownload(
             try DownloadTestFactory.record(identity: identity, status: .queued)
         )
@@ -250,7 +246,6 @@ final class DownloadedMediaRegistryTests: XCTestCase {
         _ = try await registry.beginDownload(
             try DownloadTestFactory.record(identity: identity, status: .completed)
         )
-        // An item carrying the same imdb id (even from a different server) resolves.
         let item = DownloadTestFactory.movie(imdb: "tt1375666", title: "Inception")
         let found = await registry.record(for: item)
         XCTAssertEqual(found?.identity, identity)
@@ -349,7 +344,6 @@ final class DownloadedMediaRegistryTests: XCTestCase {
         var sawGroup = false
         var sawGlobal = false
         var iterator = stream.makeAsyncIterator()
-        // Three events are emitted for the single write: item + group + global.
         for _ in 0..<3 {
             switch await iterator.next() {
             case .item: sawItem = true

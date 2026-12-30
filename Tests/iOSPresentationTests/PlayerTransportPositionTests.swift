@@ -208,7 +208,6 @@ final class PlayerTransportPositionTests: XCTestCase {
             model.controls.duration = 1200
             let layout = model.controls.subtitleLayout
             let keyboard = PlozziOSPlayerKeyboardActions()
-            // Observe before mounting: polling after the first frame misses a zero-delay flash.
             let transport = expectation(description: "Unexpected startup transport for \(mode)")
             transport.isInverted = true
             withObservationTracking {
@@ -411,7 +410,6 @@ final class PlayerTransportPositionTests: XCTestCase {
             window.layoutIfNeeded()
             try await wait {
                 guard let timeline = layout.frame(for: .timeline), let card = layout.frame(for: .card) else { return false }
-                // The window reports its safe area after SwiftUI's first layout pass.
                 return abs(timeline.midX - size.width / 2) < 1
                     && size.width - card.maxX + 1 >= window.safeAreaInsets.bottom
             }

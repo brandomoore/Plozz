@@ -250,7 +250,6 @@ final class ArtworkReferenceTests: XCTestCase {
         XCTAssertEqual(decoded.id, "playable")
         XCTAssertEqual(decoded.title, "Local title")
 
-        // A native donor also cannot inherit an external sibling field's source.
         var inverse = MediaItem(id: "inverse", title: "Inverse", kind: .movie, backdropURL: external)
         inverse.metadataProvenance[.backdropURL] = MetadataAttribution(source: .tmdb)
         inverse.fillingMissingPresentation(from: .init(

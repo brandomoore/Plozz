@@ -23,11 +23,6 @@ private actor WebDAVPreparationGate {
     }
 }
 
-/// Hermetic coverage for the WebDAV media-transport adapter, driving the full
-/// request/response path through a stub `URLProtocol` (no real network). Trust
-/// pinning against a live TLS handshake is covered at the primitive level
-/// (`TransportTrustTests`, `TransportSessionDelegateTests`); here we exercise
-/// the adapter's composition, mapping, path handling, and ETag revalidation.
 final class WebDAVMediaTransportTests: XCTestCase {
     override func tearDown() {
         StubURLProtocol.reset()
@@ -309,7 +304,6 @@ final class WebDAVMediaTransportTests: XCTestCase {
         let url = URL(string: "https://nas.example.com/dav/movies/Movie.mkv")!
         queueStat()
         let observedIfMatch = LockedValue<String?>(nil)
-        // 1) range probe: 206 + strong ETag + Content-Range 0-1/1000, 2-byte body.
         StubURLProtocol.queue(
             StubResponse(
                 statusCode: 206,
@@ -318,7 +312,6 @@ final class WebDAVMediaTransportTests: XCTestCase {
             ),
             for: url
         )
-        // 2) bounded read: 206 + Content-Range 0-3/1000 + matching ETag, 4-byte body.
         StubURLProtocol.queue(
             StubResponse(
                 statusCode: 206,
@@ -377,7 +370,6 @@ final class WebDAVMediaTransportTests: XCTestCase {
         let revision = CredentialRevision()
         let url = URL(string: "https://nas.example.com/dav/movies/Movie.mkv")!
         queueStat()
-        // Probe succeeds but returns a DIFFERENT strong ETag than the locator's.
         StubURLProtocol.queue(
             StubResponse(
                 statusCode: 206,
@@ -938,8 +930,6 @@ final class WebDAVMediaTransportTests: XCTestCase {
                 ),
                 sessionKey: key, credential: .anonymous, trustPolicy: .system
             )
-            // The same fixture accepts either one full request or two halves.
-            // Delay models a per-connection rate, not actual network throughput.
             self.queueReadHalf(url: url, offset: 0, length: length, total: length, delay: .milliseconds(400))
             self.queueReadHalf(url: url, offset: 0, length: length / 2, total: length, delay: .milliseconds(200))
             self.queueReadHalf(
@@ -1986,10 +1976,6 @@ final class WebDAVMediaTransportTests: XCTestCase {
     }
 
     func testTrustRevisionMismatchFailsClosed() async throws {
-        // A pinned-leaf trust policy whose revision disagrees with the key's
-        // trustRevision must be rejected by the session registry before any
-        // request — proving the adapter threads the trust revision, not that
-        // it silently ignores a mismatch.
         let keyTrustRevision = UUID()
         let adapter = WebDAVMediaTransportAdapter(
             scheme: .https,

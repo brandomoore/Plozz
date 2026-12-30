@@ -230,7 +230,6 @@ final class WetrakrHistoryExportTests: XCTestCase {
             ("dropped/movies", "movie", "dropped"), ("dropped/shows", "show", "dropped"),
             ("hold/shows", "show", "hold")
         ]
-        // Consume the initial empty fixture responses before replacing them.
         for (index, (path, kind, status)) in paths.enumerated() {
             http.stub(pathSuffix: "/sync/tracking/\(path)",
                       json: #"[{"id":\#(index + 1),"type":"\#(kind)","ids":{"tmdb":550},"status":"\#(status)"}]"#,

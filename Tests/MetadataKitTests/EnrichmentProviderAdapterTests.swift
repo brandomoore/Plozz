@@ -27,8 +27,6 @@ private struct FakeTVDB: TVDBEnriching {
         log.record("nextAired:\(id)")
         return next
     }
-    /// Defaults to "no listing", so the adapter falls back to `nextAired` and the
-    /// existing expectations in this file keep describing that path.
     var upcoming: TVDBUpcomingSchedule?
     func upcomingEpisodes(byTVDBID id: String, limit: Int) async -> TVDBUpcomingSchedule? {
         log.record("upcomingEpisodes:\(id)")
@@ -74,7 +72,6 @@ private struct FakeTVmaze: TVmazeEnriching {
     func nextEpisode(_ query: MetadataQuery) async -> TVmazeNextEpisode? {
         next
     }
-    /// Defaults to "no listing" so these tests keep exercising the single-next path.
     var upcomingListing: TVmazeUpcoming?
     func upcomingEpisodes(_ query: MetadataQuery, limit: Int) async -> TVmazeUpcoming? { upcomingListing }
 }
@@ -140,10 +137,6 @@ final class EnrichmentProviderAdapterTests: XCTestCase {
     }
 
     func testTVDBTitleSearchCarriesTheCallersDisambiguationEvidence() async {
-        // A share scans files itself and knows the episode titles on disk and the
-        // richer titles the filenames use. Both exist to settle a same-name
-        // collision, and both were being dropped here — so a folder named "Lucky"
-        // was matched on relevance order alone.
         let fake = FakeTVDB(byID: nil, byTitle: TVDBMetadata(tvdbID: "77"), backdrop: nil)
         let provider = TVDBEnrichmentProvider(client: fake)
         let asked = query(.tvShow, kind: .series).offering(
@@ -164,8 +157,6 @@ final class EnrichmentProviderAdapterTests: XCTestCase {
     }
 
     func testDisambiguationEvidenceIsNotPartOfAQuerysIdentity() {
-        // Two queries for the same show are the same query whether or not the caller
-        // could offer help, so gathering hints must not split a cache entry.
         let plain = query(.tvShow, kind: .series)
         let helped = plain.offering(
             episodeHints: [SeriesEpisodeHint(season: 1, episode: 1, title: "Pilot")],
@@ -298,9 +289,6 @@ final class EnrichmentProviderAdapterTests: XCTestCase {
             requesting: [.overview, .genres, .episodeThumbnail, .providerID("Tvdb"), .providerID("Imdb")],
             tier: .foregroundFill
         )
-        // TheTVDB supplies canonical ids + genres; TVmaze is the only source of the
-        // per-episode still, and both id sources contribute (TheTVDB Tvdb, TVmaze
-        // Imdb). Overview comes from a canonical source (present either way).
         XCTAssertEqual(out.externalIDs["Tvdb"]?.value, "900")
         XCTAssertEqual(out.externalIDs["Imdb"]?.value, "tt7")
         XCTAssertEqual(out.genres?.value, ["Crime"])

@@ -6,7 +6,6 @@ import ProviderJellyfin
 import XCTest
 @testable import TestSupportPerformance
 
-/// Read-only, opt-in measurement. Authenticated responses and media identities stay in memory.
 @MainActor
 final class JellyfinHomePerformanceTests: XCTestCase {
     func testPerformanceLiveHome() async throws {

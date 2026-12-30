@@ -188,7 +188,6 @@ final class LargeNativeNavigationRemoteTests: XCTestCase {
             if title.hasPrefix("Library ") || title == "All Libraries" {
                 XCTAssertTrue(app.staticTexts[recommended ? "Continue 0" : "Movie 0"].firstMatch
                     .waitForExistence(timeout: 5), app.debugDescription)
-                // Let the async real grid populate without pressing another direction.
                 let stillFocused = XCTNSPredicateExpectation(
                     predicate: NSPredicate { _, _ in !tab.exists || !tab.hasFocus }, object: nil
                 )
@@ -275,7 +274,6 @@ final class LargeNativeNavigationRemoteTests: XCTestCase {
             let focused = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "hasFocus == true")).firstMatch
             if focused.exists {
-                // Native sidebar focus belongs to its cell, not the labeled button inside it.
                 let label = focused.elementType == .cell ? focused.buttons.firstMatch.label : focused.label
                 focusedLabels.append(label)
                 if label == (longNames ? "Library 20 - Movies and Television Collection"
@@ -431,7 +429,6 @@ final class LargeNativeNavigationRemoteTests: XCTestCase {
     }
 
     private func capture(_ name: String, in app: XCUIApplication) {
-        // Behavior is asserted separately; capture settled native transitions.
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

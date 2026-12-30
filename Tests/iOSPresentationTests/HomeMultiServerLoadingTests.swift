@@ -492,8 +492,6 @@ final class HomeMultiServerLoadingTests: XCTestCase {
         XCTAssertEqual(requests.value.withLock { $0 }, serverCount * 5)
         let items = content.serverRows.reduce(0) { $0 + $1.items.count }
         XCTAssertEqual(items, serverCount * 40)
-        // Confirmed-empty global rows may disappear; Home does not command a
-        // replacement offset when that changes the document.
         if !scrollsWhileLoading { XCTAssertGreaterThan(scroll.contentOffset.y, 0) }
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
@@ -736,8 +734,6 @@ final class HomeSettingsReturnTests: XCTestCase {
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         let host = UIHostingController(rootView:
             PlozziOSRootView(appModel: app, homeViewModelBox: box)
-                // The independent Upcoming scan also calls continueWatching on
-                // each server. Count only Home requests across this transition.
                 .environment(\.plozziOSUpcomingFeedLoader, { _ in .init() })
                 .environment(\.horizontalSizeClass, .compact)
                 .environment(\.scenePhase, .active)

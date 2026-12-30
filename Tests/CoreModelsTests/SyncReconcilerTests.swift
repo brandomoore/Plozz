@@ -31,7 +31,6 @@ final class SyncReconcilerTests: XCTestCase {
     }
 
     func testRecordNewerThanTombstoneSurvives() {
-        // A re-created record at a higher version than the tombstone comes back.
         let local = [desc("a", 5)]
         let (records, _) = SyncReconciler.merge(
             local: local, remote: [],
@@ -42,7 +41,6 @@ final class SyncReconcilerTests: XCTestCase {
     }
 
     func testStaleDeviceCannotResurrectDelete() {
-        // Device A deleted "a" (tombstone v4). Stale device B still has record v2.
         let localB = [desc("a", 2)]
         let (records, tombs) = SyncReconciler.merge(
             local: localB, remote: [],
@@ -81,8 +79,6 @@ final class SyncReconcilerTests: XCTestCase {
     }
 
     func testMergePreservesLocalOnlyProfileSettings() {
-        // A whole-list replace would drop settings for a profile the remote snapshot
-        // doesn't carry. Union by profileID keeps local-only and overlays remote.
         let local = SyncConfigSnapshot(
             profileSettings: [
                 ProfileSettingsSnapshot(profileID: "p1", entries: ["k": Data([1])]),

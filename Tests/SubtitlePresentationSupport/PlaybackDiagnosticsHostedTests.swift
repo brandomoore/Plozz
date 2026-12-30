@@ -188,7 +188,6 @@ final class PlaybackDiagnosticsHostedTests: XCTestCase {
             width: frame.width * image.scale, height: frame.height * image.scale
         )))
         var lines: [String] = []
-        // Full columns keep wrapped values together when overlapping tiles split a line.
         for column in 0..<3 {
             let x = panel.width * column / 3
             let end = panel.width * (column + 1) / 3

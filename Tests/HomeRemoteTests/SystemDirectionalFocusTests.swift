@@ -109,7 +109,6 @@ final class SystemDirectionalFocusTests: XCTestCase {
                             let outsideX = x < Int(frame.midX)
                                 ? Int(frame.minX - 4 * scale) : Int(frame.maxX + 4 * scale)
                             let background = Int(pixels[(y * bitmap.width + outsideX) * 4])
-                            // Rounded-edge antialiasing may blend with the page, but not the white backing.
                             excess = max(excess, Int(pixels[(y * bitmap.width + x) * 4]) - max(reference, background))
                         }
                     }

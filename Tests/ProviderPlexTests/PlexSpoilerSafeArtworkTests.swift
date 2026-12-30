@@ -3,16 +3,6 @@ import CoreModels
 import CoreNetworking
 @testable import ProviderPlex
 
-/// Spoiler-safe parent artwork for Plex episodes.
-///
-/// `MediaItem.fallbackArtworkURL` is documented as parent artwork that is *never*
-/// the episode's own frame, and spoiler `.placeholder` mode reads only that field.
-/// Plex never populated it, so a Plex user who chose "Placeholder Art" got a blank
-/// grey card for every hidden episode — strictly worse than the blur it replaced.
-///
-/// Plex propagates the SHOW's `art` down onto episode nodes (an episode's own
-/// image is `thumb`), so the series backdrop is already available on the episode
-/// DTO and simply needed mapping across.
 final class PlexSpoilerSafeArtworkTests: XCTestCase {
     private func makeSession() -> UserSession {
         UserSession(
@@ -21,8 +11,6 @@ final class PlexSpoilerSafeArtworkTests: XCTestCase {
         )
     }
 
-    /// One episode carrying the full Plex artwork shape: its own still (`thumb`),
-    /// the show's poster (`grandparentThumb`) and the show's backdrop (`art`).
     private func makeProvider() -> PlexProvider {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/metadata/9/children", json: """
@@ -42,9 +30,6 @@ final class PlexSpoilerSafeArtworkTests: XCTestCase {
         return try XCTUnwrap(children.first { $0.id == "e1" })
     }
 
-    /// Plex serves artwork through its photo transcoder, so the real library path
-    /// is the percent-encoded `url` query item rather than the URL's own path.
-    /// `URLComponents` decodes it back for us.
     private func sourcePath(of url: URL) throws -> String {
         let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
         return try XCTUnwrap(
@@ -77,8 +62,6 @@ final class PlexSpoilerSafeArtworkTests: XCTestCase {
         XCTAssertNotEqual(fallback, episode.posterURL)
     }
 
-    /// The episode's own still must keep its own home, so unmasked surfaces still
-    /// show a real per-episode thumbnail.
     func testEpisodeStillIsStillMappedToPosterURL() async throws {
         let episode = try await loadEpisode()
         let poster = try XCTUnwrap(episode.posterURL)
@@ -86,8 +69,6 @@ final class PlexSpoilerSafeArtworkTests: XCTestCase {
         XCTAssertTrue(path.hasPrefix("/library/metadata/e1/thumb/"), "got \(path)")
     }
 
-    /// Only episodes need parent artwork. For a movie or a series, `art` is the
-    /// item's own backdrop and already rides on `backdropURL`.
     func testNonEpisodesDoNotGetFallbackArtwork() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/metadata/7/children", json: """

@@ -72,8 +72,6 @@ final class ProfileSwitchAuthorizationTests: XCTestCase {
         XCTAssertTrue(pending.matches(app))
         app.profiles.select(alternate.id)
         app.profiles.select(original)
-        // The old Home report or deadline still has the correct string ID, but
-        // belongs to the previous activation and must not reveal this shell.
         XCTAssertFalse(pending.matches(app))
     }
 
@@ -173,8 +171,6 @@ final class ProfileSwitchAuthorizationTests: XCTestCase {
         XCTAssertEqual(app.profiles.activeProfileID, child.id)
         XCTAssertTrue(app.allowsHomeContentAccess)
 
-        // An involuntary change to an unverified profile is not an outgoing
-        // shell to preserve: cancelling its PIN must leave the launch gate up.
         app.profiles.select(locked.id)
         XCTAssertTrue(app.enforceActiveProfileLock())
         XCTAssertFalse(app.isAwaitingOtherProfilePIN)
@@ -369,8 +365,6 @@ final class ProfileSwitchAuthorizationTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
-        // Establish visible entry before testing what survives authorization.
-        // A fixed delay can capture the first entrance frame on a busy simulator.
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         var initialText = try recognizedText(window, attaching: false)
         while (!initialText.contains("Enter your PIN") || !initialText.contains("Cancel")),

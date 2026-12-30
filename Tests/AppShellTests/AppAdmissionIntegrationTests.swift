@@ -1206,7 +1206,6 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         XCTAssertEqual(harness.state.state, .launching, "Foreground recovery must not bypass the launch task")
         XCTAssertFalse(harness.state.isLiveTVProfileAuthorized)
 
-        // RootView only bootstraps while the session is still launching.
         if case .launching = harness.state.state { harness.state.bootstrap() }
         XCTAssertEqual(harness.state.state, .ready)
         XCTAssertTrue(harness.state.profileFlow.isChoosingProfile)
@@ -1392,7 +1391,6 @@ final class AppAdmissionIntegrationTests: XCTestCase {
 
         XCTAssertEqual(erasedProfileIDs, [preResetProfileIDs])
         XCTAssertEqual(fixture.secrets.rejectedRemovalCount, 1)
-        // File deletion precedes key deletion. A partial erasure is NOT a successful reset.
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.path))
         for key in fixture.keys { XCTAssertNotNil(try fixture.secrets.readString(for: key)) }
         XCTAssertEqual(try fixture.secrets.readString(for: "unrelated.catalog.key"), "keep")
@@ -1446,7 +1444,6 @@ final class AppAdmissionIntegrationTests: XCTestCase {
             files.append(file)
             keys.append(key)
         }
-        // Only the pre-reset roster can find this nondefault profile's remaining key.
         try FileManager.default.removeItem(at: files[1])
         XCTAssertTrue(FileManager.default.fileExists(atPath: files[0].path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: files[1].path))

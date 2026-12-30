@@ -1,10 +1,6 @@
 import UIKit
 import XCTest
 
-/// The in-player Skip button must move playback past the WHOLE active segment on
-/// a single native press, and then leave the screen. A press that only nudges a
-/// ±skip interval (or needs a second tap) means the touch layer is eating the
-/// button's touch.
 @MainActor
 final class PlayerSkipInteractionTests: XCTestCase {
     private var app: XCUIApplication!
@@ -29,7 +25,6 @@ final class PlayerSkipInteractionTests: XCTestCase {
     }
 
     func testOnePressSkipsPastTheWholeIntroAndRemovesTheButton() {
-        // The fixture intro is 60s → 90s and playback starts at 60s.
         let skip = app.buttons["Skip Intro"]
         XCTAssertTrue(skip.waitForExistence(timeout: 25), app.debugDescription)
         skip.tap()
@@ -50,14 +45,11 @@ final class PlayerSkipInteractionTests: XCTestCase {
         let skip = app.buttons["Skip Intro"]
         XCTAssertTrue(skip.waitForExistence(timeout: 25), app.debugDescription)
 
-        // Forward side of the video, well clear of the bottom-trailing button.
         point(x: 0.8, y: 0.35).doubleTap()
 
         let feedback = app.staticTexts["player-gesture-skip-total"]
         XCTAssertTrue(feedback.waitForExistence(timeout: 2), app.debugDescription)
         XCTAssertEqual(feedback.label, "+10", "Playback shortcuts stay live next to the Skip button.")
-        // The jump itself lands deep inside the intro, so the existing deep-seek
-        // rule may stand the button down; the shortcut must still have acted.
     }
 
     private func point(x: CGFloat, y: CGFloat) -> XCUICoordinate {

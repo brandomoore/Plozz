@@ -120,12 +120,6 @@ final class AudioMenuAvailabilityTests: XCTestCase {
     }
 }
 
-/// Direct unit tests for `TrackMenuBuilder`, the pure collaborator that builds
-/// the audio / subtitle / secondary-subtitle picker menus and the small
-/// selection/eligibility decisions that feed them. These pin the fiddly rules
-/// (audio-selection priority, "Off" pinning, preferred-language sort, bitmap
-/// exclusion, engine-dual vs sidecar sourcing) that used to be buried in
-/// `PlayerViewModel.loadTrackOptions`.
 final class TrackMenuBuilderTests: XCTestCase {
     func testRepeatedFrenchSubtitlesUseFormatsBeforeNumbersWithoutLosingNamesOrFlags() {
         let tracks: [MediaTrack] = [
@@ -592,7 +586,6 @@ final class TrackMenuBuilderTests: XCTestCase {
 
     func testAudioSelectionPrefersPendingWhenPresent() {
         let tracks = [audio(1), audio(2)]
-        // Engine not yet on the pending pick → keep pending, don't clear it.
         let r = TrackMenuBuilder.resolveSelectedAudioTrackID(current: 1, pending: 2, engineActive: 1, tracks: tracks)
         XCTAssertEqual(r.selected, 2)
         XCTAssertFalse(r.clearPending)
@@ -607,7 +600,6 @@ final class TrackMenuBuilderTests: XCTestCase {
 
     func testAudioSelectionPendingIgnoredWhenNotInTrackList() {
         let tracks = [audio(1), audio(2)]
-        // pending 9 absent → fall through to engine active (2), clearing pending.
         let r = TrackMenuBuilder.resolveSelectedAudioTrackID(current: 1, pending: 9, engineActive: 2, tracks: tracks)
         XCTAssertEqual(r.selected, 2)
         XCTAssertTrue(r.clearPending)
@@ -635,7 +627,6 @@ final class TrackMenuBuilderTests: XCTestCase {
 
     func testAudioSelectionKeepsCurrentWhenNothingElseMatches() {
         let tracks = [audio(1), audio(2)]
-        // current set, no pending, engineActive absent/unmatched → unchanged.
         let r = TrackMenuBuilder.resolveSelectedAudioTrackID(current: 2, pending: nil, engineActive: 99, tracks: tracks)
         XCTAssertEqual(r.selected, 2)
         XCTAssertFalse(r.clearPending)
@@ -697,7 +688,6 @@ final class TrackMenuBuilderTests: XCTestCase {
     }
 
     func testSecondaryEligibilityEngineDualSourcesFromEngineTracks() {
-        // Engine-dual: embedded tracks (no sidecar) are eligible, primary + bitmap excluded.
         let engineTracks = [sub(1), sub(2), sub(3, codec: "pgs")]
         let eligible = TrackMenuBuilder.eligibleSecondaryTracks(
             selectedPrimaryID: 1, engineTracks: engineTracks, providerTracks: [],

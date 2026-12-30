@@ -117,7 +117,6 @@ final class PlexLibraryQueryTests: XCTestCase {
             queries.append(endpoint.queryItems)
             let start = Int(endpoint.queryItems.first { $0.name == "X-Plex-Container-Start" }?.value ?? "") ?? 0
             let size = Int(endpoint.queryItems.first { $0.name == "X-Plex-Container-Size" }?.value ?? "") ?? 1
-            // The library hides collections by default; "cuts" overrides this to hide its members.
             var rows = [
                 #"{"ratingKey":"cuts","type":"collection","title":"Cuts","childCount":2}"#,
                 #"{"ratingKey":"visible-member","type":"movie","title":"Visible member","viewOffset":12000}"#

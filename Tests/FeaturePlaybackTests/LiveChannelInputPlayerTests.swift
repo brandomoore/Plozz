@@ -378,7 +378,6 @@ final class LiveChannelInputPlayerTests: XCTestCase {
         engine.selectedSubtitleID = 5
         engine.onTracksChanged?()
         XCTAssertEqual(engine.currentAudioTrackID, 1)
-        // The subtitle choice waits for the new programme's first frame.
         XCTAssertEqual(engine.selectedSubtitleID, 5)
         model.refreshFromEngine()
         XCTAssertNil(engine.selectedSubtitleID)
@@ -397,9 +396,7 @@ final class LiveChannelInputPlayerTests: XCTestCase {
         )
         defer { model.stop() }
         await model.start()
-        // Chosen and shown as on straight away...
         XCTAssertEqual(model.selectedSubtitleID, 5)
-        // ...but not sent while the engine could still drop it.
         XCTAssertNil(engine.selectedSubtitleID)
         engine.liveSnapshot.firstFrameReady = true
         model.refreshFromEngine()

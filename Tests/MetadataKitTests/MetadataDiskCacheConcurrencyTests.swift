@@ -4,9 +4,6 @@ import Dispatch
 
 // MARK: - Instrumented seams
 
-/// Records the queue each filesystem call ran on and the order of operations, so
-/// tests can prove I/O executes on the dedicated serial executor (not the actor
-/// or caller executor). Optionally blocks `read` until released.
 private final class InstrumentedFileIO: MetadataDiskCache.FileIO, @unchecked Sendable {
     private let lock = NSLock()
     private var eventsStorage: [String] = []
@@ -61,7 +58,6 @@ private final class InstrumentedFileIO: MetadataDiskCache.FileIO, @unchecked Sen
     }
 }
 
-/// Counts whole-map encodes/decodes to prove the encode count is bounded.
 private final class CountingCoding: MetadataDiskCache.Coding, @unchecked Sendable {
     private let lock = NSLock()
     private var encodeCountStorage = 0
@@ -80,8 +76,6 @@ private final class CountingCoding: MetadataDiskCache.Coding, @unchecked Sendabl
     }
 }
 
-/// An unrelated actor used to prove the cache's blocked I/O does not stall other
-/// cooperative work.
 private actor UnrelatedActor {
     private(set) var counter = 0
     func bump() { counter += 1 }
@@ -149,8 +143,6 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
         let fileIO = InstrumentedFileIO()
         _ = MetadataDiskCache(directory: directory, maxBytes: 100_000, fileIO: fileIO, coding: CountingCoding())
 
-        // Construction alone must touch the filesystem seam zero times: cleanup is
-        // deferred to the first load on the serial executor.
         XCTAssertTrue(fileIO.events.isEmpty, "init must perform no filesystem work; got \(fileIO.events)")
     }
 
@@ -164,12 +156,9 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
         let fileIO = InstrumentedFileIO(blockReadUntilSignaled: gate)
         let cache = MetadataDiskCache(directory: directory, maxBytes: 100_000, fileIO: fileIO, coding: CountingCoding())
 
-        // Two concurrent cache reads that both trigger the initial (blocked) load.
         let load1 = Task { await cache.cached("k1") }
         let load2 = Task { await cache.cached("k2") }
 
-        // Wait until the (single) initial read has actually reached the blocked
-        // filesystem call before making assertions.
         var spins = 0
         while fileIO.readCount == 0 && spins < 500 {
             try? await Task.sleep(nanoseconds: 2_000_000)
@@ -177,14 +166,11 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
         }
         XCTAssertEqual(fileIO.readCount, 1, "the initial load's read must be in-flight and shared")
 
-        // While the load is parked on the I/O queue, an unrelated actor keeps making
-        // progress — proving the actor executor is not blocked.
         let unrelated = UnrelatedActor()
         for _ in 0..<50 { await unrelated.bump() }
         let progressed = await unrelated.value()
         XCTAssertEqual(progressed, 50, "an unrelated actor must keep running while cache load is blocked")
 
-        // The blocked initial load is shared: read must have been attempted exactly once.
         XCTAssertEqual(fileIO.readCount, 1, "concurrent callers must share ONE initial load, not read twice")
 
         gate.signal()
@@ -229,8 +215,6 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
         }
         let cache = MetadataDiskCache(directory: directory, maxBytes: 8_192, fileIO: io, coding: CountingCoding())
         let url = try XCTUnwrap(URL(string: "https://example.test/a.jpg"))
-        // The held snapshot evicts this key. Its eventual completion must not
-        // evict the small replacement from the pending snapshot.
         let oversized = try XCTUnwrap(URL(string: "https://example.test/" + String(repeating: "a", count: 10_000)))
         await cache.storeForLookup(oversized, for: "updated")
         await fulfillment(of: [started], timeout: 2)
@@ -367,8 +351,6 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
             }
         }
 
-        // Every mutation must survive on disk: a stale (lower-revision) completion
-        // must never clobber newer state.
         let url = directory.appendingPathComponent(MetadataDiskCache.cacheFileName)
         let data = try? Data(contentsOf: url)
         XCTAssertNotNil(data)
@@ -396,12 +378,10 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
         XCTAssertEqual(neg!, URL?.none, "a negative resolves to .some(nil)")
         XCTAssertNil(miss, "an unknown key is a miss")
 
-        // Reopen a fresh actor over the same directory: persisted entries reload.
         let reopened = MetadataDiskCache(directory: directory, maxBytes: 1_000_000)
         let reloadedPos = await reopened.cached("pos")
         XCTAssertEqual(reloadedPos??.absoluteString, "https://example.com/poster.jpg")
 
-        // An already-expired entry is not returned and is dropped on load.
         let expiredDir = tempDir()
         defer { try? FileManager.default.removeItem(at: expiredDir) }
         let past = Date().addingTimeInterval(-10)
@@ -426,7 +406,6 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
         }
         XCTAssertLessThanOrEqual(cacheFileSize(in: directory), maxBytes, "pruning must keep the file within budget")
 
-        // The most-recently stored (latest-expiring) key must survive eviction.
         let latest = await cache.cached("key-39")
         XCTAssertNotNil(latest, "newest-expiring entry must be retained by the eviction policy")
     }
@@ -436,7 +415,6 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
             let directory = tempDir()
             defer { try? FileManager.default.removeItem(at: directory) }
 
-            // Seed a large file directly on disk.
             var seed: [String: MetadataDiskCache.Entry] = [:]
             let future = Date().addingTimeInterval(100_000)
             for index in 0..<count {
@@ -445,8 +423,6 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
             let seedData = try JSONEncoder().encode(seed)
             try seedData.write(to: directory.appendingPathComponent(MetadataDiskCache.cacheFileName))
 
-            // Reader with a tiny budget: loading an oversized file triggers exactly
-            // one prune, whose whole-map encodes must stay bounded (<= 3).
             let coding = CountingCoding()
             let reader = MetadataDiskCache(directory: directory, maxBytes: 3_000, fileIO: PassthroughFileIO(), coding: coding)
             _ = await reader.cached("key-0")
@@ -460,8 +436,6 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
     }
 }
 
-/// Minimal real-filesystem FileIO used where a test needs default behavior but a
-/// distinct instance from the production singleton.
 private struct PassthroughFileIO: MetadataDiskCache.FileIO {
     func removeSupersededCaches(in directory: URL, currentFileName: String, filePrefix: String) {
         guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }

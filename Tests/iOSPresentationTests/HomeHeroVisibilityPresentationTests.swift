@@ -170,8 +170,6 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
             let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
             }
-            // Measure the bright Play capsule itself. OCR substring bounds vary
-            // with neighboring text even when the rendered button is stationary.
             let width = Int(window.bounds.width), height = Int(window.bounds.height)
             var pixels = [UInt8](repeating: 0, count: width * height)
             let source = try XCTUnwrap(image.cgImage)
@@ -318,10 +316,6 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         }
     }
 
-    /// Regression test: a series detail page whose hero fills the compact phone
-    /// viewport must resolve its Play button and opening-episode technical
-    /// badges without scrolling, while keeping `PlozziOSInlineSeriesBrowser`
-    /// lazy and avoiding duplicate episode fetches when the user scrolls later.
     func testSeriesDetailResolvesPlayButtonAndBadgesWithoutScrolling() async throws {
         let suite = "com.plozz.tests.no-scroll-detail.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -384,8 +378,6 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
             XCTAssertTrue(text.contains("4K"), "Opening-episode technical badges must resolve without scrolling: \(text)")
             XCTAssertEqual(provider.seasonChildrenFetchCount(), 1, "Opening season should be fetched once without scrolling.")
 
-            // Scrolling down mounts the lazy episode browser, which must reuse the
-            // ViewModel's already-loaded opening season without refetching.
             if let scroll = self.scrollViews(in: window).first {
                 let targetY = max(0, scroll.contentSize.height - scroll.bounds.height)
                 scroll.setContentOffset(CGPoint(x: 0, y: targetY), animated: false)
@@ -1088,8 +1080,6 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
                 try await self.settle(window)
                 let addedHeight = scroll.contentSize.height - rowsHeight
                 if sizeClass == .compact {
-                    // The hero now underlaps the fixture's entire top inset. Its
-                    // overlaid avatar replaces the rows-only 44pt action row.
                     let inset = try XCTUnwrap(window.rootViewController?.view.safeAreaInsets.top)
                     let reserved = addedHeight + inset + 44
                     let expected = PlozziOSHeroMetrics.height(

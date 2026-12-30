@@ -6,7 +6,6 @@ import MediaTransportCore
 @testable import ProviderShare
 import XCTest
 
-/// Only file metadata comes from the live share. All history belongs to a fresh local profile.
 final class LiveShareDismissalTests: XCTestCase {
     func testSMB() async throws { try await verify(.smb) }
     func testWebDAV() async throws { try await verify(.webDAV) }
@@ -153,8 +152,6 @@ extension XCTestCase {
             guard saved else { throw AppError.invalidResponse }
         }
         if let imdb = fixture.verifiedMovieIMDbID {
-            // Fixture for an already metadata-matched share, not a test of external metadata lookup.
-            // The broker verifies this file against the original carrying the IMDb ID before serving it.
             guard paths == [fixture.movie], assets.first?.kind == .movie,
                   let size = fixture.movieSize, size > 4096, let hashes = fixture.movieRangeHashes, hashes.count == 3 else {
                 throw AppError.invalidResponse

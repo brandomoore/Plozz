@@ -5,7 +5,6 @@ import Vision
 import WidgetKit
 import XCTest
 
-// The same widget sources compile into both the extension and this hosted presentation bundle.
 typealias HomeWidgetCard = CoreModels.HomeWidgetCard
 typealias HomeWidgetStore = CoreModels.HomeWidgetStore
 typealias HomeWidgetSnapshot = CoreModels.HomeWidgetSnapshot

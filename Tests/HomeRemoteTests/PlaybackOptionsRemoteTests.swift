@@ -77,8 +77,6 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
         func waitForEnd(_ tail: String, resting: String, in row: XCUIElement) throws {
             let deadline = Date().addingTimeInterval(16)
             var screen = ""
-            // Full-screen recognition on a 4K TV can take longer than the
-            // marquee holds at the end. Sample just the two rows under test.
             let rows = first.frame.union(second.frame)
             let origin = row.frame.minX
             repeat {
@@ -97,8 +95,6 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
                 guard let line = lines.first(where: { $0.topCandidates(1).first?.string.hasPrefix(resting) == true }) else {
                     return XCTFail("Unfocused title lost its beginning: \(screen)")
                 }
-                // Vision locates the line vertically; its estimated horizontal
-                // bounds jitter. Measure the actual first bright glyph instead.
                 let box = line.boundingBox
                 let band = CGRect(x: (rowX + 5) * scale, y: (1 - box.maxY) * CGFloat(image.height),
                                   width: 180 * scale, height: box.height * CGFloat(image.height)).integral

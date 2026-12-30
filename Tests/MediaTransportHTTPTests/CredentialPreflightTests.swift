@@ -14,8 +14,6 @@ final class CredentialPreflightTests: XCTestCase {
     }
 
     func testPasswordAllowedOverHTTP_automaticPolicy() {
-        // Plozz permits credentials over plain HTTP for a LAN media share (the
-        // onboarding UI warns); HTTPS stays the recommended default.
         let credential = WebDAVCredential.password(username: "u", password: "p", policy: .automatic)
         XCTAssertNil(CredentialPreflight.validate(credential: credential, origin: httpOrigin))
     }

@@ -1,8 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Step 9 — the household-global TMDB BYOK key store round-trips through a secure
-/// store, treats blanks as opt-out, and removes cleanly.
 final class TMDBUserKeyStoreTests: XCTestCase {
     private final class InMemorySecureStoringDouble: SecureStoring, @unchecked Sendable {
         private var storage: [String: String] = [:]
@@ -19,7 +17,6 @@ final class TMDBUserKeyStoreTests: XCTestCase {
 
         try store.save("my-tmdb-v4-token")
         XCTAssertEqual(store.load(), "my-tmdb-v4-token")
-        // Stored under the fixed account key in the injected secure store only.
         XCTAssertEqual(secure.string(for: TMDBUserKeyStore.account), "my-tmdb-v4-token")
     }
 

@@ -87,7 +87,6 @@ final class NativeSettingsToggleTests: XCTestCase {
             let preview = HeroLogoSizePreview(size: size, surface: .detail, layout: .regular)
                 .frame(width: 820, height: 360)
             let image = try XCTUnwrap(ImageRenderer(content: preview).cgImage)
-            // Only the leading strip is needed; exclude the sun from the artwork.
             let strip = try XCTUnwrap(image.cropping(to: CGRect(x: 0, y: 0, width: 80, height: image.height)))
             var bytes = [UInt8](repeating: 0, count: strip.width * strip.height * 4)
             try bytes.withUnsafeMutableBytes { buffer in
@@ -373,7 +372,6 @@ final class NativeSettingsToggleTests: XCTestCase {
                                 .settingsActionRow()
                         }
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.first = $0 }
-                        // Geometry instrumentation wraps the row; retain the group's List traits.
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -1957,7 +1955,6 @@ final class NativeSettingsToggleTests: XCTestCase {
             }
             let list = try XCTUnwrap(settingsList(in: window))
             let originalOffset = list.contentOffset
-            // The wider preview can put the two switches in different List viewports.
             var switchRows = [IndexPath: [Bool]]()
             let bottom = max(originalOffset.y, list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom)
             for offset in [originalOffset.y, bottom] {
@@ -2531,7 +2528,6 @@ final class NativeSettingsToggleTests: XCTestCase {
 
     private func listedSwitches(in view: UIView) -> [UISwitch] {
         if let list = view as? UICollectionView {
-            // List retains deleted rows in its reuse pool, outside the presented cells.
             return list.visibleCells.flatMap { switches(in: $0) }
         }
         return view.subviews.flatMap { listedSwitches(in: $0) }
@@ -2555,7 +2551,6 @@ final class NativeSettingsToggleTests: XCTestCase {
             return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         }
         var lines = try recognizedLines(in: cgImage)
-        // Wide native rows can lose their trailing values when Vision downsamples the whole page.
         for y in stride(from: 0, to: cgImage.height, by: 1000) {
             for x in stride(from: 0, to: cgImage.width, by: 600) {
                 let tile = try XCTUnwrap(cgImage.cropping(to: CGRect(

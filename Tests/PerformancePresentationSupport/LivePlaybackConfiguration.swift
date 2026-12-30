@@ -7,7 +7,6 @@ import CoreModels
 import FeatureAuthCore
 import Foundation
 
-/// The internal broker vends only the selected account, never a registry or an owner credential.
 struct LivePlaybackConfiguration: Decodable {
     let baseURL: URL?
     let host: String?

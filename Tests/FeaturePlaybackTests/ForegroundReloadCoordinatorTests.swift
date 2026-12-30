@@ -9,7 +9,6 @@ import UIKit
 @MainActor
 final class ForegroundReloadCoordinatorTests: XCTestCase {
 
-    // Weak host would drop mid-test; retain the spies here.
     private var retainedHosts: [ReloadSpyHost] = []
 
     private func makeSUT(
@@ -246,8 +245,6 @@ final class ForegroundReloadCoordinatorTests: XCTestCase {
     }
 
     func testSecondResumeConsumesNothing() async {
-        // Exactly one recovery per background entry: a duplicate .active callback
-        // must not rebuild the session twice.
         let (sut, host, engine) = makeSUT()
         sut.markEnteredBackground()
         await sut.resume()
@@ -273,8 +270,6 @@ final class ForegroundReloadCoordinatorTests: XCTestCase {
     }
 
     func testReloadFailureIgnoredWhenEngineSwappedMidFlight() async {
-        // A retry/handoff swap during the async reload changes the token; the
-        // stale recovery must bail without marking the *new* session failed.
         let (sut, host, engine) = makeSUT()
         engine.reloadError = AppError.unknown("boom")
         engine.onReload = { host.tokenValue = UUID() }        // swap mid-flight
@@ -429,10 +424,7 @@ private final class ReloadSpyEngine: VideoEngine {
     var lastPlaybackSpeed: Double?
     var seekTargets: [TimeInterval] = []
 
-    /// Thrown from `reloadAfterForeground` when set.
     var reloadError: Error?
-    /// Runs *inside* `reloadAfterForeground` (before it may throw) so a test can
-    /// mutate host state mid-flight (engine swap / dismissal).
     var onReload: (@MainActor () -> Void)?
     var onReloadAsync: (@MainActor () async -> Void)?
 

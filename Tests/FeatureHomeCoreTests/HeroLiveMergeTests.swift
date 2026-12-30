@@ -2,8 +2,6 @@ import CoreModels
 import XCTest
 @testable import FeatureHomeCore
 
-/// The hero re-curates constantly for reasons the viewer never asked for. These
-/// pin down what a re-curation is allowed to do to what is already on screen.
 final class HeroLiveMergeTests: XCTestCase {
     private func item(
         _ id: String,
@@ -174,8 +172,6 @@ final class HeroLiveMergeTests: XCTestCase {
     }
 
     func testATitleTheFreshCurationNoLongerOffersIsKept() {
-        // A Random re-roll not picking something again is not evidence it is
-        // gone, and the viewer could already browse to it.
         let showing = [item("a"), item("dropped"), item("b")]
         let fresh = [item("a"), item("b")]
 
@@ -223,8 +219,6 @@ final class HeroLiveMergeTests: XCTestCase {
     }
 
     func testASlideFollowsItsShowToTheNextEpisodeInPlace() {
-        // Continue Watching moving on is the fresh truth. Keeping the old id here
-        // would leave the hero offering an episode the viewer already finished.
         var watched = item("ep-1", title: "Chapter One", kind: .episode)
         watched.seriesID = "show-9"
         watched.parentTitle = "The Show"
@@ -321,8 +315,6 @@ final class HeroLiveMergeTests: XCTestCase {
     // MARK: - Identity, not raw ids
 
     func testAResumableEpisodeAndItsSeriesStayOneSlideAcrossARefresh() {
-        // One slide per show. The slot survives; which record represents it is the
-        // fresh curation's call.
         var episode = item("ep-1", title: "Chapter One", kind: .episode)
         episode.seriesID = "show-9"
         episode.parentTitle = "The Show"
@@ -341,8 +333,6 @@ final class HeroLiveMergeTests: XCTestCase {
     }
 
     func testAnIdentityRevealedAfterCurationCollapsesToOneSlide() {
-        // Two slides that enrichment later proves are the same show must not both
-        // keep rendering the same backdrop.
         var episode = item("ep-1", title: "Chapter One", kind: .episode)
         episode.seriesID = "show-9"
         episode.parentTitle = "The Show"
@@ -376,8 +366,6 @@ final class HeroLiveMergeTests: XCTestCase {
     }
 
     func testAnAuthoritativelyEmptyCurationClearsTheCarousel() {
-        // The viewer hid every library, or watched everything: there is genuinely
-        // nothing left, and keeping the old slides would be a lie.
         let merged = HeroLiveMerge.merge(
             showing: [item("a"), item("b")],
             fresh: [],
@@ -390,8 +378,6 @@ final class HeroLiveMergeTests: XCTestCase {
     }
 
     func testAPinnedSlideKeepsItsRecordUntilTheViewerPagesAway() {
-        // Swapping which record the slide on screen is would re-seat the carousel
-        // and wipe the backdrop under them.
         var watched = item("ep-1", title: "Chapter One", kind: .episode)
         watched.seriesID = "show-9"
         watched.parentTitle = "The Show"
@@ -417,11 +403,6 @@ final class HeroLiveMergeTests: XCTestCase {
     }
 
     func testAPinnedSlideTakesTheNewerRecordEvenIfTheViewerNeverPagesAway() {
-        // The deferral has to converge on its own. It is bounded by a counter that
-        // deferring itself must advance — a pinned slot whose fresh counterpart
-        // merely differs by id never *misses*, so counting only absences would let
-        // it hold a superseded episode for the whole session. That is the case a
-        // one-slide carousel, or auto-advance switched off, produces.
         var watched = item("ep-1", title: "Chapter One", kind: .episode)
         watched.seriesID = "show-9"
         watched.parentTitle = "The Show"
@@ -442,7 +423,6 @@ final class HeroLiveMergeTests: XCTestCase {
             )
             showing = merged.items
             misses = merged.misses
-            // The viewer never moves: whatever is fronted stays fronted.
             pinned = Set(showing.map(\.id))
         }
 
@@ -453,8 +433,6 @@ final class HeroLiveMergeTests: XCTestCase {
     // MARK: - Bounded retention
 
     func testATitleTheCurationStopsOfferingIsRetiredAfterItsGrace() {
-        // A removed watchlist entry, a hidden library or deleted media. One miss
-        // proves nothing; several in a row do.
         let fresh = [item("a")]
         var showing = [item("a"), item("removed")]
         var misses: [String: Int] = [:]
@@ -482,7 +460,6 @@ final class HeroLiveMergeTests: XCTestCase {
     }
 
     func testAFailedRefreshDoesNotAgeAnything() {
-        // Otherwise a server outage would empty the carousel one grace later.
         var showing = [item("a"), item("b")]
         var misses: [String: Int] = [:]
         for _ in 0...(HeroLiveMerge.retentionGrace + 2) {
@@ -538,9 +515,6 @@ final class HeroLiveMergeTests: XCTestCase {
     }
 
     func testEvenTheFrontedSlideEventuallyGoes() {
-        // Pinning cannot be an absolute exemption: a one-slide carousel is always
-        // pinned, and with auto-advance off the fronted slide never rotates on its
-        // own — so an absolute pin freezes those heroes for the whole session.
         var showing = [item("watching"), item("a")]
         var misses: [String: Int] = [:]
         for _ in 0...(HeroLiveMerge.retentionGrace + HeroLiveMerge.pinnedDeferralLimit) {
@@ -559,8 +533,6 @@ final class HeroLiveMergeTests: XCTestCase {
     }
 
     func testAOneSlideCarouselStillTakesFreshTitles() {
-        // `maxItems` goes down to 1, and that single slot is always the fronted
-        // one. It must not pin itself into permanence.
         var showing = [item("stale")]
         var misses: [String: Int] = [:]
         for _ in 0...(HeroLiveMerge.retentionGrace + HeroLiveMerge.pinnedDeferralLimit) {
@@ -579,8 +551,6 @@ final class HeroLiveMergeTests: XCTestCase {
     }
 
     func testASwipeInFlightKeepsBothOfItsSlides() {
-        // iOS pins the outgoing slide and the one a committed swipe is landing on.
-        // Collapsing either into the other strands the transition.
         var episode = item("ep-1", title: "Chapter One", kind: .episode)
         episode.seriesID = "show-9"
         episode.parentTitle = "The Show"
@@ -598,8 +568,6 @@ final class HeroLiveMergeTests: XCTestCase {
     }
 
     func testALoweredCapNeverAdmitsATitleItIsAboutToDrop() {
-        // Writing an arrival into a slot the cap then truncates would report it
-        // admitted and retired at once, and silently lose the new title.
         let showing = ["a", "b", "c", "d", "e"].map { item($0) }
         let fresh = [item("a"), item("b"), item("c"), item("x")]
 
@@ -636,8 +604,6 @@ final class HeroLiveMergeTests: XCTestCase {
     }
 
     func testRepeatedIdenticalRefreshesNeverDisturbTheCarousel() {
-        // The common case with several servers connected: Home republishes over
-        // and over, and every one of those recurations must be a no-op.
         let fresh = (1...4).map { item("i\($0)") }
         var showing = fresh
         for _ in 0..<10 {

@@ -9,7 +9,6 @@ func signalProbeReadiness(mounted: String? = nil) {
         return
     }
     Task { @MainActor in
-        // A window (and even TV focus) can exist before the launch transition finishes.
         let deadline = ContinuousClock.now + .seconds(20)
         while !Task.isCancelled && ContinuousClock.now < deadline {
             if let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
@@ -41,8 +40,7 @@ func signalProbeReadiness(mounted: String? = nil) {
 }
 
 #if os(iOS) && targetEnvironment(simulator)
-/// A page can expose its controls to AX while UIKit still ignores touches.
-/// Only inspect transition coordinators on an explicit wait request.
+/// UIKit can expose controls to accessibility before it accepts touches during a transition.
 @MainActor
 private enum ProbeNavigation {
     private static var source: DispatchSourceFileSystemObject?

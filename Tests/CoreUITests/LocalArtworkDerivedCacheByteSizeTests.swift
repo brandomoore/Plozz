@@ -4,8 +4,6 @@ import CoreModels
 import UIKit
 import XCTest
 
-/// Locks the Step 6 additions to ``LocalArtworkDerivedCache``: current-byte-size
-/// accounting, a user-adjustable cap that trims immediately, and clear-all.
 final class LocalArtworkDerivedCacheByteSizeTests: XCTestCase {
     private func makeDirectory() -> URL {
         let directory = FileManager.default.temporaryDirectory

@@ -3,8 +3,6 @@ import Foundation
 import XCTest
 
 #if os(tvOS)
-/// Drives the normally configured TV app without fixtures or credential seeding.
-/// Explicit lifecycle scenarios relaunch it with no custom arguments or environment.
 @MainActor
 final class PublicMetaDBLiveConnectionTests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz")
@@ -470,7 +468,6 @@ enum PublicMetaDBLiveManualInput {
     static func readKey() async throws -> String {
         let environment = ProcessInfo.processInfo.environment
         #if os(iOS)
-        // XCTest can retain its launch environment. Pass the file name, not the one-shot capability.
         guard let path = environment["PLOZZ_TRACKER_MANUAL_INPUT_URL_FILE"], path.hasPrefix("/"),
               let attributes = try? FileManager.default.attributesOfItem(atPath: path),
               attributes[.type] as? FileAttributeType == .typeRegular,
@@ -496,7 +493,7 @@ enum PublicMetaDBLiveManualInput {
         configuration.httpCookieStorage = nil
         let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        // URLSession errors can include the private one-shot URL. Never attach them or the response.
+        // URLSession errors can expose the private one-shot URL in XCTest attachments.
         guard let (data, response) = try? await session.data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.oneShotInputUnavailable }
         struct Input: Decodable { let key: String }
@@ -508,8 +505,6 @@ enum PublicMetaDBLiveManualInput {
         return input.key
     }
 
-    // Lists aren't exposed in tracking settings. Verify the dedicated key's marker
-    // read-only, before pasting it, rather than removing the account identity check.
     static func verifyDedicatedAccount(key: String, expectedList: String) async throws {
         struct Page: Decodable {
             struct Item: Decodable { let name: String }

@@ -3,8 +3,6 @@ import CoreModels
 import Foundation
 import XCTest
 
-/// Coverage for FTP in the credential vault's (transport, auth) matrix, trust
-/// rules, and codec round-trip.
 final class FTPCredentialVaultTests: XCTestCase {
     func testFTPPasswordAndAnonymousAllowed() throws {
         XCTAssertNoThrow(try MediaShareCredentialEnvelope(

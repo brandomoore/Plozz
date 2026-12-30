@@ -27,7 +27,6 @@ final class LibraryHeldScrollTests: XCTestCase {
         var descending = true
         let rows = 14
         let columns = 7
-        // Both renderers must complete the route. At 350 ms the old wall drops inputs.
         let interval = 0.7
         measure(metrics: [XCTClockMetric(), XCTHitchMetric(application: app), XCTCPUMetric(application: app)],
                 options: options) {

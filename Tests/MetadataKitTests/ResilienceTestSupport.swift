@@ -2,7 +2,6 @@ import Foundation
 import CoreModels
 @testable import MetadataKit
 
-/// A thread-safe, movable clock for deterministic cooldown/expiry tests.
 final class OutageTestClock: @unchecked Sendable {
     private let lock = NSLock()
     private var _value: Date
@@ -14,12 +13,9 @@ final class OutageTestClock: @unchecked Sendable {
     func advance(_ seconds: TimeInterval) {
         lock.lock(); _value = _value.addingTimeInterval(seconds); lock.unlock()
     }
-    /// A `@Sendable` closure view for injection.
     var nowClosure: @Sendable () -> Date { { [self] in value } }
 }
 
-/// A provider whose returned enrichment and health can be reprogrammed between calls,
-/// recording how many times it actually ran (to prove breaker gating / cache hits).
 final class ProgrammableProvider: MetadataEnrichmentProvider, @unchecked Sendable {
     let id: MetadataSource
     let capabilities: Set<MetadataCapability>

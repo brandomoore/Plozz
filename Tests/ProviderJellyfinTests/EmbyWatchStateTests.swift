@@ -176,8 +176,8 @@ private struct EmbyWatchApplier: WatchMutationApplying {
     func scrobbleTrakt(_ intent: TraktScrobbleIntent) async throws {}
 }
 
-/// Emby 4.10.0.40 returns HTTP 200 but saves Played=false when a UserData
-/// position update omits Played. Jellyfin leaves an omitted Played unchanged.
+/// Emby 4.10.0.40 returns HTTP 200 but clears `Played` when a position update omits it. Jellyfin
+/// preserves the value.
 private actor EmbyWatchStateHTTP: HTTPClient {
     struct State: Codable, Sendable {
         var Played: Bool

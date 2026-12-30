@@ -53,7 +53,6 @@ final class HeroTrailerSceneTests: XCTestCase {
                 settings: .default, backgroundSettings: .default, trailerController: model.trailer,
                 trailerResolver: { item in
                     await MainActor.run { model.lookups += 1 }
-                    // Never becomes ready: the lookup and the queued item are what matters here.
                     return HeroTrailerSource(
                         ownerItemID: item.id, trailerItemID: "trailer",
                         url: URL(string: "https://fixture.invalid/trailer.mp4")!, duration: 30)

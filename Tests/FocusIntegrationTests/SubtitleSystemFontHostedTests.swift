@@ -31,7 +31,6 @@ final class SubtitleSystemFontHostedTests: XCTestCase {
         XCTAssertEqual(PlayerControls.SubtitleScreen.styleSystemFont.parent, .styleFont)
         XCTAssertTrue(PlayerControls.SubtitleScreen.styleSystemFont.isStyleFamily)
         let focusSystem = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
-        // The initial SwiftUI focus request can precede native focus activation.
         try await waitUntil(detail: "The font fixture did not acquire native focus.") {
             window.layoutIfNeeded()
             focusSystem.requestFocusUpdate(to: host)

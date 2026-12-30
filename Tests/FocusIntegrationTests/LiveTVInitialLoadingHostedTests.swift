@@ -86,7 +86,6 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
                 XCTAssertTrue(text.contains(String(summary.prefix(20))), text)
             }
             if listing != nil { XCTAssertTrue(text.contains(":"), "Programme timing must remain visible: \(text)") }
-            // Vision's origin is bottom-left; measure the actual ink, not the proposed text frame.
             let gap = try XCTUnwrap(lines.map(\.boundingBox.minY).min()) * CGFloat(image.height)
             XCTAssertLessThan(gap, 16, text)
             XCTAssertEqual(CGFloat(image.height), layout.heroHeight, accuracy: 1,
@@ -128,7 +127,6 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             if preloads {
                 try await waitForMounts(1, state: state)
             } else {
-                // Wait past the real adapter's preload delay to prove it stays unmounted.
                 try await Task.sleep(for: RetainedLiveTVDestination<Color>.preloadDelay + .milliseconds(100))
                 XCTAssertEqual(state.mounts, 0)
             }
@@ -245,8 +243,6 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             defaults.removePersistentDomain(forName: name)
         }
         if preload {
-            // A completed empty external lineup replaces stale Home cards even
-            // while the guide is hidden. The saved library supplies the guide.
             let route = HomeLiveTVRoute(profileID: profileID, channelID: "old", sourceID: "old",
                                         sourceAuthorizationID: "old", serverAuthorizationID: "fixture")
             home.publish(.init(channels: [.init(route: route, name: "Old", sourceName: "Old", number: 1)]))
@@ -293,7 +289,6 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(150))
         }
         geometry.cacheReady = true
-        // The persisted-source read finishes first; library loading is held here.
         try await Task.sleep(for: .milliseconds(300))
         window.layoutIfNeeded()
         let pending = try text(in: window)
@@ -325,8 +320,6 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         if pinned {
             let heroFrames = geometry.frames.filter { $0.key != "page" }
             let heroPresentation = geometry.presentedFrames.filter { $0.key != "page" }
-            // Opening the rail above deliberately gives it focus. Once the saved
-            // channel is visible, exercise entry rather than expecting load to steal it.
             let rowDeadline = ContinuousClock.now + .seconds(5)
             while geometry.guide?.visibleCells.first == nil, ContinuousClock.now < rowDeadline {
                 try await Task.sleep(for: .milliseconds(20))
@@ -343,8 +336,6 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(350))
             XCTAssertFalse(geometry.navigationSuppressions.contains(true),
                            "Initial browsing focus must not suppress the navigation rail.")
-            // The category pane deliberately collapses on entry. The hero stays
-            // stationary through loading; the outer page stays put through both.
             for history in [geometry.frames, geometry.presentedFrames] {
                 let page = try XCTUnwrap(history["page"])
                 let first = try XCTUnwrap(page.first)

@@ -1,14 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// The incremental merger must be a drop-in for the batch merger: same cards, same
-/// order, same source fan-out — just folded in a page at a time.
-///
-/// These tests are written as **equivalence** checks against
-/// `MediaItemMerger.merge(_:)` wherever possible, because that is the property
-/// that actually matters. A behaviour difference here would show up as a title
-/// silently appearing twice (or vanishing) partway down a long combined browse,
-/// which is exactly the class of bug that is hard to spot by eye on device.
 final class IncrementalMediaItemMergerTests: XCTestCase {
     func testInlineCollectionsStayAccountScopedEvenOnTheSameServer() {
         let collections = ["first", "second"].map {
@@ -257,8 +249,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
     }
 
     func testDuplicateArrivingInALaterBatchStillCollapses() {
-        // The whole point: a title that sorts differently per server arrives pages
-        // apart and must still fold into the card that is already on screen.
         let batches = [
             [
                 item("p1", title: "Dune", year: 2021, account: "plex", ids: ["tmdb": "438631"]),
@@ -274,9 +264,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
     }
 
     func testLaterItemBridgingTwoExistingClustersKeepsTheEarlierPosition() {
-        // Two cards that share no key with each other, then a third that shares one
-        // with each: the two must fuse into ONE card sitting where the earlier of
-        // them was, exactly as a whole-collection union-find would place it.
         let batches = [
             [
                 item("a", title: "Dune", year: 2021, account: "plex", ids: ["tmdb": "438631"]),
@@ -318,9 +305,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
     }
 
     func testIdentityIndexMembershipMergesRowsWithNoSharedExternalID() {
-        // The id-less row arrives FIRST and the index knows it is the same work as
-        // a row that has not been seen yet — the "claim" direction, which a naive
-        // incremental merger gets wrong because the claimed row doesn't exist yet.
         let sources: (MediaItem) -> [MediaSourceRef] = { item in
             guard item.sourceAccountID == "plex" else { return [] }
             return [MediaSourceRef(accountID: "jelly", itemID: "j1", kind: .movie)]
@@ -336,7 +320,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
     }
 
     func testSplitGuardStillEjectsAContradictingMember() {
-        // A bad shared external id must not collapse two clearly different films.
         let batches = [
             [
                 item("a", title: "Scream 6", year: 2023, account: "plex", ids: ["tmdb": "934433"]),
@@ -348,8 +331,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
     }
 
     func testBatchBoundariesDoNotChangeTheResult() {
-        // The same items fed one-at-a-time, in pairs, or all at once must produce
-        // identical output — otherwise the grid would depend on page size.
         let items = [
             item("a", title: "Dune", year: 2021, account: "plex", ids: ["tmdb": "438631"]),
             item("b", title: "Arrival", year: 2016, account: "plex"),
@@ -365,10 +346,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
     }
 
     func testUnionKeepsMembersInGlobalArrivalOrderNotClusterOrder() {
-        // Concatenating one cluster's members onto another's would order them
-        // [A, D, B] instead of [A, B, D], which changes both the split-guard's
-        // greedy grouping and which member fronts the card. The merged card's
-        // source list is the observable consequence.
         let batches = [
             [
                 item("a", title: "Dune", year: 2021, account: "acct-a", ids: ["tmdb": "438631"]),
@@ -398,11 +375,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
     // MARK: Identity-index growth
 
     func testIndexGrowthRelinksCardsThatWereFoldedBeforeItWarmed() {
-        // The index warms asynchronously. Two rows sharing no external id are two
-        // cards until the index learns they are one title — and both were already
-        // folded by then, so nothing new arrives to bridge them. A one-shot merge
-        // re-reads the index for every item every page and self-heals; the
-        // incremental one has to notice the revision moved.
         final class Index: @unchecked Sendable {
             var revision = 0
             var linked = false
@@ -422,7 +394,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
 
         index.linked = true
         index.revision += 1
-        // A later page re-folds, because nothing has been read out yet.
         merger.append([item("x1", title: "Arrival", year: 2016, account: "plex")])
 
         let result = merger.mergedItems()
@@ -436,10 +407,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
     }
 
     func testIndexGrowthIsNotFoldedInOnceItemsHaveBeenHandedOut() {
-        // The re-fold is bound to `append` on purpose: collapsing two cards shifts
-        // every index after them, and the paged grid addresses items by index and
-        // never re-reads a stored page. Doing it on a read would move items under
-        // already-painted cells. A drained grid therefore keeps what it had.
         final class Index: @unchecked Sendable {
             var revision = 0
             var linked = false
@@ -457,13 +424,10 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
             item("p1", title: "Dune", year: 2021, account: "plex"),
             item("j1", title: "Dune 2021", year: 2021, account: "jelly")
         ])
-        // Reading the first page hands out indices 0 and 1.
         XCTAssertEqual(merger.slice(from: 0, limit: 20).count, 2)
 
         index.linked = true
         index.revision += 1
-        // Even a further append must NOT collapse them now: index 1 is already on
-        // screen, and shortening the collection would slide index 2 into its place.
         merger.append([item("x1", title: "Arrival", year: 2016, account: "plex")])
         XCTAssertEqual(
             merger.mergedItems().map(\.id), ["p1", "j1", "x1"],
@@ -472,7 +436,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
     }
 
     func testUnchangedIndexRevisionDoesNotRefold() {
-        // The re-fold is linear, so it must fire only when the index actually moved.
         var reads = 0
         var merger = IncrementalMediaItemMerger(
             identitySources: { _ in
@@ -488,10 +451,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
     }
 
     func testExposedPrefixNeverMovesWhenTheSplitGuardWouldInsertACard() {
-        // A sequel scraped with its predecessor's external id joins the cluster by
-        // key but CONTRADICTS its member, so the split guard would open a second
-        // sub-group — inserting a card between "Scream 6" and "Arrival" and sliding
-        // "Arrival" down. Anything already handed out must not move.
         var merger = IncrementalMediaItemMerger()
         merger.append([
             item("s6", title: "Scream 6", year: 2023, account: "plex", ids: ["tmdb": "934433"]),
@@ -512,10 +471,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
     }
 
     func testLaterCopiesJoinTheTailCardTheSplitCreatedRatherThanMultiplying() {
-        // Once a split has put "Scream 7" in its own tail cluster, a THIRD server's
-        // copy shares the same bad id and so still finds the "Scream 6" cluster
-        // first. It must fall through to the compatible tail cluster instead of
-        // opening another one — otherwise the grid grows one duplicate per server.
         var merger = IncrementalMediaItemMerger()
         merger.append([
             item("s6", title: "Scream 6", year: 2023, account: "plex", ids: ["tmdb": "934433"])
@@ -538,7 +493,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
     }
 
     func testBeforeExposureTheSplitGuardStillPartitionsExactlyLikeBatch() {
-        // The append-only rule must not weaken the pre-exposure merge.
         let batches = [
             [item("s6", title: "Scream 6", year: 2023, account: "plex", ids: ["tmdb": "934433"])],
             [item("s7", title: "Scream 7", year: 2026, account: "jelly", ids: ["tmdb": "934433"])]
@@ -548,8 +502,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
 
     // MARK: Differential fuzz against the batch merger
 
-    /// A deterministic linear-congruential generator, so a failure is reproducible
-    /// from the seed printed in the assertion rather than being a flake.
     private struct SeededRandom: RandomNumberGenerator {
         private var state: UInt64
         init(seed: UInt64) { self.state = seed &* 6364136223846793005 &+ 1442695040888963407 }
@@ -559,17 +511,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
         }
     }
 
-    /// Folding a page at a time must produce byte-identical cards, in byte-identical
-    /// order, with byte-identical per-card source sets, to merging the whole lot at
-    /// once — for ANY split of the input into batches.
-    ///
-    /// This is the property the whole incremental merger rests on, and the cases
-    /// that break it are combinational (which items share which of three different
-    /// key kinds, in which arrival order, with the split guard firing or not), which
-    /// is exactly what hand-written examples are bad at covering. The corpus is
-    /// adversarial on purpose: ids are shared and dropped at random, two titles
-    /// deliberately contradict while sharing an id, and kinds are mixed so the
-    /// kind-scoping guards are exercised.
     func testIncrementalFoldMatchesBatchMergeAcrossRandomBatchSplits() {
         let titles = ["Dune", "Arrival", "Sicario", "Scream 6", "Scream 7", "Heat"]
         let accounts = ["plex", "jelly", "share"]
@@ -580,8 +521,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
             for index in 0..<12 {
                 let title = titles.randomElement(using: &rng)!
                 let account = accounts.randomElement(using: &rng)!
-                // "Scream 6" and "Scream 7" share one id on purpose: that is the
-                // false-merge the split guard has to break apart again.
                 let sharesBadID = title.hasPrefix("Scream")
                 var ids: [String: String] = [:]
                 if Bool.random(using: &rng) {
@@ -602,7 +541,6 @@ final class IncrementalMediaItemMergerTests: XCTestCase {
                 )
             }
 
-            // Random split into batches.
             var batches: [[MediaItem]] = []
             var remaining = corpus[...]
             while !remaining.isEmpty {

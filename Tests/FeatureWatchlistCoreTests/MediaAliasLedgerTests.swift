@@ -489,7 +489,6 @@ final class MediaAliasLedgerTests: XCTestCase {
 
         let request = evidence(.movie, title: "Revived", year: 2020)
         let restored = Task { @MainActor in
-            // This main-actor turn can only run once the revival attempt suspends.
             Task { @MainActor in
                 defer { release.signal() }
                 let url = directory.appendingPathComponent("deleted-profiles-v1.json")

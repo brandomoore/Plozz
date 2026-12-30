@@ -1,9 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Covers the first-run profile-seed building blocks: the household-wide
-/// "setup complete" gate and seeding the default profile's identity from the
-/// first sign-in. The state-machine detour itself is covered in FeatureAuthTests.
 final class FirstRunProfileSeedStoreTests: XCTestCase {
     private func makeDefaults() -> UserDefaults {
         let suite = "FirstRunProfileSeedTests.\(UUID().uuidString)"
@@ -47,8 +44,6 @@ final class FirstRunProfileSeedStoreTests: XCTestCase {
                        "A brand-new install must report first-run setup as incomplete")
         store.setFirstRunProfileSetupComplete(true)
         XCTAssertTrue(store.firstRunProfileSetupComplete())
-        // A fresh store over the same backing must still see it done, so
-        // re-adding a server after signing out never re-runs first-run setup.
         XCTAssertTrue(ProfileStore(defaults: defaults).firstRunProfileSetupComplete())
     }
 }
@@ -121,7 +116,6 @@ final class FirstRunProfileSeedModelTests: XCTestCase {
         XCTAssertEqual(model.activeProfile.avatarPhotoSource, source)
         XCTAssertEqual(model.activeProfile.avatarImageURL, cached.absoluteString)
 
-        // A photo cached before fallbacks existed gains one without new pixels.
         let publicURL = URL(string: "https://plex.tv/users/kid/avatar")!
         XCTAssertNil(model.activeProfile.avatarPhotoFallbackURL)
         try model.applyServerPhoto(cached, source: source, publicURL: publicURL, restores: restores) { _ in nil }
@@ -149,7 +143,6 @@ final class FirstRunProfileSeedModelTests: XCTestCase {
         let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
         model.seedDefaultProfileIdentity(name: "Alice", avatarImageURL: "https://x/a.jpg")
 
-        // Blank name / nil photo must not clobber an already-seeded identity.
         model.seedDefaultProfileIdentity(name: "   ", avatarImageURL: nil)
 
         XCTAssertEqual(model.profiles.first?.name, "Alice")
@@ -207,13 +200,11 @@ final class FirstRunProfileSeedModelTests: XCTestCase {
 
         model.resetToPristineDefaultForDebugging()
 
-        // Collapses back to a single pristine "Me" and re-arms first run.
         XCTAssertEqual(model.profiles.count, 1)
         XCTAssertEqual(model.profiles.first?.name, "Me")
         XCTAssertNil(model.profiles.first?.avatarImageURL)
         XCTAssertFalse(model.firstRunProfileSetupComplete)
 
-        // The wipe must persist so the next launch is a genuine first run.
         let reloaded = ProfilesModel(store: ProfileStore(defaults: defaults))
         XCTAssertEqual(reloaded.profiles.count, 1)
         XCTAssertEqual(reloaded.profiles.first?.name, "Me")

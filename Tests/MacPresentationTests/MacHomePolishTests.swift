@@ -243,7 +243,6 @@ final class MacHomePolishTests: XCTestCase {
         window.orderBack(nil)
         defer { window.close() }
 
-        // Sample the actual artwork placeholders, not the frames proposed by the rail.
         func surface(_ image: NSBitmapImageRep, _ x: Int, _ y: Int) throws -> Bool {
             let scale = image.pixelsWide / 944
             let pixel = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
@@ -283,7 +282,6 @@ final class MacHomePolishTests: XCTestCase {
             let artwork = try XCTUnwrap(pixels.rangeView.first)
             artworkBounds.append(artwork)
             XCTAssertEqual(CGFloat(artwork.count), layout.cardWidth * 9 / 16, accuracy: 1)
-            // The second caption line is part of the button even when there's no episode title.
             try click(window, at: .init(x: CGFloat(x), y: host.bounds.height - CGFloat(artwork.upperBound + 38)))
         }
         XCTAssertEqual(Set(artworkBounds).count, 1)

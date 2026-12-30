@@ -93,7 +93,6 @@ struct DiscoverBrowseFixture: View {
             }
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
-            // Leave part of the first rail visible, but not its footer.
             .frame(height: sparse ? 240 : nil)
             #endif
             .background { AppBackground(palette: .dark) }

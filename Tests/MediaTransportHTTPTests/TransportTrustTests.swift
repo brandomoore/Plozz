@@ -31,24 +31,15 @@ final class TransportTrustTests: XCTestCase {
     }
 
     func testDifferentPinRevisionsWithSameHashAreStillEqualPolicyValues() {
-        // Equatable conformance on TrustPolicy compares all fields,
-        // including revision — two pins of the *same* cert hash minted at
-        // different times are distinct policy values (a rotation must be
-        // explicit), even though the pinned hash matches the same leaf.
         let pinned = LeafCertificateTrust.sha256(ofLeafCertificateDER: leafA)
         let policyOne = TrustPolicy.pinnedLeaf(sha256: pinned, revision: UUID())
         let policyTwo = TrustPolicy.pinnedLeaf(sha256: pinned, revision: UUID())
         XCTAssertNotEqual(policyOne, policyTwo)
-        // But both still accept the same leaf DER on their own terms.
         XCTAssertNil(LeafCertificateTrust.evaluatePinnedLeaf(leafA, against: policyOne))
         XCTAssertNil(LeafCertificateTrust.evaluatePinnedLeaf(leafA, against: policyTwo))
     }
 
     func testSystemPolicyIsNotHandledByPinnedLeafEvaluator() {
-        // `.system` trust is handled entirely by `SystemTrustEvaluator`
-        // (platform chain+hostname validation) — the pure pinned-leaf
-        // matcher must be a no-op (never reject) for `.system`, since it
-        // isn't responsible for that policy at all.
         XCTAssertNil(LeafCertificateTrust.evaluatePinnedLeaf(leafA, against: .system))
     }
 }

@@ -46,7 +46,6 @@ final class PendingSyncedServersStoreTests: XCTestCase {
         var store = PendingSyncedServersStore(defaults: makeDefaults())
         _ = store.reconcile(syncedDescriptors: [desc("A")], localAccountIDs: [])
         XCTAssertEqual(store.pending.map(\.id), ["A"])
-        // Now signed into A locally.
         _ = store.reconcile(syncedDescriptors: [desc("A")], localAccountIDs: ["A"])
         XCTAssertTrue(store.pending.isEmpty)
     }
@@ -65,7 +64,6 @@ final class PendingSyncedServersStoreTests: XCTestCase {
         let first = store.reconcile(syncedDescriptors: [desc("A")], localAccountIDs: [])
         XCTAssertEqual(first.map(\.id), ["A"])
         store.markPrompted(["A"])
-        // Re-reconcile: still pending (visible in list) but not "new" for a prompt.
         let second = store.reconcile(syncedDescriptors: [desc("A")], localAccountIDs: [])
         XCTAssertTrue(second.isEmpty, "an already-prompted server must not re-prompt")
         XCTAssertEqual(store.pending.map(\.id), ["A"], "but it stays listed as pending")
@@ -84,7 +82,6 @@ final class PendingSyncedServersStoreTests: XCTestCase {
         _ = store.reconcile(syncedDescriptors: [desc("A")], localAccountIDs: [])
         store.ignore("A")
         store.markPrompted(["A"])
-        // A removed from the household entirely (no longer synced).
         _ = store.reconcile(syncedDescriptors: [], localAccountIDs: [])
         XCTAssertTrue(store.all.isEmpty)
         XCTAssertFalse(store.ignoredIDs.contains("A"))

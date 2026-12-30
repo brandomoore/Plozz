@@ -18,7 +18,6 @@ final class TopShelfContentBuilderTests: XCTestCase {
             item.title = "\(user) movie"
             var shelf = snapshot(item: item)
             shelf.authorizationID = UUID()
-            // Even the same Plozz profile may have different settings on each OS user.
             shelf.displayOwner = Data("shared profile".utf8)
             try files(user).save(shelf)
         }

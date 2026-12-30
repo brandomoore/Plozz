@@ -293,8 +293,8 @@ final class ExtendedArtworkBitmapTests: XCTestCase {
                 add(attachment)
             }
         }
-        // Blurred pixels vary slightly between the CGContext and UIImage paths.
-        // Apply the existing bitmap mean-error budget to the reflection alone.
+        // CGContext and UIImage can produce slightly different pixel values when blurring
+        // the same reflection.
         XCTAssertLessThanOrEqual(reflectionMean, 0.8)
     }
 

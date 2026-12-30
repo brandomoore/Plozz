@@ -1,15 +1,6 @@
 import XCTest
 @testable import CoreModels
 
-/// Tests for ``CrossServerSourceResolver`` — the detail-page discovery that finds
-/// a title's twins on the household's *other* servers and returns the unified
-/// per-server picker sources.
-///
-/// The regression these guard is "Problem B": a title stored under a **different
-/// name** on another server (localised title, edition/year annotation) must still
-/// collapse into the picker because it shares a strong external id. Discovery goes
-/// through free-text search, so the fix both (a) widens the query with a
-/// normalized title and (b) matches the hits back by provider IDs.
 final class CrossServerSourceResolverTests: XCTestCase {
     private let plexAccount = "acct-plex"
     private let jellyAccount = "acct-jelly"
@@ -48,10 +39,6 @@ final class CrossServerSourceResolverTests: XCTestCase {
     }
 
     func testSearchQueriesIncludesOriginalTitle() {
-        // The foreign-film case: Jellyfin shows the Spanish title, but records the
-        // English original. The original must be one of the queries (most-specific
-        // first, after the raw display title) so the English-titled copy on another
-        // server is actually returned by search.
         let item = MediaItem(
             id: "x", title: "Turbulencia en la oficina",
             originalTitle: "Office Turbulence", kind: .movie, productionYear: 2018
@@ -64,7 +51,6 @@ final class CrossServerSourceResolverTests: XCTestCase {
     }
 
     func testSearchQueriesDeduplicatesOriginalEqualToTitle() {
-        // When originalTitle matches the display title there's nothing extra to add.
         let item = MediaItem(
             id: "x", title: "Dune", originalTitle: "Dune", kind: .movie, productionYear: 2021
         )
@@ -269,14 +255,10 @@ final class CrossServerSourceResolverTests: XCTestCase {
     }
 
     func testResolvesDifferentlyTitledMovieAcrossServersByProviderID() async {
-        // User opened the Jellyfin movie "Amélie"; Plex stores the same film under
-        // its French release title. They share a TMDb id, so the picker must list
-        // both servers even though neither raw-title search would find the other.
         let primary = MediaItem(
             id: "jf-amelie", title: "Amélie", kind: .movie, productionYear: 2001,
             providerIDs: ["Tmdb": "194"], sourceAccountID: jellyAccount
         )
-        // Plex only matches when searched by the *normalized* title token ("amelie").
         let plexCopy = MediaItem(
             id: "plex-amelie", title: "Le Fabuleux Destin d'Amélie Poulain",
             kind: .movie, productionYear: 2001, providerIDs: ["Tmdb": "194"]
@@ -287,7 +269,6 @@ final class CrossServerSourceResolverTests: XCTestCase {
             otherAccountIDs: [plexAccount],
             search: { accountID, query in
                 guard accountID == self.plexAccount else { return [] }
-                // Server stores the French title; only the normalized "amelie" hits.
                 return query == "amelie" ? [plexCopy] : []
             },
             serverInfo: serverInfo
@@ -302,8 +283,6 @@ final class CrossServerSourceResolverTests: XCTestCase {
     }
 
     func testResolvesSeriesAcrossServersDespiteDifferentTitles() async {
-        // Series get NO title identity, so this can only work via the shared id —
-        // exactly the provider-ID match the picker depends on.
         let primary = MediaItem(
             id: "plex-op", title: "One Piece", kind: .series, productionYear: 1999,
             providerIDs: ["Tvdb": "81797"], sourceAccountID: plexAccount
@@ -325,8 +304,6 @@ final class CrossServerSourceResolverTests: XCTestCase {
     }
 
     func testDoesNotAttachUnrelatedSameNameHit() async {
-        // Widening the query must not attach a different title that merely shares a
-        // name: no shared external id (and series have no title identity) ⇒ no merge.
         let primary = MediaItem(
             id: "plex-op", title: "One Piece", kind: .series, productionYear: 1999,
             providerIDs: ["Tvdb": "81797"], sourceAccountID: plexAccount
@@ -352,11 +329,6 @@ final class CrossServerSourceResolverTests: XCTestCase {
     // MARK: resolve — foreign film discovered via original title
 
     func testResolvesForeignTitledMovieViaOriginalTitle() async {
-        // Problem B's real case: the user opens the Jellyfin movie shown as the
-        // Spanish "Turbulencia en la oficina"; Plex stores the same film under its
-        // English title. No display-title search would ever cross the language gap —
-        // only the *original title* query ("Office Turbulence") returns the Plex
-        // copy, which then matches the primary by TMDb id and yields the picker.
         let primary = MediaItem(
             id: "jf-turb", title: "Turbulencia en la oficina",
             originalTitle: "Office Turbulence", kind: .movie, productionYear: 2018,
@@ -372,8 +344,6 @@ final class CrossServerSourceResolverTests: XCTestCase {
             otherAccountIDs: [plexAccount],
             search: { accountID, query in
                 guard accountID == self.plexAccount else { return [] }
-                // Plex only knows the English title — reachable solely by the
-                // original-title query (raw or normalized form).
                 return query.caseInsensitiveCompare("Office Turbulence") == .orderedSame
                     ? [plexCopy] : []
             },
@@ -401,8 +371,6 @@ final class CrossServerSourceResolverTests: XCTestCase {
     }
 
     func testDedupesRawAndNormalizedHitsWithinAnAccount() async {
-        // When raw and normalized queries both return the same hit, the source list
-        // must not double-count it.
         let primary = MediaItem(
             id: "jf-m", title: "WALL-E", kind: .movie, productionYear: 2008,
             providerIDs: ["Tmdb": "10681"], sourceAccountID: jellyAccount
@@ -415,7 +383,6 @@ final class CrossServerSourceResolverTests: XCTestCase {
         let sources = await CrossServerSourceResolver.resolve(
             primary: primary,
             otherAccountIDs: [plexAccount],
-            // Returns the hit for every query (raw "WALL-E" and normalized "wall e").
             search: { accountID, _ in accountID == self.plexAccount ? [plexCopy] : [] },
             serverInfo: serverInfo
         )

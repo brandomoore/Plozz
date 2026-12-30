@@ -127,7 +127,6 @@ private final class PreparingFileSystem: MediaTransportPreparationWarmingFileSys
             prepared.append(source)
             return prepared.count == 1
         }
-        // Deliberately cancellation-insensitive to exercise late-open draining.
         if first { await afterOpenGate?.wait() }
         return MediaTransportSourceLease(source: preparedByteSource ?? source)
     }
@@ -971,8 +970,6 @@ final class PreparationTests: XCTestCase {
             XCTAssertEqual(position, 0)
             XCTAssertTrue(source.finishedReadCounts.isEmpty)
             await captured.record(borrowed)
-            // Mirrors a transport reader that owns a lease around the borrowed
-            // source and closes that reader at the end of its header probe.
             let readerLease = MediaTransportSourceLease(source: borrowed)
             let reader = try XCTUnwrap(readerLease.makeCursor())
             let bytes = try await reader.read(at: 1, length: 2)
@@ -1275,7 +1272,6 @@ final class PreparationTests: XCTestCase {
             XCTFail("cancelled preparation succeeded")
         } catch {}
         gate.open()
-        // Replacement waits for the cancelled worker to finish before proceeding.
         let replacement = try await f.resolver.prepare(f.locator)
         XCTAssertEqual(fileSystem.preparedSources.count, 1)
         XCTAssertEqual(f.admission.count, 0)

@@ -229,7 +229,6 @@ final class SetupPickerHostedTests: XCTestCase {
                 for row in [0, 1, 0] {
                     probe.requested = row
                     try await waitUntil { probe.focused == row && probe.frames.count == 2 }
-                    // Focus state changes before the native material transition finishes.
                     try await Task.sleep(for: .milliseconds(650))
                     let focus = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem)
                     let focusedFrame = try XCTUnwrap(NavigationRowFocusRequester.frame(of: focus, relativeTo: window))

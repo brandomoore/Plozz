@@ -56,8 +56,6 @@ final class ControlsAutoHidePolicyTests: XCTestCase {
     // MARK: hideDate — playback grace and input floors
 
     func testLongLoadHidesOneSecondAfterLoadFinishes() {
-        // Load took much longer than the 4s input floor: the input floor is
-        // already in the past, so hide is gated by loadDone + 1s.
         let inputAt = Date()
         let loadDoneAt = inputAt.addingTimeInterval(10) // 10s load
         let hideAt = ControlsAutoHidePolicy.hideDate(loadDoneAt: loadDoneAt, inputAt: inputAt)
@@ -67,8 +65,6 @@ final class ControlsAutoHidePolicyTests: XCTestCase {
     }
 
     func testShortLoadHonorsFourSecondInputFloor() {
-        // Load finished almost immediately: the 4s-since-input floor dominates so
-        // the controls the viewer summoned stay for the full 4s.
         let inputAt = Date()
         let loadDoneAt = inputAt.addingTimeInterval(0.2) // near-instant load
         let hideAt = ControlsAutoHidePolicy.hideDate(loadDoneAt: loadDoneAt, inputAt: inputAt)
@@ -97,7 +93,6 @@ final class ControlsAutoHidePolicyTests: XCTestCase {
     }
 
     func testFloorsExactlyAtCrossover() {
-        // load+1 == input+4 when the load took exactly 3s.
         let inputAt = Date()
         let loadDoneAt = inputAt.addingTimeInterval(3.0)
         let hideAt = ControlsAutoHidePolicy.hideDate(loadDoneAt: loadDoneAt, inputAt: inputAt)
@@ -105,8 +100,6 @@ final class ControlsAutoHidePolicyTests: XCTestCase {
     }
 
     func testInfoCardHoldsALongerInputFloor() {
-        // The Info card is read, not operated, so the floor is longer than the 4s
-        // that suits a row of buttons.
         let inputAt = Date()
         let loadDoneAt = inputAt.addingTimeInterval(0.2) // near-instant load
         let hideAt = ControlsAutoHidePolicy.hideDate(
@@ -120,8 +113,6 @@ final class ControlsAutoHidePolicyTests: XCTestCase {
     }
 
     func testInfoCardFloorStillLosesToASlowLoad() {
-        // The card extends the INPUT floor only; a load that finishes even later
-        // still governs, exactly as for the transport.
         let inputAt = Date()
         let loadDoneAt = inputAt.addingTimeInterval(20)
         let hideAt = ControlsAutoHidePolicy.hideDate(
@@ -132,7 +123,6 @@ final class ControlsAutoHidePolicyTests: XCTestCase {
     }
 
     func testDefaultFloorIsUnchangedWithoutTheInfoCard() {
-        // Regression guard: adding the card's floor must not move the normal one.
         let inputAt = Date()
         let loadDoneAt = inputAt.addingTimeInterval(0.2)
         XCTAssertEqual(

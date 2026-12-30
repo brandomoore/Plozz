@@ -155,7 +155,6 @@ final class CardPerformanceTests: XCTestCase {
             controller.didMove(toParent: container)
             window.layoutIfNeeded()
             try await CardPerformanceTests.waitUntil { self.probe.cardInputs > 0 && controller.view.window != nil }
-            // Settle async artwork and focus before measuring the warm workload.
             try await Task.sleep(for: .milliseconds(500))
         }
 

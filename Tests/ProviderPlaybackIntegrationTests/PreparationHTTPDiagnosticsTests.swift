@@ -140,7 +140,6 @@ final class PreparationHTTPDiagnosticsTests: XCTestCase {
     private func fixture(
         _ kind: ProviderKind, inventory: LoopbackHTTPServer.Response
     ) async throws -> (any MediaProvider, LoopbackHTTPServer) {
-        // Separate fixtures must not inherit the shared coordinator's per-server backoff.
         let serverID = UUID().uuidString
         let item = #"{"Id":"private-item","Name":"private-title","Type":"Movie","Etag":"v1"}"#
         let server = try LoopbackHTTPServer { request in

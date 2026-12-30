@@ -65,11 +65,11 @@ private actor LatestShelfHTTP: HTTPClient {
             guard let limit = query["Limit"].flatMap(Int.init),
                   let parent = query["ParentId"], let number = Int(parent) else { throw AppError.invalidResponse }
             limitsByParent[parent, default: []].append(limit)
-            // This grouped feed takes a limit, not a cursor. The same show also appears in the second view.
             let ids: [Int]
             if parent == "1", denseSeason {
-                // Jellyfin 10.10.7 groups up to 5 * Limit raw records. The oldest
-                // show follows 3,000 episodes from one series.
+                // Jellyfin 10.10.7 groups at most five times the requested limit in
+                // raw records, so 3,000 episodes of one show can crowd out the next
+                // show.
                 ids = limit * 5 <= 3_000 ? [1000] : [1000, 1001]
             } else if parent == "1", query["IncludeItemTypes"] == "Movie,Series,Season,Episode,Video" {
                 ids = regroups && limit < 650 ? [900] + Array(1001..<1650) : Array(1000..<1650)

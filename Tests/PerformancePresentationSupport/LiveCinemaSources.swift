@@ -63,8 +63,6 @@ final class LiveCinemaSources {
                       preview || mediaSourceID == nil || locator.mediaSourceID == mediaSourceID
                 else { throw Failure.identity }
             case .networkFile(let locator):
-                // Shares may fold a file's ID into the logical movie for watch state.
-                // The network locator must still name the exact approved file.
                 let fileID = preview ? item.id : featureID
                 guard account.server.provider == .mediaShare, locator.accountID == account.id,
                       locator.sourceID == account.id, locator.credentialRevision == account.credentialRevision,
@@ -181,7 +179,6 @@ final class LiveCinemaSources {
                 if id == account.id { Task { @MainActor in self?.scanFinished = true } }
             }
             await runtime?.configure(reporter: reporter)
-            // Explicitly scan this approved movie root only; leave automatic work paused.
             await share.rescan()
             let deadline = ContinuousClock.now + .seconds(45)
             while !scanFinished, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(100)) }

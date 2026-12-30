@@ -27,7 +27,6 @@ final class ManualServerConnectionTests: XCTestCase {
                 let validator = ServerValidator(
                     provider: provider, http: URLSessionHTTPClient(session: session)
                 )
-                // The path chooses the URLProtocol error without shared mutable state.
                 for address in ["fixture.invalid:8096", "http://fixture.invalid:8096"] {
                     do {
                         let server = try await validator.resolveManualAddress("\(address)/\(code.rawValue)")

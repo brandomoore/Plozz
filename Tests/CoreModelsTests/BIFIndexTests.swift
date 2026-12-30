@@ -4,10 +4,6 @@ import XCTest
 final class BIFIndexTests: XCTestCase {
     // MARK: Synthetic BIF builder
 
-    /// Builds a minimal but spec-correct BIF blob from a list of frame payloads
-    /// at a fixed `separationMs` interval, so the parser can be exercised without
-    /// a live Plex server. Entry timestamps default to the sequential `0, 1, 2, …`
-    /// (the evenly-spaced case).
     private func makeBIF(separationMs: UInt32, frames: [[UInt8]]) -> Data {
         makeBIF(
             separationMs: separationMs,
@@ -16,9 +12,6 @@ final class BIFIndexTests: XCTestCase {
         )
     }
 
-    /// Builds a BIF blob with explicit per-entry timestamps, so tests can model
-    /// servers (like Plex) that stride their index timestamps by more than one —
-    /// where a frame's real time is `timestamp × separationMs`, not `i × separationMs`.
     private func makeBIF(separationMs: UInt32, frames: [[UInt8]], timestamps: [UInt32]) -> Data {
         precondition(frames.count == timestamps.count, "one timestamp per frame")
         var data = [UInt8]()
@@ -29,15 +22,12 @@ final class BIFIndexTests: XCTestCase {
             bytes.append(UInt8((value >> 24) & 0xFF))
         }
 
-        // Header (64 bytes): magic + version + count + separation + reserved.
         data.append(contentsOf: BIFIndex.magic)
         appendU32(0, into: &data)                       // version
         appendU32(UInt32(frames.count), into: &data)    // number of frames
         appendU32(separationMs, into: &data)            // framewise separation
         data.append(contentsOf: [UInt8](repeating: 0, count: 64 - data.count))
 
-        // Index: N + 1 entries of [timestamp][absolute offset]. First frame sits
-        // right after the index; each subsequent offset advances by frame length.
         let indexEntries = frames.count + 1
         var offset = 64 + indexEntries * 8
         var index = [UInt8]()
@@ -46,7 +36,6 @@ final class BIFIndexTests: XCTestCase {
             appendU32(UInt32(offset), into: &index)
             offset += frame.count
         }
-        // End-of-data sentinel: timestamp 0xFFFFFFFF, offset = EOF.
         appendU32(0xFFFF_FFFF, into: &index)
         appendU32(UInt32(offset), into: &index)
 
@@ -67,7 +56,6 @@ final class BIFIndexTests: XCTestCase {
         XCTAssertEqual(index.framewiseSeparationMs, 5000)
         XCTAssertEqual(index.frames.count, 3)
 
-        // Frame 0 starts right after the 4-entry (N+1) index.
         let firstOffset = 64 + 4 * 8
         XCTAssertEqual(index.frames[0].offset, firstOffset)
         XCTAssertEqual(index.frames[0].length, 3)
@@ -75,7 +63,6 @@ final class BIFIndexTests: XCTestCase {
         XCTAssertEqual(index.frames[2].length, 4)
         XCTAssertEqual(index.frames.map(\.timestampMs), [0, 5000, 10000])
 
-        // The sliced bytes must match the payloads we packed in.
         XCTAssertEqual([UInt8](data.subdata(in: index.frames[0].range)), f0)
         XCTAssertEqual([UInt8](data.subdata(in: index.frames[1].range)), f1)
         XCTAssertEqual([UInt8](data.subdata(in: index.frames[2].range)), f2)
@@ -89,18 +76,13 @@ final class BIFIndexTests: XCTestCase {
         XCTAssertEqual(index.frameIndex(forSeconds: 9.9), 0)
         XCTAssertEqual(index.frameIndex(forSeconds: 10), 1)
         XCTAssertEqual(index.frameIndex(forSeconds: 25), 2)
-        // Past the end clamps to the last frame.
         XCTAssertEqual(index.frameIndex(forSeconds: 9_999), 4)
-        // Negative positions clamp to the first frame.
         XCTAssertEqual(index.frameIndex(forSeconds: -5), 0)
     }
 
     func testStridedTimestampsMapByRealTimeNotIndex() throws {
-        // A Plex-style file: the header separation is a 1000 ms multiplier, but the
-        // per-entry timestamps stride by 2, so the *real* interval is 2000 ms. The
-        // old `i × separation` math assumed a 1000 ms interval and ran the preview
-        // clock twice as fast — making the final frame appear at the movie's
-        // midpoint. Frame i now covers `(2i) × 1000` ms.
+        // Plex can use a 1000 ms BIF multiplier with timestamps two units apart, giving a
+        // frame every two seconds.
         let frames = (0..<6).map { [UInt8(0x20 + $0)] }
         let timestamps = (0..<6).map { UInt32($0 * 2) }
         let index = try XCTUnwrap(
@@ -109,13 +91,11 @@ final class BIFIndexTests: XCTestCase {
 
         XCTAssertEqual(index.frames.map(\.timestampMs), [0, 2000, 4000, 6000, 8000, 10000])
 
-        // 0 s → frame 0; 5 s → the frame at 4 s (index 2); 10 s → the last frame.
         XCTAssertEqual(index.frameIndex(forSeconds: 0), 0)
         XCTAssertEqual(index.frameIndex(forSeconds: 1.9), 0)
         XCTAssertEqual(index.frameIndex(forSeconds: 2), 1)
         XCTAssertEqual(index.frameIndex(forSeconds: 5), 2)
         XCTAssertEqual(index.frameIndex(forSeconds: 10), 5)
-        // The midpoint of the clip stays at the middle frame, not the credits.
         XCTAssertEqual(index.frameIndex(forSeconds: 5), 2)
     }
 

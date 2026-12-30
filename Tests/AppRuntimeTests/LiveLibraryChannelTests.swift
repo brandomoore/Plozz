@@ -101,7 +101,8 @@ extension LiveHomeContentTests {
         }
         let scenario = "channels-live-\(label)"
         if kinds == [.silo] {
-            // Native Silo needs one detail read per file. Do not burst six full scans at the server.
+            // Native Silo needs a detail request per file, so six concurrent scans
+            // would flood the server.
             let (service, generation) = try await generate()
             print("Silo single live generation: \(generation)")
             try audit(service, label, eligible: try XCTUnwrap(generation["eligible"]))

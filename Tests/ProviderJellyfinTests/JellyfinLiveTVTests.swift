@@ -217,8 +217,6 @@ final class JellyfinLiveTVTests: XCTestCase {
     }
 
     func testEmbyAuthorizedNativeLineupTunesWithoutGuideOrAdministrativeDiscovery() async throws {
-        // Independent Emby-shaped fixture: numeric item identity and already-open
-        // live source, not a relabeled Jellyfin RequiresOpening fixture.
         let http = LiveTVFixtureHTTP([
             "/LiveTv/Info": [.init(json: #"{"IsEnabled":true,"EnabledUsers":["fixture-user"]}"#)],
             "/LiveTv/Channels": [.init(json: """
@@ -266,7 +264,6 @@ final class JellyfinLiveTVTests: XCTestCase {
     }
 
     func testEmbyExplicitEntitlementResponseIsNotPermissionDeniedOrUnconfigured() async throws {
-        // Protocol error fixture, not evidence that every Emby version returns 402.
         let http = LiveTVFixtureHTTP(["/LiveTv/Info": [.init(status: 402)]])
         let availability = try await provider(http, kind: .emby).liveTVAvailability()
         XCTAssertEqual(availability.status, .subscriptionRequired)

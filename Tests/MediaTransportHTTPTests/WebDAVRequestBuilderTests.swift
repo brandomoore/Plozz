@@ -19,9 +19,6 @@ final class WebDAVRequestBuilderTests: XCTestCase {
     }
 
     func testPropfindNeverEncodesDepthInfinity() {
-        // `PropfindDepth` only has `.zero`/`.one` cases — this is a
-        // compile-time guarantee, not a runtime one, but assert the two
-        // known cases produce exactly "0"/"1" and nothing else sneaks in.
         XCTAssertEqual(PropfindDepth.zero.rawValue, "0")
         XCTAssertEqual(PropfindDepth.one.rawValue, "1")
     }
@@ -66,8 +63,6 @@ final class WebDAVPathPolicyTests: XCTestCase {
     }
 
     func testNormalizedPathRejectsPercentEncodedDotDotSegment() {
-        // "%2e%2e" decodes to ".." — must be caught post-decode, not
-        // bypassable by encoding the traversal segment.
         XCTAssertNil(WebDAVPathPolicy.normalizedPath("/dav/%2e%2e/etc/passwd"))
     }
 
@@ -149,8 +144,6 @@ final class WebDAVPathPolicyTests: XCTestCase {
     }
 
     func testResolveRootEscapeViaAbsolutePathRejected() {
-        // Same origin, but the absolute-path href points *above* the
-        // configured root — must be rejected, not silently clamped.
         XCTAssertThrowsError(try WebDAVPathPolicy.resolve(href: "/etc/passwd", root: root, requestPath: "/dav/movies"))
     }
 
@@ -165,8 +158,6 @@ final class WebDAVPathPolicyTests: XCTestCase {
     }
 
     func testResolveSiblingOutsideRootRejected() {
-        // "/dav/tv" is a real, well-formed path, but it's not under
-        // "/dav/movies" — must be rejected as escaping the configured root.
         XCTAssertThrowsError(
             try WebDAVPathPolicy.resolve(
                 href: "/dav/tv/Show/",

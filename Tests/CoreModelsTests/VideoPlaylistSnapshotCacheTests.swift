@@ -43,7 +43,6 @@ final class VideoPlaylistSnapshotCacheTests: XCTestCase {
             _ = try await cancelled.value
             XCTFail("A canceled viewer must not observe a completed refresh")
         } catch is CancellationError {
-            // Expected.
         }
 
         let cached = try await cache.snapshot(key: "library", refresh: false) {
