@@ -137,6 +137,16 @@ public actor SimklWatchlistDestination:
         to binding: WatchlistDestinationBinding,
         expectedReconciliationScope: String
     ) async throws {
+        _ = try await applyReportingMembership(
+            desiredState, to: binding, expectedReconciliationScope: expectedReconciliationScope
+        )
+    }
+
+    public func applyReportingMembership(
+        _ desiredState: WatchlistDesiredState,
+        to binding: WatchlistDestinationBinding,
+        expectedReconciliationScope: String
+    ) async throws -> WatchlistApplyOutcome {
         let generation = tokenStore.authorizationGeneration
         guard binding.destinationID == id,
               let parsed = Self.parse(binding.opaqueValue) else {
@@ -149,7 +159,7 @@ public actor SimklWatchlistDestination:
         guard !ids.isEmpty else { throw WatchlistDestinationError.permanent }
         let entry = SimklListMutationEntry(
             ids: ids,
-            to: desiredState == .present ? "plantowatch" : nil
+            to: desiredState == .present ? SimklWatchlistStatus.planToWatch : nil
         )
         let body = parsed.kind == .movie
             ? SimklListMutationBody(movies: [entry], shows: nil)
@@ -162,11 +172,21 @@ public actor SimklWatchlistDestination:
                   tokenStore.authorizationGeneration == generation else { throw AppError.unauthorized }
         }
         do {
-            if desiredState == .present {
+            let current = try await client.watchlistStatus(
+                ids: ids, isMovie: parsed.kind == .movie, accessToken: token, validate: validate
+            )
+            let isPlanned = current.list == SimklWatchlistStatus.planToWatch
+            switch desiredState {
+            case .present:
+                // Adding would move a title out of Watching, Completed, On Hold or Dropped.
+                if current.list != nil { return isPlanned ? .confirmed : .preservedNonMember }
                 try await client.addToList(body: body, accessToken: token, validate: validate)
-            } else {
-                try await client.removeFromList(body: body, accessToken: token, validate: validate)
+            case .absent:
+                guard isPlanned else { return .confirmed }
+                guard current.lastWatchedAt == nil else { return .preservedNonMember }
+                try await client.removeFromLibrary(body: body, accessToken: token, validate: validate)
             }
+            return .confirmed
         } catch AppError.unauthorized {
             throw WatchlistDestinationError.authenticationRequired
         } catch AppError.rateLimited(let retryAfter) {

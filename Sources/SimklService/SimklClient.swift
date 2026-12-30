@@ -193,14 +193,29 @@ struct SimklClient: Sendable {
         _ = try await send(endpoint, validate: validate)
     }
 
-    func removeFromList(
+    func watchlistStatus(
+        ids: SimklIDs, isMovie: Bool, accessToken: String,
+        validate: @escaping @Sendable () async throws -> Void = {}
+    ) async throws -> SimklWatchlistStatus {
+        let endpoint = try Endpoint(
+            method: .post,
+            path: "/sync/watched",
+            headers: headers(accessToken: accessToken)
+        ).jsonBody([SimklStatusLookup(ids: ids, type: isMovie ? "movie" : "show")])
+        let statuses = try await decode([SimklWatchlistStatus].self, endpoint: endpoint, validate: validate)
+        guard statuses.count == 1 else { throw AppError.invalidResponse }
+        return statuses[0]
+    }
+
+    /// Deletes the title's watch history as well as its list entry.
+    func removeFromLibrary(
         body: SimklListMutationBody,
         accessToken: String,
         validate: @escaping @Sendable () async throws -> Void = {}
     ) async throws {
         let endpoint = try Endpoint(
             method: .post,
-            path: "/sync/remove-from-list",
+            path: "/sync/history/remove",
             headers: headers(accessToken: accessToken)
         ).jsonBody(body)
         _ = try await send(endpoint, validate: validate)

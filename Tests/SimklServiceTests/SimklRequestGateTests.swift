@@ -57,8 +57,10 @@ final class SimklRequestGateTests: XCTestCase {
                 }
             })
             let http = RecordingHTTPClient()
-            http.stubEmpty(pathSuffix: "/sync/add-to-list")
-            http.stubEmpty(pathSuffix: "/sync/remove-from-list")
+            http.stub(
+                pathSuffix: "/sync/watched",
+                json: #"[{"result":true,"list":"plantowatch","last_watched_at":null}]"#
+            )
             let destination = SimklWatchlistDestination(
                 client: .init(config: .init(clientID: "fixture"), http: http, gate: gate), tokenStore: tokens
             )
@@ -73,7 +75,7 @@ final class SimklRequestGateTests: XCTestCase {
             } catch {
                 XCTAssertEqual(error as? WatchlistDestinationError, .authenticationRequired)
             }
-            XCTAssertEqual(http.sent.count, 1, "Only the first, authorized write may reach HTTP")
+            XCTAssertEqual(http.sent.count, 1, "Only the first, authorized request may reach HTTP")
         }
     }
 

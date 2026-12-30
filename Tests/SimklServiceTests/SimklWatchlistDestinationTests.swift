@@ -272,8 +272,13 @@ final class SimklWatchlistDestinationTests: XCTestCase {
             opaqueValue: "movie|imdb|tt1160419"
         ))
 
+        http.stub(pathSuffix: "/sync/watched", json: Self.status(list: nil))
         try await destination.apply(.present, to: binding)
 
+        let lookup = try XCTUnwrap(http.sent.first)
+        XCTAssertTrue(lookup.path.hasSuffix("/sync/watched"))
+        let items = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(lookup.body)) as? [[String: Any]])
+        XCTAssertEqual(items.first?["type"] as? String, "movie")
         let sent = try XCTUnwrap(http.sent.last)
         XCTAssertTrue(sent.path.hasSuffix("/sync/add-to-list"))
         let movies = try XCTUnwrap(sent.json?["movies"] as? [[String: Any]])
@@ -285,23 +290,67 @@ final class SimklWatchlistDestinationTests: XCTestCase {
         XCTAssertNil(sent.json?["shows"])
     }
 
-    func testRemovingUsesRemoveFromListAndSendsNoTargetList() async throws {
+    private static func status(list: String?, lastWatchedAt: String? = nil) -> String {
+        let quoted = { (value: String?) in value.map { "\"\($0)\"" } ?? "null" }
+        return "[{\"result\":\(list != nil),\"list\":\(quoted(list)),\"last_watched_at\":\(quoted(lastWatchedAt))}]"
+    }
+
+    private func outcome(
+        _ desiredState: WatchlistDesiredState, status: String
+    ) async throws -> (WatchlistApplyOutcome, [RecordingHTTPClient.Sent]) {
         let http = RecordingHTTPClient()
-        http.stubEmpty(pathSuffix: "/sync/remove-from-list", status: 200)
+        http.stub(pathSuffix: "/sync/watched", json: status)
+        http.stubEmpty(pathSuffix: "/sync/add-to-list")
+        http.stubEmpty(pathSuffix: "/sync/history/remove")
         let destination = makeDestination(http: http)
         let binding = try XCTUnwrap(WatchlistDestinationBinding(
-            destinationID: WatchlistDestinationID(rawValue: "simkl")!,
-            opaqueValue: "series|tvdb|371980"
+            destinationID: destination.id, opaqueValue: "series|tvdb|371980"
         ))
+        let outcome = try await destination.applyReportingMembership(
+            desiredState, to: binding, expectedReconciliationScope: destination.reconciliationScope
+        )
+        return (outcome, http.sent)
+    }
 
-        try await destination.apply(.absent, to: binding)
+    func testRemovingAnUnwatchedPlannedTitleRemovesOnlyThatTitle() async throws {
+        let (outcome, sent) = try await outcome(.absent, status: Self.status(list: "plantowatch"))
+        XCTAssertEqual(outcome, .confirmed)
+        let removal = try XCTUnwrap(sent.last)
+        XCTAssertTrue(removal.path.hasSuffix("/sync/history/remove"))
+        let shows = try XCTUnwrap(removal.json?["shows"] as? [[String: Any]])
+        XCTAssertEqual(shows.count, 1)
+        XCTAssertNil(shows[0]["to"])
+        XCTAssertEqual((shows[0]["ids"] as? [String: Any])?["tvdb"] as? Int, 371980)
+    }
 
-        let sent = try XCTUnwrap(http.sent.last)
-        XCTAssertTrue(sent.path.hasSuffix("/sync/remove-from-list"))
-        let shows = try XCTUnwrap(sent.json?["shows"] as? [[String: Any]])
-        XCTAssertNil(shows[0]["to"], "removal targets no list")
-        let ids = try XCTUnwrap(shows[0]["ids"] as? [String: Any])
-        XCTAssertEqual(ids["tvdb"] as? Int, 371980)
+    func testWatchlistChangesNeverMoveOrDeleteStartedTitles() async throws {
+        for list in ["watching", "completed", "hold", "dropped"] {
+            let status = Self.status(list: list, lastWatchedAt: "2026-05-15T00:35:15Z")
+            let (removal, removalRequests) = try await outcome(.absent, status: status)
+            XCTAssertEqual(removal, .confirmed, list)
+            XCTAssertEqual(removalRequests.count, 1, "\(list): only the status lookup may be sent")
+            let (addition, additionRequests) = try await outcome(.present, status: status)
+            XCTAssertEqual(addition, .preservedNonMember, list)
+            XCTAssertEqual(additionRequests.count, 1, "\(list): only the status lookup may be sent")
+        }
+        let (rewatch, requests) = try await outcome(
+            .absent, status: Self.status(list: "plantowatch", lastWatchedAt: "2026-05-15T00:35:15Z")
+        )
+        XCTAssertEqual(rewatch, .preservedNonMember)
+        XCTAssertEqual(requests.count, 1, "Removing would delete the recorded watch")
+    }
+
+    func testUnclearStatusSendsNoWatchlistChange() async throws {
+        for status in ["[]", "[{}]", "null"] {
+            for state in [WatchlistDesiredState.present, .absent] {
+                do {
+                    _ = try await outcome(state, status: status)
+                    XCTFail("Expected \(status) to be retried")
+                } catch {
+                    XCTAssertEqual(error as? WatchlistDestinationError, .transient)
+                }
+            }
+        }
     }
 
     /// The same shape guard Trakt's destination applies: something that isn't

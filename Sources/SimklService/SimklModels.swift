@@ -191,6 +191,35 @@ struct SimklListMutationEntry: Encodable, Equatable {
     var to: String?
 }
 
+struct SimklStatusLookup: Encodable, Equatable {
+    var ids: SimklIDs
+    /// TMDB reuses IDs across movies and shows.
+    var type: String
+}
+
+struct SimklWatchlistStatus: Decodable, Equatable {
+    static let planToWatch = "plantowatch"
+
+    let list: String?
+    let lastWatchedAt: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case result, list
+        case lastWatchedAt = "last_watched_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guard container.contains(.result) else {
+            throw DecodingError.keyNotFound(CodingKeys.result, .init(
+                codingPath: container.codingPath, debugDescription: "Missing Simkl lookup result"
+            ))
+        }
+        list = try container.decodeIfPresent(String.self, forKey: .list)
+        lastWatchedAt = try container.decodeIfPresent(String.self, forKey: .lastWatchedAt)
+    }
+}
+
 struct SimklListMutationBody: Encodable, Equatable {
     var movies: [SimklListMutationEntry]?
     var shows: [SimklListMutationEntry]?
