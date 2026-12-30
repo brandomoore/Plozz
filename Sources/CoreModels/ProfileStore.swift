@@ -490,10 +490,7 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         )
         profile.avatarPhotoDeclined = false
         saveProfilesLocked([profile])
-        // Intentionally does *not* persist `activeProfileIDKey`: creating the
-        // default profile is not an explicit user pick. The active id is only
-        // stored when a system user actually selects a profile, so a fresh
-        // Apple TV user still gets the launch picker (no "remembered" selection).
+        // Creating the household default isn't a selection by this Apple TV user.
         if !defaultActiveAccountIDs.isEmpty {
             if let data = try? JSONEncoder().encode(defaultActiveAccountIDs) {
                 setSharedData(data, forKey: accountsKey(profile.id))
@@ -701,10 +698,8 @@ public final class ProfilesModel {
     public func forgetProfileUnlock(_ id: String) {
         unlockedProfileLocks[id] = nil
     }
-    /// Whether the current Apple TV system user already has a *stored* profile
-    /// pick (vs. the in-memory default). Drives the launch picker: with system
-    /// multi-user support, a user with no remembered pick still sees the picker
-    /// even though `activeProfile` resolves to a sensible default.
+    /// Distinguishes a stored selection from the in-memory fallback. Neither
+    /// grants access to a protected profile.
     public private(set) var hasRememberedSelection: Bool
     /// The household's Parental PIN, or `nil` when none is set.
     ///
@@ -785,8 +780,6 @@ public final class ProfilesModel {
         }
         self.legacyLocalParentalPIN = legacyPIN
         refreshAccountSelections()
-        // Intentionally does *not* persist a defaulted selection: leaving it
-        // unstored is what lets a fresh Apple TV system user get the picker.
         migrateLocalParentalPINIfNeeded()
     }
 

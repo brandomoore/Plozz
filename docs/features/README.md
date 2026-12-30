@@ -18,14 +18,15 @@ varies by device and build.
 | Media servers | Connect Plex, Jellyfin, Emby or Silo and choose which libraries to use |
 | Network shares | Browse files over SMB, WebDAV, NFS, SFTP, FTP or FTPS without a media server |
 | Music servers | Connect Navidrome, Subsonic or OpenSubsonic for music only, where enabled in development or TestFlight builds |
-| TV sources | Add M3U playlists, Xtream accounts and XMLTV guides in [Live TV](live-tv.md), use Plex, Jellyfin or Emby channels, or schedule channels from your library |
+| [TV sources](live-tv.md#tv-sources) | Add M3U playlists, Xtream accounts and XMLTV guides, or watch Plex, Jellyfin or Emby channels |
+| [Plozz Channels](live-tv.md#plozz-channels) | Generate a lineup automatically from your libraries or create custom channels |
 
 ## Personalize and manage Plozz
 
 | Feature | What people do |
 | --- | --- |
-| [Profiles](profiles.md) | Create, customize, protect and switch viewers; choose accounts and server users |
-| Sync & recovery | Restore profiles, preferences and supported connections with iCloud; resolve sign-in gaps |
+| [Profiles](profiles.md) | Choose a viewer, link server users and protect access. Apple TV remembers each system user's Plozz profile selection |
+| [Sync & Recovery](sync-and-recovery.md) | Keep profiles and most personal settings in sync through iCloud, set up another device or reconnect a missing account |
 | Settings | Find controls and manage preferences for the current viewer or household |
 | [Navigation](navigation.md) | Switch pages, choose a navigation style and arrange or rename shortcuts |
 | [Appearance](appearance.md) | Choose a theme, customize card style, size and progress, adjust Apple TV focus or change labels by screen |

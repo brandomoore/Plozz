@@ -1576,9 +1576,6 @@ public final class AppState {
         #endif
     }
 
-    /// Selects the tvOS system-user bridge when TVServices is available, so the
-    /// launch picker can honor each Apple TV user's remembered profile; falls
-    /// back to the app-owned no-op elsewhere (tests/previews/non-tvOS).
     private static func makeDefaultSystemBridge() -> SystemProfileBridging {
         #if canImport(TVServices)
         return TVSystemProfileBridge()
@@ -1785,10 +1782,7 @@ public final class AppState {
         startCloudSyncIfEnabled(deferForHome: HardwarePerformanceTier.resolve().isLegacy && isActiveProfileAuthorized)
     }
 
-    /// Whether the environment permits remembering the selected profile for the
-    /// current Apple TV system user (see `SystemProfileBridging`). Wired in
-    /// Phase 1: combined with `ProfilesModel.hasRememberedSelection`, it lets the
-    /// launch picker auto-skip for a system user who already chose a profile.
+    /// The system's preference-storage hint, not automatic sign-in authorization.
     public var mayRememberProfileSelection: Bool { systemBridge.mayRememberProfileSelection }
 
     public var lastServerStore: LastServerStoring { UserDefaultsLastServerStore() }

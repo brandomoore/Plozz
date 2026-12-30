@@ -32,8 +32,7 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(profiles.count, 1)
         XCTAssertEqual(profiles.first?.id, ProfileStore.defaultProfileID)
         XCTAssertEqual(profiles.first?.name, "Me")
-        // Migration creates the default profile but records no explicit pick,
-        // so a fresh Apple TV system user still gets the launch picker.
+        // Migration creates a profile without selecting it for this user.
         XCTAssertNil(store.activeProfileID())
         XCTAssertEqual(store.activeAccountIDs(forProfile: ProfileStore.defaultProfileID), ["a1"])
     }
@@ -794,8 +793,7 @@ final class ProfilesModelTests: XCTestCase {
 
     func testDefaultedSelectionIsNotRemembered() {
         let defaults = makeDefaults()
-        // Building a model without ever calling `select` must not persist a pick,
-        // so a fresh Apple TV system user still gets the launch picker.
+        // Relaunching must not turn the fallback into a stored selection.
         _ = ProfilesModel(store: ProfileStore(defaults: defaults))
         let relaunched = ProfilesModel(store: ProfileStore(defaults: defaults))
         XCTAssertFalse(relaunched.hasRememberedSelection)
