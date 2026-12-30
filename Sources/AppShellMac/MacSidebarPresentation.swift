@@ -59,10 +59,7 @@ final class MacSidebarPresentation {
     private(set) var isPeeking = false
     private(set) var isPinning = false
     private(set) var isDocked = false
-    fileprivate(set) var peekMounted = false {
-        didSet { if !peekMounted { peekCoversBack = false } }
-    }
-    fileprivate(set) var peekCoversBack = false
+    fileprivate(set) var peekMounted = false
     @ObservationIgnored private var atEdge = false
 
     func toggle(reduceMotion: Bool = false) {
@@ -385,6 +382,7 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     let showsSearch: Bool
     @Bindable var search: MacSearchState
     let prompt: LocalizedStringResource
+    var back: (() -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
     @Environment(\.macReduceTransparency) private var opaque
@@ -395,6 +393,23 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     func body(content: Content) -> some View {
         let width = presentation.width + 2 * MacSidebarPresentation.inset
         content
+            .overlay(alignment: direction == .leftToRight ? .topLeading : .topTrailing) {
+                if presentation.columns == .detailOnly, let back {
+                    // AppKit's toolbar is above the floating sidebar. Put collapsed Back in the page layer.
+                    Button("Back", systemImage: "chevron.backward", action: back)
+                        .labelStyle(.iconOnly)
+                        .modifier(MacHeroButton(.icon))
+                        .keyboardShortcut("[", modifiers: .command)
+                        .help("Back")
+                        .accessibilityIdentifier("browser-back")
+                        .allowsHitTesting(!presentation.peekMounted)
+                        .accessibilityHidden(presentation.peekMounted)
+                        .macContentScheme()
+                        .padding(direction == .leftToRight ? .leading : .trailing, controlsWidth + MacHeroButton.spacing)
+                        .frame(height: MacSidebarHeader.height)
+                        .ignoresSafeArea(.container, edges: .top)
+                }
+            }
             .overlay(alignment: direction == .leftToRight ? .leading : .trailing) {
                 if presentation.peekMounted && (presentation.columns == .detailOnly || presentation.isPinning) {
                     sidebar
@@ -463,11 +478,7 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
             revealed = visible
         } completion: {
             guard visible == revealed, visible == presentation.isPeeking else { return }
-            if visible {
-                presentation.peekCoversBack = true
-            } else {
-                presentation.peekMounted = false
-            }
+            if !visible { presentation.peekMounted = false }
         }
     }
 }
