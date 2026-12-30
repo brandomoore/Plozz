@@ -28,6 +28,9 @@ Plozz to show only what's saved on that device.
 3. Open **Downloads** to follow progress and play completed videos.
    Open a show to see saved episodes by season.
 
+The [Requests pane](seerr-requests.md#requests-and-downloads) looks similar,
+but it asks for missing content on the server instead of saving a local copy.
+
 ### Manage downloads
 
 - Use a download's menu to pause, resume, retry or remove it. Open a show

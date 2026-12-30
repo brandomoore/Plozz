@@ -1,34 +1,53 @@
 # Seerr Requests
 
-Request movies, shows or missing seasons through a connected Seerr account.
-You can browse [Discover in Search](search.md) without connecting Seerr.
+Ask Seerr to add a missing movie, show or season to your server.
+To save something you already have for offline viewing, use
+[Downloads](downloads-and-offline.md) instead.
 
 ## Sub-features
 
 - `seerr-connect` Connect Seerr for the active profile and choose request defaults where permitted.
 - `seerr-request` Request a missing title or select missing seasons of a show you already watch.
+- `seerr-episodes` Check for missing episodes on iPhone, iPad and Mac.
 - `seerr-status` Tell what's available, what you can request and what's already been requested.
 
 ## How to get to it (user POV)
 
-Connect during [profile setup](profiles.md#set-up-a-profile) when offered,
-or later under **Settings → Seerr**. Open a missing title from Search or
-Discover and use the request action on its [details](movie-and-show-details.md).
-For a playable show, open **Season Requests** beside the playback controls.
+Connect during [profile setup](profiles.md#set-up-a-profile) when offered
+or in **Settings → Seerr**. You can browse [Search and Discover](search.md)
+without Seerr. To request a missing title, open its
+[details](movie-and-show-details.md) and use the request button.
+
+### Requests and Downloads
+
+On iPhone, iPad and Mac, a show's **Season Requests** and **Downloads**
+buttons open separate panes with the same season and episode layout.
+
+- **Requests:** See what's available, missing or already requested.
+  Open a season to check for missing episodes. Request that season or
+  all eligible missing seasons. Progress here is for the server.
+- **Downloads:** Choose available episodes to save on this device.
+  Progress here is for your offline copy.
+
+On Apple TV, use the show's request menu to check status or request
+missing seasons. There's no offline Downloads pane.
 
 ## Driving it with Plozz
 
 Preconditions: Use a [test profile](README.md#live-test-setup) allowed to
-request a series with one available season and one missing season.
+request a show with one complete season and one missing season.
 
-Open **Season Requests**. The available season shouldn't be offered again.
-Request the missing season once. Check the account, show and season in
-Seerr, then reopen the show in Plozz and check the status. Without a
-connection, the viewer shouldn't be able to submit a request.
+Open the show's requests. Only the missing season should be requestable.
+On iPhone, iPad and Mac, open **Downloads** for the same show. Only the
+available season should be offered for download.
+
+In **Requests**, submit the missing season once. Check the account, show
+and season in Seerr, then reopen the show in Plozz and check the status.
+No local download should have started.
 
 ## Gotchas
 
 - Check the selected Seerr account and permissions before submitting. If
   the result is unclear, check Seerr before trying again.
-- **Requested** doesn't mean playable. [Downloads](downloads-and-offline.md) saves a local copy;
-  it doesn't send a request to Seerr.
+- **Requested** doesn't mean playable. A request may still be waiting for
+  approval or release.
