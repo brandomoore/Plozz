@@ -99,6 +99,11 @@ public enum MediaItemAction: String, CaseIterable, Sendable, Identifiable {
     /// they abandoned corrupts exactly the history that decides what to suggest
     /// next. This clears the resume point and leaves the watched state alone.
     case removeFromContinueWatching
+    /// Stop following the show this item belongs to: it leaves Continue Watching,
+    /// Next Up and Upcoming, and trackers that support Dropped are told.
+    case dropShow
+    /// Follow a dropped show again.
+    case undropShow
 
     public var id: String { rawValue }
 
@@ -170,6 +175,18 @@ public enum MediaItemAction: String, CaseIterable, Sendable, Identifiable {
                 defaultValue: "Remove from Continue Watching",
                 comment: "Context-menu action taking a title off the Continue Watching row without marking it watched."
             )
+        case .dropShow:
+            return LocalizedStringResource(
+                "mediaAction.dropShow",
+                defaultValue: "Drop Show",
+                comment: "Context-menu action for a show the viewer has stopped watching. It leaves Continue Watching and Upcoming but stays in the library."
+            )
+        case .undropShow:
+            return LocalizedStringResource(
+                "mediaAction.undropShow",
+                defaultValue: "Undrop Show",
+                comment: "Context-menu action that brings a dropped show back to Continue Watching and Upcoming."
+            )
         case .startDownload:
             return LocalizedStringResource(
                 "mediaAction.startDownload",
@@ -215,6 +232,8 @@ public enum MediaItemAction: String, CaseIterable, Sendable, Identifiable {
         case .resumeDownload: return "arrow.clockwise.circle"
         case .removeDownload: return "trash"
         case .removeFromContinueWatching: return "minus.circle"
+        case .dropShow: return "xmark.circle"
+        case .undropShow: return "arrow.counterclockwise.circle"
         }
     }
 
@@ -233,6 +252,12 @@ public enum MediaItemAction: String, CaseIterable, Sendable, Identifiable {
                 defaultValue: "In Watchlist",
                 comment: "Accessibility value for a title saved to Watchlist."
             )
+        case .undropShow:
+            return LocalizedStringResource(
+                "mediaAction.dropShow.selected",
+                defaultValue: "Dropped",
+                comment: "Accessibility value for a show the viewer has dropped."
+            )
         default:
             return nil
         }
@@ -247,7 +272,7 @@ public enum MediaItemAction: String, CaseIterable, Sendable, Identifiable {
         case .markWatched, .markUnwatched, .markWatchedUpToHere,
              .addToWatchlist, .removeFromWatchlist, .refreshMetadata,
              .startDownload, .pauseDownload, .resumeDownload, .removeDownload,
-             .removeFromContinueWatching:
+             .removeFromContinueWatching, .dropShow, .undropShow:
             return false
         }
     }
@@ -261,7 +286,7 @@ public enum MediaItemAction: String, CaseIterable, Sendable, Identifiable {
         case .goToSeason, .browseFiles, .markWatched, .markUnwatched, .markWatchedUpToHere,
              .addToWatchlist, .removeFromWatchlist, .refreshMetadata,
              .startDownload, .pauseDownload, .resumeDownload, .removeDownload,
-             .removeFromContinueWatching:
+             .removeFromContinueWatching, .dropShow, .undropShow:
             return false
         }
     }
@@ -275,7 +300,10 @@ public enum MediaItemAction: String, CaseIterable, Sendable, Identifiable {
     /// the one item on this menu worth a beat of separation from the entry above
     /// it: reaching for "Mark as Watched" and landing on it by accident is exactly
     /// the mistake the row's own accidents made people want this action for.
-    public var isSetApartInMenu: Bool { self == .removeFromContinueWatching }
+    /// Dropping a show changes Home the same way.
+    public var isSetApartInMenu: Bool {
+        self == .removeFromContinueWatching || self == .dropShow || self == .undropShow
+    }
 
     /// Whether the platform should style the action as destructive (red). No
     /// current watched-state action loses data irreversibly; this exists so a
@@ -303,7 +331,8 @@ public enum MediaItemAction: String, CaseIterable, Sendable, Identifiable {
             return true
         case .markWatchedUpToHere, .goToSeason, .goToMovie, .goToEpisode, .browseFiles,
              .refreshMetadata, .startDownload, .pauseDownload,
-             .resumeDownload, .removeDownload, .removeFromContinueWatching:
+             .resumeDownload, .removeDownload, .removeFromContinueWatching,
+             .dropShow, .undropShow:
             return false
         }
     }

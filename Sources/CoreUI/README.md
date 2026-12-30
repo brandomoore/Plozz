@@ -1568,6 +1568,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   palette-selected light/dark variant shared by the inline age and guidance panel.
   SharedRendering owns the mark, reader state, pages and review content for
   TV, mobile and Mac; each platform keeps its native navigation and reading controls.
+  The Ratings tile presents the viewer authorization captured on Select as the
+  sheet item, so the first render checks the same viewer that opened it.
   The inline mark retains its original 32 points on TV and 24 Dynamic Type-scaled
   points on mobile. TV uses a 1-point optical overlap of the transparent insets,
   keeping the visible mark close to its age; mobile retains its
@@ -1612,7 +1614,11 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   sections. About and Ratings sit beside each other when both have readable space;
   otherwise they stack. Side-by-side About and Ratings share top and bottom
   edges for multi-tile groups; stacked sections keep their natural height. Numeric scores use
-  individual equal-width tiles in one grid. Each icon-and-score pair is centered
+  individual equal-width tiles in one grid. Rate uses the same icon sizing and
+  value style as provider scores. Only a saved score has the Your rating caption.
+  A lone Rate tile stays in the standard grid at compact width so incoming
+  provider scores cannot replace its open editor.
+  Each icon-and-score pair is centered
   as a unit, with its source centered underneath
   and a consistent gap measured from the mark's visible edge. Rows start at the
   leading grid line. On TV, multiple ratings use up to two reading columns;
@@ -1633,8 +1639,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   The number of scores determines the preferred tile count per row. Without family
   guidance, four TV scores stay in one row when they fit. Larger score sets and
   four-score mobile grids retain their balanced-row preference.
-  About keeps its stable line cap when its surface grows to match
-  the adjacent ratings group. Missing summary content reserves no column.
+  On TV, About uses up to six lines for its natural synopsis height. When
+  Ratings makes the card taller, the synopsis uses the remaining space below
+  the title. MORE appears only when the full text still overflows.
+  Missing summary content reserves no column.
   About occupies one reading column instead of absorbing leftover space.
   Supporting sections are unboxed, with headings above vertically stacked facts.
   Release & Availability leads the lower sections, followed by Details, Crew
@@ -1681,7 +1689,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   protected score reveals the shared score group, never the surrounding facts.
   Missing sections leave no reserved grid cells. Cast rails lazily show the complete
   supplied cast on both platforms, without a separate More button or dialog,
-  and keep person navigation bound to the owning source. The shared
+  and keep person navigation bound to the owning source. On tvOS the cast
+  entry gate observes the full rail content, not the viewport: an offscreen
+  neighbor can receive focus before scrolling into view. The shared
   `MediaPersonCredit` presentation moves the first director to the front of the
   rail, retaining a single card for a director who also acts. All other credits
   keep their order: seven billed actors, featured crew, then remaining actors and crew.

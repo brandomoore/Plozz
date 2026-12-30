@@ -147,7 +147,12 @@ public struct MediaVersionDescriptor: Codable, Hashable, Sendable {
         compare(videoRange, Self.normalized(version.videoRange), weight: 200)
         compare(sourceQuality, Self.normalized(version.sourceQualityLabel), weight: 120)
         compare(videoCodec, Self.normalized(version.videoCodec), weight: 80)
-        compare(audioProfile, Self.normalizedAudioProfile(version), weight: 40)
+        let candidateAudio = Self.normalizedAudioProfile(version)
+        // Older choices stored the compact badge when no profile was supplied.
+        let legacyBadge = Self.normalized(version.audioProfile) == nil
+            && ((audioProfile == "5.1" && candidateAudio == "6.1")
+                || (audioProfile == "dts-hd" && candidateAudio == "dts-hd ma"))
+        compare(audioProfile, legacyBadge ? audioProfile : candidateAudio, weight: 40)
 
         return MatchEvaluation(
             score: score,

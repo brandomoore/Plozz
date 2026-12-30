@@ -14,11 +14,13 @@ public struct CastRowView: View {
     /// Leading inset for the title and first headshot. Detail pages pass the
     /// hero leading padding so the cast row aligns with the hero text above.
     private let leadingInset: CGFloat
+    private let topFocusClearance: CGFloat
     private let onFocusEntered: (() -> Void)?
 
     @Environment(\.plozzMetrics) private var metrics
     #if os(tvOS)
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.firstCardFocusRequest) private var firstCardFocusRequest
     @State private var castHasFocus = false
     @State private var lastFocusedCreditID: String?
 
@@ -35,11 +37,13 @@ public struct CastRowView: View {
         title: LocalizedStringResource? = "Cast",
         people: [MediaPerson],
         leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding,
+        topFocusClearance: CGFloat = 0,
         onFocusEntered: (() -> Void)? = nil
     ) {
         self.title = title
         self.credits = MediaPersonCredit.ordered(people)
         self.leadingInset = leadingInset
+        self.topFocusClearance = topFocusClearance
         self.onFocusEntered = onFocusEntered
     }
 
@@ -67,33 +71,39 @@ public struct CastRowView: View {
                             }
                             #if os(tvOS)
                             .disabled(entryID != nil && entryID != credit.id)
+                            .environment(\.firstCardFocusRequest, credit.id == credits.first?.id ? firstCardFocusRequest : nil)
                             #endif
                         }
                     }
                     .scrollTargetLayout()
+                    #if os(tvOS)
+                    // A lazy focus target can be outside the viewport until tvOS
+                    // scrolls it into view. Only leaving the content should gate entry.
+                    .background {
+                        NativeFocusRegionObserver(
+                            onFocusExited: { castHasFocus = false },
+                            onFocusEntered: { castHasFocus = true }
+                        )
+                    }
+                    #endif
                     // Keep the rail clipping (no `scrollClipDisabled`) so the focus
                     // engine holds the first/last card at its inset, and reserve room
                     // *inside* the clip for the focused card's lift + shadow. The
                     // negative outer padding restores the original 12/24 insets, so
                     // the row's height is unchanged — only the clip grows.
                     .padding(.vertical, metrics.railShadowClearance)
+                    .padding(.top, topFocusClearance)
                 }
                 .contentMargins(.leading, leadingInset, for: .scrollContent)
                 .contentMargins(.trailing, trailingInset, for: .scrollContent)
                 #if os(tvOS)
                 .ignoresSafeArea(.container, edges: .trailing)
-                .background {
-                    NativeFocusRegionObserver(
-                        onFocusExited: { castHasFocus = false },
-                        onFocusEntered: { castHasFocus = true }
-                    )
-                }
                 #endif
                 .fittingSpecialtyMediaRail(leadingInset: leadingInset, spacing: metrics.cardSpacing,
                                            horizontalContentMargins: leadingInset + trailingInset)
                 .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
                 .accessibilityIdentifier("detail-cast-rail")
-                .padding(.top, metrics.railClearanceOffset(for: PlozzTheme.Spacing.small))
+                .padding(.top, metrics.railClearanceOffset(for: PlozzTheme.Spacing.small) - topFocusClearance)
                 .padding(.bottom, metrics.railClearanceOffset(for: PlozzTheme.Spacing.large))
             }
         }

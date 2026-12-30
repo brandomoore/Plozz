@@ -23,7 +23,14 @@ struct EpisodeBreadcrumbFixture: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Button("Go to Episode") { path.append(model.provider.episode) }
+            Button(model.provider.movie ? "Go to Movie" : "Go to Episode") {
+                if model.provider.movie {
+                    let movie = model.provider.series
+                    withCinematicDetailNavigation(for: movie) { path.append(movie) }
+                } else {
+                    path.append(model.provider.episode)
+                }
+            }
                 .navigationDestination(for: MediaItem.self) { item in
                     ItemDetailView(
                         viewModel: item.kind == .episode ? model.episode : model.show,
@@ -38,9 +45,15 @@ struct EpisodeBreadcrumbFixture: View {
                     .mediaItemActionHandler(model.actions)
                     .environment(\.seasonRequestContextID, model.actions.contextID)
                     .overlay(alignment: .topTrailing) {
-                        Text(verbatim: "\(item.id)|\(item.seasonID ?? "-")|\(item.sourceAccountID ?? "-")")
-                            .accessibilityIdentifier("breadcrumb-route")
-                            .allowsHitTesting(false)
+                        if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry")
+                            || ProcessInfo.processInfo.arguments.contains("--row-drift") {
+                            MovieOpeningProbe().frame(width: 2, height: 2)
+                        }
+                        if !model.provider.movie {
+                            Text(verbatim: "\(item.id)|\(item.seasonID ?? "-")|\(item.sourceAccountID ?? "-")")
+                                .accessibilityIdentifier("breadcrumb-route")
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
         }
@@ -72,7 +85,8 @@ struct EpisodeBreadcrumbFixture: View {
             episodeDescriptionsOnFocus: ProcessInfo.processInfo.arguments.contains("--descriptions-on-focus")
         ))
         .preferredColorScheme(.dark)
-        .detailNavigationZoom(isEnabled: true)
+        .detailNavigationZoom(isEnabled: !ProcessInfo.processInfo.arguments.contains("--manual-movie-entry")
+                              || ProcessInfo.processInfo.arguments.contains("--zoom-movie-entry"))
         .background {
             if ProcessInfo.processInfo.arguments.contains("--trace-menu-appearance") {
                 MenuAppearanceProbe()
@@ -85,6 +99,7 @@ struct EpisodeBreadcrumbFixture: View {
             entered = true
             if seriesNavigation {
                 await model.prepareRelated()
+                if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") { return }
                 DetailTransitionNavigation.prepare(for: model.provider.series)
                 path.append(model.provider.series)
                 return
@@ -129,6 +144,63 @@ struct EpisodeBreadcrumbFixture: View {
     }
 }
 
+private struct MovieOpeningProbe: UIViewRepresentable {
+    func makeUIView(context: Context) -> Probe { Probe() }
+    func updateUIView(_ view: Probe, context: Context) {}
+
+    final class Probe: UIView {
+        private var link: CADisplayLink?
+        private var maximum: CGFloat = 0
+        private weak var page: UIScrollView?
+        private var horizontalStart: CGFloat?
+        private let measuresHorizontalMoves = ProcessInfo.processInfo.arguments.contains("--row-drift")
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            link?.invalidate()
+            NotificationCenter.default.removeObserver(self)
+            guard window != nil else { return }
+            if measuresHorizontalMoves {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(moved(_:)), name: UIFocusSystem.didUpdateNotification, object: nil
+                )
+            }
+            isAccessibilityElement = true
+            accessibilityIdentifier = "movie-open-drift"
+            accessibilityTraits = .staticText
+            link = CADisplayLink(target: self, selector: #selector(sample))
+            link?.add(to: .main, forMode: .common)
+        }
+
+        @objc private func moved(_ notification: Notification) {
+            guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
+                  !context.focusHeading.intersection([.left, .right]).isEmpty,
+                  horizontalStart == nil, let page else { return }
+            horizontalStart = page.layer.presentation()?.bounds.minY
+            maximum = 0
+        }
+
+        @objc private func sample() {
+            guard let window else { return }
+            if page == nil {
+                var stack = [window as UIView]
+                while let view = stack.popLast() {
+                    if let scroll = view as? UIScrollView, scroll.bounds.height >= 900, scroll.contentSize.height > 1080 {
+                        page = scroll
+                        break
+                    }
+                    stack.append(contentsOf: view.subviews)
+                }
+            }
+            guard let page, let layer = page.layer.presentation() else { return }
+            if measuresHorizontalMoves && horizontalStart == nil { return }
+            // Keep the peak, not just the settled position after a correction.
+            maximum = max(maximum, abs(layer.bounds.minY - (horizontalStart ?? -page.adjustedContentInset.top)))
+            accessibilityValue = "\(Int(maximum.rounded()))"
+        }
+    }
+}
+
 @MainActor
 private final class EpisodeBreadcrumbModel {
     let provider: EpisodeBreadcrumbProvider
@@ -144,20 +216,30 @@ private final class EpisodeBreadcrumbModel {
     init() {
         let arguments = ProcessInfo.processInfo.arguments
         provider = EpisodeBreadcrumbProvider(
+            movie: arguments.contains("--movie-browser"),
+            trailer: arguments.contains("--movie-trailer"),
             isUpcoming: arguments.contains("--upcoming"),
             hasBrowser: arguments.contains("--series-navigation"),
             delaysChildren: arguments.contains("--delayed-series-entry"),
             isDiscovery: arguments.contains("--request-primary"),
-            castCount: arguments.contains("--cast-empty") ? 0 : (arguments.contains("--cast-single") ? 1 : 12),
+            castCount: arguments.contains("--cast-empty") ? 0
+                : arguments.contains("--cast-single") ? 1
+                : arguments.contains("--long-cast") ? 24 : 12,
             relatedCount: arguments.contains("--related-empty") ? 0 : (arguments.contains("--related-single") ? 1 : 3)
         )
+        if provider.movie { EpisodeBreadcrumbProvider.seedMovieBackdrop() }
         episode = Self.detail(provider.episode, provider: provider)
         let related = provider.related
         let loader = RelatedTitlesLoader(
             resolver: RelatedTitlesResolver(providers: []), store: relatedStore,
             search: { _, _ in related }
         )
-        show = Self.detail(provider.series, provider: provider, relatedTitlesLoader: loader)
+        var seed = provider.series
+        if arguments.contains("--manual-movie-entry") {
+            seed.people = []
+            seed.overview = nil
+        }
+        show = Self.detail(seed, provider: provider, relatedTitlesLoader: loader)
     }
 
     var hasLoadedEpisodes: Bool {
@@ -297,6 +379,8 @@ private final class MenuAppearanceObserver: UIView {
 }
 
 private struct EpisodeBreadcrumbProvider: MediaProvider {
+    let movie: Bool
+    let trailer: Bool
     let isUpcoming: Bool
     let hasBrowser: Bool
     let delaysChildren: Bool
@@ -313,17 +397,71 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
         )
     }
     var series: MediaItem {
-        var item = MediaItem(id: "show", title: "Fixture Show", kind: .series, overview: "Series plot",
+        var item = MediaItem(id: "show", title: movie ? "Night Crossing" : "Fixture Show",
+                             kind: movie ? .movie : .series, overview: movie ? "A ferry sets out on its final journey." : "Series plot",
                              providerIDs: isDiscovery ? ["Tmdb": "123"] : [:],
                              sourceAccountID: "breadcrumb-account")
         item.locallyValidatedPlayableSource = !isDiscovery
+        if movie {
+            item.backdropURL = Self.movieBackdrop
+            if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
+                item.runtime = 7200
+                item.resumePosition = 1800
+            }
+            if trailer { item.logoURL = Self.movieLogo }
+        }
         if hasBrowser {
             item.people = (0..<castCount).map { index in
                 let i = index + 1
-                return MediaPerson(id: "actor-\(i)", name: "Fixture Actor \(i)", role: "Character \(i)")
+                let long = i.isMultiple(of: 2) && ProcessInfo.processInfo.arguments.contains("--row-drift")
+                return MediaPerson(
+                    id: "actor-\(i)", name: long ? "Alexandra Montgomery \(i)" : "Fixture Actor \(i)",
+                    role: long ? "Character \(i) · First Officer of the Night Watch" : "Character \(i)"
+                )
             }
         }
         return item
+    }
+    private static let movieBackdrop = URL(string: "https://movie-browser.example.test/backdrop.png")!
+    private static let movieLogo = URL(string: "https://movie-browser.example.test/logo.png")!
+
+    @MainActor
+    static func seedMovieBackdrop() {
+        let logo = UIGraphicsImageRenderer(size: CGSize(width: 760, height: 110)).image { _ in
+            ("NIGHT CROSSING" as NSString).draw(at: .zero, withAttributes: [
+                .font: UIFont.italicSystemFont(ofSize: 86), .foregroundColor: UIColor.white
+            ])
+        }
+        guard let cache = ArtworkSession.shared.configuration.urlCache else {
+            preconditionFailure("Movie artwork fixture is unavailable")
+        }
+        for (url, image) in [(movieBackdrop, NativeComparisonPattern.makeImage()), (movieLogo, logo)] {
+            guard let bytes = image.pngData() else { preconditionFailure("Invalid fixture image") }
+            for variant in ArtworkImageVariant.allCases {
+                let target = variant.requestURL(for: url)
+                let response = HTTPURLResponse(url: target, statusCode: 200, httpVersion: nil,
+                                              headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=3600"])!
+                cache.storeCachedResponse(CachedURLResponse(response: response, data: bytes), for: URLRequest(url: target))
+            }
+        }
+    }
+
+    func extras(for itemID: String) async throws -> [MediaExtra] {
+        guard movie, trailer, itemID == "show" else { return [] }
+        if ProcessInfo.processInfo.arguments.contains("--late-movie-extras") {
+            try await Task.sleep(for: .seconds(5))
+        } else if ProcessInfo.processInfo.arguments.contains("--slow-movie-extras") {
+            try await Task.sleep(for: .seconds(3))
+        } else if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
+            try await Task.sleep(for: .milliseconds(850))
+        }
+        if ProcessInfo.processInfo.arguments.contains("--many-extras") {
+            return (1...12).map { index in
+                let title = index.isMultiple(of: 2) ? "Trailer \(index) · Behind the scenes on the final crossing" : "Trailer \(index)"
+                return MediaExtra(item: MediaItem(id: "clip-\(index)", title: title, kind: .video), kind: .trailer)
+            }
+        }
+        return [MediaExtra(item: MediaItem(id: "clip", title: "Official Trailer", kind: .video), kind: .trailer)]
     }
     var episode: MediaItem {
         var item = MediaItem(
@@ -337,17 +475,24 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
     }
     var related: [MediaItem] {
         guard hasBrowser else { return [] }
-        return (0..<relatedCount).map {
-            MediaItem(id: "related-\($0)", title: "Related Show \($0)", kind: .series,
-                      providerIDs: ["Tmdb": "\(100 + $0)"], allowsTitleBasedMetadataMatching: false)
+        return (0..<relatedCount).map { index in
+            let long = index == 1 && ProcessInfo.processInfo.arguments.contains("--row-drift")
+            let title = long ? "Related Show 1 · Across the Northern Passage" : "Related Show \(index)"
+            return MediaItem(id: "related-\(index)", title: title, kind: .series,
+                             providerIDs: ["Tmdb": "\(100 + index)"], allowsTitleBasedMetadataMatching: false)
         }
     }
     func libraries() async throws -> [MediaLibrary] { [] }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
-    func item(id: String) async throws -> MediaItem { id == "show" ? series : episode }
+    func item(id: String) async throws -> MediaItem {
+        if movie, ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        return id == "show" ? series : episode
+    }
     func children(of itemID: String) async throws -> [MediaItem] {
-        guard hasBrowser else { return [] }
+        guard hasBrowser, !movie else { return [] }
         if delaysChildren { try await Task.sleep(for: .seconds(8)) }
         if itemID == "show" {
             return [MediaItem(id: "season-2", title: "Season 2", kind: .season,

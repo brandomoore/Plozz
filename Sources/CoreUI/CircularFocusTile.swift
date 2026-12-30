@@ -99,6 +99,7 @@ public struct CircularFocusTile<Avatar: View, Caption: View>: View {
     @PlozzCardFocus private var isFocused: Bool
     #if os(tvOS)
     @State private var nativeArtwork = ArtworkResolutionState()
+    @Environment(\.firstCardFocusRequest) private var firstCardFocusRequest
     #endif
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.plozzCardFocusStyle) private var focusStyle
@@ -144,6 +145,9 @@ public struct CircularFocusTile<Avatar: View, Caption: View>: View {
             isFocused: $isFocused, cornerRadius: diameter / 2,
             nativeFocusInContent: true, action: action
         )
+        .onChange(of: firstCardFocusRequest, initial: true) { _, request in
+            if request != nil { $isFocused.requestFocus() }
+        }
         #else
         .focusable(true)
         .focused($isFocused.focusState)

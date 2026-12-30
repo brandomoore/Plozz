@@ -2517,7 +2517,6 @@ struct PlozziOSHomeHeroForeground: View {
 }
 
 struct PlozziOSDetailHeroForeground: View {
-    @Environment(\.personalRatingMenu) private var personalRatingMenu
     @State private var isVersionPickerPresented = false
     @State var sourceMenu = PlaybackSourceMenuState()
     @Environment(\.colorScheme) private var colorScheme
@@ -2830,6 +2829,7 @@ struct PlozziOSDetailHeroForeground: View {
         let collapsed = doomed.map(\.element)
         let menu = menuActions(collapsing: collapsed, from: actions)
         let fileBrowserAction = actions.first { $0.action == .browseFiles }
+        let dropAction = dropEntry(in: actions)
         return HeroActionRow(
             alignment: style == .compactPortrait ? .center : .leading
         ) {
@@ -2838,36 +2838,29 @@ struct PlozziOSDetailHeroForeground: View {
             ForEach(inline) { extra in
                 inlineExtraButton(extra)
             }
-            ratingButton
-            if hasSourceVersionOptions || !menu.isEmpty || fileBrowserAction != nil {
-                sourceVersionMenuButton(actions: menu, fileBrowserAction: fileBrowserAction)
+            if hasSourceVersionOptions || !menu.isEmpty || fileBrowserAction != nil || dropAction != nil {
+                sourceVersionMenuButton(actions: menu, fileBrowserAction: fileBrowserAction, dropAction: dropAction)
             }
-        }
-    }
-
-    @ViewBuilder private var ratingButton: some View {
-        if let personalRatingMenu {
-            personalRatingMenu.buttonStyle(PlozziOSHeroActionButtonStyle(kind: .secondary))
         }
     }
 
     private func stackedActionRows(actions: [ActionEntry]) -> some View {
         let extras = orderedInlineExtras(from: actions)
         let fileBrowserAction = actions.first { $0.action == .browseFiles }
+        let dropAction = dropEntry(in: actions)
         return HeroActionRow(
             stacksVertically: true,
             alignment: style == .compactPortrait ? .center : .leading
         ) {
             playActionButton(wrapsText: true)
             heroRequestButton
-            if !extras.isEmpty || personalRatingMenu != nil || hasSourceVersionOptions || fileBrowserAction != nil {
+            if !extras.isEmpty || hasSourceVersionOptions || fileBrowserAction != nil || dropAction != nil {
                 WrappingHStackLayout(alignment: style == .compactPortrait ? .center : .leading) {
                     ForEach(extras) { extra in
                         inlineExtraButton(extra)
                     }
-                    ratingButton
-                    if hasSourceVersionOptions || fileBrowserAction != nil {
-                        sourceVersionMenuButton(actions: [], fileBrowserAction: fileBrowserAction)
+                    if hasSourceVersionOptions || fileBrowserAction != nil || dropAction != nil {
+                        sourceVersionMenuButton(actions: [], fileBrowserAction: fileBrowserAction, dropAction: dropAction)
                     }
                 }
             }
@@ -3002,19 +2995,24 @@ struct PlozziOSDetailHeroForeground: View {
         .accessibilityLabel(entry.action.title)
     }
 
+    private func dropEntry(in actions: [ActionEntry]) -> ActionEntry? {
+        actions.first { $0.action == .dropShow || $0.action == .undropShow }
+    }
+
     private func sourceVersionMenuButton(
         actions: [PlaybackSourceMenuAction],
-        fileBrowserAction: ActionEntry?
+        fileBrowserAction: ActionEntry?,
+        dropAction: ActionEntry? = nil
     ) -> some View {
         PlaybackSourceMenuTrigger(
             state: sourceMenu,
-            actions: actions + (fileBrowserAction.map { entry in
-                [PlaybackSourceMenuAction(
+            actions: actions + [fileBrowserAction, dropAction].compactMap { $0 }.map { entry in
+                PlaybackSourceMenuAction(
                     id: "media.\(entry.action.rawValue)",
                     title: entry.action.title,
                     systemImage: entry.action.systemImage
-                )]
-            } ?? [])
+                )
+            }
         ) {
             Image(systemName: "ellipsis")
                 .font(.headline.weight(.bold))
@@ -3051,6 +3049,10 @@ struct PlozziOSDetailHeroForeground: View {
         let entries = actions
         if id == "media.browseFiles", let fileBrowserAction = entries.first(where: { $0.action == .browseFiles }) {
             perform(fileBrowserAction)
+            return
+        }
+        if let dropAction = dropEntry(in: entries), id == "media.\(dropAction.action.rawValue)" {
+            perform(dropAction)
             return
         }
         if id == "trailer" {

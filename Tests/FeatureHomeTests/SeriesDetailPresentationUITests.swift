@@ -11,13 +11,28 @@ import XCTest
 /// NEON point 5: instant, hitch-free tvOS Series & Season detail presentation.
 @MainActor
 final class SeriesDetailPresentationUITests: XCTestCase {
+    func testExtraArtworkFallsBackToCurrentMovieWithoutChangingPlayback() throws {
+        let backdrop = try XCTUnwrap(URL(string: "https://fixture.invalid/movie.jpg"))
+        let thumbnail = try XCTUnwrap(URL(string: "https://fixture.invalid/clip.jpg"))
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie, backdropURL: backdrop, sourceAccountID: "a")
+        var extra = MediaExtra(item: MediaItem(id: "clip", title: "Trailer", kind: .video, sourceAccountID: "a"), kind: .trailer)
+        func candidates() -> [URL] {
+            ExtrasRowView.cardItem(for: extra, parent: movie).artworkCandidates(for: .landscape, artworkPolicy: .extra)
+        }
+        XCTAssertEqual(candidates(), [backdrop])
+        XCTAssertNil(extra.playbackItem.backdropURL)
+        extra.item.posterURL = thumbnail
+        XCTAssertEqual(candidates(), [thumbnail, backdrop])
+        extra = extra.taggingSource("b")
+        XCTAssertEqual(candidates(), [thumbnail])
+    }
+
     /// A hero↔browser recede flips `isReceded`. Read in a leaf modifier, that
     /// must move the browser column without re-running the page body above it.
     func testRecedeOffsetMovesTheColumnWithoutReevaluatingItsParent() throws {
-        let model = SeriesHeroRecedeModel()
         let probe = RecedeProbe()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
-        let controller = UIHostingController(rootView: RecedeParent(model: model, probe: probe))
+        let controller = UIHostingController(rootView: RecedeParent(probe: probe))
         controller.safeAreaRegions = []
         window.rootViewController = controller
         window.isHidden = false
@@ -26,27 +41,26 @@ final class SeriesDetailPresentationUITests: XCTestCase {
         let parentBodies = probe.parentBodies
         let restingY = try XCTUnwrap(probe.minY)
 
-        model.isReceded = true
+        let receded = try XCTUnwrap(probe.receded)
+        receded.wrappedValue = true
         settle(controller)
 
         XCTAssertEqual(probe.parentBodies, parentBodies, "The recede must not re-run the page body.")
         let recededY = try XCTUnwrap(probe.minY)
         XCTAssertEqual(restingY - recededY, 120, accuracy: 0.5, "The column still travels its resting drop.")
 
-        model.isReceded = false
+        receded.wrappedValue = false
         settle(controller)
         XCTAssertEqual(probe.parentBodies, parentBodies)
         XCTAssertEqual(try XCTUnwrap(probe.minY), restingY, accuracy: 0.5)
     }
 
     func testRecedeGatesOpenBrowserControlsOnlyWhenEligible() throws {
-        let model = SeriesHeroRecedeModel()
         func enabled(holds: Bool, receded: Bool, eligible: Bool) throws -> Bool {
-            model.isReceded = receded
             let probe = EnabledProbe()
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 200))
             let controller = UIHostingController(rootView: EnabledProbeView(probe: probe)
-                .modifier(SeriesRecedeEnabled(recedeModel: model, browserHoldsFocus: holds, isEligible: eligible)))
+                .modifier(SeriesRecedeEnabled(isReceded: .constant(receded), browserHoldsFocus: holds, isEligible: eligible)))
             window.rootViewController = controller
             window.isHidden = false
             defer { window.isHidden = true; window.rootViewController = nil }
@@ -103,22 +117,23 @@ final class SeriesDetailPresentationUITests: XCTestCase {
 }
 
 private final class RecedeProbe {
+    var receded: Binding<Bool>?
     var parentBodies = 0
     var minY: CGFloat?
 }
 
 private struct RecedeParent: View {
-    let model: SeriesHeroRecedeModel
+    @State private var isReceded = false
     let probe: RecedeProbe
 
     var body: some View {
-        let _ = { probe.parentBodies += 1 }()
+        let _ = { probe.parentBodies += 1; probe.receded = $isReceded }()
         VStack(spacing: 0) {
             Color.blue.frame(height: 200)
             Color.red
                 .frame(width: 200, height: 100)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { probe.minY = $0 }
-                .modifier(SeriesRecedeOffset(recedeModel: model, restingOffset: 120))
+                .modifier(SeriesRecedeOffset(isReceded: $isReceded, restingOffset: 120))
         }
         .transaction { $0.animation = nil }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

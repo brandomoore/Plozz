@@ -58,16 +58,18 @@ extension XCTestCase {
         firstView(NSSlider.self, in: view) { $0.accessibilityIdentifier() == "playback-position" }
     }
 
-    func dragSlider(_ slider: NSSlider, from start: CGPoint, to end: CGPoint) throws {
+    func dragSlider(_ slider: NSSlider, from start: CGPoint, through points: [CGPoint] = [], to end: CGPoint) throws {
         let window = try XCTUnwrap(slider.window)
         let root = try XCTUnwrap(window.contentView?.superview)
         let hit = root.hitTest(root.convert(start, from: nil))
         guard hit === slider else { return XCTFail("Drag at \(start) hit \(String(describing: hit)) instead of the slider") }
         let time = ProcessInfo.processInfo.systemUptime - 0.25
-        let sequence: [NSEvent.EventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
-        for (index, type) in sequence.enumerated() {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: index == 0 ? start : end,
-                modifierFlags: [], timestamp: time + Double(index) * 0.1, windowNumber: window.windowNumber,
+        let sequence: [(NSEvent.EventType, CGPoint)] = [(.leftMouseDown, start)]
+            + (points + [end]).map { (.leftMouseDragged, $0) } + [(.leftMouseUp, end)]
+        let interval = 0.2 / Double(sequence.count - 1)
+        for (index, (type, point)) in sequence.enumerated() {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point,
+                modifierFlags: [], timestamp: time + Double(index) * interval, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
             NSApp.postEvent(event, atStart: false)
         }

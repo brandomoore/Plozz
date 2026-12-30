@@ -33,6 +33,23 @@ history or history failures. Live-only IPTV and music-only catalogues can still
 contribute watchlisted or personally requested titles. Library discovery failures
 remain failures rather than being mistaken for a successfully empty catalogue.
 
+### Dropped shows
+
+Drop Show (in every title menu for a series, season or episode) hides that
+show from Continue Watching, Next Up, Upcoming, the Home hero, Top Shelf and
+widgets. It stays in the library, search and watch history. `DroppedShowsModel`
+owns the profile's decisions; Home filters at read time, so Undrop Show restores
+the cards immediately. Finishing an episode of a dropped show undrops it, as
+does a server-reported watch (from any app) well after the drop.
+
+Decisions sync across the profile's devices (`droppedShowsV1`, its own zone)
+and to every connected tracker with a Dropped list: Trakt, Simkl, AniList and
+MyAnimeList. When records disagree, the newest decision wins.
+`DroppedShowTrackerSync` reads each tracker's list, takes in changes made there
+since the last pass, then makes the tracker match. Simkl gives no dates, so its
+changes count from the last pass. PublicMetaDB's tracker connection only
+reports playback, so it is not synced.
+
 Upcoming hides automatically when the active profile has no eligible movie or
 series library, saved show/movie, or configured Seerr connection. This is a navigation
 default, not a content restriction: explicitly showing Upcoming in the navigation
@@ -175,6 +192,32 @@ and Filters remain in the native navigation toolbar while the agenda scrolls,
 without a duplicate page title. The shared
 active-profile Settings control sits separately to their right, both in the
 Upcoming tab and when opened from a Home row.
+
+The **Debug-only calendar prototype** on TV pairs a fixed month grid with a
+full-height list of portrait posters grouped by week. Each date appears once
+in a separate column outside the focus highlight. Releases on the same day
+sit closer together and share the same poster alignment. Rows scroll to the
+screen edges while focused releases stay inside the safe area. The grid keeps every date in place;
+the list skips empty days except the selected one. Select a date to focus its
+first release or the next available release. Moving up or down the list updates
+the selected date, and Left returns to it. When the month changes, the title
+and dates fade in from below for a later month or above for an earlier one.
+Weekday labels and controls stay put. Reduce Motion switches months instantly.
+Filters sit beside the first week
+heading. The shipping agenda remains available in the TV test fixture with
+`--capture-standard-agenda`.
+
+Mobile and Mac remember Timeline (the default), Week or Month per profile.
+Mobile uses a leading toolbar menu and Mac uses a segmented picker. Month lists
+every release as a compact portrait row with its title, release cue and known air
+time. On iPad, portrait windows put the full-width month above the selected
+day's releases. Wide landscape windows show them side by side. Week columns
+never enlarge posters beyond the current card size.
+Calendar dates use translucent fills over the page's normal gradient or flat
+background on all platforms. All layouts use
+the same filtered feed. On TV and mobile, calendar artwork follows the Home rows
+preference, not Browse. Month days show one dot per release, up to five.
+
 The partial-refresh footer applies to the entire feed, not the final date:
 it preserves Retry when history, requests, or release-date lookups fail, even
 when other sources supplied usable releases.
@@ -215,7 +258,7 @@ poster's subtitle, without extra containers or changes to the underlying
 detail-navigation item. The Upcoming Home row uses the artwork cards
 described below.
 
-On TV, a seven-day calendar sits above the date rails and scrolls away with them.
+In the TV timeline, a seven-day calendar sits above the date rails and scrolls away with them.
 Initial entry focuses the selected day so the strip remains visible.
 Week arrows browse across month/year boundaries without changing the agenda.
 Choosing a date jumps to that date without filtering other releases, handing

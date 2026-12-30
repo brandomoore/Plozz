@@ -114,7 +114,8 @@ final class MacHeroBadgeTests: XCTestCase {
         let library = try XCTUnwrap(session.library)
         defer { library.deactivate() }
         let movie = MediaItem(id: "bay", title: "Across the Bay", kind: .movie, sourceAccountID: library.account.id)
-        let actions = MacDetailActions(library: library, item: movie, downloadVersion: nil, trailer: nil, versions: [],
+        let trailer = MediaItem(id: "trailer", title: "Trailer", kind: .video, sourceAccountID: library.account.id)
+        let actions = MacDetailActions(library: library, item: movie, downloadVersion: nil, trailer: trailer, versions: [],
                                        checkedVersions: true, versionID: .constant(nil), quality: .constant(.original),
                                        loadingVersions: .constant(false)) { _, _ in }
         let window = heroActionPanel(size: .init(width: 540, height: 150))
@@ -141,12 +142,11 @@ final class MacHeroBadgeTests: XCTestCase {
                 let color = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
                 return color.brightnessComponent > background.brightnessComponent + 0.04
             })
-            let circles = Array(surfaces.rangeView.filter { CGFloat($0.count) > 20 * scale }.suffix(3))
-            XCTAssertEqual(circles.count, 3)
+            let circles = Array(surfaces.rangeView.filter { CGFloat($0.count) > 20 * scale }.suffix(4))
+            XCTAssertEqual(circles.count, 4)
             for (left, right) in zip(circles, circles.dropFirst()) {
                 let gap = CGFloat(right.lowerBound - left.upperBound) / scale
-                XCTAssertGreaterThan(gap, 0)
-                XCTAssertLessThanOrEqual(gap, 10)
+                XCTAssertEqual(gap, MacHeroButton.spacing, accuracy: 1)
             }
             let more = try XCTUnwrap(circles.last)
             XCTAssertEqual(CGFloat(more.count), CGFloat(try XCTUnwrap(circles.first).count), accuracy: 3 * scale)

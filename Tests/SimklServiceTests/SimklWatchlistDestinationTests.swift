@@ -60,6 +60,36 @@ final class SimklWatchlistDestinationTests: XCTestCase {
         )
     }
 
+    func testDroppedListReadsShowsAndAnimeAndMovesShowsBetweenLists() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/sync/all-items/shows/dropped", json: """
+        {"shows":[{"show":{"title":"Silo","year":2023,"ids":{"simkl":5,"tvdb":403245}}}]}
+        """)
+        http.stub(pathSuffix: "/sync/all-items/anime/dropped", json: """
+        {"anime":[{"show":{"title":"Frieren","ids":{"simkl":6,"mal":52991}}}]}
+        """)
+        http.stubEmpty(pathSuffix: "/sync/add-to-list")
+        let destination = makeDestination(http: http)
+
+        let dropped = try await destination.fetchDroppedShows()
+        XCTAssertEqual(dropped.map(\.title), ["Silo", "Frieren"])
+        XCTAssertTrue(dropped[0].identities.contains(DroppedShowIdentity(namespace: "tvdb", value: "403245")!))
+        XCTAssertTrue(dropped[1].identities.contains(DroppedShowIdentity(namespace: "myanimelist", value: "52991")!))
+        XCTAssertNil(dropped[0].droppedAt, "Simkl doesn't say when")
+
+        let target = try XCTUnwrap(WatchlistMutationTarget(
+            aliasID: MediaAliasID(), kind: .series, externalIDs: [WatchlistExternalID(namespace: .tvdb, value: "403245")!]
+        ))
+        let resolved = try await destination.resolve(target)
+        let binding = try XCTUnwrap(resolved)
+        try await destination.applyDropped(true, to: binding, expectedReconciliationScope: destination.reconciliationScope)
+        try await destination.applyDropped(false, to: binding, expectedReconciliationScope: destination.reconciliationScope)
+        let lists = http.sent.filter { $0.path.hasSuffix("/sync/add-to-list") }.compactMap {
+            ($0.json?["shows"] as? [[String: Any]])?.first?["to"] as? String
+        }
+        XCTAssertEqual(lists, ["dropped", "watching"])
+    }
+
     func testNewerShowSortsBeforeOlderMovie() async throws {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "/sync/all-items/movies/plantowatch", json: """

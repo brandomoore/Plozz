@@ -86,6 +86,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private let release: UpcomingRelease?
     private let video: Video
     private var isLayoutSample = false
+    private var isPictureOnly = false
     @State private var resolvedArtwork: ArtworkReference?
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.plozzNativeFocusSurface) private var nativeFocusSurface
@@ -121,6 +122,15 @@ public struct FeaturedCardArtwork<Video: View>: View {
         self.video = video()
     }
 
+    /// The show's picture alone, without logo or text, filling the caller's tile.
+    /// Square art (Plex's) is used as is; other sources fall back to the
+    /// text-free backdrop, cropped to fit.
+    public func pictureOnly() -> Self {
+        var copy = self
+        copy.isPictureOnly = true
+        return copy
+    }
+
     private var title: Text {
         spoilerSettings.shouldHideText(for: item)
             ? Text(spoilerSettings.maskedTitle(for: item)) : Text(verbatim: item.title)
@@ -143,6 +153,14 @@ public struct FeaturedCardArtwork<Video: View>: View {
     }
 
     public var body: some View {
+        if isPictureOnly {
+            Color.clear.overlay { artwork }.clipped()
+        } else {
+            card
+        }
+    }
+
+    @ViewBuilder private var card: some View {
         #if os(tvOS)
         if let nativeControl {
             nativeButton(control: nativeControl)
@@ -175,11 +193,17 @@ public struct FeaturedCardArtwork<Video: View>: View {
 
     private var artwork: FallbackAsyncImage<FeaturedCardPicture, MediaArtworkPlaceholder> {
         let isRelease = release != nil
+        let square = isPictureOnly && !spoilerSettings.shouldHideThumbnail(for: item)
+            ? artworkPolicy.references(for: item, placement: .squareHero) : []
+        // Posters carry the title, so a picture-only tile never falls back to one.
+        let wide = item.featuredArtworkReferences(
+            spoilers: spoilerSettings, includePoster: (isRelease || isLayoutSample) && !isPictureOnly
+        )
         return FallbackAsyncImage(
-            references: item.featuredArtworkReferences(spoilers: spoilerSettings, includePoster: isRelease || isLayoutSample),
+            references: square + wide,
             variant: isLayoutSample ? .posterPreview : .posterCard,
             previewVariant: isLayoutSample ? nil : .posterPreview,
-            artworkPolicy: artworkPolicy.forPlacement(.homeHero),
+            artworkPolicy: artworkPolicy.forPlacement(square.isEmpty ? .homeHero : .squareHero),
             asyncFallbackURL: { [item, spoilerSettings, isLayoutSample, language = artworkPolicy.artworkLanguage] in
                 guard !isLayoutSample, !spoilerSettings.shouldHideThumbnail(for: item) else { return nil }
                 return await ArtworkSession.resolveArtwork(background: false) {
@@ -191,7 +215,8 @@ public struct FeaturedCardArtwork<Video: View>: View {
                 }
             },
             onResolveReference: { if !isLayoutSample { resolvedArtwork = $0 } },
-            pinIdentity: isLayoutSample ? nil : "\(item.stablePresentationID)|\(isRelease ? "release" : "featured")",
+            pinIdentity: isLayoutSample ? nil
+                : "\(item.stablePresentationID)|\(isPictureOnly ? "picture" : isRelease ? "release" : "featured")",
             content: { picture($0) }
         ) {
             placeholder
@@ -283,7 +308,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
     }
 
     private func picture(_ image: Image) -> FeaturedCardPicture {
-        FeaturedCardPicture(image: image, releaseAspect: release == nil ? nil : FeaturedArtwork.releaseAspect(in: size))
+        FeaturedCardPicture(image: image, releaseAspect: release == nil || isPictureOnly ? nil : FeaturedArtwork.releaseAspect(in: size))
     }
 
     private struct FeaturedCardPicture: View {
@@ -352,11 +377,7 @@ private struct FeaturedCardLogo: View {
     var body: some View {
         HeroLogoArtwork(
             references: item.artworkReferences(for: .logo),
-            asyncFallbackURL: isLayoutSample ? nil : HeroLogoFallback(for: item, localizedResolve: { [item] language in
-                await ArtworkSession.resolveArtwork(background: false) {
-                    await ArtworkRouter.shared.artworkURL(.logo, for: item, language: language)
-                }
-            }),
+            asyncFallbackURL: isLayoutSample ? nil : .card(for: item),
             maxWidth: size.width * (compact ? 0.55 : 0.72), maxHeight: size.height * (compact ? 0.26 : 0.19),
             constrainsToBounds: true, presentationPolicy: compact ? .whenResolved : .whenReady,
             haloStyle: .gentle, logoNeedsHelp: needsHelp,

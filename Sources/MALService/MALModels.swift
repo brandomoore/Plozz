@@ -132,7 +132,19 @@ struct MALAnimeListNode: Decodable, Equatable {
 }
 
 struct MALAnimeListEntry: Decodable, Equatable {
+    struct ListStatus: Decodable, Equatable {
+        var updatedAt: String?
+
+        enum CodingKeys: String, CodingKey { case updatedAt = "updated_at" }
+    }
+
     var node: MALAnimeListNode?
+    var listStatus: ListStatus?
+
+    enum CodingKeys: String, CodingKey {
+        case node
+        case listStatus = "list_status"
+    }
 }
 
 struct MALAnimeListResponse: Decodable, Equatable {

@@ -130,6 +130,13 @@ extension PlozziOSAppModel {
             stateFileURL: syncDir.appendingPathComponent("cloud-live-tv-sources-v1.sealed")
         ))
         model.observeLiveTVPortableSync()
+        channels.append(DroppedShowSyncChannel.make(
+            profiles: { [weak model] in model?.profiles },
+            stateFileURL: syncDir.appendingPathComponent("cloud-dropped-shows-v1.json")
+        ))
+        NotificationCenter.default.addObserver(forName: .droppedShowsDidChange, object: nil, queue: .main) { [weak model] _ in
+            MainActor.assumeIsolated { model?.scheduleCloudPublish() }
+        }
         return CloudConfigSyncService(.init(
             containerIdentifier: cloudContainerIdentifier,
             stateFileURL: configStateURL,

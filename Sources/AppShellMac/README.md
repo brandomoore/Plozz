@@ -220,7 +220,8 @@ When a Home or Details synopsis is cut short, **More** opens the full text
 without moving the hero controls.
 Wide detail heroes place cast and director credits beside the actions, with
 studio and source information for anime. Narrow windows keep the actions and
-let badges wrap rather than shrinking them. Detail actions sit beside Play.
+let badges wrap rather than shrinking them. Home and detail actions use the
+same six-point gap between visible controls, including the More menu.
 When multiple versions are available, the native **Play** or **Resume**
 button extends to the right for a version picker without changing the label
 or glass style. The arrow stays available in narrow windows. The main button plays as
@@ -238,7 +239,9 @@ resolver with iPhone, iPad and Apple TV. Each area follows the viewer's artwork 
 source if the preferred logo is missing, unreadable or blank. The shared
 renderer removes background plates and fits the visible ink. Continue Watching
 samples the center of the card and adjusts dimming separately from the hero;
-compact captions use a gentler shadow over the gradient.
+compact captions use a gentler shadow over the gradient. On Home and in
+the player, spoiler protection keeps series logos visible on Continue Watching
+cards while masking episode titles and protecting unwatched stills.
 Cast & Crew fades in when the server replies. Seasons,
 episodes and related titles use the same fade as each row arrives.
 Click the Home artwork or the Details button to open
@@ -591,6 +594,10 @@ premieres, season premieres or other episodes. Adding Upcoming alone creates
 an independent row with its own categories, name and layout. Existing custom
 rows using Upcoming or Coming Soon retain their media cards and saved filters.
 
+In the Debug calendar prototype, **View > Upcoming** is available from Home
+even without that row. Switch between Timeline, Week and Month. Select a date
+in Month to see its releases, or use the arrow keys with the calendar focused.
+
 On Home, use the **View** menu or right-click the background to choose
 **Edit Home**, browse **Upcoming** when enabled, or **Refresh** (Command-R).
 The profile menu and **Settings > Edit Home > Customize Home** also open the
@@ -862,7 +869,8 @@ use material, with an opaque alternative for Reduce Transparency. Transport,
 subtitles, audio and playback options share a centered bar up to 624 points wide.
 The 120-point volume slider stays at the top, collapsing to a speaker button when space is tight.
 Dragging anywhere in the volume control, including the speaker and padding,
-adjusts the volume without moving the window.
+adjusts the volume without moving the window. Once a drag reaches the slider,
+moving past either end holds the volume at that limit until the pointer returns.
 The entire sound capsule, including Picture in Picture, is excluded from title-bar dragging.
 Drag the video or its black bars to move the window. Click to play or pause,
 or double-click to toggle full screen. Controls and open drawers keep their own gestures.

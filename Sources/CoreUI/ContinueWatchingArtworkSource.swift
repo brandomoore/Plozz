@@ -114,12 +114,7 @@ public struct ContinueWatchingArtworkSource: Sendable {
 
     func logoFallback(background: Bool = false) -> HeroLogoFallback? {
         guard allowsFallback else { return nil }
-        let target = item.kind == .episode ? ArtworkRouter.seriesArtworkItem(for: item) : item
-        return HeroLogoFallback(for: target, localizedResolve: { language in
-            await ArtworkSession.resolveArtwork(background: background) {
-                await router.artworkURL(.logo, for: target, language: language)
-            }
-        })
+        return .card(for: item, router: router, background: background)
     }
 
     func logoVisit(in scope: String?) -> DetailLogoVisit? {

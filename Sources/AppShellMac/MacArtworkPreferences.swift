@@ -253,9 +253,10 @@ struct MacArtworkLookup: Equatable {
                                   prefersPortraitHero: Bool = false) -> Self? {
         let runtime = session.metadata
         let preferences = session.viewer?.cards.artwork ?? .default
+        let seriesLogo = placements == [.logo] && MacResumeSource.usesSeriesLogo(item, in: area)
         // A library logo can decode successfully but contain no usable ink.
         guard placements == [.logo] || preferences.prefersOnlineArtwork(in: area, placement: placements.first) || local.isEmpty,
-              !session.spoilers.shouldHideThumbnail(for: item), item.supportsExternalArtworkLookup,
+              seriesLogo || !session.spoilers.shouldHideThumbnail(for: item), item.supportsExternalArtworkLookup,
               runtime.mayResolveArtwork(item, in: session) else { return nil }
         return Self(item: item.stablePresentationID, account: item.sourceAccountID, owner: session.library?.contextID,
                     placements: placements, prefersPortraitHero: prefersPortraitHero, policy: runtime.providers.settings,

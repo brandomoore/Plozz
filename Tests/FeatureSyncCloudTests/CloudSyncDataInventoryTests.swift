@@ -81,7 +81,9 @@ final class CloudSyncDataInventoryTests: XCTestCase {
         let file = folder.appendingPathComponent("primary.json")
         try JSONEncoder().encode(PrimaryState(ledger: primary)).write(to: file)
         let id = UUID().uuidString
-        let schemas: [CloudSyncSchemaDescriptor] = [.mediaStateV1, .liveTVStateV1, .liveTVSourcesV1, .trackerTokensV1]
+        let schemas: [CloudSyncSchemaDescriptor] = [
+            .mediaStateV1, .liveTVStateV1, .liveTVSourcesV1, .trackerTokensV1, .droppedShowsV1
+        ]
         let records = [
             ["watchlist:p:\(id)": Data(repeating: 0, count: 11), "alias:p:\(id)": Data(repeating: 0, count: 12)],
             [
@@ -92,7 +94,8 @@ final class CloudSyncDataInventoryTests: XCTestCase {
                     Data(repeating: 0, count: 17)
             ],
             ["source:p:playlist": Data(repeating: 0, count: 14)],
-            ["trackerToken:opaque": Data(repeating: 0, count: 15)]
+            ["trackerToken:opaque": Data(repeating: 0, count: 15)],
+            [DroppedShowRecordKey(profileID: "p", showKey: "tvdb:1").recordName: Data(repeating: 0, count: 9)]
         ]
         var channels: [CloudConfigSyncService.ChannelConfiguration] = []
         for (index, schema) in schemas.enumerated() {
@@ -117,10 +120,11 @@ final class CloudSyncDataInventoryTests: XCTestCase {
         ), channels: channels)
         let inventory = try await service.dataInventory()
         XCTAssertEqual(inventory.rows.map(\.category), SyncDataInventory.Category.allCases)
-        XCTAssertEqual(inventory.recordCount, 13)
-        XCTAssertEqual(inventory.payloadBytes, 131)
-        XCTAssertEqual(inventory.pendingUploads, 13)
-        XCTAssertEqual(inventory.pendingUploadBytes, 131)
+        XCTAssertEqual(inventory.recordCount, 14)
+        XCTAssertEqual(inventory.payloadBytes, 140)
+        XCTAssertEqual(inventory.pendingUploads, 14)
+        XCTAssertEqual(inventory.pendingUploadBytes, 140)
+        XCTAssertEqual(inventory.rows.first { $0.category == .droppedShows }?.payloadBytes, 9)
         XCTAssertEqual(inventory.rows.first { $0.category == .liveTVPreferences }?.payloadBytes, 13)
         XCTAssertEqual(inventory.rows.first { $0.category == .libraryChannelSchedules }?.payloadBytes, 33)
     }

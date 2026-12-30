@@ -239,6 +239,90 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
         }
     }
 
+    func testMovieHeroReturnsWithLateFormats() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.close() }
+        let model = ReturningHero()
+        fixture.window.rootViewController = UIHostingController(rootView: ReturningHeroView(model: model)
+            .environment(HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore(
+                HeroBackgroundSettings(homeTrailerEnabled: false, detailMode: .off)
+            )))
+            .environment(HeroTrailerController())
+            .environment(\.colorScheme, .dark)
+            .environment(\.themePalette, .dark)
+            .background(Color.black))
+        try await Task.sleep(for: .seconds(1))
+        withAnimation(SeriesHeroRevealTransition.ambient) { model.receded = true }
+        try await Task.sleep(for: .milliseconds(260))
+        model.versions = [
+            MediaVersion(id: "uhd", width: 3840, height: 2160, isDefault: true,
+                         videoCodec: "hevc", videoRange: "HDR10", audioCodec: "eac3", audioChannels: 6),
+            MediaVersion(id: "hd", width: 1920, height: 1080)
+        ]
+        try await Task.sleep(for: .milliseconds(100))
+        withAnimation(SeriesHeroRevealTransition.movieReturn) { model.receded = false }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 420, height: 1080), format: format)
+        var frames: [UIImage] = []
+        let deadline = ContinuousClock.now + .milliseconds(800)
+        while ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(32))
+            frames.append(renderer.image { _ in
+                fixture.window.drawHierarchy(in: fixture.window.bounds, afterScreenUpdates: false)
+            })
+        }
+        // On the black fixture the lowest bright pixels on the left are Play.
+        // To its right only the newly inserted format badges and ellipsis draw.
+        func positions(_ image: UIImage) throws -> (play: Int, badge: Int, more: Int)? {
+            let cg = try XCTUnwrap(image.cgImage)
+            let pixels = try XCTUnwrap(cg.dataProvider?.data) as Data
+            let peak = (0..<cg.height).map { pixels[$0 * cg.bytesPerRow + 110 * 4] }.max() ?? 0
+            guard peak > 32 else { return nil }
+            func lit(_ y: Int, _ range: Range<Int>) -> Bool {
+                range.contains { pixels[y * cg.bytesPerRow + $0 * 4] > peak / 2 }
+            }
+            let rows = 0..<cg.height
+            guard let play = rows.last(where: { lit($0, 80..<170) }),
+                  let badge = rows.first(where: { lit($0, 260..<410) }),
+                  let more = rows.last(where: { lit($0, 260..<410) }) else { return nil }
+            return (play, badge, more)
+        }
+        let settled = try XCTUnwrap(positions(XCTUnwrap(frames.last)))
+        var moving = 0
+        for image in frames {
+            guard let frame = try positions(image), frame.play < settled.play - 20 else { continue }
+            if moving == 0 {
+                let attachment = XCTAttachment(image: image)
+                attachment.name = "late-formats-return"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+            moving += 1
+            XCTAssertEqual(frame.badge - frame.play, settled.badge - settled.play, accuracy: 3)
+            XCTAssertEqual(frame.more - frame.play, settled.more - settled.play, accuracy: 3)
+        }
+        XCTAssertGreaterThan(moving, 0, "Must sample the visible return before the foreground lands.")
+    }
+
+    @Observable fileprivate final class ReturningHero {
+        var receded = false
+        var versions: [MediaVersion] = []
+    }
+
+    private struct ReturningHeroView: View {
+        @Bindable var model: ReturningHero
+        var body: some View {
+            DetailHeroView(
+                item: MediaItem(id: "hero", title: "SIGNAL", kind: .movie, overview: "Across the stars.",
+                                productionYear: 2025, runtime: 7200, allowsTitleBasedMetadataMatching: false),
+                browserReceded: $model.receded, spoilerSettings: .default, playTitle: "Play", onPlay: {},
+                versions: model.versions, onSelectVersion: { _ in }
+            )
+        }
+    }
+
     func testDetailDescriptionHasFourLinesAtDefaultAndMaximum() async throws {
         let fixture = try await makeFixture()
         defer { fixture.close() }
@@ -1672,12 +1756,10 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
                 id: UUID().uuidString, title: "Series fixture", kind: .series,
                 backdropURL: url, logoURL: url
             )
-            let model = SeriesHeroRecedeModel()
-            model.isReceded = true
             let host = UIHostingController(rootView:
                 Color.black.overlay(alignment: .top) {
                     SeriesEpisodeBrowser(
-                        series: series, recedeModel: model, showsSeasons: true,
+                        series: series, isReceded: .constant(true), showsSeasons: true,
                         focusAnchorID: "logo-fixture",
                         seasonContent: {
                             Color.purple.frame(height: SeriesEpisodeBrowserLayout.seasonBarHeight)

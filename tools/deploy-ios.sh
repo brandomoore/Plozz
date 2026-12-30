@@ -341,7 +341,7 @@ if [[ ${#TARGET_UDIDS[@]} -gt 0 ]]; then
     [[ -d "$bundle" ]] || continue
     security cms -D -i "$bundle/embedded.mobileprovision" | python3 -c '
 import plistlib, sys
-devices = plistlib.load(sys.stdin.buffer).get("ProvisionedDevices")
+devices = plistlib.loads(sys.stdin.buffer.read()).get("ProvisionedDevices")
 if devices is not None and not set(sys.argv[2:]).issubset(devices):
     sys.exit(f"The provisioning profile for {sys.argv[1]} does not include every target device.")
 ' "$(basename "$bundle")" "${TARGET_UDIDS[@]}"

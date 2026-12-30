@@ -87,6 +87,9 @@ public struct ItemDetailView: View {
     /// pick a bottom-anchored control in the full-screen hero — which would make
     /// it auto-scroll the page down on arrival. Mirrors `SeriesDetailView`.
     @FocusState private var playFocused: Bool
+    @State private var movieReceded = false
+    @State private var movieTransitionID: UUID?
+    @State private var movieHeroReady = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
@@ -738,9 +741,10 @@ public struct ItemDetailView: View {
             }
             return detail.externalAvailability?.primaryLine()
         }()
+        let stagesMovie = detail.item.kind == .movie && detail.children.isEmpty
         return ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 32) {
+                VStack(alignment: .leading, spacing: stagesMovie ? 0 : 32) {
                     DetailHeroView(
                         item: detail.item,
                         heroHeightFraction: detail.children.isEmpty ? 1.0 : 0.8,
@@ -748,6 +752,7 @@ public struct ItemDetailView: View {
                         // the show, so offer a way over to its parent.
                         offersParentNavigation: presentsEpisodeAsSubject,
                         presentsEpisodeStill: presentsEpisodeAsSubject,
+                        browserReceded: stagesMovie ? $movieReceded : nil,
                         scheduleLine: discoveryStatusLine,
                         spoilerSettings: spoilerSettings,
                         playTitle: canPlay ? selectedPlayItem.playActionTitle : nil,
@@ -806,12 +811,7 @@ public struct ItemDetailView: View {
                         // Whenever focus lands on (or moves between) any hero action
                         // button, re-pin the page to the hero top.
                         onHeroActionFocused: {
-                            #if os(tvOS)
-                            guard !DetailTransitionNavigation.isRestoringSourcePage else { return }
-                            #endif
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) {
-                                proxy.scrollTo(Self.topAnchorID, anchor: .top)
-                            }
+                            restoreHero(using: proxy, stagesMovie: stagesMovie)
                         },
                         isDiscoveryItem: usesExternalDetail,
                         requestCTA: requestCTA,
@@ -867,6 +867,29 @@ public struct ItemDetailView: View {
                             : effectiveVersions.first { $0.id == effectiveVersionID }
                                 ?? MediaVersion.synthesized(from: detail.item),
                         leadingInset: PlozzTheme.Metrics.heroLeadingPadding,
+                        movieReceded: stagesMovie ? $movieReceded : nil,
+                        movieHeroReady: movieHeroReady && isPageVisible && !hasChildOnTop && scenePhase == .active,
+                        movieTransitionInFlight: movieTransitionID != nil,
+                        onMovieLoadingUp: {
+                            guard !hasChildOnTop else { return }
+                            restoreHero(using: proxy, stagesMovie: stagesMovie)
+                            playFocused = true
+                        },
+                        onMovieRowEntered: {
+                            guard !hasChildOnTop, !movieReceded else { return }
+                            #if os(tvOS)
+                            guard !DetailTransitionNavigation.isRestoringSourcePage else { return }
+                            #endif
+                            let reveal = UUID()
+                            movieTransitionID = reveal
+                            withAnimation(reduceMotion ? nil : SeriesHeroRevealTransition.ambient,
+                                          completionCriteria: .logicallyComplete) {
+                                movieReceded = true
+                                proxy.scrollTo(Self.topAnchorID, anchor: .top)
+                            } completion: {
+                                if movieTransitionID == reveal { movieTransitionID = nil }
+                            }
+                        },
                         relatedEntries: viewModel.relatedTitlesLoader?.entries ?? [],
                         relatedHasResolved: viewModel.relatedTitlesLoader?.hasResolved ?? true,
                         onSelectRelated: onSelectChild,
@@ -888,6 +911,9 @@ public struct ItemDetailView: View {
                 .modifier(DetailForegroundWidth())
             }
             .mdbListDetailRatings(for: detail.item, spoilers: spoilerSettings)
+            // tvOS otherwise scrolls the bottom-aligned Resume button into
+            // its preferred focus area before the first directional press.
+            .scrollDisabled(stagesMovie && !movieReceded)
             // `.userInitiated` rather than the default `.automatic`: automatic is
             // only a hint, and tvOS otherwise takes the topmost focusable element
             // — which on an episode page is the show breadcrumb above the title,
@@ -908,18 +934,30 @@ public struct ItemDetailView: View {
             // Without this the movie hero stays scrolled down after tvOS frames
             // the bottom-anchored Play button on first focus.
             .onChange(of: playFocused) { _, focused in
-                #if os(tvOS)
-                guard !DetailTransitionNavigation.isRestoringSourcePage else { return }
-                #endif
-                if focused {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) {
-                        proxy.scrollTo(Self.topAnchorID, anchor: .top)
-                    }
-                }
+                if focused { restoreHero(using: proxy, stagesMovie: stagesMovie) }
             }
             // Never clip a focused card's lift, shadow or border.
             .scrollClipDisabled()
             .modifier(DetailTopSafeAreaBreakout())
+        }
+    }
+
+    private func restoreHero(using proxy: ScrollViewProxy, stagesMovie: Bool) {
+        #if os(tvOS)
+        guard !DetailTransitionNavigation.isRestoringSourcePage, !hasChildOnTop else { return }
+        #endif
+        if stagesMovie {
+            movieHeroReady = true
+            guard movieReceded else { return }
+        }
+        let animation = stagesMovie ? SeriesHeroRevealTransition.movieReturn : Animation.easeInOut(duration: 0.4)
+        let returning = stagesMovie ? UUID() : nil
+        movieTransitionID = returning
+        withAnimation(reduceMotion ? nil : animation) {
+            movieReceded = false
+            proxy.scrollTo(Self.topAnchorID, anchor: .top)
+        } completion: {
+            if movieTransitionID == returning { movieTransitionID = nil }
         }
     }
 

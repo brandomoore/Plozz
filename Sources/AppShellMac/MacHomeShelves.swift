@@ -255,6 +255,8 @@ extension MacLibrary {
                                   mergeLibraries: visibility.mergeLibrariesOnHome, librarySections: shelves.groups(for: libraries),
                                   serverRows: shelves.serverRows)
         content.sectionIssues = issues ?? homeIssues
+        let dropped = DroppedShowsModel.shared
+        if dropped.hasDroppedShows { content = content.excludingDroppedShows(dropped.isDropped) }
         // HomeRow replaces pending items. Keep cached and progressively published cards instead.
         var pending = loadingRows
         if !continuing.isEmpty { pending.remove(.continueWatching) }

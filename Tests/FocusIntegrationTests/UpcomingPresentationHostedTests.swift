@@ -11,6 +11,25 @@ import XCTest
 
 @MainActor
 final class UpcomingPresentationHostedTests: XCTestCase {
+    #if DEBUG
+    func testMonthAlignsLeapDayAndClampsPagingToTheFeed() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2
+        func date(_ month: Int, _ day: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2028, month: month, day: day)))
+        }
+        let interval = try DateInterval(start: date(1, 30), end: date(3, 4))
+        let january = try UpcomingPeriod(selected: date(1, 31), month: true, interval: interval, calendar: calendar)
+        XCTAssertNil(january.previous)
+        XCTAssertEqual(january.next, try date(2, 29))
+        let february = try UpcomingPeriod(selected: XCTUnwrap(january.next), month: true, interval: interval, calendar: calendar)
+        XCTAssertEqual(february.leading, 1)
+        XCTAssertEqual(february.days.count, 29)
+        XCTAssertEqual(february.previous, interval.start)
+        XCTAssertEqual(february.next, try date(3, 3))
+    }
+    #endif
+
     func testSelectionStaysDistinctFromFocusAndLegibleInBothCalendars() async throws {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
@@ -286,7 +305,7 @@ final class UpcomingPresentationHostedTests: XCTestCase {
             UpcomingFeedSnapshot(releases: releases)
         }
         var selected: [MediaItem] = []
-        let window = try host(UpcomingView(model: model, interval: .init(start: today, duration: 86_400))
+        let window = try host(UpcomingView(model: model, interval: .init(start: today, duration: 86_400)).standardAgenda()
             .environment(\.locale, Locale(identifier: "en_US"))
             .environment(\.plozzCardStyle, .borderless)
             .environment(\.plozzCardFocusStyle, .system)
@@ -298,7 +317,10 @@ final class UpcomingPresentationHostedTests: XCTestCase {
         }
         try await waitUntil { cards().count == 2 }
         let buttons = cards()
-        XCTAssertEqual(Set(buttons.compactMap(\.accessibilityValue)), ["S2 · E1", "S3 · E1"])
+        let date = today.formatted(.dateTime.month(.abbreviated).day().year())
+        XCTAssertEqual(Set(buttons.compactMap(\.accessibilityValue)), [
+            "Season 2 · Episode 1 · \(date)", "Season 3 · Episode 1 · \(date)"
+        ])
         for button in buttons { button.sendActions(for: .primaryActionTriggered) }
         XCTAssertEqual(selected, [item, item], "Presentation must not replace the real provider/navigation identity.")
     }
@@ -449,26 +471,13 @@ final class UpcomingPresentationHostedTests: XCTestCase {
             let heading = try XCTUnwrap(observations.first { $0.topCandidates(1).first?.string == "Tomorrow" })
             let headingBottom = (1 - heading.boundingBox.minY) * window.bounds.height
             let focused = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem as? UIView)
-            let poster = focused as? NativePosterButton
-            func artworkFrames(_ layer: CALayer) -> [CGRect] {
-                guard layer !== poster?.overlayView.layer else { return [] }
-                let state = layer.presentation() ?? layer
-                guard !state.isHidden, state.opacity > 0 else { return [] }
-                let frame = NativeFocusProjection.frame(of: layer, in: window.layer)
-                let isArtwork = state.contents != nil && state.bounds.height > 100
-                    && frame.map { abs($0.height / $0.width - 1.5) < 0.05 } == true
-                return (isArtwork ? frame.map { [$0] } ?? [] : [])
-                    + (layer.sublayers ?? []).flatMap(artworkFrames)
-            }
             let frame: CGRect
             if let card = focused as? TVCardView {
                 frame = try XCTUnwrap(NativeFocusProjection.frame(of: card.contentView.layer, in: window.layer))
             } else {
-                let poster = try XCTUnwrap(poster)
-                let frames = artworkFrames(poster.artworkView.layer)
-                var bounds = try XCTUnwrap(frames.first)
-                for next in frames.dropFirst() { bounds = bounds.union(next) }
-                frame = bounds
+                let poster = try XCTUnwrap(focused as? NativePosterButton)
+                frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: poster.artworkView, in: window))
+                XCTAssertGreaterThan(frame.width, poster.artworkView.bounds.width, "Measure the lifted poster, not its resting slot.")
             }
             XCTAssertGreaterThan(frame.minY, headingBottom + 8, "Focused \(style) artwork must stay below its date heading.")
             let scroll = try XCTUnwrap(descendants(window).compactMap { $0 as? UIScrollView }.first {
@@ -712,7 +721,7 @@ private struct PinnedUpcoming: View {
             profile: Profile(name: "Viewer"), entries: [],
             destinations: [.home, .upcoming], selection: $selection,
             onOpenProfileSwitcher: {}, chrome: chrome,
-            content: NavigationStack { UpcomingView(model: model, interval: interval) },
+            content: NavigationStack { UpcomingView(model: model, interval: interval).standardAgenda() },
             contentDestination: selection
         )
         .environment(chrome)

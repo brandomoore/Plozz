@@ -141,6 +141,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     private let downloadState: (MediaItem) -> MediaItemDownloadState??
     private let performDownloadAction: (MediaItemAction, MediaItem) -> Void
     private let makeActionConfirmation: @MainActor () -> (@MainActor () -> Void)
+    private let droppedShows: DroppedShowsModel?
     /// Acknowledge the press now; invoke the returned feedback only if saving fails.
     private let makeWatchlistFailureFeedback: @MainActor () -> (@MainActor () -> Void)
 
@@ -186,9 +187,11 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         downloadState: @escaping (MediaItem) -> MediaItemDownloadState?? = { _ in nil },
         performDownloadAction: @escaping (MediaItemAction, MediaItem) -> Void = { _, _ in },
         makeActionConfirmation: @escaping @MainActor () -> (@MainActor () -> Void) = { {} },
-        makeWatchlistFailureFeedback: @escaping @MainActor () -> (@MainActor () -> Void) = { {} }
+        makeWatchlistFailureFeedback: @escaping @MainActor () -> (@MainActor () -> Void) = { {} },
+        droppedShows: DroppedShowsModel? = nil
     ) {
         self.providerResolver = providerResolver
+        self.droppedShows = droppedShows
         self.makeActionConfirmation = makeActionConfirmation
         self.makeWatchlistFailureFeedback = makeWatchlistFailureFeedback
         self.providerCapabilityResolver = providerCapabilityResolver
@@ -307,6 +310,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
                 : nil,
             supportsMetadataRefresh: capabilities.supportsMetadataRefresh,
             downloadState: isExternalDiscovery ? nil : downloadState(item),
+            isDropped: droppedShows?.isDropped(item),
             context: context
         )
         guard trackerOnly else { return actions }
@@ -349,6 +353,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         guard !trackerOnlyWatchHistory() || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item) else { return }
         switch action {
         case .markWatched, .markUnwatched, .markWatchedUpToHere:
+            if action != .markUnwatched { droppedShows?.noteEpisodeWatched(item) }
             performWatchState(action, on: item, context: context)
         case .addToWatchlist, .removeFromWatchlist:
             performWatchlist(adding: action == .addToWatchlist, on: item)
@@ -356,6 +361,9 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
             performRefresh(on: item)
         case .removeFromContinueWatching:
             performRemoveFromContinueWatching(on: item)
+        case .dropShow, .undropShow:
+            guard droppedShows?.setDropped(action == .dropShow, for: item) != nil else { return }
+            makeActionConfirmation()()
         case .startDownload, .pauseDownload, .resumeDownload, .removeDownload:
             performDownloadAction(action, item)
         case .goToSeason, .goToMovie, .goToEpisode, .browseFiles:

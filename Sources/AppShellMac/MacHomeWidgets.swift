@@ -38,10 +38,15 @@ extension MacSession {
         if visibility.isGlobalRowEnabled(.upcoming), let confirmed = model.confirmedReleases, !model.isLoading,
            model.scopeKey == root.releaseScope {
             let episodes = visibility.isGlobalRowEnabled(.continueWatching) ? root.continuing : []
-            upcoming = UpcomingHomeReleases(confirmed, hiddenTitles: model.hiddenTitles, continuingEpisodes: episodes)
+            upcoming = UpcomingHomeReleases(model.excludingDroppedShows(confirmed), hiddenTitles: model.hiddenTitles,
+                                            continuingEpisodes: episodes)
                 .releases(including: visibility.upcomingCategories(for: .global(.upcoming)))
         }
-        return .init(scope: scope, watching: root.feeds.confirmedWatching(in: root), upcoming: upcoming,
+        let dropped = DroppedShowsModel.shared
+        let watching = root.feeds.confirmedWatching(in: root).map { items in
+            dropped.hasDroppedShows ? items.filter { !dropped.isDropped($0) } : items
+        }
+        return .init(scope: scope, watching: watching, upcoming: upcoming,
                      language: (root.viewer.appLanguage.locale ?? .current).identifier, visibility: visibility)
     }
 

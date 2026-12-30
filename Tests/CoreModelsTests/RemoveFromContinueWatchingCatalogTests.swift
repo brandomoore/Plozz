@@ -115,9 +115,10 @@ final class RemoveFromContinueWatchingMenuOrderTests: XCTestCase {
         XCTAssertTrue(MediaItemAction.removeFromContinueWatching.isSetApartInMenu)
     }
 
-    /// Nothing else is separated, or the separation stops meaning anything.
-    func testNoOtherActionIsSetApart() {
-        let others = MediaItemAction.allCases.filter { $0 != .removeFromContinueWatching }
-        XCTAssertTrue(others.allSatisfy { !$0.isSetApartInMenu })
+    /// Only the actions that take a title off Home share that section, or the
+    /// separation stops meaning anything.
+    func testOnlyHomeRemovalActionsAreSetApart() {
+        let setApart = MediaItemAction.allCases.filter(\.isSetApartInMenu)
+        XCTAssertEqual(setApart, [.removeFromContinueWatching, .dropShow, .undropShow])
     }
 }

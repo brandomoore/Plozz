@@ -15,4 +15,12 @@ public extension CloudSyncSchemaDescriptor {
         zoneName: "PlozzLiveTVStateV1Zone",
         kindDerivation: .prefixBeforeFirstColon
     )
+
+    /// Dropped shows, in their own zone for the same reason as Live TV state:
+    /// older media-state clients would delete record names they don't know.
+    static let droppedShowsV1 = CloudSyncSchemaDescriptor(
+        recordType: "PlozzMediaStateV1Record",
+        zoneName: "PlozzDroppedShowsV1Zone",
+        kindDerivation: .prefixBeforeFirstColon
+    )
 }

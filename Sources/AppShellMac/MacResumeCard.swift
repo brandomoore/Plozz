@@ -54,6 +54,10 @@ struct MacResumeSource: Hashable {
     let blurred: Bool
     let logos: [ArtworkReference]
 
+    static func usesSeriesLogo(_ item: MediaItem, in area: ArtworkArea) -> Bool {
+        item.kind == .episode && (area == .continueWatching || area == .playback)
+    }
+
     init(item: MediaItem, style: ContinueWatchingArtworkStyle, spoilers: SpoilerSettings, settings: ArtworkSettings,
          area: ArtworkArea = .continueWatching) {
         let portrait = style == .portraitPosters
@@ -73,8 +77,9 @@ struct MacResumeSource: Hashable {
         let protected = spoilers.shouldHideThumbnail(for: item)
         blurred = protected && !style.showsSeriesArtwork && spoilers.mode == .blur
         artwork = protected && !blurred ? item.protectedSeriesArtworkReferences(prefersPortrait: portrait) : references.uniqueArtwork
-        logos = style == .logoAndArtwork && !spoilers.shouldHideText(for: item)
-            ? item.artworkReferences(for: .logo) : []
+        // An episode's logo belongs to its series, not its hidden episode title.
+        let candidates = style == .logoAndArtwork ? item.artworkReferences(for: .logo) : []
+        logos = protected ? item.excludingEpisodeStills(from: candidates) : candidates
     }
 }
 
