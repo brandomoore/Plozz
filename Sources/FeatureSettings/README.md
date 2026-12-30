@@ -473,8 +473,11 @@ Movie & show details and Home → Hero both link to **Trailers & theme music**.
 Under **Home & details**, **Autoplay in Home hero** controls the carousel's
 background trailers. **Autoplay on detail pages** independently selects
 Trailer, Theme music or Off. Each autoplay control shares a connected card
-with its own **Start muted** switch when trailers are enabled. Theme music
-volume and preview stay with the detail picker. Turning **Trailer sources** off suppresses manual
+with its own **Start muted** switch when trailers are enabled. **Trailer volume**
+sets one level for Home and detail autoplay. It appears when either is on and
+uses the same 0–100% control as theme music, with a local preview sample.
+New profiles start at 25%; saved trailer preferences retain full gain on upgrade.
+Theme music volume and preview stay with the detail picker. Turning **Trailer sources** off suppresses manual
 trailer actions and background autoplay without erasing surface preferences,
 disabling theme music or changing trailers before playback.
 Server only permits local/server trailers, excluding YouTube links even when

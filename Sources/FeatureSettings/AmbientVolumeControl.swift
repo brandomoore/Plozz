@@ -3,65 +3,67 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-public struct ThemeMusicVolumeControl: View {
-    @Bindable private var model: ThemeMusicSettingsModel
+struct AmbientVolumeControl: View {
+    let audio: AmbientAudio
+    @Binding var volume: AmbientVolume
     @Environment(\.themeMusicPreviewController) private var controller
     @Environment(\.themeMusicPreviewResolver) private var resolvePreview
     @Environment(\.themeMusicAuthenticatedHTTPResolver) private var authenticatedHTTPResolver
     @State private var previewRequest: UUID?
 
-    public init(model: ThemeMusicSettingsModel) {
-        self.model = model
+    init(themeMusic: ThemeMusicSettingsModel) {
+        audio = .themeMusic
+        _volume = Bindable(themeMusic).settings.volume
     }
 
-    private var level: Binding<Double> {
-        Binding(
-            get: { model.settings.volume.level },
-            set: { model.settings.volume = ThemeMusicVolume($0) }
-        )
+    init(trailers: HeroBackgroundSettingsModel) {
+        audio = .trailer
+        _volume = Bindable(trailers).settings.trailerVolume
     }
+
+    private var searchID: String { audio == .trailer ? "trailer-volume" : "theme-music-volume" }
 
     private var ownsPreview: Bool {
         previewRequest != nil && controller?.previewOwner == previewRequest
     }
 
-    public var body: some View {
+    var body: some View {
         #if os(tvOS)
         VStack(alignment: .leading, spacing: 16) {
             SettingsStepper(
                 options: Array(0...100),
                 selection: Binding(
-                    get: { Int((level.wrappedValue * 100).rounded()) },
-                    set: { level.wrappedValue = Double($0) / 100 }
+                    get: { Int((volume.level * 100).rounded()) },
+                    set: { adjust(Double($0) / 100) }
                 ),
                 compact: true,
-                label: "Theme music volume",
+                label: audio.title,
                 textTitle: { Text(Double($0) / 100, format: .percent.precision(.fractionLength(0))) }
             )
             .environment(\.settingsAdjustmentRepeatSpeed, .fast)
-            .accessibilityIdentifier("theme-music-volume").settingsSearchAnchor("theme-music-volume")
+            .accessibilityIdentifier(searchID).settingsSearchAnchor(searchID)
             preview
         }
         #else
-        let percentage = Text(level.wrappedValue, format: .percent.precision(.fractionLength(0)))
+        let percentage = Text(volume.level, format: .percent.precision(.fractionLength(0)))
         VStack(spacing: 0) {
             LabeledContent {
                 percentage.monospacedDigit()
             } label: {
-                Text("Theme music volume")
+                Text(audio.title)
             }
             .accessibilityHidden(true)
-            Slider(value: level, in: 0...1, step: 0.01) {
-                Text("Theme music volume")
+            Slider(value: Binding(get: { volume.level }, set: adjust), in: 0...1, step: 0.01) {
+                Text(audio.title)
             } onEditingChanged: { editing in
                 if editing { startPreviewIfNeeded() }
             }
             .settingsControlTarget()
             .accessibilityValue(percentage)
-            .accessibilityIdentifier("theme-music-volume")
+            .accessibilityIdentifier(searchID)
+            .settingsSearchAnchor(searchID)
         }
         .settingsIllustratedRow()
-        .settingsSearchAnchor("theme-music-volume")
         preview
         #endif
     }
@@ -83,29 +85,37 @@ public struct ThemeMusicVolumeControl: View {
         }
         .settingsActionRow()
         .disabled(controller == nil || controller?.isBlocked == true)
-        .accessibilityIdentifier("theme-music-preview")
-        .onChange(of: model.settings.volume) { _, volume in
-            controller?.updateVolume(volume)
-            startPreviewIfNeeded()
+        .accessibilityIdentifier(audio.previewID)
+        .accessibilityHint(Text(audio.title))
+        .onChange(of: volume) { _, volume in
+            if ownsPreview { controller?.updateVolume(volume) }
+        }
+        .onChange(of: controller?.previewOwner) { _, owner in
+            if let owner, owner != previewRequest { previewRequest = nil }
         }
         .task(id: previewRequest) {
-            guard let previewRequest, let controller else { return }
+            guard !Task.isCancelled, let previewRequest, let controller else { return }
             await controller.preview(
                 owner: previewRequest,
-                volume: model.settings.volume,
-                resolve: resolvePreview,
+                volume: volume,
+                resolve: audio == .themeMusic ? resolvePreview : { nil },
                 authenticatedHTTPResolver: authenticatedHTTPResolver
             )
             if controller.previewOwner == previewRequest {
-                controller.updateVolume(model.settings.volume)
+                controller.updateVolume(volume)
             }
         }
         .onDisappear {
             if let previewRequest { controller?.stopPreview(owner: previewRequest) }
         }
-        if let failure = controller?.failure {
+        if previewRequest != nil, let failure = controller?.failure {
             Text(failure).settingsHelperText()
         }
+    }
+
+    private func adjust(_ level: Double) {
+        volume = AmbientVolume(level)
+        startPreviewIfNeeded()
     }
 
     private func startPreviewIfNeeded() {

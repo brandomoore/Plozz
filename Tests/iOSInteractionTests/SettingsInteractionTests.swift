@@ -3462,8 +3462,11 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testTrailerAutoplayGroupsEachMuteSwitchWithItsOwnControl() {
-        openSettingsPage("Trailers & theme music", arguments: ["--trailer-libraries-fixture"])
-        let sources = app.buttons["trailer-sources"]
+        openSettingsPage("Trailers & theme music", verifyTitleLayout: false, arguments: ["--trailer-libraries-fixture"])
+        let verticalBack = app.toolbars.buttons["BackButton"]
+        assertInlineTitle("Trailers & theme music", centered: !verticalBack.exists)
+        let volume = app.sliders["trailer-volume"]
+        let preview = app.buttons["trailer-preview"]
         let home = app.switches["hero-trailers"]
         let homeMute = app.switches["hero-trailers-muted"]
         let details = app.buttons["detail-background"]
@@ -3471,19 +3474,37 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(detailMute.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(homeMute.frame.minY, home.frame.maxY, accuracy: 1)
         XCTAssertEqual(detailMute.frame.minY, details.frame.maxY, accuracy: 1)
-        let gap = home.frame.minY - sources.frame.maxY
+        XCTAssertTrue(volume.exists)
+        let gap = home.frame.minY - preview.frame.maxY
         XCTAssertGreaterThan(gap, 1)
         XCTAssertEqual(details.frame.minY - homeMute.frame.maxY, gap, accuracy: 1)
         capture("trailer-autoplay-groups")
 
         let homeValue = homeMute.value as? String
         let detailValue = detailMute.value as? String
+        XCTAssertEqual(volume.normalizedSliderPosition, 0.25, accuracy: 0.01)
+        volume.adjust(toNormalizedSliderPosition: 1)
+        let level = volume.normalizedSliderPosition
+        // XCTest drags to a point on the track; the thumb inset varies by device.
+        XCTAssertGreaterThan(level, 0.9)
+        XCTAssertEqual(volume.value as? String, "\(Int((level * 100).rounded()))%")
+        XCTAssertTrue(preview.wait(for: \.label, toEqual: "Stop preview", timeout: 5))
+        volume.adjust(toNormalizedSliderPosition: 0)
+        let quieter = volume.normalizedSliderPosition
+        XCTAssertLessThan(quieter, 0.1)
+        XCTAssertEqual(volume.value as? String, "\(Int((quieter * 100).rounded()))%")
+        XCTAssertEqual(preview.label, "Stop preview")
+        preview.tap()
+        XCTAssertTrue(preview.wait(for: \.label, toEqual: "Play preview", timeout: 5))
+        XCTAssertEqual(homeMute.value as? String, homeValue)
+        XCTAssertEqual(detailMute.value as? String, detailValue)
         tapNativeSwitch(homeMute)
         XCTAssertNotEqual(homeMute.value as? String, homeValue)
         XCTAssertEqual(detailMute.value as? String, detailValue)
         tapNativeSwitch(home)
         XCTAssertFalse(homeMute.exists)
         XCTAssertEqual(detailMute.value as? String, detailValue)
+        XCTAssertEqual(volume.normalizedSliderPosition, quieter, accuracy: 0.001)
     }
 
     func testTrailersBeforePlaybackOpensMovieLibrariesAndRetainsSelectionOnBack() {

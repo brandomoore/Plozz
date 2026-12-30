@@ -929,6 +929,11 @@ private struct SettingsInteractionFixture: View {
     @State private var deferredPairingURL: URL?
     @State private var sidebarGeometry = PlozziOSSidebarGeometryModel()
     @State private var heroTrailers = HeroTrailerController()
+    @State private var ambientPreview: ThemeMusicController = {
+        let controller = ThemeMusicController()
+        controller.player.isMuted = true
+        return controller
+    }()
     @State private var homeViewModelBox = LazyViewState<HomeViewModel>()
     @State private var resumePreviewItem: MediaItem?
 
@@ -1038,6 +1043,7 @@ private struct SettingsInteractionFixture: View {
                 }
             } else if ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture") {
                 PlozziOSSettingsView(appModel: appModel, onClose: {}, systemColorScheme: .dark)
+                    .environment(\.themeMusicPreviewController, ambientPreview)
                     .homeEditorSnapshot(homeViewModelBox.value(forKey: appModel.navigationLibrariesScopeKey, onDiscard: { $0.invalidate() }) {
                         PlozziOSTabShell.makeHomeViewModel(appModel: appModel)
                     })

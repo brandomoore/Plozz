@@ -253,7 +253,7 @@ public final class ThemeMusicController: ThemeMusicPreviewControlling {
             stopPreview(owner: owner)
         } catch {
             guard previewOwner == owner else { return }
-            failure = "Couldn't play theme preview. Try again."
+            failure = "Couldn't play audio preview. Try again."
             PlozzLog.app.error("Theme music: preview failed type=\(String(describing: type(of: error)))")
             stopPreview(owner: owner)
         }
@@ -416,7 +416,7 @@ public final class ThemeMusicController: ThemeMusicPreviewControlling {
                     )
                     self.beginPlaybackIfReady()
                 case .failed:
-                    self.failure = "Couldn't play theme preview. Try again."
+                    self.failure = "Couldn't play audio preview. Try again."
                     PlozzLog.app.error(
                         "Theme music: failed url=\(PlozzLog.redact(url: themeURL))"
                     )
@@ -435,7 +435,7 @@ public final class ThemeMusicController: ThemeMusicPreviewControlling {
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
         } catch {
-            failure = "Couldn't play theme preview. Try again."
+            failure = "Couldn't play audio preview. Try again."
             PlozzLog.app.error(
                 "Theme music: audio session activation failed type=\(String(describing: type(of: error)))"
             )

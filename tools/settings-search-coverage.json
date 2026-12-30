@@ -218,7 +218,7 @@
     "Sources/FeatureSettings/SettingsSplitLayout.swift",
     "Sources/FeatureSettings/SettingsView.swift",
     "Sources/FeatureSettings/SkipMarkerSettingsControl.swift",
-    "Sources/FeatureSettings/ThemeMusicVolumeControl.swift",
+    "Sources/FeatureSettings/AmbientVolumeControl.swift",
     "Sources/FeatureSettings/TopShelfSettingsView.swift",
     "Sources/FeatureSettings/TopShelfStylePicker.swift",
     "Sources/FeatureSettings/WatchIndicatorColorPicker.swift"
@@ -4260,10 +4260,10 @@
       "reason": "Navigation to an existing editor; its controls are independently discovered.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/ThemeMusicVolumeControl.swift|ThemeMusicVolumeControl|body|Button|if ownsPreview { Label(\"Stop preview\", systemImage: \"stop.fill\") } else { Label(\"Play preview\", systemImage: \"play.fill\") }": {
+    "Sources/FeatureSettings/AmbientVolumeControl.swift|AmbientVolumeControl|preview|Button|if ownsPreview { Label(\"Stop preview\", systemImage: \"stop.fill\") } else { Label(\"Play preview\", systemImage: \"play.fill\") }": {
       "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
+      "reason": "Preview starts or stops a sample for the adjacent volume control without changing the preference.",
+      "covered_by": ["theme-music-volume", "trailer-volume"]
     },
     "Sources/FeatureSettings/VideoUpscalingControl.swift|VideoUpscalingControl|body|SettingsMenuRow|\"Video upscaling\"": {
       "count": 1,

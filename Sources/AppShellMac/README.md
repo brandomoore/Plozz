@@ -484,6 +484,7 @@ bumper, trailer file or the feature. Request choices pause the preview and
 restore playback only if it was playing.
 
 Home and Details can autoplay a server trailer behind the visible hero, muted by default.
+Both use the viewer's **Trailer volume** slider and preview in **Trailers & theme music**.
 Reduce Motion suppresses automatic video. Details can play theme music instead.
 The speaker button at the right of the toolbar affects the current preview,
 not the saved defaults. Starting

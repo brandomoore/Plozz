@@ -36,6 +36,8 @@ extension SettingsSearchCatalog {
               keywords: "movie show details review scores providers IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"),
         .init("detail-trailer-muted", page: .heroTrailers, title: "Start muted",
               keywords: "movie show details review scores trailer theme music"),
+        .init("trailer-volume", page: .heroTrailers, title: "Trailer volume",
+              keywords: "audio sound autoplay home hero details level preview mute"),
         .init("theme-music-volume", page: .heroTrailers, title: "Theme music volume",
               keywords: "movie show details review scores trailer theme music"),
         .init("rating-source-enabled", page: .detailRatingSources, title: "Rating sources",

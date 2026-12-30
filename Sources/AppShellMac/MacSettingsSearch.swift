@@ -150,6 +150,7 @@ struct MacSettingsCatalog {
             add(.trailersAndMusic, ["trailer-sources", "detail-background"])
             if background.trailerSources.allowsServerTrailers { add(.trailersAndMusic, ["hero-trailers"]) }
             if background.homeTrailerPlaybackEnabled { add(.trailersAndMusic, ["hero-trailers-muted"]) }
+            if background.showsTrailerVolume { add(.trailersAndMusic, ["trailer-volume"]) }
             if background.detailTrailerEnabled { add(.trailersAndMusic, ["detail-trailer-muted"]) }
             if background.themeMusicEnabled { add(.trailersAndMusic, ["theme-music-volume"]) }
             if library.hasMusicLibrary {

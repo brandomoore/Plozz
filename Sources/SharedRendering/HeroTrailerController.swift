@@ -174,6 +174,7 @@ public final class HeroTrailerController {
         // Never let the trailer claim the Now-Playing transport or interrupt
         // music; it's ambient. Muting is applied per play() call.
         player.actionAtItemEnd = .pause
+        player.volume = HeroBackgroundSettings.default.trailerVolume.gain
         player.appliesMediaSelectionCriteriaAutomatically = false
         // Looping hero and detail trailers are ambient: let the display sleep.
         player.preventsDisplaySleepDuringVideoPlayback = false
@@ -378,6 +379,10 @@ public final class HeroTrailerController {
             try await Task.sleep(for: .milliseconds(50))
         }
         return false
+    }
+
+    public func updateVolume(_ volume: AmbientVolume) {
+        player.volume = volume.gain
     }
 
     /// Applies a live mute change (e.g. the user flips the muted toggle) without

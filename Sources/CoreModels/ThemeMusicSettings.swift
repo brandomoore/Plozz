@@ -31,9 +31,11 @@ public struct ThemeMusicSettings: Codable, Equatable, Sendable {
     }
 }
 
-/// Linear player gain, from silence to the device's full playback level.
+public typealias ThemeMusicVolume = AmbientVolume
+
+/// Linear player gain for theme music and background trailers.
 /// The old named levels retain their exact gain when a profile is upgraded.
-public struct ThemeMusicVolume: Codable, Equatable, Hashable, Sendable {
+public struct AmbientVolume: Codable, Equatable, Hashable, Sendable {
     public let level: Double
 
     public init(_ level: Double) {

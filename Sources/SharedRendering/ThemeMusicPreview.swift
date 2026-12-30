@@ -5,6 +5,20 @@ import SwiftUI
 
 public typealias ThemeMusicPreviewResolving = @MainActor () async throws -> ThemeMusic?
 
+package enum AmbientAudio {
+    case trailer, themeMusic
+
+    package var title: LocalizedStringResource {
+        switch self {
+        case .trailer: "Trailer volume"
+        case .themeMusic: "Theme music volume"
+        }
+    }
+
+    package var id: String { self == .trailer ? "trailer-volume" : "theme-music-volume" }
+    package var previewID: String { self == .trailer ? "trailer-preview" : "theme-music-preview" }
+}
+
 /// Settings can audition ambient audio without depending on a platform shell.
 @MainActor
 public protocol ThemeMusicPreviewControlling: AnyObject {

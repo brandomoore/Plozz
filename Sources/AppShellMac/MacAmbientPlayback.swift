@@ -87,7 +87,7 @@ struct MacAmbientScope: ViewModifier {
             return source.provider
         }
         content.themeMusicScope(
-            controller: session.ambient.theme, model: library.viewer.themeMusic,
+            controller: session.ambient.theme, trailerController: session.ambient.trailer, model: library.viewer.themeMusic,
             background: library.viewer.heroBackground.settings, isBlocked: blocked,
             authorization: authorization, authenticatedHTTPResolver: library.resolver
         )
@@ -182,16 +182,16 @@ struct MacAmbientSettings: View {
     let session: MacSession
     @Bindable var background: HeroBackgroundSettingsModel
     @Bindable var theme: ThemeMusicSettingsModel
-    @State private var preview: UUID?
 
     var body: some View {
-        let controller = session.ambient.theme
-        let playing = preview != nil && controller.previewOwner == preview
         Form {
             MacSettingsSection(title: "Trailers", systemImage: "film") {
                 Picker("Trailers", selection: $background.settings.trailerSources) {
                     ForEach(TrailerSourcePolicy.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }.macSetting("trailer-sources")
+                if background.settings.showsTrailerVolume {
+                    MacAmbientVolumeControl(session: session, audio: .trailer, volume: $background.settings.trailerVolume)
+                }
                 if background.settings.trailerSources.allowsServerTrailers {
                     Toggle("Home autoplay", isOn: $background.settings.homeTrailerEnabled).macSetting("hero-trailers")
                     if background.settings.homeTrailerEnabled {
@@ -210,28 +210,51 @@ struct MacAmbientSettings: View {
                 if background.settings.detailTrailerEnabled {
                     Toggle("Start muted", isOn: $background.settings.detailTrailerMuted).macSetting("detail-trailer-muted")
                 } else if background.settings.themeMusicEnabled {
-                    LabeledContent("Theme music volume") {
-                        Slider(value: Binding(get: { theme.settings.volume.level }, set: { theme.settings.volume = .init($0) }),
-                               in: 0...1, step: 0.01) { Text("Theme music volume") }.labelsHidden()
-                        Text(theme.settings.volume.level, format: .percent).monospacedDigit().frame(width: 48)
-                    }.macSetting("theme-music-volume")
-                    Button(playing ? "Stop preview" : "Play preview") {
-                        if playing, let preview { controller.stopPreview(owner: preview); self.preview = nil }
-                        else { preview = UUID() }
-                    }
-                    .disabled(session.ambientBlocked || controller.isBlocked)
-                    .task(id: preview) {
-                        guard let preview, !session.ambientBlocked else { return }
-                        session.ambient.trailer.stop()
-                        await controller.preview(owner: preview, volume: theme.settings.volume, resolve: { nil },
-                                                 authenticatedHTTPResolver: nil)
-                    }
-                    .onChange(of: theme.settings.volume) { controller.updateVolume(theme.settings.volume) }
-                    .onDisappear { if let preview { controller.stopPreview(owner: preview) } }
-                    if let failure = controller.failure { Text(failure) }
+                    MacAmbientVolumeControl(session: session, audio: .themeMusic, volume: $theme.settings.volume)
                 }
             }
         }
+    }
+}
+
+private struct MacAmbientVolumeControl: View {
+    let session: MacSession
+    let audio: AmbientAudio
+    @Binding var volume: AmbientVolume
+    @State private var preview: UUID?
+
+    var body: some View {
+        let controller = session.ambient.theme
+        let playing = preview != nil && controller.previewOwner == preview
+        LabeledContent {
+            Slider(value: Binding(get: { volume.level }, set: { volume = .init($0) }), in: 0...1, step: 0.01) {
+                Text(audio.title)
+            }.labelsHidden()
+            Text(volume.level, format: .percent).monospacedDigit().frame(width: 48)
+        } label: {
+            Text(audio.title)
+        }
+        .macSetting(audio.id)
+        Button(playing ? "Stop preview" : "Play preview") {
+            if playing, let preview { controller.stopPreview(owner: preview); self.preview = nil }
+            else { preview = UUID() }
+        }
+        .accessibilityIdentifier(audio.previewID)
+        .accessibilityHint(Text(audio.title))
+        .disabled(session.ambientBlocked || controller.isBlocked)
+        .task(id: preview) {
+            guard !Task.isCancelled, let preview, !session.ambientBlocked else { return }
+            session.ambient.trailer.stop()
+            await controller.preview(owner: preview, volume: volume, resolve: { nil }, authenticatedHTTPResolver: nil)
+        }
+        .onChange(of: volume) { _, volume in
+            if playing { controller.updateVolume(volume) }
+        }
+        .onChange(of: controller.previewOwner) { _, owner in
+            if let owner, owner != preview { preview = nil }
+        }
+        .onDisappear { if let preview { controller.stopPreview(owner: preview) } }
+        if preview != nil, let failure = controller.failure { Text(failure) }
     }
 }
 #endif
