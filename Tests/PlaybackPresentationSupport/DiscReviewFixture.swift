@@ -427,7 +427,7 @@ private struct AtlasAnimeHTTP: HTTPClient {
         if endpoint.method == .post, endpoint.path.isEmpty, let raw=endpoint.body,
            let obj=try JSONSerialization.jsonObject(with:raw) as? [String:Any],
            let query=obj["query"] as? String, query.contains("Viewer"), !query.contains("mutation") {
-            body = #"{"data":{"Viewer":{"id":37,"name":"Mara"},"Media":{"id":601,"idMal":701,"type":"ANIME","format":"MOVIE","mediaListEntry":null},"Page":{"pageInfo":{"currentPage":1,"perPage":50,"hasNextPage":false},"mediaList":[]}}}"#
+            body = #"{"data":{"Viewer":{"id":37,"name":"Mara"},"Media":{"id":601,"idMal":701,"type":"ANIME","format":"MOVIE","mediaListEntry":null},"Page":{"pageInfo":{"currentPage":1,"perPage":50,"hasNextPage":false},"mediaList":[]},"MediaListCollection":{"user":{"id":37},"hasNextChunk":false,"lists":[]}}}"#
         } else if endpoint.method == .get && endpoint.path.hasSuffix("/users/@me") { body = #"{"id":37,"name":"Mara"}"# }
         else if endpoint.method == .get && endpoint.path.hasSuffix("/animelist") { body = #"{"data":[],"paging":{}}"# }
         else if endpoint.method == .get && endpoint.path.hasSuffix("/anime/701") { body = #"{"id":701,"title":"The Last Lantern","media_type":"movie","my_list_status":null}"# }

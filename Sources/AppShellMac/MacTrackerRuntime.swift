@@ -302,10 +302,10 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
                     self.root?.revision = UUID()
                 }
             },
-            onTrackerHistoryChanged: { [weak self] in
+            onTrackerHistoryChanged: { [weak self] trackers in
                 Task { @MainActor in
                     guard let self, self.authorized else { return }
-                    self.trackerWatchHistory.requestRefresh(afterWrite: true)
+                    self.trackerWatchHistory.requestRefresh(afterWriting: trackers)
                 }
             },
             automaticRetryAllowed: { [weak self] in await self?.mayRetry == true }

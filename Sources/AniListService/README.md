@@ -32,12 +32,13 @@ or delete: another client can still edit the entry between read and write.
 
 The history comparison issues GraphQL queries, never mutations. It reuses the
 authenticated viewer ID from the current connection check when available, then
-reads every anime-list page, including non-planning
-states and private entries visible to that viewer. Every page must identify the
-same viewer and row owner, exact current page and page size, and unique descending
-media IDs. It follows `hasNextPage` through exhaustion. AniList documents
-`PageInfo.total` as unreliable, so this field never establishes completeness.
-Reads are bounded to 1,000 pages of 50 records, with an 8 MiB response limit.
+reads `MediaListCollection` in chunks of 500, including non-planning states
+and private entries visible to that viewer. Each chunk must identify the same
+viewer, collection owner and row owner. Entries can belong to multiple groups;
+only identical observations across groups are merged. Media IDs must descend
+across chunks. Every nonterminal chunk must contain 500 unique titles.
+`hasNextChunk` can lead to an empty final chunk at an exact multiple. Reads
+are bounded to 50,000 entries and 8 MiB per response.
 Null data, partial GraphQL errors, wrong owners, repeated pages, malformed entries,
 HTTP failures and cancellation reject the comparison rather than dropping rows.
 

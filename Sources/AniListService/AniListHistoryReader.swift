@@ -19,42 +19,58 @@ extension AniListClient {
         guard ownerID > 0 else { throw TrackerHistoryError.invalidObservation }
         var observations: [TrackerHistoryObservation] = []
         var entries = Set<Int>()
-        var media = Set<Int>()
         var previousMediaID: Int?
-        for pageNumber in 1...1_000 {
-            let response: HistoryPageResponse = try await historyQuery(
+        let size = 500
+        // At an exact multiple AniList can report one more, empty chunk.
+        for chunk in 1...101 {
+            let response: HistoryCollectionResponse = try await historyQuery(
                 """
-                query ($userId: Int!, $page: Int!) {
+                query ($userId: Int!, $chunk: Int!) {
                   Viewer { id }
-                  Page(page: $page, perPage: 50) {
-                    pageInfo { currentPage perPage hasNextPage }
-                    mediaList(userId: $userId, type: ANIME, sort: [MEDIA_ID_DESC]) {
+                  MediaListCollection(userId: $userId, type: ANIME, sort: [MEDIA_ID_DESC],
+                                      chunk: $chunk, perChunk: \(size), forceSingleCompletedList: true) {
+                    user { id }
+                    hasNextChunk
+                    lists { entries {
                       id userId mediaId status progress repeat score(format: POINT_10_DECIMAL) updatedAt
                       media { id idMal type format title { romaji english } }
-                    }
+                    } }
                   }
                 }
                 """,
-                variables: ["userId": .int(ownerID), "page": .int(pageNumber)],
+                variables: ["userId": .int(ownerID), "chunk": .int(chunk)],
                 accessToken: accessToken, validateScope: validateScope
             )
-            guard response.Viewer.id == ownerID else { throw TrackerHistoryError.scopeChanged }
-            let page = response.Page
-            guard page.pageInfo.currentPage == pageNumber, page.pageInfo.perPage == 50,
-                  page.mediaList.count <= 50,
-                  !page.pageInfo.hasNextPage || page.mediaList.count == 50 else {
+            let collection = response.MediaListCollection
+            guard response.Viewer.id == ownerID, collection.user.id == ownerID else {
+                throw TrackerHistoryError.scopeChanged
+            }
+            // A title can appear in both a status group and custom lists. Only
+            // identical evidence in distinct groups represents the same entry.
+            var byMedia: [Int: TrackerHistoryObservation] = [:]
+            for list in collection.lists {
+                var seen = Set<Int>()
+                for entry in list.entries {
+                    guard entry.userId == ownerID, seen.insert(entry.mediaId).inserted else {
+                        throw TrackerHistoryError.incompleteSnapshot
+                    }
+                    let observation = try entry.observation()
+                    if let previous = byMedia[entry.mediaId] {
+                        guard previous == observation else { throw TrackerHistoryError.incompleteSnapshot }
+                    } else {
+                        guard entries.insert(entry.id).inserted else { throw TrackerHistoryError.incompleteSnapshot }
+                        byMedia[entry.mediaId] = observation
+                    }
+                }
+            }
+            guard byMedia.count <= size, !collection.hasNextChunk || byMedia.count == size,
+                  observations.count + byMedia.count <= 50_000,
+                  previousMediaID.map({ boundary in byMedia.keys.allSatisfy { $0 < boundary } }) ?? true else {
                 throw TrackerHistoryError.incompleteSnapshot
             }
-            for entry in page.mediaList {
-                guard entry.userId == ownerID, entries.insert(entry.id).inserted,
-                      media.insert(entry.mediaId).inserted,
-                      previousMediaID.map({ entry.mediaId < $0 }) ?? true else {
-                    throw TrackerHistoryError.incompleteSnapshot
-                }
-                observations.append(try entry.observation())
-                previousMediaID = entry.mediaId
-            }
-            if !page.pageInfo.hasNextPage {
+            observations.append(contentsOf: byMedia.sorted { $0.key > $1.key }.map(\.value))
+            previousMediaID = byMedia.keys.min()
+            if !collection.hasNextChunk {
                 try await validateScope()
                 try Task.checkCancellation()
                 return try .init(
@@ -115,18 +131,15 @@ private struct HistoryOwnerResponse: Decodable {
     let Viewer: Owner
 }
 
-private struct HistoryPageResponse: Decodable {
-    struct PageValue: Decodable {
-        struct Info: Decodable {
-            let currentPage: Int
-            let perPage: Int
-            let hasNextPage: Bool
-        }
-        let pageInfo: Info
-        let mediaList: [AniListHistoryEntry]
+private struct HistoryCollectionResponse: Decodable {
+    struct Collection: Decodable {
+        struct Group: Decodable { let entries: [AniListHistoryEntry] }
+        let user: HistoryOwnerResponse.Owner
+        let hasNextChunk: Bool
+        let lists: [Group]
     }
     let Viewer: HistoryOwnerResponse.Owner
-    let Page: PageValue
+    let MediaListCollection: Collection
 }
 
 struct AniListHistoryEntry: Decodable {

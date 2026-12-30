@@ -2836,10 +2836,10 @@ final class PlozziOSAppModel {
                     mutation.postConfirmedWatchRefresh()
                 }
             },
-            onTrackerHistoryChanged: { [weak self] in
+            onTrackerHistoryChanged: { [weak self] trackers in
                 Task { @MainActor in
                     guard let self, self.profiles.activeProfileID == profileID else { return }
-                    self.accountsProviders.trackerWatchHistory.requestRefresh(afterWrite: true)
+                    self.accountsProviders.trackerWatchHistory.requestRefresh(afterWriting: trackers)
                 }
             },
             automaticRetryAllowed: { [weak self] in

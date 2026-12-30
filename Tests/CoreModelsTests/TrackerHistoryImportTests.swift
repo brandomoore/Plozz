@@ -2012,7 +2012,8 @@ final class TrackerHistoryImportTests: XCTestCase {
     @MainActor
     func testOneCheckProcessesLargeHistoryAcrossBothLibrariesWithoutReplayingWrites() async throws {
         let evidence = ImportEvidence(try snapshot([]))
-        let store = try DurableLocalStateStore(secureStore: HistorySyncSecureStore())
+        let storage = HistorySyncSecureStore()
+        let store = try DurableLocalStateStore(secureStore: storage)
         let accounts = [account(.mediaShare), account(.mediaShare, id: "second")]
         let scope = WatchMutationServerScope(profile: .init(id: "profile", name: "Test"), accounts: accounts)
         let items = (0..<30).map { MediaItem(id: "item-\($0)", title: "Movie \($0)", kind: .movie,
@@ -2034,16 +2035,25 @@ final class TrackerHistoryImportTests: XCTestCase {
                 identities: [.external(source: "tmdb", value: String($0 + 1_000))], fact: .watched(at: nil)
             )
         })
+        let before = storage.writeCount
         await sync.synchronize()
         XCTAssertNil(sync.error)
         XCTAssertFalse(sync.hasMoreChanges)
         XCTAssertEqual(sync.confirmedCount, 60)
+        XCTAssertLessThan(storage.writeCount - before, 600, "Unmatched plays should share ledger writes")
+        XCTAssertEqual(sync.grant?.reviewCount, 6_430)
         let results = try XCTUnwrap(sync.grant?.lastCompletedResult?.libraries)
         XCTAssertEqual(Set(results.map(\.accountID)), Set(accounts.map(\.id)))
         for result in results { XCTAssertEqual(result.counts, [.updated: 30, .noMatch: 3_215]) }
-        await sync.synchronize()
-        XCTAssertNil(sync.error)
-        XCTAssertEqual(sync.confirmedCount, 0)
+        let reopened = syncController(provider: first, evidence: evidence, store: store, serverScope: scope,
+                                      indexSnapshot: index, otherProviders: ["second": second])
+        await reopened.synchronize()
+        XCTAssertNil(reopened.error)
+        XCTAssertEqual(reopened.confirmedCount, 0)
+        XCTAssertEqual(reopened.grant?.reviewCount, 6_430)
+        let repeated = try XCTUnwrap(reopened.grant?.lastCompletedResult?.libraries)
+        XCTAssertEqual(repeated.count, accounts.count)
+        XCTAssertTrue(repeated.allSatisfy { $0.counts.isEmpty })
         for provider in [first, second] {
             let writes = await provider.writes
             XCTAssertEqual(writes, 30)
@@ -2240,6 +2250,8 @@ private actor ImportProvider: MediaProvider, WatchStateProviding, ResumeStateWri
 private final class HistorySyncSecureStore: SecureStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: String] = [:]
+    private var writes = 0
+    var writeCount: Int { lock.withLock { writes } }
     private var writesBeforeFailure: Int?
     func failWrites(afterSuccessfulWrites count: Int = 0) {
         lock.lock(); defer { lock.unlock() }; writesBeforeFailure = count
@@ -2251,6 +2263,7 @@ private final class HistorySyncSecureStore: SecureStoring, @unchecked Sendable {
             guard remaining > 0 else { throw DurableLocalStateError.storageUnavailable }
             writesBeforeFailure = remaining - 1
         }
+        writes += 1
         values[key] = value
     }
     func string(for key: String) -> String? { lock.lock(); defer { lock.unlock() }; return values[key] }

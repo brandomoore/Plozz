@@ -63,6 +63,20 @@ final class MALHistorySnapshotTests: XCTestCase {
         }
     }
 
+    func testLargeHistoryPreservesEveryEntryThroughPartialLastPage() async throws {
+        let count = 5_023
+        let pages = stride(from: 0, to: count, by: 1_000).map { start in
+            let end = min(start + 1_000, count)
+            let next = end < count ? "https://api.myanimelist.net/v2/users/@me/animelist?offset=\(end)" : nil
+            return page((start..<end).map { row($0 + 1) }, next: next)
+        }
+        let transport = http(pages)
+        let result = try await snapshot(transport)
+        XCTAssertEqual(result.observations.map(\.recordID), (1...count).map { "list/\($0)" })
+        XCTAssertEqual(transport.sent.compactMap { $0.queryItems.first { $0.name == "offset" }?.value },
+                       ["0", "1000", "2000", "3000", "4000", "5000"])
+    }
+
     func testEmptyListIsExhaustedAndOwnerIsStillChecked() async throws {
         let http = http([page([])])
         let result = try await snapshot(http)

@@ -25,6 +25,11 @@ Providers with concurrent episode windows can read up to four title pages,
 indexed title batches or cached episode-ID batches together. Results are
 consumed in request order; a concurrent access denial invalidates the read.
 
+The playback outbox reports which trackers changed in each drain. A refresh
+still reads all active trackers together, but only a Trakt write waits for
+Trakt's activity and playback pages to catch up. Server-led Continue Watching
+uses the native server feed without waiting for tracker snapshots.
+
 `TrackerHistoryBaseline` stores complete WeTrakr, Simkl and MDBList evidence in
 the device cache, scoped to the tracker, profile, grant and activation. Readers
 overlap loading with the live activity request. A missing or damaged file costs
@@ -52,9 +57,13 @@ proof. Independent destination changes, rewinds, incompatible runtimes, competin
 tracker records and active playback remain protected. Every continuation still
 uses the existing fresh-tracker, scope and dispatch-time baseline checks.
 
-An unmatched observation remains eligible on a later sync when the selected
-share's index has a candidate for the item or its parent series. The index
-only triggers comparison; it never authorizes a write. Older review receipts
+Sync fingerprints large snapshots off the main actor. Unmatched observations
+have no write target, so their receipts share one flush per dirty ledger page
+per library. An interrupted flush can repeat comparisons, never bypass a
+pre-dispatch hold. An unmatched observation remains eligible on a later sync
+when the selected share's index has a candidate for the item or its parent
+series. The index only triggers comparison; it never authorizes a write.
+Older review receipts
 do not distinguish missing items from conflicts and remain held for review.
 Uncertain targets stay held until readback proof and all receipts are durable.
 An explicit reviewed import can restore continuation for its original enabled

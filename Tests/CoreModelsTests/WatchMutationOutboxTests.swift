@@ -1207,13 +1207,33 @@ final class WatchOutboxTraktProgressTests: XCTestCase {
 }
 
 final class WatchOutboxTraktTests: XCTestCase {
+    func testOtherTrackerWritesDoNotRequestTraktSettlement() async {
+        let refresh = expectation(description: "Coalesced successful destinations")
+        let reconciler = WatchStateReconciler(
+            store: InMemoryWatchMutationStore(), applier: FakeWatchApplier(),
+            onTrackerHistoryChanged: { trackers in
+                XCTAssertEqual(trackers, ["simkl", "anilist", "myanimelist"])
+                refresh.fulfill()
+            }
+        )
+        var watch = playedMutation(capturedAt: Date(), targets: [], trakt: intent())
+        watch.traktPending = false
+        watch.wetrakrPending = false
+        await reconciler.enqueue(watch)
+        await reconciler.drain()
+        await fulfillment(of: [refresh], timeout: 1)
+    }
+
     func testRepeatingManualTrackerWatchRefreshesWithoutPostingTwice() async {
         let applier = FakeWatchApplier()
         let refresh = expectation(description: "Refresh on first watch and explicit retry")
         refresh.expectedFulfillmentCount = 2
         let reconciler = WatchStateReconciler(
             store: InMemoryWatchMutationStore(), applier: applier, permitsSourceHistory: { false },
-            onTrackerHistoryChanged: { refresh.fulfill() }
+            onTrackerHistoryChanged: { trackers in
+                XCTAssertTrue(trackers.contains("trakt"))
+                refresh.fulfill()
+            }
         )
         let now = Date()
         for _ in 0..<2 {

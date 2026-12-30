@@ -32,7 +32,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     @MainActor public private(set) var revision: UInt64 = 0
     @MainActor package private(set) var authorityRevision: UInt64 = 0
     @MainActor public private(set) var refreshGeneration: UInt64 = 0
-    @MainActor package private(set) var writeGeneration: UInt64?
+    @MainActor package var pendingTraktWrite = false
     @MainActor public var refreshFailed = false
     @MainActor package var preparingSnapshot = false
     @MainActor private var dismissalKey: String?
@@ -132,7 +132,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         dismissed[id] = date
         UserDefaults.standard.set(dismissed, forKey: key)
         revision &+= 1
-        if pause != nil { requestRefresh(afterWrite: true) }
+        if pause != nil { requestRefresh(afterWriting: ["trakt"]) }
     }
 
     @MainActor package func visibleEntries(_ items: [MediaItem]) -> [MediaItem] {
@@ -180,15 +180,17 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         lock.withLock { index = enabled ? Index([]) : nil }
         preparingSnapshot = false
         refreshFailed = false
+        pendingTraktWrite = false
         refreshGeneration &+= 1
         authorityRevision &+= 1
         revision &+= 1
     }
 
-    @MainActor public func requestRefresh(afterWrite: Bool = false) {
+    @MainActor public func requestRefresh(afterWriting trackers: Set<String> = []) {
         guard enabled else { return }
+        // Another destination can finish before the loader observes this write.
+        if trackers.contains("trakt") { pendingTraktWrite = true }
         refreshGeneration &+= 1
-        writeGeneration = afterWrite ? refreshGeneration : nil
     }
 
     @MainActor public func replace(snapshots: [TrackerHistorySnapshot]) {

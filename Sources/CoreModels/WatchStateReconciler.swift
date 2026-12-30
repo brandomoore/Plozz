@@ -125,8 +125,8 @@ public actor WatchStateReconciler {
     private let expansionRetryWindow: TimeInterval
     private let onPersistenceFailure: @Sendable () -> Void
     private let onServerStateApplied: @Sendable (WatchMutation) -> Void
-    private let onTrackerHistoryChanged: @Sendable () -> Void
-    private var trackerHistoryChanged = false
+    private let onTrackerHistoryChanged: @Sendable (Set<String>) -> Void
+    private var changedTrackers = Set<String>()
     private let onAuthorizationRejection: @Sendable (UUID, WatchMutationAuthorizationError) -> Void
     private let automaticRetryAllowed: (@Sendable () async -> Bool)?
     private let retrySleeper: @Sendable (TimeInterval) async throws -> Void
@@ -179,7 +179,7 @@ public actor WatchStateReconciler {
         expansionRetryWindow: TimeInterval = 7 * 24 * 3600,
         onPersistenceFailure: @escaping @Sendable () -> Void = {},
         onServerStateApplied: @escaping @Sendable (WatchMutation) -> Void = { _ in },
-        onTrackerHistoryChanged: @escaping @Sendable () -> Void = {},
+        onTrackerHistoryChanged: @escaping @Sendable (Set<String>) -> Void = { _ in },
         onAuthorizationRejection: @escaping @Sendable (UUID, WatchMutationAuthorizationError) -> Void = { _, _ in },
         automaticRetryAllowed: (@Sendable () async -> Bool)? = nil,
         retrySleeper: @escaping @Sendable (TimeInterval) async throws -> Void = {
@@ -332,7 +332,7 @@ public actor WatchStateReconciler {
                 }
                 guard let index = state.trackerPlayback.firstIndex(of: original) else { continue }
                 if original.sample.isFinal || original.completedAt != nil {
-                    trackerHistoryChanged = true
+                    changedTrackers.insert(original.trackerID)
                 }
                 if original.sample.isFinal {
                     state.trackerPlayback.remove(at: index)
@@ -798,9 +798,9 @@ public actor WatchStateReconciler {
         isDraining = true
         defer {
             isDraining = false
-            if trackerHistoryChanged {
-                trackerHistoryChanged = false
-                onTrackerHistoryChanged()
+            if !changedTrackers.isEmpty {
+                onTrackerHistoryChanged(changedTrackers)
+                changedTrackers.removeAll()
             }
             let waiters = drainWaiters
             drainWaiters = []
@@ -1196,7 +1196,7 @@ public actor WatchStateReconciler {
                 }
                 try await applier.applyTrackerHistoryEdit(edit)
                 mutation.trackerEdit = nil
-                trackerHistoryChanged = true
+                changedTrackers.insert(edit.trackerID)
             } catch TrackerPlaybackDeliveryError.connectionChanged {
                 mutation.trackerEdit = nil
             } catch TrackerPlaybackDeliveryError.remoteConflict {
@@ -1222,14 +1222,14 @@ public actor WatchStateReconciler {
                 mutation.traktPending = false
                 // A previous write can have succeeded while its history reload failed.
                 if mutation.isExplicitReset && mutation.played == true && !permitsSourceHistory() {
-                    trackerHistoryChanged = true
+                    changedTrackers.insert("trakt")
                 }
                 FanoutDiagnostics.emit("drain.trakt canonical=\(mutation.canonicalMediaID) -> skip(already applied this day)")
             } else {
                 do {
                     try await applier.scrobbleTrakt(intent, source: mutation.optimisticTargets.first)
                     state.appliedTrakt[key] = now()
-                    trackerHistoryChanged = true
+                    changedTrackers.insert("trakt")
                     mutation.traktPending = false
                     FanoutDiagnostics.emit("drain.trakt canonical=\(mutation.canonicalMediaID) -> applied")
                 } catch {
@@ -1245,7 +1245,7 @@ public actor WatchStateReconciler {
             do {
                 try await applier.scrobbleTrakt(progress, source: mutation.optimisticTargets.first)
                 mutation.traktProgress = nil
-                trackerHistoryChanged = true
+                changedTrackers.insert("trakt")
                 FanoutDiagnostics.emit("drain.traktProgress -> applied")
             } catch {
                 try await WatchMutationDeliveryAuthorization.check()
@@ -1264,7 +1264,7 @@ public actor WatchStateReconciler {
                 do {
                     try await applier.scrobbleSimkl(intent)
                     state.appliedSimkl[key] = now()
-                    trackerHistoryChanged = true
+                    changedTrackers.insert("simkl")
                     mutation.simklPending = false
                     FanoutDiagnostics.emit("drain.simkl canonical=\(mutation.canonicalMediaID) -> applied")
                 } catch {
@@ -1288,7 +1288,7 @@ public actor WatchStateReconciler {
                         intent, capturedAt: capturedAt, idempotencyKey: key, expectedAccountIdentity: identity
                     )
                     state.appliedWetrakr[key] = now()
-                    trackerHistoryChanged = true
+                    changedTrackers.insert("wetrakr")
                 }
                 mutation.wetrakrPending = false
             } catch {
@@ -1308,7 +1308,7 @@ public actor WatchStateReconciler {
                 do {
                     try await applier.scrobbleAniList(intent)
                     state.appliedAniList[key] = now()
-                    trackerHistoryChanged = true
+                    changedTrackers.insert("anilist")
                     mutation.anilistPending = false
                     FanoutDiagnostics.emit("drain.anilist canonical=\(mutation.canonicalMediaID) -> applied")
                 } catch {
@@ -1330,7 +1330,7 @@ public actor WatchStateReconciler {
                 do {
                     try await applier.scrobbleMAL(intent)
                     state.appliedMAL[key] = now()
-                    trackerHistoryChanged = true
+                    changedTrackers.insert("myanimelist")
                     mutation.malPending = false
                     FanoutDiagnostics.emit("drain.mal canonical=\(mutation.canonicalMediaID) -> applied")
                 } catch {

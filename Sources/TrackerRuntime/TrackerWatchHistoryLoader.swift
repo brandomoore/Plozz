@@ -89,7 +89,7 @@ package final class TrackerWatchHistoryLoader {
             history.replace(snapshots: Array(cache.values))
             installedRevision = nil
         }
-        let refreshing = history.writeGeneration == next.refresh && request?.refresh != next.refresh
+        let refreshing = history.pendingTraktWrite
         request = next
         let grants = next.connections.map { "\($0.tracker):\($0.activation)" }.sorted().joined(separator: "|")
         let key = grants.isEmpty ? nil : SettingsKey.scoped(
@@ -116,6 +116,7 @@ package final class TrackerWatchHistoryLoader {
             guard let self else { return }
             let snapshots = await read(next, refreshing: refreshing)
             guard !Task.isCancelled, current()?.0 == next else { return }
+            history.pendingTraktWrite = false
             let failed = snapshots.count != next.connections.count
             let fresh = cache.merging(snapshots) { _, updated in updated }
             let previous = cache

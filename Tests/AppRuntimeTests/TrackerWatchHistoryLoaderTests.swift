@@ -237,6 +237,64 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         XCTAssertEqual(history.revision, 1)
     }
 
+    func testPeerWriteCannotCancelPendingTraktSettlement() async throws {
+        let trakt = Reader("trakt")
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [trakt, Reader("simkl")]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { history.observations.count == 2 }
+        trakt.beforeRead = { [weak trakt] in
+            if trakt?.attempts == 3 { trakt?.watches = [] }
+        }
+        history.requestRefresh(afterWriting: ["trakt"])
+        history.requestRefresh(afterWriting: ["simkl"])
+        try await wait { history.observations.map(\.recordID) == ["simkl"] }
+        XCTAssertEqual(trakt.attempts, 3)
+    }
+
+    func testLargeHistoriesRespectServerAuthorityAndPeerWritesDoNotWaitForTrakt() async throws {
+        let ids = ["trakt", "publicmetadb", "wetrakr", "mdblist", "simkl", "anilist", "myanimelist"]
+        let readers = ids.map(Reader.init)
+        let count = 5_023
+        var movies: [MediaItem] = []
+        for (offset, reader) in readers.enumerated() {
+            let tracker = reader.historySyncTrackerID
+            let anime = tracker == "anilist" || tracker == "myanimelist"
+            let source = anime ? tracker : "tmdb"
+            let fact: TrackerHistoryObservation.Fact = anime
+                ? .animeList(try .init(status: .completed, episodesWatched: 1, repeats: nil, score: nil, updatedAt: nil))
+                : .watched(at: nil)
+            let last = (offset + 1) * count
+            reader.watches = try (1...count).map { number in
+                try .init(recordID: "record/\(number)", kind: .movie,
+                          identities: [.external(source: source, value: String(offset * count + number))], fact: fact)
+            }
+            movies.append(.init(id: String(last), title: "Movie", kind: .movie, runtime: 500,
+                                resumePosition: 125, providerIDs: [source: String(last)]))
+        }
+        let history = TrackerWatchHistory()
+        let loader = TrackerWatchHistoryLoader(readers: readers) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        XCTAssertTrue(readers.allSatisfy { $0.attempts == 0 })
+        XCTAssertTrue(movies.allSatisfy { history.project($0).resumePosition == 125 })
+        history.setEnabled(true)
+        try await wait { history.observations.count == readers.count * count }
+        XCTAssertTrue(readers.allSatisfy { $0.attempts == 1 })
+        for movie in movies {
+            XCTAssertTrue(history.project(movie).isPlayed)
+            XCTAssertNil(history.project(movie).resumePosition)
+        }
+        readers[1].watches?.removeLast()
+        history.requestRefresh(afterWriting: ["publicmetadb"])
+        try await wait { history.observations.count == readers.count * count - 1 }
+        XCTAssertEqual(readers[0].attempts, 2)
+        XCTAssertFalse(history.project(movies[1]).isPlayed)
+        XCTAssertTrue(history.project(movies[0]).isPlayed)
+        history.setEnabled(false)
+        XCTAssertTrue(history.observations.isEmpty)
+        XCTAssertTrue(movies.allSatisfy { history.project($0).resumePosition == 125 })
+    }
+
     func testFirstSnapshotReservationEndsOnSuccessFailureOrDisconnect() async throws {
         for fails in [false, true] {
             let reader = Reader("trakt")
@@ -407,8 +465,8 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
             trackerPlaybackAdmissions: { ["trakt": admission] }
         )
         let queue = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier,
-                                         permitsSourceHistory: { false }, onTrackerHistoryChanged: {
-            Task { @MainActor in history.requestRefresh(afterWrite: true) }
+                                         permitsSourceHistory: { false }, onTrackerHistoryChanged: { trackers in
+            Task { @MainActor in history.requestRefresh(afterWriting: trackers) }
         })
         let handler = MediaItemActionCoordinator(
             providerResolver: { _ in provider }, primaryAccountID: { "a" }, crossServerWatchSyncEnabled: { true },
