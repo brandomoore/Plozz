@@ -57,10 +57,8 @@
 
     public struct UpcomingView<TrailingToolbar: ToolbarContent>: View {
         @Bindable private var model: UpcomingFeedModel
-        #if DEBUG
         @Environment(\.mediaItemNavigator) private var navigate
         @Environment(\.calendar) private var calendar
-        #endif
         @Environment(\.themePalette) private var palette
         @Environment(\.plozzMetrics) private var metrics
         @Environment(\.plozzCardStyle) private var cardStyle
@@ -90,12 +88,13 @@
         @State private var showingCalendar = false
         private let interval: DateInterval
         private let trailingToolbar: TrailingToolbar
-        #if DEBUG && os(tvOS)
-        private var usesCalendar = true
+        #if os(tvOS)
+        private var showsLegacyAgenda = false
 
+        // Only hosted and remote regression fixtures opt into the old date rails.
         func standardAgenda() -> Self {
             var view = self
-            view.usesCalendar = false
+            view.showsLegacyAgenda = true
             return view
         }
         #endif
@@ -125,7 +124,7 @@
         }
 
         @ViewBuilder private var page: some View {
-            #if DEBUG && os(iOS)
+            #if os(iOS)
             Group {
                 if model.layout == .timeline {
                     timeline
@@ -142,14 +141,14 @@
             }
             .toolbar { ToolbarItem(placement: .topBarLeading) { layoutPicker } }
             .tint(palette.primaryText)
-            #elseif DEBUG && os(tvOS)
-            if usesCalendar { tvCalendar } else { timeline }
+            #elseif os(tvOS)
+            if showsLegacyAgenda { timeline } else { tvCalendar }
             #else
             timeline
             #endif
         }
 
-        #if DEBUG && os(tvOS)
+        #if os(tvOS)
         private var tvCalendar: some View {
             VStack(alignment: .leading, spacing: PlozzTheme.Spacing.medium) {
                 calendarPage(UpcomingPeriod(selected: selectedDay, month: true, interval: calendarInterval, calendar: calendar))
@@ -165,7 +164,7 @@
         }
         #endif
 
-        #if DEBUG && os(iOS)
+        #if os(iOS)
         private var layoutPicker: some View {
             Menu {
                 Picker("View", selection: $model.layout) {
@@ -201,10 +200,10 @@
         }
         #endif
 
-        #if DEBUG && (os(iOS) || os(tvOS))
+        #if os(iOS) || os(tvOS)
         @ViewBuilder private func calendarPage(_ period: UpcomingPeriod) -> some View {
             let slotWidth = metrics.cardSlotWidth(for: .poster, cardStyle: cardStyle)
-            UpcomingCalendarContent(
+            UpcomingReleaseCalendar(
                 period: period, releases: upcomingAgendaReleases(model.visibleReleases),
                 selected: $selectedDay,
                 maximumCardWidth: slotWidth, posterFraction: metrics.posterWidth / slotWidth,

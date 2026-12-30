@@ -15,7 +15,6 @@ import FeatureHome
 #endif
 
 struct UpcomingCaptureFixture: View {
-    #if DEBUG
     private let calendarLayout: UpcomingFeedModel.Layout?
 
     private let pinned: Bool
@@ -23,15 +22,7 @@ struct UpcomingCaptureFixture: View {
     init(calendarLayout: UpcomingFeedModel.Layout? = nil, pinned: Bool = false) {
         self.calendarLayout = calendarLayout
         self.pinned = pinned || ProcessInfo.processInfo.arguments.contains("--capture-pinned")
-        guard calendarLayout == nil else { return }
-        for key in UserDefaults.standard.dictionaryRepresentation().keys
-        where key.contains("upcoming.prototypeLayout") {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
     }
-    #else
-    private let pinned = ProcessInfo.processInfo.arguments.contains("--capture-pinned")
-    #endif
     @State private var fixture = UpcomingCaptureState()
     @State private var isLoaded = false
     #if os(tvOS)
@@ -110,9 +101,7 @@ struct UpcomingCaptureFixture: View {
         .environment(\.plozzReduceTransparency, ProcessInfo.processInfo.arguments.contains("--capture-opaque"))
         .task {
             await fixture.load()
-            #if DEBUG
-            if let calendarLayout { fixture.home.upcoming.layout = calendarLayout }
-            #endif
+            fixture.home.upcoming.layout = calendarLayout ?? .timeline
             isLoaded = true
             #if os(iOS)
             do {
@@ -720,7 +709,6 @@ struct UpcomingCaptureFixture: View {
                             end: Date().addingTimeInterval(90 * 86_400)
                         )
                     )
-                    #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("--capture-standard-agenda") {
                         upcoming.standardAgenda()
                     } else {
@@ -731,9 +719,6 @@ struct UpcomingCaptureFixture: View {
                                 }
                             }
                     }
-                    #else
-                    upcoming
-                    #endif
                 }
             }
             .mediaItemNavigator { selectedRelease = $0 }

@@ -1,4 +1,3 @@
-#if DEBUG
 import CoreModels
 import SwiftUI
 
@@ -139,7 +138,7 @@ package struct UpcomingPeriodHeader: View {
     }
 }
 
-package struct UpcomingCalendarContent<Artwork: View, Card: View, Status: View>: View {
+package struct UpcomingReleaseCalendar<Artwork: View, Card: View, Status: View>: View {
     let period: UpcomingPeriod
     let releases: [UpcomingRelease]
     @Binding var selected: Date
@@ -651,5 +650,4 @@ private struct UpcomingWeekHeading: View {
         .accessibilityAddTraits(.isHeader)
     }
 }
-#endif
 #endif

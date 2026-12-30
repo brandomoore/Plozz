@@ -84,21 +84,12 @@ device region is available. There are no release-type filters or repetitive
 movie-release labels; episode cards retain season/episode information.
 
 The current window is 30 days back through 90 days ahead. TV displays Today
-onward, omitting past days from both the agenda and calendar selection. It starts at Today,
-preferring the first release card over the toolbar. Today-onward
+onward, omitting past days from both the agenda and calendar selection. It starts at Today
+on the month grid. Today-onward
 eligibility also determines TV empty and retry states, so historical releases
-cannot suppress them. Full-width native date
-focus sections bridge the gap from the right-aligned calendar and filter controls
-to sparse release rows without remembering one target across the whole agenda.
-TV date sections reuse Home's `MediaRowSection`, responsive portrait sizing,
-caption preferences, and focus-clearance metrics while retaining their wrapping grids.
+cannot suppress them.
 Date headings use Today, Tomorrow, and (in mobile history) Yesterday; other dates
 include the weekday and month, adding the year when it differs from the current year.
-The TV calendar aligns uniform date and month-arrow controls on shared keylines,
-marks today's bold number with a dot, gives selection a subtle native background,
-and uses a single-line
-month heading. Selecting a date scrolls after the sheet dismisses, retaining all
-earlier future releases; reduced motion disables the scroll animation.
 Phone and tablet retain scrollable history, with
 native date-target scroll positioning keeping Today in place when progressive
 results insert older dates. The final date occupies at least
@@ -186,14 +177,13 @@ other tabs retain their usual scroll-to-top behavior.
 Same-day, same-season episodes form one card without episode-title spoilers.
 Filters are page-local; hidden titles persist per profile and also affect Home.
 Media type lives inside Filters, rather than in a separate segmented control.
-On TV, the Upcoming title, Calendar and Filters scroll with the week strip and
-date rails; native focus brings the header back into view. On mobile, Calendar
+On the mobile Timeline, Calendar
 and Filters remain in the native navigation toolbar while the agenda scrolls,
 without a duplicate page title. The shared
 active-profile Settings control sits separately to their right, both in the
 Upcoming tab and when opened from a Home row.
 
-The **Debug-only calendar prototype** on TV pairs a fixed month grid with a
+On Apple TV, Upcoming pairs a fixed month grid with a
 full-height list of portrait posters grouped by week. Each date appears once
 in a separate column outside the focus highlight. Releases on the same day
 sit closer together and share the same poster alignment. Rows scroll to the
@@ -203,9 +193,7 @@ first release or the next available release. Moving up or down the list updates
 the selected date, and Left returns to it. When the month changes, the title
 and dates fade in from below for a later month or above for an earlier one.
 Weekday labels and controls stay put. Reduce Motion switches months instantly.
-Filters sit beside the first week
-heading. The shipping agenda remains available in the TV test fixture with
-`--capture-standard-agenda`.
+Filters sit beside the first week heading.
 
 Mobile and Mac remember Timeline (the default), Week or Month per profile.
 Mobile uses a leading toolbar menu and Mac uses a segmented picker. Month lists
@@ -249,16 +237,15 @@ Compact layouts use Home's responsive poster sizes as the grid's starting point,
 fitting three whole posters across standard-width phones instead of two oversized
 cards. Smaller phones, density preferences, and wider windows retain responsive sizing.
 Every date uses the same column widths, including sparse dates and partial final
-rows. On TV, each date is one horizontally scrolling poster rail, using Home's
-shared `MediaRowScroll` layout and focus-lift clearance. Date rails live in a lazy
-vertical stack, matching Home's scrolling structure. Release IDs remain the card
+rows. Release IDs remain the card
 identity, preserving separate releases of the same title, episode captions, and
 Hide title actions. Episode numbers or grouped episode counts appear in the
 poster's subtitle, without extra containers or changes to the underlying
 detail-navigation item. The Upcoming Home row uses the artwork cards
 described below.
 
-In the TV timeline, a seven-day calendar sits above the date rails and scrolls away with them.
+The TV test fixture retains the old timeline under `--capture-standard-agenda`.
+In that fixture, a seven-day calendar sits above the date rails and scrolls away with them.
 Initial entry focuses the selected day so the strip remains visible.
 Week arrows browse across month/year boundaries without changing the agenda.
 Choosing a date jumps to that date without filtering other releases, handing

@@ -295,12 +295,8 @@ struct MacUpcomingPage: View {
     @Environment(MacSession.self) private var session
     @State private var day = Date()
     @State private var positioned = false
-    #if DEBUG
     @Environment(\.macBrowserPath) private var path
     private var timeline: Bool { library.upcoming.layout == .timeline }
-    #else
-    private let timeline = true
-    #endif
 
     var body: some View {
         @Bindable var model = library.upcoming
@@ -312,13 +308,11 @@ struct MacUpcomingPage: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: MacPageLayout.spacing) {
                         MacPageHeader(Text("Upcoming")) {
-                            #if DEBUG
                             Picker("View", selection: $model.layout) {
                                 Text("Timeline").tag(UpcomingFeedModel.Layout.timeline)
                                 Text("Week").tag(UpcomingFeedModel.Layout.week)
                                 Text("Month").tag(UpcomingFeedModel.Layout.month)
                             }.labelsHidden().pickerStyle(.segmented).fixedSize()
-                            #endif
                             if timeline {
                                 DatePicker("Date", selection: $day, in: interval.start...interval.end.addingTimeInterval(-1),
                                            displayedComponents: .date).labelsHidden()
@@ -362,9 +356,8 @@ struct MacUpcomingPage: View {
                                 )
                             }
                         }
-                        #if DEBUG
                         if !timeline && !groups.isEmpty {
-                            UpcomingCalendarContent(
+                            UpcomingReleaseCalendar(
                                 period: UpcomingPeriod(selected: calendar.startOfDay(for: day), month: model.layout == .month,
                                                        interval: interval, calendar: calendar),
                                 releases: visible,
@@ -390,7 +383,6 @@ struct MacUpcomingPage: View {
                             .containerRelativeFrame(.vertical) { height, _ in max(420, height - 110) }
                             .padding(.horizontal, MacPageLayout.inset)
                         }
-                        #endif
                         ForEach(timeline ? groups.keys.sorted() : [], id: \.self) { date in
                             VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
                                 Text(date, format: .dateTime.weekday(.wide).month(.wide).day()).macRailHeading()
