@@ -98,6 +98,7 @@ struct TVProfilePlaybackPresence: UIViewRepresentable {
 @MainActor
 final class TVProfileForegroundWindow<Content: View> {
     private(set) var window: UIWindow?
+    private var updateContent: ((Content) -> Void)?
     private weak var coveredWindow: UIWindow?
     private weak var previousKeyWindow: UIWindow?
     private var previousInteractionEnabled = true
@@ -105,8 +106,8 @@ final class TVProfileForegroundWindow<Content: View> {
 
     func show(over source: UIWindow, content: Content) {
         guard let scene = source.windowScene else { return }
-        if let host = window?.rootViewController as? UIHostingController<Content> {
-            host.rootView = content
+        if let updateContent {
+            updateContent(content)
             return
         }
         coveredWindow = source
@@ -122,6 +123,7 @@ final class TVProfileForegroundWindow<Content: View> {
         host.view.backgroundColor = .black
         shield.rootViewController = host
         window = shield
+        updateContent = { [weak host] in host?.rootView = $0.correctsUnannouncedForeground() }
         shield.makeKeyAndVisible()
     }
 
@@ -131,6 +133,7 @@ final class TVProfileForegroundWindow<Content: View> {
         window.isHidden = true
         window.rootViewController = nil
         self.window = nil
+        updateContent = nil
         coveredWindow?.isUserInteractionEnabled = previousInteractionEnabled
         coveredWindow?.accessibilityElementsHidden = previousAccessibilityHidden
         if restoreKeyWindow, let previousKeyWindow, !previousKeyWindow.isHidden {
