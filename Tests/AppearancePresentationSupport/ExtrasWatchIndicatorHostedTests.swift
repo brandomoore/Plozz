@@ -241,7 +241,8 @@ private struct ExtraStatusFixture: View {
                 let extra = MediaExtra(item: item, kind: .behindTheScenes)
                 #if os(tvOS)
                 ExtrasRowView(
-                    state: .loaded([extra]), leadingInset: 0, onSelect: { _ in }, onRetry: {}
+                    state: .loaded([extra]), parent: MediaItem(id: "parent", title: "Movie", kind: .movie),
+                    leadingInset: 0, onSelect: { _ in }, onRetry: {}
                 )
                 #else
                 PlozziOSExtrasSection(state: .loaded([extra]), inset: 0, onSelect: { _ in }, onRetry: {})

@@ -7,34 +7,33 @@ struct PersonalRatingTile: View {
     @State private var presented = false
     @Environment(\.themePalette) private var palette
 
+    private var value: Text? {
+        guard !menu.running, menu.failure == nil else { return nil }
+        return menu.rating.map { Text($0, format: .number) } ?? Text("Rate")
+    }
+
+    private var showsRateAction: Bool {
+        !menu.running && menu.failure == nil && menu.rating == nil
+    }
+
     var body: some View {
         Button { presented = true } label: {
-            VStack(spacing: 4) {
-                HStack(spacing: 6) {
-                    if menu.running {
-                        ProgressView()
-                    } else if menu.failure != nil {
-                        Image(systemName: "exclamationmark.circle")
-                    } else if let rating = menu.rating {
-                        Image(systemName: "star.fill")
-                        Text(rating, format: .number)
-                    } else {
-                        Image(systemName: "star")
-                        Text("Rate")
-                    }
+            RatingTileLabel(value: value, subtitle: Text("Your rating"), showsSubtitle: !showsRateAction) { size in
+                if menu.running {
+                    ProgressView()
+                } else {
+                    Image(systemName: menu.failure != nil ? "exclamationmark.circle" : menu.rating == nil ? "star" : "star.fill")
+                        .font(.ratingStar(size: size))
+                        .plozzForeground(.primary)
                 }
-                .font(.title2.weight(.semibold))
-                Text("Your rating").font(.caption).plozzForeground(.secondary)
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxHeight: .infinity)
             .padding(DetailInformationLayout.cellPadding)
         }
         .plozzCardButton(cornerRadius: DetailInformationLayout.cornerRadius,
                          focusedScale: PlozzTheme.Metrics.readOnlyFocusedCardScale)
         .disabled(menu.running)
-        .accessibilityLabel("Your rating")
+        .accessibilityLabel(showsRateAction ? Text("Rate") : Text("Your rating"))
         .accessibilityValue(menu.failure.map(Text.init) ?? menu.rating.map(menu.score) ?? Text("Not rated"))
         .accessibilityIdentifier("detail-personal-rating")
         #if os(tvOS)

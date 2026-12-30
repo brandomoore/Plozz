@@ -73,8 +73,8 @@ struct FeatureShot: View {
         #endif
         case "view.tracker-status":
             ready(TrackerConnectedStatus(username: "Viewer"))
-        case "view.personal-rating", "view.personal-rating-light":
-            ready(RatingFixture(light: name.hasSuffix("-light")))
+        case "view.personal-rating", "view.personal-rating-light", "view.personal-rating-empty":
+            ready(RatingFixture(light: name.hasSuffix("-light"), rating: name.hasSuffix("-empty") ? nil : 8.5))
         #if os(tvOS)
         case "view.search-results", "view.search-results-seerr":
             AllSearchScopesFixture(onResults: mounted)
@@ -273,7 +273,7 @@ struct FeatureShot: View {
 
     private struct RatingFixture: View {
         let light: Bool
-        @State private var rating: Double? = 8.5
+        @State var rating: Double?
 
         var body: some View {
             VStack(spacing: 24) {

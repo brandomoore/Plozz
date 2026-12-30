@@ -1612,7 +1612,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   sections. About and Ratings sit beside each other when both have readable space;
   otherwise they stack. Side-by-side About and Ratings share top and bottom
   edges for multi-tile groups; stacked sections keep their natural height. Numeric scores use
-  individual equal-width tiles in one grid. Each icon-and-score pair is centered
+  individual equal-width tiles in one grid. Rate uses the same icon sizing and
+  value style as provider scores. Only a saved score has the Your rating caption.
+  Each icon-and-score pair is centered
   as a unit, with its source centered underneath
   and a consistent gap measured from the mark's visible edge. Rows start at the
   leading grid line. On TV, multiple ratings use up to two reading columns;
@@ -1633,8 +1635,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   The number of scores determines the preferred tile count per row. Without family
   guidance, four TV scores stay in one row when they fit. Larger score sets and
   four-score mobile grids retain their balanced-row preference.
-  About keeps its stable line cap when its surface grows to match
-  the adjacent ratings group. Missing summary content reserves no column.
+  On TV, About uses up to six lines for its natural synopsis height. When
+  Ratings makes the card taller, the synopsis uses the remaining space below
+  the title. MORE appears only when the full text still overflows.
+  Missing summary content reserves no column.
   About occupies one reading column instead of absorbing leftover space.
   Supporting sections are unboxed, with headings above vertically stacked facts.
   Release & Availability leads the lower sections, followed by Details, Crew

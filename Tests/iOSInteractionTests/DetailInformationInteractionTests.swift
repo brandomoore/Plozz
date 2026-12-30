@@ -51,10 +51,16 @@ final class DetailInformationInteractionTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.85)).tap()
         XCTAssertTrue(tile.waitForExistence(timeout: 5))
         XCTAssertEqual(tile.value as? String, "6.5 / 10")
+        XCTAssertEqual(tile.label, "Your rating")
+        let savedFrame = tile.frame
         tile.tap()
         XCTAssertTrue(stars.waitForExistence(timeout: 5))
         app.buttons["personal-rating-clear"].tap()
         XCTAssertEqual(stars.value as? String, "Not rated")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.85)).tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        XCTAssertEqual(tile.label, "Rate")
+        XCTAssertEqual(tile.frame, savedFrame)
     }
 
     func testCastRailKeepsAllPeopleAndNavigationWithoutMore() {

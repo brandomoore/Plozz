@@ -213,11 +213,7 @@ public struct RatingTile: View {
     }
 }
 
-/// Shared score geometry inside a rating tile.
 struct RatingValue: View {
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
     private let rating: ExternalRating
     private let compact: Bool
 
@@ -227,33 +223,11 @@ struct RatingValue: View {
     }
 
     var body: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: valueSpacing) {
-                RatingSourceIcon(rating: rating, size: iconSize, showsProviderName: false)
-                    .frame(height: iconRowHeight)
-                Text(rating.displayValue)
-                    .font(valueFont)
-                    .plozzForeground(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-            }
-            .frame(minHeight: iconRowHeight)
-            subtitle
-                .frame(height: subtitleHeight)
+        RatingTileLabel(value: Text(rating.displayValue), subtitle: Text(subtitleText), compact: compact) { size in
+            RatingSourceIcon(rating: rating, size: size, showsProviderName: false)
         }
-        .frame(maxWidth: compact ? nil : .infinity)
-        .multilineTextAlignment(.center)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: "\(rating.displayName) \(rating.displayValue)"))
-    }
-
-    @ViewBuilder
-    private var subtitle: some View {
-        Text(subtitleText)
-            .font(subtitleFont)
-            .plozzForeground(.secondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
     }
 
     /// The rating's **source** — AniList / IMDb / TMDB / Community / Critics /
@@ -265,6 +239,54 @@ struct RatingValue: View {
             return "\(rating.shortLabel) · \(count)"
         }
         return rating.shortLabel
+    }
+}
+
+struct RatingTileLabel<Icon: View>: View {
+    let value: Text?
+    let subtitle: Text
+    var showsSubtitle = true
+    var compact = false
+    @ViewBuilder let icon: (CGFloat) -> Icon
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    var body: some View {
+        VStack(spacing: 4) {
+            if showsSubtitle {
+                score
+            } else {
+                // Keep single-column tiles the same height when a rating is cleared.
+                Color.clear.frame(height: iconRowHeight)
+            }
+            subtitle
+                .font(subtitleFont)
+                .plozzForeground(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(height: subtitleHeight)
+                .opacity(showsSubtitle ? 1 : 0)
+                .accessibilityHidden(!showsSubtitle)
+        }
+        .frame(maxWidth: compact ? nil : .infinity)
+        .overlay { if !showsSubtitle { score } }
+        .multilineTextAlignment(.center)
+    }
+
+    private var score: some View {
+        HStack(spacing: valueSpacing) {
+            icon(iconSize)
+                .frame(height: iconRowHeight)
+            if let value {
+                value
+                    .font(valueFont)
+                    .plozzForeground(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+        }
+        .frame(minHeight: iconRowHeight)
     }
 
     private var iconSize: CGFloat {

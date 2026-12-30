@@ -258,6 +258,56 @@ final class NativeInformationCardHostedTests: XCTestCase {
         }
     }
 
+    func testAboutUsesAvailableRatingHeightBeforeOfferingMore() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let host = UIHostingController(rootView: AnyView(EmptyView()))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        let synopsis = """
+        The team returns to London.
+        A letter awaits them.
+        Nobody knows who sent it.
+        They follow the clues.
+        The trail leads north.
+        A storm is approaching.
+        Time is running out.
+        The mystery is solved.
+        """
+        for (count, width, overflow) in [(2, 1920, false), (15, 1920, false), (15, 1920, true),
+                                         (4, 1920, false), (1, 720, false)] {
+            window.frame = CGRect(x: 0, y: 0, width: width, height: 1080)
+            var item = MediaItem(id: "summary", title: "The Unexpected Return of the Investigators", kind: .series,
+                                 overview: overflow ? Array(repeating: synopsis, count: 5).joined(separator: "\n") : synopsis)
+            item.ratings = (1...count).map { index in
+                ExternalRating(source: .provider, value: 8, scale: .outOfTen,
+                               providerDisplay: .init(sourceID: "source-\(index)", name: "Source \(index)", value: "8"))
+            }
+            host.rootView = AnyView(ScrollView { DetailInformationSections(item: item, horizontalInset: 80) }
+                .environment(\.plozzCardFocusStyle, .system)
+                .environment(\.themePalette, .dark))
+            try await Task.sleep(for: .milliseconds(500))
+            let frame = try focusFrame(XCTUnwrap(focusItems(in: window).first), in: window)
+            let image = informationImage(window)
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "about-\(count)-ratings-overflow-\(overflow)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            let crop = try XCTUnwrap(image.cgImage?.cropping(to: frame.insetBy(dx: -20, dy: -20)))
+            let request = VNRecognizeTextRequest()
+            request.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: crop).perform([request])
+            let text = try XCTUnwrap(request.results).compactMap { $0.topCandidates(1).first?.string }
+                .joined(separator: " ").uppercased()
+            XCTAssertTrue(text.contains("LONDON"), text)
+            XCTAssertEqual(text.contains("MORE"), count != 15 || overflow, "\(count): \(text)")
+            XCTAssertEqual(text.contains("SOLVED"), count == 15, "\(count): \(text)")
+        }
+    }
+
     func testRatingsWithoutOverviewKeepTheirColumnSpan() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
