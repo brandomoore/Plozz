@@ -15,10 +15,20 @@ import FeatureHome
 #endif
 
 struct UpcomingCaptureFixture: View {
+    private let calendarLayout: UpcomingFeedModel.Layout?
+
+    private let pinned: Bool
+
+    init(calendarLayout: UpcomingFeedModel.Layout? = nil, pinned: Bool = false) {
+        self.calendarLayout = calendarLayout
+        self.pinned = pinned || ProcessInfo.processInfo.arguments.contains("--capture-pinned")
+    }
     @State private var fixture = UpcomingCaptureState()
     @State private var isLoaded = false
     #if os(tvOS)
     @State private var navigationChrome = NavigationChromeModel()
+    @State private var sidebarFocus = NavigationDestinationFocusHandoff()
+    @State private var selectedRelease: MediaItem?
     @State private var tvSelection: NavigationRailDestination =
         ProcessInfo.processInfo.arguments.contains("--capture-home") ? .home : .upcoming
     #endif
@@ -27,7 +37,25 @@ struct UpcomingCaptureFixture: View {
     var body: some View {
         Group {
             #if os(tvOS)
-            if ProcessInfo.processInfo.arguments.contains("--capture-pinned") {
+            if ProcessInfo.processInfo.arguments.contains("--capture-sidebar") {
+                NativeSidebarNavigation(selection: tvSelection, handoff: sidebarFocus, content:
+                    TabView(selection: $tvSelection) {
+                        ForEach([NavigationRailDestination.home, .upcoming], id: \.self) { destination in
+                            Tab(value: destination) {
+                                NativeSidebarFocusDestination(
+                                    destination: destination, selection: tvSelection, handoff: sidebarFocus,
+                                    content: page(home: destination == .home)
+                                )
+                            } label: {
+                                if destination == .home { Label("Home", systemImage: "house") }
+                                else { Label("Upcoming", systemImage: "calendar") }
+                            }
+                        }
+                    }
+                    .tabViewStyle(.sidebarAdaptable)
+                )
+                .environment(\.plozzNavigationStyle, .sidebar)
+            } else if pinned {
                 NavigationRailShell(
                     profile: Profile(name: "Viewer"), entries: [],
                     destinations: [.home, .upcoming], selection: $tvSelection,
@@ -51,7 +79,7 @@ struct UpcomingCaptureFixture: View {
                         default: AnyView(Label("Search", systemImage: "magnifyingglass"))
                         }
                     },
-                    profile: Profile(name: "Viewer"), onOpenProfileSwitcher: {}
+                    profile: Profile(name: "Viewer"), onOpenProfileSwitcher: {}, chrome: navigationChrome
                 )
             }
             #else
@@ -73,6 +101,7 @@ struct UpcomingCaptureFixture: View {
         .environment(\.plozzReduceTransparency, ProcessInfo.processInfo.arguments.contains("--capture-opaque"))
         .task {
             await fixture.load()
+            fixture.home.upcoming.layout = calendarLayout ?? .timeline
             isLoaded = true
             #if os(iOS)
             do {
@@ -674,17 +703,34 @@ struct UpcomingCaptureFixture: View {
                         homeContent
                     }
                 } else {
-                    UpcomingView(
+                    let upcoming = UpcomingView(
                         model: fixture.home.upcoming,
                         interval: DateInterval(
                             start: Date().addingTimeInterval(-30 * 86_400),
                             end: Date().addingTimeInterval(90 * 86_400)
                         )
                     )
+                    if ProcessInfo.processInfo.arguments.contains("--capture-standard-agenda") {
+                        upcoming.standardAgenda()
+                    } else {
+                        upcoming
+                            .transformEnvironment(\.calendar) { calendar in
+                                if ProcessInfo.processInfo.arguments.contains("--capture-month-boundary") {
+                                    calendar.firstWeekday = 2
+                                }
+                            }
+                    }
                 }
+            }
+            .mediaItemNavigator { selectedRelease = $0 }
+            .navigationDestination(item: $selectedRelease) { item in
+                Button {} label: { Text(verbatim: item.title) }
+                    .accessibilityIdentifier("upcoming.fixture.detail")
+                    .toolbar(.hidden, for: .tabBar)
             }
             .background { AppBackground(palette: palette) }
         }
+        .reportsNavigationDepth(selectedRelease == nil ? 0 : 1, to: navigationChrome)
     }
 
     @ViewBuilder
@@ -857,8 +903,8 @@ private struct UpcomingCaptureProvider: MediaProvider {
 
     static let series: [MediaItem] = [
         ("The Simpsons", "637/1594614", "218/547446"),
-        ("Severance", "548/1371406", "384/960581"),
-        ("Silo", "631/1577677", "459/1149869"),
+        ("Severance", "548/1371406", "397/992687"),
+        ("Silo", "631/1577677", "460/1151687"),
         ("Slow Horses", "641/1604425", "471/1178812"),
         ("Foundation", "573/1433544", "262/656371")
     ].enumerated().map { index, example in
@@ -871,6 +917,13 @@ private struct UpcomingCaptureProvider: MediaProvider {
         item.overview = "Upcoming detail for \(example.0)."
         item.posterURL = URL(string: "https://static.tvmaze.com/uploads/images/original_untouched/\(example.1).jpg")
         item.backdropURL = URL(string: "https://static.tvmaze.com/uploads/images/original_untouched/\(example.2).jpg")
+        let logos = [
+            "The Simpsons": "9/98/The_Simpsons_yellow_logo.svg/500px-The_Simpsons_yellow_logo.svg.png",
+            "Severance": "1/11/Severance_logo.svg/500px-Severance_logo.svg.png"
+        ]
+        item.logoURL = logos[example.0].flatMap {
+            URL(string: "https://upload.wikimedia.org/wikipedia/commons/thumb/\($0)")
+        }
         return item
     }
 
@@ -913,17 +966,32 @@ private struct UpcomingCaptureProvider: MediaProvider {
     static var releases: [UpcomingRelease] {
         let today = Calendar.current.startOfDay(for: Date())
         if ProcessInfo.processInfo.arguments.contains("--capture-sparse") {
-            return [("first", "First upcoming movie", 2), ("later", "Later upcoming movie", 10)].flatMap { id, title, offset in
+            let calendar = Calendar.current
+            let first: Date
+            let later: Date
+            if ProcessInfo.processInfo.arguments.contains("--capture-month-boundary") {
+                let withinFeed = calendar.date(byAdding: .weekOfYear, value: 10, to: today)!
+                later = calendar.dateInterval(of: .month, for: withinFeed)!.start
+                first = calendar.date(byAdding: .day, value: -1, to: later)!
+            } else {
+                first = calendar.date(byAdding: .day, value: 2, to: today)!
+                later = calendar.date(byAdding: .day, value: 10, to: today)!
+            }
+            return [("first", "First upcoming movie", first), ("later", "Later upcoming movie", later)].flatMap { id, title, date in
                 UpcomingReleaseBuilder.movies(
-                    [.init(kind: .digital, date: Calendar.current.date(byAdding: .day, value: offset, to: today)!,
-                           regionCode: "US")],
+                    [.init(kind: .digital, date: date, regionCode: "US")],
                     for: MediaItem(id: id, title: title, kind: .movie), interests: [.watchlist], regionCode: "US"
                 )
             }
         }
         let dense = ProcessInfo.processInfo.arguments.contains("--capture-dense")
         let thirty = ProcessInfo.processInfo.arguments.contains("--capture-thirty")
-        let items = thirty ? (0..<30).map { index in
+        let busy = ProcessInfo.processInfo.environment["PLOZZ_FEATURE_SHOT"]?.hasSuffix("-busy") == true
+        let items = busy ? (0..<10).map { index in
+            var item = Self.series[index % Self.series.count]
+            item.id = "capture-busy-\(index)"
+            return item
+        } : thirty ? (0..<30).map { index in
             var item = Self.series[index % Self.series.count]
             let number = String(format: "%02d", index + 1)
             item.id = "capture-busy-show-\(number)"
@@ -931,7 +999,7 @@ private struct UpcomingCaptureProvider: MediaProvider {
             return item
         } : Array(Self.series.prefix(dense ? Self.series.count : 3))
         var result = items.enumerated().flatMap { index, item -> [UpcomingRelease] in
-            let day = Calendar.current.date(byAdding: .day, value: thirty || dense || index == 0 ? 0 : 1, to: today)!
+            let day = Calendar.current.date(byAdding: .day, value: busy || thirty || dense || index == 0 ? 0 : 1, to: today)!
             let episodes = (0..<(index == 1 ? 3 : 1)).map { offset in
                 UpcomingEpisode(
                     seriesIdentity: .external(source: "capture", value: "\(index)"),
@@ -947,6 +1015,18 @@ private struct UpcomingCaptureProvider: MediaProvider {
             [.init(kind: .digital, date: Calendar.current.date(byAdding: .day, value: 2, to: today)!, regionCode: "US")],
             for: movie, interests: [.watchlist], regionCode: "US"
         )
+        if ProcessInfo.processInfo.arguments.contains("--capture-calendar-edge")
+            || ProcessInfo.processInfo.environment["PLOZZ_FEATURE_SHOT"]?.hasPrefix("view.upcoming-") == true {
+            let weekEnd = Calendar.current.dateInterval(of: .weekOfYear, for: today)!.end
+            result += UpcomingReleaseBuilder.episodes(
+                [.init(
+                    seriesIdentity: .external(source: "capture", value: "edge"), seasonNumber: 5, episodeNumber: 4,
+                    title: nil, airDate: Calendar.current.date(byAdding: .day, value: -1, to: weekEnd)!,
+                    datePrecision: .dateOnly, source: .tvmaze, sourceURL: nil, refreshedAt: today
+                )],
+                for: Self.series[1]
+            )
+        }
         let manyDays = ProcessInfo.processInfo.arguments.contains("--capture-many-days")
         if manyDays || (!thirty && ["--capture-scrolled", "--capture-selection", "--capture-calendar-collapsed", "--capture-calendar-resize"]
             .contains(where: ProcessInfo.processInfo.arguments.contains)) {

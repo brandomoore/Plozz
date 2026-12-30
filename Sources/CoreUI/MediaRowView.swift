@@ -28,6 +28,11 @@ private struct MediaRowHeaderTrailingInsetKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
 
+extension EnvironmentValues {
+    /// One explicit entry request scoped to a single detail rail.
+    @Entry package var firstCardFocusRequest: UUID?
+}
+
 public extension EnvironmentValues {
     /// Title-safe space restored by a page whose artwork ignores the trailing safe area.
     var mediaRowHeaderTrailingInset: CGFloat {
@@ -269,6 +274,7 @@ public struct MediaRowView: View {
     /// first time it appears (used by series/season detail to surface the
     /// "next up" episode). `nil` keeps the platform's default focus behaviour.
     private let initialFocusID: String?
+    @Environment(\.firstCardFocusRequest) private var firstCardFocusRequest
     /// When set, the row scrolls so the matching item is leading-aligned the first
     /// time it appears, **without** moving focus onto it. Used when focus should
     /// stay elsewhere (e.g. the hero's Play button) while the row is still
@@ -1165,7 +1171,9 @@ public struct MediaRowView: View {
                     showsResumeChip: showsResumeChip,
                     isPendingRemoval: pendingRemovalIDs.contains(
                         item.stablePresentationID
-                    )
+                    ),
+                    focusRequest: firstCardFocusRequest != nil && item.stablePresentationID == items.first?.stablePresentationID
+                        ? firstCardFocusRequest : nil
                 ) { onSelect(item) },
                 for: item
             )
@@ -1349,6 +1357,11 @@ public struct MediaRowView: View {
 
     private var loadingFocusEntry: some View {
         skeletonPlaceholder(isFocused: loadingCardFocused, showsProgress: true, focus: $loadingCardFocused)
+            #if os(tvOS)
+            .onChange(of: firstCardFocusRequest, initial: true) { _, request in
+                if request != nil { $loadingCardFocused.requestFocus() }
+            }
+            #endif
             .onChange(of: loadingCardFocused) { _, focused in
                 guard focused else { return }
                 tracksLoadingFocus = true

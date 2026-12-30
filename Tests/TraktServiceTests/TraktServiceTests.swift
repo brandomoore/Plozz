@@ -435,6 +435,35 @@ final class TraktWatchlistDestinationTests: XCTestCase {
         ]))
     }
 
+    func testDroppedShowsUseTheHiddenDroppedSection() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/users/hidden/dropped", json: """
+        [{"hidden_at":"\(newer)","type":"show","show":{"title":"Silo","year":2023,"ids":{"trakt":9,"tvdb":403245}}}]
+        """)
+        http.stub(pathSuffix: "/users/hidden/dropped/remove", json: "{}")
+        let destination = makeDestination(http: http)
+
+        let dropped = try await destination.fetchDroppedShows()
+        XCTAssertEqual(dropped.map(\.title), ["Silo"])
+        XCTAssertEqual(dropped.first?.droppedAt, Date(timeIntervalSince1970: 1_769_904_000))
+        XCTAssertTrue(dropped.first?.identities.contains(DroppedShowIdentity(namespace: "tvdb", value: "403245")!) == true)
+        XCTAssertEqual(http.sent.first?.queryItems.first { $0.name == "type" }?.value, "show")
+
+        let target = try XCTUnwrap(WatchlistMutationTarget(
+            aliasID: MediaAliasID(), kind: .series, externalIDs: [WatchlistExternalID(namespace: .tvdb, value: "403245")!]
+        ))
+        let resolved = try await destination.resolve(target)
+        let binding = try XCTUnwrap(resolved)
+        try await destination.applyDropped(true, to: binding, expectedReconciliationScope: destination.reconciliationScope)
+        try await destination.applyDropped(false, to: binding, expectedReconciliationScope: destination.reconciliationScope)
+        let writes = http.sent.dropFirst()
+        XCTAssertEqual(writes.map(\.path), ["/users/hidden/dropped", "/users/hidden/dropped/remove"])
+        XCTAssertEqual(
+            ((writes.first?.json?["shows"] as? [[String: Any]])?.first?["ids"] as? [String: Any])?["tvdb"] as? Int,
+            403245
+        )
+    }
+
     func testListReadsEveryTraktPaginationPage() async throws {
         let http = RecordingHTTPClient()
         http.stub(

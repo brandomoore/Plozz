@@ -210,7 +210,11 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         showsEmptySectionMessages: Bool = true, now: Date = Date(),
         loadingLibraries: [AggregatedLibrary] = [], fallbacks: HomePresentationRow.Fallbacks = .init()
     ) -> [HomePresentationRow] {
-        var content = content
+        var content = presentedContent(content)
+        var rows = rows
+        if let droppedShows, droppedShows.hasDroppedShows {
+            rows = rows.excludingDroppedShows(droppedShows.isDropped)
+        }
         // Navigation can already know the profile's libraries before Home's disk
         // read. Reserve their sections without treating a paint hint as inventory.
         if !loadingLibraries.isEmpty, visibility.usesIndividualHomeRows, content.libraries.isEmpty,
@@ -242,7 +246,16 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         )
     }
 
+    /// `content` as Home shows it: watch-history rows leave out dropped shows.
+    public func presentedContent(_ content: Content) -> Content {
+        guard let droppedShows, droppedShows.hasDroppedShows else { return content }
+        return content.excludingDroppedShows(droppedShows.isDropped)
+    }
+
     public let upcoming = UpcomingFeedModel(cache: .shared)
+
+    /// Shows the viewer dropped leave Continue Watching, Next Up and Upcoming.
+    @ObservationIgnored public let droppedShows: DroppedShowsModel?
     private var episodeReleaseCheckedThrough = Date()
     private(set) var nextMDBListRefresh: Date?
 
@@ -520,6 +533,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     @ObservationIgnored private nonisolated(unsafe) var watchMutationObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var watchlistProviderObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var mdbListObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var droppedShowsObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var collectionRefreshTask: Task<Void, Never>?
     @ObservationIgnored var collectionRefreshQueue = HomeCollectionRefreshQueue()
     @ObservationIgnored private var collectionRefreshWorkerGeneration: UInt64 = 0
@@ -602,9 +616,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         // launch), leaving the page to re-fetch from scratch.
         accountsAreResolved: Bool = true,
         contentPublisher: @escaping HomeContentPublishing = { _, _ in },
-        onInitialLiveLoadSettled: @escaping @MainActor () -> Void = {}
+        onInitialLiveLoadSettled: @escaping @MainActor () -> Void = {},
+        droppedShows: DroppedShowsModel? = nil
     ) {
         self.accounts = accounts
+        self.droppedShows = droppedShows
+        upcoming.droppedShows = droppedShows
         let owner = HomeRecommendationScope()
         recommendationOwner = owner
         recommendationContext = mdbListHome.map { HomeRecommendationScope(sharingLifetimeOf: owner, mdbListHome: $0) } ?? owner
@@ -668,6 +685,16 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                       self.hasMDBListRows else { return }
                 self.setNeedsRefresh()
                 if self.canLoadContent { self.scheduleHistoryReload() }
+            }
+        }
+        if droppedShows != nil {
+            droppedShowsObserver = NotificationCenter.default.addObserver(
+                forName: .droppedShowsDidChange, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.isInvalidated else { return }
+                    self.publishCurrentContent()
+                }
             }
         }
         observeHistoryAuthority()
@@ -825,6 +852,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         if let watchMutationObserver { NotificationCenter.default.removeObserver(watchMutationObserver) }
         if let watchlistProviderObserver { NotificationCenter.default.removeObserver(watchlistProviderObserver) }
         if let mdbListObserver { NotificationCenter.default.removeObserver(mdbListObserver) }
+        if let droppedShowsObserver { NotificationCenter.default.removeObserver(droppedShowsObserver) }
         collectionRefreshTask?.cancel()
         aggregationTask?.cancel()
         unmergedTask?.cancel()
@@ -1441,8 +1469,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         guard hasCompletedHomeLoad, !isInvalidated, isSnapshotAccessAllowed() else { return nil }
         switch state {
         case .loaded(let content):
+            let dropped = droppedShows?.hasDroppedShows == true ? droppedShows : nil
             return content.continueWatching.filter {
-                !serverConfirmedTargets.isDisjoint(with: Self.scopeKeys(of: $0))
+                !serverConfirmedTargets.isDisjoint(with: Self.scopeKeys(of: $0)) && dropped?.isDropped($0) != true
             }
         case .empty: return []
         default: return nil
@@ -1458,6 +1487,11 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         case .loaded(let loaded): content = loaded
         case .empty: content = Content()
         default: return
+        }
+        if let droppedShows, droppedShows.hasDroppedShows, isSnapshotAccessAllowed() {
+            droppedShows.noteServerWatches(content.continueWatching.filter {
+                !serverConfirmedTargets.isDisjoint(with: Self.scopeKeys(of: $0))
+            })
         }
         let visibility = currentVisibility()
         let isLibraryVisible: (String) -> Bool = { visibility.isVisible($0) }

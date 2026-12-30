@@ -29,6 +29,13 @@ public struct UpcomingFeedSnapshot: Sendable {
 @MainActor
 @Observable
 public final class UpcomingFeedModel {
+    public enum Layout: String { case timeline, week, month }
+    @ObservationIgnored private var layoutKey: String?
+    public var layout: Layout = .timeline {
+        didSet {
+            if let layoutKey { defaults.set(layout.rawValue, forKey: layoutKey) }
+        }
+    }
     public private(set) var releases: [UpcomingRelease] = [] {
         didSet { updateHomeRow() }
     }
@@ -55,6 +62,8 @@ public final class UpcomingFeedModel {
             confirmedReleases = nil
         }
     }
+    /// Dropped shows are left out entirely, like hidden titles.
+    @ObservationIgnored public var droppedShows: DroppedShowsModel?
     @ObservationIgnored private var hiddenKey: String?
     @ObservationIgnored private var refreshedAt: Date?
     @ObservationIgnored private nonisolated(unsafe) var task: Task<Void, Never>?
@@ -87,11 +96,21 @@ public final class UpcomingFeedModel {
     }
 
     public var visibleReleases: [UpcomingRelease] {
-        releases.filter { !hiddenTitles.contains($0.titleKey) && filters.includes($0) }
+        undroppedReleases.filter { !hiddenTitles.contains($0.titleKey) && filters.includes($0) }
     }
 
     public func homeReleases(continuingEpisodes: [MediaItem] = [], now: Date = Date()) -> UpcomingHomeReleases {
-        UpcomingHomeReleases(homeRowReleases, hiddenTitles: hiddenTitles, continuingEpisodes: continuingEpisodes, now: now)
+        UpcomingHomeReleases(
+            excludingDroppedShows(homeRowReleases), hiddenTitles: hiddenTitles,
+            continuingEpisodes: continuingEpisodes, now: now
+        )
+    }
+
+    private var undroppedReleases: [UpcomingRelease] { excludingDroppedShows(releases) }
+
+    public func excludingDroppedShows(_ releases: [UpcomingRelease]) -> [UpcomingRelease] {
+        guard let droppedShows, droppedShows.hasDroppedShows else { return releases }
+        return releases.filter { !droppedShows.isDropped($0.item) }
     }
 
     /// Only Home's shelf waits. The calendar, cache and source requests keep
@@ -186,6 +205,8 @@ public final class UpcomingFeedModel {
         hiddenTitles = []
         lastHiddenTitle = nil
         hiddenKey = nil
+        layoutKey = nil
+        layout = .timeline
     }
 
     public func refresh(
@@ -221,6 +242,11 @@ public final class UpcomingFeedModel {
             let key = SettingsKey.scoped("upcoming.hiddenTitles", namespace: namespace)
             hiddenTitles = hiddenTitles(for: namespace)
             hiddenKey = key
+            let preference = SettingsKey.scoped("upcoming.layout", namespace: namespace)
+            let saved = defaults.string(forKey: preference)
+                ?? defaults.string(forKey: SettingsKey.scoped("upcoming.prototypeLayout", namespace: namespace))
+            layout = saved.flatMap(Layout.init(rawValue:)) ?? .timeline
+            layoutKey = preference
         }
         guard isCurrent() else {
             invalidate()

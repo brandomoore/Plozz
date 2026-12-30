@@ -82,6 +82,15 @@ public struct HeroLogoFallback: Sendable {
     public let resolve: @Sendable () async -> URL?
     private let localizedResolve: @Sendable (String) async -> URL?
 
+    static func card(for item: MediaItem, router: ArtworkRouter = .shared, background: Bool = false) -> Self {
+        let target = item.kind == .episode ? ArtworkRouter.seriesArtworkItem(for: item) : item
+        return Self(for: target, localizedResolve: { language in
+            await ArtworkSession.resolveArtwork(background: background) {
+                await router.artworkURL(.logo, for: target, language: language)
+            }
+        })
+    }
+
     public init(for item: MediaItem, resolve: @escaping @Sendable () async -> URL?) {
         self.init(for: item, localizedResolve: { _ in await resolve() })
     }

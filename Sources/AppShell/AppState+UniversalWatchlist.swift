@@ -41,4 +41,6 @@ extension AppState: UniversalWatchlistHost {
     public var trackerWatchlistDestinations: [any WatchlistDestination] {
         trackers.destinations
     }
+
+    public var droppedShowDestinations: [any DroppedShowDestination] { trackers.droppedShowDestinations }
 }

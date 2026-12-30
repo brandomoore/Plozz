@@ -480,6 +480,27 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   previous movie's trailer. A confirmed cancelled cinematic Back restores the page that
   remains on the real navigation stack, removes its cover/input guard, and keeps
   its controls focusable. Older transition completions cannot finish a newer pop.
+  On Apple TV, the resting movie hero fills the screen without a row heading
+  or artwork peeking in. Initial focus on Play or Resume must not move the
+  page. Down during a movie push starts the reveal as soon as the destination
+  mounts. If Extras is pending, focus its loading card, then hand off to the
+  first available row after the column lands. Up cancels the request. A
+  pending row must not send focus to Cast or About. Further vertical moves
+  during the reveal use the focused card's
+  final position, not its position partway through the hero animation.
+  Down reveals the same centered logo (or
+  title) as a series. Extras, Cast & Crew or Related leads according to what
+  is present. Short rows keep their natural height. Moving deeper scrolls
+  normally; returning to the first row restores the logo above it.
+  Left and Right keep the page at the row's landing position, even when
+  neighboring titles, names or roles wrap to different numbers of lines.
+  Up retraces the opening path in 0.6 seconds, slowing early for a gentle landing.
+  Format badges and the source menu that arrive during the transition move
+  with the hero, even when Up interrupts Down.
+  The row stays opaque and travels below
+  the screen without a moving mask or a crossfade over the hero.
+  Extras prefer the clip's own images, then try the current library title's
+  landscape art, backdrop and poster without changing the playback item.
   Returning to a retained page restores its cached artwork palette without a
   second crossfade after the cinematic cover lifts. Ordinary artwork changes
   still crossfade, and hidden pages still release their displayed-artwork owner.
@@ -560,6 +581,9 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   on the trailing side rather than indenting the artwork.
   The shared hero/browser motion uses a finite 0.9-second curve with an earlier
   slowdown and gentle landing, including logo and backdrop parallax.
+  The hero, season bar, episode column and lower rows bind to the same page
+  state. Reversing direction mid-animation must not leave the column at its
+  588pt resting drop while the compact logo is visible.
   A spring's logical completion leaves
   several points of upward travel after the apparent landing, even when the
   outer page never scrolls.

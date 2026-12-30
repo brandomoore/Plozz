@@ -14,6 +14,10 @@ struct FamilyGuidanceFixture: View {
         ProcessInfo.processInfo.arguments.contains("--family-guidance-wrapped-header")
     }
 
+    private var isSeries: Bool {
+        ProcessInfo.processInfo.arguments.contains("--family-guidance-series")
+    }
+
     private var title: String {
         wrapsHeader
             ? "A fictional movie with a deliberately long title that continues onto a second line in the guidance header"
@@ -39,7 +43,7 @@ struct FamilyGuidanceFixture: View {
             )
             DetailInformationSections(
                 item: MediaItem(
-                    id: "fixture", title: title, kind: .movie,
+                    id: "fixture", title: title, kind: isSeries ? .series : .movie,
                     familyGuidance: .init(recommendedAge: 14, qualityRating: 5,
                                           overview: overview)
                 ),

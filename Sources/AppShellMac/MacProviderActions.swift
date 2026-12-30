@@ -16,6 +16,7 @@ struct MacProviderActions: View {
         if let root = session.library,
            let target = MacProviderActionTarget(item: item, root: root, session: session, context: context, isCurrent: isCurrent) {
             ForEach(target.actions) { action in
+                if action.isSetApartInMenu { Divider() }
                 Button {
                     Task {
                         do {
@@ -153,16 +154,26 @@ struct MacProviderActionTarget {
         guard active else { return [] }
         let history = owner.playback.trackerWatchHistory
         let trackerUnwatch = history.enabled && !context.isWatchHistoryRow && item.isPlayed && owner.provider is any WatchStateProviding
+        let canMarkTrackerBatch = trackerOnly && [.season, .series].contains(item.kind)
         let supportsWatchState = trackerOnly
-            ? owner.trackers != nil && (trackerUnwatch || canMarkThrough || [.season, .series].contains(item.kind))
+            ? owner.trackers != nil && (trackerUnwatch || canMarkThrough || canMarkTrackerBatch)
             : canMarkThrough
         return MediaItemActionCatalog.actions(
             for: item, supportsWatchState: supportsWatchState,
-            supportsMetadataRefresh: owner.provider is any MetadataRefreshing, context: context
+            supportsMetadataRefresh: owner.provider is any MetadataRefreshing,
+            isDropped: DroppedShowsModel.shared.isDropped(item), context: context
         ).filter { action in
-            (action == .markWatchedUpToHere || action == .refreshMetadata || (trackerUnwatch && action == .markUnwatched) ||
-                (trackerOnly && action == .markWatched && [.season, .series].contains(item.kind))) &&
-                (!trackerOnly || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item, history: history))
+            guard !trackerOnly || MediaItemActionCatalog.supportsTrackerOnlyAction(
+                action, item: item, history: history, context: context
+            ) else {
+                return false
+            }
+            switch action {
+            case .markWatched: return canMarkTrackerBatch
+            case .markUnwatched: return trackerUnwatch
+            case .markWatchedUpToHere, .refreshMetadata, .dropShow, .undropShow: return true
+            default: return false
+            }
         }
     }
 
@@ -199,6 +210,8 @@ struct MacProviderActionTarget {
             return
         }
         switch action {
+        case .dropShow, .undropShow:
+            DroppedShowsModel.shared.setDropped(action == .dropShow, for: item)
         case .refreshMetadata:
             guard let refresher = owner.provider as? any MetadataRefreshing else { throw AppError.accessRestricted }
             // Acceptance only queues server work. Don't reload or claim the new metadata is ready.

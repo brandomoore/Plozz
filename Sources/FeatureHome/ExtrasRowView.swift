@@ -5,8 +5,10 @@ import SwiftUI
 
 struct ExtrasRowView: View {
     let state: LoadState<[MediaExtra]>
+    let parent: MediaItem
     var leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding
     var spoilerSettings: SpoilerSettings = .default
+    var reservesLoadingFocus = false
     var onFocusEntered: (() -> Void)?
     var onSelect: (MediaExtra) -> Void
     var onRetry: () -> Void
@@ -30,16 +32,18 @@ struct ExtrasRowView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch state {
-        case .loaded(let extras) where !extras.isEmpty:
+        let extras = state.value ?? []
+        if !extras.isEmpty || reservesLoadingFocus {
             MediaRowView(
                 title: Text("Extras"),
-                items: extras.map(\.item),
+                items: extras.map { Self.cardItem(for: $0, parent: parent) },
                 style: .landscape,
                 artworkPolicy: .extra,
                 spoilerSettings: spoilerSettings,
                 leadingInset: leadingInset,
-                onFocusEntered: onFocusEntered,
+                onFocusEntered: extras.isEmpty ? nil : onFocusEntered,
+                loadingPlaceholderCount: extras.isEmpty ? 5 : 0,
+                reservesLoadingFocus: reservesLoadingFocus,
                 playsOnSelect: true,
                 onSelect: { item in
                     guard let extra = extras.first(where: {
@@ -48,26 +52,45 @@ struct ExtrasRowView: View {
                     onSelect(extra)
                 }
             )
-        case .loading where showsLoadingPlaceholders:
+        } else if state.isLoading && showsLoadingPlaceholders {
             MediaRowView(title: Text("Extras"), items: [], style: .landscape, leadingInset: leadingInset,
                          loadingPlaceholderCount: 5, onSelect: { _ in })
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-        case .failed(let error):
+        } else if case .failed(let error) = state {
             ExtrasFailureRow(
                 message: error.userMessage,
                 leadingInset: leadingInset,
+                onFocusEntered: onFocusEntered,
                 onRetry: onRetry
             )
-        default:
-            EmptyView()
         }
+    }
+
+    // Use only the active library item's artwork, never a title search for
+    // generic clip names such as "Official Trailer". Playback uses the original.
+    static func cardItem(for extra: MediaExtra, parent: MediaItem) -> MediaItem {
+        var card = extra.item
+        guard parent.kind == .movie || parent.kind == .series,
+              card.sourceAccountID == nil || parent.sourceAccountID == nil
+                || card.sourceAccountID == parent.sourceAccountID else { return card }
+        let fallback = parent.artworkReferences(for: .landscapeCard)
+            + parent.artworkReferences(for: .detailBackdrop)
+            + parent.artworkReferences(for: .poster)
+        guard !fallback.isEmpty else { return card }
+        let native = card.artworkReferences(for: .landscapeCard) + card.artworkReferences(for: .detailBackdrop)
+        card.artworkSelections.removeAll { $0.placement == .detailBackdrop }
+        card.artworkSelections.append(.init(placement: .detailBackdrop, references: native + fallback))
+        return card
     }
 }
 
 private struct ExtrasFailureRow: View {
+    @Environment(\.firstCardFocusRequest) private var firstCardFocusRequest
+    @FocusState private var retryFocused: Bool
     let message: LocalizedStringResource
     let leadingInset: CGFloat
+    let onFocusEntered: (() -> Void)?
     let onRetry: () -> Void
 
     @Environment(\.plozzMetrics) private var metrics
@@ -81,6 +104,13 @@ private struct ExtrasFailureRow: View {
             Text(message)
                 .foregroundStyle(.secondary)
             Button("Try Again", action: onRetry)
+                .focused($retryFocused)
+                .onChange(of: retryFocused) { _, focused in
+                    if focused { onFocusEntered?() }
+                }
+                .onChange(of: firstCardFocusRequest, initial: true) { _, request in
+                    if request != nil { retryFocused = true }
+                }
         }
         .padding(.leading, leadingInset)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -168,6 +168,13 @@ extension AppState {
             stateFileURL: syncDir.appendingPathComponent("cloud-live-tv-sources-v1.sealed")
         ))
         appState.observeLiveTVPortableSync()
+        channels.append(DroppedShowSyncChannel.make(
+            profiles: { [weak appState] in appState?.profilesModel },
+            stateFileURL: syncDir.appendingPathComponent("cloud-dropped-shows-v1.json")
+        ))
+        NotificationCenter.default.addObserver(forName: .droppedShowsDidChange, object: nil, queue: .main) { [weak appState] _ in
+            MainActor.assumeIsolated { appState?.scheduleCloudPublish() }
+        }
         return CloudConfigSyncService(.init(
             containerIdentifier: cloudContainerIdentifier,
             stateFileURL: configStateURL,

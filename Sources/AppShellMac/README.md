@@ -593,8 +593,12 @@ premieres, season premieres or other episodes. Adding Upcoming alone creates
 an independent row with its own categories, name and layout. Existing custom
 rows using Upcoming or Coming Soon retain their media cards and saved filters.
 
+**View > Upcoming** is available from Home even without that row. Each profile
+remembers its choice of Timeline, Week or Month. Select a date
+in Month to see its releases, or use the arrow keys with the calendar focused.
+
 On Home, use the **View** menu or right-click the background to choose
-**Edit Home**, browse **Upcoming** when enabled, or **Refresh** (Command-R).
+**Edit Home**, browse **Upcoming**, or **Refresh** (Command-R).
 The profile menu and **Settings > Edit Home > Customize Home** also open the
 editor in the main window.
 

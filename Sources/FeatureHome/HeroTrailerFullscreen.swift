@@ -45,7 +45,9 @@ struct TrailerFullscreenRequest: Identifiable {
 }
 
 struct TrailerPlaybackCue: View {
-    let isEligible: Bool
+    let heroFocused: Bool
+    @Binding var isReceded: Bool
+    private var isEligible: Bool { heroFocused && !isReceded }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visible = false
 

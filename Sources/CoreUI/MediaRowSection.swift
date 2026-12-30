@@ -97,7 +97,14 @@ struct MediaRowRefreshIndicator: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Extend the first movie row's native viewport above the fold without
+    /// changing its layout or exposing artwork on the resting hero.
+    @Entry package var railTopFocusClearance: CGFloat = 0
+}
+
 public struct MediaRowScroll<Content: View>: View {
+    @Environment(\.railTopFocusClearance) private var topFocusClearance
     #if os(iOS)
     @Environment(\.plozzCardStyle) private var cardStyle
     #endif
@@ -135,7 +142,13 @@ public struct MediaRowScroll<Content: View>: View {
             // Callers cancel this clearance with the shared rail offsets in layout,
             // while focused artwork and shadows retain room to draw.
             .padding(.vertical, metrics.railShadowClearance)
+            #if os(tvOS)
+            .padding(.top, topFocusClearance)
+            #endif
         }
+        #if os(tvOS)
+        .padding(.top, -topFocusClearance)
+        #endif
         #if os(iOS)
         .contentMargins(.leading, leadingInset, for: .scrollContent)
         .contentMargins(.trailing, trailingInset, for: .scrollContent)

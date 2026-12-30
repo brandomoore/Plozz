@@ -96,6 +96,8 @@ struct AniListPlanningMedia: Decodable, Equatable {
 }
 
 struct AniListPlanningEntry: Decodable, Equatable {
+    /// Unix seconds of the entry's last change.
+    var updatedAt: Int?
     var media: AniListPlanningMedia
 }
 

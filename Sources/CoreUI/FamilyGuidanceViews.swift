@@ -8,8 +8,7 @@ import UIKit
 struct FamilyGuidanceTile: View {
     let item: MediaItem
     let summary: FamilyGuidanceSummary
-    @State private var isPresented = false
-    @State private var authorizationID: String?
+    @State private var presentation: Presentation?
     @Environment(\.familyGuidanceProvider) private var provider
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -17,10 +16,14 @@ struct FamilyGuidanceTile: View {
     @ScaledMetric(relativeTo: .body) private var expandedMinimumWidth: CGFloat = 280
     #endif
 
+    private struct Presentation: Identifiable {
+        let id = UUID()
+        let authorizationID: String?
+    }
+
     var body: some View {
         Button {
-            authorizationID = provider?.contextID
-            isPresented = true
+            presentation = Presentation(authorizationID: provider?.contextID)
         } label: {
             ViewThatFits(in: .horizontal) {
                 horizontalContent
@@ -35,15 +38,9 @@ struct FamilyGuidanceTile: View {
                         focusedScale: PlozzTheme.Metrics.readOnlyFocusedCardScale)
         .accessibilityIdentifier("family-guidance-tile")
         .accessibilityHint("Open family guidance")
-        #if os(tvOS)
-        .plozzSheet(isPresented: $isPresented, style: .floatingCard) {
-            FamilyGuidanceSheet(item: item, summary: summary, authorizationID: authorizationID)
+        .plozzSheet(item: $presentation, style: .detailReader) { request in
+            FamilyGuidanceSheet(item: item, summary: summary, authorizationID: request.authorizationID)
         }
-        #else
-        .plozzSheet(isPresented: $isPresented) {
-            FamilyGuidanceSheet(item: item, summary: summary, authorizationID: authorizationID)
-        }
-        #endif
     }
 
     private var horizontalContent: some View {

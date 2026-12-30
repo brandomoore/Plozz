@@ -155,7 +155,8 @@ struct HomeTabRuntime {
                         }
                     )
                 },
-                onInitialLiveLoadSettled: { startupWorkGate.release() }
+                onInitialLiveLoadSettled: { startupWorkGate.release() },
+                droppedShows: .shared
             )
             if HardwarePerformanceTier.resolve().isLegacy {
                 startupWorkGate.homeNavigation = model.navigationActivity

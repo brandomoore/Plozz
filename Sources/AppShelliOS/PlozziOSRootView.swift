@@ -1842,7 +1842,6 @@ struct PlozziOSTabShell: View {
             }
                 .plozziOSItemNavigation(appModel: appModel)
                 .toolbarBackground(.automatic, for: .navigationBar)
-                .background { AppBackground(palette: palette) }
         case .liveTV:
             PlozziOSLiveTVDestination(
                 isActive: liveTVIsActive,
@@ -1999,7 +1998,8 @@ struct PlozziOSTabShell: View {
                 await appModel?.appliedWatchRecency() ?? [:]
             },
             mediaItemActionHandler: appModel.mediaItemActionHandler,
-            accountsAreResolved: appModel.accountsProviders.hasResolvedAccounts
+            accountsAreResolved: appModel.accountsProviders.hasResolvedAccounts,
+            droppedShows: .shared
         )
         model.updateMDBListHome(appModel.makeMDBListHome(), isPreparing: appModel.isPreparingHomeCatalog)
         return model

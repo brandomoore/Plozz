@@ -162,7 +162,7 @@ final class MacContinueWatchingActionTests: XCTestCase {
             var current = true
             let target = try XCTUnwrap(MacProviderActionTarget(item: item, root: root) { current })
             let revision = root.revision
-            XCTAssertEqual(target.actions, [.refreshMetadata])
+            XCTAssertEqual(target.actions, [.refreshMetadata, .dropShow])
             try await target.perform(.refreshMetadata) { true }
             XCTAssertEqual(root.revision, revision, "Queueing a refresh is not completion")
             do {
@@ -196,19 +196,22 @@ final class MacContinueWatchingActionTests: XCTestCase {
             try XCTUnwrap(MacProviderActionTarget(item: episodes[1], root: root, context: .init(orderedSiblings: rows)) { true })
         }
         let menu = try target(episodes)
-        XCTAssertEqual(menu.actions, [.markWatchedUpToHere, .refreshMetadata])
+        XCTAssertEqual(menu.actions, [.markWatchedUpToHere, .refreshMetadata, .dropShow])
         let mixed = try target([episodes[0].taggingSource("other"), episodes[1]])
         XCTAssertFalse(mixed.actions.contains(.markWatchedUpToHere))
         let hidden = try XCTUnwrap(MacProviderActionTarget(item: episodes[1].taggingLibrary("visible"), root: root,
             context: .init(orderedSiblings: [episodes[0].taggingLibrary("hidden"), episodes[1].taggingLibrary("visible")])) { true })
         root.home.setEnabled(false, for: "\(root.account.id):hidden")
-        XCTAssertEqual(hidden.actions, [.refreshMetadata])
+        XCTAssertEqual(hidden.actions, [.refreshMetadata, .dropShow])
         root.home.setEnabled(true, for: "\(root.account.id):hidden")
         root.playback.trackerWatchHistory.setEnabled(true)
-        XCTAssertEqual(menu.actions, [.refreshMetadata])
+        XCTAssertEqual(menu.actions, [.markWatchedUpToHere, .refreshMetadata, .dropShow])
+        let show = MediaItem(id: "show", title: "Show", kind: .series, sourceAccountID: root.account.id)
+        let seriesMenu = try XCTUnwrap(MacProviderActionTarget(item: show, root: root) { true })
+        XCTAssertEqual(seriesMenu.actions, [.markWatched, .refreshMetadata, .dropShow])
         do {
             try await menu.perform(.markWatchedUpToHere) { true }
-            XCTFail("A stale menu bypassed tracker-only history")
+            XCTFail("A menu without a tracker destination wrote watch history")
         } catch AppError.accessRestricted {}
         XCTAssertTrue(http.sentPaths.isEmpty)
         root.playback.trackerWatchHistory.setEnabled(false)

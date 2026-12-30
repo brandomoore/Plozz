@@ -1,32 +1,12 @@
 #if canImport(SwiftUI)
 import CoreNetworking
 import SwiftUI
-import Observation
 import CoreModels
 import CoreUI
 import MetadataKit
 #if canImport(UIKit)
 import UIKit
 #endif
-
-/// Whether the series hero has receded behind the episode browser.
-///
-/// Deliberately a bare flag with no mutating helpers: the value is owned by a
-/// single `.onScrollGeometryChange` observer on the page (see
-/// `SeriesDetailView`), so nothing else may push it out of step with the actual
-/// scroll offset. The earlier `recede()` / `restore()` pair existed for
-/// focus-driven callers, and those callers were exactly what let the flag
-/// disagree with the geometry.
-@MainActor
-@Observable
-final class SeriesHeroRecedeModel {
-    var isReceded = false {
-        didSet {
-            guard oldValue != isReceded else { return }
-            SeriesFocusTrace.record(isReceded ? "recede" : "restore")
-        }
-    }
-}
 
 /// TEMPORARY. Falsifies (or confirms) the leading explanation for the detail-page
 /// hang: a focus ping-pong between the receded hero and the episode browser.
@@ -90,6 +70,8 @@ enum SeriesHeroRevealTransition {
     static let duration: TimeInterval = 0.9
     static let pageScrollDuration: TimeInterval = 0.6
     static var ambient: Animation { .timingCurve(0.4, 0, 0.2, 1, duration: duration) }
+    // Peak early and leave the last third of the return for settling.
+    static var movieReturn: Animation { .timingCurve(0.35, 0, 0.32, 1, duration: 0.6) }
 
     /// The one deliberate exception: the receded logo leaves faster than it
     /// arrives, so it is out of the way before the hero lands rather than
@@ -122,6 +104,7 @@ enum SeriesHeroRevealTransition {
     /// whole 0.9s. Same symmetric curve as the others — see `logoExit` for why a
     /// front-loaded one reads as an instant cut.
     static var heroContentFadeExit: Animation { .easeInOut(duration: 0.4) }
+    static var movieContentReturn: Animation { heroContentFadeExit.delay(0.12) }
 
 }
 
@@ -265,7 +248,7 @@ enum SeriesEpisodeBrowserLayout {
 /// position when either Seasons or Episodes first receives focus.
 struct SeriesEpisodeBrowser<SeasonContent: View, EpisodeContent: View>: View {
     let series: MediaItem
-    let recedeModel: SeriesHeroRecedeModel
+    @Binding var isReceded: Bool
     let showsSeasons: Bool
     let focusAnchorID: String
     @ViewBuilder let seasonContent: () -> SeasonContent
@@ -313,11 +296,7 @@ struct SeriesEpisodeBrowser<SeasonContent: View, EpisodeContent: View>: View {
         // chip found nothing. Here it draws in exactly the same place while
         // contributing no layout and no focus geometry at all.
         .background(alignment: .top) {
-            SeriesRecededLogo(series: series, recedeModel: recedeModel)
-                .frame(maxWidth: .infinity)
-                .frame(height: SeriesEpisodeBrowserLayout.recededLogoHeight, alignment: .center)
-                .offset(y: -SeriesEpisodeBrowserLayout.recededLogoHeight)
-                .allowsHitTesting(false)
+            DetailRecededLogo(item: series, isReceded: $isReceded)
         }
         // NOTE: the resting drop is applied by the page, to the browser AND
         // everything below it together (see `SeriesDetailView`), so Cast and
@@ -328,7 +307,7 @@ struct SeriesEpisodeBrowser<SeasonContent: View, EpisodeContent: View>: View {
 }
 
 struct SeriesRecedeReveal<Content: View>: View {
-    let recedeModel: SeriesHeroRecedeModel
+    @Binding var isReceded: Bool
     /// Reveals the content regardless of the recede state. Used by the season bar,
     /// whose chips must never be invisible while they hold focus.
     var forceVisible: Bool = false
@@ -346,7 +325,7 @@ struct SeriesRecedeReveal<Content: View>: View {
     /// with the column's motion; leaving it runs short and front-loaded, so the
     /// chips are gone early while the bar is still travelling.
     var body: some View {
-        let revealed = recedeModel.isReceded || forceVisible
+        let revealed = isReceded || forceVisible
         content()
             // Alpha-zero controls leave tvOS's focus tree. Mask the drawing,
             // like the hero, so DOWN can reach the resting season bar. Preserve
@@ -373,7 +352,9 @@ struct SeriesRecedeReveal<Content: View>: View {
 /// horizontal episode navigation and the page's explicit scrollTo remain live.
 /// Attach to the browser itself so returns from lower rows restore its stage.
 struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
+    enum MovieRow { case leading, lower }
     let isActive: Bool
+    var movieRow: MovieRow?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeUIView(context: Context) -> GuardView {
@@ -384,6 +365,7 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 
     func updateUIView(_ view: GuardView, context: Context) {
         view.isActive = isActive
+        view.movieRow = movieRow
         view.reduceMotion = reduceMotion
         view.apply()
     }
@@ -394,15 +376,18 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 
     final class GuardView: UIView {
         var isActive = false
+        var movieRow: MovieRow?
+        private var horizontalHold: NSKeyValueObservation?
+        private var restoringLanding = false
         var reduceMotion = false
         private weak var scrollView: UIScrollView?
-        private var wasScrollEnabled: Bool?
         private var focusLeftBrowser = false
         private var pageReturnInFlight = false
         private var pageReturnGeneration: UInt = 0
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            horizontalHold = nil
             NotificationCenter.default.removeObserver(self)
             if window != nil {
                 NotificationCenter.default.addObserver(
@@ -426,8 +411,10 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
             if let scroll = enclosingScrollView {
                 if scrollView !== scroll {
                     restore()
+                    // The resting movie hero already owns the scroll lock.
+                    // Do not save that temporary state and reapply it over Cast.
+                    guard scroll.isScrollEnabled else { return }
                     scrollView = scroll
-                    wasScrollEnabled = scroll.isScrollEnabled
                 }
                 scroll.isScrollEnabled = false
             }
@@ -445,6 +432,19 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
         @objc private func focusDidUpdate(_ notification: Notification) {
             guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey]
                     as? UIFocusUpdateContext else { return }
+            if movieRow != nil {
+                let horizontal = !context.focusHeading.intersection([.left, .right]).isEmpty
+                // A lazy card can start outside the viewport horizontally.
+                // Its row, not the size of its caption, owns the vertical landing.
+                if horizontal || (horizontalHold != nil && context.focusHeading.isEmpty),
+                   let frame = NativeFocusRegion.frame(of: context.nextFocusedItem, in: self),
+                   (bounds.minY...bounds.maxY).contains(frame.midY) {
+                    holdVerticalLanding()
+                    return
+                }
+                horizontalHold = nil
+                if movieRow == .lower { return }
+            }
             let isInside = NativeFocusRegion.contains(context.nextFocusedItem, in: self)
             if context.nextFocusedItem != nil {
                 focusLeftBrowser = !isInside
@@ -456,7 +456,10 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
             // Release synchronously, before UIKit schedules the next row's scroll.
             // SwiftUI's previous reveal state can survive several rapid moves.
             apply()
-            guard isInside, !NativeFocusRegion.contains(context.previouslyFocusedItem, in: self),
+            // Replacing the focused loading card can trigger another native
+            // reveal even though both targets are in the same leading row.
+            let replacesLeadingCard = movieRow == .leading && context.focusHeading.isEmpty
+            guard isInside, replacesLeadingCard || !NativeFocusRegion.contains(context.previouslyFocusedItem, in: self),
                   let coordinator = notification.userInfo?[UIFocusSystem.animationCoordinatorUserInfoKey]
                     as? UIFocusAnimationCoordinator,
                   let scroll = enclosingScrollView else { return }
@@ -493,14 +496,34 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
             }
         }
 
+        private func holdVerticalLanding() {
+            guard horizontalHold == nil, !UIAccessibility.isVoiceOverRunning,
+                  !UIAccessibility.isSwitchControlRunning, let page = enclosingScrollView else { return }
+            let landing = page.contentOffset.y
+            // tvOS can reveal each focus target vertically even when scrolling
+            // is disabled. Constrain only the page, never the nested rail.
+            horizontalHold = page.observe(\.contentOffset) { [weak self] page, _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.restoringLanding else { return }
+                    let top = -page.adjustedContentInset.top
+                    let bottom = page.contentSize.height - page.bounds.height + page.adjustedContentInset.bottom
+                    let target = max(top, min(landing, bottom))
+                    guard page.contentOffset.y != target else { return }
+                    self.restoringLanding = true
+                    page.contentOffset.y = target
+                    self.restoringLanding = false
+                }
+            }
+        }
+
         func restore() {
-            if let wasScrollEnabled { scrollView?.isScrollEnabled = wasScrollEnabled }
+            scrollView?.isScrollEnabled = true
             scrollView = nil
-            wasScrollEnabled = nil
         }
 
         func stop() {
             NotificationCenter.default.removeObserver(self)
+            horizontalHold = nil
             pageReturnGeneration &+= 1
             pageReturnInFlight = false
             restore()
@@ -509,24 +532,25 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 }
 #endif
 
-private struct SeriesRecededLogo: View {
-    let series: MediaItem
-    let recedeModel: SeriesHeroRecedeModel
+struct DetailRecededLogo: View {
+    let item: MediaItem
+    @Binding var isReceded: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let revealed = recedeModel.isReceded
+        let revealed = isReceded
+        let exit = item.kind == .movie ? SeriesHeroRevealTransition.movieReturn : SeriesHeroRevealTransition.logoExit
         HeroLogoArtwork(
-            references: series.artworkReferences(for: .logo),
+            references: item.artworkReferences(for: .logo),
             asyncFallbackURL: logoFallback,
-            displayedArtworkID: "detail:\(series.id)",
+            displayedArtworkID: "detail:\(item.id)",
             maxWidth: 620,
             maxHeight: SeriesEpisodeBrowserLayout.recededLogoHeight,
             constrainsToBounds: true,
             alignment: .center
         ) {
-            Text(series.title)
+            Text(item.title)
                 .font(.system(size: 64, weight: .bold))
                 .lineLimit(2)
                 .minimumScaleFactor(0.5)
@@ -541,18 +565,17 @@ private struct SeriesRecededLogo: View {
         // the "inherit" side — nil means "don't animate", not "use the
         // transaction".
         .animation(
-            reduceMotion
-                ? nil
-                : (revealed
-                    ? SeriesHeroRevealTransition.ambient
-                    : SeriesHeroRevealTransition.logoExit),
+            reduceMotion ? nil : (revealed ? SeriesHeroRevealTransition.ambient : exit),
             value: revealed
         )
+        .frame(maxWidth: .infinity)
+        .offset(y: -SeriesEpisodeBrowserLayout.recededLogoHeight)
+        .allowsHitTesting(false)
         .accessibilityHidden(!revealed)
     }
 
     private var logoFallback: HeroLogoFallback? {
-        let source = series
+        let source = item
         return HeroLogoFallback(for: source, localizedResolve: { language in
             await ArtworkRouter.shared.artworkURL(.logo, for: source, language: language)
         })

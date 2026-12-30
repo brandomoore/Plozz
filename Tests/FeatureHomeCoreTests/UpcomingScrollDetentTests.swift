@@ -435,6 +435,35 @@ final class UpcomingScrollDetentTests: XCTestCase {
     }
 
     @MainActor
+    func testRemovingReleasesAboveTodayKeepsThePageAtToday() {
+        withDetent { detent, scroll, anchor in
+            scroll.contentOffset.y = 1_000
+            detent.holdPositionForContentChange()
+            // The content shrinks and UIKit clamps to its new end before Today moves.
+            scroll.contentSize.height = 1_600
+            scroll.contentOffset.y = 756
+            anchor.frame.origin.y = 480
+            detent.updateAnchor()
+            XCTAssertEqual(scroll.contentOffset.y, 400, "A drop must not jump the page to its last day")
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            scroll.contentSize.height = 1_500
+            anchor.frame.origin.y = 380
+            detent.updateAnchor()
+            XCTAssertEqual(scroll.contentOffset.y, 400, "The hold ends with the layout pass that used it")
+        }
+        withDetent { detent, scroll, anchor in
+            scroll.contentOffset.y = 1_000
+            detent.holdPositionForContentChange()
+            detent.phaseChanged(to: .tracking)
+            detent.phaseChanged(to: .idle)
+            scroll.contentSize.height = 2_000
+            anchor.frame.origin.y = 480
+            detent.updateAnchor()
+            XCTAssertEqual(scroll.contentOffset.y, 1_000, "A touch releases the hold")
+        }
+    }
+
+    @MainActor
     private func withDetent(_ body: (UpcomingScrollDetent, DetentTestScrollView, UIView) throws -> Void) rethrows {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         let scroll = DetentTestScrollView(frame: window.bounds)

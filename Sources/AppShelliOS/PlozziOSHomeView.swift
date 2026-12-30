@@ -488,7 +488,8 @@ struct PlozziOSHomeView: View {
             switch (displayState, isEditing) {
             case (_, true), (.idle, _), (.loading, _), (.loaded, _):
                 homeContent(
-                    displayState.value ?? viewModel.loadingPresentationContent, fallbacks: fallbacks,
+                    viewModel.presentedContent(displayState.value ?? viewModel.loadingPresentationContent),
+                    fallbacks: fallbacks,
                     usesScrollingPageActions: usesScrollingPageActions, editSession: isEditing ? homeEditSession : nil
                 )
             case (.empty, _):
