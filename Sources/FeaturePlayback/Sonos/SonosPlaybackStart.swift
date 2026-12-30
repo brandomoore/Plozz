@@ -134,6 +134,7 @@ public enum SonosPlaybackStart {
         // The last player may still be putting the speaker back. Reading it now would take that player's profile for
         // the room's own settings, and leave it on the speaker for good.
         await SonosPlaybackActivity.pendingFinish?.value
+        guard !Task.isCancelled else { return nil }
         let profiles = store.load()
         guard let plan = plan(profiles: profiles, kind: kind, at: now) else {
             PlozzLog.playback.debug("Sonos not set up; playback continues without it.")
@@ -146,6 +147,7 @@ public enum SonosPlaybackStart {
             // so the profile lands within a moment of Play instead of after a network search.
             player = known
         } else {
+            guard !Task.isCancelled else { return nil }
             let players: [SonosPlayer]
             do {
                 players = try await discovery.discover(timeout: discoveryTimeout)
@@ -160,7 +162,7 @@ public enum SonosPlaybackStart {
             }
             player = found
         }
-        if Task.isCancelled { return nil }
+        guard !Task.isCancelled else { return nil }
         let session = SonosPlaybackSession(
             player: player, controller: controller,
             nightChanges: plan.nightChanges, nightEnds: plan.nightEnds,
@@ -172,12 +174,31 @@ public enum SonosPlaybackStart {
             saved.before = before
             store.save(saved)
         }
-        if let before = profiles.before { await session.recover(before) }
+        var didWrite = false
+        if let before = profiles.before {
+            guard !Task.isCancelled else { return nil }
+            await session.recover(before)
+            didWrite = true
+        }
         if !plan.titleChanges.isEmpty {
+            guard !Task.isCancelled else {
+                if didWrite { await SonosPlaybackActivity.finish(session).value }
+                return nil
+            }
             await session.apply(kind: plan.titleKind, changes: plan.titleChanges)
+            didWrite = true
         }
         if plan.isNightActive, !plan.nightChanges.isEmpty {
+            guard !Task.isCancelled else {
+                if didWrite { await SonosPlaybackActivity.finish(session).value }
+                return nil
+            }
             await session.apply(kind: .night, changes: plan.nightChanges)
+            didWrite = true
+        }
+        guard !Task.isCancelled else {
+            if didWrite { await SonosPlaybackActivity.finish(session).value }
+            return nil
         }
         return session
     }
@@ -259,22 +280,18 @@ private struct SonosPlaybackModifier: ViewModifier {
     }
 
     private func hold(_ kind: SonosProfileKind?) async {
-        guard let kind, !Task.isCancelled else { return }
-        let session = await launch(kind)
-        guard let session else { return }
-        if let left = holder.nightWhenLeft {
-            holder.nightWhenLeft = nil
-            // Unless the schedule has begun or ended Night in the meantime.
-            let schedule = SonosSoundProfilesStore(namespace: nil).load().nightSchedule
-            if SonosPlaybackStart.nightChange(schedule, from: left.date, to: .now) == nil { await session.setNight(left.isOn) }
-        }
-        holder.session = session
-        session.beginPolling()
-        SonosPlaybackActivity.runningSessions += 1
-        // Returns when the player goes away and cancels this run.
-        await SonosPlaybackStart.followNight(session)
-        SonosPlaybackActivity.runningSessions -= 1
-        holder.session = nil
+        await holdSonosPlayback(kind, holder: holder, launch: launch)
+    }
+}
+
+@MainActor
+func holdSonosPlayback(
+    _ kind: SonosProfileKind?,
+    holder: SonosPlaybackHolder,
+    launch: @MainActor (SonosProfileKind) async -> SonosPlaybackSession?,
+    nightSchedule: @MainActor () -> SonosNightSchedule = { SonosSoundProfilesStore(namespace: nil).load().nightSchedule },
+    follow: @MainActor (SonosPlaybackSession) async -> Void = { await SonosPlaybackStart.followNight($0) },
+    finish: @MainActor (SonosPlaybackSession) async -> Void = { session in
         // The app may be on its way to being suspended: ask for the moment it takes to put the speaker back.
         let done = DispatchSemaphore(value: 0)
         ProcessInfo.processInfo.performExpiringActivity(withReason: "Put the Sonos speaker back") { expired in
@@ -283,6 +300,33 @@ private struct SonosPlaybackModifier: ViewModifier {
         await SonosPlaybackActivity.finish(session).value
         done.signal()
     }
+) async {
+    guard let kind, !Task.isCancelled else { return }
+    let session = await launch(kind)
+    guard let session else { return }
+    guard !Task.isCancelled else {
+        await finish(session)
+        return
+    }
+    if let left = holder.nightWhenLeft {
+        holder.nightWhenLeft = nil
+        // Unless the schedule has begun or ended Night in the meantime.
+        if SonosPlaybackStart.nightChange(nightSchedule(), from: left.date, to: .now) == nil {
+            await session.setNight(left.isOn)
+        }
+        guard !Task.isCancelled else {
+            await finish(session)
+            return
+        }
+    }
+    holder.session = session
+    session.beginPolling()
+    SonosPlaybackActivity.runningSessions += 1
+    // Returns when the player goes away and cancels this run.
+    await follow(session)
+    SonosPlaybackActivity.runningSessions -= 1
+    holder.session = nil
+    await finish(session)
 }
 
 public extension View {

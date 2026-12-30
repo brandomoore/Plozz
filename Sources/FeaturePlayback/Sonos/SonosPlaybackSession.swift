@@ -15,8 +15,11 @@ public final class SonosPlaybackSession {
     public private(set) var isNightOn = false
     /// The toast on screen now, if any.
     public private(set) var toast: SonosToast?
-    /// False after a failed poll, true again after the next good one.
+    static let unreachableFailureThreshold = 2
+    /// False after consecutive failed polls (or a single failed baseline read, or a dropped healthy event stream);
+    /// true again after the next good read or pushed event.
     public private(set) var isReachable = true
+    @ObservationIgnored private(set) var consecutiveReadFailures = 0
     var speakerScale: Int?
     var speakerClient: SonosClient? { controller as? SonosClient }
 
@@ -119,9 +122,18 @@ public final class SonosPlaybackSession {
         SonosVolumeEventHub.shared.detach(self)
     }
 
+    /// Called when the shared WebSocket drops. If events had been arriving, mark the session unreachable so the
+    /// monitor can reconnect/rediscover instead of assuming the event stream is still healthy.
+    func handleEventsDropped() {
+        let wasHealthy = hasEvents
+        hasEvents = false
+        if wasHealthy { isReachable = false }
+    }
+
     /// A pushed volume or mute change.
     func receive(_ event: SonosVolumeEvent) {
         if eventsTask != nil { hasEvents = true }
+        recordReadSuccess()
         guard var updated = live else { return }
         eventCount += 1
         let volume = event.volume ?? updated.volume
@@ -145,22 +157,25 @@ public final class SonosPlaybackSession {
                 fresh.isMuted = previous.isMuted
             }
             live = fresh
-            isReachable = true
+            recordReadSuccess()
             if announce, showsVolume, let previous,
                previous.volume != fresh.volume || previous.isMuted != fresh.isMuted {
                 showVolumeToast()
             }
         } catch {
-            if isReachable { PlozzLog.playback.debug("Sonos speaker did not answer a state read.") }
-            isReachable = false
+            recordReadFailure("state")
         }
     }
 
     /// One poll: the volume and mute only, with the full state (the format line, Night) read every 20th time or when
     /// nothing is known yet. The full read is many requests and waits for the slowest, which made the toast lag.
+    /// With healthy WebSocket events the idle app-wide monitor only sends a lightweight volume/reachability check,
+    /// avoiding 14 concurrent SOAP requests every 15 seconds.
     public func poll(announce: Bool) async {
-        // With pushed events the poll is only a slow check of the rest of the state (the format line, Night).
-        guard live != nil, !hasEvents, readsSinceFullState < 20 else {
+        let needsFullState = live == nil
+            || (!isAppWide && !hasEvents && readsSinceFullState >= 20)
+            || (!isAppWide && hasEvents && readsSinceFullState >= 4)
+        guard !needsFullState else {
             readsSinceFullState = 0
             await refresh(announce: announce)
             return
@@ -169,15 +184,29 @@ public final class SonosPlaybackSession {
         do {
             let eventsBefore = eventCount
             let reading = try await controller.volume(of: player)
-            isReachable = true
+            recordReadSuccess()
             guard eventCount == eventsBefore, var updated = live, updated.volume != reading.volume || updated.isMuted != reading.isMuted else { return }
             updated.volume = reading.volume
             updated.isMuted = reading.isMuted
             live = updated
             if announce, showsVolume { showVolumeToast() }
         } catch {
-            if isReachable { PlozzLog.playback.debug("Sonos speaker did not answer a volume read.") }
+            recordReadFailure("volume")
+        }
+    }
+
+    private func recordReadSuccess() {
+        consecutiveReadFailures = 0
+        isReachable = true
+    }
+
+    private func recordReadFailure(_ kind: String) {
+        consecutiveReadFailures += 1
+        if live == nil || consecutiveReadFailures >= Self.unreachableFailureThreshold {
+            if isReachable { PlozzLog.playback.debug("Sonos speaker did not answer a \(kind) read.") }
             isReachable = false
+        } else {
+            PlozzLog.playback.debug("Sonos speaker missed a \(kind) read (\(self.consecutiveReadFailures)/\(Self.unreachableFailureThreshold)).")
         }
     }
 

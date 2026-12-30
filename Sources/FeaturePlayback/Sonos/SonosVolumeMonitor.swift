@@ -218,7 +218,7 @@ final class SonosVolumeEventHub {
     }
 
     func dropped(host: String) {
-        for entry in subscriptions[host]?.sessions ?? [] { entry.session?.hasEvents = false }
+        for entry in subscriptions[host]?.sessions ?? [] { entry.session?.handleEventsDropped() }
     }
 
     func deliver(_ event: SonosVolumeEvent, host: String) {

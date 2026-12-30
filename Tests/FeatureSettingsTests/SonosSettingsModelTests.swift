@@ -187,13 +187,25 @@ struct SonosSettingsModelTests {
         #expect(model.isOffered(.surroundLevel))
     }
 
-    @Test func restoreNowPutsTheSnapshotBackAndForgetsIt() async {
+    @Test func restoreNowPutsTheSnapshotBackAndForgetsItWithoutTouchingVolume() async {
+        var profiles = SonosSoundProfiles(selectedPlayerID: "RINCON_1", selectedRoomName: "Living Room")
+        profiles.before = SonosSettingsSnapshot([.volume: 20, .subLevel: 7])
+        let (model, store, control) = makeModel(profiles: profiles)
+        await model.runSearch()
+        await model.restoreNow()
+        #expect(control.written == [.subLevel: 7], "Volume must never be restored from a stale snapshot")
+        #expect(control.written[.volume] == nil)
+        #expect(store.load().before == nil)
+        #expect(!model.restoreFailed)
+    }
+
+    @Test func restoreNowClearsVolumeOnlySnapshotWithoutWriting() async {
         var profiles = SonosSoundProfiles(selectedPlayerID: "RINCON_1", selectedRoomName: "Living Room")
         profiles.before = SonosSettingsSnapshot([.volume: 20])
         let (model, store, control) = makeModel(profiles: profiles)
         await model.runSearch()
         await model.restoreNow()
-        #expect(control.written[.volume] == 20)
+        #expect(control.written.isEmpty)
         #expect(store.load().before == nil)
         #expect(!model.restoreFailed)
     }
@@ -251,7 +263,7 @@ struct SonosSettingsModelTests {
 
     @Test func restoreNowSaysWhenTheSpeakerIsNotThere() async {
         var profiles = SonosSoundProfiles(selectedPlayerID: "RINCON_1")
-        profiles.before = SonosSettingsSnapshot([.volume: 20])
+        profiles.before = SonosSettingsSnapshot([.volume: 20, .subLevel: 7])
         let (model, store, _) = makeModel(players: [], profiles: profiles)
         await model.restoreNow()
         #expect(model.restoreFailed)

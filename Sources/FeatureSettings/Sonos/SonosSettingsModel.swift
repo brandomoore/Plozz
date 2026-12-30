@@ -523,16 +523,22 @@ final class SonosSettingsModel {
         setRows([], for: kind)
     }
 
-    /// Puts back what the speaker was set to before Plozz changed it.
+    /// Puts back what the speaker was set to before Plozz changed it. The volume stays where it is: nobody knows who
+    /// set it since.
     func restoreNow() async {
         restoreFailed = false
-        guard let snapshot = store.load().before else { return }
+        guard let before = store.load().before else { return }
+        let owed = SonosSettingsSnapshot(before.values.filter { $0.key != .volume })
+        guard !owed.isEmpty else {
+            update { $0.before = nil }
+            return
+        }
         guard let room else {
             restoreFailed = true
             return
         }
         do {
-            let failed = try await SonosProfileApplier(controller: control).restore(snapshot, on: room)
+            let failed = try await SonosProfileApplier(controller: control).restore(owed, on: room)
             if failed.isEmpty { update { $0.before = nil } } else { restoreFailed = true }
             await refreshLive()
         } catch {

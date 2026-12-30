@@ -585,4 +585,208 @@ final class SonosPlaybackLaunchTests: XCTestCase {
         _ = await SonosPlaybackStart.launch(kind: .movies, store: presets, discovery: discovery, controller: fake)
         XCTAssertEqual(discovery.searches, 1, "the second title reuses the speaker found for the first")
     }
+
+    func testCancelledLaunchBeforeRecoverWritesNothing() async throws {
+        let fake = FakeSpeaker(speaker(volume: 20, sub: 0))
+        var profiles = SonosSoundProfiles(
+            selectedPlayerID: "RINCON_1",
+            changes: [.movies: [SonosProfileChange(setting: .nightMode, value: 1)]]
+        )
+        profiles.before = SonosSettingsSnapshot([.subLevel: 4])
+        let saved = MemoryProfiles(profiles)
+        let cancellingDiscovery = CancellingDiscovery(players: [livingRoom])
+        let task = Task { @MainActor in
+            await SonosPlaybackStart.launch(
+                kind: .movies, store: saved, discovery: cancellingDiscovery, controller: fake
+            )
+        }
+        cancellingDiscovery.onDiscover = { task.cancel() }
+        let session = await task.value
+        XCTAssertNil(session)
+        let writes = await fake.writes
+        XCTAssertTrue(writes.isEmpty)
+    }
+
+    func testCancelledLaunchBetweenTitleAndNightRestoresSpeaker() async throws {
+        let activeNight = SonosNightSchedule(isEnabled: true, startMinutes: 0, endMinutes: 23 * 60 + 59)
+        let profiles = SonosSoundProfiles(
+            selectedPlayerID: "RINCON_1",
+            changes: [
+                .movies: [SonosProfileChange(setting: .subLevel, value: -3)],
+                .night: [SonosProfileChange(setting: .nightMode, value: 1)]
+            ],
+            nightSchedule: activeNight
+        )
+        let saved = MemoryProfiles(profiles)
+        let fake = HookedSpeaker(speaker(volume: 20, night: false, sub: 0))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let noon = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 4, hour: 12)))
+        let task = Task { @MainActor in
+            await SonosPlaybackStart.launch(
+                kind: .movies, store: saved, discovery: CountingDiscovery([livingRoom]),
+                controller: fake, now: noon
+            )
+        }
+        await fake.setOnWrite { setting in
+            if setting == .subLevel { task.cancel() }
+        }
+        let session = await task.value
+        XCTAssertNil(session)
+        let live = await fake.live
+        XCTAssertEqual(live.subLevel, 0, "partial write from title profile must be restored")
+        XCTAssertEqual(live.nightMode, false, "cancelled launch must not apply night profile")
+        XCTAssertNil(saved.load().before)
+    }
+}
+
+private final class CancellingDiscovery: SonosDiscovering, @unchecked Sendable {
+    let players: [SonosPlayer]
+    var onDiscover: (@Sendable () -> Void)?
+    init(players: [SonosPlayer]) { self.players = players }
+    func discover(timeout: Duration) async throws -> [SonosPlayer] {
+        onDiscover?()
+        return players
+    }
+}
+
+private actor HookedSpeaker: SonosControlling {
+    var live: SonosLiveState
+    private(set) var stateReads = 0
+    private(set) var volumeReads = 0
+    private var isUnreachable = false
+    private var onWrite: (@Sendable (SonosSetting) -> Void)?
+
+    init(_ live: SonosLiveState) { self.live = live }
+    func setOnWrite(_ handler: @escaping @Sendable (SonosSetting) -> Void) { onWrite = handler }
+    func setUnreachable(_ value: Bool) { isUnreachable = value }
+
+    func state(of player: SonosPlayer) async throws -> SonosLiveState {
+        stateReads += 1
+        if isUnreachable { throw URLError(.timedOut) }
+        return live
+    }
+
+    func volume(of player: SonosPlayer) async throws -> SonosVolumeReading {
+        volumeReads += 1
+        if isUnreachable { throw URLError(.timedOut) }
+        return SonosVolumeReading(volume: live.volume, isMuted: live.isMuted)
+    }
+
+    func set(_ setting: SonosSetting, to value: Int, on player: SonosPlayer) async throws {
+        if isUnreachable { throw URLError(.timedOut) }
+        switch setting {
+        case .volume: live.volume = value
+        case .nightMode: live.nightMode = value == 1
+        case .subLevel: live.subLevel = value
+        default: break
+        }
+        onWrite?(setting)
+    }
+}
+
+@MainActor
+final class SonosResilienceTests: XCTestCase {
+    func testSingleTransientReadFailureDoesNotMarkHealthySessionUnreachable() async {
+        let fake = HookedSpeaker(speaker(volume: 12))
+        let session = SonosPlaybackSession(player: livingRoom, controller: fake)
+        await session.refresh(announce: false)
+        XCTAssertTrue(session.isReachable)
+
+        await fake.setUnreachable(true)
+        await session.poll(announce: false)
+        XCTAssertTrue(session.isReachable, "a single transient read failure must not tear down a healthy session")
+
+        await fake.setUnreachable(false)
+        await session.poll(announce: false)
+        XCTAssertTrue(session.isReachable)
+        XCTAssertEqual(session.consecutiveReadFailures, 0)
+
+        await fake.setUnreachable(true)
+        await session.poll(announce: false)
+        XCTAssertTrue(session.isReachable)
+        await session.poll(announce: false)
+        XCTAssertFalse(session.isReachable, "two consecutive read failures mark the session unreachable")
+    }
+
+    func testSingleTransientReadFailureWithHealthyEventsKeepsSessionReachable() async {
+        let fake = HookedSpeaker(speaker(volume: 12))
+        let session = SonosPlaybackSession(player: livingRoom, controller: fake)
+        session.isAppWide = true
+        await session.refresh(announce: false)
+        session.hasEvents = true
+
+        await fake.setUnreachable(true)
+        await session.poll(announce: false)
+        XCTAssertTrue(session.isReachable)
+        await session.poll(announce: false)
+        XCTAssertFalse(session.isReachable)
+    }
+
+    func testDroppedHealthyWebSocketMarksSessionUnreachable() async {
+        let fake = HookedSpeaker(speaker(volume: 12))
+        let session = SonosPlaybackSession(player: livingRoom, controller: fake)
+        await session.refresh(announce: false)
+
+        // Drop before any event was received leaves reachability intact so polling takes over.
+        session.handleEventsDropped()
+        XCTAssertFalse(session.hasEvents)
+        XCTAssertTrue(session.isReachable)
+
+        session.hasEvents = true
+        session.handleEventsDropped()
+        XCTAssertFalse(session.hasEvents)
+        XCTAssertFalse(session.isReachable)
+    }
+
+    func testAppWideMonitorWithHealthyEventsUsesLightweightVolumePoll() async {
+        let fake = HookedSpeaker(speaker(volume: 12))
+        let session = SonosPlaybackSession(player: livingRoom, controller: fake)
+        session.isAppWide = true
+        await session.refresh(announce: false)
+        session.hasEvents = true
+
+        for _ in 0..<5 {
+            await session.poll(announce: false)
+        }
+        let stateReads = await fake.stateReads
+        let volumeReads = await fake.volumeReads
+        XCTAssertEqual(stateReads, 1, "only the initial baseline read should send full SOAP state requests")
+        XCTAssertEqual(volumeReads, 5, "healthy app-wide polling should use lightweight volume reads")
+    }
+
+    #if canImport(SwiftUI) && canImport(UIKit)
+    func testCancelledHoldAfterLaunchDoesNotAttachOrPollAndFinishesSession() async {
+        let fake = HookedSpeaker(speaker(volume: 20))
+        let session = SonosPlaybackSession(player: livingRoom, controller: fake)
+        let holder = SonosPlaybackHolder()
+        var followCalled = false
+        var finishCalled = false
+        let runningBefore = SonosPlaybackActivity.runningSessions
+
+        var task: Task<Void, Never>?
+        task = Task { @MainActor in
+            await holdSonosPlayback(
+                .movies,
+                holder: holder,
+                launch: { _ in
+                    task?.cancel()
+                    return session
+                },
+                follow: { _ in followCalled = true },
+                finish: { _ in finishCalled = true }
+            )
+        }
+        await task?.value
+
+        XCTAssertNil(holder.session)
+        XCTAssertEqual(SonosPlaybackActivity.runningSessions, runningBefore)
+        XCTAssertFalse(followCalled)
+        XCTAssertTrue(finishCalled)
+        let stateReads = await fake.stateReads
+        let volumeReads = await fake.volumeReads
+        XCTAssertEqual(stateReads, 0)
+        XCTAssertEqual(volumeReads, 0)
+    }
+    #endif
 }

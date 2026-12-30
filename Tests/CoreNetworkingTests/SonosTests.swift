@@ -486,4 +486,87 @@ final class SonosEventParserTests: XCTestCase {
     func testTheSubscribeMessageNamesThePlayer() {
         XCTAssertTrue(SonosEventParser.subscribeMessage(playerID: "RINCON_1").contains(#""playerId":"RINCON_1""#))
     }
+
+    func testSubscribeMessageSafelyJSONEscapesPlayerID() throws {
+        let tricky = #"RINCON_"1"\line"# + "\n" + "tab\t"
+        let message = SonosEventParser.subscribeMessage(playerID: tricky)
+        let data = try XCTUnwrap(message.data(using: .utf8))
+        let parsed = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        XCTAssertEqual(parsed.first?["playerId"] as? String, tricky)
+        XCTAssertEqual(parsed.first?["namespace"] as? String, "playerVolume:1")
+        XCTAssertEqual(parsed.first?["command"] as? String, "subscribe")
+    }
+
+    func testPromptReconnectWithBoundedBackoffOnDrop() async throws {
+        let sleeps = LockedBox<[Duration]>([])
+        let drops = LockedBox<Int>(0)
+        let attempts = LockedBox<Int>(0)
+        let events = SonosVolumeEvents(
+            onEvent: { _ in },
+            reconnectBaseDelay: .milliseconds(50),
+            reconnectMaxDelay: .milliseconds(200),
+            keepAliveInterval: .seconds(30),
+            sleep: { duration in
+                if duration >= .seconds(30) {
+                    try await Task.sleep(for: duration)
+                    return
+                }
+                sleeps.mutate { $0.append(duration) }
+                await Task.yield()
+            },
+            connect: { _, _ in
+                let count = { () -> Int in
+                    var current = 0
+                    attempts.mutate { $0 += 1; current = $0 }
+                    return current
+                }()
+                // Initial connect succeeds; next 3 fail; 5th succeeds; 6th succeeds after reset.
+                if (2...4).contains(count) { throw SonosError.badResponse }
+            }
+        )
+        events.onDrop = { drops.mutate { $0 += 1 } }
+        try await events.start(host: "192.0.2.10:1400", playerID: "RINCON_1")
+        defer { events.stop() }
+
+        events.handleDrop()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while attempts.value < 5, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(drops.value, 1)
+        XCTAssertEqual(attempts.value, 5)
+        XCTAssertEqual(
+            sleeps.value,
+            [.milliseconds(50), .milliseconds(100), .milliseconds(200), .milliseconds(200)]
+        )
+
+        // Backoff resets after a successful reconnect.
+        events.handleDrop()
+        let resetDeadline = ContinuousClock.now + .seconds(2)
+        while attempts.value < 6, ContinuousClock.now < resetDeadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(drops.value, 2)
+        XCTAssertEqual(sleeps.value.last, .milliseconds(50))
+    }
+
+    func testDropAfterStopDoesNotNotifyOrReconnect() async throws {
+        let drops = LockedBox<Int>(0)
+        let attempts = LockedBox<Int>(0)
+        let events = SonosVolumeEvents(
+            onEvent: { _ in },
+            reconnectBaseDelay: .milliseconds(10),
+            reconnectMaxDelay: .milliseconds(20),
+            keepAliveInterval: .seconds(30),
+            sleep: { try await Task.sleep(for: $0) },
+            connect: { _, _ in attempts.mutate { $0 += 1 } }
+        )
+        events.onDrop = { drops.mutate { $0 += 1 } }
+        try await events.start(host: "192.0.2.10:1400", playerID: "RINCON_1")
+        events.stop()
+        events.handleDrop()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(drops.value, 0)
+        XCTAssertEqual(attempts.value, 1)
+    }
 }

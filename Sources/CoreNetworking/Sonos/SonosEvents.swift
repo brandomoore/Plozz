@@ -28,7 +28,20 @@ public enum SonosEventParser {
 
     /// The subscribe command for a player's volume.
     static func subscribeMessage(playerID: String) -> String {
-        #"[{"namespace":"playerVolume:1","command":"subscribe","playerId":"\#(playerID)","cmdId":"1"},{}]"#
+        let payload: [[String: String]] = [
+            [
+                "namespace": "playerVolume:1",
+                "command": "subscribe",
+                "playerId": playerID,
+                "cmdId": "1",
+            ],
+            [:],
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else {
+            return #"[{"cmdId":"1","command":"subscribe","namespace":"playerVolume:1","playerId":""},{}]"#
+        }
+        return text
     }
 }
 
@@ -52,17 +65,50 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
     private static let apiKey = "123e4567-e89b-12d3-a456-426655440000"
 
     private let onEvent: @Sendable (SonosVolumeEvent) -> Void
+    private let reconnectBaseDelay: Duration
+    private let reconnectMaxDelay: Duration
+    private let keepAliveInterval: Duration
+    private let sleep: @Sendable (Duration) async throws -> Void
+    private let customConnect: (@Sendable (URL, String) async throws -> Void)?
     /// Called when the connection drops, so the caller checks quickly again until it is back.
     public var onDrop: (@Sendable () -> Void)?
     private let lock = NSLock()
     private var session: URLSession?
     private var task: URLSessionWebSocketTask?
     private var speakerIP: String?
+    private var target: (url: URL, playerID: String)?
     private var keepAlive: Task<Void, Never>?
+    private var reconnectID: UUID?
+    private var reconnectTask: Task<Void, Never>?
+    private var reconnectAttempt = 0
+    private var needsReconnect = false
     private var stopped = false
 
-    public init(onEvent: @escaping @Sendable (SonosVolumeEvent) -> Void) {
+    public convenience init(onEvent: @escaping @Sendable (SonosVolumeEvent) -> Void) {
+        self.init(
+            onEvent: onEvent,
+            reconnectBaseDelay: .seconds(1),
+            reconnectMaxDelay: .seconds(30),
+            keepAliveInterval: .seconds(30),
+            sleep: { try await Task.sleep(for: $0) },
+            connect: nil
+        )
+    }
+
+    init(
+        onEvent: @escaping @Sendable (SonosVolumeEvent) -> Void,
+        reconnectBaseDelay: Duration,
+        reconnectMaxDelay: Duration,
+        keepAliveInterval: Duration,
+        sleep: @escaping @Sendable (Duration) async throws -> Void,
+        connect: (@Sendable (URL, String) async throws -> Void)? = nil
+    ) {
         self.onEvent = onEvent
+        self.reconnectBaseDelay = reconnectBaseDelay
+        self.reconnectMaxDelay = reconnectMaxDelay
+        self.keepAliveInterval = keepAliveInterval
+        self.sleep = sleep
+        self.customConnect = connect
     }
 
     /// Connects and subscribes. Reconnects on its own after a drop until `stop()`, which is final: a start that is
@@ -70,9 +116,15 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
     public func start(host: String, playerID: String) async throws {
         let ip = host.split(separator: ":").first.map(String.init) ?? host
         guard let url = URL(string: "wss://\(ip):1443/websocket/api") else { throw SonosError.badResponse }
-        lock.withLock { speakerIP = ip }
+        let alreadyStopped = lock.withLock { () -> Bool in
+            guard !stopped else { return true }
+            speakerIP = ip
+            target = (url, playerID)
+            return false
+        }
+        if alreadyStopped { throw CancellationError() }
         do {
-            try await connect(url: url, playerID: playerID)
+            try await openConnection(url: url, playerID: playerID)
         } catch {
             // The session keeps its delegate (this object) alive until it is invalidated.
             stop()
@@ -80,14 +132,13 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
         }
         let keepAlive = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                guard let self, !Task.isCancelled else { return }
+                guard let self else { return }
+                do { try await self.sleep(self.keepAliveInterval) } catch { return }
+                guard !Task.isCancelled else { return }
+                let skipPing = self.lock.withLock { self.stopped || self.reconnectID != nil }
+                guard !skipPing else { continue }
                 if await !self.ping() {
-                    self.onDrop?()
-                    try? await Task.sleep(for: .seconds(5))
-                    guard !Task.isCancelled else { return }
-                    // A failed one is tried again after the next ping.
-                    try? await self.connect(url: url, playerID: playerID)
+                    self.handleDrop()
                 }
             }
         }
@@ -102,14 +153,108 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
     }
 
     public func stop() {
-        let (task, session, keepAlive) = lock.withLock { () -> (URLSessionWebSocketTask?, URLSession?, Task<Void, Never>?) in
+        let (task, session, keepAlive, reconnectTask) = lock.withLock {
+            () -> (URLSessionWebSocketTask?, URLSession?, Task<Void, Never>?, Task<Void, Never>?) in
             stopped = true
-            defer { self.task = nil; self.session = nil; self.keepAlive = nil }
-            return (self.task, self.session, self.keepAlive)
+            target = nil
+            needsReconnect = false
+            defer {
+                self.task = nil
+                self.session = nil
+                self.keepAlive = nil
+                self.reconnectID = nil
+                self.reconnectTask = nil
+            }
+            return (self.task, self.session, self.keepAlive, self.reconnectTask)
         }
         keepAlive?.cancel()
+        reconnectTask?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
         session?.invalidateAndCancel()
+    }
+
+    func handleDrop() {
+        guard !lock.withLock({ stopped }) else { return }
+        onDrop?()
+        scheduleReconnect()
+    }
+
+    private func openConnection(url: URL, playerID: String) async throws {
+        if let customConnect {
+            try await customConnect(url, playerID)
+        } else {
+            try await connect(url: url, playerID: playerID)
+        }
+    }
+
+    private func scheduleReconnect() {
+        let scheduled: (id: UUID, url: URL, playerID: String)? = lock.withLock {
+            guard !stopped, let target else { return nil }
+            if reconnectID != nil {
+                needsReconnect = true
+                return nil
+            }
+            let id = UUID()
+            reconnectID = id
+            needsReconnect = false
+            return (id, target.url, target.playerID)
+        }
+        guard let scheduled else { return }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.runReconnect(id: scheduled.id, url: scheduled.url, playerID: scheduled.playerID)
+        }
+        let cancelNow = lock.withLock { () -> Bool in
+            if stopped || reconnectID != scheduled.id {
+                return true
+            }
+            reconnectTask = task
+            return false
+        }
+        if cancelNow { task.cancel() }
+    }
+
+    private func runReconnect(id: UUID, url: URL, playerID: String) async {
+        while !Task.isCancelled {
+            let delay = nextReconnectDelay()
+            do { try await sleep(delay) } catch { break }
+            guard !Task.isCancelled, !lock.withLock({ stopped }) else { break }
+            lock.withLock { needsReconnect = false }
+            do {
+                try await openConnection(url: url, playerID: playerID)
+                let retryAgain = lock.withLock { () -> Bool in
+                    reconnectAttempt = 0
+                    if needsReconnect && !stopped {
+                        needsReconnect = false
+                        return true
+                    }
+                    if reconnectID == id {
+                        reconnectID = nil
+                        reconnectTask = nil
+                    }
+                    return false
+                }
+                if !retryAgain { return }
+            } catch {
+                // Keep retrying with bounded backoff until connected or stopped.
+            }
+        }
+        lock.withLock {
+            if reconnectID == id {
+                needsReconnect = false
+                reconnectID = nil
+                reconnectTask = nil
+            }
+        }
+    }
+
+    private func nextReconnectDelay() -> Duration {
+        let exponent = lock.withLock { () -> Int in
+            let current = reconnectAttempt
+            reconnectAttempt = min(reconnectAttempt + 1, 10)
+            return current
+        }
+        return min(reconnectBaseDelay * Int64(1 << exponent), reconnectMaxDelay)
     }
 
     private func connect(url: URL, playerID: String) async throws {
@@ -153,8 +298,8 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
             case .success:
                 self.receive(on: task)
             case .failure:
-                if !self.lock.withLock({ self.stopped }) { self.onDrop?() }
-                // The keep-alive notices and reconnects.
+                let shouldDrop = self.lock.withLock { !self.stopped && self.task === task }
+                if shouldDrop { self.handleDrop() }
             }
         }
     }
