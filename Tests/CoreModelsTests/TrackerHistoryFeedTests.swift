@@ -3,6 +3,30 @@ import XCTest
 
 @MainActor
 final class TrackerHistoryFeedTests: XCTestCase {
+    func testTargetedReadsUseTheirOwnLimitOnlyWhenEveryShowHasNumberedProgress() async throws {
+        for mixed in [false, true] {
+            var provider = try catalog(failures: [:])
+            provider.trackerWindowConcurrency = 2
+            provider.alternateOrder = mixed ? "c" : nil
+            let started = expectation(description: "Initial show reads")
+            started.expectedFulfillmentCount = mixed ? 1 : 2
+            let (gate, release) = AsyncStream<Void>.makeStream()
+            let barrier = Task { for await _ in gate {} }
+            provider.beforeRoster = { id in
+                if id == "a" || (!mixed && id == "b") { started.fulfill() }
+                await barrier.value
+            }
+            let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+            let load = Task { try await feed.items(.nextUp, inLibraries: ["shows"]) }
+            await fulfillment(of: [started], timeout: 2)
+            let pending = await provider.requests.values
+            release.finish()
+            let rows = try await load.value
+            XCTAssertEqual(pending.sorted(), mixed ? ["batch:a,b,c", "roster:a"] : ["batch:a,b,c", "roster:a", "roster:b"])
+            XCTAssertEqual(rows.map(\.id), mixed ? ["a-next", "b-next"] : ["a-next", "b-next", "c-next"])
+        }
+    }
+
     func testOverlappingRostersKeepCompleteShowsAndDropFailedPages() async throws {
         var provider = try catalog(failures: ["roster:b:2": .serverUnreachable])
         provider.trackerRosterConcurrency = 2
@@ -271,8 +295,11 @@ private actor FeedRequests {
     func add(_ request: String) { values.append(request) }
 }
 
-private struct FeedCatalog: TrackerSeriesRosterProviding, LibraryItemBatchProviding, MediaLibraryQueryProviding {
+private struct FeedCatalog: TrackerSeriesRosterProviding, TrackerEpisodeWindowProviding, MediaLibraryQueryProviding {
     var trackerRosterConcurrency = 1
+    var trackerWindowConcurrency: Int?
+    var alternateOrder: String?
+    let trackerWindowHints = TrackerWindowHints()
     var beforeRoster: (@Sendable (String) async -> Void)?
     let history: TrackerWatchHistory
     var index: IdentityIndexSnapshotStore?
@@ -299,7 +326,7 @@ private struct FeedCatalog: TrackerSeriesRosterProviding, LibraryItemBatchProvid
         if let failure = failures[request] { throw failure }
         return ids.map {
             ["show", "a", "b", "c"].contains($0) || $0.hasPrefix("series-")
-                ? MediaItem(id: $0, title: "Show", kind: .series, episodeOrdering: .aired,
+                ? MediaItem(id: $0, title: "Show", kind: .series, episodeOrdering: $0 == alternateOrder ? .dvd : .aired,
                             posterURL: URL(string: "https://fixture.invalid/show/poster"),
                             backdropURL: URL(string: "https://fixture.invalid/show/backdrop"),
                             logoURL: URL(string: "https://fixture.invalid/show/logo"),
@@ -307,6 +334,12 @@ private struct FeedCatalog: TrackerSeriesRosterProviding, LibraryItemBatchProvid
                 : MediaItem(id: $0, title: "Movie", kind: .movie, runtime: 1_000, resumePosition: 800, isPlayed: true,
                             providerIDs: ["Tmdb": "11"], libraryID: $0 == "moved" ? "revoked" : "movies")
         }
+    }
+    func trackerWindow(seriesID: String, at position: EpisodePresenceIndex.SeasonEpisode) async throws -> [MediaItem] {
+        try await trackerEpisodes(seriesID: seriesID, page: .init(startIndex: 0, limit: 3)).items
+    }
+    func trackerWindow(seriesID: String, startingAt episodeID: String, extended: Bool) async throws -> [MediaItem] {
+        throw AppError.invalidResponse
     }
     func trackerEpisodes(seriesID: String, page: PageRequest) async throws -> MediaPage {
         let request = "roster:" + seriesID + (page.startIndex == 0 ? "" : ":\(page.startIndex)")

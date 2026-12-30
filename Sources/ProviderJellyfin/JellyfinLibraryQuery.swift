@@ -2,7 +2,8 @@ import CoreModels
 import Foundation
 
 extension JellyfinProvider: TrackerEpisodeWindowProviding {
-    package var supportsTrackerWindows: Bool { client.isRemuxCatalog }
+    // Match the default session's per-host limit without increasing its connection pool.
+    package var trackerWindowConcurrency: Int? { client.isRemuxCatalog ? 8 : nil }
 
     package func trackerWindow(
         seriesID: String, at position: EpisodePresenceIndex.SeasonEpisode

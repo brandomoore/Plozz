@@ -12,7 +12,8 @@ extension TrackerSeriesRosterProviding {
 }
 
 package protocol TrackerEpisodeWindowProviding: LibraryItemBatchProviding {
-    var supportsTrackerWindows: Bool { get }
+    /// Nil when the connected server does not support targeted episode reads.
+    var trackerWindowConcurrency: Int? { get }
     var trackerWindowHints: TrackerWindowHints { get }
     /// The requested episode and its immediate neighbors, or empty if the anchor is absent.
     func trackerWindow(seriesID: String, at position: EpisodePresenceIndex.SeasonEpisode) async throws -> [MediaItem]
@@ -331,7 +332,8 @@ public actor TrackerHistoryFeed {
             }
         }
         let windows = provider as? any TrackerEpisodeWindowProviding
-        let progress = windows?.supportsTrackerWindows == true && !hasEpisodeOnly
+        let windowWidth = windows?.trackerWindowConcurrency
+        let progress = windowWidth != nil && !hasEpisodeOnly
             ? parents.compactMapValues { history.episodeProgress(for: $0) } : [:]
         if candidates.count > 24, provider is any MediaLibraryQueryProviding, progress.isEmpty {
             // In a small library a few pages replace dozens of show requests. Never
@@ -390,7 +392,9 @@ public actor TrackerHistoryFeed {
                 }
             }
         }
-        let width = (provider as? any TrackerSeriesRosterProviding)?.trackerRosterConcurrency ?? 1
+        // A mixed traversal can still fetch full 200-item pages.
+        let rosterWidth = (provider as? any TrackerSeriesRosterProviding)?.trackerRosterConcurrency ?? 1
+        let width = progress.count == candidates.count ? windowWidth ?? rosterWidth : rosterWidth
         var pending = candidates.sorted().makeIterator()
         try await withThrowingTaskGroup(of: MediaItem?.self) { group in
             func enqueue() {
