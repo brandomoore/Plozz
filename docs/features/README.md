@@ -64,7 +64,7 @@ varies by device and build.
 | [Subtitles](subtitles.md) | Choose, find, combine, style and synchronize captions |
 | [Live TV](live-tv.md) | Organize channels, search the guide, watch a channel or use Multiview |
 | [Music](music.md) | Pick something from Music Home or browse by category. Keep listening as you browse or open the full player |
-| [Downloads & offline](downloads-and-offline.md) | Save movies and episodes on iPhone, iPad or Mac, watch offline and sync progress when you reconnect |
+| [Downloads & offline](downloads-and-offline.md) | Watch saved videos on iPhone, iPad or Mac, or use [local Plex without internet](downloads-and-offline.md#plex-without-internet) |
 | Other playback routes | Open local files on Mac, use supported external players, AirPlay or Picture in Picture |
 | System entry points | Use voice, links, widgets, Top Shelf or CarPlay where available |
 

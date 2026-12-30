@@ -13,6 +13,7 @@ Plozz to show only what's saved on that device.
 - `downloads-play` Play a saved copy with its audio and [subtitles](subtitles.md).
 - `downloads-offline` Browse and search only downloaded titles.
 - `downloads-progress` Resume offline and sync viewing progress when back online.
+- `downloads-lan` Watch from a local Plex server during an internet outage.
 
 ## How to get to it (user POV)
 
@@ -36,7 +37,7 @@ Plozz to show only what's saved on that device.
   **Ask Each Time**, default quality, network and speed limits, and
   notifications. A completion notification opens the download, not the player.
 
-### Watch offline and reconnect
+### Offline Mode
 
 Turn on **Offline Mode** in **Settings → Downloads**. On iPhone and iPad
 you can also use the profile picker's **More** menu. Home, libraries and
@@ -48,6 +49,18 @@ tap the **Offline Mode** notice and confirm **Turn Off**. On Mac, choose
 **Go Online**. Plozz sends pending [watch history](watch-history.md)
 updates to the eligible servers and trackers automatically.
 
+### Plex without internet
+
+If your internet goes down but your Plex server is still reachable on the
+home network, **leave Offline Mode off**. Open the saved server's library
+as usual. Plozz can try its saved local address without contacting plex.tv.
+Offline Mode would limit you to downloads, even with the server nearby.
+
+On Apple TV, iPhone and iPad, a [Plex Home](profiles.md#import-plex-home-profiles)
+viewer previously verified on that device can use saved access during an
+outage. Their PIN still applies. First-time sign-in and switching Plex Home
+users on Mac require Plex's online service.
+
 ## Driving it with Plozz
 
 Preconditions: Use a muted [test profile](README.md#live-test-setup) with
@@ -58,16 +71,22 @@ server history enabled and two episodes that aren't downloaded yet.
 2. Play it, seek to a recognizable scene partway through and exit. Reopen
    it offline and check that playback resumes near that scene, allowing
    for [resume rewind](continue-watching.md).
-3. Exit playback and go online. Check the viewer's progress on the server, not just
-   in Plozz. Remove the test download and confirm the server copy remains.
+3. Exit playback and go online. Check the viewer's progress on the server,
+   not just in Plozz. Remove the download and confirm the server copy remains.
+
+**Local Plex:** On an isolated test network, keep the server reachable
+but disconnect internet access. With Offline Mode off, play a title you
+haven't downloaded. Repeat after relaunching Plozz with the same viewer.
+Check that playback advances after seeking and that Plex reports a local
+stream. A cached poster or a video already playing doesn't prove this works.
 
 The [restart check](../../Sources/MediaDownloads/README.md#restart-and-offline-playback-validation)
 covers saved audio, subtitles and playback after relaunch.
 
 ## Gotchas
 
-- Losing internet doesn't turn on Offline Mode. A local server may still
-  work. Dismissing the Offline Mode notice doesn't turn the mode off.
+- Losing internet doesn't turn on Offline Mode. Dismissing the Offline
+  Mode notice doesn't turn it off.
 - Network shares offer **Original** only. For all embedded audio tracks
   on Jellyfin, choose **Original** too.
 - A video can finish before its subtitles. Use **Retry Subtitles** or
