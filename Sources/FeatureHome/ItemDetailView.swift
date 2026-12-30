@@ -844,6 +844,7 @@ public struct ItemDetailView: View {
                             ? { seasonRequestRetryToken &+= 1 }
                             : nil
                     )
+                    .equatable()
                     .environment(\.plozzArtworkSourceReady, viewModel.artworkSourceIsReady)
                     .id(Self.topAnchorID)
                     if !detail.children.isEmpty {
@@ -884,8 +885,9 @@ public struct ItemDetailView: View {
                             movieTransitionID = reveal
                             withAnimation(reduceMotion ? nil : SeriesHeroRevealTransition.ambient,
                                           completionCriteria: .logicallyComplete) {
+                                // The leading row's scroll guard already pins the page.
+                                // scrollTo would synchronously lay out the whole column during focus delivery.
                                 movieReceded = true
-                                proxy.scrollTo(Self.topAnchorID, anchor: .top)
                             } completion: {
                                 if movieTransitionID == reveal { movieTransitionID = nil }
                             }

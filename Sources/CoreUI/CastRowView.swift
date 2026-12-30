@@ -40,8 +40,16 @@ public struct CastRowView: View {
         topFocusClearance: CGFloat = 0,
         onFocusEntered: (() -> Void)? = nil
     ) {
+        self.init(title: title, credits: MediaPersonCredit.ordered(people), leadingInset: leadingInset,
+                  topFocusClearance: topFocusClearance, onFocusEntered: onFocusEntered)
+    }
+
+    package init(
+        title: LocalizedStringResource?, credits: [MediaPersonCredit], leadingInset: CGFloat,
+        topFocusClearance: CGFloat, onFocusEntered: (() -> Void)?
+    ) {
         self.title = title
-        self.credits = MediaPersonCredit.ordered(people)
+        self.credits = credits
         self.leadingInset = leadingInset
         self.topFocusClearance = topFocusClearance
         self.onFocusEntered = onFocusEntered

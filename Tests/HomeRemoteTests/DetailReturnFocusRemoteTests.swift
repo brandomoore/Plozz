@@ -174,9 +174,18 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
     }
 
     func testMovieCastLandsWithoutOvershootAfterRelated() throws {
+        try checkMovieCastLanding()
+    }
+
+    func testLegacyMovieCastRevealKeepsInformationReachable() throws {
+        try checkMovieCastLanding(legacy: true)
+    }
+
+    private func checkMovieCastLanding(legacy: Bool = false) throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser", "--movie-cast-landing"]
+        if legacy { app.launchArguments += ["-PlozzHardwareTier", "legacy"] }
         app.launch()
         defer { app.terminate() }
         let play = app.buttons["detail-hero-play"]
@@ -220,6 +229,12 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         try press("U")
         XCTAssertTrue(play.hasFocus)
         try checkLanding("DD", row: "Related Show", y: relatedY)
+        if legacy {
+            try press("D")
+            assertSeriesRowFocused("Night Crossing", in: app)
+            try press("U")
+            assertSeriesRowFocused("Related Show", in: app)
+        }
     }
 
     func testMovieRapidTraversalAndReversals() throws {

@@ -129,7 +129,7 @@ struct DetailExtrasView: View {
 
     private enum Row { case extras, cast, related }
 
-    private func suppressesEntry(to row: Row?) -> Bool {
+    private func suppressesEntry(to row: Row?, firstRow: Row?, hasCast: Bool) -> Bool {
         guard !suppressesFocus, let movieReceded else { return suppressesFocus }
         if reservesLoadingFocus { return row != .extras }
         if let openingFocus { return openingFocus.row != row }
@@ -139,13 +139,13 @@ struct DetailExtrasView: View {
         // The lazy Cast viewport can still be materializing its first card
         // on the second Down. Related must not win that move by geometry.
         return !hasEnteredMovieCast && (row == .related || row == nil)
-            && firstRow == .extras && !item.detailCredits.isEmpty
+            && firstRow == .extras && hasCast
     }
 
     private func entryHandler(for row: Row) -> (() -> Void)? {
         guard movieReceded != nil else { return row == .related ? nil : onCastFocusEntered }
         return {
-            if row == .cast { hasEnteredMovieCast = true }
+            if row == .cast && showsExtras { hasEnteredMovieCast = true }
             if openingFocus?.row == row { openingFocus = nil }
         }
     }
@@ -162,18 +162,18 @@ struct DetailExtrasView: View {
     }
 
     private var reservesLoadingFocus: Bool {
-        movieReceded?.wrappedValue == true && waitsForExtras && loadingRequest != nil
+        loadingRequest != nil && waitsForExtras && movieReceded?.wrappedValue == true
     }
 
-    private var firstRow: Row? {
+    private func leadingRow(hasCast: Bool) -> Row? {
         if reservesLoadingFocus || (showsExtras && !extrasState.isLoading) { return .extras }
-        if !item.detailCredits.isEmpty { return .cast }
+        if hasCast { return .cast }
         if showsRelated && !relatedEntries.isEmpty { return .related }
         return nil
     }
 
     @ViewBuilder
-    private func movieEntry(_ row: Row) -> some View {
+    private func movieEntry(_ row: Row, firstRow: Row?) -> some View {
         #if os(tvOS)
         if movieReceded != nil {
             SeriesBrowserRevealScrollGuard(isActive: false, movieRow: firstRow == row ? .leading : .lower)
@@ -182,12 +182,11 @@ struct DetailExtrasView: View {
         #endif
     }
 
-    private func focusClearance(for row: Row) -> CGFloat {
-        movieReceded != nil && firstRow == row ? MovieDetailStage.entryClearance : 0
-    }
-
     var body: some View {
         if hasContent {
+            let credits = item.detailCredits
+            let firstRow = leadingRow(hasCast: !credits.isEmpty)
+            let clearance = movieReceded != nil ? MovieDetailStage.entryClearance : 0
             VStack(alignment: .leading, spacing: castBottomSpacing) {
                 if showsExtras, let onSelectExtra {
                     ExtrasRowView(
@@ -201,22 +200,22 @@ struct DetailExtrasView: View {
                         onRetry: { onRetryExtras?() }
                     )
                     .environment(\.plozzMetrics, .standard)
-                    .background { movieEntry(.extras) }
-                    .environment(\.railTopFocusClearance, focusClearance(for: .extras))
+                    .background { movieEntry(.extras, firstRow: firstRow) }
+                    .environment(\.railTopFocusClearance, firstRow == .extras ? clearance : 0)
                     .environment(\.firstCardFocusRequest, reservesLoadingFocus ? loadingRequest :
                                     (openingFocus?.row == .extras ? openingFocus?.request : nil))
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
-                        suppressesFocus: suppressesEntry(to: .extras)
+                        suppressesFocus: suppressesEntry(to: .extras, firstRow: firstRow, hasCast: !credits.isEmpty)
                     ))
                     .id("detail-extras-media")
                 }
-                if !item.detailCredits.isEmpty {
+                if !credits.isEmpty {
                     CastRowView(
-                        title: item.detailCredits.contains { !$0.crewRoles.isEmpty } ? "Cast & Crew" : "Cast",
-                        people: item.people,
+                        title: credits.contains { !$0.crewRoles.isEmpty } ? "Cast & Crew" : "Cast",
+                        credits: credits,
                         leadingInset: leadingInset,
-                        topFocusClearance: focusClearance(for: .cast),
+                        topFocusClearance: firstRow == .cast ? clearance : 0,
                         onFocusEntered: entryHandler(for: .cast)
                     )
                         // Detail pages use a fixed composition; profile display
@@ -227,11 +226,11 @@ struct DetailExtrasView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .focusSection()
                         #endif
-                        .background { movieEntry(.cast) }
+                        .background { movieEntry(.cast, firstRow: firstRow) }
                         .environment(\.firstCardFocusRequest, openingFocus?.row == .cast ? openingFocus?.request : nil)
                         .modifier(SeriesCastRevealModifier(
                             revealed: seriesContentRevealed,
-                            suppressesFocus: suppressesEntry(to: .cast)
+                            suppressesFocus: suppressesEntry(to: .cast, firstRow: firstRow, hasCast: true)
                         ))
                         .id("detail-extras-cast")
                 }
@@ -244,12 +243,12 @@ struct DetailExtrasView: View {
                         onFocusEntered: entryHandler(for: .related)
                     )
                     .environment(\.plozzMetrics, .standard)
-                    .background { movieEntry(.related) }
-                    .environment(\.railTopFocusClearance, focusClearance(for: .related))
+                    .background { movieEntry(.related, firstRow: firstRow) }
+                    .environment(\.railTopFocusClearance, firstRow == .related ? clearance : 0)
                     .environment(\.firstCardFocusRequest, openingFocus?.row == .related ? openingFocus?.request : nil)
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
-                        suppressesFocus: suppressesEntry(to: .related)
+                        suppressesFocus: suppressesEntry(to: .related, firstRow: firstRow, hasCast: !credits.isEmpty)
                     ))
                     .id("detail-extras-related")
                 }
@@ -262,8 +261,9 @@ struct DetailExtrasView: View {
                     spoilerSettings: spoilerSettings,
                     onSelectTag: onSelectTag
                 )
-                .modifier(SeriesRecedeEnabled(
-                    isReceded: seriesContentRevealed, browserHoldsFocus: false, isEligible: !suppressesEntry(to: nil)
+                .modifier(DetailInformationGate(
+                    revealed: seriesContentRevealed, movie: movieReceded != nil,
+                    suppressed: suppressesEntry(to: nil, firstRow: firstRow, hasCast: !credits.isEmpty)
                 ))
                 .id("detail-extras-info")
             }
@@ -290,6 +290,25 @@ struct DetailExtrasView: View {
                 }
             }
             .onChange(of: firstRow) { _, _ in openingFocus = nil }
+        }
+    }
+}
+
+private struct DetailInformationGate: ViewModifier {
+    @Binding var revealed: Bool
+    let movie: Bool
+    let suppressed: Bool
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
+
+    func body(content: Content) -> some View {
+        if movie && legacyTV {
+            // Changing isEnabled re-lays out every fact and rating on the first
+            // Down. Gate the offscreen section without restyling its controls.
+            content
+                .allowsHitTesting(!suppressed)
+                .accessibilityHidden(suppressed)
+        } else {
+            content.disabled(!revealed || suppressed)
         }
     }
 }
@@ -339,6 +358,8 @@ private struct MovieDetailStage: ViewModifier {
                     DetailRecededLogo(item: item, isReceded: receded)
                 }
                 .padding(.top, -SeriesEpisodeBrowserLayout.heroOverlap)
+                // Keep the moving column together as lazy cards join the viewport.
+                .geometryGroup()
                 .modifier(SeriesRecedeOffset(
                     isReceded: receded, restingOffset: SeriesEpisodeBrowserLayout.heroOverlap + Self.gap
                 ))
