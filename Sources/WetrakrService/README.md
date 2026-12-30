@@ -40,7 +40,11 @@ not the current time.
 
 Compact history uses opaque `X-Pagination-Next` cursors. Exhaust them and
 check the stable item count. Refresh playing lists even when activity is
-unchanged: playback clocks can move without a new stamp.
+unchanged: playback clocks can move without a new stamp. Accept compact
+and nested pause records. Reuse watched history only with a matching stamp.
+
+For unwatch, remove matching play IDs, not a title ID. Require the full
+deletion count and no missing IDs. Refresh without the old watch cache.
 
 For export, verify media type even on the movies route. Check episodes
 against the parent, by-number lookup and native detail. A single play

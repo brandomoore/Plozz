@@ -171,9 +171,8 @@ enum WetrakrError: Error, Equatable {
 
 enum WetrakrDate {
     static func parse(_ value: String) throws -> Date {
-        let precise = ISO8601DateFormatter()
-        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = precise.date(from: value) ?? ISO8601DateFormatter().date(from: value) { return date }
+        let style = Date.ISO8601FormatStyle(includingFractionalSeconds: value.contains("."))
+        if let date = try? style.parse(value) { return date }
         throw AppError.invalidResponse
     }
     static func string(_ value: Date) -> String {

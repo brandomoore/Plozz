@@ -29,5 +29,9 @@ Do not also send a stop for a completion. A matching `added=false` receipt
 confirms an existing play.
 
 Use `server_time`, not the device clock, for the 30-day journal window.
-Rebuild watched history when the window expires. Read paused sessions
-afresh and discard the result if activity changed during the read.
+Rebuild when it expires or watch activity advances without a new journal
+revision. Read paused sessions afresh. Retry a changing snapshot once.
+
+Tracker-only unwatch clears a flag, not a play. Require a single dated
+watch, fresh cross-tracker evidence and one confirmed removal. Reject
+conflicting `removed` and `deleted` counts.

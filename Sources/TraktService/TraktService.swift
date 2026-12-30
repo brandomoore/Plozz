@@ -156,6 +156,30 @@ public final class TraktService: TrackerHistorySyncReading {
         try await TraktClient(config: config, http: http).removePause(pause, token: token) { try await validate() }
     }
 
+    package func removeWatches(
+        _ records: [TrackerHistoryObservation], validate: @escaping @MainActor @Sendable () throws -> Void
+    ) async throws {
+        guard let connection = historyConnectionID, let admission = historyActivationID, let scope = historyCacheScope else {
+            throw TrackerHistoryError.scopeChanged
+        }
+        let current: @MainActor @Sendable () throws -> Void = { [weak self] in
+            try Task.checkCancellation()
+            try validate()
+            guard self?.historyConnectionID == connection, self?.historyActivationID == admission else {
+                throw TrackerHistoryError.scopeChanged
+            }
+        }
+        try current()
+        try historyCooldown.requireReady()
+        guard let token = try await coordinator.accessToken(store: tokenStore.snapshot(), auth: auth) else {
+            throw AppError.unauthorized
+        }
+        try current()
+        let client = TraktClient(config: config, http: http, historyRead: .init(cooldown: historyCooldown))
+        try await client.removeWatches(records, token: token, cache: historyCache, scope: scope) { try await current() }
+        try current()
+    }
+
     private var historyCacheScope: String? {
         guard let identity = tokenStore.load()?.stableAccountIdentity else { return nil }
         return WatchlistReconciliationIdentity.credential(

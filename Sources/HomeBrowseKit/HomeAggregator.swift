@@ -16,6 +16,7 @@ public struct HomeAggregator: Sendable {
     private let includesServerRows: Bool
     package var historyOrigin = ContinueWatchingOrigin()
     package var previousHistory: [String: [MediaItem]] = [:]
+    package var onLeadingTrackerItems: (@Sendable ([MediaItem]) async -> Void)?
 
     package init(prepareCovers: @escaping PrepareCovers) {
         self.prepareCovers = prepareCovers
@@ -922,7 +923,7 @@ public struct HomeAggregator: Sendable {
                             items = try await trackerFeeds[index].items(
                                 visibility.trackerContinueWatchingShelf(for: resolved),
                                 excluding: visibility.excludedLibraryIDs(for: resolved.account.id),
-                                limit: continueWatchingLimit
+                                limit: continueWatchingLimit, onLeadingItems: plan.onLeadingTrackerItems
                             )
                         } else if visibility.mergesNextUpRows {
                             items = try await provider.homeContinueWatching(

@@ -24,13 +24,27 @@ public extension PublicMetaDBService {
         try Task.checkCancellation()
         guard self.connectionID == connectionID else { throw PublicMetaDB.Failure.connectionChanged }
         var episodeIdentities: [PublicMetaDB.Content: [MediaIdentity]] = [:]
-        var resolvedEpisodes: Set<PublicMetaDB.Content> = []
-        for content in watches.map(\.value.content) + resumes.map(\.value.content)
-        where content.mediaType == .tv && content.isPlayable && resolvedEpisodes.insert(content).inserted {
-            if let item = try await resolveEpisodeIdentity?(content) {
-                episodeIdentities[content] = try PublicMetaDBEpisodeIdentity(content: content, item: item).identities
+        if let resolveEpisodeIdentity {
+            let episodes = Set((watches.map(\.value.content) + resumes.map(\.value.content)).filter {
+                $0.mediaType == .tv && $0.isPlayable
+            })
+            try await withThrowingTaskGroup(of: (PublicMetaDB.Content, [MediaIdentity]?).self) { group in
+                var pending = episodes.makeIterator()
+                func enqueue() {
+                    guard let content = pending.next() else { return }
+                    group.addTask {
+                        try Task.checkCancellation()
+                        let item = try await resolveEpisodeIdentity(content)
+                        return (content, try item.map { try PublicMetaDBEpisodeIdentity(content: content, item: $0).identities })
+                    }
+                }
+                for _ in 0..<min(episodes.count, 4) { enqueue() }
+                while let (content, ids) = try await group.next() {
+                    _ = try confirmedTrackingClient(connectionID)
+                    episodeIdentities[content] = ids
+                    enqueue()
+                }
             }
-            _ = try confirmedTrackingClient(connectionID)
         }
         var observations: [TrackerHistoryObservation] = []
         observations.reserveCapacity(watches.count + resumes.count)
@@ -59,6 +73,44 @@ public extension PublicMetaDBService {
             trackerID: "publicmetadb", connectionID: connectionID.uuidString,
             observations: observations, expectedCount: watches.count + resumes.count
         )
+    }
+
+    package func canRemoveWatches(_ records: [TrackerHistoryObservation], for item: MediaItem) -> Bool {
+        (1...50).contains(records.count) && records.allSatisfy {
+            guard case .watched = $0.fact else { return false }
+            return $0.recordID.hasPrefix("watched/") && $0.matches(item)
+        }
+    }
+
+    package func removeWatches(_ records: [TrackerHistoryObservation], for item: MediaItem,
+                               validate: @escaping @MainActor @Sendable () throws -> Void) async throws {
+        try validate()
+        guard canRemoveWatches(records, for: item), let connectionID, let grant = historyActivationID else {
+            throw TrackerHistoryError.invalidSelection
+        }
+        let client = try confirmedTrackingClient(connectionID)
+        let current: @MainActor @Sendable () throws -> Void = { [weak self] in
+            try validate()
+            guard self?.historyActivationID == grant, self?.connectionID == connectionID else {
+                throw TrackerHistoryError.scopeChanged
+            }
+        }
+        try await PublicMetaDBOperationAuthorization.$current.withValue({ _ in try await current() }) {
+            try await client.withMutationTransaction {
+                let plays = try await client.completeHistory()
+                let selected = try records.map { observation in
+                    guard let play = plays.first(where: { "watched/\($0.id)" == observation.recordID }),
+                          try play.value.content.observation(recordID: observation.recordID,
+                                                             identities: observation.verifiedEpisodeIdentities,
+                                                             fact: .watched(at: play.value.watchedAt)) == observation
+                    else { throw TrackerHistoryError.stalePreview }
+                    return play
+                }
+                for play in selected {
+                    try await self.deleteHistoryPlayLocked(play, expectedConnectionID: connectionID, client: client)
+                }
+            }
+        }
     }
 }
 

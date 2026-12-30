@@ -254,7 +254,10 @@ route as Jellyfin Web, with the selected season ID and `IsMissing=false`.
 Recognized Remux catalogs omit that filter to receive dated previews. A future
 catalog episode stays out of playback, downloads and Next Up unless Remux
 verifies a source for the viewer. At the release boundary an exact series IMDb
-ID, season and episode match can supply a later date from the airing schedule.
+ID, season and episode match can supply a later date from the airing schedule
+on detail pages. Home trusts the signed-in user's Resume and Next Up feeds
+without fetching schedules; explicit placeholders, access restrictions and
+unverified future dates in the response still apply.
 An empty season stays empty; it is not retried as a generic folder.
 Emby and loose episodes retain their existing container queries.
 Both providers' child lists omit episodes marked `LocationType: Virtual`.
@@ -340,6 +343,16 @@ and stamp returned items with that library; an empty scope makes no requests.
 An empty scoped feed never triggers an unscoped retry. The synthetic Collections
 directory is never treated as a media library. History requests need no separate
 system-info probe, catalog scan, or extra compatibility retry.
+In tracker-only mode, Jellyfin and Emby verify indexed titles against the
+viewer’s recursive library view. Physical titles require a matching parent or
+ancestor. For parentless titles, the server must demonstrate that the scoped
+IDs query excludes the readable view itself while keeping a matching title.
+For compatible numbered tracker progress, a season window locates the episode
+and `StartItemId` continues across seasons. Missing or incompatible window
+routes fall back to the verified show's roster, never another user's history.
+Both season listing routes request `ProviderIds` so episode rails can match
+the same exact tracker plays as individual detail pages.
+
 Account, server-user, and profile boundaries, independent-endpoint error handling,
 and cancellation remain unchanged. `JellyfinHistoryVisibilityTests` covers these
 explicit scope rules for both providers; the shared Home visibility tests cover

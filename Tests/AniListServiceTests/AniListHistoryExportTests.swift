@@ -158,7 +158,7 @@ final class AniListHistoryExportTests: XCTestCase {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "", json: #"{"data":{"Viewer":{"id":7,"name":"fixture"}}}"#)
         http.stub(pathSuffix: "", json: #"{"data":{"Viewer":{"id":7}}}"#)
-        http.stub(pathSuffix: "", json: #"{"data":{"Viewer":{"id":7},"Page":{"pageInfo":{"currentPage":1,"perPage":50,"hasNextPage":false},"mediaList":[]}}}"#)
+        http.stub(pathSuffix: "", json: #"{"data":{"Viewer":{"id":7},"MediaListCollection":{"user":{"id":7},"hasNextChunk":false,"lists":[]}}}"#)
         for _ in 0..<4 { http.stub(pathSuffix: "", json: response()) }
         http.stub(pathSuffix: "", json: acknowledgement)
         http.stub(pathSuffix: "", json: response(status: "COMPLETED"))

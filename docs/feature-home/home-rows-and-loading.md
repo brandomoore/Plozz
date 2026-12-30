@@ -655,16 +655,40 @@ failure does not replace a successful history response with that failure.
 
 ## History failures
 
-In tracker-only mode, `TrackerHistoryFeed` verifies playable matches against
+In tracker-only mode, Plozz reads enabled trackers concurrently and publishes
+one combined history. A failed reader can retain its last snapshot for the same
+grant, but a disconnected tracker's history is withdrawn. Without trackers,
+the row stays empty; Plozz does not substitute the server's history.
+`TrackerHistoryFeed` verifies playable matches against
 the viewer's libraries. A failed title batch or show lookup does not discard
 other verified matches. If the bulk episode lookup times out, the feed discards
 partial pages and tries individual shows within the same failure budget.
-Only complete episode rosters can supply a show. Verified parents fill missing
+Jellyfin and Emby read up to eight verified shows at once when every match supports
+targeted reads, or four when any show needs a full roster. For compatible
+numbered history from any combination of trackers,
+the feed requests the paused or last watched episode and nearby episodes, continuing
+only as needed to find an eligible successor. Refreshes batch-check known IDs
+against the live server; a gap or finale always gets a fresh successor lookup.
+If the newest watched episode is missing or unplayable, the feed tries the
+previous watch, then uses the full roster for longer gaps. A verified finale
+does not revive earlier episodes. If a server ignores the season or continuation
+cursor, the feed discards that window and reads the show's full roster.
+
+On an empty single-account row with targeted reads, Home can show verified
+cards before the scan finishes. It waits for the leading shows and withholds
+cards that an unresolved show could tie or outrank. This preview does not
+settle the row or replace the final result. Cancellation, lost access or a
+change of viewer withdraws it.
+
+AniList and MyAnimeList counts and verified season ranges can locate a window,
+but only library episodes can become cards. An unresolved range, ambiguous
+numbering or a provider without targeted reads requires full roster resolution.
+Unranked shows settle before a preview can appear. Verified parents fill missing
 series posters, backdrops and logos without replacing episode stills.
 The scan stops issuing reads on a rate limit or a second recoverable failure.
 If the requested shelf has no usable matches after a failure, it reports the
 error rather than showing an empty shelf. Cancellation and access denials
-never publish partial results. No failure falls back to server watch history.
+never commit partial results. No failure falls back to server watch history.
 
 Home Continue Watching failures use the existing Details / Try Again actions on
 TV (including focus-following layouts), iPhone and iPad. The report follows the

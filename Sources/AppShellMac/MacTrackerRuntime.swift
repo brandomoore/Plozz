@@ -303,10 +303,10 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
                     self.root?.revision = UUID()
                 }
             },
-            onTrackerHistoryChanged: { [weak self] in
+            onTrackerHistoryChanged: { [weak self] trackers in
                 Task { @MainActor in
                     guard let self, self.authorized else { return }
-                    self.trackerWatchHistory.requestRefresh(afterWrite: true)
+                    self.trackerWatchHistory.requestRefresh(afterWriting: trackers)
                 }
             },
             automaticRetryAllowed: { [weak self] in await self?.mayRetry == true }
@@ -329,6 +329,16 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
 
     func setPlayed(_ played: Bool, item: MediaItem) async throws {
         try await WatchMutationDeliveryAuthorization.check()
+        if trackerWatchHistory.enabled, !played {
+            guard authorized, let id = item.sourceAccountID, let source = provider(forAccountID: id),
+                  let remove = trackerWatchHistory.unwatchAction(for: item, validate: {
+                      guard self.authorized, self.provider(forAccountID: id)?.session == source.session else {
+                          throw AppError.accessRestricted
+                      }
+                  }) else { throw AppError.accessRestricted }
+            try await remove()
+            return
+        }
         let action: MediaItemAction = played ? .markWatched : .markUnwatched
         guard authorized, let id = item.sourceAccountID, provider(forAccountID: id) != nil,
               !trackerWatchHistory.enabled || ([.movie, .episode].contains(item.kind) &&
@@ -338,7 +348,7 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
                 additionalSources: identityIndex.identitySnapshot.sourceRefs(for: item),
                 crossServerSync: playback.settings.syncWatchAcrossServers && !trackerWatchHistory.enabled
               )?.bindingServerScope(watchMutationServerScope) else { throw AppError.accessRestricted }
-        mutation.trackerEdit = services.mdbList.historyEdit(item: item, watched: played, at: mutation.capturedAt)
+        mutation.trackerEdits = services.historyEdits(item: item, watched: played, at: mutation.capturedAt)
         guard await reconciler.enqueue(reconciler.preparingSourceDelivery(mutation)) else { throw AppError.invalidResponse }
         await updateDownloads(mutation)
         await reconciler.drain()

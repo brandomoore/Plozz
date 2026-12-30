@@ -18,6 +18,29 @@ intents capture which grants were enabled and recheck them on replay. Resuming
 a tracker admits new activity, not watches captured while it was paused. Last.fm
 uses the same gate for music and has no durable video destination.
 
+Tracker Continue Watching keeps each library's matches for scoped browsing.
+Within one account, previews and full rows count a playable item ID only once
+before applying the row limit, even when several libraries contain it.
+Providers with concurrent episode windows can read up to four title pages,
+indexed title batches or cached episode-ID batches together. Results are
+consumed in request order; a concurrent access denial invalidates the read.
+For a Home preview, each eligible library resolves movie pauses, shows without
+a reliable activity date bound, and two batches of its most recent numbered
+shows first. Only cards strictly newer than every remaining show's activity
+can appear early. The preview is never cached as a complete library; the same
+traversal finishes the remaining shows for the full row and scoped paging.
+
+The playback outbox reports which trackers changed in each drain. A refresh
+still reads all active trackers together, but only a Trakt write waits for
+Trakt's activity and playback pages to catch up. Server-led Continue Watching
+uses the native server feed without waiting for tracker snapshots.
+
+`TrackerHistoryBaseline` stores complete WeTrakr, Simkl and MDBList evidence in
+the device cache, scoped to the tracker, profile, grant and activation. Readers
+overlap loading with the live activity request. A missing or damaged file costs
+a full read; a network failure never authorizes an offline snapshot. Each tracker
+decides which revisions and playback positions can be reused.
+
 ## Ongoing tracker import
 
 `TrackerHistorySyncController` keeps device-local, profile/tracker/server-user
@@ -39,9 +62,13 @@ proof. Independent destination changes, rewinds, incompatible runtimes, competin
 tracker records and active playback remain protected. Every continuation still
 uses the existing fresh-tracker, scope and dispatch-time baseline checks.
 
-An unmatched observation remains eligible on a later sync when the selected
-share's index has a candidate for the item or its parent series. The index
-only triggers comparison; it never authorizes a write. Older review receipts
+Sync fingerprints large snapshots off the main actor. Unmatched observations
+have no write target, so their receipts share one flush per dirty ledger page
+per library. An interrupted flush can repeat comparisons, never bypass a
+pre-dispatch hold. An unmatched observation remains eligible on a later sync
+when the selected share's index has a candidate for the item or its parent
+series. The index only triggers comparison; it never authorizes a write.
+Older review receipts
 do not distinguish missing items from conflicts and remain held for review.
 Uncertain targets stay held until readback proof and all receipts are durable.
 An explicit reviewed import can restore continuation for its original enabled

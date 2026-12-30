@@ -285,10 +285,12 @@ public final class TrackerHistorySyncController {
             guard snapshot.observations.count <= Self.maximumObservations else {
                 throw TrackerHistorySyncError.historyTooLarge
             }
+            stage = .saving
+            let hashes = try await Self.fingerprints(snapshot.observations)
+            try requireContext(current)
             guard try store.load(TrackerHistorySyncGrant.self, for: grantKey()) == previous else {
                 throw TrackerHistorySyncError.permissionChanged
             }
-            stage = .saving
             var next = TrackerHistorySyncGrant(
                 id: UUID(), identity: identity, scope: selectedScope,
                 categories: categories, createdAt: Date(), enabled: false, reviewCount: 0,
@@ -301,8 +303,7 @@ public final class TrackerHistorySyncController {
             try store.save(next, for: grantKey())
             grant = next
             var buckets = Array(repeating: Bucket(), count: Self.bucketCount)
-            for observation in snapshot.observations {
-                let hash = try Self.fingerprint(observation)
+            for hash in hashes.values {
                 buckets[Self.bucket(hash)].baseline.insert(hash)
             }
             for index in buckets.indices {
@@ -588,10 +589,9 @@ public final class TrackerHistorySyncController {
             try requireCheck(initial, current)
             guard source.trackerID == initial.identity.trackerID else { throw TrackerHistoryError.scopeChanged }
             guard source.observations.count <= Self.maximumObservations else { throw TrackerHistorySyncError.historyTooLarge }
-            for (index, observation) in source.observations.enumerated() {
-                if index.isMultiple(of: 128) { await Task.yield(); try requireCheck(initial, current); lastProgress = .now }
-                hashes[observation.recordID] = try Self.fingerprint(observation)
-            }
+            hashes = try await Self.fingerprints(source.observations)
+            try requireCheck(initial, current)
+            lastProgress = .now
             snapshot = source
         }
         guard let source = snapshot else { throw TrackerHistoryError.incompleteSnapshot }
@@ -627,14 +627,23 @@ public final class TrackerHistorySyncController {
         let rows = plan.rows.filter { !considered.isDisjoint(with: $0.recordIDs) }
         totalEntries = rows.count
         checkedEntries = 0
+        var unmatchedPages = Set<Int>()
         for offset in stride(from: 0, to: rows.count, by: Self.batchSize) {
             await Task.yield()
             try requireCheck(initial, current)
             let slice = rows[offset..<min(offset + Self.batchSize, rows.count)]
             try await processRows(slice, in: plan, session: session, library: &library, considered: considered,
-                                  hashes: hashes, grant: initial, generation: current, buckets: &buckets, libraryNumber: libraryNumber)
+                                  hashes: hashes, grant: initial, generation: current, buckets: &buckets,
+                                  unmatchedPages: &unmatchedPages, libraryNumber: libraryNumber)
             checkedEntries = slice.endIndex
             lastProgress = .now
+        }
+        // Unmatched rows have no destination. An interruption can safely repeat
+        // their comparison, unlike the pre-dispatch holds for actual writes.
+        for index in unmatchedPages {
+            try requireCheck(initial, current)
+            try store.save(buckets[index], for: bucketKey(initial, index))
+            await Task.yield()
         }
         return library
     }
@@ -643,7 +652,7 @@ public final class TrackerHistorySyncController {
         _ rows: ArraySlice<TrackerHistoryImportPlan.Row>, in plan: TrackerHistoryImportPlan,
         session: TrackerHistoryImportSession, library: inout TrackerHistorySyncResult.Library, considered: Set<String>,
         hashes: [String: String], grant initial: TrackerHistorySyncGrant, generation current: UUID,
-        buckets: inout [Bucket], libraryNumber: Int
+        buckets: inout [Bucket], unmatchedPages: inout Set<Int>, libraryNumber: Int
     ) async throws {
         let accountID = library.accountID
         var selected: Set<UUID> = []
@@ -680,7 +689,12 @@ public final class TrackerHistorySyncController {
                 receipt = reason == .noMatch ? .unmatched : .review
                 library.counts[reason, default: 0] += 1
             }
-            try record(receipt, row: row, hashes: hashes, accountID: accountID, grant: initial, buckets: &buckets)
+            if receipt == .unmatched {
+                try updateReceipts(receipt, row: row, hashes: hashes, accountID: accountID, grant: initial,
+                                   buckets: &buckets, dirtyPages: &unmatchedPages)
+            } else {
+                try record(receipt, row: row, hashes: hashes, accountID: accountID, grant: initial, buckets: &buckets)
+            }
         }
         if !selected.isEmpty {
             var persisted = try requireCheck(initial, current)
@@ -703,6 +717,20 @@ public final class TrackerHistorySyncController {
             if let error = session.error { throw error }
             let unconfirmed = selected.filter { session.outcomes[$0] != .confirmed }.count
             if unconfirmed > 0 { library.counts[.unconfirmed, default: 0] += unconfirmed }
+        }
+    }
+
+    private func updateReceipts(
+        _ value: Receipt, row: TrackerHistoryImportPlan.Row, hashes: [String: String],
+        accountID: String, grant: TrackerHistorySyncGrant, buckets: inout [Bucket], dirtyPages: inout Set<Int>
+    ) throws {
+        for recordID in row.recordIDs {
+            guard let hash = hashes[recordID] else { throw TrackerHistoryError.incompleteSnapshot }
+            let key = Self.receiptKey(accountID, hash, grant)
+            let index = Self.bucket(key)
+            guard buckets[index].receipts[key] != value else { continue }
+            buckets[index].receipts[key] = value
+            dirtyPages.insert(index)
         }
     }
 
@@ -732,14 +760,8 @@ public final class TrackerHistorySyncController {
             try store.save(buckets[index], for: bucketKey(grant, index))
         }
         var dirtyPages: Set<Int> = []
-        for recordID in row.recordIDs {
-            guard let hash = hashes[recordID] else { throw TrackerHistoryError.incompleteSnapshot }
-            let key = Self.receiptKey(accountID, hash, grant)
-            let index = Self.bucket(key)
-            guard buckets[index].receipts[key] != value else { continue }
-            buckets[index].receipts[key] = value
-            dirtyPages.insert(index)
-        }
+        try updateReceipts(value, row: row, hashes: hashes, accountID: accountID, grant: grant,
+                           buckets: &buckets, dirtyPages: &dirtyPages)
         for index in dirtyPages { try store.save(buckets[index], for: bucketKey(grant, index)) }
         if value == .confirmed, let target = row.target {
             let key = Self.digest(Data(target.id.utf8))
@@ -919,7 +941,18 @@ public final class TrackerHistorySyncController {
         #endif
     }
 
-    static func fingerprint(_ observation: TrackerHistoryObservation) throws -> String {
+    @concurrent
+    private static func fingerprints(_ observations: [TrackerHistoryObservation]) async throws -> [String: String] {
+        var result: [String: String] = [:]
+        result.reserveCapacity(observations.count)
+        for (offset, observation) in observations.enumerated() {
+            if offset.isMultiple(of: 128) { try Task.checkCancellation() }
+            result[observation.recordID] = try fingerprint(observation)
+        }
+        return result
+    }
+
+    nonisolated static func fingerprint(_ observation: TrackerHistoryObservation) throws -> String {
         struct Evidence: Encodable {
             let recordID: String
             let kind: MediaItemKind
@@ -989,8 +1022,8 @@ public final class TrackerHistorySyncController {
         return enrollmentKey("\(target.accountID.utf8.count):\(target.accountID)\(target.itemID)", enrollment)
     }
 
-    private static func digest(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    private nonisolated static func digest(_ data: Data) -> String {
+        DigestHex.encode(SHA256.hash(data: data))
     }
 
     private static func bucket(_ hash: String) -> Int {

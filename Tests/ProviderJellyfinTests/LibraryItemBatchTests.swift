@@ -12,6 +12,222 @@ final class LibraryItemBatchTests: XCTestCase {
     }
 
     @MainActor
+    func testWarmTraktRowsBatchFreshEpisodesAndRecoverRemovedHints() async throws {
+        let http = StubHTTPClient()
+        let history = TrackerWatchHistory(enabled: true)
+        let source = JellyfinProvider(session: provider(.emby, http: http).session,
+                                      trackerWatchHistory: history, http: http)
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer", observations: [
+            .init(recordID: "watch", kind: .episode, identities: [.external(source: "series-tvdb:s1e1", value: "7")],
+                  season: 1, episode: 1, requiresExactEpisodeIdentity: true, fact: .watched(at: Date()))
+        ], expectedCount: 1)])
+        http.stub(pathSuffix: "/Views", json: #"{"Items":[{"Id":"tv","CollectionType":"tvshows"}]}"#)
+        http.stub(pathSuffix: "/Items", requiring: [.init(name: "ParentId", value: "tv")], json: """
+        {"Items":[{"Id":"show","Type":"Series","ProviderIds":{"Tvdb":"7"}}],"TotalRecordCount":1}
+        """)
+        let path = "/Shows/show/Episodes"
+        let first = #"{"Id":"a","Type":"Episode","SeriesId":"show","ParentIndexNumber":1,"IndexNumber":1}"#
+        func page(_ id: String, _ name: String) -> String {
+            """
+            {"Items":[\(first),{"Id":"\(id)","Name":"\(name)","Type":"Episode","SeriesId":"show",
+                "ParentIndexNumber":1,"IndexNumber":2}],"TotalRecordCount":2}
+            """
+        }
+        http.stubSequence(pathSuffix: path, jsons: [page("b", "Original"), page("c", "Replacement")])
+        func load() async throws -> [MediaItem] {
+            try await TrackerHistoryFeed(provider: source, accountID: source.accountID).items(.combined)
+        }
+        let cold = try await load()
+        XCTAssertEqual(cold.map(\.id), ["b"])
+        http.stub(pathSuffix: "/Items", requiring: [.init(name: "Ids", value: "a,b")], json: #"{"Items":[]}"#)
+        let replaced = try await load()
+        XCTAssertEqual(replaced.map(\.id), ["c"])
+        XCTAssertTrue(http.sentQueryItems.joined().contains(.init(name: "Ids", value: "a,b")))
+        http.stub(pathSuffix: "/Items", requiring: [.init(name: "Ids", value: "a,c")], json: page("c", "Current"))
+        let warm = try await load()
+        XCTAssertEqual(warm.map(\.title), ["Current"])
+        XCTAssertEqual(http.sentPaths.filter { $0 == path }.count, 2)
+    }
+
+    @MainActor
+    func testTraktTargetsTheActivePauseAndFollowsAFinaleWithoutReadingTheShow() async throws {
+        let http = StubHTTPClient()
+        let history = TrackerWatchHistory(enabled: true)
+        let source = JellyfinProvider(session: provider(.jellyfin, http: http).session,
+                                      trackerWatchHistory: history, http: http)
+        let date = Date(timeIntervalSince1970: 100)
+        func event(_ id: String, _ episode: Int, _ fact: TrackerHistoryObservation.Fact) throws -> TrackerHistoryObservation {
+            try .init(recordID: id, kind: .episode,
+                      identities: [.external(source: "series-tvdb:s2e\(episode)", value: "7")],
+                      season: 2, episode: episode, requiresExactEpisodeIdentity: true, fact: fact)
+        }
+        let watched = try event("watch", 8, .watched(at: date))
+        let stale = try event("old", 8, .pausedPercentage(percent: 20, updatedAt: date.addingTimeInterval(-1)))
+        let pause = try event("pause", 4, .pausedPercentage(percent: 25, updatedAt: date.addingTimeInterval(1)))
+        http.stub(pathSuffix: "/Views", json: #"{"Items":[{"Id":"tv","CollectionType":"tvshows"}]}"#)
+        http.stub(pathSuffix: "/Items", requiring: [.init(name: "ParentId", value: "tv")], json: """
+        {"Items":[{"Id":"show","Type":"Series","ProviderIds":{"Tvdb":"7"}}],"TotalRecordCount":1}
+        """)
+        let path = "/Shows/show/Episodes"
+        http.stub(pathSuffix: path, requiring: [.init(name: "Season", value: "2"), .init(name: "StartIndex", value: "3")], json: """
+        {"Items":[{"Id":"pause","Type":"Episode","SeriesId":"show","ParentIndexNumber":2,"IndexNumber":4,
+                   "RunTimeTicks":36000000000}],"TotalRecordCount":4}
+        """)
+        let finale = #"{"Id":"finale","Type":"Episode","SeriesId":"show","ParentIndexNumber":2,"IndexNumber":8}"#
+        http.stub(pathSuffix: path, requiring: [.init(name: "Season", value: "2"), .init(name: "StartIndex", value: "7")],
+                  json: #"{"Items":[\#(finale)],"TotalRecordCount":8}"#)
+        http.stub(pathSuffix: path, requiring: [.init(name: "StartItemId", value: "finale")], json: """
+        {"Items":[\(finale),{"Id":"next","Type":"Episode","SeriesId":"show","ParentIndexNumber":3,"IndexNumber":1,
+                             "UserData":{"Played":true}}],"TotalRecordCount":4000}
+        """)
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                              observations: [pause, watched, stale], expectedCount: 3)])
+        let resumed = try await TrackerHistoryFeed(provider: source, accountID: source.accountID).items(.combined)
+        XCTAssertEqual(resumed.map(\.id), ["pause"])
+        XCTAssertEqual(resumed.first?.resumePosition, 900)
+        XCTAssertEqual(http.sentPaths.filter { $0 == path }.count, 1)
+
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                              observations: [watched, stale], expectedCount: 2)])
+        let next = try await TrackerHistoryFeed(provider: source, accountID: source.accountID).items(.combined)
+        XCTAssertEqual(next.map(\.id), ["next"])
+        XCTAssertEqual(next.first?.lastPlayedAt, date)
+        let queries = zip(http.sentPaths, http.sentQueryItems).filter { $0.0 == path }.map(\.1)
+        XCTAssertEqual(queries.count, 3)
+        XCTAssertTrue(queries.allSatisfy { $0.contains(.init(name: "Limit", value: "3")) })
+        XCTAssertFalse(try XCTUnwrap(queries.last).contains { $0.name == "StartIndex" })
+        XCTAssertFalse(http.sentQueryItems.joined().contains(.init(name: "IncludeItemTypes", value: "Episode")))
+
+        http.stubSequence(pathSuffix: path, jsons: [
+            #"{"Items":[\#(finale)],"TotalRecordCount":8}"#,
+            #"{"Items":[\#(finale),{"Id":"new","Type":"Episode","SeriesId":"show","ParentIndexNumber":3,"IndexNumber":1}]}"#
+        ])
+        let completed = try await TrackerHistoryFeed(provider: source, accountID: source.accountID).items(.combined)
+        XCTAssertTrue(completed.isEmpty)
+        let updated = try await TrackerHistoryFeed(provider: source, accountID: source.accountID).items(.combined)
+        XCTAssertEqual(updated.map(\.id), ["new"])
+        XCTAssertEqual(http.sentPaths.filter { $0 == path }.count, 5)
+    }
+
+    @MainActor
+    func testRewatchSkipsCompletedAndUnavailableSuccessorsAndRechecksAccess() async throws {
+        let http = StubHTTPClient()
+        let history = TrackerWatchHistory(enabled: true)
+        let source = JellyfinProvider(session: provider(.jellyfin, http: http).session,
+                                      trackerWatchHistory: history, http: http)
+        let records = try [1, 2, 3].map { number in
+            try TrackerHistoryObservation(recordID: "watch\(number)", kind: .episode,
+                identities: [.external(source: "series-tvdb:s1e\(number)", value: "7")],
+                season: 1, episode: number, requiresExactEpisodeIdentity: true,
+                fact: .watched(at: Date(timeIntervalSince1970: Double(10 - number))))
+        }
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                              observations: records, expectedCount: records.count)])
+        http.stub(pathSuffix: "/Views", json: #"{"Items":[{"Id":"tv","CollectionType":"tvshows","Remux":{}}]}"#)
+        http.stub(pathSuffix: "/Items", requiring: [.init(name: "ParentId", value: "tv")], json: """
+        {"Items":[{"Id":"show","Type":"Series","ProviderIds":{"Tvdb":"7"}}],"TotalRecordCount":1}
+        """)
+        func episode(_ number: Int, extra: String = "") -> String {
+            #"{"Id":"e\#(number)","SeriesId":"show","Type":"Episode","ParentIndexNumber":1,"IndexNumber":\#(number)\#(extra)}"#
+        }
+        let path = "/Shows/show/Episodes"
+        http.stub(pathSuffix: path, requiring: [.init(name: "Season", value: "1")], json: """
+        {"Items":[\(episode(1)),\(episode(2)),\(episode(3))],"TotalRecordCount":6}
+        """)
+        let future = episode(4, extra: #","Remux":{"HasVerifiedSource":false},"PremiereDate":"2099-01-01T00:00:00Z""#)
+        let placeholder = episode(5, extra: #","PlayAccess":"None""#)
+        http.stub(pathSuffix: path, requiring: [.init(name: "StartItemId", value: "e3")], json: """
+        {"Items":[\(episode(3)),\(future),\(placeholder),\(episode(6))],"TotalRecordCount":6}
+        """)
+        let rows = try await TrackerHistoryFeed(provider: source, accountID: source.accountID).items(.combined)
+        XCTAssertEqual(rows.map(\.id), ["e6"])
+        http.stub(pathSuffix: "/Items", requiring: [.init(name: "Ids", value: "e1,e2")], json: "{}", status: 403)
+        do {
+            _ = try await TrackerHistoryFeed(provider: source, accountID: source.accountID).items(.combined)
+            XCTFail("A previous match cannot survive lost access")
+        } catch AppError.unauthorized {}
+    }
+
+    @MainActor
+    func testIgnoredContinuationUsesOnlyTheVerifiedShowRoster() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let http = StubHTTPClient()
+            let history = TrackerWatchHistory(enabled: true)
+            let source = JellyfinProvider(session: provider(kind, http: http).session,
+                                          trackerWatchHistory: history, http: http)
+            history.replace(snapshots: [try .init(trackerID: "simkl", connectionID: "viewer", observations: [
+                .init(recordID: "watch", kind: .episode, identities: [.external(source: "series-tvdb:s1e2", value: "7")],
+                      season: 1, episode: 2, fact: .watched(at: Date()))
+            ], expectedCount: 1)])
+            http.stub(pathSuffix: "/Views", json: #"{"Items":[{"Id":"tv","CollectionType":"tvshows"}]}"#)
+            http.stub(pathSuffix: "/Items", requiring: [.init(name: "ParentId", value: "tv")], json: """
+            {"Items":[{"Id":"show","Type":"Series","ProviderIds":{"Tvdb":"7"}}],"TotalRecordCount":1}
+            """)
+            let path = "/Shows/show/Episodes"
+            let anchor = #"{"Id":"a","Type":"Episode","SeriesId":"show","ParentIndexNumber":1,"IndexNumber":2}"#
+            http.stub(pathSuffix: path, requiring: [.init(name: "Season", value: "1")],
+                      json: #"{"Items":[\#(anchor)],"TotalRecordCount":2}"#)
+            http.stub(pathSuffix: path, requiring: [.init(name: "StartItemId", value: "a")], json: """
+            {"Items":[{"Id":"wrong","Type":"Episode","SeriesId":"show","ParentIndexNumber":1,"IndexNumber":1}]}
+            """)
+            http.stub(pathSuffix: "/Items", requiring: [.init(name: "ParentId", value: "show")], json: """
+            {"Items":[\(anchor),{"Id":"next","Type":"Episode","SeriesId":"show","ParentIndexNumber":2,"IndexNumber":1}],
+             "TotalRecordCount":2}
+            """)
+            let rows = try await TrackerHistoryFeed(provider: source, accountID: source.accountID).items(.combined)
+            XCTAssertEqual(rows.map(\.id), ["next"])
+            XCTAssertEqual(http.sentPaths.filter { $0 == path }.count, 2)
+        }
+    }
+
+    func testEpisodeWindowRejectsMismatchedShowsAndContinuations() async throws {
+        let http = StubHTTPClient()
+        let source = provider(.jellyfin, http: http)
+        http.stubSequence(pathSuffix: "/Shows/show/Episodes", jsons: [
+            #"{"Items":[{"Id":"a","Type":"Episode","SeriesId":"other","ParentIndexNumber":1,"IndexNumber":1}],"TotalRecordCount":1}"#,
+            #"{"Items":[{"Id":"wrong","Type":"Episode","SeriesId":"show","ParentIndexNumber":1,"IndexNumber":1}]}"#
+        ])
+        do {
+            _ = try await source.trackerWindow(seriesID: "show", at: .init(season: 1, episode: 1))
+            XCTFail("Wrong show")
+        } catch AppError.invalidResponse {}
+        do {
+            _ = try await source.trackerWindow(seriesID: "show", startingAt: "a", extended: false)
+            XCTFail("Missing continuation anchor")
+        } catch AppError.invalidResponse {}
+    }
+
+    func testEmptyOffsetWithZeroTotalDoesNotHideASparseSeason() async throws {
+        let http = StubHTTPClient()
+        let path = "/Shows/show/Episodes"
+        http.stub(pathSuffix: path, requiring: [.init(name: "StartIndex", value: "7")],
+                  json: #"{"Items":[],"TotalRecordCount":0}"#)
+        http.stub(pathSuffix: path, requiring: [.init(name: "StartIndex", value: "0")], json: """
+        {"Items":[{"Id":"only","Type":"Episode","SeriesId":"show","ParentIndexNumber":3,"IndexNumber":8}],
+         "TotalRecordCount":1}
+        """)
+        let rows = try await provider(.emby, http: http).trackerWindow(seriesID: "show", at: .init(season: 3, episode: 8))
+        XCTAssertEqual(rows.map(\.id), ["only"])
+        XCTAssertEqual(http.sentPaths, [path, path])
+    }
+
+    func testSparseSeasonFindsActualEpisodeRatherThanTreatingItsNumberAsAnOffset() async throws {
+        let http = StubHTTPClient()
+        let path = "/Shows/show/Episodes"
+        http.stub(pathSuffix: path, requiring: [.init(name: "StartIndex", value: "182")],
+                  json: #"{"Items":[],"TotalRecordCount":35}"#)
+        http.stub(pathSuffix: path, requiring: [.init(name: "StartIndex", value: "17")], json: """
+        {"Items":[{"Id":"a","Type":"Episode","SeriesId":"show","ParentIndexNumber":30,"IndexNumber":182},
+                  {"Id":"b","Type":"Episode","SeriesId":"show","ParentIndexNumber":30,"IndexNumber":183},
+                  {"Id":"c","Type":"Episode","SeriesId":"show","ParentIndexNumber":30,"IndexNumber":185}],
+         "TotalRecordCount":35}
+        """)
+        let rows = try await provider(.jellyfin, http: http).trackerWindow(seriesID: "show", at: .init(season: 30, episode: 183))
+        XCTAssertEqual(rows.map(\.id), ["b", "c"])
+        XCTAssertEqual(http.sentPaths, [path, path])
+    }
+
+    @MainActor
     func testVirtualViewConfirmsIndexedResumesAgainstLiveMembership() async throws {
         let http = StubHTTPClient()
         let history = TrackerWatchHistory(enabled: true)
@@ -30,8 +246,16 @@ final class LibraryItemBatchTests: XCTestCase {
             }
         ]))
         history.libraryIndex = index
-        http.stub(pathSuffix: "/Views", json: #"{"Items":[{"Id":"movies","Name":"Movies","CollectionType":"movies","Remux":{}}]}"#)
-        http.stub(pathSuffix: "/Items", requiring: [.init(name: "ParentId", value: "movies")], json: """
+        http.stub(pathSuffix: "/Views", json: #"{"Items":[{"Id":"movies","Name":"Movies","CollectionType":"movies"}]}"#)
+        let control = [URLQueryItem(name: "Ids", value: "movies,present")]
+        http.stub(pathSuffix: "/Items", requiring: control + [.init(name: "ParentId", value: "movies")],
+                  json: #"{"Items":[{"Id":"present","Type":"Movie"}]}"#)
+        http.stub(pathSuffix: "/Items", requiring: control,
+                  json: #"{"Items":[{"Id":"movies","Type":"CollectionFolder"},{"Id":"present","Type":"Movie"}]}"#)
+        http.stub(pathSuffix: "/Items", requiring: [
+            .init(name: "ParentId", value: "movies"), .init(name: "Ids", value: "present,removed"),
+            .init(name: "Recursive", value: "true")
+        ], json: """
         {"Items":[{"Id":"present","Name":"Film","Type":"Movie","ProviderIds":{"Tmdb":"11"},
                    "RunTimeTicks":36000000000}],"TotalRecordCount":1}
         """)
@@ -41,6 +265,17 @@ final class LibraryItemBatchTests: XCTestCase {
         XCTAssertEqual(rows.first?.resumePosition, 900)
         XCTAssertEqual(rows.first?.libraryID, "movies")
         withExtendedLifetime(index) {}
+    }
+
+    func testParentlessTitleCannotBypassIgnoredLibraryFilter() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/Items", requiring: [.init(name: "Ids", value: "film")],
+                  json: #"{"Items":[{"Id":"film","Type":"Movie"}]}"#)
+        http.stub(pathSuffix: "/Items", requiring: [.init(name: "Ids", value: "film,library")],
+                  json: #"{"Items":[{"Id":"library","Type":"CollectionFolder"},{"Id":"film","Type":"Movie"}]}"#)
+        http.stub(pathSuffix: "/Items/film/Ancestors", json: #"[{"Id":"elsewhere"}]"#)
+        let rows = try await provider(.jellyfin, http: http).trackerTitles(ids: ["film"], in: "library")
+        XCTAssertTrue(rows.isEmpty)
     }
 
     func testTrackerMembershipVerifiesNestedTitlesWithoutWalkingTheLibrary() async throws {

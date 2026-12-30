@@ -13,6 +13,13 @@ final class AnimeEpisodeMappings: Sendable {
     }
 
     private let shows: [String: [Segment]]
+    private struct ListTarget: Sendable {
+        let tvdb: String
+        let episodes: ClosedRange<Int>
+        let namespace: ProviderIDNamespace
+        let id: String
+    }
+    private let listTargets: [String: [ListTarget]]
 
     init(data: Data) throws {
         guard data.count <= 16_777_216,
@@ -22,6 +29,7 @@ final class AnimeEpisodeMappings: Sendable {
             throw URLError(.cannotParseResponse)
         }
         var shows: [String: [Segment]] = [:]
+        var listTargets: [String: [ListTarget]] = [:]
         var linkedTitles: [(key: String, mal: String, aniDB: String, span: ClosedRange<Int>)] = []
         for (key, value) in rows {
             let aniDB = key.hasPrefix("anidb:") && key.hasSuffix(":R")
@@ -40,6 +48,21 @@ final class AnimeEpisodeMappings: Sendable {
             let tvdb = Set(targets.keys.filter { $0.hasPrefix("tvdb_show:") }.compactMap {
                 $0.split(separator: ":").dropFirst().first.map(String.init)
             })
+            // Display aliases may translate offsets. A write needs two independent
+            // reciprocal first-season links agreeing on the original list number.
+            if !aniDB, tvdb.count == 1, let tv = tvdb.first,
+               let id = Int(key.dropFirst(key.hasPrefix("mal:") ? 4 : 8)), id > 0,
+               let tvSpan = Self.directSpan(key, "tvdb_show:\(tv):s1", targets, rows) {
+                let firstSeasons = targets.keys.filter { $0.hasPrefix("tmdb_show:") && $0.hasSuffix(":s1") }
+                if firstSeasons.count == 1, let name = firstSeasons.first,
+                   let show = Int(name.dropFirst(10).dropLast(3)), show > 0,
+                   let tmdbSpan = Self.directSpan(key, name, targets, rows) {
+                    listTargets[String(show), default: []].append(.init(
+                        tvdb: tv, episodes: 1...min(tvSpan.upperBound, tmdbSpan.upperBound),
+                        namespace: key.hasPrefix("mal:") ? .seriesMal : .seriesAniList, id: String(id)
+                    ))
+                }
+            }
             if let specials = Self.specials(for: key, targets: targets, rows: rows) {
                 shows[key] = [specials]
                 continue
@@ -108,12 +131,44 @@ final class AnimeEpisodeMappings: Sendable {
         }
         guard !shows.isEmpty else { throw URLError(.cannotParseResponse) }
         self.shows = shows
+        self.listTargets = listTargets
     }
 
     private typealias Targets = [String: [String: String]]
 
-    // A regular TVDB finale can be a TMDb special, so require a direct anchor and matching
-    // one-to-one ranges in both directions.
+    private static func directSpan(_ source: String, _ target: String, _ links: Targets,
+                                   _ rows: [String: Any]) -> ClosedRange<Int>? {
+        guard let ranges = links[target], ranges.count == 1, let (from, to) = ranges.first,
+              from == to, let span = range(from), span.lowerBound == 1,
+              let reverse = rows[target] as? Targets, reverse[source] == ranges else { return nil }
+        let prefix = source.hasPrefix("mal:") ? "mal:" : "anilist:"
+        guard reverse.keys.filter({ $0.hasPrefix(prefix) }).count == 1 else { return nil }
+        return span
+    }
+
+    func listItem(_ item: MediaItem, for namespace: ProviderIDNamespace) -> MediaItem {
+        guard item.seasonNumber == 1, item.episodeOrdering != .absolute,
+              case .episode(let number) = AnimeListPlay(item),
+              let tmdb = item.providerIDs.providerID(.seriesTmdb),
+              let tvdb = item.providerIDs.providerID(.seriesTvdb),
+              let candidates = listTargets[tmdb]?.filter({ $0.namespace == namespace }),
+              candidates.count == 1, let target = candidates.first,
+              target.tvdb == tvdb, target.episodes.contains(number) else { return item }
+        for (key, value) in item.providerIDs {
+            let field = [key: value]
+            guard field.providerID(.seriesTmdb).map({ $0 == tmdb }) ?? true,
+                  field.providerID(.seriesTvdb).map({ $0 == tvdb }) ?? true,
+                  ![.seriesAniList, .seriesMal, .seriesAniDB, .aniList, .myAnimeList, .aniDB].contains(where: {
+                      field.providerID($0) != nil
+                  }), key.lowercased() != "kitsu" else { return item }
+        }
+        var mapped = item
+        mapped.providerIDs[namespace.canonicalKey] = target.id
+        return mapped
+    }
+
+    // A finale may be regular on TVDB but a special on TMDb. Require a
+    // direct anchor and the same one-to-one range in both directions via TVDB.
     private static func specials(for key: String, targets: Targets, rows: [String: Any]) -> Segment? {
         let tmdb = targets.keys.filter { $0.hasPrefix("tmdb_show:") }
         let tvdb = targets.keys.filter { $0.hasPrefix("tvdb_show:") }
@@ -173,8 +228,14 @@ final class AnimeEpisodeMappings: Sendable {
                                                          identities: parents, fact: record.fact)
                 let first = segment.episodes.lowerBound + segment.offset
                 let last = min(watched, segment.episodes.upperBound) + segment.offset
+                let namespace: ProviderIDNamespace = source == "anilist" ? .seriesAniList : .seriesMal
+                let target = listTargets[segment.tmdb]?.first {
+                    $0.namespace == namespace && $0.id == id && $0.tvdb == segment.tvdb
+                }
+                let aired = segment.season == 1 && segment.offset == 0 && first == 1
+                    ? target.map { 1...min(last, $0.episodes.upperBound) } : nil
                 result.append(.init(trackerID: source, tmdb: segment.tmdb, season: segment.season,
-                                    episodes: first...last, hint: hint))
+                                    episodes: first...last, airedEpisodes: aired, hint: hint))
             }
         }
         return result
@@ -243,6 +304,14 @@ actor AnimeEpisodeMappingStore {
         refresh = task
         defer { refresh = nil }
         return await task.value
+    }
+
+    func listItem(_ item: MediaItem, for namespace: ProviderIDNamespace) async -> MediaItem {
+        guard item.kind == .episode, item.seasonNumber == 1, AnimeListPlay(item) != nil,
+              AnimeMappedIDs(tracking: item) == nil,
+              item.providerIDs.providerID(.seriesTmdb) != nil, item.providerIDs.providerID(.seriesTvdb) != nil,
+              let mappings = await mappings() else { return item }
+        return mappings.listItem(item, for: namespace)
     }
 
     private func load() async -> AnimeEpisodeMappings? {

@@ -18,6 +18,7 @@ private func decoded<Value: Decodable>(_ json: String, _: Value.Type = Value.sel
 @MainActor
 final class PublicMetaDBHistoryManagementTests: XCTestCase {
     private func withService(
+        accountToolsEnabled: Bool = true,
         _ body: (PublicMetaDBService, RecordingHTTPClient, UUID) async throws -> Void
     ) async throws {
         let name = "PublicMetaDBHistoryManagementTests.\(UUID())"
@@ -26,7 +27,7 @@ final class PublicMetaDBHistoryManagementTests: XCTestCase {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "/lists", json: historyPage([]))
         let service = PublicMetaDBService(
-            accountToolsEnabled: true,
+            accountToolsEnabled: accountToolsEnabled,
             credentials: HistoryCredentials(), http: http, defaults: defaults,
             watchlistReceiptStore: try DurableLocalStateStore(secureStore: InMemorySecureStore())
         )
@@ -139,6 +140,25 @@ final class PublicMetaDBHistoryManagementTests: XCTestCase {
             do { try await service.deleteHistoryPlay(try decoded(watchJSON), expectedConnectionID: connection); XCTFail("Wrong title") }
             catch { XCTAssertEqual(error as? AppError, .conflict) }
             XCTAssertFalse(http.sentPaths.contains("/api/external/watched/watch-a"))
+        }
+    }
+
+    func testTrackerOnlyRemovalChecksTheActiveGrantAndTheOriginalPlay() async throws {
+        try await withService(accountToolsEnabled: false) { service, http, _ in
+            XCTAssertNil(service.client)
+            XCTAssertTrue(service.trackerEnabled)
+            let movie = MediaItem(id: "m", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "550"])
+            let watch = try TrackerHistoryObservation(recordID: "watched/watch-a", kind: .movie,
+                identities: [.external(source: "tmdb", value: "550")], fact: .watched(at: nil))
+            http.stub(pathSuffix: "/watched", json: historyPage([watchJSON]))
+            http.stub(pathSuffix: "/watched", json: historyPage([watchJSON]))
+            http.stub(pathSuffix: "/watch-a", json: #"{"success":true}"#)
+            http.stub(pathSuffix: "/watched", json: historyPage([]))
+            try await service.removeWatches([watch], for: movie) {}
+            try service.setTrackerEnabled(false)
+            do { try await service.removeWatches([watch], for: movie) {}; XCTFail("Inactive grant") }
+            catch TrackerHistoryError.invalidSelection {}
+            XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/watch-a") }.count, 1)
         }
     }
 

@@ -1027,7 +1027,7 @@ struct SeriesDetailView: View {
         // never momentarily unfocusable during initial load. The recede half of
         // the gate is read by `SeriesRecedeEnabled`, not here.
         let isEligible = seasonBarEngaged || season.id == activeID
-        return SeasonWatchStateMenu(for: season) {
+        return SeasonWatchStateMenu(for: season, liveEpisodes: isSelected ? liveCurrentEpisodes ?? [] : []) {
             select(season)
         } label: {
             Text(season.title)

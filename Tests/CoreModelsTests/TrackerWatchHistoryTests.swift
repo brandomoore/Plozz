@@ -173,6 +173,62 @@ final class TrackerWatchHistoryTests: XCTestCase {
         XCTAssertFalse(history.project(episode).isPlayed)
     }
 
+    func testTargetedProgressRequiresCompatibleNumberingAndUnambiguousHistory() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let watch = try TrackerHistoryObservation(
+            recordID: "watch", kind: .episode,
+            identities: [.external(source: "series-tvdb:s1e5", value: "7"),
+                         .external(source: "series-tmdb:s1e5", value: "8")],
+            season: 1, episode: 5, fact: .watched(at: nil)
+        )
+        let trakt = try TrackerHistorySnapshot(trackerID: "trakt", connectionID: "viewer",
+                                               observations: [watch], expectedCount: 1)
+        history.replace(snapshots: [trakt])
+        var show = MediaItem(id: "s", title: "Series", kind: .series, providerIDs: ["Tvdb": "7"])
+        XCTAssertEqual(history.episodeProgress(for: show)?.watched, .init(season: 1, episode: 5))
+        show.providerIDs["Tmdb"] = "9"
+        XCTAssertNil(history.episodeProgress(for: show))
+        show.providerIDs["Tmdb"] = "8"
+        show.episodeOrdering = .dvd
+        XCTAssertNil(history.episodeProgress(for: show))
+        show.episodeOrdering = nil
+        history.replace(snapshots: [trakt, try .init(trackerID: "simkl", connectionID: "other",
+                                                      observations: [watch], expectedCount: 1)])
+        XCTAssertEqual(history.episodeProgress(for: show)?.watches, [.init(season: 1, episode: 5)])
+    }
+
+    func testEveryTrackerCanTargetItsVerifiedProgressWithoutInventingEpisodes() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let show = MediaItem(id: "s", title: "Series", kind: .series, episodeOrdering: .aired,
+                             providerIDs: ["Tmdb": "8", "AniList": "9", "MyAnimeList": "10"])
+        let date = Date(timeIntervalSince1970: 50)
+        var snapshots: [TrackerHistorySnapshot] = []
+        for id in ["trakt", "simkl", "mdblist", "publicmetadb", "wetrakr", "anilist", "myanimelist"] {
+            let watch: TrackerHistoryObservation
+            if id == "anilist" || id == "myanimelist" {
+                watch = try .init(recordID: "list/1", kind: .series, identities: [
+                    .external(source: id, value: id == "anilist" ? "9" : "10")
+                ], fact: .animeList(.init(status: .watching, episodesWatched: 5, repeats: nil, score: nil, updatedAt: date)))
+            } else {
+                watch = try .init(recordID: "watch/1", kind: .episode,
+                                  identities: [.external(source: "series-tmdb:s1e5", value: "8")],
+                                  season: 1, episode: 5, fact: .watched(at: date))
+            }
+            let snapshot = try TrackerHistorySnapshot(trackerID: id, connectionID: id,
+                                                      observations: [watch], expectedCount: 1)
+            snapshots.append(snapshot)
+            history.replace(snapshots: [snapshot])
+            XCTAssertEqual(history.episodeProgress(for: show)?.watched, .init(season: 1, episode: 5), id)
+        }
+        history.replace(snapshots: snapshots)
+        XCTAssertEqual(history.episodeProgress(for: show)?.latestActivity, date)
+        let count = try TrackerHistoryObservation(recordID: "count", kind: .series,
+            identities: [.external(source: "tmdb", value: "8")], fact: .episodeCount(watched: 10, repeats: nil))
+        history.replace(snapshots: [try .init(trackerID: "simkl", connectionID: "other",
+                                              observations: [count], expectedCount: 1)])
+        XCTAssertNil(history.episodeProgress(for: show))
+    }
+
     func testCatalogueTotalIsNotProofOfCompletingALibraryRoster() throws {
         let history = TrackerWatchHistory(enabled: true)
         history.replace(snapshots: [try .init(trackerID: "simkl", connectionID: "viewer", observations: [

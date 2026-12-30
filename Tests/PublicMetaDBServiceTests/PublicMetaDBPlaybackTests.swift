@@ -38,6 +38,44 @@ private func reporter(_ http: RecordingHTTPClient, store: DurableLocalStateStore
 }
 
 final class PublicMetaDBPlaybackTests: XCTestCase {
+    func testManualWatchDeduplicatesVerifiesAndDoesNotChangeResume() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/watched", json: emptyPage)
+        http.stub(pathSuffix: "/watched", json: #"{"success":true,"item":\#(watchRow)}"#)
+        http.stub(pathSuffix: "/watched", json: page(watchRow))
+        http.stub(pathSuffix: "/watched", json: page(watchRow))
+        let writer = try reporter(http)
+        let date = try delivery().sample.capturedAt
+        func edit() -> TrackerHistoryEdit {
+            .init(trackerID: "publicmetadb", admission: "active", watched: true, capturedAt: date,
+                  item: .init(kind: .movie, title: nil, year: nil, seasonNumber: nil, episodeNumber: nil,
+                              providerIDs: ["Tmdb": "550"], progress: 100), receiptID: UUID())
+        }
+        let first = edit()
+        try await writer.markWatched(first, profileID: "test")
+        try await writer.markWatched(first, profileID: "test")
+        try await writer.markWatched(edit(), profileID: "test")
+        XCTAssertEqual(http.sentPaths, Array(repeating: "/api/external/watched", count: 4))
+        let posts = http.sent.filter { $0.body != nil }
+        XCTAssertEqual(posts.count, 1)
+        XCTAssertEqual(posts.first?.queryItems.first { $0.name == "dedupe" }?.value, "true")
+    }
+
+    func testManualEpisodeWithoutProofNeverWritesByNumberAlone() async throws {
+        let http = RecordingHTTPClient()
+        let writer = try reporter(http)
+        let edit = TrackerHistoryEdit(
+            trackerID: "publicmetadb", admission: "active", watched: true, capturedAt: Date(),
+            item: .init(kind: .episode, title: nil, year: nil, seasonNumber: 1, episodeNumber: 2,
+                        providerIDs: ["SeriesTmdb": "5", "Tvdb": "42"], progress: 100), receiptID: UUID()
+        )
+        do {
+            try await writer.markWatched(edit, profileID: "test")
+            XCTFail("Missing episode proof")
+        } catch TrackerPlaybackDeliveryError.unsupportedIdentity {}
+        XCTAssertTrue(http.sentPaths.isEmpty)
+    }
+
     func testNinetyPercentCreatesOneWatchWithOriginalDateAndIndependentReadback() async throws {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "/resume", json: emptyPage)

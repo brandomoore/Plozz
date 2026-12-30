@@ -411,6 +411,35 @@ final class PublicMetaDBLifecycleTests: XCTestCase {
         XCTAssertTrue(http.sent.allSatisfy { $0.body == nil })
     }
 
+    func testLargeHistoryRevalidatesEveryPageAndReplacesOnlyTheChangedTail() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/lists", json: verification)
+        func page(_ number: Int, replacingLast: Bool) -> String {
+            let start = (number - 1) * 500 + 1
+            let rows = (start...min(number * 500, 5_023)).map { index in
+                let id = replacingLast && index == 5_023 ? 6_000 : index
+                return #"{"id":"play\#(id)","tmdb_id":\#(id),"media_type":"movie","watched_at":null}"#
+            }
+            return """
+            {"items":[\(rows.joined(separator: ","))],"total":5023,"page":\(number),"perPage":500,"totalPages":11}
+            """
+        }
+        for number in 1...11 {
+            http.stub(pathSuffix: "/watched", json: page(number, replacingLast: false), headers: ["ETag": "\"p\(number)\""])
+        }
+        for _ in 1...10 { http.stub(pathSuffix: "/watched", json: "", status: 304) }
+        http.stub(pathSuffix: "/watched", json: page(11, replacingLast: true))
+        http.stub(pathSuffix: "/resume", json: verification)
+        let service = PublicMetaDBService(credentials: CredentialStore(), http: http)
+        await service.connect(key: testKey)
+        let first = try await service.historySnapshot()
+        let refreshed = try await service.historySnapshot()
+        XCTAssertEqual(first.observations.map(\.recordID), (1...5_023).map { "watched/play\($0)" })
+        XCTAssertEqual(refreshed.observations.dropLast(), first.observations.dropLast())
+        XCTAssertEqual(refreshed.observations.last?.recordID, "watched/play6000")
+        XCTAssertEqual(http.sent.compactMap { $0.headers["If-None-Match"] }, (1...11).map { "\"p\($0)\"" })
+    }
+
     func testIncompleteResumeCategoryCannotProduceAnImportSnapshot() async throws {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "/lists", json: verification)

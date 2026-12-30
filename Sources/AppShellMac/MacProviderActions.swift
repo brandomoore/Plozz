@@ -152,17 +152,25 @@ struct MacProviderActionTarget {
 
     var actions: [MediaItemAction] {
         guard active else { return [] }
+        let history = owner.playback.trackerWatchHistory
+        let trackerUnwatch = history.enabled && !context.isWatchHistoryRow && item.isPlayed && owner.provider is any WatchStateProviding
         let canMarkTrackerBatch = trackerOnly && [.season, .series].contains(item.kind)
+        let supportsWatchState = trackerOnly
+            ? owner.trackers != nil && (trackerUnwatch || canMarkThrough || canMarkTrackerBatch)
+            : canMarkThrough
         return MediaItemActionCatalog.actions(
-            for: item, supportsWatchState: canMarkThrough || canMarkTrackerBatch,
+            for: item, supportsWatchState: supportsWatchState,
             supportsMetadataRefresh: owner.provider is any MetadataRefreshing,
             isDropped: DroppedShowsModel.shared.isDropped(item), context: context
         ).filter { action in
-            guard !trackerOnly || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item) else {
+            guard !trackerOnly || MediaItemActionCatalog.supportsTrackerOnlyAction(
+                action, item: item, history: history, context: context
+            ) else {
                 return false
             }
             switch action {
             case .markWatched: return canMarkTrackerBatch
+            case .markUnwatched: return trackerUnwatch
             case .markWatchedUpToHere, .refreshMetadata, .dropShow, .undropShow: return true
             default: return false
             }
@@ -172,6 +180,18 @@ struct MacProviderActionTarget {
     func perform(_ action: MediaItemAction, authorized: @escaping @MainActor () -> Bool) async throws {
         try Task.checkCancellation()
         guard actions.contains(action), owner.authorized, authorized() else { throw AppError.accessRestricted }
+        if action == .markUnwatched {
+            let validate = { @MainActor in
+                guard active, authorized(), owner.authorized, owner.playback.trackerWatchHistory.enabled else {
+                    throw AppError.accessRestricted
+                }
+            }
+            let permission = WatchMutationDeliveryAuthorization { try await validate() }
+            try await WatchMutationDeliveryAuthorization.$current.withValue(permission) {
+                try await owner.setPlayed(false, for: item)
+            }
+            return
+        }
         if trackerOnly, action == .markWatched || action == .markWatchedUpToHere {
             guard let trackers = owner.trackers else { throw AppError.accessRestricted }
             let scope = trackers.watchMutationServerScope
@@ -179,7 +199,7 @@ struct MacProviderActionTarget {
             try await WatchMutationFactory.markTrackerEpisodes(
                 item: item, context: context, accountID: owner.account.id, provider: owner.provider,
                 destination: (scope, trackers.reconciler),
-                trackerEdit: { trackers.services.mdbList.historyEdit(item: $0, watched: $1, at: $2) }
+                trackerEdits: { trackers.services.historyEdits(item: $0, watched: $1, at: $2) }
             ) {
                 try Task.checkCancellation()
                 guard active, authorized(), owner.authorized, trackerOnly, trackers.authorized,

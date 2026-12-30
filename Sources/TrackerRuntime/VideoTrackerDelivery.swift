@@ -97,10 +97,12 @@ extension AppShellWatchMutationApplier {
                 try await trackers.simkl.scrobbleResult(item: intent.makeScrobbleItem(), progress: intent.progress, event: .stop)
             },
             applyAniList: { intent in
-                try await trackers.anilist.scrobbleResult(item: intent.makeScrobbleItem(), progress: intent.progress, event: .stop)
+                let item = await AnimeEpisodeMappingStore.shared.listItem(intent.makeScrobbleItem(), for: .seriesAniList)
+                try await trackers.anilist.scrobbleResult(item: item, progress: intent.progress, event: .stop)
             },
             applyMAL: { intent in
-                try await trackers.mal.scrobbleResult(item: intent.makeScrobbleItem(), progress: intent.progress, event: .stop)
+                let item = await AnimeEpisodeMappingStore.shared.listItem(intent.makeScrobbleItem(), for: .seriesMal)
+                try await trackers.mal.scrobbleResult(item: item, progress: intent.progress, event: .stop)
             },
             trackerPlaybackAdmissions: { trackers.admissions },
             wetrakrAccountIdentity: { trackers.wetrakr.accountIdentity },
@@ -109,7 +111,7 @@ extension AppShellWatchMutationApplier {
                                                         idempotencyKey: key, expectedAccountIdentity: identity)
             },
             applyTrackerPlayback: { try await services.reportPlayback($0) },
-            applyTrackerEdit: { try await services.mdbList.applyHistoryEdit($0) },
+            applyTrackerEdit: { try await services.applyHistoryEdit($0) },
             allAccountIDs: allAccountIDs,
             indexedSeriesSources: { index.current.sources(for: $0).filter { $0.kind == .series } },
             indexedSources: { index.current.sources(forIdentities: $0, kind: $1, anchorTitle: $2,

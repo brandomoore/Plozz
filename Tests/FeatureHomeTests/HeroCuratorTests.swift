@@ -595,6 +595,62 @@ final class HeroCuratorTests: XCTestCase {
         XCTAssertEqual(result.map(\.id), ["first"])
     }
 
+    func testDiscoveryOpenerVerifiesMetadataWhileTheFirstPreviewIsStillLoading() async {
+        let curator = HeroCurator()
+        let candidates = [item("watched", hasBeenPlayed: true), item("first"), item("other")]
+        let opening = settings(sources: [.featured], maxItems: 1)
+        let artwork = expectation(description: "First preview started")
+        let metadata = expectation(description: "Metadata started before artwork finished")
+        let gate = AsyncStream<Void>.makeStream()
+        let task = Task {
+            await curator.curateResult(
+                settings: opening, continueWatching: [], watchlist: [], preparesCandidatePool: false,
+                prepareOpening: { items in
+                    XCTAssertEqual(items.map(\.id), ["first"])
+                    metadata.fulfill()
+                    var enriched = items
+                    enriched[0].overview = "Verified"
+                    return enriched
+                },
+                featuredProvider: { _ in candidates },
+                artworkValidator: { urls in
+                    XCTAssertEqual(urls.first?.lastPathComponent, "first.jpg")
+                    artwork.fulfill()
+                    for await _ in gate.stream {}
+                    return true
+                }
+            )
+        }
+        await fulfillment(of: [artwork, metadata], timeout: 2)
+        gate.continuation.finish()
+        let result = await task.value
+        let enriched = await curator.enrichingLineup(result) { _ in
+            XCTFail("A verified opener should not repeat its metadata lookup")
+            return []
+        }
+        XCTAssertEqual(enriched.map(\.id), ["first"])
+        XCTAssertEqual(enriched.first?.overview, "Verified")
+    }
+
+    func testDiscoveryOpenerDiscardsMetadataForBrokenArtwork() async {
+        let curator = HeroCurator()
+        let candidates = [item("broken"), item("next")]
+        let result = await curator.curateResult(
+            settings: settings(sources: [.featured], maxItems: 1),
+            continueWatching: [], watchlist: [], preparesCandidatePool: false,
+            prepareOpening: { $0 }, featuredProvider: { _ in candidates },
+            artworkValidator: { $0.first?.lastPathComponent == "next.jpg" }
+        )
+        let enriched = await curator.enrichingLineup(result) { items in
+            XCTAssertEqual(items.map(\.id), ["next"])
+            var enriched = items
+            enriched[0].overview = "Replacement"
+            return enriched
+        }
+        XCTAssertEqual(enriched.map(\.id), ["next"])
+        XCTAssertEqual(enriched.first?.overview, "Replacement")
+    }
+
     func testRotatingWatchlistOpenerRanksWithoutValidatingTheFullPool() async {
         var configured = settings(sources: [.watchlist], maxItems: 1)
         configured.watchlistDiscoveryEnabled = true
@@ -934,6 +990,56 @@ final class HeroRecomputeKeyTests: XCTestCase {
                 MediaItem(id: watchlistID, title: watchlistID, kind: .movie)
             ]
         )
+    }
+
+    func testFeaturedOpenerWaitsForLiveHistoryButNotTheRandomLibraryDraw() {
+        let configured = settings(sources: [.featured, .continueWatching, .randomFromLibrary])
+        func key(_ pending: Set<HomeRowKind>, id: String = "cw", revision: Int = 0) -> HeroRecomputeKey {
+            HeroRecomputeKey(content: content(continueWatchingID: id), settings: configured, randomLibraries: [],
+                             identityIndexRevision: revision, discoveryUsesWatchlist: true,
+                             awaitingLiveHome: !pending.isEmpty, pendingHeroFeeds: pending)
+        }
+        XCTAssertNil(key([.continueWatching, .libraries]).availableOpener)
+        let ready = key([.libraries])
+        XCTAssertEqual(ready.availableOpener, .featured)
+        XCTAssertEqual(ready.discoveryOpening, key([], id: "updated").discoveryOpening)
+        XCTAssertNotEqual(ready.discoveryOpening, key([], revision: 1).discoveryOpening)
+        XCTAssertTrue(ready.openingKey(for: .featured).canRetainLineup(for: key([])))
+    }
+
+    @MainActor
+    func testOnlyPublicDiscoveryCanStartBeforeLiveHistoryAndOnlyForAColdLeadingFeed() async throws {
+        let configured = settings(sources: [.featured, .continueWatching, .randomFromLibrary])
+        func preload(_ settings: HeroSettings, pending: Set<HomeRowKind> = [.continueWatching]) -> HomeDiscoveryPreload? {
+            HomeDiscoveryPreload(settings: settings, pending: pending, locale: Locale(identifier: "fr_CA"))
+        }
+        XCTAssertNil(preload(configured, pending: [.libraries]))
+        XCTAssertNil(preload(configured.applyingDiscoveryPolicy(allowed: false)))
+        XCTAssertNil(preload(settings(sources: [.continueWatching, .featured])))
+        let opening = try XCTUnwrap(preload(configured))
+        let runtime = HomeHeroRuntimeState()
+        let candidate = MediaItem(id: "external", title: "External", kind: .movie)
+        let publicRead = expectation(description: "Public feed starts during live history")
+        let discovery = HeroDiscoveryRuntime(accounts: [], identitySources: { _ in [] }, discovery: { request, sources in
+            XCTAssertEqual(request.region, "CA")
+            XCTAssertTrue(request.seeds.isEmpty)
+            XCTAssertEqual(sources, configured.discoverySources)
+            publicRead.fulfill()
+            return [candidate]
+        })
+        await opening.prepare(in: runtime) { request, sources in
+            let result = await discovery.candidates(request, sources: sources, hideWatched: true)
+            XCTAssertTrue(result.isEmpty, "No candidate may escape the public preparation pass")
+            return result
+        }
+        await fulfillment(of: [publicRead], timeout: 2)
+        XCTAssertTrue(runtime.items.isEmpty)
+        XCTAssertNil(runtime.completedKey)
+        runtime.cachedItems = [candidate]
+        await opening.prepare(in: runtime) { _, _ in
+            XCTFail("An existing launch seed must not trigger speculative work")
+            return []
+        }
     }
 
     func testViewOnlySettingsDoNotRestartCuration() {
@@ -1714,6 +1820,16 @@ final class HomeHeroDisplayResolverTests: XCTestCase {
         XCTAssertTrue(opening.canRetainLineup(for: key(settings, content: .init(latest: [recent], watchlist: [item("saved")]))))
         XCTAssertFalse(opening.canRetainLineup(for: key(settings, content: .init(continueWatching: [item("resume")], latest: [recent]))))
         XCTAssertFalse(opening.canRetainLineup(for: key(settings, content: .init(latest: [item("42").taggingSource("b")]))))
+    }
+
+    func testResumeOpenerSurvivesAnAppendedTailButNotAChangedPosition() {
+        let settings = settings(sources: [.continueWatching], hideWatched: true)
+        var resume = item("resume").taggingSource("account")
+        resume.resumePosition = 120
+        let opening = key(settings, content: .init(continueWatching: [resume])).openingKey(for: .continueWatching)
+        XCTAssertTrue(opening.canRetainLineup(for: key(settings, content: .init(continueWatching: [resume, item("older")]))))
+        resume.resumePosition = 240
+        XCTAssertFalse(opening.canRetainLineup(for: key(settings, content: .init(continueWatching: [resume, item("older")]))))
     }
 
     func testProvisionalResumeSlideRetiresIfItsLivePositionDisappears() {

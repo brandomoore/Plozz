@@ -694,7 +694,7 @@ final class PlozziOSAppModel {
             enqueueWatchMutation: { [unowned self] mutation in
                 self.applyWatchMutation(mutation, confirmsUserAction: true)
             },
-            trackerHistoryEdit: { [unowned self] in self.mdbListService.historyEdit(item: $0, watched: $1, at: $2) },
+            trackerHistoryEdits: { [unowned self] in self.trackers.historyEdits(item: $0, watched: $1, at: $2) },
             universalWatchlistEnabled: { [unowned self] in
                 self.runtimeFeatureFlags.isEnabled(.universalWatchlist)
             },
@@ -2543,7 +2543,9 @@ final class PlozziOSAppModel {
         mutation.id = result.id
         mutation.capturedAt = result.reportedAt
         if mutation.played == true {
-            mutation.trackerEdit = mdbListService.historyEdit(item: result.item, watched: true, at: result.reportedAt)
+            if let edit = mdbListService.historyEdit(item: result.item, watched: true, at: result.reportedAt) {
+                mutation.trackerEdits = [edit]
+            }
         }
         let identity = externalPlaybackContext().identity
         guard try await result.enqueue(mutation, using: watchReconciler),
@@ -2839,10 +2841,10 @@ final class PlozziOSAppModel {
                     mutation.postConfirmedWatchRefresh()
                 }
             },
-            onTrackerHistoryChanged: { [weak self] in
+            onTrackerHistoryChanged: { [weak self] trackers in
                 Task { @MainActor in
                     guard let self, self.profiles.activeProfileID == profileID else { return }
-                    self.accountsProviders.trackerWatchHistory.requestRefresh(afterWrite: true)
+                    self.accountsProviders.trackerWatchHistory.requestRefresh(afterWriting: trackers)
                 }
             },
             automaticRetryAllowed: { [weak self] in

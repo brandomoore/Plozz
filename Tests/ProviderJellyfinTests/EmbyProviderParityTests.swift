@@ -25,6 +25,23 @@ private actor StubAuthenticatedStreamProber: AuthenticatedHTTPStreamProbing {
 }
 
 final class EmbyProviderParityTests: XCTestCase {
+    func testSeasonRailRequestsExactEpisodeIdentitiesForTrackerHistory() async throws {
+        for kind in [ProviderKind.emby, .jellyfin] {
+            let http = StubHTTPClient()
+            let path = kind == .emby ? "/Users/u1/Items" : "/Shows/show/Episodes"
+            http.stub(pathSuffix: path, json: """
+            {"Items":[{"Id":"episode","Type":"Episode","SeriesId":"show","SeasonId":"season",
+                       "ParentIndexNumber":1,"IndexNumber":1,"ProviderIds":{"Tvdb":"21"}}]}
+            """)
+            let provider = JellyfinProvider(session: makeSession(provider: kind), http: http)
+            let episodes = try await provider.episodes(inSeason: "season", ofSeries: "show")
+            let query = try XCTUnwrap(http.queryItems(forPathSuffix: path))
+            let fields = try XCTUnwrap(query.first { $0.name == "Fields" }?.value)
+            XCTAssertTrue(fields.split(separator: ",").contains("ProviderIds"))
+            XCTAssertEqual(episodes.first?.providerID(.tvdb), "21")
+        }
+    }
+
     func testAccountPhotoReadsFreshBytesAtTheSameEndpointAndDistinguishesRemovalFromRefusal() async throws {
         let path = "/Users/u1/Images/Primary"
         for kind in [ProviderKind.emby, .jellyfin] {

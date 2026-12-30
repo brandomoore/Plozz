@@ -145,7 +145,7 @@ struct TraktClient: Sendable {
     }
 
     func removePause(
-        _ pause: TrackerHistoryObservation, token: String, validate: @Sendable () async throws -> Void
+        _ pause: TrackerHistoryObservation, token: String, validate: @escaping @Sendable () async throws -> Void
     ) async throws {
         guard case .pausedPercentage = pause.fact else { throw TrackerHistoryError.invalidSelection }
         // A playback ID can survive another device advancing the same title.
@@ -330,9 +330,11 @@ struct TraktClient: Sendable {
         cache: TraktHistoryCache? = nil, cacheScope: String? = nil,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerHistorySnapshot {
-        let before = try await historyActivity(accessToken: accessToken, validateScope: validateScope)
+        let generation = await cache?.generation
+        async let activity = historyActivity(accessToken: accessToken, validateScope: validateScope)
         var entries: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
         if let cache, let cacheScope { entries = await cache.load(scope: cacheScope) }
+        let before = try await activity
         var updates: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
         for playback in [false, true] {
             let groups = TraktHistoryGroup.allCases.filter { $0.playback == playback }
@@ -347,7 +349,7 @@ struct TraktClient: Sendable {
                         updates[group] = try .init(group, stamp: group.stamp(before), records: records)
                     }
                     continue
-                } catch is TraktFilteredTotalsChanged {
+                } catch is TraktFilteredPaginationChanged {
                     // Discard the filtered read. Rebuild both groups from the same
                     // verified endpoint used on first sync, under the original activity fence.
                     HandoffDiagnostics.emit("TRAKT_HISTORY retry=unfiltered playback=\(playback)")
@@ -382,7 +384,9 @@ struct TraktClient: Sendable {
             isStillCurrent: { try await self.historyActivity(accessToken: accessToken, validateScope: validateScope).sameHistory(as: before) }
         )
         try await validateScope()
-        if !updates.isEmpty, let cache, let cacheScope { await cache.save(updates, scope: cacheScope) }
+        if let cache, let cacheScope, let generation {
+            try await cache.save(updates, scope: cacheScope, generation: generation)
+        }
         await historyRead?.reportSnapshotRequests()
         return snapshot
     }
@@ -415,8 +419,8 @@ struct TraktClient: Sendable {
         path: String, accessToken: String?, requiresCompleteEvidence: Bool,
         query: [URLQueryItem] = [], maximumResponseBytes: Int? = nil,
         reportCorrectedWatchTotal: Bool = false,
-        reportFilteredTotalsChange: Bool = false,
-        validateScope: @Sendable () async throws -> Void
+        reportFilteredPaginationChange: Bool = false,
+        validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> [T] {
         let limit = historyRead != nil && (path == "/users/me/history" || path.hasPrefix("/users/me/history/")) ? 250 : 100
         let maximumPages = 100_000 / limit
@@ -425,9 +429,8 @@ struct TraktClient: Sendable {
         var seenIDs: Set<Int> = []
         var expectedItemCount: Int?
         var expectedPageCount: Int?
-        while page <= maximumPages {
-            try Task.checkCancellation()
-            try await validateScope()
+        let fullHistory = historyRead != nil && requiresCompleteEvidence && path == "/users/me/history" && query.isEmpty
+        func request(_ page: Int) -> Endpoint {
             var endpoint = Endpoint(
                 method: .get,
                 path: path,
@@ -446,7 +449,37 @@ struct TraktClient: Sendable {
                 endpoint.redirectPolicy = .sameOrigin
                 endpoint.redactsURLForLogging = true
             }
-            let (data, response) = try await readPage(endpoint, validate: validateScope)
+            return endpoint
+        }
+        var pending: [Int: (Data, HTTPURLResponse)] = [:]
+        while page <= maximumPages {
+            try Task.checkCancellation()
+            try await validateScope()
+            // Only fan out after page one proves the bounds. Consume in page
+            // order so corrections and duplicate checks see the exact prefix.
+            if fullHistory, pending.isEmpty, let last = expectedPageCount, page < last {
+                pending = try await withThrowingTaskGroup(of: (Int, Data, HTTPURLResponse).self) { group in
+                    for number in page...min(page + 3, last) {
+                        let endpoint = request(number)
+                        group.addTask {
+                            let (data, response) = try await readPage(endpoint, validate: validateScope)
+                            try Task.checkCancellation()
+                            try await validateScope()
+                            guard response.statusCode == 200 else { throw oauthError(data: data, response: response) }
+                            return (number, data, response)
+                        }
+                    }
+                    var batch: [Int: (Data, HTTPURLResponse)] = [:]
+                    for try await (number, data, response) in group { batch[number] = (data, response) }
+                    return batch
+                }
+            }
+            let (data, response): (Data, HTTPURLResponse)
+            if let buffered = pending.removeValue(forKey: page) {
+                (data, response) = buffered
+            } else {
+                (data, response) = try await readPage(request(page), validate: validateScope)
+            }
             try Task.checkCancellation()
             try await validateScope()
             if let maximumResponseBytes, data.count > maximumResponseBytes {
@@ -486,7 +519,7 @@ struct TraktClient: Sendable {
                 }
                 guard (expectedItemCount == nil || expectedItemCount == count),
                       (expectedPageCount == nil || expectedPageCount == pages) else {
-                    if reportFilteredTotalsChange { throw TraktFilteredTotalsChanged() }
+                    if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
                     if reportCorrectedWatchTotal, historyRead != nil, let original = expectedItemCount, count < original {
                         // Page one can reflect the new watch before older pages do.
                         // Rebuild independently; never append the stale page.
@@ -499,8 +532,12 @@ struct TraktClient: Sendable {
                       entries.count == min(limit, max(0, count - (page - 1) * limit)) else {
                     throw TraktHistoryDiagnostics.incomplete(source, "page-size")
                 }
-                guard Set(entries.map(\.id)).count == entries.count,
-                      entries.allSatisfy({ !seenIDs.contains($0.id) }) else {
+                guard Set(entries.map(\.id)).count == entries.count else {
+                    throw TraktHistoryDiagnostics.incomplete(source, "duplicate-record")
+                }
+                // Removing a play can shift a page boundary before the totals change.
+                guard entries.allSatisfy({ !seenIDs.contains($0.id) }) else {
+                    if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
                     throw TraktHistoryDiagnostics.incomplete(source, "duplicate-record")
                 }
                 if path == "/users/me/history", pages > 0 {
@@ -565,12 +602,7 @@ struct TraktClient: Sendable {
     }
 
     static func parseTimestamp(_ value: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: value) { return date }
-        let wholeSeconds = ISO8601DateFormatter()
-        wholeSeconds.formatOptions = [.withInternetDateTime]
-        return wholeSeconds.date(from: value)
+        try? Date.ISO8601FormatStyle(includingFractionalSeconds: value.contains(".")).parse(value)
     }
 
     private func validateWatchlistStatus(

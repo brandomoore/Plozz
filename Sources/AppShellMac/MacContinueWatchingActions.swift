@@ -50,7 +50,7 @@ struct MacContinueWatchingActions: View {
             let actions = target.actions
             ForEach(actions.filter { !$0.isSetApartInMenu }) { actionButton($0, on: target) }
             MacDownloadMenuAction(item: item, request: $download)
-            MacProviderActions(item: item)
+            MacProviderActions(item: item, context: .init(isWatchHistoryRow: true))
             ForEach(actions.filter(\.isSetApartInMenu)) { action in
                 Divider()
                 actionButton(action, on: target)
@@ -141,15 +141,13 @@ struct MacContinueWatchingTarget {
             supportsWatchlist: owner.canToggleFavorite(item), isWatchlisted: owner.universal?.universalWatchlistMembership(item),
             context: .init(isWatchHistoryRow: true)
         ).filter { action in
-            if action == .removeFromContinueWatching, owner.playback.trackerWatchHistory.enabled {
-                return owner.playback.trackerWatchHistory.canDismiss(item)
-            }
-            guard !owner.playback.trackerWatchHistory.enabled || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item)
+            let history = owner.playback.trackerWatchHistory
+            guard !history.enabled || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item, history: history)
             else { return false }
             return switch action {
             case .markWatched, .markUnwatched, .addToWatchlist, .removeFromWatchlist: true
             case .removeFromContinueWatching:
-                owner.provider is any ContinueWatchingRemovable && (item.kind != .episode || owner.supportsEpisodeDismissal)
+                history.enabled || (owner.provider is any ContinueWatchingRemovable && (item.kind != .episode || owner.supportsEpisodeDismissal))
             default: false
             }
         }

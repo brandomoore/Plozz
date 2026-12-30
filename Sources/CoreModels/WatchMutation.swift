@@ -71,6 +71,7 @@ public struct TraktScrobbleIntent: Codable, Hashable, Sendable {
 }
 
 public struct TrackerHistoryEdit: Codable, Hashable, Sendable {
+    public let receiptID: UUID?
     public let trackerID: String
     public let admission: String
     public let watched: Bool
@@ -78,7 +79,9 @@ public struct TrackerHistoryEdit: Codable, Hashable, Sendable {
     public let item: TraktScrobbleIntent
     var retryAt: Date?
 
-    public init(trackerID: String, admission: String, watched: Bool, capturedAt: Date, item: TraktScrobbleIntent) {
+    public init(trackerID: String, admission: String, watched: Bool, capturedAt: Date, item: TraktScrobbleIntent,
+                receiptID: UUID? = nil) {
+        self.receiptID = receiptID
         self.trackerID = trackerID
         self.admission = admission
         self.watched = watched
@@ -169,7 +172,7 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
     }
     public var trakt: TraktScrobbleIntent?
     public var traktProgress: TraktScrobbleIntent?
-    public var trackerEdit: TrackerHistoryEdit?
+    public var trackerEdits: [TrackerHistoryEdit] = []
     public var traktPending: Bool
     public var simklPending: Bool
     public var wetrakrPending: Bool
@@ -266,7 +269,7 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, capturedAt, canonicalMediaID, seasonNumber, episodeNumber
         case resumePosition, played, clearResume, targets, optimisticTargets, trakt, traktProgress, traktPending
-        case simklPending, anilistPending, malPending, trackerEdit
+        case simklPending, anilistPending, malPending, trackerEdit, trackerEdits
         case wetrakrPending, wetrakrAccountIdentity, wetrakrCapturedAt, wetrakrIdempotencyKey
         case attempts, targetRetries, episodeOrigin, expansionPending, appliedTargetIDs, expansionStartedAt, identities, kind
         case anchorTitle, anchorYear, authorization, serverScope, rejectedSourceIDs
@@ -352,7 +355,11 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         ) ?? targets
         trakt = try container.decodeIfPresent(TraktScrobbleIntent.self, forKey: .trakt)
         traktProgress = try container.decodeIfPresent(TraktScrobbleIntent.self, forKey: .traktProgress)
-        trackerEdit = try container.decodeIfPresent(TrackerHistoryEdit.self, forKey: .trackerEdit)
+        if let edits = try container.decodeIfPresent([TrackerHistoryEdit].self, forKey: .trackerEdits) {
+            trackerEdits = edits
+        } else if let legacy = try container.decodeIfPresent(TrackerHistoryEdit.self, forKey: .trackerEdit) {
+            trackerEdits = [legacy]
+        }
         traktPending = try container.decodeIfPresent(Bool.self, forKey: .traktPending) ?? (trakt != nil)
         simklPending = try container.decodeIfPresent(Bool.self, forKey: .simklPending) ?? false
         wetrakrPending = try container.decodeIfPresent(Bool.self, forKey: .wetrakrPending) ?? false
@@ -423,7 +430,7 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         try container.encode(optimisticTargets, forKey: .optimisticTargets)
         try container.encodeIfPresent(trakt, forKey: .trakt)
         try container.encodeIfPresent(traktProgress, forKey: .traktProgress)
-        try container.encodeIfPresent(trackerEdit, forKey: .trackerEdit)
+        if !trackerEdits.isEmpty { try container.encode(trackerEdits, forKey: .trackerEdits) }
         try container.encode(traktPending, forKey: .traktPending)
         try container.encode(simklPending, forKey: .simklPending)
         try container.encode(wetrakrPending, forKey: .wetrakrPending)
@@ -535,7 +542,7 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var isFullyApplied: Bool {
-        targets.isEmpty && !traktPending && traktProgress == nil && trackerEdit == nil
+        targets.isEmpty && !traktPending && traktProgress == nil && trackerEdits.isEmpty
             && !simklPending && !wetrakrPending && !anilistPending && !malPending && !expansionPending
     }
 

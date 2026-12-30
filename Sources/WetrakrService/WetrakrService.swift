@@ -31,6 +31,13 @@ public final class WetrakrService: TrackerHistorySyncReading {
     @ObservationIgnored private let coordinator: TrackerTokenCoordinator
     @ObservationIgnored private let generation = TrackerProfileGeneration()
     @ObservationIgnored private let historyReader = WetrakrHistoryReader()
+    @ObservationIgnored fileprivate var historyDirectory: URL?
+
+    private var historyBaseline: TrackerHistoryBaseline? {
+        .init(directory: historyDirectory, tracker: historySyncTrackerID, namespace: historySyncNamespace,
+              grant: accountIdentity, admission: historyActivationID, apiBaseURL: config.apiBaseURL)
+    }
+
     @ObservationIgnored var connectTask: Task<Void, Never>?
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var activeNamespace: String??
@@ -84,7 +91,9 @@ public final class WetrakrService: TrackerHistorySyncReading {
     public var historyActivationID: String? { activation.observedAdmission(for: historySyncIdentity?.connectionID) }
     public var trackerEnabled: Bool { historyActivationID != nil }
     public func setTrackerEnabled(_ enabled: Bool) throws {
+        let previous = enabled ? nil : historyBaseline
         try activation.setEnabled(enabled, for: historySyncIdentity?.connectionID)
+        previous?.remove()
     }
 
     public var accountIdentity: String? {
@@ -102,18 +111,60 @@ public final class WetrakrService: TrackerHistorySyncReading {
     }
 
     public func historySnapshot(expectedConnectionID: String) async throws -> TrackerHistorySnapshot {
+        let admission = historyActivationID
         let current: @MainActor @Sendable () throws -> Void = { [weak self] in
             try Task.checkCancellation()
-            guard self?.historyConnectionID == expectedConnectionID else { throw TrackerHistoryError.scopeChanged }
+            guard self?.historyConnectionID == expectedConnectionID, self?.historyActivationID == admission else {
+                throw TrackerHistoryError.scopeChanged
+            }
         }
         try current()
         let store = tokenStore.snapshot()
         guard let access = try await coordinator.accessToken(store: store, auth: auth) else { throw AppError.unauthorized }
         try current()
-        return try await historyReader.snapshot(
+        let snapshot = try await historyReader.snapshot(
             client: client, accessToken: access, connectionID: expectedConnectionID,
-            validateScope: { try await current() }
+            disk: historyBaseline, validateScope: { try await current() }
         )
+        try current()
+        return snapshot
+    }
+
+    package func canRemoveWatches(_ records: [TrackerHistoryObservation], for item: MediaItem) -> Bool {
+        (1...100).contains(records.count) && records.allSatisfy {
+            guard case .watched = $0.fact else { return false }
+            return $0.recordID.hasPrefix("watched/") && $0.recordID.count > 8 && $0.matches(item)
+        }
+    }
+
+    package func removeWatches(_ records: [TrackerHistoryObservation], for item: MediaItem,
+                               validate: @escaping @MainActor @Sendable () throws -> Void) async throws {
+        try validate()
+        guard canRemoveWatches(records, for: item), let grant = historyActivationID,
+              let access = try await coordinator.accessToken(store: tokenStore.snapshot(), auth: auth) else {
+            throw TrackerHistoryError.invalidSelection
+        }
+        let ids = records.map { String($0.recordID.dropFirst(8)) }
+        let request = try Endpoint(method: .post, path: "/sync/tracklogs/remove",
+                                   headers: ["Idempotency-Key": UUID().uuidString],
+                                   allowsAutomaticAddressRetry: false).jsonBody(["ids": ids])
+        struct Receipt: Decodable { let deleted: Int; let not_found: [String]? }
+        let current: @MainActor @Sendable () throws -> Void = { [weak self] in
+            try validate()
+            guard self?.historyActivationID == grant else { throw TrackerHistoryError.scopeChanged }
+        }
+        let receipt: Receipt
+        let baseline = historyBaseline
+        do {
+            receipt = try await client.decode(Receipt.self, endpoint: request, accessToken: access,
+                                              operation: .historyWrite) { try await current() }
+        } catch {
+            await historyReader.invalidate(baseline)
+            throw error
+        }
+        await historyReader.invalidate(baseline)
+        try current()
+        guard receipt.deleted == ids.count, receipt.not_found?.isEmpty != false else { throw AppError.invalidResponse }
     }
 
     public func playbackScrobbler() -> WetrakrScrobbler {
@@ -359,6 +410,7 @@ public final class WetrakrService: TrackerHistorySyncReading {
     }
 
     public func disconnect() async {
+        let baseline = historyBaseline
         let version = generation.advance()
         invalidateStatus()
         connectTask?.cancel()
@@ -367,6 +419,7 @@ public final class WetrakrService: TrackerHistorySyncReading {
         do {
             try onHistorySyncDisconnect?()
             let tokens = try await coordinator.disconnect(store: store)
+            await historyReader.invalidate(baseline)
             guard version == generation.current else { return }
             await watchlistDestination?.clearCache()
             guard version == generation.current else { return }
@@ -457,6 +510,8 @@ public enum WetrakrServiceFactory {
     ) -> WetrakrService {
         let store = tokenStore ?? KeychainTrackerTokenStore(account: "wetrakr.oauth")
         store.setNamespace(namespace)
-        return WetrakrService(config: config, http: http, tokenStore: store, namespace: namespace)
+        let service = WetrakrService(config: config, http: http, tokenStore: store, namespace: namespace)
+        service.historyDirectory = TrackerHistoryBaseline.appDirectory
+        return service
     }
 }

@@ -35,7 +35,7 @@ public struct HeroDiscoveryRuntime: Sendable {
         guard !Task.isCancelled, request.limit > 0, !enabled.isEmpty,
               await allowsDiscovery() else { return [] }
         let fetched = await discovery(request, enabled)
-        guard !Task.isCancelled, await allowsDiscovery() else { return [] }
+        guard request.pass != .publicPreload, !Task.isCancelled, await allowsDiscovery() else { return [] }
         let external = Array(fetched.lazy
             .filter { $0.kind == .movie || $0.kind == .series }
             .prefix(request.limit)

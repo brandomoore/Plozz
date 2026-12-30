@@ -191,7 +191,29 @@ With tracker-only history, **Mark as Watched** sends movies and episodes to
 the enabled trackers without changing server history. Season, series and
 **Mark Watched Up to Here** actions resolve library episodes first and skip
 episodes already watched in tracker history. They never send a container
-as a scrobble. Server resets and watched-history deletion stay unavailable.
+as a scrobble. Server resets stay unavailable.
+
+**Mark as Unwatched** is available for a watched movie or episode only when
+every tracker contributing a watch supports removing it. Trakt, WeTrakr and
+PublicMetaDB use individual plays. MDBList requires one dated match. Simkl
+supports original TV episodes only: removing a movie would also delete its list
+entry. Anime list counts, mapped aliases and display-only matches cannot authorize
+a deletion. A connected tracker with no matching watch does not block the action.
+
+On Apple TV, hold Select on the active season to mark it watched or unwatched.
+Tracker-only **Mark Season Unwatched** requires a live episode list for that
+season and removable plays for every watched episode. Plozz checks the whole
+selection against one fresh read of all connected histories before removing
+any plays. If another tracker reports the same show and episode number but
+the episode IDs cannot be matched, Plozz withholds the reset rather than
+clearing only one tracker. It never sends a season ID or deletes watches
+from other seasons.
+
+Plozz rechecks all active histories before writing. Incomplete reads, changed
+matches or a lost grant stop the operation. Writes across services aren't atomic:
+on failure, Plozz stops and refreshes rather than replaying a deletion. This
+action doesn't change media-server history or clear playback positions.
+
 In Continue Watching and Next Up, **Remove from Continue Watching** clears
 the matching Trakt pause only after checking that its playback ID, title,
 timestamp and progress still match. It never removes watched episodes.
@@ -212,9 +234,9 @@ show IDs, so reopening a season uses the same match as an in-place refresh.
 Continue Watching can resume a Trakt pause when the library supplies only
 matching show IDs and a single compatible season and episode number. This
 display match does not authorize imports, exports or server writes.
-For Remux virtual views, Plozz verifies indexed movie and series IDs against
-the viewer's current library listing. The virtual view is not a physical
-ancestor, and an account-wide ID lookup alone cannot prove membership.
+For Jellyfin and Emby, Plozz verifies indexed movie and series IDs against
+the viewer's current library. A virtual view need not be a physical ancestor,
+and an account-wide ID lookup alone cannot prove membership.
 Repeating an already delivered manual Trakt watch requests a refresh without
 recording another play that day.
 

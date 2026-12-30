@@ -100,6 +100,34 @@ public struct MDBListHistoryExportTarget: Codable, Hashable, Sendable {
 }
 
 extension MDBListService {
+    package func canRemoveWatches(_ records: [TrackerHistoryObservation], for item: MediaItem) -> Bool {
+        guard records.count == 1, let watch = records.first, case .watched(.some) = watch.fact,
+              let target = MDBListHistoryExportTarget(item: item) else { return false }
+        return watch.matches(item) && target.matches(watch)
+    }
+
+    package func removeWatches(_ records: [TrackerHistoryObservation], for item: MediaItem,
+                               validate: @escaping @MainActor @Sendable () throws -> Void) async throws {
+        try validate()
+        guard canRemoveWatches(records, for: item), let grant = historyActivationID, let client,
+              let target = MDBListHistoryExportTarget(item: item) else { throw TrackerHistoryError.invalidSelection }
+        let check = validation(for: grant)
+        let baseline = historyBaseline
+        do {
+            try await MDBListClient.$validateScope.withValue({
+                try await check()
+                try await validate()
+            }) {
+                try await client.setWatched(false, target: target, at: nil, requireDeletion: true)
+            }
+        } catch {
+            await historyReader.invalidate(baseline)
+            throw error
+        }
+        await historyReader.invalidate(baseline)
+        try validate()
+    }
+
     public func historyEdit(item: MediaItem, watched: Bool, at date: Date) -> TrackerHistoryEdit? {
         guard let admission = TrackerActivationStore.$eventDate.withValue(date, operation: { historyActivationID }),
               MDBListHistoryExportTarget(item: item) != nil else { return nil }
@@ -168,12 +196,13 @@ struct MDBListWatchBody: Encodable, Sendable {
 }
 
 extension MDBListClient {
-    func setWatched(_ watched: Bool, target: MDBListHistoryExportTarget, at date: Date?) async throws {
+    func setWatched(_ watched: Bool, target: MDBListHistoryExportTarget, at date: Date?, requireDeletion: Bool = false) async throws {
         struct Result: Decodable, Sendable {
             struct Play: Decodable, Sendable { let type: String; let added: Bool }
             struct Failure: Decodable, Sendable {}
             let plays: [Play]?
             let deleted: [String: Int]?
+            let removed: [String: Int]?
             let skipped_no_date: [String: Int]?
             let errors: [Failure]?
             let not_found: [String: [Failure]]?
@@ -191,7 +220,12 @@ extension MDBListClient {
             guard (result.plays?.count == 1 && result.plays?.first?.type == target.mediaType)
                     || (date == nil && result.skipped_no_date?[bucket] == 1) else { throw AppError.invalidResponse }
         } else {
-            guard let count = result.deleted?[bucket], (0...1).contains(count) else { throw AppError.invalidResponse }
+            // Live responses use "removed"; the published schema uses "deleted".
+            guard let deleted = result.removed ?? result.deleted,
+                  result.deleted == nil || result.deleted == deleted,
+                  let count = deleted[bucket], (0...1).contains(count),
+                  !requireDeletion || (count == 1 && deleted.allSatisfy({ $0.key == bucket || $0.value == 0 }))
+            else { throw AppError.invalidResponse }
         }
     }
 }

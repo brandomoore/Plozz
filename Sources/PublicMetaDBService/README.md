@@ -1,5 +1,9 @@
 # PublicMetaDBService
 
+Manual watch edits use the active tracking grant, not general account
+access. Marking watched preserves pauses and existing plays. Unwatch
+only verified matching plays and confirm their absence before refreshing.
+
 ## Catalog navigation
 
 Picks, lists, and history labels resolve names through the app runtime. Verified

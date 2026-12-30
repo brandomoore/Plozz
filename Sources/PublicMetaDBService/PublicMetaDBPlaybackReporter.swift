@@ -64,6 +64,37 @@ actor PublicMetaDBPlaybackReporter {
         }
     }
 
+    func markWatched(_ edit: TrackerHistoryEdit, profileID: String) async throws {
+        let intent = edit.item
+        let item = MediaItem(
+            id: "manual", title: "", kind: intent.kind, seasonNumber: intent.seasonNumber,
+            episodeNumber: intent.episodeNumber, episodeNumberEnd: intent.episodeNumberEnd,
+            episodeOrdering: intent.episodeOrdering, providerIDs: intent.providerIDs
+        )
+        guard let id = edit.receiptID, edit.watched,
+              let content = PublicMetaDB.Content.matching(item) ?? PublicMetaDB.Content.episodeCandidate(item),
+              content.isPlayable else { throw TrackerPlaybackDeliveryError.unsupportedIdentity }
+        if item.kind == .episode, item.episodeOrdering != .tmdb {
+            guard let reference = try await resolveEpisodeIdentity?(content),
+                  try PublicMetaDBEpisodeIdentity(content: content, item: reference).matches(item) else {
+                throw TrackerPlaybackDeliveryError.unsupportedIdentity
+            }
+        }
+        let key = try DurableLocalStateKey(
+            collection: .trackerDeliveryReceipt,
+            scope: .source(profileID: profileID, sourceID: edit.admission), recordID: id.uuidString
+        )
+        try await client.withMutationTransaction {
+            try await self.markWatched(content, at: edit.capturedAt, key: key)
+        }
+    }
+
+    private func markWatched(_ content: PublicMetaDB.Content, at date: Date, key: DurableLocalStateKey) async throws {
+        var receipt = try store.load(Receipt.self, for: key) ?? Receipt(content: content)
+        guard receipt.content == content else { throw TrackerPlaybackDeliveryError.unsupportedIdentity }
+        try await reportWatch(completedAt: date, startedAt: nil, receipt: &receipt, key: key)
+    }
+
     private func deliver(_ delivery: TrackerPlaybackDelivery) async throws {
         try delivery.sample.validate()
         let content = try Self.candidateContent(delivery.sample)
@@ -196,7 +227,7 @@ actor PublicMetaDBPlaybackReporter {
     }
 
     private func reportWatch(
-        completedAt: Date, startedAt: Date, receipt: inout Receipt, key: DurableLocalStateKey
+        completedAt: Date, startedAt: Date?, receipt: inout Receipt, key: DurableLocalStateKey
     ) async throws {
         guard receipt.confirmedWatchID == nil else { return }
         let history = try await readHistory(receipt.content)
@@ -204,13 +235,24 @@ actor PublicMetaDBPlaybackReporter {
             try confirmWatch(history, at: attempted, receipt: &receipt, key: key)
             return
         }
-        guard !history.contains(where: { $0.value.watchedAt.map { $0 >= startedAt } ?? false }) else {
-            throw TrackerPlaybackDeliveryError.remoteConflict
+        if let startedAt {
+            guard !history.contains(where: { $0.value.watchedAt.map { $0 >= startedAt } ?? false }) else {
+                throw TrackerPlaybackDeliveryError.remoteConflict
+            }
+        } else if !history.isEmpty {
+            // A manual flag is not another viewing. Never create a rewatch or clear a pause.
+            return
         }
         receipt.baselineWatchIDs = Set(history.map(\.id))
         receipt.watchAttemptedAt = completedAt
         try store.save(receipt, for: key)
-        do { _ = try await client.recordWatch(receipt.content, at: .known(completedAt)) }
+        do {
+            if startedAt == nil {
+                _ = try await client.backfillWatch(receipt.content, at: .known(completedAt))
+            } else {
+                _ = try await client.recordWatch(receipt.content, at: .known(completedAt))
+            }
+        }
         catch PublicMetaDB.Failure.uncertainWrite {
         } catch {
             receipt.watchAttemptedAt = nil

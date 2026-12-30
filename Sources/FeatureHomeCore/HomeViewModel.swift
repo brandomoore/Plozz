@@ -326,6 +326,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         var received: Set<HomeRowKind> = []
         var completed = false
         var matchedTrackerAuthority: UInt64?
+        var showingTrackerPreview = false
     }
 
     private let liveFeeds = LiveFeeds()
@@ -374,6 +375,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// that their complete live contents are still arriving.
     public private(set) var isRefreshing = false
     public private(set) var isRefreshingContinueWatching = false
+    package var isShowingTrackerPreview: Bool { liveFeeds.showingTrackerPreview }
     private var pendingLoadRows: Set<HomeRowKind> = []
     // An empty server pass can settle before the first tracker snapshot. Keep
     // its slot through the subsequent library match, not just the network read.
@@ -392,11 +394,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     public var pendingHeroFeeds: Set<HomeRowKind> {
         var pending = hasCompletedHomeLoad ? [] : Set(HomeRowKind.allCases).subtracting(liveFeeds.received)
         if awaitingTrackerRows { pending.insert(.continueWatching) }
+        if isShowingTrackerPreview { pending.remove(.continueWatching) }
         return pending
     }
     public private(set) var rowFailures: [HomeRowKind: AppError] = [:]
     public private(set) var continueWatchingDiagnostic: LibraryLoadDiagnostic?
-    public var hasLiveContinueWatching: Bool { hasReceivedLiveContent && !awaitingTrackerRows }
+    public var hasLiveContinueWatching: Bool { isShowingTrackerPreview || (hasReceivedLiveContent && !awaitingTrackerRows) }
     /// Diagnostic-only; a cold durable store is unknown until preparation finishes.
     public var hasPersistedSnapshot: Bool { cachedRows != nil }
     /// Whether a live aggregation has completed at least once in this session.
@@ -724,9 +727,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, !self.isInvalidated else { return }
+                self.cancelPendingLoad()
                 let retained = self.state.value
                 let needsReload = self.isLoading || self.hasCompletedHomeLoad || self.isShowingCachedSnapshot || retained != nil
-                self.cancelPendingLoad()
                 self.topShelfPublishTask?.cancel()
                 self.durableWatchlistSaveTask?.cancel()
                 self.heroPersistenceTask?.cancel()
@@ -877,6 +880,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// Settings/setup can pause the retained model without cancelling a valid
     /// load merely because SwiftUI re-hosted Home or pushed a detail page.
     public func cancelPendingLoad() {
+        discardTrackerPreview()
         historyRemovalTask?.cancel()
         loadGeneration &+= 1
         cancelPendingWatchlistLoad()
@@ -1083,6 +1087,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         historyRemovalTask?.cancel()
         liveHistoryPreviews = [:]
         defer {
+            discardTrackerPreview()
             // The view may be covered when settings change, so a discarded load
             // must arrange its own replacement instead of leaving loading rows.
             if canLoadContent, let loadingVisibility, loadingVisibility != currentVisibility() {
@@ -1167,6 +1172,19 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             guard canLoadContent, generation == loadGeneration, currentVisibility() == visibility else { return }
         }
         configuredAggregator.previousHistory = !trackerOnly && historyVisibility == visibility ? lastSourceHistory : [:]
+        if trackerOnly, accounts.count == 1, let account = accounts.first, onScreenContinueWatching.isEmpty {
+            let id = account.account.id
+            let info = accounts.sourceServerInfo()
+            let policy = self.policy
+            configuredAggregator.onLeadingTrackerItems = { [weak self] items in
+                let cards = HomeAggregator.mergedHistory(
+                    policy.curated(items).map { $0.taggingSource(id) }, origin: ContinueWatchingOrigin(),
+                    serverInfo: { info[$0] }, identitySources: { _ in [] }
+                )
+                await self?.receiveTrackerPreview(HomeAggregator.sortedByRecency(cards), generation: generation,
+                                                  visibility: visibility)
+            }
+        }
         let aggregator = configuredAggregator
         let identitySources = self.identitySources
         let policy = self.policy
@@ -1345,6 +1363,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             nextMDBListRefresh = nil
         }
         pendingLoadRows = []
+        liveFeeds.showingTrackerPreview = false
         settleTrackerRows()
         rowFailures = loadFailures
         continueWatchingDiagnostic = loadContinueWatchingDiagnostic
@@ -1557,6 +1576,37 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
     }
 
+    private func receiveTrackerPreview(
+        _ items: [MediaItem], generation: UInt64, visibility: HomeLibraryVisibility
+    ) async {
+        guard !items.isEmpty else { return }
+        let pending = await pendingWatchMutations()
+        let recency = await recentlyAppliedRecency()
+        guard !Task.isCancelled, canLoadContent, trackerOnly, generation == loadGeneration,
+              currentVisibility() == visibility, !publishedLoadRows.contains(.continueWatching),
+              state.value?.continueWatching.isEmpty != false else { return }
+        var content = state.value ?? Content()
+        content.continueWatching = Self.reconcileContinueWatching(items, pending: pending, appliedRecency: recency)
+        content.continueWatching = mutationsDuringLoad.reduce(content.continueWatching) {
+            applying($1, toContinueWatching: $0)
+        }
+        guard !content.continueWatching.isEmpty else { return }
+        // Keep the request in flight. Its final answer still owns failures, persistence and the full row.
+        liveFeeds.showingTrackerPreview = true
+        pendingLoadRows.remove(.continueWatching)
+        state = .loaded(content)
+        HandoffDiagnostics.emit("HOME_TRACKER preview=\(content.continueWatching.count)")
+    }
+
+    private func discardTrackerPreview() {
+        guard isShowingTrackerPreview else { return }
+        liveFeeds.showingTrackerPreview = false
+        if var content = state.value {
+            content.continueWatching = []
+            state = .loaded(content)
+        }
+    }
+
     private func receiveProgress(
         _ progress: HomeAggregator.Progress,
         generation: UInt64,
@@ -1595,6 +1645,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             }
             hasReceivedLiveContent = progress.failures[.continueWatching] == nil
                 || !progress.content.continueWatching.isEmpty
+            liveFeeds.showingTrackerPreview = false
             settleTrackerRows()
             isRefreshingContinueWatching = false
         }
@@ -1674,7 +1725,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 rawHasContent = !content.continueWatching.isEmpty
                 // Progress from another shelf must not expose cached resume
                 // targets that the first live answer can immediately replace.
-                hasVisibleCards = rawHasContent && hasReceivedLiveContent
+                hasVisibleCards = rawHasContent && (hasReceivedLiveContent || isShowingTrackerPreview)
             case .recentlyAdded:
                 rawHasContent = !content.latest.isEmpty
                     || content.recentlyAddedCandidates?.isEmpty == false

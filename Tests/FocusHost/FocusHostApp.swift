@@ -118,6 +118,8 @@ struct FocusHostApp: App {
                 DetailSelectionFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--live-content-refresh-fixture") {
                 LiveContentRefreshFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--live-watch-journey") {
+                LiveWatchJourneyFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--content-refresh-return-fixture") {
                 ContentRefreshReturnFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--live-root-fixture") {

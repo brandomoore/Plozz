@@ -6,6 +6,7 @@ can be the next episode waiting for you, not a lost resume point.
 ## Sub-features
 
 - `continue-history` See the active viewer's [Watch History](watch-history.md) across enabled libraries, most recent first.
+- `continue-trackers` Resume from tracker progress or find the next playable episode across matching libraries.
 - `continue-resume` Open details, resume directly or start over.
 - `continue-next` Include unstarted Next Up episodes or keep them in a separate row.
 - `continue-menu` Go to the movie or show from a card without starting playback.
@@ -52,6 +53,12 @@ For [Include Next Up](../../.github/skills/plozz-verification/continue-watching.
 use separate Resume and Next Up feeds. Turn it off and back on. The paused
 episode stays while an unstarted episode moves between the two enabled
 rows. Seeing the switch change alone doesn't prove that.
+
+With tracker-only history, pause a title found in two libraries on the
+same server. Refresh with one library slow. Verified cards can appear
+early. Check the final order, one card for the shared item, and the
+saved position after relaunch. Switch profiles and check it disappears
+for a viewer with no history.
 
 ## Gotchas
 

@@ -6,33 +6,52 @@ actor WetrakrHistoryReader {
     private let includesListStates: Bool
     private struct Cache {
         let connectionID: String
+        let disk: TrackerHistoryBaseline?
         let activity: WetrakrHistoryActivity
         let watches: [TrackerHistoryObservation]
         let count: Int
     }
     private var cache: Cache?
     private var reading = false
+    private var generation: UInt64 = 0
+    func invalidate(_ disk: TrackerHistoryBaseline?) {
+        generation &+= 1
+        cache = nil
+        disk?.remove()
+    }
 
     init(includesListStates: Bool = false) { self.includesListStates = includesListStates }
 
     func snapshot(
         client: WetrakrClient, accessToken: String, connectionID: String,
+        disk: TrackerHistoryBaseline? = nil,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerHistorySnapshot {
         try await validateScope()
         guard !reading else { throw TrackerHistoryError.stalePreview }
         reading = true
         defer { reading = false }
-        if cache?.connectionID != connectionID { cache = nil }
+        let disk = includesListStates ? nil : disk
+        if cache?.connectionID != connectionID || cache?.disk != disk { cache = nil }
+        let version = generation
+        let restore = cache == nil ? disk : nil
+        async let saved = restore?.load(String.self)
         let before: WetrakrHistoryActivity = try await read(
             client, accessToken: accessToken, path: "/sync/last_activities", validateScope: validateScope
         ).value
         var watches: [TrackerHistoryObservation]
         var watchCount: Int
+        let fetched: Bool
         if let cache, before.all != nil, cache.activity == before {
             watches = cache.watches
             watchCount = cache.count
+            fetched = false
+        } else if let stamp = before.all, let saved = await saved, saved.activity == stamp {
+            watches = saved.observations
+            watchCount = watches.count
+            fetched = false
         } else {
+            fetched = true
             watches = []
             watchCount = 0
             for target in ["movies", "episodes"] {
@@ -82,7 +101,12 @@ actor WetrakrHistoryReader {
         )
         try await validateScope()
         try Task.checkCancellation()
-        cache = Cache(connectionID: connectionID, activity: before, watches: watches, count: watchCount)
+        guard version == generation else { throw TrackerHistoryError.stalePreview }
+        if fetched, let disk {
+            if let stamp = before.all { disk.save(stamp, observations: watches) }
+            else { disk.remove() }
+        }
+        cache = Cache(connectionID: connectionID, disk: disk, activity: before, watches: watches, count: watchCount)
         return snapshot
     }
 
@@ -184,10 +208,19 @@ struct WetrakrHistoryRecord: Decodable, Sendable {
     let unknownDate: Bool?
     let playback: Playback?
     let status: String?
+    private let progress: Double?
+    private let runtime: Double?
+    private let trackedAt: String?
     enum CodingKeys: String, CodingKey {
         case id, type, ids, playback, status, showID = "show_id", showIDs = "show_ids"
         case season = "season_number", episode = "number", playID = "play_id"
         case watchedAt = "watched_at", unknownDate = "watched_at_unknown"
+        case progress = "progress_percent", runtime = "runtime_seconds", trackedAt = "tracked_at"
+    }
+
+    private var compactPlayback: Playback? {
+        guard let status, let progress, let trackedAt else { return nil }
+        return Playback(status: status, progress: progress, runtime: runtime, trackedAt: trackedAt)
     }
 
     func observation(
@@ -204,7 +237,7 @@ struct WetrakrHistoryRecord: Decodable, Sendable {
             fact = .listState(listState)
             recordID = "state/\(type)/\(id)"
         } else if isPlayback {
-            guard let playback, ["playing", "paused"].contains(playback.status),
+            guard let playback = playback ?? compactPlayback, ["playing", "paused"].contains(playback.status),
                   playback.progress.isFinite, (0...100).contains(playback.progress),
                   playback.runtime.map({ $0.isFinite && $0 > 0 }) ?? true else {
                 throw TrackerHistoryError.invalidObservation

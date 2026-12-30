@@ -19,6 +19,10 @@ quota blocks requests until at least the next US Eastern midnight.
 
 ## History
 
+Check live activity before reusing a complete snapshot after relaunch.
+Tracker-only unwatch is limited to exact original TV episodes, not mapped
+anime or rewatches. Removing a movie would also remove its list entry.
+
 Use the previous activity's exact `all` value as `date_from`. If either
 the old or new `all` is null, read in full. Simkl does not paginate
 `/sync/all-items`. On `max_items`, split by status and require every part.

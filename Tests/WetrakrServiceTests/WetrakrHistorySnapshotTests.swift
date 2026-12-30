@@ -37,12 +37,96 @@ final class WetrakrHistorySnapshotTests: XCTestCase {
     }
 
     private func snapshot(
-        _ http: any HTTPClient, reader: WetrakrHistoryReader = WetrakrHistoryReader(), connection: String = "connection"
+        _ http: any HTTPClient, reader: WetrakrHistoryReader = WetrakrHistoryReader(), connection: String = "connection",
+        disk: TrackerHistoryBaseline? = nil
     ) async throws -> TrackerHistorySnapshot {
         try await reader.snapshot(
             client: .init(config: .init(clientID: "history-fixture"), http: http, gate: .init()),
-            accessToken: "fixture", connectionID: connection, validateScope: {}
+            accessToken: "fixture", connectionID: connection, disk: disk, validateScope: {}
         )
+    }
+
+    func testRelaunchRechecksActivityAndPlayingWithoutDownloadingWatches() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = try XCTUnwrap(TrackerHistoryBaseline(directory: directory, tracker: "wetrakr", namespace: "one",
+                                                       grant: "grant", admission: "active"))
+        let first = try await snapshot(http(history: "[\(watch()),\(watch("second", unknown: true))]", count: 2), disk: disk)
+        let reopened = http()
+        let reader = WetrakrHistoryReader()
+        let next = try await snapshot(reopened, reader: reader, connection: "new", disk: disk)
+        XCTAssertEqual(next.observations, first.observations)
+        XCTAssertEqual(next.connectionID, "new")
+        XCTAssertEqual(reopened.sentPaths, ["/sync/last_activities", "/sync/tracking/playing/movies",
+                                            "/sync/tracking/playing/episodes", "/sync/last_activities"])
+        let other = TrackerHistoryBaseline(directory: directory, tracker: "wetrakr", namespace: "two",
+                                           grant: "grant", admission: "active")
+        let switched = try await snapshot(http(), reader: reader, connection: "new", disk: other)
+        XCTAssertTrue(switched.observations.isEmpty)
+        await reader.invalidate(disk)
+        let afterRemoval = try await snapshot(http(), disk: disk)
+        XCTAssertTrue(afterRemoval.observations.isEmpty)
+    }
+
+    func testInvalidationDuringReadCannotRepopulateDisk() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = TrackerHistoryBaseline(directory: directory, tracker: "wetrakr", namespace: nil,
+                                          grant: "grant", admission: "active")
+        let reader = WetrakrHistoryReader()
+        let transport = http(history: "[\(watch())]", count: 1)
+        do {
+            _ = try await reader.snapshot(
+                client: .init(config: .init(clientID: "history-fixture"), http: transport, gate: .init()),
+                accessToken: "fixture", connectionID: "one", disk: disk
+            ) {
+                if transport.sentPaths.contains("/sync/tracking/playing/episodes") {
+                    await reader.invalidate(disk)
+                }
+            }
+            XCTFail("An older read must not replace a removal")
+        } catch TrackerHistoryError.stalePreview {}
+        let fresh = try await snapshot(http(), disk: disk)
+        XCTAssertTrue(fresh.observations.isEmpty)
+    }
+
+    func testCorruptDiskHistoryRequiresCompleteRead() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = TrackerHistoryBaseline(directory: directory, tracker: "wetrakr", namespace: nil,
+                                          grant: "grant", admission: "active")
+        _ = try await snapshot(http(history: "[\(watch())]", count: 1), disk: disk)
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        try Data("broken".utf8).write(to: file)
+        let fresh = http()
+        let recovered = try await snapshot(fresh, disk: disk)
+        XCTAssertTrue(recovered.observations.isEmpty)
+        XCTAssertTrue(fresh.sentPaths.contains(episodes))
+    }
+
+    @MainActor
+    func testUnwatchSendsOnlyExactPlayIDsAndRejectsPartialAcknowledgement() async throws {
+        let http = http(history: "[\(watch()),\(watch("play-2"))]", count: 2)
+        let store = InMemoryTrackerTokenStore(tokens: .init(
+            accessToken: "fixture", refreshToken: "refresh", expiresAt: .distantFuture, accountIdentity: "grant"
+        ))
+        let service = WetrakrService(config: .init(clientID: "history-fixture"), http: http, tokenStore: store, coordinator: .init())
+        await service.setActiveProfile(namespace: nil)
+        let snapshot = try await service.historySnapshot(expectedConnectionID: XCTUnwrap(service.historyConnectionID))
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "550"])
+        http.stub(pathSuffix: "/sync/tracklogs/remove", json: #"{"deleted":1,"not_found":["play-2"]}"#)
+        do {
+            try await service.removeWatches(snapshot.observations, for: movie) {}
+            XCTFail("Partial removal was accepted")
+        } catch AppError.invalidResponse {}
+        XCTAssertEqual(http.sent.last?.json?["ids"] as? [String], ["play-1", "play-2"])
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/sync/tracklogs/remove" }.count, 1)
+        http.stub(pathSuffix: "/sync/tracklogs/remove", json: #"{"deleted":1}"#)
+        do {
+            try await service.removeWatches(snapshot.observations, for: movie) {}
+            XCTFail("Missing not_found must not excuse a short deletion count")
+        } catch AppError.invalidResponse {}
+        try await service.removeWatches([snapshot.observations[0]], for: movie) {}
     }
 
     func testCompleteReadIsGETOnlyAndPreservesRewatchesAndUnknownDates() async throws {
@@ -60,6 +144,13 @@ final class WetrakrHistorySnapshotTests: XCTestCase {
             XCTAssertEqual(request.queryItems.first { $0.name == "limit" }?.value, "5000")
             XCTAssertNil(request.queryItems.first { $0.name == "page" })
         }
+    }
+
+    func testWatchDatesKeepOffsetAndFractionalPrecision() throws {
+        let whole = try WetrakrDate.parse("2026-10-24T12:00:00Z")
+        let fractional = try WetrakrDate.parse("2026-10-24T14:00:00.125+02:00")
+        XCTAssertEqual(fractional.timeIntervalSince(whole), 0.125, accuracy: 0.0001)
+        XCTAssertThrowsError(try WetrakrDate.parse("2026-10-24"))
     }
 
     func testOpaqueCursorMustExhaustWithTheExactAdvertisedCount() async throws {
@@ -120,6 +211,27 @@ final class WetrakrHistorySnapshotTests: XCTestCase {
                 ? .pausedPercentage(percent: percent, updatedAt: date)
                 : .resumePercentage(percent: percent, updatedAt: date)))
         }
+    }
+
+    func testCompactPlayingListsKeepWatchesAndResolveFlatMovieAndEpisodeProgress() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/sync/last_activities", json: #"{"all":"\#(date)"}"#)
+        http.stub(pathSuffix: movies, json: "[\(watch())]", headers: headers(1))
+        http.stub(pathSuffix: episodes, json: "[]", headers: headers())
+        http.stub(pathSuffix: "/sync/tracking/playing/movies", json: """
+            [{"id":2,"type":"movie","ids":{"tmdb":42},"status":"paused","tracked_at":"\(date)","progress_percent":12}]
+            """, headers: headers(1))
+        http.stub(pathSuffix: "/sync/tracking/playing/episodes", json: """
+            [{"id":3,"type":"episode","show_id":4,"season_number":1,"number":2,
+              "status":"paused","tracked_at":"\(date)","progress_percent":25,"runtime_seconds":1200}]
+            """, headers: headers(1))
+
+        let result = try await snapshot(http)
+        let timestamp = try WetrakrDate.parse(date)
+        XCTAssertEqual(result.observations.map(\.fact), [
+            .watched(at: timestamp), .pausedPercentage(percent: 12, updatedAt: timestamp),
+            .resume(seconds: 300, runtime: 1200, updatedAt: timestamp)
+        ])
     }
 
     func testPlayingListsAreReadCompletelyAndRefreshedEvenWhenActivitiesMatch() async throws {
@@ -200,7 +312,11 @@ final class WetrakrHistorySnapshotTests: XCTestCase {
             do { _ = try await snapshot(http(history: "[\(record)]", count: 1)); XCTFail("Malformed row") }
             catch { XCTAssertTrue(error is TrackerHistoryError || error is AppError) }
         }
-        for json in [progress(-1), progress(101), progress(runtime: "0"), progress(status: "unknown")] {
+        for json in [
+            progress(-1), progress(101), progress(runtime: "0"), progress(status: "unknown"),
+            #"{"id":1,"type":"movie","status":"paused","tracked_at":"\#(date)"}"#,
+            #"{"id":1,"type":"movie","status":"paused","tracked_at":"\#(date)","progress_percent":101}"#
+        ] {
             do {
                 let row = try JSONDecoder().decode(WetrakrHistoryRecord.self, from: Data(json.utf8))
                 _ = try row.observation(target: "movies", playback: true)

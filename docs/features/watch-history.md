@@ -41,6 +41,9 @@ titles. Mute playback. Check each service separately before combining them.
   server stayed unchanged and verify the tracker write where supported.
 - **AniList, MyAnimeList:** Use a verified anime episode match. Check watched
   episodes and the next suggestion, not a made-up timestamp.
+- **Manual edits:** Mark a matched episode watched with two trackers enabled.
+  Check each tracker separately. Where **Mark as Unwatched** is available,
+  undo it and verify unrelated plays and other profiles stay untouched.
 - **Switch back:** Turn tracker-only history off. Server history and the
   prior **Sync across servers** choice should return without copying
   tracker-only plays to the server.
@@ -59,3 +62,5 @@ titles. Mute playback. Check each service separately before combining them.
   and tracker set on this device until newer playback. Only a matching
   Trakt pause is removed remotely. Other cards and watched history should
   stay intact, and a failed removal should allow retry.
+- Tracker-only unwatch needs a verified match and support from the
+  affected services. A list count alone can’t identify a play to remove.

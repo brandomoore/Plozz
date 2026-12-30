@@ -18,11 +18,12 @@ final class AniListHistorySnapshotTests: XCTestCase {
         """
     }
 
-    private func page(_ rows: [String], number: Int = 1, next: Bool = false, owner: Int = 7) -> String {
-        """
-        {"data":{"Viewer":{"id":\(owner)},"Page":{
-         "pageInfo":{"currentPage":\(number),"perPage":50,"hasNextPage":\(next),"total":-42},
-         "mediaList":[\(rows.joined(separator: ","))]}}}
+    private func page(_ rows: [String], next: Bool = false, owner: Int = 7,
+                      collectionOwner: Int = 7, extra: [String] = []) -> String {
+        let groups = [rows, extra].map { #"{"entries":[\#($0.joined(separator: ","))]}"# }
+        return """
+        {"data":{"Viewer":{"id":\(owner)},"MediaListCollection":{
+          "user":{"id":\(collectionOwner)},"hasNextChunk":\(next),"lists":[\(groups.joined(separator: ","))]}}}
         """
     }
 
@@ -41,18 +42,18 @@ final class AniListHistorySnapshotTests: XCTestCase {
     }
 
     func testQueriesExhaustPagesWithoutRelyingOnTotalAndPreserveListFacts() async throws {
-        let rows = (51...100).reversed().map { entry($0) }
-        let http = http([page(rows, next: true), page([entry(50)], number: 2)])
+        let rows = (51...550).reversed().map { entry($0) }
+        let http = http([page(rows, next: true), page([entry(50)])])
         let result = try await snapshot(HistoryHTTP(http: http))
         XCTAssertEqual(result.trackerID, "anilist")
         XCTAssertEqual(result.connectionID, "connection")
-        XCTAssertEqual(result.observations.count, 51)
+        XCTAssertEqual(result.observations.count, 501)
         let first = try XCTUnwrap(result.observations.first)
-        XCTAssertEqual(first.recordID, "list/1100")
+        XCTAssertEqual(first.recordID, "list/1550")
         XCTAssertEqual(first.sourceTitle, "Fixture title")
         XCTAssertEqual(first.kind, .movie)
         XCTAssertEqual(first.identities, [
-            .external(source: "anilist", value: "100"), .external(source: "myanimelist", value: "2100")
+            .external(source: "anilist", value: "550"), .external(source: "myanimelist", value: "2550")
         ])
         XCTAssertEqual(first.fact, .animeList(try .init(
             status: .completed, episodesWatched: 1, repeats: 2, score: 8.5,
@@ -66,7 +67,7 @@ final class AniListHistorySnapshotTests: XCTestCase {
             XCTAssertFalse(query.contains("status: PLANNING"))
             XCTAssertFalse(query.contains("total"))
             let variables = try XCTUnwrap(sent.json?["variables"] as? [String: Int])
-            XCTAssertEqual(variables, ["userId": 7, "page": index + 1])
+            XCTAssertEqual(variables, ["userId": 7, "chunk": index + 1])
         }
     }
 
@@ -121,10 +122,10 @@ final class AniListHistorySnapshotTests: XCTestCase {
 
     func testMissingNullOrPartialDataNeverPublishesASnapshot() async {
         for response in [
-            "{}", #"{"data":null}"#, #"{"data":{"Viewer":{"id":7},"Page":null}}"#,
-            page([entry()]).replacingOccurrences(of: #""hasNextPage":false"#, with: #""hasNextPage":null"#),
-            page([entry()]).replacingOccurrences(of: #""perPage":50"#, with: #""perPage":25"#),
-            page([entry()]).replacingOccurrences(of: #""mediaList":["#, with: #""mediaList":[null,"#),
+            "{}", #"{"data":null}"#, #"{"data":{"Viewer":{"id":7},"MediaListCollection":null}}"#,
+            page([entry()]).replacingOccurrences(of: #""hasNextChunk":false"#, with: #""hasNextChunk":null"#),
+            page([entry()]).replacingOccurrences(of: #""lists":["#, with: #""lists":[null,"#),
+            page([entry()]).replacingOccurrences(of: #""entries":["#, with: #""entries":[null,"#),
             #"{"data":{"Viewer":{"id":7}},"errors":[{"message":"private remote error","status":500}]}"#
         ] {
             do { _ = try await snapshot(http([response])); XCTFail("Partial response accepted") }
@@ -152,9 +153,9 @@ final class AniListHistorySnapshotTests: XCTestCase {
 
     func testOwnerChangeAndBrokenPaginationStopBeforeMoreReads() async {
         for response in [
-            page([entry()], owner: 8), page([entry()], number: 2),
+            page([entry()], owner: 8), page([entry()], collectionOwner: 8),
             page([entry()], next: true), page([entry(), entry()]),
-            page([entry(99), entry(100)]), page((1...51).reversed().map { entry($0) })
+            page([entry()], extra: [entry(progress: "2")]), page((1...501).reversed().map { entry($0) })
         ] {
             let http = http([response])
             do { _ = try await snapshot(http); XCTFail("Broken page accepted") }
@@ -162,8 +163,8 @@ final class AniListHistorySnapshotTests: XCTestCase {
             XCTAssertEqual(http.sent.count, 2)
         }
 
-        let first = page((51...100).reversed().map { entry($0) }, next: true)
-        for last in [page([entry(100)], number: 2), page([entry(50)], number: 1)] {
+        let first = page((51...550).reversed().map { entry($0) }, next: true)
+        for last in [page([entry(100)]), page([entry(551)])] {
             let http = http([first, last])
             do { _ = try await snapshot(http); XCTFail("Repeated page accepted") }
             catch { XCTAssertEqual(error as? TrackerHistoryError, .incompleteSnapshot) }
@@ -184,12 +185,27 @@ final class AniListHistorySnapshotTests: XCTestCase {
         }
     }
 
-    func testNonExhaustingHistoryStopsAtOneThousandFullPages() async {
-        let http = NonExhaustingHTTP()
+    func testGroupedEntriesRetainCustomOnlyTitlesAndMergeIdenticalEvidence() async throws {
+        let result = try await snapshot(http([page([entry(4), entry(2)], extra: [entry(4), entry(3)])]))
+        XCTAssertEqual(result.observations.map(\.recordID), ["list/1004", "list/1003", "list/1002"])
+    }
+
+    func testLargeListsExhaustBothEmptyAndPartialFinalChunks() async throws {
+        for count in [5_000, 5_023] {
+            let http = PagedHTTP(total: count)
+            let result = try await snapshot(http)
+            XCTAssertEqual(result.observations.map(\.recordID), (1...count).reversed().map { "list/\($0)" })
+            let pages = await http.pages
+            XCTAssertEqual(pages, 11)
+        }
+    }
+
+    func testHistoryRejectsMoreThanFiftyThousandEntries() async {
+        let http = PagedHTTP(total: 50_001)
         do { _ = try await snapshot(http); XCTFail("Unbounded pagination") }
         catch { XCTAssertEqual(error as? TrackerHistoryError, .incompleteSnapshot) }
         let pages = await http.pages
-        XCTAssertEqual(pages, 1000)
+        XCTAssertEqual(pages, 101)
     }
 
     func testScopeCheckRunsBeforeDispatchAndAfterEachResponse() async {
@@ -221,6 +237,28 @@ final class AniListHistorySnapshotTests: XCTestCase {
         http.stub(pathSuffix: "", json: String(repeating: " ", count: 8 * 1_024 * 1_024 + 1))
         do { _ = try await snapshot(http); XCTFail("Oversized response accepted") }
         catch { XCTAssertEqual(error as? TrackerHistoryError, .incompleteSnapshot) }
+    }
+
+    @MainActor
+    func testConnectedViewerSkipsRedundantQueryButRechecksEvenAnEmptyPage() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "", json: #"{"data":{"Viewer":{"id":7,"name":"fixture"}}}"#)
+        http.stub(pathSuffix: "", json: page([entry()]))
+        http.stub(pathSuffix: "", json: page([], owner: 8))
+        let service = AniListService(
+            config: .init(clientID: "fixture", clientSecret: "fixture"), http: http,
+            tokenStore: InMemoryAniListTokenStore(tokens: .init(accessToken: "fixture"))
+        )
+        await service.refreshStatus()
+        let connection = try XCTUnwrap(service.historyConnectionID)
+        let snapshot = try await service.historySnapshot(expectedConnectionID: connection)
+        XCTAssertEqual(snapshot.observations.map(\.recordID), ["list/1100"])
+        XCTAssertEqual(http.sent.count, 2)
+        XCTAssertEqual((http.sent.last?.json?["variables"] as? [String: Int])?["userId"], 7)
+        do {
+            _ = try await service.historySnapshot(expectedConnectionID: connection)
+            XCTFail("The page belongs to a different viewer")
+        } catch TrackerHistoryError.scopeChanged {}
     }
 
     @MainActor
@@ -374,26 +412,33 @@ final class AniListHistorySnapshotTests: XCTestCase {
         }
     }
 
-    private actor NonExhaustingHTTP: HTTPClient {
-            private(set) var pages = 0
-            func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
-                let json = try XCTUnwrap(endpoint.body)
-                let request = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
-                let variables = try XCTUnwrap(request["variables"] as? [String: Any])
-                let body: String
-                if let page = variables["page"] as? Int {
-                    pages += 1
-                    let rows = (0..<50).map { index in
-                        let id = 50_001 - (page - 1) * 50 - index
-                        return #"{"id":\#(id),"userId":7,"mediaId":\#(id),"media":{"id":\#(id),"type":"ANIME"}}"#
-                    }.joined(separator: ",")
-                    body = """
-                    {"data":{"Viewer":{"id":7},"Page":{
-                    "pageInfo":{"currentPage":\(page),"perPage":50,"hasNextPage":true},"mediaList":[\(rows)]}}}
-                    """
-                } else { body = #"{"data":{"Viewer":{"id":7}}}"# }
-                return (Data(body.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    private actor PagedHTTP: HTTPClient {
+        let total: Int
+        private(set) var pages = 0
+        init(total: Int) { self.total = total }
+
+        func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+            let json = try XCTUnwrap(endpoint.body)
+            let request = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
+            let variables = try XCTUnwrap(request["variables"] as? [String: Any])
+            let query = try XCTUnwrap(request["query"] as? String)
+            var fields = [#""Viewer":{"id":7}"#]
+            if let chunk = variables["chunk"] as? Int {
+                XCTAssertTrue(query.contains("perChunk: 500"))
+                pages += 1
+                XCTAssertEqual(chunk, pages)
+                let remaining = max(0, total - (chunk - 1) * 500)
+                let rows = (0..<min(remaining, 500)).map { index in
+                    let id = remaining - index
+                    return #"{"id":\#(id),"userId":7,"mediaId":\#(id),"media":{"id":\#(id),"type":"ANIME"}}"#
+                }.joined(separator: ",")
+                fields.append("""
+                "MediaListCollection":{"user":{"id":7},"hasNextChunk":\(remaining >= 500),"lists":[{"entries":[\(rows)]}]}
+                """)
             }
+            let body = #"{"data":{\#(fields.joined(separator: ","))}}"#
+            return (Data(body.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
     }
 
     private struct HistoryHTTP: HTTPClient {

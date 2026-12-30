@@ -29,6 +29,13 @@ public final class MDBListService: TrackerHistorySyncReading {
     @ObservationIgnored public var resolveTrackingEpisode: (@MainActor @Sendable (Int, Int, Int) async throws -> MediaItem?)?
     @ObservationIgnored var watchlistCache: MDBListWatchlistDestination?
     @ObservationIgnored let historyReader = MDBListHistoryReader()
+    @ObservationIgnored fileprivate var historyDirectory: URL?
+
+    var historyBaseline: TrackerHistoryBaseline? {
+        .init(directory: historyDirectory, tracker: historySyncTrackerID, namespace: namespace,
+              grant: connectionID, admission: trackingAdmissionID)
+    }
+
     @ObservationIgnored private(set) var publicFeeds: MDBListPublicFeeds
     @ObservationIgnored private let auth: MDBListAuthService
     @ObservationIgnored private let tokenStore: any TrackerTokenStoring
@@ -125,8 +132,10 @@ public final class MDBListService: TrackerHistorySyncReading {
 
     private func setEnabled(_ enabled: Bool, for activation: TrackerActivationStore) {
         guard let id = connectionID, enabled != (activation.observedAdmission(for: id) != nil) else { return }
+        let previous = activation === tracking && !enabled ? historyBaseline : nil
         do {
             try activation.setEnabled(enabled, for: id)
+            previous?.remove()
             if activation === watchlist { watchlistCache = nil }
             onConnectionChanged?()
         } catch {
@@ -402,6 +411,7 @@ public final class MDBListService: TrackerHistorySyncReading {
         disconnecting = true
         let store = tokenStore.snapshot()
         let id = connectionID
+        let baseline = historyBaseline
         invalidate()
         let version = generation.current
         defer { if generation.current == version { disconnecting = false } }
@@ -414,6 +424,7 @@ public final class MDBListService: TrackerHistorySyncReading {
             }
             try onHistorySyncDisconnect?()
             let tokens = try await coordinator.disconnect(store: store)
+            await historyReader.invalidate(baseline)
             guard generation.current == version else { return }
             if let tokens {
                 do { try await auth.revoke(tokens) }
@@ -476,10 +487,12 @@ public enum MDBListServiceFactory {
         config: MDBListConfig = .resolved(), http: any HTTPClient = URLSessionHTTPClient(session: .plozzSignIn),
         tokenStore: (any TrackerTokenStoring)? = nil, namespace: String? = nil
     ) -> MDBListService {
-        MDBListService(
+        let service = MDBListService(
             config: config, http: http,
             tokenStore: tokenStore ?? KeychainTrackerTokenStore(account: "mdblist.oauth", namespace: namespace),
             namespace: namespace
         )
+        service.historyDirectory = TrackerHistoryBaseline.appDirectory
+        return service
     }
 }

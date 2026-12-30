@@ -29,6 +29,8 @@ page and trim locally. For two or three alphanumeric characters, `q` matches
 exact titles only. Supplement it with a bounded `title contains` query.
 
 An episode's content ID can encode its series ID, not its own external ID.
+For tracker matches, use the series IDs carried from detail, never the
+season's own TMDb ID.
 Explicit IDs win. Personal collections use `user_collection` and do not
 establish library membership. Keep them distinct from `library_collection`.
 

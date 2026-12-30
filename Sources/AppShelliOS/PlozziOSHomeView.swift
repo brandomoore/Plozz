@@ -903,6 +903,7 @@ struct PlozziOSHomeView: View {
             scopeID: ObjectIdentifier(viewModel),
             seerRevision: appModel.seerService.connectionRevision,
             isPreparingHome: isPreparingHome,
+            isShowingTrackerPreview: viewModel.isShowingTrackerPreview,
             loadingRows: loadingRows,
             pendingHeroFeeds: viewModel.pendingHeroFeeds
         )

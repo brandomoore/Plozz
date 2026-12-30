@@ -37,6 +37,14 @@ public final class AniListService: TrackerHistorySyncReading {
     @ObservationIgnored private let http: HTTPClient
     @ObservationIgnored private var pendingSession: String?
     @ObservationIgnored private var profileGeneration: UInt64 = 0
+    @ObservationIgnored private var historyViewer: AnimeListViewer?
+
+    private func connected(_ user: AniListUser, tokens: AniListTokens) {
+        phase = .connected(username: user.name)
+        historyViewer = historyConnectionID.map {
+            AnimeListViewer(id: user.id, connectionID: $0, accessToken: tokens.accessToken)
+        }
+    }
 
     /// The universal watchlist's AniList destination — anime series only, and
     /// `nil` when AniList is not configured in this build.
@@ -87,15 +95,23 @@ public final class AniListService: TrackerHistorySyncReading {
     }
 
     public func historySnapshot(expectedConnectionID: String) async throws -> TrackerHistorySnapshot {
+        guard let tokens = tokenStore.load() else { throw TrackerHistoryError.scopeChanged }
+        let admission = historyActivationID
         let current: @MainActor @Sendable () throws -> Void = { [weak self] in
             try Task.checkCancellation()
-            guard self?.historyConnectionID == expectedConnectionID else { throw TrackerHistoryError.scopeChanged }
+            guard self?.historyConnectionID == expectedConnectionID, self?.tokenStore.load() == tokens,
+                  self?.historyActivationID == admission else {
+                throw TrackerHistoryError.scopeChanged
+            }
         }
         try current()
-        guard let access = tokenStore.load()?.accessToken else { throw AppError.unauthorized }
-        return try await AniListClient(config: config, http: http).historySnapshot(
-            accessToken: access, connectionID: expectedConnectionID, validateScope: { try await current() }
+        let snapshot = try await AniListClient(config: config, http: http).historySnapshot(
+            accessToken: tokens.accessToken, connectionID: expectedConnectionID,
+            viewerID: historyViewer?.id(for: expectedConnectionID, accessToken: tokens.accessToken),
+            validateScope: { try await current() }
         )
+        try current()
+        return snapshot
     }
 
     public func makeHistoryExportSession(
@@ -159,7 +175,7 @@ public final class AniListService: TrackerHistorySyncReading {
         do {
             let user = try await client.viewer(accessToken: tokens.accessToken)
             guard generation == profileGeneration, tokenStore.load() == tokens else { return }
-            phase = .connected(username: user.name)
+            connected(user, tokens: tokens)
         } catch {
             guard generation == profileGeneration, tokenStore.load() == tokens else { return }
             // A network blip is not evidence the token is bad; only the
@@ -225,7 +241,7 @@ public final class AniListService: TrackerHistorySyncReading {
                 return
             }
             pendingSession = nil
-            phase = .connected(username: user.name)
+            connected(user, tokens: tokens)
         } catch {
             guard generation == profileGeneration else { return }
             phase = .error("Invalid or expired code — please try again")
@@ -253,6 +269,7 @@ public final class AniListService: TrackerHistorySyncReading {
     }
 
     private func clearConnection() {
+        historyViewer = nil
         do {
             try onHistorySyncDisconnect?()
             try tokenStore.clear()

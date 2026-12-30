@@ -28,7 +28,8 @@ but does not prove the summary fits one page, read the category instead.
 Refresh changed playback lists in full. There is no pause deletion cursor.
 
 History and playback pages require pagination headers, unique record IDs
-and stable activity timestamps. Discard filtered results when totals change.
+and stable activity timestamps. If filtered pages overlap or totals change,
+discard them and try the complete list once.
 Page one of the full history can reflect a new watch before later pages do.
 The last page can also correct the total downward. Never append a stale page.
 Verify the count and known IDs with independent date ranges. Overlap by one
@@ -38,6 +39,10 @@ that overlap. This recovery is not for playback or export.
 Trakt stores dropped shows in `/users/hidden/dropped`, not the watchlist.
 
 ## Playback and historical writes
+
+For unwatch, verify every matching play again, then remove only those
+history IDs. A later play can keep the title watched. After a write,
+retry a delayed activity read, never the write itself.
 
 A scrobble stop at 80% can record a watch. A scrobble 409 means the play
 was already recorded, possibly by another client. Do not retry an accepted

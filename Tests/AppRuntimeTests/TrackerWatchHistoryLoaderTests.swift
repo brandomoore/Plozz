@@ -12,7 +12,7 @@ import TraktService
 
 @MainActor
 final class TrackerWatchHistoryLoaderTests: XCTestCase {
-    @Observable fileprivate final class Reader: TrackerHistorySyncReading {
+    @Observable fileprivate final class Reader: TrackerWatchRemoving {
         let historySyncTrackerID: String
         let historySyncNamespace: String? = "p"
         var historyActivationID: String? = "active"
@@ -24,13 +24,35 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         var episode: Int?
         var progress: Int?
         var limited = false
+        var beforeRead: (() async -> Void)?
+        var watches: [TrackerHistoryObservation]?
+        var supportsRemoval = false
+        var removals: [String] = []
+        var afterRemoval: (() -> Void)?
+
+        func canRemoveWatches(_ records: [TrackerHistoryObservation], for item: MediaItem) -> Bool {
+            supportsRemoval
+        }
+
+        func removeWatches(_ records: [TrackerHistoryObservation], for item: MediaItem,
+                           validate: @escaping @MainActor @Sendable () throws -> Void) async throws {
+            try validate()
+            removals += records.map(\.recordID)
+            watches?.removeAll { records.contains($0) }
+            afterRemoval?()
+        }
 
         init(_ name: String) { historySyncTrackerID = name }
         func setTrackerEnabled(_ enabled: Bool) { historyActivationID = enabled ? "active" : nil }
         func historySnapshot(expectedConnectionID: String) async throws -> TrackerHistorySnapshot {
             attempts += 1
+            await beforeRead?()
             if limited { throw AppError.rateLimited(retryAfter: 60) }
             guard !fails else { throw TrackerHistoryError.incompleteSnapshot }
+            if let watches {
+                return try .init(trackerID: historySyncTrackerID, connectionID: expectedConnectionID,
+                                 observations: watches, expectedCount: watches.count)
+            }
             if let progress {
                 let fact = try TrackerAnimeListProgress(status: .watching, episodesWatched: progress,
                                                         repeats: nil, score: nil, updatedAt: Date(timeIntervalSince1970: 12))
@@ -64,6 +86,238 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
 
     private enum WaitError: Error { case timedOut }
 
+    func testUnwatchRequiresEveryContributorAndRechecksBeforeAnyDeletion() async throws {
+        let a = Reader("trakt"), b = Reader("wetrakr"), other = Reader("simkl")
+        let item = MediaItem(id: "movie", title: "Movie", kind: .movie, isPlayed: true, providerIDs: ["Tmdb": "11"])
+        func watch(_ id: String) throws -> TrackerHistoryObservation {
+            try .init(recordID: id, kind: .movie, identities: [.external(source: "tmdb", value: "11")],
+                      fact: .watched(at: Date(timeIntervalSince1970: 100)))
+        }
+        a.watches = try [watch("one"), watch("two")]
+        b.watches = try [watch("one")]
+        a.supportsRemoval = true
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [a, b, other]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { !history.preparingSnapshot }
+        XCTAssertNil(history.unwatchAction(for: item))
+        b.supportsRemoval = true
+        let remove = try XCTUnwrap(history.unwatchAction(for: item))
+        other.watches = try [watch("late")]
+        do { try await remove(); XCTFail("An unsupported tracker acquired a play") }
+        catch TrackerHistoryError.stalePreview {}
+        XCTAssertTrue(a.removals.isEmpty && b.removals.isEmpty)
+        other.watches = []
+        try await wait { a.attempts >= 3 && history.unwatchAction(for: item) != nil }
+        let revoked = try XCTUnwrap(history.unwatchAction(for: item) {
+            if a.attempts >= 4 { throw AppError.accessRestricted }
+        })
+        do { try await revoked(); XCTFail("Source authorization changed during the reread") }
+        catch AppError.accessRestricted {}
+        XCTAssertTrue(a.removals.isEmpty && b.removals.isEmpty)
+        try await wait { a.attempts >= 5 && history.unwatchAction(for: item) != nil }
+        try await XCTUnwrap(history.unwatchAction(for: item))()
+        try await wait { !history.project(item).isPlayed }
+        XCTAssertEqual(a.removals, ["one", "two"])
+        XCTAssertEqual(b.removals, ["one"])
+        XCTAssertTrue(other.removals.isEmpty)
+        XCTAssertNil(history.unwatchAction(for: item))
+    }
+
+    func testSeasonUnwatchPreflightsTheWholeSelectionAndPreservesOtherSeasons() async throws {
+        let a = Reader("trakt"), b = Reader("wetrakr")
+        func watch(_ number: Int, season: Int = 1) throws -> TrackerHistoryObservation {
+            let key = "s\(season)e\(number)"
+            return try .init(recordID: key, kind: .episode,
+                             identities: [.external(source: "series-tvdb:\(key)", value: "11")],
+                             season: season, episode: number, episodeOrdering: .aired, fact: .watched(at: nil))
+        }
+        let season = MediaItem(id: "first", title: "First", kind: .season, seasonNumber: 1,
+                               seriesID: "show", sourceAccountID: "viewer")
+        var episodes = (1...3).map {
+            MediaItem(id: "e\($0)", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: $0,
+                      episodeOrdering: .aired, seriesID: "show", seasonID: "first",
+                      providerIDs: ["SeriesTvdb": "11"], sourceAccountID: "viewer")
+        }
+        let adjacent = try watch(1, season: 2)
+        a.watches = try [watch(1), watch(2), adjacent]
+        b.watches = try [watch(2)]
+        a.supportsRemoval = true
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [a, b]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { !history.preparingSnapshot }
+        XCTAssertNil(history.unwatchAction(for: season, seasonEpisodes: episodes))
+        b.supportsRemoval = true
+        XCTAssertNil(history.unwatchAction(for: season))
+        episodes[1].sourceAccountID = "other"
+        XCTAssertNil(history.unwatchAction(for: season, seasonEpisodes: episodes))
+        episodes[1].sourceAccountID = "viewer"
+        let stale = try XCTUnwrap(history.unwatchAction(for: season, seasonEpisodes: episodes))
+        b.watches?.append(try watch(3))
+        do { try await stale(); XCTFail("A new play on another episode must stop all deletions") }
+        catch TrackerHistoryError.stalePreview {}
+        XCTAssertTrue(a.removals.isEmpty && b.removals.isEmpty)
+        try await wait { history.project(episodes[2]).isPlayed && history.prepareUnwatch != nil }
+        let reads = a.attempts
+        try await XCTUnwrap(history.unwatchAction(for: season, seasonEpisodes: episodes))()
+        try await wait { history.observations == [adjacent] }
+        XCTAssertEqual(a.attempts, reads + 2, "One preflight and one refresh, not a full read per episode")
+        XCTAssertEqual(a.removals, ["s1e1", "s1e2"])
+        XCTAssertEqual(b.removals, ["s1e2", "s1e3"])
+        XCTAssertNil(history.unwatchAction(for: season, seasonEpisodes: episodes))
+    }
+
+    func testSeasonResetCannotLeaveAnUnverifiedPlayOnAnotherTracker() async throws {
+        let a = Reader("simkl"), b = Reader("wetrakr")
+        let parent = MediaIdentity.external(source: "series-tvdb:s1e1", value: "11")
+        a.supportsRemoval = true
+        b.supportsRemoval = true
+        a.watches = [try .init(recordID: "play", kind: .episode,
+                               identities: [parent, .external(source: "tvdb:s1e1", value: "12")],
+                               season: 1, episode: 1, requiresExactEpisodeIdentity: true, fact: .watched(at: nil))]
+        b.watches = [try .init(recordID: "other", kind: .episode,
+                               identities: [parent, .external(source: "series-tmdb:s1e1", value: "21"),
+                                            .external(source: "tmdb:s1e1", value: "22")],
+                               season: 1, episode: 1, requiresExactEpisodeIdentity: true, fact: .watched(at: nil))]
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [a, b]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { !history.preparingSnapshot }
+        let season = MediaItem(id: "s", title: "Season", kind: .season, seasonNumber: 1, seriesID: "show", sourceAccountID: "a")
+        var episode = MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 1,
+                                seriesID: "show", seasonID: "s", providerIDs: ["SeriesTvdb": "11", "Tvdb": "12", "SeriesTmdb": "21"],
+                                sourceAccountID: "a")
+        XCTAssertTrue(history.project(episode).isPlayed)
+        XCTAssertNil(history.unwatchAction(for: history.project(episode)))
+        XCTAssertNil(history.unwatchAction(for: season, seasonEpisodes: [episode]))
+        episode.providerIDs["Tmdb"] = "22"
+        XCTAssertNotNil(history.unwatchAction(for: season, seasonEpisodes: [episode]))
+    }
+
+    func testEpisodeUnwatchStopsAtChangedGrant() async throws {
+        let a = Reader("trakt"), b = Reader("wetrakr")
+        let item = MediaItem(id: "episode", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 2,
+                             episodeOrdering: .aired, isPlayed: true, providerIDs: ["SeriesTvdb": "11"])
+        for reader in [a, b] {
+            reader.watches = [try .init(recordID: "play", kind: .episode,
+                identities: [.external(source: "series-tvdb:s1e2", value: "11")], season: 1, episode: 2,
+                episodeOrdering: .aired, fact: .watched(at: nil))]
+            reader.supportsRemoval = true
+        }
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [a, b]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { !history.preparingSnapshot }
+        let remove = try XCTUnwrap(history.unwatchAction(for: item))
+        a.afterRemoval = { b.historyActivationID = "replacement" }
+        do { try await remove(); XCTFail("Continued past a replaced grant") }
+        catch TrackerHistoryError.scopeChanged {}
+        XCTAssertEqual(a.removals, ["play"])
+        XCTAssertTrue(b.removals.isEmpty)
+        try await wait { history.observations.count == 1 }
+        XCTAssertTrue(history.project(item).isPlayed)
+    }
+
+    func testVideoTrackersReadIndependentlyAndPublishOneCombinedGeneration() async throws {
+        let ids = ["publicmetadb", "trakt", "wetrakr", "mdblist", "simkl", "anilist", "myanimelist"]
+        let readers = ids.map(Reader.init)
+        let history = TrackerWatchHistory(enabled: true)
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        defer { release.finish() }
+        readers[0].beforeRead = { for await _ in gate {} }
+        let loader = TrackerWatchHistoryLoader(readers: readers) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { readers.allSatisfy { $0.attempts == 1 } }
+        XCTAssertTrue(history.preparingSnapshot)
+        XCTAssertTrue(history.observations.isEmpty)
+        release.finish()
+        try await wait { !history.preparingSnapshot }
+        XCTAssertEqual(history.observations.map(\.recordID), ids.sorted())
+        XCTAssertEqual(history.revision, 1)
+    }
+
+    func testTraktUnwatchRetriesIncompleteReadWithoutRepeatingRemoval() async throws {
+        let trakt = Reader("trakt")
+        trakt.supportsRemoval = true
+        trakt.watches = [try .init(recordID: "play", kind: .movie,
+                                   identities: [.external(source: "tmdb", value: "11")],
+                                   fact: .watched(at: Date(timeIntervalSince1970: 100)))]
+        let item = MediaItem(id: "movie", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "11"])
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [trakt]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { !history.preparingSnapshot }
+        trakt.beforeRead = { [weak trakt] in
+            guard let trakt else { return }
+            trakt.fails = trakt.attempts == 3
+        }
+        try await XCTUnwrap(history.unwatchAction(for: history.project(item)))()
+        try await wait { !history.project(item).isPlayed || history.refreshFailed }
+        XCTAssertFalse(history.refreshFailed)
+        XCTAssertFalse(history.project(item).isPlayed)
+        XCTAssertEqual(trakt.removals, ["play"])
+        XCTAssertEqual(trakt.attempts, 4)
+    }
+
+    func testPeerWriteCannotCancelPendingTraktSettlement() async throws {
+        let trakt = Reader("trakt")
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [trakt, Reader("simkl")]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { history.observations.count == 2 }
+        trakt.beforeRead = { [weak trakt] in
+            if trakt?.attempts == 3 { trakt?.watches = [] }
+        }
+        history.requestRefresh(afterWriting: ["trakt"])
+        history.requestRefresh(afterWriting: ["simkl"])
+        try await wait { history.observations.map(\.recordID) == ["simkl"] }
+        XCTAssertEqual(trakt.attempts, 3)
+    }
+
+    func testLargeHistoriesRespectServerAuthorityAndPeerWritesDoNotWaitForTrakt() async throws {
+        let ids = ["trakt", "publicmetadb", "wetrakr", "mdblist", "simkl", "anilist", "myanimelist"]
+        let readers = ids.map(Reader.init)
+        let count = 5_023
+        var movies: [MediaItem] = []
+        for (offset, reader) in readers.enumerated() {
+            let tracker = reader.historySyncTrackerID
+            let anime = tracker == "anilist" || tracker == "myanimelist"
+            let source = anime ? tracker : "tmdb"
+            let fact: TrackerHistoryObservation.Fact = anime
+                ? .animeList(try .init(status: .completed, episodesWatched: 1, repeats: nil, score: nil, updatedAt: nil))
+                : .watched(at: nil)
+            let last = (offset + 1) * count
+            reader.watches = try (1...count).map { number in
+                try .init(recordID: "record/\(number)", kind: .movie,
+                          identities: [.external(source: source, value: String(offset * count + number))], fact: fact)
+            }
+            movies.append(.init(id: String(last), title: "Movie", kind: .movie, runtime: 500,
+                                resumePosition: 125, providerIDs: [source: String(last)]))
+        }
+        let history = TrackerWatchHistory()
+        let loader = TrackerWatchHistoryLoader(readers: readers) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        XCTAssertTrue(readers.allSatisfy { $0.attempts == 0 })
+        XCTAssertTrue(movies.allSatisfy { history.project($0).resumePosition == 125 })
+        history.setEnabled(true)
+        try await wait { history.observations.count == readers.count * count }
+        XCTAssertTrue(readers.allSatisfy { $0.attempts == 1 })
+        for movie in movies {
+            XCTAssertTrue(history.project(movie).isPlayed)
+            XCTAssertNil(history.project(movie).resumePosition)
+        }
+        readers[1].watches?.removeLast()
+        history.requestRefresh(afterWriting: ["publicmetadb"])
+        try await wait { history.observations.count == readers.count * count - 1 }
+        XCTAssertEqual(readers[0].attempts, 2)
+        XCTAssertFalse(history.project(movies[1]).isPlayed)
+        XCTAssertTrue(history.project(movies[0]).isPlayed)
+        history.setEnabled(false)
+        XCTAssertTrue(history.observations.isEmpty)
+        XCTAssertTrue(movies.allSatisfy { history.project($0).resumePosition == 125 })
+    }
+
     func testFirstSnapshotReservationEndsOnSuccessFailureOrDisconnect() async throws {
         for fails in [false, true] {
             let reader = Reader("trakt")
@@ -82,6 +336,76 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
     }
 
     #if SWIFT_PACKAGE
+    func testSeasonMenuUsesLiveEpisodesEvenWhenContainerReportsUnwatched() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let reader = Reader("wetrakr")
+        reader.supportsRemoval = true
+        reader.watches = try (1...2).map { number in
+            try .init(recordID: "play-\(number)", kind: .episode,
+                      identities: [.external(source: "series-tvdb:s1e\(number)", value: "11"),
+                                   .external(source: "tvdb:s1e\(number)", value: "\(100 + number)")],
+                      season: 1, episode: number, requiresExactEpisodeIdentity: true, fact: .watched(at: nil))
+        }
+        let loader = TrackerWatchHistoryLoader(readers: [reader]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { !history.preparingSnapshot }
+        let http = RecordingHTTPClient()
+        let session = UserSession(
+            server: .init(id: "server", name: "Fixture", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")), provider: .jellyfin),
+            userID: "viewer", userName: "Fixture", deviceID: "device", accessToken: "fixture"
+        )
+        let provider = JellyfinProvider(session: session, accountID: "a", trackerWatchHistory: history, http: http)
+        let handler = MediaItemActionCoordinator(
+            providerResolver: { _ in provider }, primaryAccountID: { "a" }, crossServerWatchSyncEnabled: { true },
+            trackerOnlyWatchHistory: { true }, trackerHistory: { history }, enqueueWatchMutation: { _ in XCTFail("Server reset") }
+        )
+        let season = MediaItem(id: "s", title: "Season", kind: .season, seasonNumber: 1, seriesID: "show", sourceAccountID: "a")
+        var context = MediaItemActionContext.none
+        func menu() -> [MediaItemAction] {
+            MediaItemActionCatalog.seasonWatchActions(for: season) { handler.actions(for: $0, context: context) }
+        }
+        XCTAssertEqual(menu(), [.markWatched])
+        context.seasonEpisodes = (1...2).map {
+            MediaItem(id: "e\($0)", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: $0,
+                      seriesID: "show", seasonID: "s", providerIDs: ["SeriesTvdb": "11", "Tvdb": "\(100 + $0)"],
+                      sourceAccountID: "a")
+        }
+        XCTAssertEqual(menu(), [.markWatched, .markUnwatched])
+        handler.perform(.markUnwatched, on: season, context: context)
+        try await wait { history.observations.isEmpty }
+        XCTAssertEqual(reader.removals, ["play-1", "play-2"])
+        XCTAssertEqual(menu(), [.markWatched])
+        XCTAssertTrue(http.sentPaths.isEmpty)
+    }
+
+    func testMovieMenuDeletesTrackerWatchesWithoutEnqueuingAServerReset() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let reader = Reader("trakt")
+        reader.supportsRemoval = true
+        reader.watches = [try .init(recordID: "watched/1", kind: .movie, identities: [.external(source: "tmdb", value: "11")],
+                                    fact: .watched(at: Date(timeIntervalSince1970: 100)))]
+        let loader = TrackerWatchHistoryLoader(readers: [reader]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        let http = RecordingHTTPClient()
+        let session = UserSession(
+            server: .init(id: "server", name: "Fixture", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")), provider: .jellyfin),
+            userID: "viewer", userName: "Fixture", deviceID: "device", accessToken: "fixture"
+        )
+        let provider = JellyfinProvider(session: session, accountID: "a", trackerWatchHistory: history, http: http)
+        let handler = MediaItemActionCoordinator(
+            providerResolver: { _ in provider }, primaryAccountID: { "a" }, crossServerWatchSyncEnabled: { true },
+            trackerOnlyWatchHistory: { true }, trackerHistory: { history }, enqueueWatchMutation: { _ in XCTFail("Server reset") }
+        )
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie, isPlayed: true, providerIDs: ["Tmdb": "11"])
+        XCTAssertFalse(handler.actions(for: movie, context: .none).contains(.markUnwatched))
+        try await wait { !history.preparingSnapshot }
+        XCTAssertTrue(handler.actions(for: movie, context: .none).contains(.markUnwatched))
+        handler.perform(.markUnwatched, on: movie, context: .none)
+        try await wait { history.observations.isEmpty }
+        XCTAssertEqual(reader.removals, ["watched/1"])
+        XCTAssertTrue(http.sentPaths.isEmpty)
+    }
+
     func testJellyfinRailMarkWatchedSurvivesChangingTraktTotalsAndReopening() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let library = RecordingHTTPClient(), detail = RecordingHTTPClient()
@@ -164,8 +488,8 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
             trackerPlaybackAdmissions: { ["trakt": admission] }
         )
         let queue = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier,
-                                         permitsSourceHistory: { false }, onTrackerHistoryChanged: {
-            Task { @MainActor in history.requestRefresh(afterWrite: true) }
+                                         permitsSourceHistory: { false }, onTrackerHistoryChanged: { trackers in
+            Task { @MainActor in history.requestRefresh(afterWriting: trackers) }
         })
         let handler = MediaItemActionCoordinator(
             providerResolver: { _ in provider }, primaryAccountID: { "a" }, crossServerWatchSyncEnabled: { true },
@@ -275,6 +599,42 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         XCTAssertEqual(finale.episode, 37)
         XCTAssertNil(try mapped(anchor: "35"))
         XCTAssertNil(try mapped(reverse: "28-29"))
+    }
+
+    func testListWritesRequireBothCatalogsToConfirmTheSameFirstSeasonNumber() throws {
+        let mappings = try AnimeEpisodeMappings(data: Data("""
+        {"$meta":{"schema_version":"3.0.3"},
+         "anilist:10":{"tmdb_show:2:s1":{"1-23":"1-23"},"tvdb_show:3:s1":{"1-14":"1-14"}},
+         "mal:20":{"tmdb_show:2:s1":{"1-23":"1-23"},"tvdb_show:3:s1":{"1-14":"1-14"}},
+         "tmdb_show:2:s1":{"anilist:10":{"1-23":"1-23"},"mal:20":{"1-23":"1-23"}},
+         "tvdb_show:3:s1":{"anilist:10":{"1-14":"1-14"},"mal:20":{"1-14":"2-15"}}}
+        """.utf8))
+        var episode = MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 14,
+                                providerIDs: ["SeriesTmdb": "2", "SeriesTvdb": "3"])
+        XCTAssertEqual(mappings.listItem(episode, for: .seriesAniList).providerIDs.providerID(.seriesAniList), "10")
+        XCTAssertEqual(mappings.listItem(episode, for: .seriesMal).providerIDs, episode.providerIDs)
+        let snapshot = try TrackerHistorySnapshot(trackerID: "anilist", connectionID: "viewer", observations: [
+            .init(recordID: "list/10", kind: .series, identities: [.external(source: "anilist", value: "10")],
+                  fact: .animeList(.init(status: .completed, episodesWatched: 23, repeats: nil, score: nil, updatedAt: nil)))
+        ], expectedCount: 1)
+        let history = TrackerWatchHistory(enabled: true)
+        history.install(.init([snapshot], animeRanges: try mappings.listRanges(for: snapshot)))
+        XCTAssertTrue(history.project(episode).isPlayed)
+        episode.episodeOrdering = .aired
+        XCTAssertTrue(history.project(episode).isPlayed)
+        XCTAssertNil(history.project(episode).lastPlayedAt)
+        episode.providerIDs.removeValue(forKey: "SeriesTvdb")
+        XCTAssertFalse(history.project(episode).isPlayed)
+        episode.providerIDs["SeriesTvdb"] = "3"
+        episode.episodeNumber = 15
+        XCTAssertFalse(history.project(episode).isPlayed)
+        XCTAssertEqual(mappings.listItem(episode, for: .seriesAniList).providerIDs, episode.providerIDs)
+        episode.episodeNumber = 1
+        episode.providerIDs["series-tvdb"] = "8"
+        XCTAssertEqual(mappings.listItem(episode, for: .seriesAniList).providerIDs, episode.providerIDs)
+        episode.providerIDs.removeValue(forKey: "series-tvdb")
+        episode.providerIDs["SeriesMal"] = "12"
+        XCTAssertEqual(mappings.listItem(episode, for: .seriesAniList).providerIDs, episode.providerIDs)
     }
 
     func testListProgressUsesOnlyVerifiedSpansAndUnionsTrackerEvidence() async throws {

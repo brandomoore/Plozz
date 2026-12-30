@@ -106,9 +106,16 @@ public actor HeroDiscoveryService {
             channel.continuation.finish()
         }
         var replies: [Int: [MediaItem]] = [:]
+        var hasOpeningCandidates = false
         for await reply in channel.stream {
             replies[reply.index] = reply.items
             if replies.count == active.count { break }
+            // The full carousel joins the remaining loads. A poster alone
+            // isn't enough to start verifying a landscape opening slide.
+            if request.pass == .opening, reply.items.contains(where: { $0.heroBackdropURL != nil || $0.backdropURL != nil }) {
+                hasOpeningCandidates = true
+                break
+            }
         }
         deadline.cancel()
         channel.continuation.finish()
@@ -116,7 +123,7 @@ public actor HeroDiscoveryService {
             inFlight[key]?.subscribers.removeValue(forKey: requestID)
         }
         guard !Task.isCancelled else { return [] }
-        if replies.count < active.count {
+        if !hasOpeningCandidates, replies.count < active.count {
             PlozzLog.discovery.error("Featured discovery reached its response deadline; keeping completed sources")
         }
         return Self.compose(

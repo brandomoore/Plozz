@@ -103,20 +103,21 @@ public extension PublicMetaDBService {
     func deleteHistoryPlay(
         _ record: PublicMetaDB.Record<PublicMetaDB.Watch>, expectedConnectionID: UUID
     ) async throws {
-        try await confirmedClient(expectedConnectionID).withMutationTransaction {
-            try await self.deleteHistoryPlayLocked(record, expectedConnectionID: expectedConnectionID)
+        let client = try confirmedClient(expectedConnectionID)
+        try await client.withMutationTransaction {
+            try await self.deleteHistoryPlayLocked(record, expectedConnectionID: expectedConnectionID, client: client)
         }
     }
 
-    private func deleteHistoryPlayLocked(
-        _ record: PublicMetaDB.Record<PublicMetaDB.Watch>, expectedConnectionID: UUID
+    internal func deleteHistoryPlayLocked(
+        _ record: PublicMetaDB.Record<PublicMetaDB.Watch>, expectedConnectionID: UUID, client: PublicMetaDBClient
     ) async throws {
-        let client = try confirmedClient(expectedConnectionID)
+        _ = try confirmedTrackingClient(expectedConnectionID)
         let before = try await client.completeHistory()
-        _ = try confirmedClient(expectedConnectionID)
+        _ = try confirmedTrackingClient(expectedConnectionID)
         guard before.contains(where: { $0.id == record.id }) else { return }
         try requireUnchangedPlay(record, in: before)
-        _ = try confirmedClient(expectedConnectionID)
+        _ = try confirmedTrackingClient(expectedConnectionID)
         do { try await client.deleteWatch(id: record.id) }
         catch PublicMetaDB.Failure.uncertainWrite {
             // Only this play's absence, not a changed watched aggregate, confirms deletion.
@@ -247,7 +248,7 @@ public extension PublicMetaDBService {
     ) async throws {
         do {
             try await readback()
-            _ = try confirmedClient(connectionID)
+            _ = try confirmedTrackingClient(connectionID)
         } catch {
             PlozzLog.networking.error("PublicMetaDB history management readback failed")
             throw PublicMetaDB.Failure.uncertainWrite
