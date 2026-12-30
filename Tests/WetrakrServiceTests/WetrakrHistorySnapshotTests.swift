@@ -141,6 +141,27 @@ final class WetrakrHistorySnapshotTests: XCTestCase {
         }
     }
 
+    func testCompactPlayingListsKeepWatchesAndResolveFlatMovieAndEpisodeProgress() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/sync/last_activities", json: #"{"all":"\#(date)"}"#)
+        http.stub(pathSuffix: movies, json: "[\(watch())]", headers: headers(1))
+        http.stub(pathSuffix: episodes, json: "[]", headers: headers())
+        http.stub(pathSuffix: "/sync/tracking/playing/movies", json: """
+            [{"id":2,"type":"movie","ids":{"tmdb":42},"status":"paused","tracked_at":"\(date)","progress_percent":12}]
+            """, headers: headers(1))
+        http.stub(pathSuffix: "/sync/tracking/playing/episodes", json: """
+            [{"id":3,"type":"episode","show_id":4,"season_number":1,"number":2,
+              "status":"paused","tracked_at":"\(date)","progress_percent":25,"runtime_seconds":1200}]
+            """, headers: headers(1))
+
+        let result = try await snapshot(http)
+        let timestamp = try WetrakrDate.parse(date)
+        XCTAssertEqual(result.observations.map(\.fact), [
+            .watched(at: timestamp), .pausedPercentage(percent: 12, updatedAt: timestamp),
+            .resume(seconds: 300, runtime: 1200, updatedAt: timestamp)
+        ])
+    }
+
     func testPlayingListsAreReadCompletelyAndRefreshedEvenWhenActivitiesMatch() async throws {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "/sync/last_activities", json: #"{"all":"\#(date)"}"#)
@@ -219,7 +240,11 @@ final class WetrakrHistorySnapshotTests: XCTestCase {
             do { _ = try await snapshot(http(history: "[\(record)]", count: 1)); XCTFail("Malformed row") }
             catch { XCTAssertTrue(error is TrackerHistoryError || error is AppError) }
         }
-        for json in [progress(-1), progress(101), progress(runtime: "0"), progress(status: "unknown")] {
+        for json in [
+            progress(-1), progress(101), progress(runtime: "0"), progress(status: "unknown"),
+            #"{"id":1,"type":"movie","status":"paused","tracked_at":"\#(date)"}"#,
+            #"{"id":1,"type":"movie","status":"paused","tracked_at":"\#(date)","progress_percent":101}"#
+        ] {
             do {
                 let row = try JSONDecoder().decode(WetrakrHistoryRecord.self, from: Data(json.utf8))
                 _ = try row.observation(target: "movies", playback: true)

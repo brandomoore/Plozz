@@ -185,10 +185,19 @@ struct WetrakrHistoryRecord: Decodable, Sendable {
     let unknownDate: Bool?
     let playback: Playback?
     let status: String?
+    private let progress: Double?
+    private let runtime: Double?
+    private let trackedAt: String?
     enum CodingKeys: String, CodingKey {
         case id, type, ids, playback, status, showID = "show_id", showIDs = "show_ids"
         case season = "season_number", episode = "number", playID = "play_id"
         case watchedAt = "watched_at", unknownDate = "watched_at_unknown"
+        case progress = "progress_percent", runtime = "runtime_seconds", trackedAt = "tracked_at"
+    }
+
+    private var compactPlayback: Playback? {
+        guard let status, let progress, let trackedAt else { return nil }
+        return Playback(status: status, progress: progress, runtime: runtime, trackedAt: trackedAt)
     }
 
     func observation(
@@ -205,7 +214,7 @@ struct WetrakrHistoryRecord: Decodable, Sendable {
             fact = .listState(listState)
             recordID = "state/\(type)/\(id)"
         } else if isPlayback {
-            guard let playback, ["playing", "paused"].contains(playback.status),
+            guard let playback = playback ?? compactPlayback, ["playing", "paused"].contains(playback.status),
                   playback.progress.isFinite, (0...100).contains(playback.progress),
                   playback.runtime.map({ $0.isFinite && $0 > 0 }) ?? true else {
                 throw TrackerHistoryError.invalidObservation

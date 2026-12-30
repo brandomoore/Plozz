@@ -112,7 +112,10 @@ not a polling task or permission for ongoing sync.
 Individual play IDs preserve rewatches; `watched_at_unknown` remains an unknown
 date rather than importing its placeholder. Episodes require their own and their
 parent's matching catalog IDs plus exact coordinates; missing parent IDs never
-become an inferred episode match. Paused progress with a supplied runtime uses
+become an inferred episode match. Compact playing lists carry status, percentage
+and timestamp directly on each movie or episode. The reader also accepts the
+nested `playback` form and validates both the same way. Paused progress with a
+supplied runtime uses
 the documented percentage/runtime conversion, and the shared importer requires
 the file runtime to match within one second. If a pause has no runtime, a
 selected share can use its matched file's measured duration. Active playback

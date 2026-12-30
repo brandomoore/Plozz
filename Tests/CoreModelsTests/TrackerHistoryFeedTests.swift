@@ -278,6 +278,19 @@ final class TrackerHistoryFeedTests: XCTestCase {
         return FeedCatalog(history: history, index: index, failures: failures)
     }
 
+    func testOverlappingLibrariesCountEachPlayableIDOnceBeforeLimitingButKeepScopedRows() async throws {
+        let show = MediaItem(id: "a", title: "Show", kind: .series, providerIDs: ["Tvdb": "7"])
+        let copy = MediaItem(id: "b", title: "Show", kind: .series, providerIDs: ["Tvdb": "7"])
+        var provider = FeedCatalog(history: try makeHistory())
+        provider.inventories = ["shows": [show, copy], "hidden": [show]]
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        let combined = try await feed.items(.combined, inLibraries: ["shows", "hidden"], limit: 2)
+        XCTAssertEqual(combined.map(\.id), ["a-next", "b-next"])
+        let scoped = try await feed.items(.nextUp, inLibraries: ["hidden"])
+        XCTAssertEqual(scoped.map(\.id), ["a-next"])
+        XCTAssertEqual(scoped.first?.libraryID, "hidden")
+    }
+
     func testWatchedEpisodeUsesOnlyTheIndexedPlayableRosterAndSharesItWithPaging() async throws {
         let history = try makeHistory()
         let index = IdentityIndexSnapshotStore(.init(byIdentity: [
@@ -370,6 +383,7 @@ private actor FeedRequests {
 }
 
 private struct FeedCatalog: TrackerSeriesRosterProviding, TrackerEpisodeWindowProviding, MediaLibraryQueryProviding {
+    var inventories: [String: [MediaItem]] = [:]
     var windowOnly = false
     var trackerRosterConcurrency = 1
     var trackerWindowConcurrency: Int?
@@ -460,6 +474,9 @@ private struct FeedCatalog: TrackerSeriesRosterProviding, TrackerEpisodeWindowPr
         try await continueWatching(limit: limit)
     }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        if let items = inventories[containerID] {
+            return .init(items: items, startIndex: 0, totalCount: items.count)
+        }
         XCTFail("An indexed match needs no full-library scan")
         throw AppError.invalidResponse
     }

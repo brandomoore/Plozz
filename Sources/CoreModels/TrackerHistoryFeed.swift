@@ -300,7 +300,7 @@ public actor TrackerHistoryFeed {
         }
         let visible = await history.visibleEntries(result)
         try await check()
-        return Array(visible.sorted(by: Self.recentFirst).prefix(limit))
+        return Self.ranked(visible, limit: limit)
     }
 
     private func noteRateLimit(_ error: AppError) {
@@ -466,7 +466,7 @@ public actor TrackerHistoryFeed {
                             let visible = await history.visibleEntries(leading)
                             try await check()
                             if !visible.isEmpty {
-                                await onLeadingItems(Array(visible.sorted(by: Self.recentFirst).prefix(limit)))
+                                await onLeadingItems(Self.ranked(visible, limit: limit))
                                 try await check()
                             }
                         }
@@ -740,6 +740,17 @@ public actor TrackerHistoryFeed {
             pageCount += 1
             if !page.hasMore || done() || pageCount == maxPages { return }
         } while true
+    }
+
+    private static func ranked(_ items: [MediaItem], limit: Int) -> [MediaItem] {
+        // Overlapping libraries can list the same playable item in this account.
+        var seen = Set<String>()
+        var result: [MediaItem] = []
+        for item in items.sorted(by: recentFirst) where seen.insert(item.id).inserted {
+            result.append(item)
+            if result.count == limit { break }
+        }
+        return result
     }
 
     private static func recentFirst(_ a: MediaItem, _ b: MediaItem) -> Bool {

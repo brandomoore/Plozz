@@ -18,6 +18,10 @@ intents capture which grants were enabled and recheck them on replay. Resuming
 a tracker admits new activity, not watches captured while it was paused. Last.fm
 uses the same gate for music and has no durable video destination.
 
+Tracker Continue Watching keeps each library's matches for scoped browsing.
+Within one account, previews and full rows count a playable item ID only once
+before applying the row limit, even when several libraries contain it.
+
 ## Ongoing tracker import
 
 `TrackerHistorySyncController` keeps device-local, profile/tracker/server-user
