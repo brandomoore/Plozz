@@ -43,6 +43,11 @@ jobs:
       - name: Test hygiene guard
         run: python3 tools/test-hygiene.py
 
+      - name: Feature map and verification skills
+        run: |
+          python3 tools/feature-map-guard.py
+          python3 -m unittest discover -s tools/tests -p 'test_feature_map_guard.py'
+
       - name: UI loading-state guard
         run: python3 tools/ui-state-guard.py
 

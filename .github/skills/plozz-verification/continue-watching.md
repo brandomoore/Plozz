@@ -4,22 +4,12 @@ Follow [Verify Plozz](SKILL.md) for setup and evidence. Pick one path.
 
 ## Include Next Up
 
-For the **Include Next Up** settings check, use a fresh
-portrait iPhone on iOS 27 with the [direct probe prerequisites](../../../docs/agent-device-debugging.md#fast-commands).
-Run these blocks in one Bash shell. The exit trap owns only this new simulator.
+Use the [iPhone setup](SKILL.md#launch-and-readiness) with the
+[direct probe prerequisites](../../../docs/agent-device-debugging.md#fast-commands).
+The populated Settings host supplies Home rows; the empty host doesn't.
 
 ```bash
-set -eu
-sim=$(xcrun simctl create Plozz-Verify com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-27-0)
-trap 'xcrun simctl shutdown "$sim" || echo "Check simulator state" >&2; xcrun simctl delete "$sim"' EXIT
-python3 tools/run-bounded.py 120 boot -- xcrun simctl bootstatus "$sim" -b
-xcrun simctl list devices booted | grep -F "$sim"
-```
-
-Use the populated Settings host. The empty host doesn't supply Home rows.
-
-```bash
-tools/ui-probe.py start --sim-id "$sim" --fixture home-settings iphone \
+tools/ui-probe.py start --sim-id "$PLOZZ_SIM_ID" --fixture home-settings iphone \
   'read settings-category-editHome' 'tap settings-category-editHome' \
   'wait home-edit-home-continueWatching' 'tap home-edit-home-continueWatching' \
   'wait home-merge-next-up' 'read home-merge-next-up' \
@@ -44,7 +34,7 @@ Repeat after scrolling to another card and while the row refreshes. Check the
 original card retains focus or position and no ordinary tap or play fires.
 
 - **iPhone and iPad:** With `PLOZZ_SIM_ID` set to each owned simulator, run
-  `tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test -only-testing:PlozziOSInteractionTests/ContinueWatchingDetailsInteractionTests/testHomeContinueWatchingMenusReopenOnTheSelectedCard`.
+  the [Home menu check](../../../docs/features/continue-watching.md#driving-it-with-plozz).
   This covers fully visible movie and episode cards. Separately hold on the
   visible part of a clipped card and on untouched Next Up.
 - **Apple TV:** Build `PlozzHomeFixtureTests` and install `PlozzFocusHost.app`

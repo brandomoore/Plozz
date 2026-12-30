@@ -1,73 +1,84 @@
 # Continue Watching
 
-**Goal:** Resume movies, shows and anime in one row across libraries,
-most recent first, using the active profile's [Watch History](watch-history.md).
-A saved position doesn't guarantee a card. Try local progress either side of 5% of
-runtime (minimum 5 seconds, maximum 60). A server can include shorter
-plays. Trailers don't qualify.
+Pick up a movie, show or anime where you left off, or start the next
+episode, using the active viewer's [Watch History](watch-history.md).
 
-**Route:** Home → Continue Watching → a partially watched title.
-**Open detail page** is the default. An episode opens the series. On iPhone and
-iPad, check the current resume episode even if the card is stale. **Play**
-skips details, as does Apple TV's Play/Pause button. Choose **Resume** if prompted.
+## Sub-features
 
-**Check:** Find a paused movie, TV episode and anime together in the row.
-Confirm the episode and position, resume, advance and exit. Refresh Home and
-reopen the same copy. For duplicate copies, check the playback source
-and which accounts received progress with cross-server sync off and on.
-After playback, that copy determines the merged card in either mode.
-Compare a failed refresh with a successful empty feed: only the failure
-can reuse that account's previous results in the same session.
+- `continue-history` See recent activity across enabled libraries, most recent first.
+- `continue-next` Combine paused titles and unstarted Next Up episodes or keep them separate.
+- `continue-resume` Open details or play directly from the saved position.
+- `continue-menu` Open the selected card's context menu on the first hold or right-click.
+- `continue-remove` Dismiss a title without marking it watched or losing your place in the row.
+- `continue-navigation` Enter immediately and move rapidly through a long row during refresh.
+- `continue-cards` Choose artwork, labels and playback details; move or hide the row.
+- `continue-switch` Change titles inside the player without losing the outgoing position.
 
-**Home context menu:** Every card, including unstarted Next Up episodes, must
-open its own menu on the first try. Hold Select on Apple TV, touch and hold
-on iPhone or iPad, or right-click on Mac. Once the system recognizes the
-gesture, the menu should appear immediately and stay open without flicker.
-It must not start playback or open details. Dismiss and reopen on the same
-card, then try another.
+## How to get to it (user POV)
 
-**Removal:** Where offered, choose **Remove from Continue Watching**.
-The card should disappear without moving you to the start of a long row.
-Refresh Home and check completion didn't change. Jellyfin clears saved
+- **Home → Continue Watching**, or the hero when configured. Library →
+  **Recommended** has independent row controls and doesn't follow Home's
+  Next Up toggle. Mac offline Home uses unfinished downloads.
+- Select a card for details by default (series for an episode). Choose **Play**
+  to skip details, or press Apple TV Play/Pause. Choose **Resume** if prompted.
+- In the player open **Continue Watching** (enabled by default in **Playback →
+  Player → Player tabs** on Apple TV). Check the
+  portrait iPhone list separately. Widgets, Apple TV Top Shelf and CarPlay
+  can also surface titles; check the viewer and destination on each.
+- **Settings → Edit Home → Continue Watching** controls the row and selection
+  action. [Card Appearance](card-appearance.md) shares the label override.
+
+## Driving it with Plozz
+
+Preconditions: Use the [owned simulator setup](../../.github/skills/plozz-verification/SKILL.md#launch-and-readiness)
+for the menu check. For live checks use a dedicated viewer with a paused
+movie, TV episode, anime and untouched Next Up card. Record source and position.
+
+```bash
+tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
+  -only-testing:PlozziOSInteractionTests/ContinueWatchingDetailsInteractionTests/testHomeContinueWatchingMenusReopenOnTheSelectedCard
+```
+
+- **Menu:** Touch and hold, dismiss, reopen and choose **Go to Show** or
+  **Go to Movie**. Expect the right details, never ordinary tap or playback.
+  Also hold Select on TV and right-click on Mac. Repeat on clipped cards
+  and Next Up during refresh. [Record the gesture](../../.github/skills/plozz-verification/continue-watching.md#home-card-menus):
+  once recognized, the menu should appear immediately and stay without flicker.
+- **Navigation:** Put the row first. Press Down as soon as the TV hero has
+  focus. Hold Right, reverse to Left and open the reached card's menu.
+  Check for stalls, lost input and focus jumps. [Measure first entry separately
+  from warm repeats](../performance-debugging.md#presented-frame-hitch-measurements).
+- **Resume:** Try both selection actions. Check episode and clock, advance,
+  exit, refresh and reopen. On mobile check the current resume even from a
+  stale card. For duplicate copies verify the playback source controls the
+  card with sync on and off; check writes independently on each account.
+- **Switch:** In the player verify the current title or series is excluded on
+  that account. With no alternatives the tab should disappear. Add an
+  unrelated paused movie, switch titles and check both positions.
+- **Privacy:** Switch from an eligible iPhone viewer to a PIN-protected one.
+  Check the widget drops the previous viewer's titles. Also try offline mode
+  and hiding the Home row.
+- **Remove:** Choose **Remove from Continue Watching** where offered.
+  Neighbours stay in place. Refresh and verify completion didn't change.
+  Check each synced copy and [tracker dismissal](watch-history.md) separately.
+- **Next Up:** [Toggle Include Next Up](../../.github/skills/plozz-verification/continue-watching.md#include-next-up)
+  off and back on (default). With separate feeds the paused movie stays;
+  the unstarted episode can return to its own configured row. Hiding the
+  row suspends merging without erasing the choice.
+- **Cards:** Hide labels and cycle [Artwork + logo](artwork-and-logos.md),
+  Thumbnail and Poster. Expect landscape art with logo, a still or movie
+  image, then a portrait poster. With spoiler protection, compare a masked
+  untouched episode with a paused one's still. Labels stay hidden in both settings.
+  Compare **Detailed** (play, time and progress) with **Progress only**.
+  To hide both use Progress only and disable **Show progress bars** globally.
+
+## Gotchas
+
+Local resumes normally need 5% of runtime (5–60 seconds). Server membership
+can admit shorter plays; trailers never qualify. A failed refresh can reuse
+the same viewer's prior feed, not a successful empty one. Plex's combined
+feed may still suggest episodes with merging off. Check early-dated Remux
+episodes across midnight in Home and player Up Next: a scheduled preview
+stays out, but a verified early copy can appear. Jellyfin removal clears
 progress and can hide an episode locally; Emby hides it from Resume.
-Check each synced copy and [tracker dismissal](watch-history.md) separately.
-
-**Responsiveness:** With this row first, press Down from the Apple TV hero
-as soon as it has focus. Hold Right, reverse to Left, then open the menu
-on the card you reached. Expect no stalls, lost input or focus jumps, even
-while artwork loads or history refreshes. [Measure cold entry separately
-from repeated navigation](../performance-debugging.md#presented-frame-hitch-measurements).
-
-## Continue Watching cards
-
-Settings → Edit Home → Continue Watching. Reorder or hide the row, then
-restore it. Hiding it suspends Next Up merging without erasing the choice.
-
-- **Include Next Up** defaults on. With separate Resume and Next Up feeds,
-  turn it off and refresh. The paused movie stays; the unstarted episode
-  can return to its own configured row. Turn it on to combine them again.
-  Plex's combined feed can still contain suggestions with the switch off.
-  For Remux, check an episode listed a day early against its scheduled
-  premiere. Check both Home and the player's Up Next across midnight:
-  a scheduled preview stays out, but a verified early copy can appear.
-- **Artwork:** [Artwork + logo](artwork-and-logos.md) overlays the title logo
-  on landscape art. **Thumbnail** uses an episode still or movie artwork.
-  **Poster** shows the movie or series poster in portrait.
-- **Playback details:** **Detailed** overlays play, progress and time.
-  **Progress only** uses a bar. To hide both, choose **Progress only** and
-  turn off **Show progress bars** in [Card Appearance](card-appearance.md).
-  That switch also affects other cards.
-- **Labels:** The row and Card Appearance edit the same override. Hide labels,
-  switch artwork and confirm labels stay hidden in both settings.
-
-## Other entry points
-
-**Player:** With the optional Continue Watching tab enabled, check that the
-current title or series is excluded on that account. Switching titles should
-save the outgoing position and resume the chosen one in place. Check the
-compact list on portrait iPhone separately from Home card menus.
-
-**Compare:** Library Recommended is library-specific. Mac offline Home
-uses unfinished downloads. Where enabled, also check the hero, widgets,
-Apple TV Top Shelf and CarPlay. Verify the profile, source and destination
-on each surface; don't assume they expose Home's controls.
+The hosted menu check proves neither first-frame timing nor live writes.

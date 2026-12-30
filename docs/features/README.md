@@ -1,22 +1,48 @@
 # Plozz feature map
 
-Pick a user goal. Each page describes how to reach it and what to observe.
-Share one entry across iPhone, iPad, Apple TV and Mac. Note differences where
-they change the route or expected result. These are recipes, not test results.
-Keep related settings with the goal they serve. When a rule affects several
-features, explain it once and link to it from the other journeys.
+Find the user goal first. **Map** links to capabilities, entry points and
+checks. **Example** is only a partial journey, not a map of the feature.
+An unlinked area still needs mapping. None of these labels means tested.
 
-| Feature | User goal |
-| --- | --- |
-| [Continue Watching](continue-watching.md) | Resume or dismiss a title and customize the row |
-| [Card Appearance](card-appearance.md) | Choose labels and watch indicators |
-| [Artwork & Logos](artwork-and-logos.md) | Choose artwork sources and check logo fallback |
-| [Watch History](watch-history.md) | Choose which history supplies progress and Next Up |
-| [Search](search.md) | Find something to watch or listen to across servers, or browse Discover |
-| [Live TV](live-tv.md) | Find channels and programs without losing the guide position |
-| [Profiles](profiles.md) | Switch viewers without exposing a locked profile |
-| [Subtitles](subtitles.md) | Select, adjust and turn off subtitles |
-| [Watchlist](watchlist.md) | Save or remove a title and confirm list membership |
+## Connect and personalize
+
+| Area | What people do | Coverage |
+| --- | --- | --- |
+| Setup & sources | Connect servers, music accounts and file shares; choose libraries and manage access | |
+| Profiles | Create, customize, protect and switch viewers; choose accounts and server users | [Example](profiles.md) |
+| Sync & recovery | Restore profiles, preferences and supported connections with iCloud; resolve sign-in gaps | |
+| Settings & navigation | Find controls, arrange tabs and libraries, adjust themes, text and accessibility | |
+| Card Appearance | Change style, size, focus, labels, watch indicators and progress | [Example](card-appearance.md) |
+| Artwork & Logos | Choose image sources, language and fallbacks by view | [Example](artwork-and-logos.md) |
+| Diagnostics & updates | Check versions, share diagnostics and update direct Mac builds | |
+
+## Find and organize
+
+| Area | What people do | Coverage |
+| --- | --- | --- |
+| Home | Browse featured titles and trailers; arrange, filter and customize rows | |
+| Continue Watching | Resume across libraries, find the next episode or dismiss a title | [Map](continue-watching.md) |
+| Search | Find something to watch or listen to across servers, or browse Discover | [Map](search.md) |
+| Discover & requests | Explore suggestions, check availability, request missing titles or seasons and track requests | |
+| Libraries | Browse, sort and filter across sources or within one; open collections, playlists and folders | |
+| Details & people | Explore seasons, episodes, credits, ratings, guidance, extras, trailers and related titles | |
+| Upcoming | Find scheduled episodes and distinguish previews from playable copies | |
+| Watchlist | Save, browse, filter, sort and reconcile titles across lists | [Example](watchlist.md) |
+| Watch History | Resume, mark watched or unwatched and choose server or tracker history | [Example](watch-history.md) |
+| Trackers & ratings | Connect services, rate titles and choose what to share or import | |
+
+## Watch and listen
+
+| Area | What people do | Coverage |
+| --- | --- | --- |
+| Video player | Choose copies, versions and quality; seek, skip, change speed, browse chapters and autoplay episodes | |
+| Audio & picture | Choose tracks, sync audio, change framing and adjust picture and sound | |
+| Subtitles | Choose, find, combine, style and synchronize captions | [Map](subtitles.md) |
+| Live TV | Set up sources and guides, organize channels, search, watch, use Multiview and schedule library channels | [Example](live-tv.md) |
+| Music | Browse artists, albums and playlists; play, queue, shuffle, follow lyrics and identify songs | |
+| Downloads & offline | Save and manage local copies, play offline and reconcile progress on return | |
+| Other playback routes | Open local files on Mac, use supported external players, AirPlay or Picture in Picture | |
+| System entry points | Use voice, links, widgets, Top Shelf or CarPlay where available | |
 
 ## Live test setup
 
@@ -34,20 +60,7 @@ delivery, and one platform's result doesn't verify another.
 
 ## Review a map entry
 
-Describe the whole user goal before choosing a sample check. For example,
-studio lookup is one way to use Search, not its purpose. Trace where people enter,
-what decides the result, which settings change it and where the change
-should persist. Note other surfaces and exceptions without duplicating
-shared rules. Keep commands in the verification skill or linked procedures.
-
-After pulling changes, compare the affected decisions with the map. Pick
-two cases that should differ (for example, an empty feed and a failed fetch).
-If the recipe would pass both with the same result, sharpen the check.
-
-Before reusing the format, have a fresh reader find the journey unaided.
-Compare their account with a separate code-only inventory. Run one path
-and name what it **doesn't** prove. In a disposable copy, change a default,
-a boundary or a setting's scope. Can a reviewer identify the mismatch from
-source and explain the correction without seeing the original? If not,
-fix the guidance and retry. A product failure is a finding, not a reason
-to rewrite the expected behavior.
+Use [maintain-plozz-verification](../../.github/skills/maintain-plozz-verification/SKILL.md)
+to add or audit a map. Start from the product, not an existing test:
+studio lookup is one way to use Search, not its purpose. Keep one page
+across platforms and link shared behavior instead of duplicating it.

@@ -1,7 +1,7 @@
 # Card Appearance
 
 **Goal:** Set shared defaults for card labels and watch indicators. Individual
-features own their card layouts, such as [Continue Watching cards](continue-watching.md#continue-watching-cards).
+features own their card layouts, such as [Continue Watching cards](continue-watching.md#sub-features).
 
 **Route:** Settings → Appearance → Cards → Customize labels. **Use default**
 inherits the label setting; **On** or **Off** overrides it for a specific view.

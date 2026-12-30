@@ -1,22 +1,73 @@
 # Subtitles
 
-**Goal:** Select a subtitle track, adjust timing and turn captions off.
+Follow dialogue and sound cues in the right language, at the right time,
+with captions you can read.
 
-**Route:** Play a title with a selectable text track and a known line.
-Show player controls and choose **Subtitles**. On iPhone and iPad, open
-**Playback options** first unless the player is wider than it is tall.
+## Sub-features
 
-**Check:** Select the track and confirm the line appears. With only the
-primary track on, adjust timing, close the menu and reopen it:
+- `subtitles-auto` Choose defaults by content, language, forced passages and SDH (hearing-accessible captions).
+- `subtitles-tracks` Select embedded or external tracks, distinguish similar names or turn captions off.
+- `subtitles-series` Remember a choice across episodes, including Off.
+- `subtitles-download` Find missing tracks through the server or OpenSubtitles; opt into automatic downloads separately.
+- `subtitles-dual` Read two compatible tracks at once and adjust their appearance.
+- `subtitles-style` Customize font, size, color, background, formatting and placement or follow device style where supported.
+- `subtitles-sync` Shift subtitle timing independently of audio.
+- `subtitles-live` Choose available live captions and optionally use a separate Live TV style.
+- `subtitles-offline` Retry missing subtitles or update saved tracks on completed downloads.
 
-- **iPhone and iPad:** Subtitles → **Advanced…** → **Subtitle Delay**.
-  Audio → **Audio Sync…** is separate. Try a route supporting only one.
-- **Apple TV:** Use the **Subtitle Sync** clock when Plozz draws the track.
-- **Mac:** Subtitles → **Subtitle Timing** → **Earlier** or **Later**.
+## How to get to it (user POV)
 
-Check the retained value, then replay the line against the same visual cue.
-Restore the delay, choose **Off** and replay. Burned-in text won't disappear.
+- Open **Settings → Subtitles** for defaults, appearance and download options.
+  Settings search can jump to individual controls. Under **Downloading
+  subtitles → OpenSubtitles**, opt in to share title/release and language.
+  Use guest access or sign in for a personal allowance; disconnect after testing.
+- During playback show controls → **Subtitles**. On iPhone/iPad open
+  **Playback options** first unless the player is wider than it is tall.
+  Use **Advanced…** for timing, appearance and secondary tracks where offered,
+  or **Search & Download…** for missing tracks.
+- On Apple TV use the track list, **Download subtitles…**, **Style** or the
+  **Subtitle Sync** clock. **Dual Subtitles** can appear directly when Style
+  is unavailable. On Mac use **Open Subtitle File…**, **Secondary
+  Subtitles** or **Subtitle Timing** in the Subtitles menu.
+- Also check downloaded video and [Live TV](live-tv.md) in their own players.
 
-**Focused check:** `PlayerLayoutInteractionTests/testSubtitleAndAudioTimingRespectIndependentCapabilities`
-checks [mobile controls](../testing-policy.md#run-only-what-matters) and
-subtitle delay after reopening, not rendered text or timing.
+## Driving it with Plozz
+
+Preconditions: Use the [owned simulator setup](../../.github/skills/plozz-verification/SKILL.md#launch-and-readiness)
+for the controls. For playback use a test series with two text tracks,
+a known visual cue and different track numbering in the next episode.
+
+```bash
+tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
+  -only-testing:PlozziOSInteractionTests/SettingsInteractionTests/testSubtitleLanguagePickerSelectsAPresetAndRestoresDeviceDefault \
+  -only-testing:PlozziOSInteractionTests/PlayerLayoutInteractionTests/testSubtitleAndAudioTimingRespectIndependentCapabilities
+```
+
+- **Controls:** Pick Spanish and restore Device Default. In the player,
+  change **Subtitle Delay** and reopen Advanced. The value should persist.
+  **Audio → Audio Sync…** is independent; check each when the other is absent.
+- **Selection:** On a fresh profile compare separate defaults (movies:
+  Forced Only; TV and anime: On). Check anime automatic acquisition separately.
+  Compare Prefer SDH with Only SDH when only regular text
+  exists. With **Remember subtitles per series** on, choose a track and
+  advance. Check the language and role, not the track number. Repeat with Off.
+- **Reading:** Show both languages. Change size and position, show and hide
+  controls and seek. Check both lines remain legible and old cues disappear.
+  Change only the separate Live TV style and recheck the movie.
+- **Timing:** With one text track on, shift it later (Mac: **Later**),
+  replay the same cue and compare onset. Restore the offset, choose Off
+  and replay. No selectable captions should remain.
+- **Missing track:** Search without downloading, then select one matching
+  release on a dedicated account. Check the actual language and timing,
+  then reopen the title to distinguish a saved track from a transient result.
+- **Offline:** In Downloads compare **Retry Subtitles** on a completed video
+  missing subtitles with **Update Subtitles** on a saved one. Retry online,
+  then disconnect and verify the cue actually appears.
+
+## Gotchas
+
+The hosted checks don't prove rendering or actual timing. Burned-in text
+can't be turned off; image subtitles can't be re-fonted. Timing depends on
+who draws the track. Saved files shown in Plozz need not appear over AirPlay
+or in Picture in Picture. Live TV on Apple TV and mobile doesn't offer
+downloads or dual tracks. Server search can work without OpenSubtitles.
