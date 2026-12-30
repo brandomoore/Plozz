@@ -27,7 +27,7 @@ struct PlaybackOptionsPane: View {
     @FocusState.Binding var focus: PlayerControls.FocusSlot?
     @Environment(\.locale) private var locale
     var additionalRows: [PlayerOptionsRowSpec] = []
-    var returningToLocation = false
+    var entrySlot: Int?
     let openScreen: (PlayerControls.PlaybackScreen) -> Void
 
     var body: some View {
@@ -87,7 +87,7 @@ struct PlaybackOptionsPane: View {
                         .accessibilityHidden(true)
                 }
                 PlayerOptionsRow(row: row, palette: palette, focus: $focus)
-                    .disabled(returningToLocation && row.slot != Self.circadianLocationSlot)
+                    .disabled(entrySlot != nil && row.slot != entrySlot)
             }
         }
         .padding(.horizontal, 14)

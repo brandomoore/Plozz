@@ -34,7 +34,7 @@ struct PlayerOptionsPanel: View {
     @State private var headerHeight: CGFloat = 0
     @State private var measuredFor: Category?
     @State private var syncControlHasReceivedFocus = false
-    @State private var returningToCircadianLocationRow = false
+    @State private var circadianEntrySlot: Int?
 
     init(
         category: Category, model: PlayerControlsModel, palette: ThemePalette,
@@ -105,14 +105,13 @@ struct PlayerOptionsPanel: View {
             #endif
             .onChange(of: model.subtitleStyleAdjustable) { _, _ in reconcileSubtitleScreen() }
             .onChange(of: focus) { _, slot in
-                if returningToCircadianLocationRow, playbackScreen == .circadian,
-                   slot == .row(PlaybackOptionsPane.circadianLocationSlot) {
-                    returningToCircadianLocationRow = false
+                if let circadianEntrySlot, slot == .row(circadianEntrySlot) {
+                    self.circadianEntrySlot = nil
                 }
             }
             .onChange(of: enabledCircadianSchedule) { _, mode in
                 guard category == .playback, mode != .solar else { return }
-                returningToCircadianLocationRow = false
+                circadianEntrySlot = nil
                 if playbackScreen == .circadianLocation {
                     openPlaybackScreen(.circadian)
                 } else if playbackScreen == .circadian, mode == nil {
@@ -363,7 +362,7 @@ struct PlayerOptionsPanel: View {
                 model: model, zoom: videoZoom, palette: palette, actions: actions,
                 screen: playbackScreen, focus: $focus,
                 additionalRows: additionalPlaybackRows,
-                returningToLocation: returningToCircadianLocationRow,
+                entrySlot: circadianEntrySlot,
                 openScreen: openPlaybackScreen
             )
         case .info, .cast, .chapters, .episodes, .playlist, .continueWatching: EmptyView()
@@ -391,7 +390,7 @@ struct PlayerOptionsPanel: View {
                 .focusEffectDisabled()
                 .focused($focus, equals: .subBack)
                 .accessibilityIdentifier("player-options-back")
-                .disabled(awaitingSyncControlFocus || returningToCircadianLocationRow)
+                .disabled(awaitingSyncControlFocus || circadianEntrySlot != nil)
                 .padding(.leading, -10)
             }
             Text(Self.headerTitle(
@@ -567,24 +566,26 @@ struct PlayerOptionsPanel: View {
 
     private func openPlaybackScreen(_ screen: PlaybackScreen) {
         let previous = playbackScreen
-        returningToCircadianLocationRow = screen == .circadian && previous == .circadianLocation
-            && enabledCircadianSchedule == .solar
         withAnimation(.easeInOut(duration: 0.28)) {
             playbackScreen = screen
         }
-        if screen == .options {
-            switch previous {
-            case .zoom: restoreFocus(.row(PlaybackOptionsPane.zoomSlot))
-            case .circadian, .circadianLocation: restoreFocus(.row(PlaybackOptionsPane.circadianSlot))
-            case .upscaling: restoreFocus(.row(PlaybackOptionsPane.upscalingSlot))
-            case .version: restoreFocus(.row(PlaybackOptionsPane.versionSlot))
-            case .options: restoreFocus(preferredFocus)
-            }
-        } else if returningToCircadianLocationRow {
-            restoreFocus(.row(PlaybackOptionsPane.circadianLocationSlot))
-        } else {
-            restoreFocus(preferredFocus)
+        let destination: FocusSlot? = switch (screen, previous) {
+        case (.options, .zoom): .row(PlaybackOptionsPane.zoomSlot)
+        case (.options, .circadian), (.options, .circadianLocation): .row(PlaybackOptionsPane.circadianSlot)
+        case (.options, .upscaling): .row(PlaybackOptionsPane.upscalingSlot)
+        case (.options, .version): .row(PlaybackOptionsPane.versionSlot)
+        case (.circadian, .circadianLocation) where enabledCircadianSchedule == .solar:
+            .row(PlaybackOptionsPane.circadianLocationSlot)
+        default: preferredFocus
         }
+        // The outgoing scroll host can clear FocusState before its replacement registers the destination.
+        if case let .row(slot) = destination, model.circadian != nil, model.engineCapabilities.contains(.videoZoom),
+           screen == .circadian || (screen == .options && slot == PlaybackOptionsPane.circadianSlot) {
+            circadianEntrySlot = slot
+        } else {
+            circadianEntrySlot = nil
+        }
+        restoreFocus(destination)
     }
 
     private func openAudioScreen(_ screen: AudioScreen) {

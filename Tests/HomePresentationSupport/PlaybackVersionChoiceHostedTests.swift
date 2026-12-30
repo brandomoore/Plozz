@@ -404,7 +404,14 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
                     .environment(\.versionPickerAudioLanguage, "en")
                     .environment(\.themePalette, .dark)
                     .environment(\.colorScheme, .dark)
+                #if os(tvOS)
+                let sizingHost = UIHostingController(rootView: card.environment(\._accessibilityReduceMotion, true))
+                let marquee = HostedTextProbe()
+                let displayedCard = card.environment(\._accessibilityReduceMotion, false).measuringHostedText(marquee)
+                #else
                 let sizingHost = UIHostingController(rootView: card)
+                let displayedCard = card
+                #endif
                 let size = sizingHost.sizeThatFits(in: CGSize(width: contentWidth, height: 10_000))
                 XCTAssertGreaterThanOrEqual(size.height, fullText.height,
                                             "The card must accommodate every filename line for \(localeID), not truncate it.")
@@ -415,7 +422,7 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
                 window.frame = CGRect(x: 0, y: 0, width: width, height: width >= 720 ? 1080 : 844)
                 window.overrideUserInterfaceStyle = .dark
                 window.rootViewController = UIHostingController(rootView:
-                    ScrollView { card.padding(16) }.background(.black)
+                    ScrollView { displayedCard.padding(16) }.background(.black)
                 )
                 window.makeKeyAndVisible()
                 defer {
@@ -426,7 +433,13 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
                 try await waitForHostedLayout(window)
                 let scroll = try XCTUnwrap(scrollViews(in: window).first)
                 XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1)
-                #if os(iOS)
+                #if os(tvOS)
+                let line = try XCTUnwrap(marquee.samples.first {
+                    $0.length == filename.utf16.count && !$0.truncated
+                }, "The focused marquee must contain the complete \(localeID) filename: \(marquee.samples)")
+                XCTAssertGreaterThan(line.bounds.width, contentWidth)
+                XCTAssertLessThan(line.bounds.height, fullText.height)
+                #else
                 let name = try XCTUnwrap(scroll.subviews.flatMap { scrollViews(in: $0) }.first)
                 XCTAssertTrue(name.isScrollEnabled)
                 XCTAssertGreaterThan(name.contentSize.width, name.bounds.width)
@@ -621,6 +634,11 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
             let linear = rgb.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
             return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722
         }
+        #if os(tvOS)
+        let minimumContrast = 3.0 // WCAG large text; these buttons use 38 pt system glass.
+        #else
+        let minimumContrast = 4.5
+        #endif
         for label in ["Ask every time", "Choose automatically", "Use first from server"] {
             let observation = try XCTUnwrap(request.results?.first {
                 $0.topCandidates(1).first?.string == label
@@ -637,7 +655,7 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
                     let color = rgb(x, y)
                     let ink = luminance(color)
                     let contrast = (max(ink, background) + 0.05) / (min(ink, background) + 0.05)
-                    if contrast >= 4.5, (color.max() ?? 0) - (color.min() ?? 0) < 0.1 {
+                    if contrast >= minimumContrast, (color.max() ?? 0) - (color.min() ?? 0) < 0.1 {
                         readableNeutralPixels += 1
                     }
                 }
