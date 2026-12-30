@@ -1,69 +1,83 @@
 # Search
 
-Find something to watch or listen to across your servers, whether you know
-the title or want suggestions.
+Open **Search** to find something to watch or listen to. Browse Discover
+without typing, or search across the libraries your profile can use. You
+don't have to remember which server has the movie.
 
 ## Sub-features
 
-- `search-discover` Browse and filter Discover before typing.
-- `search-video` Find movies, TV shows, anime and episodes by title or year.
-- `search-credits` Find people, explore their work or find movies by studio.
-- `search-music` Find artists, albums, playlists and songs, including by title plus artist.
-- `search-sources` Combine enabled libraries, grouping matching video copies without merging remakes.
-- `search-ranking` Compare Top Results and type filters; try partial names and misspellings.
-- `search-artwork` Recognize results by poster, episode image, portrait or cover.
-- `search-availability` Distinguish playable, missing, requestable and pending titles.
-- `search-return` Open a result and return to the same search.
-- `search-recents` Revisit opened titles and people, not typed queries or music; clear the profile's history.
-- `search-recovery` Replace a query in flight, clear it or retry a failed search.
+- `search-discover` Browse trending, popular and upcoming titles. Hide watched titles or show what's available now.
+- `search-video` Find movies, TV shows, anime and individual episodes. Use the year to tell remakes apart.
+- `search-sources` See one result for matching video copies across servers, with the available sources intact.
+- `search-music` Find artists, albums, playlists and songs. Open an artist, album or playlist, or play a song.
+- `search-artwork` Recognize results by their posters, episode stills, portraits and cover art.
+- `search-credits` Open a person's filmography or find a studio's movies.
+- `search-ranking` Start with Top Results, then narrow by type without retyping.
+- `search-availability` Tell playable titles from missing ones. With Seerr, see what you can request and what's pending.
+- `search-return` Open a result and go back to the same query and results.
+- `search-recents` Reopen a title or person, or clear this profile's recent selections on this device.
+- `search-recovery` Change a search while results arrive, clear it or retry after a failure.
 
 ## How to get to it (user POV)
 
-- Open **Search** in the tab bar, sidebar or TV navigation; check **More** on
-  iPhone if it overflows. Select the field or tap the active iPhone Search
-  tab again to start typing.
-- Where supported, dictate a search even from another screen. Expect results,
-  not the immediate playback of a voice **Play** action.
-- Apple TV and Music-enabled iPhone/iPad builds include enabled music
-  libraries. On Mac use **Music → Search music** for those results.
-- CarPlay video has a separate Search surface. [Live TV](live-tv.md) searches
-  channels and programs; Settings searches controls.
+- **iPhone and iPad:** Open the Search tab or sidebar item (check **More**
+  on iPhone). Tap the field or reselect the iPhone tab. Clearing text keeps
+  you in search; **Cancel** takes you back to browsing.
+- **Apple TV:** Open Search in navigation. Browse below the keyboard or
+  dictate a title with the Siri Remote where supported. A voice **Search**
+  opens results; **Play** is a different action.
+- **Music:** On Apple TV and Music-enabled iPhone/iPad builds, use the
+  same field. Choose **Music** in mixed results to see more than the preview.
+  Music-only matches appear directly.
+- **Mac:** Choose **Search** in the sidebar for video and people. For music,
+  open a music library and use **Search music**. Choose **Continue Searching**
+  if there are more pages. This searches that library, not every music account.
+
+Search in [Live TV](live-tv.md) finds channels and programs. Settings search
+finds controls. CarPlay video has its own search.
 
 ## Driving it with Plozz
 
-Preconditions: Use the [platform driver](../../.github/skills/plozz-verification/SKILL.md#choose-drivers)
-for the fixture checks below. For live checks start online with a non-kids test
-profile, **Show Discover in Search** on and two enabled servers.
+Preconditions: Use an online [test profile](README.md#live-test-setup).
+For Discover, use a non-kids profile with **Show Discover in Search** on.
+For the server check, pick two enabled libraries on different servers.
 
-- **Browse:** Set **Hide watched**, type a query and clear it. Editing
-  continues; **Cancel search** restores the filter menu with an active filter.
-  Separately check the actual switch and exclusion of a known watched title.
-- **Credits:** Find a director, filter to **Cast & Crew**, open the portrait
-  and go back. The query remains and hidden credits stay out.
-- **Servers:** Search a term matching one unique title on each server and a
-  movie both carry. Find both unique hits and one movie with both sources.
-  Hide one library and repeat. Its copy must no longer be playable. Check
-  availability on a Discover-only result, then turn Discover off and retry.
-  With Seerr connected, compare a complete show with one that has requestable
-  seasons. Look for **More Seasons** on the latter, not a second missing show.
-- **Matching:** Compare an exact title with a partial match, then add a year
-  to distinguish remakes. On a supporting library, enter a studio absent
-  from a credited movie's title. Look in Top Results and Movies.
-- **Music and images:** Search a song with its artist in either order. Open
-  an artist, album and playlist, then play the song muted. Compare artwork
-  on each hit with its source, including signed-in libraries and video results.
-- **Recovery:** Replace a slow query before it finishes. Only the new results
-  should remain. With Discover off, take one test server offline: keep the
-  other's hits. Compare a genuine miss with all libraries failing; reconnect
-  and retry the failure. Reopen a recent title, clear recents and check that
-  another profile is unaffected.
+- **Find a movie across servers.** Choose three movies matching one query:
+  one only on server A, one only on B and one on both. In **Movies**, find
+  each once. Open the shared movie's server picker (Mac: **More actions →
+  Server**) and switch between A and B. Hide B's library and repeat. Only
+  A's copies should be playable. Restore the library.
+- **Browse for something new.** Hide watched titles and check that a known
+  watched card disappears. Open an unowned title: it must not play. With
+  Seerr, look for a clock on a pending request and a plus on a requestable
+  title. A partly owned show can offer **More Seasons** on the same card.
+- **Narrow a search.** Try an exact title, part of it, a misspelling and a
+  year. Check the year and episode number before opening a result. Search a
+  director, open their portrait under **Cast & Crew**, then go back. The
+  query remains. Where supported, try a studio name absent from the title.
+- **Find music.** Compare artist, album, playlist and song artwork with
+  the signed-in library. Open the artist, album and playlist, going back
+  between selections. In unified Search try the song title and artist in
+  either order. Play it muted and check the track and artist in Now Playing.
+- **Revisit a result.** Open **Recently Searched** where available. Expect
+  opened titles and people, not typed queries or songs. Clear the list and
+  check another profile is unaffected.
+- **Recover.** Replace a slow query; late results must not replace the new
+  ones. With Discover off, compare a miss with one unavailable source
+  (keep other hits) and all sources failing (show an error). Reconnect and retry.
+
+<details>
+<summary>Run the platform checks with simulated libraries</summary>
+
+Use the [platform driver](../../.github/skills/plozz-verification/SKILL.md#choose-drivers).
+These checks don't use the live accounts above.
 
 ### iPhone and iPad
 
-Check filter restoration and returning from a person's page. Filter mixed
-results to Movies without losing the query. In portrait, results stack on
-a compact phone and sit side by side on a full-width 11-inch iPad. The
-unwatched flag stays visible.
+Clearing text keeps the keyboard up; Cancel restores the active filter.
+Returning from a person or filtering to Movies keeps the query. Results
+stack on a compact phone and sit side by side on a full-width 11-inch
+iPad. This checks the filter control, not exclusion of watched titles.
 
 ```bash
 tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
@@ -85,18 +99,29 @@ tools/xcbuild.sh tvos -scheme PlozzHomeFixtureTests test \
 
 ### Mac
 
-Use the keyboard to enter Search, open a result and switch away via the
-sidebar. Returning restores the detail. Hidden libraries must stop contributing.
+Check Discover before typing, pending status on detail and returning to
+a result after switching sidebar destinations. A studio query renders
+three posters for four copies and retains both sources of the shared film.
+Music shows artwork for all four result types, restores the query after
+visiting an artist and album, and queues the matching songs.
 
 ```bash
 tools/xcbuild.sh macos -scheme PlozzMac test \
-  -only-testing:PlozzMacTests/MacBrowsePolishTests/testKeyboardSearchKeepsResultsAcrossDetailAndSidebarAndRechecksHiddenLibraries
+  -only-testing:PlozzMacTests/MacDiscoveryTests/testMountedSearchShowsVerifiedDiscoveryRailAndRequestStatus \
+  -only-testing:PlozzMacTests/MacBrowsePolishTests/testKeyboardSearchKeepsResultsAcrossDetailAndSidebarAndRechecksHiddenLibraries \
+  -only-testing:PlozzMacTests/MacBrowsePolishTests/testStudioSearchShowsFastMoviesMergesOwnersAndRejectsLateAndDeniedResults \
+  -only-testing:PlozzMacTests/MacMediaPolishTests/testMusicSearchPagesScopedCatalogAndRestoresResultsAfterArtistAndAlbum
 ```
+
+</details>
 
 ## Gotchas
 
-The hosted checks don't query real servers. A Play button alone doesn't
-identify the source. Changing server users, library access or Discover can
-hide recents without clearing them. Kids profiles don't get Discover. Plex, Jellyfin and
-Emby support audio playlist search; Subsonic/Navidrome returns artists,
-albums and songs. Don't expect studio lookup in CarPlay video search.
+- A catalog result can remain after hiding a library. A Play button alone
+  doesn't identify the copy. The [live Mac indexed search](../../Sources/AppShellMac/README.md#live-mac-playback)
+  checks source IDs without a window; it can't prove one visible card.
+- Changing server users, library access or Discover can hide recent items
+  without clearing them. A miss shouldn't bring back Discover suggestions.
+- In unified Search, Plex, Jellyfin and Emby support audio playlists.
+  Subsonic/Navidrome returns artists, albums and songs. CarPlay video
+  search doesn't include studio lookup.
