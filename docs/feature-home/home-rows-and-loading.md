@@ -15,6 +15,11 @@ and clears for its own profile. Both shells seed the hero from the prepared
 lineup before live curation. If the first refresh fails, restored discovery rows
 remain visible; Continue Watching still waits for live data.
 
+On tvOS the shell owns the Home model. Replacing it restarts the screen's tasks
+even when the new profile has identical row settings. If tracker history changes
+during the first load, its observer retries the request under the new history
+revision, subject to the same authorization and cancellation checks.
+
 ## Upcoming
 
 `UpcomingFeedLoader` builds the personal release agenda from the active profile's
