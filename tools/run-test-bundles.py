@@ -2,7 +2,7 @@
 """Run compiled package test bundles inside a simulator without Xcode's test launcher.
 
 A bundle passes only when it runs at least one test, reports no failures and exits
-cleanly. Logs and results.json are kept in --results.
+cleanly. One that skips every test is reported separately, never as a pass. Logs and results.json are kept in --results.
 """
 import argparse
 import json
@@ -38,9 +38,12 @@ def evaluate(log, exit_code):
     elif exit_code != 0:
         started = STARTED.findall(log)
         reason = f"exited {exit_code}; last test: {started[-1] if started else 'none'}"
-    elif tests - skipped <= 0:
+    elif tests == 0:
         reason = "no tests ran"
-    return {"passed": reason is None, "tests": tests, "skipped": skipped, "failed": failed, "reason": reason}
+    all_skipped = reason is None and skipped >= tests
+    if all_skipped:
+        reason = "every test was skipped"
+    return {"passed": reason is None, "all_skipped": all_skipped, "tests": tests, "skipped": skipped, "failed": failed, "reason": reason}
 
 
 def run_bundle(bundle, simulator, developer, log_path, silence):
@@ -99,7 +102,8 @@ def main():
         result = evaluate(log_path.read_text(errors="replace"), code)
         result["seconds"] = round(time.monotonic() - started, 1)
         results[suite] = result
-        print(f"{'PASS' if result['passed'] else 'FAIL'} {suite}: {result['tests']} tests, "
+        verdict = "PASS" if result["passed"] else "SKIP" if result["all_skipped"] else "FAIL"
+        print(f"{verdict} {suite}: {result['tests']} tests, "
               f"{result['skipped']} skipped, {result['seconds']}s", flush=True)
         if not result["passed"]:
             print(f"     {result['reason']}: {log_path}", flush=True)
@@ -108,11 +112,15 @@ def main():
     with tempfile.NamedTemporaryFile("w", dir=arguments.results, delete=False) as output:
         json.dump(results, output, indent=2)
     os.replace(output.name, arguments.results / "results.json")
-    failures = [suite for suite, result in results.items() if not result["passed"]]
+    skipped = [suite for suite, result in results.items() if result["all_skipped"]]
+    failures = [suite for suite, result in results.items() if not result["passed"] and suite not in skipped]
+    passed = len(results) - len(failures) - len(skipped)
     total = sum(result["tests"] for result in results.values())
-    print(f"{len(results) - len(failures)}/{len(results)} packages passed, {total} tests. "
+    if skipped:
+        print(f"Not checked, every test skipped: {', '.join(skipped)}")
+    print(f"{passed}/{len(results)} packages passed, {total} tests. "
           f"Results: {arguments.results / 'results.json'}")
-    return 1 if failures else 0
+    return 1 if failures or not passed else 0
 
 
 if __name__ == "__main__":

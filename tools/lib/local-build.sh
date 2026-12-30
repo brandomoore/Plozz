@@ -280,3 +280,31 @@ finally:
 '
   /usr/bin/python3 -c "$slot_script" "$slots_dir" "$max_slots" "${PLOZZ_XCODE_JOBS_AUTO:-0}" -- "$@"
 }
+
+# A beta Xcode can hang before launching any test once a newer Xcode has updated the shared
+# system frameworks. Launch with the newest installed release; builds keep the active Xcode.
+plozz_test_developer_dir() {
+  local active applications="${PLOZZ_APPLICATIONS:-/Applications}"
+  active="${DEVELOPER_DIR:-$(xcode-select -p)}"
+  if [[ -n "${DEVELOPER_DIR:-}" || "$(printf '%s' "$active" | tr '[:upper:]' '[:lower:]')" != *beta* ]]; then
+    echo "$active"
+    return
+  fi
+  local app version newest="" newest_version=0
+  for app in "$applications"/Xcode*.app; do
+    [[ "$(printf '%s' "$app" | tr '[:upper:]' '[:lower:]')" != *beta* && -d "$app/Contents/Developer" ]] || continue
+    version="$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" 2>/dev/null)" || continue
+    if [[ "$(printf '%s\n%s\n' "$newest_version" "$version" | sort -V | tail -n 1)" == "$version" ]]; then
+      newest="$app/Contents/Developer" newest_version="$version"
+    fi
+  done
+  echo "${newest:-$active}"
+}
+
+# Prints the test manifest that build-for-testing just wrote for a scheme.
+plozz_test_manifest() {
+  local manifest
+  manifest="$(ls -t "$1/Build/Products/$2"_*.xctestrun 2>/dev/null | head -n 1)"
+  [[ -n "$manifest" ]] || { echo "No test manifest was built for $2." >&2; return 1; }
+  echo "$manifest"
+}

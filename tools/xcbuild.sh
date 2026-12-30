@@ -92,9 +92,24 @@ if [[ "$action" != build ]]; then
   args+=(-parallel-testing-enabled NO -resultBundlePath "$run/Test.xcresult")
 fi
 echo "Incremental Debug products: $PLOZZ_DEBUG_ROOT"
+build_action="$action"
+if [[ "$action" == test ]]; then
+  build_action=build-for-testing
+  build_args=("${args[@]:0:${#args[@]}-1}" "$run/Build.xcresult")
+else
+  build_args=("${args[@]}")
+fi
 plozz_run_in_host_build_slot \
-  python3 tools/run-bounded.py "${PLOZZ_BUILD_TIMEOUT:-2400}" "$scheme $action" -- \
-  xcodebuild "$action" "${args[@]}" ${filters[@]+"${filters[@]}"}
+  python3 tools/run-bounded.py "${PLOZZ_BUILD_TIMEOUT:-2400}" "$scheme $build_action" -- \
+  xcodebuild "$build_action" "${build_args[@]}" ${filters[@]+"${filters[@]}"}
+if [[ "$action" == test ]]; then
+  manifest="$(plozz_test_manifest "$PLOZZ_DEBUG_ROOT" "$scheme")"
+  DEVELOPER_DIR="$(plozz_test_developer_dir)" \
+    python3 tools/run-bounded.py "${PLOZZ_BUILD_TIMEOUT:-2400}" "$scheme tests" -- \
+    xcodebuild test-without-building -xctestrun "$manifest" -destination "$destination" \
+    -parallel-testing-enabled NO -collect-test-diagnostics never \
+    -resultBundlePath "$run/Test.xcresult" ${filters[@]+"${filters[@]}"}
+fi
 if [[ -n "$probe" && "$platform" != macos ]]; then
   jpeg="${PLOZZ_JPEG_PREFIX:-/opt/homebrew/opt/jpeg-turbo}"
   python3 tools/run-bounded.py 60 "Simulator probe bridge" -- xcrun clang -O2 -Wall -Werror -fobjc-arc \

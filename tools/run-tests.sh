@@ -333,7 +333,7 @@ ensure_package_scheme() {
 }
 
 # --- Run helpers --------------------------------------------------------------
-SUMMARY_RE="Test Suite '.*\.xctest'|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED)|^(PASS|FAIL) |^     |packages passed|Failing tests:|error:|XCTAssert"
+SUMMARY_RE="Test Suite '.*\.xctest'|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED)|^(PASS|FAIL|SKIP) |^     [^ ^]|^Not checked|packages passed|Failing tests:|error:|XCTAssert"
 
 # A restarted bundle can print "passed" after skipping a crashed test.
 failed_bundles_from_result() {
@@ -619,4 +619,8 @@ if [[ $STATUS -ne 0 ]]; then
   echo "All previously-failing suites passed on retry."
 fi
 
-echo "All test suites passed."
+if [[ "$PLOZZ_TEST_LAUNCHER" == direct ]]; then
+  echo "No failures. Check the lines above for skipped packages."
+else
+  echo "All test suites passed."
+fi

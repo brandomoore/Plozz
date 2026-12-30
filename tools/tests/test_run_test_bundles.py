@@ -35,6 +35,12 @@ class EvaluateTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertFalse(RUNNER.evaluate(log, code)["passed"])
 
+    def test_an_entirely_skipped_bundle_is_neither_a_pass_nor_a_failure(self):
+        result = RUNNER.evaluate("Executed 2 tests, with 2 tests skipped and 0 failures (0 unexpected)\n", 0)
+        self.assertTrue(result["all_skipped"])
+        self.assertFalse(result["passed"])
+        self.assertFalse(RUNNER.evaluate(PASSING, 0)["all_skipped"])
+
     def test_names_the_test_that_was_running(self):
         log = PASSING + "Test Case '-[A.B testTwo]' started.\n"
         self.assertIn("A.B testTwo", RUNNER.evaluate(log, None)["reason"])

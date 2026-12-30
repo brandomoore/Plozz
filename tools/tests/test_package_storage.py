@@ -6,6 +6,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import json
 import os
+import plistlib
 import re
 import select
 import shutil
@@ -205,7 +206,12 @@ class LocalBuildTests(unittest.TestCase):
         build = self.root / "xcodebuild"
         build.write_text("""#!/usr/bin/env python3
 import json, os, sys
+from pathlib import Path
 print(json.dumps(sys.argv[1:]), flush=True)
+if sys.argv[1] == "build-for-testing":
+    products = Path(sys.argv[sys.argv.index("-derivedDataPath") + 1], "Build/Products")
+    products.mkdir(parents=True, exist_ok=True)
+    (products / (sys.argv[sys.argv.index("-scheme") + 1] + "_fixture.xctestrun")).touch()
 if os.environ.get("HOLD"):
     sys.stdin.readline()
 sys.exit(int(os.environ.get("EXIT_CODE", 0)))
@@ -246,6 +252,32 @@ print(json.dumps(dict(result="Passed", totalTestCount=1, passedTests=1, failedTe
         self.assertNotEqual(phone["-resultBundlePath"], tablet["-resultBundlePath"])
         self.assertNotEqual(self.build("ios", "test").returncode, 0)
         self.assertNotEqual(self.build("macos", "clean").returncode, 0)
+
+    def test_tests_launch_with_the_newest_release_when_the_active_xcode_is_a_beta(self):
+        def install(name, version):
+            contents = self.root / f"Applications/{name}.app/Contents"
+            (contents / "Developer").mkdir(parents=True)
+            (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleShortVersionString": version}))
+            return str(contents / "Developer")
+
+        beta, newest = install("Xcode-beta", "27.0"), install("Xcode-27.10", "27.10")
+        older = install("Xcode-27.9", "27.9")
+        install("Xcode-28-Beta", "28.0")
+        env = {k: v for k, v in self.env.items() if k != "DEVELOPER_DIR"}
+
+        def chosen(active, **extra):
+            select = self.root / "xcode-select"
+            select.write_text(f"#!/bin/bash\necho '{active}'\n")
+            select.chmod(0o700)
+            return subprocess.run(
+                ["bash", "-c", "source tools/lib/local-build.sh; plozz_test_developer_dir"], cwd=self.root,
+                env={**env, "PLOZZ_APPLICATIONS": str(self.root / "Applications"), **extra},
+                text=True, capture_output=True, check=True,
+            ).stdout.strip()
+
+        self.assertEqual(chosen(beta), newest)
+        self.assertEqual(chosen(older), older, "A release the developer selected is respected")
+        self.assertEqual(chosen(beta, DEVELOPER_DIR=older), older)
 
     def test_redirected_products_cannot_share_a_different_checkouts_build_database(self):
         parent = self.root / ".build/xcbuild"

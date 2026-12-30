@@ -393,6 +393,10 @@ class HostedRunnerTests(unittest.TestCase):
             with Path("calls.jsonl").open("a") as log:
                 log.write(json.dumps(sys.argv[1:]) + "\\n")
             action = sys.argv[1]
+            if action == "build-for-testing":
+                products = Path(sys.argv[sys.argv.index("-derivedDataPath") + 1], "Build/Products")
+                products.mkdir(parents=True, exist_ok=True)
+                (products / "PlozzFocusTests_fixture.xctestrun").touch()
             code = "BUILD_EXIT" if action == "build-for-testing" else "TEST_EXIT"
             sys.exit(int(os.environ.get(code, "0")))
         """)
@@ -446,12 +450,14 @@ class HostedRunnerTests(unittest.TestCase):
         result, calls = self.run_runner()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual([call[0] for call in calls], ["build-for-testing", "test-without-building"])
-        for flag in ("-project", "-scheme", "-destination", "-derivedDataPath", "-clonedSourcePackagesDirPath"):
-            self.assertEqual(calls[0][calls[0].index(flag) + 1], calls[1][calls[1].index(flag) + 1])
+        build, execution = calls
+        self.assertEqual(build[build.index("-destination") + 1], execution[execution.index("-destination") + 1])
+        manifest = Path(execution[execution.index("-xctestrun") + 1])
+        self.assertTrue(manifest.is_relative_to(build[build.index("-derivedDataPath") + 1]))
+        self.assertIn("SWIFT_OPTIMIZATION_LEVEL=-O", build)
+        self.assertIn("CODE_SIGNING_ALLOWED=NO", build)
         for call in calls:
             self.assertIn("-only-testing:PlozzFocusTests/Fixture", call)
-            self.assertIn("SWIFT_OPTIMIZATION_LEVEL=-O", call)
-            self.assertIn("CODE_SIGNING_ALLOWED=NO", call)
             self.assertEqual(call[call.index("-parallel-testing-enabled") + 1], "NO")
         runner = (ROOT / "tools/run-focus-tests.sh").read_text()
         self.assertIn('${PLOZZ_FOCUS_BUILD_TIMEOUT:-2400}', runner)

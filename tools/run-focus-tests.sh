@@ -50,8 +50,16 @@ PIPE_STATUSES=("${PIPESTATUS[@]}")
 if [[ "${PIPE_STATUSES[0]}" -ne 0 ]]; then exit "${PIPE_STATUSES[0]}"; fi
 if [[ "${PIPE_STATUSES[1]}" -ne 0 ]]; then exit "${PIPE_STATUSES[1]}"; fi
 
-python3 tools/run-bounded.py "${PLOZZ_FOCUS_TEST_TIMEOUT:-2400}" "hosted focus tests" -- \
-  xcodebuild test-without-building "${BUILD_ARGS[@]}" -collect-test-diagnostics on-failure \
+FILTERS=()
+for argument in "$@"; do
+  case "$argument" in -only-testing:*|-skip-testing:*) FILTERS+=("$argument") ;; esac
+done
+MANIFEST="$(plozz_test_manifest "${PLOZZ_FOCUS_DERIVED_DATA:-$PWD/.build/focus-shared-root-derived-data}" PlozzFocusTests)"
+DEVELOPER_DIR="$(plozz_test_developer_dir)" \
+  python3 tools/run-bounded.py "${PLOZZ_FOCUS_TEST_TIMEOUT:-2400}" "hosted focus tests" -- \
+  xcodebuild test-without-building -xctestrun "$MANIFEST" \
+  -destination "platform=tvOS Simulator,id=$PLOZZ_SIM_ID" -parallel-testing-enabled NO \
+  ${FILTERS[@]+"${FILTERS[@]}"} -collect-test-diagnostics on-failure \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
   -maximum-test-execution-time-allowance 600 \
   -resultBundlePath "$RUN_DIR/Test.xcresult" \
