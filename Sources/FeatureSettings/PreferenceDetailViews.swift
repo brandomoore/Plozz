@@ -498,8 +498,7 @@ struct PlaybackDetailView: View {
     @State private var showsSkipMarkerSettings = false
     #endif
     @Bindable var playback: PlaybackSettingsModel
-    /// The profile base subtitle mode/language now lives in `SubtitleBehavior`
-    /// (behaviour half of the retired `CaptionSettings`).
+    /// The profile's base subtitle mode and language.
     @Bindable var subtitleBehavior: SubtitleBehaviorModel
     /// Profile appearance shared by Settings and the in-player editor.
     @Bindable var subtitleStyle: SubtitleStyleModel

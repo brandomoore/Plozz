@@ -4,8 +4,7 @@ import Foundation
 /// are 2-letter ISO-639-1; the provider normalises to the server's expected form.
 ///
 /// Lives in `CoreModels` (Foundation-only) so both the Settings behaviour rows
-/// and any future in-player language picker share one list. Previously a static
-/// on the retired `CaptionSettingsCard`.
+/// and any future in-player language picker share one list.
 public enum SubtitleLanguageCatalog {
     public static let languages: [(code: String, name: String)] = [
         ("en", "English"), ("es", "Spanish"), ("fr", "French"), ("de", "German"),

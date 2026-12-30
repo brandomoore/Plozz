@@ -2,8 +2,7 @@ import Foundation
 
 /// The subtitle **behavior** model: *when* and *what* to subtitle, independent of
 /// how subtitles look (`SubtitleStyle`) and of per-content-type overrides
-/// (`SubtitlePolicy`). This is the behaviour half extracted from the retired
-/// `CaptionSettings`, and it is the base input the `SubtitlePolicy` engine
+/// (`SubtitlePolicy`). It is the base input the `SubtitlePolicy` engine
 /// inherits from.
 ///
 /// Lives in `CoreModels` (Foundation-only) so Settings can edit it and the policy

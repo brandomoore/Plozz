@@ -298,8 +298,7 @@ struct IntegrationsDetailView: View {
 
     /// The status + action controls shown in a tracker's detail pane for every
     /// phase except the active connecting flow (which renders its own QR / code
-    /// entry with its own Cancel). Reuses the same phase vocabulary as the old
-    /// `TrackerRow` so behaviour is unchanged — just relocated to the detail pane.
+    /// entry with its own Cancel).
     @ViewBuilder
     private func trackerActionBar<Settings: View>(
         phase: TrackerRowPhase,

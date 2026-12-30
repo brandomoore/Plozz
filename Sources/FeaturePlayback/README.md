@@ -434,7 +434,7 @@ bounded language-match/accessibility flags without track titles or URLs.
   identifiers from player logs are retained. Export can report a still-pending
   capture rather than block the UI or imply complete evidence.
 - **Display matching** — `DolbyVisionDisplayCriteria` /
-  `IdleSleepGuard`: AVKit display-criteria match + platform-specific keep-awake.
+  `VideoEngine.preventsDisplaySleep`: AVKit display-criteria match + platform-specific keep-awake.
   Mobile playback owns a foreground presentation lease through startup and
   buffering; pause, failure, EOF, backgrounding, and dismissal release it.
   tvOS continues to follow actual engine playback.
@@ -3359,7 +3359,7 @@ Up from the timeline enters the first available toolbar action. Down from any
 toolbar action returns to the timeline even if native directional movement
 fails. Open menus keep their own focus.
 
-Guide opens `LiveChannelGuideOverlay`, the player's own lineup over the playing
+Guide opens `LiveTVPlayerGuideOverlay`, the player's own lineup over the playing
 picture. It is modelled on the Multiview picker but is not the browse guide:
 nothing retunes while browsing, it opens on the playing channel, and Menu returns
 focus to the timeline. The Info card's Playback Info toggle shows the VOD

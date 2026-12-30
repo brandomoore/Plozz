@@ -38,8 +38,7 @@ public enum PlaybackControlsAutoHide: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// Per-profile playback preferences (pure data model, mirrors `SpoilerSettings`
-/// / `CaptionSettings`).
+/// Per-profile playback preferences.
 ///
 /// Covers skip-intro behaviour, remote skip intervals, and cross-server watch
 /// sync. Modelled as data so defaults can move with real feedback and

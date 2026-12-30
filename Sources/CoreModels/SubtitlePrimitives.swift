@@ -3,12 +3,9 @@ import Foundation
 /// Neutral subtitle primitives shared by both the subtitle **behavior** model
 /// (`SubtitleBehavior`) and the subtitle **appearance** model (`SubtitleStyle`).
 ///
-/// These were previously nested inside `CaptionSettings`. They are promoted to
-/// top-level, dependency-free (`Foundation`-only) types so neither concern owns
-/// them: behavior reaches for `SubtitleMode`, appearance reaches for
-/// `SubtitleColor`/`SubtitleEdgeStyle`, and the policy engine feeds on
-/// `SubtitleMode` — all without one depending on the other or on the (now
-/// retired) `CaptionSettings`.
+/// Top-level and `Foundation`-only so neither concern owns them: behavior and
+/// the policy engine use `SubtitleMode`, appearance uses
+/// `SubtitleColor`/`SubtitleEdgeStyle`.
 
 // MARK: - Colour
 

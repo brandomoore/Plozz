@@ -23,7 +23,6 @@ import CoreModels
 @Observable
 public final class ProfileSettingsModel {
     @ObservationIgnored private var namespace: String?
-    /// Subtitle behaviour + appearance split out of the retired `CaptionSettings`.
     /// Behaviour (mode / language / auto-download) is the policy base input;
     /// appearance (`SubtitleStyle`) is the persisted look. Rebuilt on profile switch.
     public private(set) var subtitleBehaviorModel: SubtitleBehaviorModel

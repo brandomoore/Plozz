@@ -197,7 +197,7 @@ struct PlozziOSServerIdentityPresenter: ViewModifier {
 
 /// Reuses the Home-user page from Settings, which is already the screen for this
 /// question on iOS — the difference is only that here it's asked rather than
-/// gone looking for. See `ProfileServerIdentityPrompts` for why enabling a
+/// gone looking for. See `ProfileServerIdentityPromptView` for why enabling a
 /// server later has to ask at all.
 struct PlozziOSServerIdentityPromptView: View {
     let appModel: PlozziOSAppModel

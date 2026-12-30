@@ -9,7 +9,7 @@ import NIOSSH
 
 /// The production ``SFTPTransportBackend``: it drives Apple's swift-nio-ssh for
 /// the SSH transport (key exchange, ciphers, host-key crypto) and layers the
-/// thin SFTP v3 request/response client (``SFTPWireProtocol``) on top over the
+/// thin SFTP v3 request/response client (``SFTP``) on top over the
 /// `sftp` subsystem channel. It owns exactly one SSH connection; shutting it
 /// down tears down that connection and its event-loop group.
 ///

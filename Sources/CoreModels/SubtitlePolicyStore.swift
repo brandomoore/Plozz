@@ -3,7 +3,7 @@ import Observation
 
 /// Per-profile persistence of the subtitle policy's per-content-type overrides
 /// (design §5.0). Only the *overrides* are stored; the base rule is derived live
-/// from the profile's `CaptionSettings` (via `SubtitlePolicy.inheriting(from:)`)
+/// from the profile's `SubtitleBehavior` (via `SubtitlePolicy.inheriting(from:)`)
 /// so the two can never drift. An empty store means "inherit everywhere", i.e.
 /// today's single global behaviour.
 public protocol SubtitlePolicyStoring: Sendable {
@@ -81,10 +81,9 @@ public final class SubtitlePolicyStore: SubtitlePolicyStoring, @unchecked Sendab
 // MARK: - Observable model
 
 /// Observable wrapper so SwiftUI settings screens can two-way bind the
-/// per-content-type subtitle overrides and have changes persisted. Mirrors
-/// `CaptionSettingsModel`/`PlaybackSettingsModel`. The profile base mode/language
-/// still lives in `CaptionSettings`; this only owns the *overrides* (design §5.0),
-/// so the two can never drift.
+/// per-content-type subtitle overrides and have changes persisted. The profile
+/// base mode/language lives in `SubtitleBehavior`; this only owns the *overrides*
+/// (design §5.0), so the two can never drift.
 @MainActor
 @Observable
 public final class SubtitlePolicyModel {

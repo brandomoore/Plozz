@@ -1912,8 +1912,7 @@ extension PlayerControlsModel {
     /// the same question before dropping focus into the row on an Up press — an
     /// empty row must flash the transport instead of swallowing the press.
     ///
-    /// A/V Sync is intentionally omitted for now — the standalone button was
-    /// removed. `Category.sync` + `syncPane` are kept so it can be restored later.
+    /// Audio and subtitle sync are screens inside `.audio` and `.subtitles`.
     var trackControlCategories: [PlayerControls.Category] {
         var result: [PlayerControls.Category] = []
         if hasSelectableSubtitles || subtitleDownload.canSearch {

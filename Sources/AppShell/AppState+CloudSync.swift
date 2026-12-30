@@ -71,7 +71,7 @@ extension AppState {
     }
 
     /// Build the ONE multiplexed service, capturing `self` weakly for the primary
-    /// (Config V3) and media-state (`PlozzMediaStateV1`) channels' closures. Apple
+    /// (Config V3) and media-state (`mediaStateV1`) channels' closures. Apple
     /// permits exactly one active `CKSyncEngine` per private database, so both
     /// channels are configured on this SINGLE `CloudConfigSyncService` instead of
     /// two separate services (see `CloudConfigSyncService`'s multiplexing doc

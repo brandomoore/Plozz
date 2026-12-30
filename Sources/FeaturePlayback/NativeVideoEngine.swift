@@ -596,17 +596,6 @@ public final class NativeVideoEngine: VideoEngine {
         return makeGainHLSAsset?(.subtitleWrapper(asset, progressive: streamURL)) ?? asset
     }
 
-    /// Builds an `AVURLAsset` that pairs a **video-only** trailer stream with a
-    /// **separate audio-only** stream via a synthesized HLS master, so AVPlayer
-    /// muxes and syncs them itself (see ``TrailerAudioMuxComposer``). This unlocks
-    /// higher-quality (e.g. 1080p H.264) YouTube trailers, which are only offered
-    /// as adaptive video+audio tracks.
-    ///
-    /// The `EXTINF` needs the real media duration, which an online trailer item
-    /// doesn't carry — so read it directly from the video-only asset first (a
-    /// small metadata fetch: googlevideo fMP4 is faststart, so only the moov is
-    /// touched). Returns `nil` if the duration can't be read, so the caller falls
-    /// back to a plain asset rather than authoring a broken playlist.
     /// Builds an `AVPlayerItem` that muxes a **video-only** trailer stream with a
     /// **separate audio-only** stream using an `AVMutableComposition` (one video
     /// track + one audio track), so AVPlayer plays higher-quality (e.g. 1080p

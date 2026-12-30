@@ -1,7 +1,6 @@
 import Foundation
 
-/// User-configurable spoiler protection for unwatched / future episodes
-/// (pure data model, mirrors `CaptionSettings`).
+/// User-configurable spoiler protection for unwatched / future episodes.
 ///
 /// When enabled, episode artwork and text are hidden so a series can be browsed
 /// without leaking what happens next. The decision of *what* to hide for a given

@@ -1783,7 +1783,7 @@ watch history and planning-list behavior are documented in
   on light surfaces and pastel on dark ones, including when focus inverts the
   row. Classic always keeps its original pixel colors. Community QR codes follow, then credits,
   Help & Diagnostics and the adult-only sign-out action in one group.
-  `SettingsRowStyle` and `SettingsContext` provide shared controls and dependencies.
+  `SettingsContext` provides shared dependencies.
   The navigation viewport extends through the vertical safe area, keeping
   the initial top inset inside its scrollable content instead of clipping pages
   at that inset. Segmented choices share the body-sized control font; explanatory

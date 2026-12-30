@@ -222,7 +222,7 @@ struct NowPlayingMorphContainer: View {
     /// the player uses a cheaper opaque chrome surface.
     @Environment(\.plozzReduceTransparency) private var plozzReduceTransparency
     // Observed so the island/player chrome token re-resolves live when the dark
-    // flavor (Dim↔Black) toggles; see `MozzScreenBackground`.
+    // flavor (Dim↔Black) toggles.
     @Environment(\.musicPlayerBlackout) private var blackout
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     /// Colors sampled from the current artwork for the adaptive backdrop.

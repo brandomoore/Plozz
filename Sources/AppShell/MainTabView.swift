@@ -301,9 +301,8 @@ struct MainTabView: View {
     /// Offline-download seam: when a completed download exists for the item,
     /// playback is rewritten to the local file. `nil` = offline is a no-op.
     let offlinePlaybackResolver: (any OfflinePlaybackResolving)?
-    /// Subtitle behaviour (mode / language / auto-download) and appearance
-    /// (`SubtitleStyle`) split out of the retired `CaptionSettings`. Behaviour
-    /// feeds the policy resolver; style seeds the player + live overlay.
+    /// Includes subtitle behaviour, which feeds the policy resolver, and
+    /// `SubtitleStyle`, which seeds the player + live overlay.
     let profileSettings: ProfileSettingsModel
     let syncServices: SyncServices
     private var subtitleBehaviorModel: SubtitleBehaviorModel { profileSettings.subtitleBehaviorModel }
