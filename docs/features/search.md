@@ -31,15 +31,9 @@ the title or want suggestions.
 
 ## Driving it with Plozz
 
-Preconditions: Use the [owned simulator setup](../../.github/skills/plozz-verification/SKILL.md#launch-and-readiness)
-for the first two checks. For live checks start online with a non-kids test
+Preconditions: Use the [platform driver](../../.github/skills/plozz-verification/SKILL.md#choose-drivers)
+for the fixture checks below. For live checks start online with a non-kids test
 profile, **Show Discover in Search** on and two enabled servers.
-
-```bash
-tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
-  -only-testing:PlozziOSInteractionTests/SearchKeyboardInteractionTests/testClearingRestoresBrowseFiltersWithoutDuplicateChrome \
-  -only-testing:PlozziOSInteractionTests/SearchKeyboardInteractionTests/testPersonResultOpensFromCastFilterAndKeepsQueryOnReturn
-```
 
 - **Browse:** Set **Hide watched**, type a query and clear it. Editing
   continues; **Cancel search** restores the filter menu with an active filter.
@@ -63,6 +57,41 @@ tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
   other's hits. Compare a genuine miss with all libraries failing; reconnect
   and retry the failure. Reopen a recent title, clear recents and check that
   another profile is unaffected.
+
+### iPhone and iPad
+
+Check filter restoration and returning from a person's page. Filter mixed
+results to Movies without losing the query. In portrait, results stack on
+a compact phone and sit side by side on a full-width 11-inch iPad. The
+unwatched flag stays visible.
+
+```bash
+tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
+  -only-testing:PlozziOSInteractionTests/SearchKeyboardInteractionTests/testClearingRestoresBrowseFiltersWithoutDuplicateChrome \
+  -only-testing:PlozziOSInteractionTests/SearchKeyboardInteractionTests/testPersonResultOpensFromCastFilterAndKeepsQueryOnReturn \
+  -only-testing:PlozziOSInteractionTests/SearchKeyboardInteractionTests/testMixedResultsShowTypeYearAndEpisodeAndKeepQueryWhenFiltered
+```
+
+### Apple TV
+
+Move from the keyboard across the category row. The focused filter stays
+visible and changes the results. Move down to a result and back up; the
+same category stays selected.
+
+```bash
+tools/xcbuild.sh tvos -scheme PlozzHomeFixtureTests test \
+  -only-testing:PlozzHomeRemoteTests/NativeSidebarHandoffTests/testSearchCategoryRowScrollsAndFiltersWithTheRemote
+```
+
+### Mac
+
+Use the keyboard to enter Search, open a result and switch away via the
+sidebar. Returning restores the detail. Hidden libraries must stop contributing.
+
+```bash
+tools/xcbuild.sh macos -scheme PlozzMac test \
+  -only-testing:PlozzMacTests/MacBrowsePolishTests/testKeyboardSearchKeepsResultsAcrossDetailAndSidebarAndRechecksHiddenLibraries
+```
 
 ## Gotchas
 

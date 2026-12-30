@@ -30,10 +30,21 @@ For new maps, audits or process changes, start with [upstream review](#upstream-
    limits). Include relevant responsiveness and failure cases. Link the page
    once as `Map` in the index. Don't promote a single example to a map.
 
+Write the shared expectation once. Under **Driving it with Plozz**, give
+each [surface](../plozz-verification/SKILL.md#choose-drivers) a `###` heading.
+Join names with ` and ` only for identical recipes; run them separately.
+State what each command proves. Without automation, give `Manual:` steps
+and an observable result, or `Unavailable:` and the reason. Neither is a pass.
+
+When a new surface ships, link its driver in the skill's table and cover it
+in each map. Reuse existing harnesses. Document launch, readiness, input,
+evidence and teardown; prove one journey end to end before relying on it.
+Keep runner-specific checks out of the shared workflow.
+
 ## Prove and reconcile
 
 Follow [plozz-verification](../plozz-verification/SKILL.md) on each affected
-feature, even if the source looks right. Reuse healthy instances serially.
+feature and surface, even if the source looks right. Reuse healthy instances serially.
 Compare two cases that should differ. A missing prerequisite is a blocked
 path: record what you attempted, don't weaken the check. Keep evidence
 through cleanup and report which entries, platforms and effects were bypassed.

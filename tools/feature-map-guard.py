@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from collections.abc import Callable
+from functools import lru_cache
 import json
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 
@@ -14,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILLS = (".github/skills/plozz-verification", ".github/skills/maintain-plozz-verification")
 PSTACK = {"create-verification-skill", "maintain-verification-skill", "principle-encode-lessons-in-structure"}
 SECTIONS = ["Sub-features", "How to get to it (user POV)", "Driving it with Plozz", "Gotchas"]
+BASH = re.compile(r"^```bash\n(.*?)^```", re.M | re.S)
 
 
 def reviewed_revision(text: str) -> str:
@@ -37,7 +41,7 @@ def check_upstream(ref: str) -> list[str]:
             for name in sorted(PSTACK) if name not in reviewed or reviewed[name] != latest.get(name)]
 
 
-def check_page(text: str, ids: set[str]) -> list[str]:
+def check_page(text: str, ids: set[str], drivers: dict[str, str]) -> list[str]:
     parts = re.split(r"^## (.+)$", text, flags=re.M)
     if parts[1::2] != SECTIONS:
         return [f"expected sections in order: {', '.join(SECTIONS)}"]
@@ -49,13 +53,99 @@ def check_page(text: str, ids: set[str]) -> list[str]:
     if not keys or len(keys) != len(set(keys)) or ids.intersection(keys):
         errors.append("sub-features need unique `short-ids`")
     ids.update(keys)
-    if not drive.strip().startswith("Preconditions:") or not re.search(r"^```bash\n\S.+?\n```", drive, re.M | re.S):
-        errors.append("include Preconditions: and a runnable bash recipe")
+    if not drive.strip().startswith("Preconditions:"):
+        errors.append("include Preconditions: before the platform checks")
+    seen = Counter()
+    for section in re.split(r"^### ", drive, flags=re.M)[1:]:
+        heading, _, body = section.partition("\n")
+        surfaces = heading.split(" and ")
+        seen.update(surfaces)
+        recipes = BASH.findall(body)
+        if not any(recipe.strip() for recipe in recipes):
+            if not re.match(r"(Manual|Unavailable): \S", body.strip()):
+                errors.append(f"{heading}: include a bash recipe, Manual: steps or Unavailable: reason")
+        for recipe in recipes:
+            for runner in re.findall(r"^[ \t]*(?:\./)?tools/xcbuild\.sh[ \t]+(\S+)", recipe, re.M):
+                if any(drivers.get(name) != runner for name in surfaces):
+                    errors.append(f"{heading}: wrong runner {runner}")
+    for name in sorted(set(drivers) | seen.keys()):
+        if name not in drivers or seen[name] != 1:
+            errors.append(f"cover each registered surface exactly once: {name}")
+    return errors
+
+
+def read_project(root: Path) -> dict:
+    return json.loads(subprocess.check_output([
+        "ruby", "-ryaml", "-rjson", "-e",
+        "puts JSON.generate(YAML.safe_load(File.read(ARGV.fetch(0)), aliases: true))",
+        str(root / "project.yml"),
+    ]))
+
+
+def test_methods(root: Path, target: dict) -> set[str]:
+    """Index declared test sources, including files shared by several targets."""
+    methods = set()
+    for entry in target.get("sources", []):
+        path = root / (entry if isinstance(entry, str) else entry["path"])
+        if not path.is_relative_to(root / "Tests"):
+            continue
+        sources = [path] if path.is_file() else path.rglob("*.swift")
+        for source in sources:
+            if source.suffix != ".swift":
+                continue
+            parts = re.split(r"^(?:[\w@]+ )*(?:class|extension) (\w+)\b", source.read_text(), flags=re.M)
+            for cls, body in zip(parts[1::2], parts[2::2]):
+                for method in re.findall(r"^[ \t]+(?:@\w+ )*func (test\w+)\(\)", body, re.M):
+                    methods.add(f"{cls}/{method}")
+    return methods
+
+
+def check_recipe(recipe: str, project: dict, methods: Callable[[str], set[str]]) -> list[str]:
+    syntax = subprocess.run(["bash", "-n"], input=recipe, text=True, capture_output=True)
+    if syntax.returncode:
+        return [syntax.stderr.strip()]
+    errors = []
+    for line in recipe.replace("\\\n", " ").splitlines():
+        if not re.match(r"^\s*(?:\./)?tools/xcbuild\.sh\b", line):
+            continue
+        args = shlex.split(line, comments=True)
+        if len(args) < 2 or "-scheme" not in args[:-1]:
+            errors.append("specify a platform and -scheme for xcbuild.sh")
+            continue
+        runner = args[1]
+        scheme = args[args.index("-scheme") + 1]
+        if scheme not in project["schemes"]:
+            errors.append(f"unknown scheme {scheme}")
+            continue
+        plan = project["schemes"][scheme].get("test", {})
+        selectors = [arg.removeprefix("-only-testing:") for arg in args if arg.startswith("-only-testing:")]
+        if "test" in args and not selectors:
+            errors.append(f"select an explicit test in {scheme}")
+        for selector in selectors:
+            target, _, check = selector.partition("/")
+            platform = project["targets"].get(target, {}).get("platform", "")
+            if target not in plan.get("targets", []) or platform.lower() != runner:
+                errors.append(f"{target} not in {runner} scheme {scheme}")
+            if check not in methods(target):
+                errors.append(f"missing check {selector}")
     return errors
 
 
 def check_local(root: Path) -> list[str]:
     errors = []
+    project = read_project(root)
+    targets = project["targets"]
+
+    @lru_cache(None)
+    def methods(target: str) -> set[str]:
+        return test_methods(root, targets.get(target, {}))
+
+    skill_path = root / SKILLS[0] / "SKILL.md"
+    skill_text = skill_path.read_text() if skill_path.is_file() else ""
+    rows = re.findall(r"^\| \[([^]]+)\]\([^)]+\) \| `([\w-]+)` \|", skill_text, re.M)
+    drivers = dict(rows)
+    if not drivers or len(drivers) != len(rows):
+        errors.append("Register each surface once in the verification skill's driver table")
     folder = root / "docs/features"
     index = (folder / "README.md").read_text()
     entries = re.findall(r"\[(Map|Example)\]\(([\w-]+\.md)\)", index)
@@ -67,7 +157,7 @@ def check_local(root: Path) -> list[str]:
     ids: set[str] = set()
     for kind, name in entries:
         if name in pages and kind == "Map":
-            errors.extend(f"{name}: {error}" for error in check_page((folder / name).read_text(), ids))
+            errors.extend(f"{name}: {error}" for error in check_page((folder / name).read_text(), ids, drivers))
     if not ids:
         errors.append("No mapped sub-features")
 
@@ -82,10 +172,8 @@ def check_local(root: Path) -> list[str]:
         documents.extend(path.parent.glob("*.md"))
     for page in documents:
         text = page.read_text()
-        for recipe in re.findall(r"^```bash\n(.*?)^```", text, re.M | re.S):
-            syntax = subprocess.run(["bash", "-n"], input=recipe, text=True, capture_output=True)
-            if syntax.returncode:
-                errors.append(f"{page.name}: {syntax.stderr.strip()}")
+        for recipe in BASH.findall(text):
+            errors.extend(f"{page.name}: {error}" for error in check_recipe(recipe, project, methods))
         for link in re.findall(r"\]\(([^)]+)\)", text):
             if "://" in link:
                 continue
@@ -97,11 +185,9 @@ def check_local(root: Path) -> list[str]:
                 headings = re.findall(r"^#+ (.+)$", dest.read_text(), re.M)
                 if anchor not in {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}:
                     errors.append(f"{page.name}: missing heading {link}")
-        for cls, method in re.findall(r"(?:-only-testing:PlozziOSInteractionTests/|`)(\w+Tests)/(test\w+)", text):
-            source = root / "Tests/iOSInteractionTests" / f"{cls}.swift"
-            contents = source.read_text() if source.is_file() else ""
-            if not re.search(rf"\bclass {cls}\b", contents) or not re.search(rf"^\s*func {method}\(", contents, re.M):
-                errors.append(f"{page.name}: missing iOS check {cls}/{method}")
+        for target, check in re.findall(r"`(?:(\w+)/)?(\w+Tests/test\w+)`", text):
+            if check not in methods(target):
+                errors.append(f"{page.name}: missing check {target}/{check}")
     return errors
 
 
@@ -109,7 +195,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", action="store_true")
     args = parser.parse_args()
-    errors = check_local(ROOT)
+    errors = []
+    try:
+        errors = check_local(ROOT)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        errors.append(f"Cannot check local verification references: {exc}")
     try:
         ref = reviewed_revision((ROOT / SKILLS[1] / "SKILL.md").read_text())
         if args.upstream:

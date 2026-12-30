@@ -33,19 +33,10 @@ with captions you can read.
 
 ## Driving it with Plozz
 
-Preconditions: Use the [owned simulator setup](../../.github/skills/plozz-verification/SKILL.md#launch-and-readiness)
-for the controls. For playback use a test series with two text tracks,
+Preconditions: Use the [platform driver](../../.github/skills/plozz-verification/SKILL.md#choose-drivers)
+for the fixture checks below. For playback use a test series with two text tracks,
 a known visual cue and different track numbering in the next episode.
 
-```bash
-tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
-  -only-testing:PlozziOSInteractionTests/SettingsInteractionTests/testSubtitleLanguagePickerSelectsAPresetAndRestoresDeviceDefault \
-  -only-testing:PlozziOSInteractionTests/PlayerLayoutInteractionTests/testSubtitleAndAudioTimingRespectIndependentCapabilities
-```
-
-- **Controls:** Pick Spanish and restore Device Default. In the player,
-  change **Subtitle Delay** and reopen Advanced. The value should persist.
-  **Audio → Audio Sync…** is independent; check each when the other is absent.
 - **Selection:** On a fresh profile compare separate defaults (movies:
   Forced Only; TV and anime: On). Check anime automatic acquisition separately.
   Compare Prefer SDH with Only SDH when only regular text
@@ -63,6 +54,38 @@ tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
 - **Offline:** In Downloads compare **Retry Subtitles** on a completed video
   missing subtitles with **Update Subtitles** on a saved one. Retry online,
   then disconnect and verify the cue actually appears.
+
+### iPhone and iPad
+
+Pick Spanish and restore Device Default. Change **Subtitle Delay** and reopen
+Advanced. The value should persist. **Audio → Audio Sync…** is independent;
+check each when the other is absent.
+
+```bash
+tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
+  -only-testing:PlozziOSInteractionTests/SettingsInteractionTests/testSubtitleLanguagePickerSelectsAPresetAndRestoresDeviceDefault \
+  -only-testing:PlozziOSInteractionTests/PlayerLayoutInteractionTests/testSubtitleAndAudioTimingRespectIndependentCapabilities
+```
+
+### Apple TV
+
+In **Subtitle Sync**, Right advances 50 ms. Reset clears the offset and
+returns focus to the adjustment control. Reopen at zero; Back returns to Subtitles.
+
+```bash
+tools/xcbuild.sh tvos -scheme PlozzHomeFixtureTests test \
+  -only-testing:PlozzHomeRemoteTests/PlaybackOptionsRemoteTests/testSubtitleSyncResetAndBack
+```
+
+### Mac
+
+Choose a system font, switch profiles and choose a bundled font. Restore
+the session and reopen the menu: each profile retains its own selection.
+
+```bash
+tools/xcbuild.sh macos -scheme PlozzMac test \
+  -only-testing:PlozzMacTests/MacSettingsPolishTests/testSubtitleFontMenuFollowsProfileAndRestoresOnRelaunch
+```
 
 ## Gotchas
 

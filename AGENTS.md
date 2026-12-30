@@ -84,7 +84,8 @@ it matters, and follow the small-change and reuse rules there. Never substitute
 another screen or present stale evidence as current.
 
 For user-facing changes, read the [feature map](docs/features/README.md) and
-use [plozz-verification](.github/skills/plozz-verification/SKILL.md).
+use [plozz-verification](.github/skills/plozz-verification/SKILL.md) on each
+affected surface. Report evidence and gaps separately, even for shared code.
 If a journey changes or the map needs review, follow
 [maintain-plozz-verification](.github/skills/maintain-plozz-verification/SKILL.md).
 Check instructions against the running product. Gate transient states on data,

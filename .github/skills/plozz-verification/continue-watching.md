@@ -4,9 +4,10 @@ Follow [Verify Plozz](SKILL.md) for setup and evidence. Pick one path.
 
 ## Include Next Up
 
-Use the [iPhone setup](SKILL.md#launch-and-readiness) with the
-[direct probe prerequisites](../../../docs/agent-device-debugging.md#fast-commands).
+Use the [mobile setup](mobile.md) for the chosen device.
 The populated Settings host supplies Home rows; the empty host doesn't.
+
+**iPhone:** Use the [direct probe](../../../docs/agent-device-debugging.md#fast-commands).
 
 ```bash
 tools/ui-probe.py start --sim-id "$PLOZZ_SIM_ID" --fixture home-settings iphone \
@@ -15,6 +16,18 @@ tools/ui-probe.py start --sim-id "$PLOZZ_SIM_ID" --fixture home-settings iphone 
   'wait home-merge-next-up' 'read home-merge-next-up' \
   'toggle home-merge-next-up' 'read home-merge-next-up' \
   'toggle home-merge-next-up' 'read home-merge-next-up'
+```
+
+**iPad:** The sheet can expose the switch to accessibility before it is
+hittable. Scroll it into view with XCTest, then read back each tap.
+
+```bash
+tools/ui-probe.py start --xctest --sim-id "$PLOZZ_SIM_ID" --fixture home-settings ipad \
+  'read settings-category-editHome' 'tap settings-category-editHome' \
+  'wait home-edit-home-continueWatching' 'tap home-edit-home-continueWatching' \
+  'wait home-merge-next-up' 'swipe up' 'read home-merge-next-up' \
+  'tap home-merge-next-up' 'read home-merge-next-up' \
+  'tap home-merge-next-up' 'read home-merge-next-up'
 ```
 
 Require `ready` on `settings-category-editHome`, the Continue Watching row,
@@ -37,9 +50,9 @@ original card retains focus or position and no ordinary tap or play fires.
   the [Home menu check](../../../docs/features/continue-watching.md#driving-it-with-plozz).
   This covers fully visible movie and episode cards. Separately hold on the
   visible part of a clipped card and on untouched Next Up.
-- **Apple TV:** Build `PlozzHomeFixtureTests` and install `PlozzFocusHost.app`
-  on the owned simulator before running the two `ProductionHomeNavigationTests`
-  Continue Watching context-menu tests. The remote-only scheme lacks the host.
+- **Apple TV:** Use the [TV driver](tv.md) and [movie menu check](../../../docs/features/continue-watching.md#apple-tv).
+  For episodes repeat with
+  `PlozzHomeRemoteTests/ProductionHomeNavigationTests/testContinueWatchingEpisodeContextMenuAcrossLayoutsAndFocusStyles`.
 - **Mac:** Right-click the actual row and dismiss with Escape. Repeat on a
   different card. `MacContinueWatchingActionTests` checks actions, not clicks.
 

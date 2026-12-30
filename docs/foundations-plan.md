@@ -6,7 +6,8 @@ to verify. Prefer observable evidence over assurances. Keep the process simple.
 **Phase 1 check-in:** Review [the product index](features/README.md) and
 the three pilot maps before expanding. A studio lookup passed while the
 Search page still missed most of the feature. Judge scope against the
-product, not the number of passing cases. Examples and unlinked areas
+product, not the number of passing cases. Compare the [platform checks](../.github/skills/plozz-verification/SKILL.md#choose-drivers)
+for each map; none covers the whole journey. Examples and unlinked areas
 remain unmapped. Defer new platforms until the final review.
 
 ## Working agreement

@@ -55,8 +55,10 @@ history. See [tracker acceptance](../testing-policy.md#opt-in-tracker-acceptance
 ## Run a check
 
 Follow [plozz-verification](../../.github/skills/plozz-verification/SKILL.md)
-for setup, evidence and cleanup. A simulated check doesn't prove live
-delivery, and one platform's result doesn't verify another.
+for setup, evidence and cleanup. Read the shared journey, then use the
+[driver](../../.github/skills/plozz-verification/SKILL.md#choose-drivers)
+for each affected surface. Run shared mobile recipes separately on iPhone
+and iPad. A fixture doesn't prove live delivery.
 
 ## Review a map entry
 

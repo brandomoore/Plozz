@@ -14,12 +14,90 @@ SPEC.loader.exec_module(guard)
 class FeatureMapTests(unittest.TestCase):
     def test_one_working_recipe_does_not_make_a_map(self):
         recipe = "# Listen\n\nPlay a song.\n\n## Driving it with Plozz\n\nPreconditions: Music\n\n```bash\nplay\n```"
-        self.assertTrue(guard.check_page(recipe, set()))
+        self.assertTrue(guard.check_page(recipe, set(), {"Mac": "macos"}))
+
+    def test_shared_recipe_still_requires_each_surface(self):
+        drivers = {"iPhone": "ios", "iPad": "ios", "Apple TV": "tvos", "Mac": "macos"}
+        page = """# Browse
+
+Find a title.
+
+## Sub-features
+- `browse-title` Open the title.
+## How to get to it (user POV)
+Select Browse.
+## Driving it with Plozz
+Preconditions: A library
+### iPhone and iPad
+Manual: Tap a poster and check the title.
+### Apple TV
+```bash
+tools/xcbuild.sh tvos -scheme TVFixture test -only-testing:RemoteTests/FocusTests/testMove
+```
+### Mac
+Unavailable: No Browse page.
+## Gotchas
+Check the active viewer.
+"""
+        self.assertEqual(guard.check_page(page, set(), drivers), [])
+        missing = page.replace("### iPhone and iPad", "### iPhone")
+        self.assertIn("exactly once: iPad", "\n".join(guard.check_page(missing, set(), drivers)))
+        wrong = page.replace("xcbuild.sh tvos", "xcbuild.sh ios")
+        self.assertIn("Apple TV: wrong runner ios", guard.check_page(wrong, set(), drivers))
+        drivers["New surface"] = "new"
+        for note in ("Manual: Open Search and check the field.", "Unavailable: No library access."):
+            extended = page.replace("## Gotchas", f"### New surface\n\n{note}\n\n## Gotchas")
+            self.assertEqual(guard.check_page(extended, set(), drivers), [])
+
+    def test_checks_selector_against_the_scheme_platform_and_declared_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "AGENTS.md").write_text("")
+            (root / "project.yml").write_text("""
+targets:
+  RemoteTests:
+    platform: tvOS
+    sources:
+      - path: Tests/Shared.swift
+  DesktopTests:
+    platform: macOS
+    sources:
+      - path: Tests/Desktop
+schemes:
+  TVFixture:
+    test:
+      targets: [RemoteTests]
+  Desktop:
+    test:
+      targets: [DesktopTests]
+""")
+            desktop = root / "Tests/Desktop"
+            desktop.mkdir(parents=True)
+            (desktop / "Window.swift").write_text("final class WindowTests: XCTestCase {\n    func testOpen() {}\n}")
+            (root / "Tests/Shared.swift").write_text("final class FocusTests: XCTestCase {\n    func testMove() {}\n}")
+            folder = root / "docs/features"
+            folder.mkdir(parents=True)
+            (folder / "README.md").write_text("[Example](browse.md)")
+            (folder / "browse.md").write_text("""```bash
+tools/xcbuild.sh tvos -scheme TVFixture test -only-testing:RemoteTests/FocusTests/testMove
+tools/xcbuild.sh macos -scheme Desktop test -only-testing:DesktopTests/WindowTests/testOpen
+tools/xcbuild.sh macos -scheme TVFixture test -only-testing:RemoteTests/FocusTests/testMove
+tools/xcbuild.sh tvos -scheme Desktop test -only-testing:RemoteTests/FocusTests/testRemoved
+tools/xcbuild.sh macos -scheme Desktop test -only-testing:DesktopTests/FocusTests/testMove
+```
+""")
+            self.assertEqual([e for e in guard.check_local(root) if e.startswith("browse.md:")], [
+                "browse.md: RemoteTests not in macos scheme TVFixture",
+                "browse.md: RemoteTests not in tvos scheme Desktop",
+                "browse.md: missing check RemoteTests/FocusTests/testRemoved",
+                "browse.md: missing check DesktopTests/FocusTests/testMove",
+            ])
 
     def test_rejects_unindexed_page_and_stale_recipe_references(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "AGENTS.md").write_text("")
+            (root / "project.yml").write_text("targets: {}\nschemes: {Mobile: {}}\n")
             folder = root / "docs/features"
             folder.mkdir(parents=True)
             (folder / "README.md").write_text("[Map](listen.md)")
@@ -36,13 +114,13 @@ Open [Music](#retired).
 ## Driving it with Plozz
 Preconditions: Music
 ```bash
-tools/xcbuild.sh ios test -only-testing:PlozziOSInteractionTests/MusicTests/testRemoved
+tools/xcbuild.sh ios -scheme Mobile test -only-testing:PlozziOSInteractionTests/MusicTests/testRemoved
 ```
 ## Gotchas
 Mute audio.
 """)
             errors = "\n".join(guard.check_local(root))
-            for expected in ("exactly once: missing.md", "unique", "missing heading", "missing iOS check",
+            for expected in ("exactly once: missing.md", "unique", "missing heading", "missing check",
                              "Missing AGENTS.md route"):
                 self.assertIn(expected, errors)
 

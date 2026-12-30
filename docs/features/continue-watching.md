@@ -30,19 +30,15 @@ episode, using the active viewer's [Watch History](watch-history.md).
 
 ## Driving it with Plozz
 
-Preconditions: Use the [owned simulator setup](../../.github/skills/plozz-verification/SKILL.md#launch-and-readiness)
-for the menu check. For live checks use a dedicated viewer with a paused
+Preconditions: Use the [platform driver](../../.github/skills/plozz-verification/SKILL.md#choose-drivers)
+for the fixture checks below. For live checks use a dedicated viewer with a paused
 movie, TV episode, anime and untouched Next Up card. Record source and position.
 
-```bash
-tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
-  -only-testing:PlozziOSInteractionTests/ContinueWatchingDetailsInteractionTests/testHomeContinueWatchingMenusReopenOnTheSelectedCard
-```
-
-- **Menu:** Touch and hold, dismiss, reopen and choose **Go to Show** or
-  **Go to Movie**. Expect the right details, never ordinary tap or playback.
-  Also hold Select on TV and right-click on Mac. Repeat on clipped cards
-  and Next Up during refresh. [Record the gesture](../../.github/skills/plozz-verification/continue-watching.md#home-card-menus):
+- **Menu:** Touch and hold, hold Select on TV or right-click on Mac.
+  The first hold or click opens the selected card's menu, not details or
+  playback. Dismiss, reopen and check the destination of a non-destructive
+  action. Repeat on clipped cards and Next Up during refresh.
+  [Record the gesture](../../.github/skills/plozz-verification/continue-watching.md#home-card-menus):
   once recognized, the menu should appear immediately and stay without flicker.
 - **Navigation:** Put the row first. Press Down as soon as the TV hero has
   focus. Hold Right, reverse to Left and open the reached card's menu.
@@ -71,6 +67,36 @@ tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
   untouched episode with a paused one's still. Labels stay hidden in both settings.
   Compare **Detailed** (play, time and progress) with **Progress only**.
   To hide both use Progress only and disable **Show progress bars** globally.
+
+### iPhone and iPad
+
+Hold a fully visible episode and movie. After dismissal and a second hold,
+**Go to Show** and **Go to Movie** open the corresponding details.
+
+```bash
+tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
+  -only-testing:PlozziOSInteractionTests/ContinueWatchingDetailsInteractionTests/testHomeContinueWatchingMenusReopenOnTheSelectedCard
+```
+
+### Apple TV
+
+Hold Select on the movie across card and focus styles. Back restores focus
+to that card. A subsequent short Select still triggers the configured play action.
+
+```bash
+tools/xcbuild.sh tvos -scheme PlozzHomeFixtureTests test \
+  -only-testing:PlozzHomeRemoteTests/ProductionHomeNavigationTests/testContinueWatchingContextMenuAcrossCardAndFocusStyles
+```
+
+### Mac
+
+Home reserves the row while history loads; the adjacent row doesn't jump
+when the movie arrives. This doesn't exercise the right-click menu.
+
+```bash
+tools/xcbuild.sh macos -scheme PlozzMac test \
+  -only-testing:PlozzMacTests/MacHomeBrowseTests/testHomeReservesContinueWatchingWhileHistoryIsPending
+```
 
 ## Gotchas
 

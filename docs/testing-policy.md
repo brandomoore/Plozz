@@ -33,13 +33,8 @@ in a checkout. Keep playback muted.
   `tools/run-tests.sh`; no names selects the full package matrix.
 - For hosted checks use `tools/xcbuild.sh` with `test` and
   `-only-testing:Target/Class/Method`. Choose the scheme in [project.yml](../project.yml).
-  For a mobile interaction check, substitute the feature page's `Class/Method`
-  after `PlozziOSInteractionTests/`. For example, with an owned iOS simulator:
-
-  ```sh
-  tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
-    -only-testing:PlozziOSInteractionTests/SettingsInteractionTests/testContinueWatchingLabelsShareTheAppearanceOverride
-  ```
+  Use the [platform drivers](../.github/skills/plozz-verification/SKILL.md#choose-drivers)
+  for host setup and the feature's exact command for each affected surface.
 
 - For tooling, run the affected host tests. For CI changes check
   `actionlint .github/workflows/ci.yml` and
