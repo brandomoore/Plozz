@@ -252,7 +252,11 @@ final class MediaBadgesTests: XCTestCase {
             ("eac3", "Dolby Digital Plus with Dolby Atmos", ["Dolby Digital+", "Dolby Atmos"]),
             ("ac-3", "", ["Dolby Digital"]),
             ("mlp", "Atmos", ["Dolby TrueHD", "Dolby Atmos"]),
-            ("dca", "DTS-HD MA / DTS-X", ["DTS-HD", "DTS:X"]),
+            ("dca", "DTS-HD MA / DTS-X", ["DTS-HD MA", "DTS:X"]),
+            ("dca-ma", "", ["DTS-HD MA"]),
+            ("dtshd", "Master Audio", ["DTS-HD MA"]),
+            ("dts-hd", "Main", ["DTS-HD"]),
+            ("dts", "High Resolution Audio", ["DTS-HD"]),
             ("dts-hd", "DTS:X", ["DTS-HD", "DTS:X"]),
             ("dts", "DTS-HD HRA", ["DTS-HD"]),
             ("dts", "HRA", ["DTS-HD"]),
@@ -279,6 +283,17 @@ final class MediaBadgesTests: XCTestCase {
         XCTAssertEqual(meta.audioBadges.first?.style, .dolby)
         XCTAssertEqual(meta.audioBadges.first?.detail, "7.1")
         XCTAssertNil(meta.audioBadges.last?.detail)
+    }
+
+    func testSurroundLayoutsPreferExplicitMetadataAndRankSevenBetweenSixAndEight() {
+        let sources = [6, 7, 8].map { MediaSourceMetadata(audio: .init(codec: "dts", channels: $0)) }
+        XCTAssertEqual(sources.map { $0.audioBadges.first?.detail }, ["5.1", "6.1", "7.1"])
+        XCTAssertEqual(MediaSourceMetadata.representativeTechnicalBadges(from: Array(sources.prefix(2))).first?.detail, "6.1")
+        XCTAssertEqual(MediaSourceMetadata.representativeTechnicalBadges(from: sources).first?.detail, "7.1")
+        for layout in ["6.1(back)", "7.1(wide)"] {
+            let source = MediaSourceMetadata(audio: .init(codec: "dca", profile: "MA", channels: 6, channelLayout: layout))
+            XCTAssertEqual(source.audioBadges, [MediaBadge("DTS-HD MA", style: .dts, detail: String(layout.prefix(3)))])
+        }
     }
 
     func testDTSXHeadline() {
