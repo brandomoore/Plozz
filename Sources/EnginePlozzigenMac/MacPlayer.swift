@@ -505,7 +505,8 @@ package final class MacPlayer {
     var controls: Bool { showsVideoControls || seekReveal != nil }
     package private(set) var failed = false
     private(set) var state = PlaybackState.idle
-    var preparingDiscResume: Bool { timeline.preparingDiscResume }
+    var preparingDiscResume: Bool { timeline.playAfterDiscResume != nil }
+    fileprivate var intendsPlayback: Bool { timeline.playAfterDiscResume ?? playing }
     package enum MusicOutput {
         case native(AVPlayer)
         case system
@@ -513,7 +514,7 @@ package final class MacPlayer {
 
     private struct TimelineInteraction {
         var awaitingWindowFit = false
-        var preparingDiscResume = false
+        var playAfterDiscResume: Bool?
         var scrubbing = false
         var expanded = false
         var restartsSong = false
@@ -811,19 +812,13 @@ package final class MacPlayer {
                 }
                 let position = request?.startPosition ?? 0
                 if discReader != nil, position > 0 {
-                    let autoplay = options.autoplay
-                    timeline.preparingDiscResume = true
-                    defer { timeline.preparingDiscResume = false }
-                    options.autoplay = false
-                    try await engine.load(source: source, options: options, audioSourceStreamIndex: audioIndex)
-                    let ready = engine.$hasFirstFrameReadyForDisplay.filter { $0 }.first()
-                        .timeout(.seconds(15), scheduler: DispatchQueue.main)
-                    var frames = ready.values.makeAsyncIterator()
-                    guard await frames.next() == true else { throw AppError.invalidResponse }
+                    timeline.playAfterDiscResume = options.autoplay
+                    defer { timeline.playAfterDiscResume = nil }
+                    try await engine.prepareDiscResume(
+                        source: source, position: position, options: options, audioSourceStreamIndex: audioIndex
+                    ) { !stopped && lastSeekTarget == nil }
                     guard !stopped, !Task.isCancelled, lastSeekTarget == nil else { return }
-                    await engine.seek(to: position)
-                    guard !stopped, !Task.isCancelled else { return }
-                    if autoplay { engine.play() }
+                    if intendsPlayback { engine.play() }
                 } else {
                     try await engine.load(source: source, startPosition: position > 0 ? position : nil,
                                           options: options, audioSourceStreamIndex: audioIndex)
@@ -1092,11 +1087,15 @@ package final class MacPlayer {
     }
 
     private var canToggle: Bool {
-        !stopped && previewTimeline?.interacting != true && (state == .playing || state == .paused)
+        !stopped && previewTimeline?.interacting != true && (preparingDiscResume || state == .playing || state == .paused)
     }
 
     package func setPlaying(_ play: Bool) throws {
         guard canToggle else { throw AppError.accessRestricted }
+        if preparingDiscResume {
+            timeline.playAfterDiscResume = play
+            return
+        }
         guard (state == .playing) != play else { return }
         previewTimeline?.paused = !play
         if play { engine.play() } else { engine.pause() }
@@ -1105,6 +1104,10 @@ package final class MacPlayer {
 
     package func toggle() {
         guard canToggle else { return }
+        if preparingDiscResume {
+            timeline.playAfterDiscResume = !intendsPlayback
+            return
+        }
         previewTimeline?.paused = state == .playing
         engine.togglePlayPause()
         reveal(after: .playPause)
@@ -1677,8 +1680,8 @@ private struct MacVideoTransport: View {
             if !player.isLive {
                 MacJumpButton(player: player, forward: false)
             }
-            Button(player.playing ? "Pause" : "Play", systemImage: player.playing ? "pause.fill" : "play.fill", action: player.toggle)
-                .help(player.playing ? "Pause" : "Play")
+            Button(player.intendsPlayback ? "Pause" : "Play", systemImage: player.intendsPlayback ? "pause.fill" : "play.fill", action: player.toggle)
+                .help(player.intendsPlayback ? "Pause" : "Play")
             if !player.isLive {
                 MacJumpButton(player: player, forward: true)
                 if visible {

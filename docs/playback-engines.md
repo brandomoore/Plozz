@@ -92,8 +92,9 @@ and refresh the speaker lighting without re-encoding.
 
 `BDMV/index.bdmv` anchors access, not playback. Open only files in the disc
 manifest. Keep one playback admission across clips and independent seek
-readers. A clip can restart its timestamps, so resume on the assembled title
-timeline, not at that offset in the first clip.
+readers. Clips can restart their timestamps. For a saved position, open the
+folder paused, wait for the title timeline, then seek. Only a landed seek
+confirms the resumed picture; the first-frame flag can still refer to clip one.
 
 ### Original disc navigation
 

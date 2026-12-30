@@ -482,6 +482,26 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private var activeResolvedSource: MediaTransportResolvedSource?
     private var activeTransportReader: TransportIOReader?
     private var activeDiscReader: TransportDiscDirectoryReader?
+    private var preparingDiscResume = false {
+        didSet {
+            #if canImport(UIKit)
+            guard oldValue != preparingDiscResume else { return }
+            if preparingDiscResume {
+                let cover = UIView(frame: videoView.bounds)
+                cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                cover.backgroundColor = .black
+                // Aether attaches the video layer after the cover is installed.
+                cover.layer.zPosition = 1
+                cover.isUserInteractionEnabled = false
+                videoView.addSubview(cover)
+                discResumeCover = cover
+            } else {
+                discResumeCover?.removeFromSuperview()
+                discResumeCover = nil
+            }
+            #endif
+        }
+    }
     #if canImport(DiscNavigation) && canImport(UIKit)
     private let discMenuPresentation = DiscMenuPlaybackState()
     private var discSession: DiscMenuSession?
@@ -503,6 +523,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private let scrubStillExtractors = NSHashTable<PlozzigenScrubStillExtractor>.weakObjects()
     #if canImport(UIKit)
     private let videoView: UIView
+    private var discResumeCover: UIView?
     #endif
 
     // MARK: - Init
@@ -869,6 +890,18 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     #else
                     throw MediaTransportError.unsupportedCapability("disc menu runtime")
                     #endif
+                } else if startPosition > 0, !request.usesUnidentifiedDiscTimeline {
+                    preparingDiscResume = true
+                    defer {
+                        if outputGeneration == outputLoadGeneration { preparingDiscResume = false }
+                    }
+                    try await engine.prepareDiscResume(
+                        source: .custom(reader), position: startPosition, options: options,
+                        audioSourceStreamIndex: audioSourceStreamIndex
+                    ) { outputGeneration == outputLoadGeneration && probePublicationGate.accepts(probeGeneration) }
+                    guard outputGeneration == outputLoadGeneration, probePublicationGate.accepts(probeGeneration),
+                          !Task.isCancelled else { return }
+                    if intendsPause { status = .ready }
                 } else {
                     try await engine.load(
                         source: .custom(reader),
@@ -970,7 +1003,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             guard !Task.isCancelled, probePublicationGate.accepts(probeGeneration),
                   outputLoadGeneration == outputGeneration else { return }
             #endif
-            engine.play()
+            if !intendsPause || activeDiscReader == nil { engine.play() }
             syncTracks()
         } catch is CancellationError {
             return
@@ -1251,6 +1284,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func beginOutputLoad() async -> UUID? {
+        preparingDiscResume = false
         resetVolumeBoost()
         allowsVideoUpscalingOverride = false
         outputLoadGeneration = UUID()
@@ -1660,6 +1694,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     public func play() {
         intendsPause = false
+        guard !preparingDiscResume else { return }
         #if canImport(DiscNavigation) && canImport(UIKit)
         discSession?.setPaused(false)
         if discSession?.state.isStill == true { return }
@@ -1812,6 +1847,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         activeTransportReader?.closeAllReaders()
         activeTransportReader = nil
         activeDiscReader?.closeAllReaders()
+        preparingDiscResume = false
         clearASS()
         nativeSubtitleOutput?.detach()
         nativeSubtitleOutput = nil
@@ -2637,6 +2673,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 case .loading:
                     self.status = .loading
                 case .playing:
+                    guard !self.preparingDiscResume else { return }
                     if self.intendsPause || self.isHoldingDiscStill {
                         self.engine.pause()
                         self.isPaused = true
@@ -2649,6 +2686,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                         }
                     }
                 case .paused:
+                    guard !self.preparingDiscResume else { return }
                     self.isPaused = true
                     if self.status != .ready { self.status = .ready }
                 case .seeking:
@@ -2782,6 +2820,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
                 guard !Task.isCancelled else { break }
+                if self?.preparingDiscResume == true { continue }
                 self?.onProgress?()
             }
         }

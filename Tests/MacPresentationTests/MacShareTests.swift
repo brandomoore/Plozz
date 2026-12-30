@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CoreModels
 import FeatureAuthCore
 import FeatureShareOnboarding
@@ -306,6 +307,23 @@ final class MacShareTests: XCTestCase {
         XCTAssertEqual(replay.engine.volume, 0)
         session.closePlayer()
         await replay.stop()?.value
+
+        var pausedRequest = request
+        pausedRequest.startPosition = position
+        let paused = try session.sharePlayer(for: pausedRequest, title: item.title, owner: owner)
+        paused.volume = 0
+        defer { paused.stop() }
+        let pauseOnResume = paused.engine.$state.first { $0 == .seeking }.sink { _ in
+            paused.toggle()
+        }
+        defer { pauseOnResume.cancel() }
+        window.contentView = NSHostingView(rootView: MacPlayerView(player: paused, close: {}))
+        try await waitFor {
+            !paused.preparingDiscResume && paused.state == .paused && abs(paused.engine.currentTime - position) < 0.75
+        }
+        paused.toggle()
+        try await waitFor { paused.state == .playing && paused.engine.currentTime > position + 0.4 }
+        await paused.stop()?.value
         session.addProfile(named: "Other")
         XCTAssertFalse(replay.permitsPlaybackReport())
         XCTAssertThrowsError(try session.sharePlayer(for: request, title: item.title, owner: owner))

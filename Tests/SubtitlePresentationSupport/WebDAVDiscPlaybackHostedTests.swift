@@ -762,6 +762,13 @@ final class WebDAVDiscPlaybackHostedTests: XCTestCase {
         engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true))
         let initiallyRendered = await engine.hasRenderedVideoFrame()
         XCTAssertFalse(initiallyRendered)
+        var firstReadyPosition: TimeInterval?
+        if case .networkDisc = request.playbackSource, !discMenus, startPosition > 0 {
+            engine.onLiveOutputReadinessChanged = { [weak engine] in
+                guard firstReadyPosition == nil, let engine, engine.hasPresentedVideoFrame else { return }
+                firstReadyPosition = engine.currentTime
+            }
+        }
         addTeardownBlock {
             await engine.stop()
             await engine.drainTransport()
@@ -999,6 +1006,11 @@ final class WebDAVDiscPlaybackHostedTests: XCTestCase {
         let firstRenderedDuration = started.duration(to: renderedAt)
         let playToFirstRenderedDuration = preparationStarted.duration(to: renderedAt)
         let firstPresentedPosition = engine.currentTime
+        if engine.onLiveOutputReadinessChanged != nil {
+            engine.onLiveOutputReadinessChanged = nil
+            XCTAssertEqual(try XCTUnwrap(firstReadyPosition), startPosition, accuracy: 1,
+                           "The opening frame must not be published as the resumed picture.")
+        }
         await recordIO?("firstFrame")
         XCTAssertGreaterThanOrEqual(firstPresentedPosition, max(0, startPosition - 1))
         XCTAssertLessThan(firstPresentedPosition, startPosition + 5)
