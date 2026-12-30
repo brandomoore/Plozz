@@ -10,6 +10,7 @@ struct ParentalPINDetailView: View {
     @Environment(\.themePalette) private var palette
     @State private var isSettingPIN = false
     @State private var confirmRemove = false
+    @State private var saveFailed = false
 
     private var hasPIN: Bool { context.hasParentalPIN }
 
@@ -64,8 +65,9 @@ struct ParentalPINDetailView: View {
             ParentalPINSetupView(
                 isReplacing: hasPIN,
                 onComplete: { pin in
-                    context.onSetParentalPIN(pin)
+                    guard context.onSetParentalPIN(pin) else { return false }
                     isSettingPIN = false
+                    return true
                 },
                 onCancel: { isSettingPIN = false }
             )
@@ -76,13 +78,16 @@ struct ParentalPINDetailView: View {
             isPresented: $confirmRemove
         ) {
             Button(role: .destructive) {
-                context.onSetParentalPIN(nil)
+                saveFailed = !context.onSetParentalPIN(nil)
             } label: {
                 Text(KidsProfileCopy.parentalPINRemove)
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(KidsProfileCopy.parentalPINRemoveDetail)
+        }
+        .alert("Couldn't save changes", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
         }
     }
 }

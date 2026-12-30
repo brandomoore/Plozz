@@ -1143,20 +1143,24 @@ fileprivate struct IOSProfileAvatarPicker: View {
         IOSProfilePickerSheet(title: sheetTitle) {
             switch avatarMode {
             case .symbol:
-                IOSProfileSymbolPicker(avatarSymbol: $avatarSymbol, colorIndex: colorIndex)
+                IOSProfileSymbolPicker(avatarSymbol: fullSelection($avatarSymbol), colorIndex: colorIndex)
             case .emoji:
                 IOSProfileEmojiPicker(
-                    avatarEmoji: $avatarEmoji,
+                    avatarEmoji: fullSelection($avatarEmoji),
                     osMajorVersion: osMajorVersion,
                     osMinorVersion: osMinorVersion
                 )
             case .photo:
-                IOSProfilePhotoPicker(photoCandidates: photoCandidates, photo: $photo)
+                IOSProfilePhotoPicker(photoCandidates: photoCandidates, photo: fullSelection($photo))
             }
         }
-        .onChange(of: avatarSymbol) { _, _ in showingFullPicker = false }
-        .onChange(of: avatarEmoji) { _, _ in showingFullPicker = false }
-        .onChange(of: photo) { _, _ in showingFullPicker = false }
+    }
+
+    private func fullSelection<Value>(_ selection: Binding<Value>) -> Binding<Value> {
+        Binding(get: { selection.wrappedValue }, set: { value in
+            selection.wrappedValue = value
+            showingFullPicker = false
+        })
     }
 
     private var sheetTitle: LocalizedStringResource {

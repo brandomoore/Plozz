@@ -49,11 +49,11 @@ struct MacDetailInformation: View {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 136 * scale), spacing: 10,
                                                         alignment: .topLeading)], spacing: 10) {
                                 ForEach(scores) { score in
-                                    MacRatingTile(name: score.displayName, scale: scale) {
+                                    MacRatingTile(name: score.ratingName(), scale: scale) {
                                         MacHeroScore(score: score, scale: scale, showsProviderName: false)
                                     }
                                     .accessibilityElement(children: .ignore)
-                                    .accessibilityLabel("\(score.displayName) rating \(score.displayValue)")
+                                    .accessibilityLabel(score.ratingAccessibilityLabel)
                                 }
                                 if let guidance {
                                     MacFamilyGuidanceTile(item: guidanceItem, summary: guidance, scale: scale)
@@ -109,13 +109,13 @@ struct MacDetailInformation: View {
 }
 
 struct MacRatingTile<Value: View>: View {
-    let name: String
+    let name: Text
     let scale: CGFloat
     @ViewBuilder let value: Value
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: name).font(.subheadline).foregroundStyle(.secondary)
+            name.font(.subheadline).foregroundStyle(.secondary)
                 .lineLimit(1).minimumScaleFactor(0.85)
             value.font(.headline).frame(minHeight: RatingSourceMetrics.regularSize * scale)
         }

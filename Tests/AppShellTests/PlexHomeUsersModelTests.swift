@@ -45,7 +45,7 @@ final class PlexHomeUsersModelTests: XCTestCase {
         accountIDs: [String] = [],
         samePlexLogin: Bool = false,
         profileStore: ProfileStore? = nil,
-        cache: PlexHomeUserTokenCache = PlexHomeUserTokenCache(store: InMemorySecureStore()),
+        cache: LegacyPlexHomeTokens = LegacyPlexHomeTokens(),
         switchProfile: @escaping @MainActor (String) -> Void = { _ in }
     ) throws -> (PlexHomeUsersModel, AccountsProvidersModel, ProfilesModel) {
         let store = AccountStore(secureStore: InMemorySecureStore())
@@ -64,7 +64,7 @@ final class PlexHomeUsersModelTests: XCTestCase {
         let model = PlexHomeUsersModel(
             accountsProviders: hub,
             profilesModel: profiles,
-            plexHomeUserTokenCache: cache,
+            plexHomeUserTokenCache: cache.cache,
             automaticSignInStore: AutomaticSignInStore(defaults: makeDefaults(), secureStore: InMemorySecureStore()),
             offlineSignInStore: .init(secureStore: InMemorySecureStore()),
             switchProfile: switchProfile
@@ -449,7 +449,7 @@ final class PlexHomeUsersModelTests: XCTestCase {
                 XCTAssertEqual(child.avatarImageURL, users[1].avatarURL?.absoluteString)
                 XCTAssertTrue(child.needsSetup)
                 XCTAssertNil(child.lock, "Never create a separate local PIN from Plex protection.")
-                XCTAssertEqual(Set(profiles.activeAccountIDs(for: child.id, fallback: [])), ["a", "b"])
+                XCTAssertEqual(Set(profiles.activeAccountIDs(for: child.id)), ["a", "b"])
                 for id in ["a", "b"] {
                     let binding = child.homeUserBinding(forPlexAccount: id)
                     XCTAssertEqual(binding?.homeUserID, "child")
@@ -1182,8 +1182,8 @@ final class PlexHomeUsersModelTests: XCTestCase {
     }
 
     func testPartialLegacyCacheDoesNotAuthorizeEntryBeforeFreshAuthentication() async throws {
-        let cache = PlexHomeUserTokenCache(store: InMemorySecureStore())
-        cache.store(token: "CACHED-CHILD-SERVER", account: "a", homeUser: "child")
+        let cache = LegacyPlexHomeTokens()
+        try cache.seed(account: "a", homeUser: "child", server: "CACHED-CHILD-SERVER")
         let (model, _, profiles) = try makeModel(accountIDs: ["a"], cache: cache)
         model.plexHomeUsersFetch = { _, _ in
             [PlexHomeUser(id: "child", name: "Child", requiresPIN: false)]
@@ -1221,7 +1221,7 @@ final class PlexHomeUsersModelTests: XCTestCase {
     }
 
     func testAwaitedCloudRecoveryPreservesServerIdentityAndPlozzLock() async throws {
-        let cache = PlexHomeUserTokenCache(store: InMemorySecureStore())
+        let cache = LegacyPlexHomeTokens()
         let (model, hub, profiles) = try makeModel(accountIDs: ["a"], cache: cache)
         await installUnprotectedOverride(model, accountID: "a", userID: "child", token: "CHILD-SERVER")
         var profile = profiles.activeProfile
@@ -1251,9 +1251,8 @@ final class PlexHomeUsersModelTests: XCTestCase {
     }
 
     func testCloudRecoveryCannotSilentlyUnlockProtectedPlexUser() async throws {
-        let cache = PlexHomeUserTokenCache(store: InMemorySecureStore())
-        cache.store(token: "PROTECTED-SERVER", account: "a", homeUser: "parent")
-        cache.storeDiscoverToken("PROTECTED-CLOUD", account: "a", homeUser: "parent")
+        let cache = LegacyPlexHomeTokens()
+        try cache.seed(account: "a", homeUser: "parent", server: "PROTECTED-SERVER", cloud: "PROTECTED-CLOUD")
         let (model, _, profiles) = try makeModel(accountIDs: ["a"], cache: cache)
         model.plexHomeUserSwitch = { _, pin, _, _ in
             XCTAssertNil(pin)
@@ -1275,14 +1274,13 @@ final class PlexHomeUsersModelTests: XCTestCase {
 
     func testCloudRecoveryCannotAuthorizeAnUnresolvedPreviouslyUnprotectedUser() async throws {
         for explicitActivation in [false, true] {
-            let cache = PlexHomeUserTokenCache(store: InMemorySecureStore())
+            let cache = LegacyPlexHomeTokens()
             let (model, _, profiles) = try makeModel(accountIDs: ["a"], cache: cache)
             profiles.update(profiles.activeProfile.settingHomeUserBinding(
                 PlexHomeUserBinding(homeUserID: "child", name: "Child", requiresPIN: false),
                 forPlexAccount: "a"
             ))
-            cache.store(token: "OLD-SERVER", account: "a", homeUser: "child")
-            cache.storeDiscoverToken("OLD-CLOUD", account: "a", homeUser: "child")
+            try cache.seed(account: "a", homeUser: "child", server: "OLD-SERVER", cloud: "OLD-CLOUD")
             model.plexHomeUserSwitch = { _, _, _, _ in
                 XCTFail("Cloud recovery cannot authenticate before profile entry verifies current protection.")
                 return "CLOUD-ONLY-CHILD"
@@ -1327,7 +1325,7 @@ final class PlexHomeUsersModelTests: XCTestCase {
             case profile, binding, plexProtection, lock, accountRemoval, accountCredential, activation
         }
         for mutation in Mutation.allCases {
-            let cache = PlexHomeUserTokenCache(store: InMemorySecureStore())
+            let cache = LegacyPlexHomeTokens()
             let (model, hub, profiles) = try makeModel(accountIDs: ["a"], cache: cache)
             await installUnprotectedOverride(model, accountID: "a", userID: "child", token: "CHILD-SERVER")
             model.plexDiscoverTokens.setToken(nil, for: "a")
@@ -1385,7 +1383,7 @@ final class PlexHomeUsersModelTests: XCTestCase {
     }
 
     func testRemovedPlexPINClearsOnlyPlexRequirementAfterAuthenticatedSwitch() async throws {
-        let cache = PlexHomeUserTokenCache(store: InMemorySecureStore())
+        let cache = LegacyPlexHomeTokens()
         let (model, _, profiles) = try makeModel(accountIDs: ["a"], cache: cache)
         var profile = profiles.activeProfile
         profile.replaceLock(with: ProfileLock.make(pin: "2468", matchesPlexPIN: true, iterations: 1))
@@ -1759,9 +1757,8 @@ final class PlexHomeUsersModelTests: XCTestCase {
         for (metadata, previouslyVerified) in MetadataState.allCases.flatMap({ state in
             [false, true].map { (state, $0) }
         }) {
-            let cache = PlexHomeUserTokenCache(store: InMemorySecureStore())
-            cache.store(token: "UNVERIFIED-SERVER", account: "a", homeUser: "parent")
-            cache.storeDiscoverToken("UNVERIFIED-CLOUD", account: "a", homeUser: "parent")
+            let cache = LegacyPlexHomeTokens()
+            try cache.seed(account: "a", homeUser: "parent", server: "UNVERIFIED-SERVER", cloud: "UNVERIFIED-CLOUD")
             let (model, _, profiles) = try makeModel(accountIDs: ["a"], cache: cache)
             var legacy = try JSONDecoder().decode(PlexHomeUserBinding.self, from: Data(
                 #"{"homeUserID":"parent","name":"Parent","requiresPIN":false}"#.utf8

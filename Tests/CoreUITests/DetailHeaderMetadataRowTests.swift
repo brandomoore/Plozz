@@ -1,12 +1,26 @@
 #if os(iOS)
 import CoreModels
 @testable import CoreUI
+@testable import SharedRendering
 import SwiftUI
 import UIKit
 import XCTest
 
 @MainActor
 final class DetailHeaderMetadataRowTests: XCTestCase {
+    func testGenericRatingNamesUseLocalizedTextWithoutTranslatingProviderOrBrandNames() {
+        var rating = ExternalRating(source: .community, value: 84, scale: .percent)
+        XCTAssertEqual(rating.ratingName(), Text("Community"))
+        XCTAssertEqual(rating.ratingAccessibilityLabel, Text("\(Text("Community")) rating \(rating.displayValue)"))
+        rating.source = .critic
+        XCTAssertEqual(rating.ratingName(short: true), Text("Critics"))
+        rating.providerDisplay = .init(sourceID: "custom", name: "Custom critics", value: "84%")
+        XCTAssertEqual(rating.ratingName(), Text(verbatim: "Custom critics"))
+        rating.providerDisplay = nil
+        rating.source = .imdb
+        XCTAssertEqual(rating.ratingName(), Text(verbatim: "IMDb"))
+    }
+
     private let badges: [MediaBadge] = [
         .init("4K", style: .prominent),
         .init("Dolby Vision", style: .dolby),

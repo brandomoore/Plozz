@@ -581,20 +581,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             item.locallyValidatedPlayableSource = false
             return item
         }
-        do {
-            let record = try await client.metadata(ratingKey: id)
-            let counts = try await specialCounts(for: [record])
-            return await stampExtra(map(metadata: record, libraryID: nil, specials: counts))
-        } catch let error as AppError where error == .notFound {
-            guard let discoverID = PlexClient.discoverMetadataID(from: id) else { throw error }
-            var item = mapDiscover(
-                metadata: try await client.discoverMetadata(
-                    metadataID: discoverID
-                )
-            )
-            item.locallyValidatedPlayableSource = false
-            return item
-        }
+        let record = try await client.metadata(ratingKey: id)
+        let counts = try await specialCounts(for: [record])
+        return await stampExtra(map(metadata: record, libraryID: nil, specials: counts))
     }
 
     public func trailers(for itemID: String) async throws -> [MediaItem] {
@@ -2706,7 +2695,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         mediaSourceID: String?
     ) throws -> MediaTrack {
         let isSubtitle = dto.streamType == 3
-        let language = dto.languageTag ?? (isSubtitle ? nil : dto.languageCode) ?? dto.language
+        let language = dto.languageTag ?? dto.languageCode ?? dto.language
         let title = dto.extendedDisplayTitle ?? dto.displayTitle ?? language ?? dto.codec ?? "Track"
         let deliverySource: SubtitleDeliverySource?
         if isSubtitle,

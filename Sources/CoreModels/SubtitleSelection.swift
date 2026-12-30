@@ -216,25 +216,6 @@ public extension Array where Element == MediaTrack {
         ) else { return nil }
         return subtitles[id]
     }
-
-    func defaultSubtitleNeedsHybridEngine(
-        mode: SubtitleMode,
-        preferredLanguage: String?,
-        hearingImpairedPreference: HearingImpairedPreference? = nil
-    ) -> Bool {
-        guard let chosen = defaultSubtitleSelection(
-            mode: mode, preferredLanguage: preferredLanguage,
-            hearingImpairedPreference: hearingImpairedPreference
-        ),
-              chosen.isImageBasedSubtitle else { return false }
-        let hasTextEquivalent = contains {
-            $0.kind == .subtitle && !$0.isImageBasedSubtitle
-                && $0.isForced == chosen.isForced
-                && $0.isSDHSubtitle == chosen.isSDHSubtitle
-                && LanguageMatch.matches($0.language, chosen.language)
-        }
-        return !hasTextEquivalent
-    }
 }
 
 // MARK: - Remote subtitle search results

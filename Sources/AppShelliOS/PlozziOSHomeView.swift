@@ -513,13 +513,6 @@ struct PlozziOSHomeView: View {
                 }
             }
         }
-        // Simplify-toward-upstream (testing step R5): bffac44 has no fork-only
-        // shimmer-animations environment gate on the Home content column; it is
-        // absent upstream. Re-introduce .environment(\.shimmerAnimationsEnabled,
-        // homeIsFrontmost && scenePhase == .active) once the settled flicker is
-        // gone on phone AND tester, and the Shimmer.swift consumer is verified
-        // fold-safe. Consumer is Sources/CoreUI/Shimmer.swift only.
-        // .environment(\.shimmerAnimationsEnabled, homeIsFrontmost && scenePhase == .active)
         // The portrait hero is sized to the phone, not to a constant — see
         // `HeroStageMetrics`. Published here so the loading skeleton reserves the
         // same height the real hero will take, rather than reflowing when it lands.
@@ -2955,17 +2948,8 @@ struct PlozziOSHomeHeroCarousel: View {
         ).artworkReferences(settings: artworkPolicy.settings, in: .home)
     }
 
-    /// Decodes the full-size artwork for the slide on screen and its neighbours.
-    ///
-    /// The fronted slide is included deliberately. It used to be skipped on the
-    /// theory that the view was already downloading it, but the carousel's own load
-    /// is asynchronous — on device that is exactly what leaves the fronted slide
-    /// showing its placeholder band for the first second after a relaunch (measured
-    /// in device screenshots). It is warmed CONCURRENTLY with the neighbours, never
-    /// serially ahead of them (the original serial version starved them), and
-    /// `hasUsableCachedBackdrop` short-circuits immediately when the art is already
-    /// on disk, so a warm launch costs nothing. Through the shared artwork limiter,
-    /// so this queues behind visible work instead of competing with it.
+    /// Includes the slide on screen: its own asynchronous load can leave a placeholder visible
+    /// for a second after relaunch.
     private func warmAdjacentArtwork() async {
         guard !items.isEmpty else { return }
         let targets = HeroArtworkWindow
@@ -4426,25 +4410,25 @@ struct PlozziOSScreenshotRouter: View {
         // and cancelled the burst mid-flight. Hold the request until the screen
         // (and any capture) has actually finished.
         let outcome = await reach(request)
+        guard director.request == request else { return }
+        director.finish(Task.isCancelled ? PlozziOSScreenshotDirector.Outcome.cancelled.rawValue : outcome)
         director.request = nil
-        director.finish(outcome)
     }
 
     /// Reaches the requested screen and answers with what the capture script
-    /// should see in the ack. Returns text rather than an enum so a probe can
-    /// answer with the titles it found; every other request answers `ok` or
-    /// `notFound`.
-    private func reach(_ request: PlozziOSScreenshotDirector.Request) async -> String {
+    /// should see in the ack. A probe can answer with the titles it found.
+    func reach(_ request: PlozziOSScreenshotDirector.Request) async -> String {
+        guard !Task.isCancelled else { return PlozziOSScreenshotDirector.Outcome.cancelled.rawValue }
         switch request {
         case .home:
-            await popToRoot()
+            guard await popToRoot() else { return notFound }
 
         case let .detail(title):
             guard let item = await find(title) else { return notFound }
-            await popToRoot()
+            guard await popToRoot(), let navigate = director.navigateToItem else { return notFound }
             let checkpoint = director.arrivalCheckpoint()
-            director.navigateToItem?(item)
-            await director.awaitArrival(after: checkpoint)
+            navigate(item)
+            return await director.awaitArrival(after: checkpoint).rawValue
 
         case let .person(title, name):
             guard let item = await find(title) else { return notFound }
@@ -4453,47 +4437,47 @@ struct PlozziOSScreenshotRouter: View {
             // one. The person page is self-contained, so it is pushed straight onto
             // the root — no detail page underneath it to reach it through.
             guard let person = await person(named: name, in: item) else { return notFound }
-            await popToRoot()
+            guard await popToRoot(), let navigate = director.navigateToPerson else { return notFound }
             let checkpoint = director.arrivalCheckpoint()
-            director.navigateToPerson?(person, item.sourceAccountID)
-            await director.awaitArrival(after: checkpoint)
+            navigate(person, item.sourceAccountID)
+            return await director.awaitArrival(after: checkpoint).rawValue
 
         case let .library(name):
             guard let route = await library(named: name) else { return notFound }
-            await popToRoot()
+            guard await popToRoot(), let navigate = director.navigateToLibrary else { return notFound }
             let checkpoint = director.arrivalCheckpoint()
-            director.navigateToLibrary?(route)
-            await director.awaitArrival(after: checkpoint)
+            navigate(route)
+            return await director.awaitArrival(after: checkpoint).rawValue
 
         case let .play(title, seconds, pause):
             guard let item = await find(title) else { return notFound }
-            await popToRoot()
+            guard await popToRoot(), let play = director.startPlayback else { return notFound }
             // Starting partway in is what puts real progress in the scrubber and
             // real artwork behind the overlay — a shot taken at 0:00 is a black
             // frame under a full-width empty bar.
             PlozziOSScreenshotSeed.pausesPlayback = pause
             PlozziOSScreenshotSeed.pendingPlayerSeek = pause ? seconds : nil
-            director.startPlayback?(item, seconds)
+            play(item, seconds)
 
         case let .burstFirst(index, frames, fps):
             guard let item = director.detailItemAt?(index)
                     ?? (index == 0 ? director.firstDetailItem?() : nil)
                     ?? (index == 0 ? director.firstHomeItem?() : nil)
             else { return notFound }
-            await popToRoot()
+            guard await popToRoot(), let navigate = director.navigateToItem else { return notFound }
             return await director.captureDetailEntryBurst(
                 item: item, frames: frames, fps: fps
             ) {
-                director.navigateToItem?(item)
+                navigate(item)
             }
 
         case let .burst(title, frames, fps):
             guard let item = await find(title) else { return notFound }
-            await popToRoot()
+            guard await popToRoot(), let navigate = director.navigateToItem else { return notFound }
             return await director.captureDetailEntryBurst(
                 item: item, frames: frames, fps: fps
             ) {
-                director.navigateToItem?(item)
+                navigate(item)
             }
 
         case let .rotate(landscape):
@@ -4549,11 +4533,14 @@ struct PlozziOSScreenshotRouter: View {
     /// first title four times over from exactly this — so the pop is separated
     /// from the push by a turn, and the player is dropped here too, or every
     /// request after a `play` would photograph the still-running video.
-    private func popToRoot() async {
-        director.selectHomeTab?()
-        director.dismissPlayback?()
-        director.resetNavigation?()
+    private func popToRoot() async -> Bool {
+        guard !Task.isCancelled, let selectHome = director.selectHomeTab,
+              let dismiss = director.dismissPlayback, let reset = director.resetNavigation else { return false }
+        selectHome()
+        dismiss()
+        reset()
         await settlePush()
+        return !Task.isCancelled
     }
 
     private func settlePush() async {

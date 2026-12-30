@@ -4,96 +4,74 @@ import FeatureAuth
 @testable import AppRuntime
 @testable import AppShell
 
-/// Unit tests for ``PlexHomeUserTokenCache`` — the persisted cache of resolved
-/// server tokens for **unprotected** Plex Home users that lets startup install
-/// the right identity synchronously (killing the double-load). Backed by an
-/// in-memory secure store so the keychain isn't touched.
+final class LegacyPlexHomeTokens {
+    private let storage = InMemorySecureStore()
+    var cache: PlexHomeUserTokenCache { PlexHomeUserTokenCache(store: storage) }
+
+    func token(account: String, homeUser: String) -> String? {
+        storage.string(for: "\(account)\u{1F}\(homeUser)")
+    }
+
+    func discoverToken(account: String, homeUser: String) -> String? {
+        storage.string(for: "\(account)\u{1F}\(homeUser)\u{1F}discover")
+    }
+
+    func seed(account: String, homeUser: String, server: String? = nil, cloud: String? = nil) throws {
+        let key = "\(account)\u{1F}\(homeUser)"
+        if let server { try storage.setString(server, for: key) }
+        if let cloud { try storage.setString(cloud, for: key + "\u{1F}discover") }
+        let raw = storage.string(for: "__index__") ?? "{}"
+        var index = try JSONDecoder().decode([String: Set<String>].self, from: Data(raw.utf8))
+        index[account, default: []].insert(homeUser)
+        try storage.setString(String(decoding: JSONEncoder().encode(index), as: UTF8.self), for: "__index__")
+    }
+}
+
 final class PlexHomeUserTokenCacheTests: XCTestCase {
-    private func makeCache() -> (PlexHomeUserTokenCache, InMemorySecureStore) {
-        let store = InMemorySecureStore()
-        return (PlexHomeUserTokenCache(store: store), store)
+    func testRemoveSingleEntryLeavesOthers() throws {
+        let tokens = LegacyPlexHomeTokens()
+        try tokens.seed(account: "acctA", homeUser: "user1", server: "tok-1")
+        try tokens.seed(account: "acctA", homeUser: "user2", server: "tok-2")
+
+        tokens.cache.remove(account: "acctA", homeUser: "user1")
+
+        XCTAssertNil(tokens.token(account: "acctA", homeUser: "user1"))
+        XCTAssertEqual(tokens.token(account: "acctA", homeUser: "user2"), "tok-2")
     }
 
-    func testStoreThenReadRoundTrips() {
-        let (cache, _) = makeCache()
-        XCTAssertNil(cache.token(account: "acctA", homeUser: "userA"))
+    func testRemoveAllForAccountPurgesEveryHomeUser() throws {
+        let tokens = LegacyPlexHomeTokens()
+        try tokens.seed(account: "acctA", homeUser: "user1", server: "tok-1")
+        try tokens.seed(account: "acctA", homeUser: "user2", server: "tok-2")
+        try tokens.seed(account: "acctB", homeUser: "user1", server: "tok-B")
 
-        cache.store(token: "tok-A", account: "acctA", homeUser: "userA")
-        XCTAssertEqual(cache.token(account: "acctA", homeUser: "userA"), "tok-A")
-    }
+        tokens.cache.removeAll(account: "acctA")
 
-    func testTokensAreScopedPerAccountAndHomeUser() {
-        let (cache, _) = makeCache()
-        cache.store(token: "tok-A1", account: "acctA", homeUser: "user1")
-        cache.store(token: "tok-A2", account: "acctA", homeUser: "user2")
-        cache.store(token: "tok-B1", account: "acctB", homeUser: "user1")
-
-        XCTAssertEqual(cache.token(account: "acctA", homeUser: "user1"), "tok-A1")
-        XCTAssertEqual(cache.token(account: "acctA", homeUser: "user2"), "tok-A2")
-        XCTAssertEqual(cache.token(account: "acctB", homeUser: "user1"), "tok-B1")
-        XCTAssertNil(cache.token(account: "acctB", homeUser: "user2"))
-    }
-
-    func testStoreUpsertsExistingEntry() {
-        let (cache, _) = makeCache()
-        cache.store(token: "old", account: "acctA", homeUser: "user1")
-        cache.store(token: "new", account: "acctA", homeUser: "user1")
-        XCTAssertEqual(cache.token(account: "acctA", homeUser: "user1"), "new")
-    }
-
-    func testRemoveSingleEntryLeavesOthers() {
-        let (cache, _) = makeCache()
-        cache.store(token: "tok-1", account: "acctA", homeUser: "user1")
-        cache.store(token: "tok-2", account: "acctA", homeUser: "user2")
-
-        cache.remove(account: "acctA", homeUser: "user1")
-
-        XCTAssertNil(cache.token(account: "acctA", homeUser: "user1"))
-        XCTAssertEqual(cache.token(account: "acctA", homeUser: "user2"), "tok-2")
-    }
-
-    func testRemoveAllForAccountPurgesEveryHomeUser() {
-        let (cache, _) = makeCache()
-        cache.store(token: "tok-1", account: "acctA", homeUser: "user1")
-        cache.store(token: "tok-2", account: "acctA", homeUser: "user2")
-        cache.store(token: "tok-B", account: "acctB", homeUser: "user1")
-
-        cache.removeAll(account: "acctA")
-
-        XCTAssertNil(cache.token(account: "acctA", homeUser: "user1"))
-        XCTAssertNil(cache.token(account: "acctA", homeUser: "user2"))
-        XCTAssertEqual(cache.token(account: "acctB", homeUser: "user1"), "tok-B",
+        XCTAssertNil(tokens.token(account: "acctA", homeUser: "user1"))
+        XCTAssertNil(tokens.token(account: "acctA", homeUser: "user2"))
+        XCTAssertEqual(tokens.token(account: "acctB", homeUser: "user1"), "tok-B",
                        "Other accounts are untouched")
     }
 
-    func testRemoveAllPurgesEverything() {
-        let (cache, _) = makeCache()
-        cache.store(token: "tok-1", account: "acctA", homeUser: "user1")
-        cache.store(token: "tok-B", account: "acctB", homeUser: "user1")
+    func testRemoveAllPurgesEverything() throws {
+        let tokens = LegacyPlexHomeTokens()
+        try tokens.seed(account: "acctA", homeUser: "user1", server: "tok-1")
+        try tokens.seed(account: "acctB", homeUser: "user1", server: "tok-B")
 
-        cache.removeAll()
+        tokens.cache.removeAll()
 
-        XCTAssertNil(cache.token(account: "acctA", homeUser: "user1"))
-        XCTAssertNil(cache.token(account: "acctB", homeUser: "user1"))
+        XCTAssertNil(tokens.token(account: "acctA", homeUser: "user1"))
+        XCTAssertNil(tokens.token(account: "acctB", homeUser: "user1"))
     }
 
-    func testCachePersistsAcrossInstancesSharingStore() {
-        let store = InMemorySecureStore()
-        PlexHomeUserTokenCache(store: store).store(token: "tok-A", account: "acctA", homeUser: "user1")
-
-        // A fresh cache over the same backing store (a relaunch) sees the token.
-        let reopened = PlexHomeUserTokenCache(store: store)
-        XCTAssertEqual(reopened.token(account: "acctA", homeUser: "user1"), "tok-A")
-    }
-
-    func testCloudOnlyCredentialIsIndexedForAccountAndGlobalRemoval() {
-        let (cache, _) = makeCache()
-        cache.storeDiscoverToken("cloud-A", account: "acctA", homeUser: "userA")
-        cache.storeDiscoverToken("cloud-B", account: "acctB", homeUser: "userB")
-        cache.removeAll(account: "acctA")
-        XCTAssertNil(cache.discoverToken(account: "acctA", homeUser: "userA"))
-        XCTAssertEqual(cache.discoverToken(account: "acctB", homeUser: "userB"), "cloud-B")
-        cache.removeAll()
-        XCTAssertNil(cache.discoverToken(account: "acctB", homeUser: "userB"))
+    func testCloudOnlyCredentialIsIndexedForAccountAndGlobalRemoval() throws {
+        let tokens = LegacyPlexHomeTokens()
+        try tokens.seed(account: "acctA", homeUser: "userA", cloud: "cloud-A")
+        try tokens.seed(account: "acctB", homeUser: "userB", cloud: "cloud-B")
+        tokens.cache.removeAll(account: "acctA")
+        XCTAssertNil(tokens.discoverToken(account: "acctA", homeUser: "userA"))
+        XCTAssertEqual(tokens.discoverToken(account: "acctB", homeUser: "userB"), "cloud-B")
+        tokens.cache.removeAll()
+        XCTAssertNil(tokens.discoverToken(account: "acctB", homeUser: "userB"))
     }
 }

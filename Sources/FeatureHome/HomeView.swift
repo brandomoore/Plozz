@@ -709,7 +709,7 @@ public struct HomeView: View {
                                         // `.onScrollGeometryChange` below). Focus returning
                                         // to the hero must scroll the page back to the top —
                                         // the focus engine won't, because the action row is
-                                        // still visible mid-recede. We clear `heroReceded`
+                                        // still visible mid-recede. Restore it
                                         // HERE, in the same animation as the scroll-to-top,
                                         // so the content un-recedes in PARALLEL with the
                                         // return scroll. (If we waited for the scroll to drop

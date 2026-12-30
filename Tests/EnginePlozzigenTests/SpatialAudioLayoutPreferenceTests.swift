@@ -20,14 +20,14 @@ final class SpatialAudioLayoutPreferenceTests: XCTestCase {
 
     func testLegacyLayoutsCannotEnableHeightConversionAcrossProvidersAndDownloads() throws {
         let defaults = UserDefaults.standard
-        let previousLayout = defaults.object(forKey: SpatialAudioLayoutStore.storageKey)
-        defer { defaults.set(previousLayout, forKey: SpatialAudioLayoutStore.storageKey) }
-        let store = SpatialAudioLayoutStore(defaults: defaults)
+        let legacyKey = "com.plozz.spatialAudioLayout"
+        let previousLayout = defaults.object(forKey: legacyKey)
+        defer { defaults.set(previousLayout, forKey: legacyKey) }
         let engine = try PlozzigenVideoEngine()
         defer { engine.stop() }
         let earlier = engine.onDemandLoadOptions(for: request)
         for layout in SpatialAudioLayout.allCases {
-            store.save(layout)
+            defaults.set(layout.rawValue, forKey: legacyKey)
             for provider: ProviderKind in [.jellyfin, .emby, .plex, .silo, .mediaShare] {
                 for channels: Int? in [nil, 2, 6, 8] {
                     var request = request

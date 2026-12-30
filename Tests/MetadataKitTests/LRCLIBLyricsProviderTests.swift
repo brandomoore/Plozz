@@ -1,5 +1,10 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import MetadataKit
+@testable import TestSupportNetworking
 
 final class LRCLIBLyricsProviderTests: XCTestCase {
     // MARK: - cleanedTitle word-boundary handling
@@ -34,6 +39,24 @@ final class LRCLIBLyricsProviderTests: XCTestCase {
     }
 
     // MARK: - HTTP negative-cache authority
+
+    func testMalformedSearchSuccessIsNotAnAuthoritativeMiss() async throws {
+        let url = try XCTUnwrap(URL(string: "https://lrclib.net/api/search?q=fixture"))
+        let session = URLSession(configuration: StubURLProtocol.makeEphemeralSession())
+        defer {
+            session.invalidateAndCancel()
+            StubURLProtocol.reset()
+        }
+        StubURLProtocol.queue(.init(statusCode: 200, body: Data("<html>Unavailable</html>".utf8)), for: url)
+        StubURLProtocol.queue(.init(statusCode: 200, body: Data("[]".utf8)), for: url)
+
+        let malformed = await MetadataHTTP.getWithStatus([String].self, url: url, session: session)
+        XCTAssertNil(malformed.value)
+        XCTAssertFalse(malformed.reachable)
+        let empty = await MetadataHTTP.getWithStatus([String].self, url: url, session: session)
+        XCTAssertEqual(empty.value, [])
+        XCTAssertTrue(empty.reachable)
+    }
 
     /// A definitive 404 is the only non-2xx status that may be trusted as a real
     /// "no lyrics" negative and cached.

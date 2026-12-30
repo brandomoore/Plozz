@@ -8,6 +8,25 @@ import CoreModels
 /// modest title returns a more famous one containing the same words, and the
 /// app then shows one film under another's name with nothing marking it a guess.
 final class TMDbSearchMatchTests: XCTestCase {
+    func testCreditPosterRejectsFuzzyResultsAndRetriesWithoutYear() async {
+        for hasExactMatch in [false, true] {
+            let fixture = TMDbTVDBDiscoveryFixture { request, _ in
+                let query = TMDbTVDBDiscoveryFixture.query(request)
+                if hasExactMatch, query["year"] == nil {
+                    return .init(json: #"{"results":[{"title":"DÚNE!","poster_path":"/dune.jpg"}]}"#)
+                }
+                return .init(json: #"{"results":[{"title":"Dune: Part Two","poster_path":"/sequel.jpg"}]}"#)
+            }
+            let resolver = TMDbPersonCreditArtworkResolver(
+                access: .proxy(baseURL: URL(string: "https://tmdb.example")!), http: fixture.http
+            )
+            let poster = await resolver.posterURL(title: "Dune", year: 2021, isSeries: false)
+            XCTAssertEqual(poster, hasExactMatch ? URL(string: "https://image.tmdb.org/t/p/w342/dune.jpg") : nil)
+            let requests = await fixture.recorded()
+            XCTAssertEqual(requests.map { TMDbTVDBDiscoveryFixture.query($0)["year"] }, ["2021", nil])
+        }
+    }
+
     private func result(_ title: String, _ year: Int?) -> TMDbMetadataProvider.SearchResult {
         TMDbMetadataProvider.SearchResult(
             id: 1,

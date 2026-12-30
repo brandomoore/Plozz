@@ -26,17 +26,3 @@ public protocol CapabilityReporting {
 public extension CapabilityReporting {
     var capabilities: ProviderCapability { .videoOnly }
 }
-
-public extension Sequence {
-    func advertisesCapability(_ capability: ProviderCapability) -> Bool {
-        contains { element in
-            if capability.contains(.music), element is MusicProvider {
-                return true
-            }
-            if let reporting = element as? CapabilityReporting {
-                return reporting.capabilities.contains(capability)
-            }
-            return false
-        }
-    }
-}

@@ -331,7 +331,7 @@ public struct SettingsView: View {
                 unlockedProfileID = activeProfile.id
                 unlockedParentalPIN = profilesModel?.parentalPIN
             },
-            onSetParentalPIN: { [profilesModel] pin in profilesModel?.setParentalPIN(pin) },
+            onSetParentalPIN: { [profilesModel] pin in profilesModel?.setParentalPIN(pin) ?? false },
             onAddUser: onAddUser,
             onRemoveAccount: onRemoveAccount,
             onRemoveAccountEverywhere: onRemoveAccountEverywhere,

@@ -1,6 +1,9 @@
 #if canImport(Foundation)
 import Foundation
 import CoreModels
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public struct PersonCredit: Sendable {
     public let item: MediaItem
@@ -413,32 +416,23 @@ public protocol PersonCreditArtworkResolving: Sendable {
 
 public struct TMDbPersonCreditArtworkResolver: PersonCreditArtworkResolving {
     private let access: TMDbAccess
+    private let http: MetadataDiscoveryHTTPClient
 
-    public init(access: TMDbAccess) {
+    public init(access: TMDbAccess, http: MetadataDiscoveryHTTPClient = .init()) {
         self.access = access
+        self.http = http
     }
 
     public func posterURL(title: String, year: Int?, isSeries: Bool) async -> URL? {
         guard access.isEnabled else { return nil }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+        let wanted = MediaItemIdentity.normalizedTitle(trimmed)
+        guard !wanted.isEmpty else { return nil }
+        let endpoint = access.metadataAPIBaseURL.appendingPathComponent("3/search/\(isSeries ? "tv" : "movie")")
 
-        let base: String
-        switch access {
-        case .proxy(let url):
-            let text = url.absoluteString
-            base = text.hasSuffix("/") ? String(text.dropLast()) : text
-        case .directToken, .userToken, .disabled:
-            base = "https://api.themoviedb.org"
-        }
-        var headers: [String: String] = [:]
-        if case .directToken(let token) = access { headers["Authorization"] = "Bearer \(token)" }
-        if case .userToken(let token) = access { headers["Authorization"] = "Bearer \(token)" }
-
-        for attemptYear in [year, nil] {
-            var components = URLComponents(
-                string: "\(base)/3/search/\(isSeries ? "tv" : "movie")"
-            )
+        let years: [Int?] = year == nil ? [nil] : [year, nil]
+        for attemptYear in years {
+            var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
             var query = [URLQueryItem(name: "query", value: trimmed)]
             if let attemptYear {
                 query.append(URLQueryItem(
@@ -447,34 +441,14 @@ public struct TMDbPersonCreditArtworkResolver: PersonCreditArtworkResolving {
                 ))
             }
             components?.queryItems = query
-            guard let url = components?.url,
-                  let response = await MetadataHTTP.get(
-                      SearchResponse.self, url: url, headers: headers
-                  )
-            else { continue }
-            let matches = response.results ?? []
-            let exact = matches.first {
-                $0.displayTitle?.caseInsensitiveCompare(trimmed) == .orderedSame
-            }
-            if let path = (exact ?? matches.first)?.posterPath {
-                return URL(string: "https://image.tmdb.org/t/p/w342\(path)")
-            }
-            if year == nil { break }
+            guard let url = components?.url else { continue }
+            var request = URLRequest(url: url)
+            request.allHTTPHeaderFields = access.metadataAuthorizationHeaders
+            guard let response = try? await http.decode(TMDbMetadataProvider.SearchResponse.self, from: request),
+                  let path = response.results.first(where: { $0.matches(normalizedTitle: wanted) })?.poster_path,
+                  !path.isEmpty else { continue }
+            return URL(string: "https://image.tmdb.org/t/p/w342\(path)")
         }
         return nil
-    }
-
-    private struct SearchResponse: Decodable {
-        let results: [Match]?
-        struct Match: Decodable {
-            let title: String?
-            let name: String?
-            let posterPath: String?
-            enum CodingKeys: String, CodingKey {
-                case title, name
-                case posterPath = "poster_path"
-            }
-            var displayTitle: String? { title ?? name }
-        }
     }
 }

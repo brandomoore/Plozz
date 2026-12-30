@@ -35,7 +35,7 @@ public struct LiveTVSourceApprovalContext: Equatable, Sendable {
     public init(profiles: ProfilesModel) {
         self.init(
             profile: profiles.activeProfile, parentalPIN: profiles.parentalPIN,
-            activeAccountIDs: profiles.activeAccountIDs(for: profiles.activeProfileID, fallback: [])
+            activeAccountIDs: profiles.activeAccountIDs(for: profiles.activeProfileID)
         )
     }
 

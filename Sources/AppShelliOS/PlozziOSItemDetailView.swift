@@ -1856,7 +1856,6 @@ struct PlozziOSInlineSeriesBrowser: View {
                         && !isSelectedSeasonFailed
                         && !viewModel.isRestoringSnapshot,
                     loadFailed: isSelectedSeasonFailed,
-                    showsSkeleton: true,
                     currentEpisodeID: viewModel.seriesSelection.railTargetID ?? initialEpisode?.id,
                     onInteraction: {},
                     onRetry: selectedSeasonID.map { seasonID in
@@ -3634,7 +3633,6 @@ struct PlozziOSInlineEpisodeRail: View {
     let episodes: [MediaItem]?
     let isLoading: Bool
     var loadFailed: Bool = false
-    var showsSkeleton: Bool = true
     var currentEpisodeID: String? = nil
     let onInteraction: () -> Void
     var onRetry: (() -> Void)? = nil
@@ -3644,7 +3642,6 @@ struct PlozziOSInlineEpisodeRail: View {
         episodes: [MediaItem]?,
         isLoading: Bool,
         loadFailed: Bool = false,
-        showsSkeleton: Bool = true,
         currentEpisodeID: String? = nil,
         onInteraction: @escaping () -> Void = {},
         onRetry: (() -> Void)? = nil,
@@ -3653,7 +3650,6 @@ struct PlozziOSInlineEpisodeRail: View {
         self.episodes = episodes
         self.isLoading = isLoading
         self.loadFailed = loadFailed
-        self.showsSkeleton = showsSkeleton
         self.currentEpisodeID = currentEpisodeID
         self.onInteraction = onInteraction
         self.onRetry = onRetry
@@ -3663,7 +3659,7 @@ struct PlozziOSInlineEpisodeRail: View {
 
     var body: some View {
         PlozziOSRailViewport { _ in
-            PlozzReservedPlaceholder(isPending: isLoading, revealsPlaceholder: showsSkeleton) {
+            PlozzReservedPlaceholder(isPending: isLoading, revealsPlaceholder: true) {
                 PlozziOSInlineEpisodeSkeletonRail()
             } content: {
                 railContent

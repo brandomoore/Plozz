@@ -77,23 +77,21 @@ public enum EpisodeTwinResolver {
         children: @Sendable (_ accountID: String, _ containerID: String) async -> [MediaItem]?,
         providerKind: @Sendable (_ accountID: String) -> ProviderKind?
     ) async -> (target: WatchMutationTarget?, inconclusive: String?) {
-        var anySearchSucceeded = false
+        var probeFailed = false
         var matchedSeries: [MediaItem] = []
         var seenSeries = Set<String>()
         for query in queries {
-            guard let hits = await searchSeries(accountID, query) else { continue }
-            anySearchSucceeded = true
+            guard let hits = await searchSeries(accountID, query) else {
+                probeFailed = true
+                continue
+            }
             for hit in hits where hit.kind == .series && seenSeries.insert(hit.id).inserted {
                 if !originIdentities.isDisjoint(with: Set(MediaItemIdentity.identities(for: hit))) {
                     matchedSeries.append(hit)
                 }
             }
         }
-        guard anySearchSucceeded else { return (nil, accountID) }
-        guard !matchedSeries.isEmpty else { return (nil, nil) }
-
         var episodeIDs = Set<String>()
-        var enumerationFailed = false
         for series in matchedSeries {
             switch await episodeID(
                 accountID: accountID,
@@ -103,7 +101,7 @@ public enum EpisodeTwinResolver {
                 children: children
             ) {
             case .failed:
-                enumerationFailed = true
+                probeFailed = true
             case .resolved(let ids):
                 episodeIDs.formUnion(ids)
             }
@@ -115,7 +113,7 @@ public enum EpisodeTwinResolver {
         if episodeIDs.count > 1 {
             return (nil, nil)
         }
-        return (nil, enumerationFailed ? accountID : nil)
+        return (nil, probeFailed ? accountID : nil)
     }
 
     private enum EpisodeLookup {

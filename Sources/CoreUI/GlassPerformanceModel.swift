@@ -28,13 +28,6 @@ public final class GlassPerformanceModel {
         refresh()
     }
 
-    public func resetPlaybackDemand() {
-        guard demandingSources != 0 || hdrSources != 0 else { return }
-        demandingSources = 0
-        hdrSources = 0
-        refresh()
-    }
-
     private func refresh() {
         budget.contentIsDemanding = demandingSources > 0
         budget.contentIsHDR = hdrSources > 0

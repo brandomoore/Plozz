@@ -119,7 +119,7 @@ public final class PersonDetailViewModel {
                         group.addTask { [alias] in
                             async let items = try? source.credits(alias, own: true, limit: limit)
                             async let record = try? source.provider.person(id: id)
-                            return (await items, await record ?? nil)
+                            return (await items, await record)
                         }
                     }
                 }
@@ -128,7 +128,7 @@ public final class PersonDetailViewModel {
                     group.addTask {
                         async let items = try? other.credits(person, own: false, limit: limit)
                         async let record = try? other.provider.person(named: name)
-                        return (await items, await record ?? nil)
+                        return (await items, await record)
                     }
                 }
             }
@@ -327,7 +327,7 @@ public final class PersonDetailViewModel {
             async let record = try? provider.person(id: person.id)
 
             items = await credits
-            let personRecord: MediaPerson? = await record ?? nil
+            let personRecord: MediaPerson? = await record
 
             biography = personRecord?.biography.flatMap { $0.isEmpty ? nil : $0 }
             if let items {

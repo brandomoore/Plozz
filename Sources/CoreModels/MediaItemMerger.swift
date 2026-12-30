@@ -282,10 +282,6 @@ public enum MediaItemMerger {
         return rejected.union(before.subtracting(after))
     }
 
-    static func titlesCompatible(_ a: String, _ b: String) -> Bool {
-        MediaItemIdentity.normalizedTitlesCompatible(a, b)
-    }
-
     public static func mergeGroup(
         _ duplicates: [MediaItem],
         serverInfo: (String) -> SourceServerInfo? = { _ in nil },

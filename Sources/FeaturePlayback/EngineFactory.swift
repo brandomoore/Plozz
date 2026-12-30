@@ -53,9 +53,6 @@ public struct EngineFactory {
         self.makeScrubStillExtractor = makeScrubStillExtractor
     }
 
-    /// Whether the Plozzigen (on-device decode) engine is wired in. Drives the
-    /// router's `hybridAvailable` and the cross-engine fallback so advertise ⇔
-    /// route stays in lockstep.
     public var plozzigenAvailable: Bool { makePlozzigen != nil }
 
     /// Native-only factory: the conservative default that preserves today's

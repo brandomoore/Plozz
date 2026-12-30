@@ -1432,17 +1432,17 @@ struct HomeHeroView: View {
                 .font(.body)
             }
         case .request:
-            heroPill(selected: selected, prominent: isProminentPrimary(.request, for: item)) {
+            heroPill(selected: selected) {
                 Label(requestTitle(for: item), systemImage: requestSystemImage(for: item))
                     .font(.body)
             }
         case .downloadStatus:
-            heroPill(selected: selected, prominent: isProminentPrimary(.downloadStatus, for: item)) {
+            heroPill(selected: selected) {
                 downloadStatusLabel(for: item, selected: selected)
             }
         case .moreInfo:
             let prominent = isProminentPrimary(.moreInfo, for: item)
-            heroPill(selected: selected, prominent: prominent) {
+            heroPill(selected: selected) {
                 if prominent {
                     Label("More Info", systemImage: "info.circle")
                         .font(.body)
@@ -1478,7 +1478,6 @@ struct HomeHeroView: View {
     @ViewBuilder
     private func heroPill<Content: View>(
         selected: Bool,
-        prominent: Bool = false,
         @ViewBuilder _ label: () -> Content
     ) -> some View {
         let shape = Capsule(style: .continuous)

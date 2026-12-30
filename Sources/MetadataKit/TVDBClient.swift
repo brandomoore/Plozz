@@ -107,13 +107,7 @@ public actor TVDBClient {
         guard config.isConfigured, !trimmed.isEmpty, let token = await ensureToken() else { return nil }
         let type = isMovie ? "movies" : "series"
         guard let url = URL(string: "\(config.apiBaseURL.absoluteString)/\(type)/\(trimmed)/extended") else { return nil }
-        let (response, reachable) = await MetadataHTTP.getWithStatus(
-            SeriesExtendedResponse.self, url: url, headers: ["Authorization": "Bearer \(token)"]
-        )
-        guard let data = response?.data else {
-            if !reachable { self.token = nil }   // likely-expired token; re-login next time
-            return nil
-        }
+        guard let data = try? await get(SeriesExtendedResponse.self, url: url, token: token).data else { return nil }
         var imdb: String?
         var tmdb: String?
         for r in data.remoteIds ?? [] {
@@ -166,14 +160,7 @@ public actor TVDBClient {
     public func nextAired(byTVDBID id: String) async -> ProviderNextEpisode? {
         let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
         guard config.isConfigured, !trimmed.isEmpty, let token = await ensureToken() else { return nil }
-        guard let url = URL(string: "\(config.apiBaseURL.absoluteString)/series/\(trimmed)/extended") else { return nil }
-        let (response, reachable) = await MetadataHTTP.getWithStatus(
-            SeriesExtendedResponse.self, url: url, headers: ["Authorization": "******"]
-        )
-        guard let data = response?.data else {
-            if !reachable { self.token = nil }
-            return nil
-        }
+        guard let data = await seriesRecord(id: trimmed, token: token) else { return nil }
         guard let raw = data.nextAired?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty,
               let airDate = ScheduleDateParsing.calendarDate(raw) else { return nil }
 
@@ -246,11 +233,7 @@ public actor TVDBClient {
 
     private func seriesRecord(id: String, token: String) async -> SeriesExtended? {
         guard let url = URL(string: "\(config.apiBaseURL.absoluteString)/series/\(id)/extended") else { return nil }
-        let (response, reachable) = await MetadataHTTP.getWithStatus(
-            SeriesExtendedResponse.self, url: url, headers: ["Authorization": "Bearer \(token)"]
-        )
-        if response == nil, !reachable { self.token = nil }
-        return response?.data
+        return try? await get(SeriesExtendedResponse.self, url: url, token: token).data
     }
 
     /// TheTVDB lists episodes oldest first. Read the previous page too because an upcoming run
@@ -288,18 +271,12 @@ public actor TVDBClient {
         guard let url = URL(string: "\(config.apiBaseURL.absoluteString)/series/\(seriesID)/episodes/default?page=\(page)") else {
             return nil
         }
-        let (response, _) = await MetadataHTTP.getWithStatus(
-            EpisodesResponse.self, url: url, headers: ["Authorization": "Bearer \(token)"]
-        )
-        return response
+        return try? await get(EpisodesResponse.self, url: url, token: token)
     }
 
     private func episodeAiring(on day: String, seriesID: String, token: String)
         async -> (season: Int, number: Int, name: String?)? {
-        guard let url = URL(string: "\(config.apiBaseURL.absoluteString)/series/\(seriesID)/episodes/default?page=0") else { return nil }
-        let (response, _) = await MetadataHTTP.getWithStatus(
-            EpisodesResponse.self, url: url, headers: ["Authorization": "******"]
-        )
+        let response = await episodePage(seriesID: seriesID, page: 0, token: token)
         guard let episodes = response?.data?.episodes else { return nil }
         for ep in episodes {
             guard ep.aired == day, let s = ep.seasonNumber, let n = ep.number else { continue }
@@ -311,9 +288,7 @@ public actor TVDBClient {
     private func translation(type: String, id: String, language: String, token: String)
         async -> (name: String?, overview: String?)? {
         guard let url = URL(string: "\(config.apiBaseURL.absoluteString)/\(type)/\(id)/translations/\(language)") else { return nil }
-        let (response, _) = await MetadataHTTP.getWithStatus(
-            TranslationResponse.self, url: url, headers: ["Authorization": "Bearer \(token)"]
-        )
+        let response = try? await get(TranslationResponse.self, url: url, token: token)
         guard let t = response?.data else { return nil }
         return (t.name?.nonEmpty, t.overview?.nonEmpty)
     }
@@ -359,14 +334,7 @@ public actor TVDBClient {
         guard let token = await ensureToken() else { return nil }
         let type = isMovie ? "movies" : "series"
         guard let url = URL(string: "\(config.apiBaseURL.absoluteString)/\(type)/\(id)/extended") else { return nil }
-        let (response, reachable) = await MetadataHTTP.getWithStatus(
-            ExtendedResponse.self, url: url, headers: ["Authorization": "Bearer \(token)"]
-        )
-        guard let response else {
-            if !reachable { self.token = nil }   // likely-expired token; re-login next time
-            return nil
-        }
-        return response.data
+        return try? await get(ExtendedResponse.self, url: url, token: token).data
     }
 
     static func bestPortraitHero(_ artworks: [Artwork]) -> URL? {
@@ -439,7 +407,16 @@ public actor TVDBClient {
             components.queryItems = (components.queryItems ?? []) + query
         }
         guard let finalURL = components.url else { throw MetadataDiscoveryHTTPError.invalidResponse }
-        var request = URLRequest(url: finalURL)
+        return try await authenticatedData(url: finalURL, token: token)
+    }
+
+    private func get<T: Decodable>(_ type: T.Type, url: URL, token: String) async throws -> T {
+        let data = try await authenticatedData(url: url, token: token)
+        return try JSONDecoder().decode(type, from: data)
+    }
+
+    private func authenticatedData(url: URL, token: String) async throws -> Data {
+        var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         do {
             return try await discoveryHTTP.data(for: request)
@@ -462,22 +439,17 @@ public actor TVDBClient {
         let type = isMovie ? "movie" : "series"
         guard let url = URL(string: "\(config.apiBaseURL.absoluteString)/search?query=\(escaped)&type=\(type)") else { return nil }
 
-        let (response, reachable) = await MetadataHTTP.getWithStatus(
-            SearchResponse.self, url: url, headers: ["Authorization": "Bearer \(token)"]
-        )
-        guard let response else {
-            if allowRelogin, !reachable {
-                self.token = nil
-                return await search(query: query, year: year, isMovie: isMovie,
-                                    episodeHints: episodeHints, language: language, allowRelogin: false)
-            }
+        let response: SearchResponse
+        do {
+            response = try await get(SearchResponse.self, url: url, token: token)
+        } catch MetadataDiscoveryHTTPError.status(401, _) where allowRelogin {
+            return await search(query: query, year: year, isMovie: isMovie,
+                                episodeHints: episodeHints, language: language, allowRelogin: false)
+        } catch {
             return nil
         }
-        let results = response.data ?? []
-        guard !results.isEmpty else { return nil }
-
-        let filtered = results.filter { !Self.addsUnrequestedVariant(name: $0.name, query: query) }
-        var pool = filtered.isEmpty ? results : filtered
+        var pool = (response.data ?? []).filter { !Self.addsUnrequestedVariant(name: $0.name, query: query) }
+        guard !pool.isEmpty else { return nil }
 
         var chosen: SearchResult?
         if let year {
@@ -633,10 +605,7 @@ public actor TVDBClient {
     }
 
     private func episodeNames(seriesID: String, token: String) async -> [String: String] {
-        guard let url = URL(string: "\(config.apiBaseURL.absoluteString)/series/\(seriesID)/episodes/default?page=0") else { return [:] }
-        let (response, _) = await MetadataHTTP.getWithStatus(
-            EpisodesResponse.self, url: url, headers: ["Authorization": "Bearer \(token)"]
-        )
+        let response = await episodePage(seriesID: seriesID, page: 0, token: token)
         guard let episodes = response?.data?.episodes else { return [:] }
         var map: [String: String] = [:]
         for ep in episodes {

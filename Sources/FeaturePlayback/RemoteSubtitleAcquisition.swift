@@ -291,24 +291,28 @@ final class RemoteSubtitleAcquisition {
         retryDelay: Duration = RemoteSubtitleAcquisition.defaultPollRetryDelay,
         context: RemoteSubtitleContext? = nil
     ) async throws -> MediaTrack? {
+        var untagged: MediaTrack?
         for attempt in 0..<4 {
             if attempt > 0 {
                 try await Task.sleep(for: retryDelay)
             }
             try Task.checkCancellation()
-            let tracks = (try? await provider.subtitleTracks(context: context ?? .init(itemID: itemID))) ?? []
+            guard let tracks = try? await provider.subtitleTracks(context: context ?? .init(itemID: itemID)) else { continue }
             let newTextSubs = tracks.filter {
                 $0.deliverySource != nil
                     && !$0.isImageBasedSubtitle
                     && !knownIDs.contains($0.id)
             }
-            if let language, !language.isEmpty,
-               let match = newTextSubs.first(where: { LanguageMatch.matches($0.language, language) }) {
+            guard let language, !language.isEmpty else {
+                if let any = newTextSubs.last { return any }
+                continue
+            }
+            if let match = newTextSubs.first(where: { LanguageMatch.matches($0.language, language) }) {
                 return match
             }
-            if let any = newTextSubs.last { return any }
+            untagged = newTextSubs.last { LanguageMatch.normalized($0.language) == nil }
         }
-        return nil
+        return untagged
     }
 
     private static func failureState(_ error: Error) -> SubtitleDownloadState {

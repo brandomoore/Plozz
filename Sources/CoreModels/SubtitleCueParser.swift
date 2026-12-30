@@ -159,12 +159,11 @@ public enum SubtitleCueParser {
         let startToken = line[..<arrowRange.lowerBound].trimmingCharacters(in: .whitespaces)
         let afterArrow = line[arrowRange.upperBound...].trimmingCharacters(in: .whitespaces)
 
-        let afterParts = afterArrow.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+        let afterParts = afterArrow.split { $0 == " " || $0 == "\t" }
         guard let endToken = afterParts.first.map(String.init) else { return nil }
         guard let start = parseTimestamp(startToken), let end = parseTimestamp(endToken) else { return nil }
 
-        let settings = afterParts.count > 1 ? String(afterParts[1]) : ""
-        return Timing(start: start, end: end, layout: parseCueSettings(settings))
+        return Timing(start: start, end: end, layout: parseCueSettings(afterParts.dropFirst()))
     }
 
     private static func parseTimestamp(_ token: String) -> Double? {
@@ -197,7 +196,7 @@ public enum SubtitleCueParser {
 
     // MARK: - WebVTT cue settings → layout
 
-    private static func parseCueSettings(_ settings: String) -> SubtitleCueLayout? {
+    private static func parseCueSettings(_ settings: ArraySlice<Substring>) -> SubtitleCueLayout? {
         guard !settings.isEmpty else { return nil }
 
         var horizontal: SubtitleAlignment.Horizontal = .center
@@ -205,7 +204,7 @@ public enum SubtitleCueParser {
         var positionPercent: Double?      // 0 = left, 100 = right
         var sawPlacement = false
 
-        for token in settings.split(separator: " ", omittingEmptySubsequences: true) {
+        for token in settings {
             let pair = token.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             guard pair.count == 2 else { continue }
             let key = pair[0].lowercased()

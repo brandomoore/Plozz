@@ -12,7 +12,7 @@ public struct ProfileActionsSheet: View {
     private let onEditAppearance: () -> Void
     private let onSetLock: (ProfileLock?) -> Void
     private let onSetKids: (Bool) -> Void
-    private let onSetParentalPIN: (ParentalPIN?) -> Void
+    private let onSetParentalPIN: (ParentalPIN?) -> Bool
     private let validatePlexPIN: (String) async -> PlexPINValidationResult
     private let onDelete: (() -> Void)?
     private let isUnlocked: Bool
@@ -28,7 +28,7 @@ public struct ProfileActionsSheet: View {
         onEditAppearance: @escaping () -> Void,
         onSetLock: @escaping (ProfileLock?) -> Void,
         onSetKids: @escaping (Bool) -> Void,
-        onSetParentalPIN: @escaping (ParentalPIN?) -> Void = { _ in },
+        onSetParentalPIN: @escaping (ParentalPIN?) -> Bool = { _ in false },
         validatePlexPIN: @escaping (String) async -> PlexPINValidationResult = {
             _ in .unavailable
         },
@@ -80,8 +80,9 @@ public struct ProfileActionsSheet: View {
         case .parental:
             ParentalPINSetupView(
                 onComplete: { pin in
-                    onSetParentalPIN(pin)
+                    guard onSetParentalPIN(pin) else { return false }
                     setupStep = nil
+                    return true
                 },
                 onCancel: { setupStep = nil }
             )

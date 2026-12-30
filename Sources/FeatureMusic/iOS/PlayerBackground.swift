@@ -23,9 +23,6 @@ enum PlayerBackgroundStyle: String, CaseIterable, Sendable {
         case .light: self = .theme
         }
     }
-    var storageValue: String { rawValue }
-    static let storageKey = "playerBackgroundStyle"
-    static let `default`: PlayerBackgroundStyle = .adaptive
 }
 
 // MARK: - Sampled color grid
@@ -51,7 +48,7 @@ enum ArtworkPalette {
         if let artwork, let backend,
            let url = backend.artworkURL(for: artwork, size: 240),
            let image = await ArtworkImageLoader.shared.image(for: url),
-           let colors = image.mozzColorGrid(dim: ArtworkColorGrid.dim) {
+           let colors = image.mozzColorGrid() {
             return ArtworkColorGrid(colors: colors)
         }
         #endif
@@ -63,7 +60,7 @@ enum ArtworkPalette {
         if let artwork, let backend,
            let url = backend.artworkURL(for: artwork, size: 240),
            let image = ArtworkImageLoader.shared.cached(url),
-           let colors = image.mozzColorGrid(dim: ArtworkColorGrid.dim) {
+           let colors = image.mozzColorGrid() {
             return ArtworkColorGrid(colors: colors)
         }
         #endif
@@ -238,7 +235,7 @@ extension Color {
 
 #if canImport(UIKit)
 extension UIImage {
-    func mozzColorGrid(dim: Int) -> [Color]? {
+    func mozzColorGrid() -> [Color]? {
         guard let pixels = mozzSampledRGBA() else { return nil }
         let side = ArtworkPalette.Tuning.sampleDim
         guard let tones = PlayerArtworkPalette.tones(

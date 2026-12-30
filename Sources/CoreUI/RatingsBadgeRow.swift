@@ -149,7 +149,7 @@ public struct RatingBadge: View {
             value: MetadataBadgeSpacing.ratingGap(for: dynamicTypeSize) * containerScale * textScale
         )
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(rating.displayName) rating \(rating.displayValue)")
+        .accessibilityLabel(rating.ratingAccessibilityLabel)
     }
 
     @ViewBuilder
@@ -205,18 +205,19 @@ struct RatingValue: View {
     }
 
     var body: some View {
-        RatingTileLabel(value: Text(rating.displayValue), subtitle: Text(subtitleText), compact: compact) { size in
+        RatingTileLabel(value: Text(rating.displayValue), subtitle: subtitleText, compact: compact) { size in
             RatingSourceIcon(rating: rating, size: size, showsProviderName: false)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: "\(rating.displayName) \(rating.displayValue)"))
+        .accessibilityLabel(rating.ratingAccessibilityLabel)
     }
 
-    private var subtitleText: String {
+    private var subtitleText: Text {
+        let name = rating.ratingName(short: true)
         if let count = rating.ratingCountText {
-            return "\(rating.shortLabel) · \(count)"
+            return Text("\(name) · \(count)")
         }
-        return rating.shortLabel
+        return name
     }
 }
 

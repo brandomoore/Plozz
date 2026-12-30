@@ -190,6 +190,7 @@ final class PlexRemoteSubtitleTests: XCTestCase {
         XCTAssertTrue(tracks[0].isImageBasedSubtitle)
         XCTAssertTrue(tracks[1].isExternal)
         XCTAssertFalse(tracks[1].isImageBasedSubtitle)
+        XCTAssertEqual(tracks[1].language, "en")
         guard case .authenticatedHTTP(let locator)? = tracks[1].deliverySource else {
             return XCTFail("Expected the downloaded subtitle's delivery source")
         }

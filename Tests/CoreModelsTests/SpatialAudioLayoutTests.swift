@@ -2,6 +2,8 @@ import XCTest
 @testable import CoreModels
 
 final class SpatialAudioLayoutTests: XCTestCase {
+    private let legacyKey = "com.plozz.spatialAudioLayout"
+
     func testDefaultAndSupportedLayouts() {
         XCTAssertEqual(SpatialAudioLayout.default, .nineOneSix)
         XCTAssertEqual(SpatialAudioLayout.allCases.map(\.rawValue),
@@ -12,32 +14,12 @@ final class SpatialAudioLayoutTests: XCTestCase {
 
     func testLegacyLayoutDoesNotChangePlaybackSettings() throws {
         try withDefaults { defaults in
-            let store = SpatialAudioLayoutStore(defaults: defaults)
+            defaults.set("5.1.4", forKey: legacyKey)
             for namespace: String? in [nil, "guest"] {
                 let playback = PlaybackSettingsStore(defaults: defaults, namespace: namespace)
                 playback.save(.default)
-                XCTAssertEqual(store.load(), .nineOneSix)
                 XCTAssertEqual(playback.load(), .default)
-                XCTAssertNil(defaults.object(forKey: SpatialAudioLayoutStore.storageKey))
-            }
-        }
-    }
-
-    func testEveryLayoutPersistsAcrossStoreRecreation() throws {
-        try withDefaults { defaults in
-            for layout in SpatialAudioLayout.allCases {
-                SpatialAudioLayoutStore(defaults: defaults).save(layout)
-                XCTAssertEqual(SpatialAudioLayoutStore(defaults: defaults).load(), layout)
-            }
-        }
-    }
-
-    func testUnknownAndMalformedValuesArePreservedWhileUsingDefault() throws {
-        try withDefaults { defaults in
-            for value: NSObject in ["future layout" as NSString, NSNumber(value: 16), NSData(data: Data([1]))] {
-                defaults.set(value, forKey: SpatialAudioLayoutStore.storageKey)
-                XCTAssertEqual(SpatialAudioLayoutStore(defaults: defaults).load(), .default)
-                XCTAssertEqual(defaults.object(forKey: SpatialAudioLayoutStore.storageKey) as? NSObject, value)
+                XCTAssertEqual(defaults.string(forKey: legacyKey), "5.1.4")
             }
         }
     }
@@ -45,18 +27,16 @@ final class SpatialAudioLayoutTests: XCTestCase {
     func testLayoutStaysDeviceLocalAcrossProfileTransfer() throws {
         try withDefaults { source in
             try withDefaults { target in
-                let sourceStore = SpatialAudioLayoutStore(defaults: source)
-                let targetStore = SpatialAudioLayoutStore(defaults: target)
-                sourceStore.save(.fiveOneFour)
-                targetStore.save(.sevenOneFour)
+                source.set("5.1.4", forKey: legacyKey)
+                target.set("7.1.4", forKey: legacyKey)
                 for namespace: String? in [nil, "adult", "kids"] {
                     let snapshot = ProfileSettingsTransfer.capture(namespace: namespace, defaults: source)
-                    XCTAssertNil(snapshot[SpatialAudioLayoutStore.storageKey])
+                    XCTAssertNil(snapshot[legacyKey])
                     ProfileSettingsTransfer.apply(snapshot, namespace: namespace, defaults: target)
-                    XCTAssertEqual(sourceStore.load(), .fiveOneFour)
-                    XCTAssertEqual(targetStore.load(), .sevenOneFour)
+                    XCTAssertEqual(source.string(forKey: legacyKey), "5.1.4")
+                    XCTAssertEqual(target.string(forKey: legacyKey), "7.1.4")
                 }
-                XCTAssertFalse(ProfileSettingsTransfer.transferableBaseKeys.contains(SpatialAudioLayoutStore.storageKey))
+                XCTAssertFalse(ProfileSettingsTransfer.transferableBaseKeys.contains(legacyKey))
             }
         }
     }

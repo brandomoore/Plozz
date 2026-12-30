@@ -11,7 +11,7 @@ public struct ServerPickerView: View {
     private let isPageReady: Bool
     private let onSelect: (MediaServer) -> Void
     private let onEmbyConnect: (() -> Void)?
-    private let onBack: (() -> Void)?
+    private let onBack: () -> Void
 
     private enum FocusTarget: Hashable {
         case back
@@ -27,7 +27,7 @@ public struct ServerPickerView: View {
         viewModel: ServerPickerViewModel? = nil,
         provider: ProviderKind = .jellyfin,
         isPageReady: Bool = true,
-        onBack: (() -> Void)? = nil,
+        onBack: @escaping () -> Void,
         onEmbyConnect: (() -> Void)? = nil,
         onSelect: @escaping (MediaServer) -> Void
     ) {
@@ -126,7 +126,7 @@ public struct ServerPickerView: View {
         }
         .scrollClipDisabled()
         .defaultFocus($focusedControl, preferredInitialFocus)
-        .onExitCommand { onBack?() }
+        .onExitCommand(perform: onBack)
         .onAppear {
             let initialFocus = preferredInitialFocus
             focusedControl = initialFocus
@@ -153,13 +153,11 @@ public struct ServerPickerView: View {
 
     private var header: some View {
         HStack {
-            if let onBack {
-                Button(action: onBack) {
-                    Label("Back", systemImage: "chevron.backward")
-                }
-                .buttonStyle(.bordered)
-                .focused($focusedControl, equals: .back)
+            Button(action: onBack) {
+                Label("Back", systemImage: "chevron.backward")
             }
+            .buttonStyle(.bordered)
+            .focused($focusedControl, equals: .back)
             Spacer(minLength: 24)
             Button { viewModel.startScan() } label: {
                 Label("Rescan", systemImage: "arrow.clockwise")
@@ -172,7 +170,7 @@ public struct ServerPickerView: View {
     }
 
     private var preferredInitialFocus: FocusTarget {
-        onEmbyConnect != nil ? .embyConnect : (onBack == nil ? .rescan : .back)
+        onEmbyConnect != nil ? .embyConnect : .back
     }
 
     @ViewBuilder

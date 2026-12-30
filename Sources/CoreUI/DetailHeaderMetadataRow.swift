@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreModels
+import SharedRendering
 
 private struct DetailHeaderSettingsKey: EnvironmentKey {
     static let defaultValue: DetailPageSettingsModel? = nil
@@ -63,7 +64,7 @@ public struct DetailHeaderMetadataRow: View {
                                 }
                                 ForEach(ratings) { rating in
                                     HStack {
-                                        Text(verbatim: rating.displayName)
+                                        rating.ratingName()
                                         Spacer()
                                         RatingBadge(rating: rating)
                                     }

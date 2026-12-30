@@ -11,6 +11,55 @@ final class ProfileStoreTests: XCTestCase {
 
     // MARK: Migration
 
+    @MainActor
+    func testFailedParentalPINWritesPreserveTheConfirmedPINAndRevision() throws {
+        let defaults = makeDefaults()
+        let secure = InMemorySecureStoringDouble()
+        let model = ProfilesModel(store: ProfileStore(defaults: defaults, secureStore: secure))
+        let original = try XCTUnwrap(ParentalPIN.make(pin: "1234", iterations: 1))
+        let replacement = try XCTUnwrap(ParentalPIN.make(pin: "5678", iterations: 1))
+        XCTAssertTrue(model.setParentalPIN(original))
+        let confirmed = model.profiles
+        secure.failedWriteKeys = ["com.plozz.profiles.v1"]
+        XCTAssertFalse(model.setParentalPIN(replacement))
+        XCTAssertFalse(model.setParentalPIN(nil))
+        XCTAssertFalse(model.setParentalPIN(original))
+        XCTAssertEqual(model.profiles, confirmed)
+        XCTAssertTrue(model.matchesParentalPIN("1234"))
+        let restarted = ProfilesModel(store: ProfileStore(defaults: defaults, secureStore: secure))
+        XCTAssertEqual(restarted.profiles, confirmed)
+    }
+
+    @MainActor
+    func testUnverifiedParentalPINIsEnforcedAndNeverRemoved() throws {
+        let secure = InMemorySecureStoringDouble()
+        let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults(), secureStore: secure))
+        secure.unreadableRoster = true
+        XCTAssertFalse(model.setParentalPIN(try XCTUnwrap(ParentalPIN.make(pin: "1234", iterations: 1))))
+        XCTAssertTrue(model.matchesParentalPIN("1234"), "It may have been saved, so don't leave a gap until relaunch")
+        XCTAssertFalse(model.setParentalPIN(nil))
+        XCTAssertTrue(model.matchesParentalPIN("1234"))
+    }
+
+    @MainActor
+    func testFailedParentalPINMigrationAndRemovalKeepLegacyPINAcrossRestart() throws {
+        let defaults = makeDefaults()
+        let secure = InMemorySecureStoringDouble()
+        let store = ProfileStore(defaults: defaults, secureStore: secure)
+        let roster = store.migrateLegacyIfNeeded(defaultName: "Me", defaultActiveAccountIDs: [])
+        let original = try XCTUnwrap(ParentalPIN.make(pin: "1234", iterations: 1))
+        store.setParentalPIN(original)
+        secure.failedWriteKeys = ["com.plozz.profiles.v1"]
+        let model = ProfilesModel(store: store)
+        XCTAssertEqual(model.profiles, roster)
+        XCTAssertFalse(model.setParentalPIN(nil))
+        XCTAssertTrue(model.matchesParentalPIN("1234"))
+        let reopened = ProfileStore(defaults: defaults, secureStore: secure)
+        let restarted = ProfilesModel(store: reopened)
+        XCTAssertTrue(restarted.matchesParentalPIN("1234"))
+        XCTAssertEqual(reopened.parentalPIN(), original)
+    }
+
     func testInstallationProbeDoesNotCreateOrMigrateProfiles() throws {
         let defaults = makeDefaults()
         let secure = InMemorySecureStoringDouble()
@@ -484,7 +533,7 @@ final class ProfilesModelTests: XCTestCase {
         XCTAssertTrue(plan.deletes.isEmpty)
         XCTAssertTrue(plan.uploads.isEmpty)
         XCTAssertEqual(capture[membership], bytes)
-        XCTAssertTrue(model.activeAccountIDs(for: viewer.id, fallback: ["plex"]).isEmpty)
+        XCTAssertTrue(model.activeAccountIDs(for: viewer.id).isEmpty)
 
         store.setActiveAccountIDs([], forProfile: optedOut.id)
         XCTAssertEqual(model.captureAccountMembership(for: optedOut.id, fallback: bytes), CanonicalJSON.encode([String]()))
@@ -575,7 +624,7 @@ final class ProfilesModelTests: XCTestCase {
         XCTAssertEqual(model.unconfirmedAccountSelectionProfileIDs, [id])
         let reads = secure.reads
         for _ in 0..<20 {
-            XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["household"]), [])
+            XCTAssertEqual(model.activeAccountIDs(for: id), [])
             XCTAssertEqual(model.storedActiveAccountIDs(for: id), [])
             _ = LiveTVSourceApprovalContext(profiles: model)
         }
@@ -596,7 +645,7 @@ final class ProfilesModelTests: XCTestCase {
         secure.unreadableMembershipIDs = [ProfileStore.defaultProfileID]
         let model = ProfilesModel(store: store)
         let id = model.activeProfileID
-        XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["household"]), [])
+        XCTAssertEqual(model.activeAccountIDs(for: id), [])
         XCTAssertFalse(model.retryUnconfirmedAccountSelections())
         secure.unreadableMembershipIDs = []
         XCTAssertTrue(model.retryUnconfirmedAccountSelections())
@@ -614,7 +663,7 @@ final class ProfilesModelTests: XCTestCase {
         secure.unreadableMembershipIDs = [id]
         model.importProfiles([model.activeProfile])
         XCTAssertEqual(model.unconfirmedAccountSelectionProfileIDs, [id])
-        XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["household"]), [])
+        XCTAssertEqual(model.activeAccountIDs(for: id), [])
         XCTAssertEqual(model.storedActiveAccountIDs(for: other.id), ["second"])
         XCTAssertEqual(model.captureAccountMembership(for: id, fallback: fallback), fallback)
         XCTAssertNil(model.captureAccountMembership(for: id, fallback: nil))
@@ -637,10 +686,10 @@ final class ProfilesModelTests: XCTestCase {
         let id = model.activeProfileID
         secure.membershipReadsToFail = 1
         model.clearActiveAccountIDs(for: id)
-        XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["household"]), [])
+        XCTAssertEqual(model.activeAccountIDs(for: id), [])
         XCTAssertTrue(model.retryUnconfirmedAccountSelections())
         XCTAssertNil(model.storedActiveAccountIDs(for: id))
-        XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["household"]), [])
+        XCTAssertEqual(model.activeAccountIDs(for: id), [])
     }
 
     func testRemovingUnreadableProfileDropsItsPendingRecovery() throws {
@@ -665,7 +714,7 @@ final class ProfilesModelTests: XCTestCase {
         )
         let reads = secure.reads
         for _ in 0..<20 {
-            XCTAssertEqual(model.activeAccountIDs(for: model.activeProfileID, fallback: []), ["account"])
+            XCTAssertEqual(model.activeAccountIDs(for: model.activeProfileID), ["account"])
             XCTAssertEqual(model.storedActiveAccountIDs(for: model.activeProfileID), ["account"])
             _ = LiveTVSourceApprovalContext(profiles: model)
         }
@@ -675,7 +724,7 @@ final class ProfilesModelTests: XCTestCase {
         XCTAssertEqual(model.storedActiveAccountIDs(for: model.activeProfileID), [])
         model.clearActiveAccountIDs(for: model.activeProfileID)
         XCTAssertNil(model.storedActiveAccountIDs(for: model.activeProfileID))
-        XCTAssertEqual(model.activeAccountIDs(for: model.activeProfileID, fallback: ["fallback"]), [])
+        XCTAssertEqual(model.activeAccountIDs(for: model.activeProfileID), [])
     }
 
     func testFailedMembershipWritesDenyAccessUntilTheRequestedSelectionIsConfirmed() {
@@ -754,9 +803,9 @@ final class ProfilesModelTests: XCTestCase {
     func testUnsetSelectionNeverFollowsALiveHouseholdSet() {
         let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
         let id = model.activeProfile.id
-        XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["g1", "g2"]), [])
+        XCTAssertEqual(model.activeAccountIDs(for: id), [])
         model.setActiveAccountIDs(["only"], for: id)
-        XCTAssertEqual(model.activeAccountIDs(for: id, fallback: ["g1", "g2"]), ["only"])
+        XCTAssertEqual(model.activeAccountIDs(for: id), ["only"])
     }
 
     /// `storedActiveAccountIDs` must preserve the difference between "never
@@ -1037,30 +1086,5 @@ final class SettingsNamespaceTests: XCTestCase {
         XCTAssertEqual(after?.name, "My Real Profile")
         XCTAssertEqual(after?.avatarEmoji, "🎬")
         XCTAssertEqual(model.profiles.filter { $0.id == ProfileStore.defaultProfileID }.count, 1)
-    }
-
-    @MainActor
-    func testMergeSyncedProfilesUpdatesDefaultProfile() {
-        let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
-        model.markFirstRunProfileSetupComplete()   // configured receiver
-
-        // An edit to the SHARED default profile (name + avatar) arriving via sync
-        // must apply — unlike importProfiles, which guards the default.
-        var edited = model.profiles.first { $0.id == ProfileStore.defaultProfileID }!
-        edited.name = "Renamed On Phone"
-        edited.avatarEmoji = "🍿"
-        model.mergeSyncedProfiles([edited])
-
-        let after = model.profiles.first { $0.id == ProfileStore.defaultProfileID }
-        XCTAssertEqual(after?.name, "Renamed On Phone")
-        XCTAssertEqual(after?.avatarEmoji, "🍿")
-    }
-
-    @MainActor
-    func testMergeSyncedProfilesAddsNewAndKeepsCount() {
-        let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
-        let newProfile = Profile(id: "kid-1", name: "Kid")
-        model.mergeSyncedProfiles([newProfile])
-        XCTAssertTrue(model.profiles.contains { $0.id == "kid-1" && $0.name == "Kid" })
     }
 }

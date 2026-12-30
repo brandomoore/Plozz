@@ -33,7 +33,7 @@ struct SettingsContext {
     var isParentalUnlocked: Bool = false
     var matchesParentalPIN: (String) -> Bool = { _ in false }
     var onParentalUnlock: () -> Void = {}
-    var onSetParentalPIN: (ParentalPIN?) -> Void = { _ in }
+    var onSetParentalPIN: (ParentalPIN?) -> Bool = { _ in false }
     let onAddUser: (MediaServer) -> Void
     let onRemoveAccount: (Account) -> Void
     let onRemoveAccountEverywhere: (Account) -> Void

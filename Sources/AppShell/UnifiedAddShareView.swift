@@ -22,7 +22,6 @@ struct UnifiedAddShareView: View {
         case authToggle, username, password, token, connect
         case approve, reject
         case manualShare, displayName, contentType, useFolder
-        case comingSoonBack
     }
 
     var body: some View {
@@ -34,7 +33,6 @@ struct UnifiedAddShareView: View {
                     case .connect: connectStep
                     case .verifyTrust(let sha256): verifyStep(sha256)
                     case .pickLocation: locationStep
-                    case .comingSoon(let kind): comingSoonStep(kind)
                     }
                 }
                 .frame(maxWidth: 900, alignment: .leading)
@@ -74,7 +72,6 @@ struct UnifiedAddShareView: View {
         case .connect: viewModel.backToDevices()
         case .verifyTrust: viewModel.rejectTrust()
         case .pickLocation: viewModel.backToConnect()
-        case .comingSoon: viewModel.backToConnect()
         }
     }
 
@@ -84,7 +81,6 @@ struct UnifiedAddShareView: View {
         case .connect: return .proto
         case .verifyTrust: return .approve
         case .pickLocation: return .useFolder
-        case .comingSoon: return .comingSoonBack
         }
     }
 
@@ -520,21 +516,6 @@ struct UnifiedAddShareView: View {
 
     private func retryLocation() {
         viewModel.retryLocations()
-    }
-
-    // MARK: - Coming soon (future unimplemented transports)
-
-    private func comingSoonStep(_ kind: MediaShareTransportKind) -> some View {
-        Group {
-            headerRow(title: Text("\(kind.badgeLabel) coming soon"), back: { viewModel.backToConnect() }) { EmptyView() }
-            Panel(title: Text(verbatim: kind.badgeLabel)) {
-                Text("\(kind.badgeLabel) support is on the way. This device was detected, but Plozz can’t connect over \(kind.badgeLabel) just yet.")
-                    .plozzForeground(.secondary)
-            }
-            Button("Back") { viewModel.backToConnect() }
-                .buttonStyle(.bordered)
-                .focused($focus, equals: .comingSoonBack)
-        }
     }
 
     // MARK: - Shared pieces

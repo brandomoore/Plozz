@@ -39,8 +39,6 @@ public struct TransportOnboardingDescriptor: Sendable {
 
     // MARK: Presentation
     public let listsSharesNotFolders: Bool
-
-    public let isImplemented: Bool
 }
 
 public enum MediaShareTransportCatalog {
@@ -54,8 +52,7 @@ public enum MediaShareTransportCatalog {
             allowsBlankGuest: true,
             plaintextCredentialRisk: .never,
             trust: .none,
-            listsSharesNotFolders: true,
-            isImplemented: true
+            listsSharesNotFolders: true
         ),
         TransportOnboardingDescriptor(
             kind: .webDAV,
@@ -76,8 +73,7 @@ public enum MediaShareTransportCatalog {
             allowsBlankGuest: true,
             plaintextCredentialRisk: .whenInsecureScheme,
             trust: .tlsLeafOnUntrusted,
-            listsSharesNotFolders: false,
-            isImplemented: true
+            listsSharesNotFolders: false
         ),
         TransportOnboardingDescriptor(
             kind: .nfs,
@@ -88,8 +84,7 @@ public enum MediaShareTransportCatalog {
             allowsBlankGuest: false,
             plaintextCredentialRisk: .never,
             trust: .none,
-            listsSharesNotFolders: false,
-            isImplemented: true
+            listsSharesNotFolders: false
         ),
         TransportOnboardingDescriptor(
             kind: .sftp,
@@ -102,8 +97,7 @@ public enum MediaShareTransportCatalog {
             allowsBlankGuest: false,
             plaintextCredentialRisk: .never,
             trust: .sshHostKeyRequired,
-            listsSharesNotFolders: false,
-            isImplemented: true
+            listsSharesNotFolders: false
         ),
         TransportOnboardingDescriptor(
             kind: .ftp,
@@ -118,8 +112,7 @@ public enum MediaShareTransportCatalog {
             allowsBlankGuest: true,
             plaintextCredentialRisk: .always,
             trust: .tlsLeafOnUntrusted,
-            listsSharesNotFolders: false,
-            isImplemented: true
+            listsSharesNotFolders: false
         ),
     ]
 

@@ -393,13 +393,7 @@ final class SourceLeaseAndArbiterTests: XCTestCase {
         resource.forceCloseGate.open()
     }
 
-    /// Contract for a literal zero / fully-elapsed transition deadline: force-close
-    /// is granted exactly `remaining(until: finalDeadline)` with no hidden minimum,
-    /// so a zero deadline reserves no force-close window at all. The transition must
-    /// then report bounded failure (no lease / `resourceBusy`) rather than borrowing
-    /// extra time to squeeze in an attempt — that borrowing would silently exceed the
-    /// promised absolute bound. This is the direct guard against reintroducing a
-    /// `minimumForceCloseAttempt`-style floor.
+    /// A zero deadline must fail in time instead of borrowing extra time to force a close.
     func testZeroDeadlineReservesNoForceCloseAndReportsBoundedFailure() async throws {
         let resource = HangingScannerResource()
         let arbiter = MediaIOArbiter(

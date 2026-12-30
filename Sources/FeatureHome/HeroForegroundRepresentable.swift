@@ -33,7 +33,7 @@ struct HeroForegroundRepresentable: UIViewRepresentable {
         context.coordinator.logoReferences = logoReferences
         context.coordinator.updateArtworkPolicy(context.environment.plozzArtworkPolicy)
         context.coordinator.configure(width: width, height: height)
-        context.coordinator.prepare(neighbours)
+        context.coordinator.prepare(neighbours, current: model)
         context.coordinator.apply(model, metadataVisible: metadataVisible, backgroundSample: backgroundSample)
         return view
     }
@@ -52,7 +52,7 @@ struct HeroForegroundRepresentable: UIViewRepresentable {
         context.coordinator.logoReferences = logoReferences
         context.coordinator.updateArtworkPolicy(context.environment.plozzArtworkPolicy)
         context.coordinator.configure(width: width, height: height)
-        context.coordinator.prepare(neighbours)
+        context.coordinator.prepare(neighbours, current: model)
         context.coordinator.apply(model, metadataVisible: metadataVisible, backgroundSample: backgroundSample)
     }
 
@@ -74,11 +74,16 @@ final class HeroForegroundCoordinator {
     private var configuredWidth: CGFloat = 0
     private var configuredHeight: CGFloat = 0
 
-    private var generation = 0
+    private struct LogoKey: Hashable {
+        let itemID: String
+        let references: [ArtworkReference]
+    }
 
     private var prepared: [String: HeroForegroundModel] = [:]
-    private var warmedLogos: [String: HeroUIKitLogo] = [:]
-    private var loadTasks: [String: Task<Void, Never>] = [:]
+    private var appliedLogoKey: LogoKey?
+    private var warmedLogos: [LogoKey: HeroUIKitLogo] = [:]
+    private var displayedLogo: HeroUIKitLogo?
+    private var loadTasks: [LogoKey: Task<Void, Never>] = [:]
 
     var logoFallbacks: [String: @Sendable () async -> URL?] = [:]
     var logoReferences: [String: [ArtworkReference]] = [:]
@@ -90,7 +95,7 @@ final class HeroForegroundCoordinator {
         cancelLoads()
         warmedLogos.removeAll()
         appliedModel = nil
-        generation &+= 1
+        appliedLogoKey = nil
     }
 
     func configure(width: CGFloat, height: CGFloat) {
@@ -101,37 +106,44 @@ final class HeroForegroundCoordinator {
         view?.setNeedsLayout()
     }
 
-    func prepare(_ neighbours: [HeroForegroundModel]) {
-        var keep = Set(neighbours.map(\.itemID))
-        if let applied = appliedModel { keep.insert(applied.itemID) }
-        prepared = prepared.filter { keep.contains($0.key) }
+    private func logoKey(for model: HeroForegroundModel) -> LogoKey {
+        LogoKey(itemID: model.itemID, references: logoReferences[model.itemID]
+                ?? model.logoURL.map { [.remote($0)] } ?? [])
+    }
+
+    func prepare(_ neighbours: [HeroForegroundModel], current: HeroForegroundModel) {
+        let keep = Set((neighbours + [current]).map { logoKey(for: $0) })
+        let ids = Set(keep.map(\.itemID))
+        prepared = prepared.filter { ids.contains($0.key) }
         warmedLogos = warmedLogos.filter { keep.contains($0.key) }
-        for (id, task) in loadTasks where !keep.contains(id) {
+        for (key, task) in loadTasks where !keep.contains(key) {
             task.cancel()
-            loadTasks[id] = nil
+            loadTasks[key] = nil
         }
         for model in neighbours {
             prepared[model.itemID] = model
-            warmLogo(for: model, generation: generation)
+            warmLogo(for: logoKey(for: model))
         }
     }
 
     func apply(_ model: HeroForegroundModel, metadataVisible: Bool, backgroundSample: HeroBackgroundSample? = nil) {
         guard let view else { return }
-        let unchanged = appliedModel == model && appliedMetadataVisible == metadataVisible
+        let key = logoKey(for: model)
+        let unchanged = appliedModel == model && appliedLogoKey == key && appliedMetadataVisible == metadataVisible
             && appliedLocale == locale && appliedBackgroundSample == backgroundSample
         guard !unchanged else { return }
 
         let slideChanged = appliedModel?.itemID != model.itemID
         let hit = prepared[model.itemID] == model
-        generation &+= 1
-        let gen = generation
+        appliedLogoKey = key
         appliedModel = model
         appliedLocale = locale
         view.contentLocale = locale
         appliedMetadataVisible = metadataVisible
         appliedBackgroundSample = backgroundSample
         prepared[model.itemID] = model
+        // Better artwork for the same title replaces its logo only once it has loaded.
+        displayedLogo = warmedLogos[key] ?? (slideChanged ? nil : displayedLogo)
 
         HeroForegroundDiagnostics.emit(
             "apply id=\(model.itemID) slideChanged=\(slideChanged) \(hit ? "HIT" : "MISS")"
@@ -139,41 +151,33 @@ final class HeroForegroundCoordinator {
         HeroForegroundDiagnostics.measure("update") {
             view.apply(
                 model,
-                logo: warmedLogos[model.itemID]?.matchingBackground(backgroundSample),
+                logo: displayedLogo?.matchingBackground(backgroundSample),
                 metadataVisible: metadataVisible,
                 slideChanged: slideChanged
             )
         }
-        if warmedLogos[model.itemID] == nil {
-            warmLogo(for: model, generation: gen, assignIfCurrent: true)
-        }
+        warmLogo(for: key)
     }
 
-    private func warmLogo(for model: HeroForegroundModel, generation gen: Int, assignIfCurrent: Bool = false) {
-        guard warmedLogos[model.itemID] == nil, loadTasks[model.itemID] == nil else { return }
-        let id = model.itemID
-        let primary = model.logoURL
-        let references = logoReferences[id]
-            ?? primary.map { [.remote($0)] }
-            ?? []
-        let fallback = logoFallbacks[id]
-        guard !references.isEmpty || fallback != nil else { return }
+    private func warmLogo(for key: LogoKey) {
+        guard warmedLogos[key] == nil, loadTasks[key] == nil else { return }
+        let fallback = logoFallbacks[key.itemID]
+        guard !key.references.isEmpty || fallback != nil else { return }
         let policy = artworkPolicy
-        loadTasks[id] = Task { [weak self] in
+        loadTasks[key] = Task { [weak self] in
             let logo = await HeroUIKitLogoRenderer.render(
-                references: references,
+                references: key.references,
                 asyncFallbackURL: fallback,
                 priority: .userInitiated,
                 prefersOnlineArtwork: policy.prefersOnlineArtwork
             )
-            await MainActor.run {
-                guard !Task.isCancelled, let self, self.artworkPolicy == policy else { return }
-                self.loadTasks[id] = nil
-                guard let logo else { return }
-                self.warmedLogos[id] = logo
-                if assignIfCurrent, self.appliedModel?.itemID == id, gen <= self.generation {
-                    self.view?.setLogo(logo.matchingBackground(self.appliedBackgroundSample), for: id)
-                }
+            guard !Task.isCancelled, let self, self.artworkPolicy == policy else { return }
+            self.loadTasks[key] = nil
+            guard let logo else { return }
+            self.warmedLogos[key] = logo
+            if self.appliedLogoKey == key {
+                self.displayedLogo = logo
+                self.view?.setLogo(logo.matchingBackground(self.appliedBackgroundSample), for: key.itemID)
             }
         }
     }

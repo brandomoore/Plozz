@@ -157,6 +157,32 @@ final class EpisodeTwinResolverTests: XCTestCase {
         XCTAssertEqual(result.inconclusiveAccountIDs, ["B"], "An unreachable server must be retried, never guessed")
     }
 
+    func testFailedTitleVariantRetriesAfterAnotherSearchReturnsEmpty() async {
+        var origin = series(id: "A-series", title: "Euforia")
+        origin.originalTitle = "Euphoria"
+        let hit = series(id: "B-series")
+        let twin = episode(id: "B-ep", season: 1, episode: 1)
+        for failedQuery in ["Euforia", "Euphoria"] {
+            func probe(recovered: Bool) async -> WatchTargetExpansion {
+                await EpisodeTwinResolver.resolve(
+                    originSeries: origin, seasonNumber: 1, episodeNumber: 1, otherAccountIDs: ["B"],
+                    searchSeries: { _, query in
+                        guard query == failedQuery else { return [] }
+                        return recovered ? [hit] : nil
+                    },
+                    children: { _, id in id == hit.id ? [twin] : [] }
+                )
+            }
+
+            let first = await probe(recovered: false)
+            XCTAssertTrue(first.targets.isEmpty)
+            XCTAssertEqual(first.inconclusiveAccountIDs, ["B"])
+            let retry = await probe(recovered: true)
+            XCTAssertEqual(retry.targets.map(\.itemID), ["B-ep"])
+            XCTAssertTrue(retry.isConclusive)
+        }
+    }
+
     func testChildrenFailureIsInconclusive() async throws {
         let origin = series(id: "A-series")
         // Series matches, but the series' children can't be enumerated.

@@ -731,13 +731,6 @@ final class HomeContentStoreTests: XCTestCase {
 
     // MARK: - Reading a seed written by the previous release
 
-    /// `HeroConfigurationKey` replaced the narrower `HomeHeroCacheKey` inside the
-    /// persisted hero WITHOUT a schema-directory bump, so an install upgrading into
-    /// this build reads files the old build wrote. The old key had no
-    /// `randomLibraryKeys` and — importantly — collapsed *any* settings that merely
-    /// had Featured enabled down to `sources: [.featured]`, while storing only the
-    /// Featured bucket. These pin down that such a file can never be mistaken for a
-    /// seed of the full carousel.
     private func writeLegacyHeroFile(
         namespace: String?,
         sources: [String],

@@ -182,37 +182,13 @@ final class MetadataFoundationCharacterizationTests: XCTestCase {
     }
 
     func testDefaultExternalResolverIsThePipelineResolver() {
-        let clients = ShareExternalMetadataClients(
-            ids: FakeShareExternalIDs(),
-            artwork: FakeShareArtwork(),
-            overview: FakeShareOverview(),
-            tvdbConfig: { TVDBConfig(apiKey: nil) },
-            makeTVDBClient: { _ in FakeTVDBMetadata() }
-        )
-        let keylessFactory = DefaultShareMetadataPipelineFactory(clients: clients)
-        XCTAssertTrue(keylessFactory.makeExternalResolver() is PipelineShareResolver)
-
-        let configuredClients = ShareExternalMetadataClients(
-            ids: FakeShareExternalIDs(),
-            artwork: FakeShareArtwork(),
-            overview: FakeShareOverview(),
-            tvdbConfig: { TVDBConfig(apiKey: "fixture-key") },
-            makeTVDBClient: { _ in FakeTVDBMetadata() }
-        )
-        let configuredFactory = DefaultShareMetadataPipelineFactory(clients: configuredClients)
-        // A single resolver covers both configs; TheTVDB participation is data
-        // (inert when unconfigured), not a separate resolver class.
-        XCTAssertTrue(configuredFactory.makeExternalResolver() is PipelineShareResolver)
+        let factory = DefaultShareMetadataPipelineFactory(clients: .production)
+        XCTAssertTrue(factory.makeExternalResolver() is PipelineShareResolver)
     }
 
     func testDefaultFactoryDefersCapabilityPipelineCreationUntilEachResolution() async {
         let calls = CapabilityPipelineBuildProbe()
-        let clients = ShareExternalMetadataClients(
-            ids: FakeShareExternalIDs(), artwork: FakeShareArtwork(), overview: FakeShareOverview(),
-            tvdbConfig: { TVDBConfig(apiKey: nil) },
-            makeTVDBClient: { _ in FakeTVDBMetadata() },
-            makePipeline: { calls.makePipeline() }
-        )
+        let clients = ShareExternalMetadataClients { calls.makePipeline() }
         let resolver = DefaultShareMetadataPipelineFactory(clients: clients).makeExternalResolver()
         XCTAssertEqual(calls.count, 0)
         for index in 1...2 {

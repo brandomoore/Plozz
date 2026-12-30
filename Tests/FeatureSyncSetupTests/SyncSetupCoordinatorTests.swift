@@ -55,7 +55,7 @@ final class SyncSetupCoordinatorTests: XCTestCase {
         XCTAssertEqual(try store.readActiveAccountIDs(forProfile: restricted.id), ["c", "a"])
         XCTAssertEqual(try store.readActiveAccountIDs(forProfile: unrelated.id), [])
         XCTAssertNil(try store.readActiveAccountIDs(forProfile: newcomer.id))
-        XCTAssertEqual(model.activeAccountIDs(for: newcomer.id, fallback: ["a", "b", "c"]), [])
+        XCTAssertEqual(model.activeAccountIDs(for: newcomer.id), [])
     }
 
     @MainActor

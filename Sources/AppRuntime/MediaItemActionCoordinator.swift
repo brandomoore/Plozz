@@ -51,22 +51,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     private let rehydratePersistedArtworkItems:
         ([MediaItem]) -> [MediaItem]
     private let seedLegacyUniversalWatchlist: ([MediaItem]) async -> Void
-    /// Current offline state for an item, or `nil` on a surface without download
-    /// capability. Injected as a closure so AppRuntime needn't depend on
-    /// MediaDownloads — and so tvOS, which has no downloads, simply omits it.
-    /// Cached provider CAPABILITIES per account id.
-    ///
-    /// Building a menu needs only three `is` checks, but `providerResolver`
-    /// constructs a live provider — which reads the Keychain, JSON-decodes the
-    /// persisted account list, and loads credential-journal state. SwiftUI calls
-    /// `actions(for:)` from every card's `body`, so during a scroll that ran per
-    /// card per frame: a Time Profiler capture on iPad put
-    /// `MediaItemActionCoordinator.actions(for:context:)` in 27% of all samples,
-    /// with `AccountPersisting.token(for:)` alone at 24.6%.
-    ///
-    /// Capabilities are a property of the account's provider TYPE, so they can't
-    /// change without the account set changing — `invalidateCapabilityCache()`
-    /// covers that.
+    /// Every card asks during scrolling. Capabilities change only with the account set.
     private var capabilityCache: [String: ProviderCapabilities] = [:]
 
     /// Cached watchlist MEMBERSHIP per item, for the same reason as the capability

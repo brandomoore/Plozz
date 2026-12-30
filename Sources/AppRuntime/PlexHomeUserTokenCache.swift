@@ -23,32 +23,8 @@ public struct PlexHomeUserTokenCache {
         "\(account)\u{1F}\(homeUser)"
     }
 
-    func token(account: String, homeUser: String) -> String? {
-        secureStore.string(for: entryKey(account: account, homeUser: homeUser))
-    }
-
-    func discoverToken(account: String, homeUser: String) -> String? {
-        secureStore.string(for: discoverKey(account: account, homeUser: homeUser))
-    }
-
-    func storeDiscoverToken(_ token: String, account: String, homeUser: String) {
-        try? secureStore.setString(token, for: discoverKey(account: account, homeUser: homeUser))
-        recordEntry(account: account, homeUser: homeUser)
-    }
-
     private func discoverKey(account: String, homeUser: String) -> String {
         entryKey(account: account, homeUser: homeUser) + "\u{1F}discover"
-    }
-
-    func store(token: String, account: String, homeUser: String) {
-        try? secureStore.setString(token, for: entryKey(account: account, homeUser: homeUser))
-        recordEntry(account: account, homeUser: homeUser)
-    }
-
-    private func recordEntry(account: String, homeUser: String) {
-        var index = loadIndex()
-        index[account, default: []].insert(homeUser)
-        saveIndex(index)
     }
 
     func remove(account: String, homeUser: String) {

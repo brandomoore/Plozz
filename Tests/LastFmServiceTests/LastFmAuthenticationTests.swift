@@ -4,6 +4,38 @@ import XCTest
 @testable import TestSupportNetworking
 
 final class LastFmAuthenticationTests: XCTestCase {
+    func testOnlyPendingAuthorizationPollsAgain() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/2.0/", json: #"{"error":14}"#, status: 403)
+        http.stub(pathSuffix: "/2.0/", json: #"{"session":{"key":"approved","name":"viewer"}}"#)
+        let auth = LastFmAuthService(
+            config: .init(apiKey: "fixture", sharedSecret: "fixture"), http: http, sleep: { _ in }
+        )
+        let session = try await auth.awaitSession(token: "token")
+        XCTAssertEqual(session.sessionKey, "approved")
+        XCTAssertEqual(http.sent.count, 2)
+
+        for (status, body) in [(403, #"{"error":15}"#), (403, #"{"error":10}"#), (401, "{}"), (403, "Forbidden")] {
+            let rejected = RecordingHTTPClient()
+            rejected.stub(pathSuffix: "/2.0/", json: body, status: status)
+            let service = LastFmAuthService(
+                config: .init(apiKey: "fixture", sharedSecret: "fixture"), http: rejected,
+                sleep: { _ in throw CancellationError() }
+            )
+            do {
+                _ = try await service.awaitSession(token: "token")
+                XCTFail("Rejected authorization must not return a session")
+            } catch {
+                switch body {
+                case #"{"error":15}"#: XCTAssertEqual(error as? AppError, .quickConnectExpired)
+                case #"{"error":10}"#: XCTAssertEqual((error as? LastFmAPIError)?.code, 10)
+                default: XCTAssertEqual(error as? AppError, .unauthorized)
+                }
+            }
+            XCTAssertEqual(rejected.sent.count, 1)
+        }
+    }
+
     @MainActor
     func testMusicUsesPersistedProfileActivationAndSameSessionReconnectStartsEnabled() async throws {
         let profile = TrackerPauseFixture()

@@ -22,7 +22,7 @@ final class AutomaticSignInTests: XCTestCase {
         let hub: AccountsProvidersModel
         let plex: PlexHomeUsersModel
         let flow: ProfileFlowModel
-        let switchCache: PlexHomeUserTokenCache
+        let switchCache: LegacyPlexHomeTokens
     }
 
     private func household(provider: ProviderKind = .plex) throws -> Household {
@@ -54,10 +54,10 @@ final class AutomaticSignInTests: XCTestCase {
             registry: ProviderRegistry(), profilesModel: profiles
         )
         hub.reloadAccounts()
-        let cache = PlexHomeUserTokenCache(store: InMemorySecureStore())
+        let cache = LegacyPlexHomeTokens()
         let plex = PlexHomeUsersModel(
             accountsProviders: hub, profilesModel: profiles,
-            plexHomeUserTokenCache: cache,
+            plexHomeUserTokenCache: cache.cache,
             automaticSignInStore: startup ?? household.startup,
             offlineSignInStore: .init(secureStore: InMemorySecureStore()),
             switchProfile: { _ in }
@@ -299,8 +299,7 @@ final class AutomaticSignInTests: XCTestCase {
             XCTAssertNil(env.plex.pendingPlexPINRequest)
             XCTAssertEqual(env.profiles.activeProfile.homeUserBinding(forPlexAccount: "account")?.requiresPIN, false)
             XCTAssertEqual(env.plex.discoverToken(for: "account"), "UNPROTECTED-CLOUD")
-            env.switchCache.store(token: "OLD-SERVER", account: "account", homeUser: "parent")
-            env.switchCache.storeDiscoverToken("OLD-CLOUD", account: "account", homeUser: "parent")
+            try env.switchCache.seed(account: "account", homeUser: "parent", server: "OLD-SERVER", cloud: "OLD-CLOUD")
 
             env.plex.plexHomeUsersFetch = { _, _ in
                 [PlexHomeUser(id: "parent", name: "Parent", requiresPIN: true)]

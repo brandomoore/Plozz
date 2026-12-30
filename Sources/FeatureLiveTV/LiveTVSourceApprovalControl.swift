@@ -191,7 +191,7 @@ final class LiveTVSourceApprovalModel {
         LiveTVSourceApprovalContext(
             profile: profiles.activeProfile,
             parentalPIN: profiles.parentalPIN,
-            activeAccountIDs: profiles.activeAccountIDs(for: profileID, fallback: [])
+            activeAccountIDs: profiles.activeAccountIDs(for: profileID)
         )
     }
 }

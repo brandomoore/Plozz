@@ -9,6 +9,7 @@ struct PlozziOSParentalPINSettingsView: View {
 
     @State private var isSettingPIN = false
     @State private var confirmRemove = false
+    @State private var saveFailed = false
 
     private var hasPIN: Bool { appModel.profiles.parentalPIN != nil }
 
@@ -57,8 +58,9 @@ struct PlozziOSParentalPINSettingsView: View {
             ParentalPINSetupView(
                 isReplacing: hasPIN,
                 onComplete: { pin in
-                    appModel.profiles.setParentalPIN(pin)
+                    guard appModel.profiles.setParentalPIN(pin) else { return false }
                     isSettingPIN = false
+                    return true
                 },
                 onCancel: { isSettingPIN = false }
             )
@@ -68,13 +70,16 @@ struct PlozziOSParentalPINSettingsView: View {
             isPresented: $confirmRemove
         ) {
             Button(role: .destructive) {
-                appModel.profiles.setParentalPIN(nil)
+                saveFailed = !appModel.profiles.setParentalPIN(nil)
             } label: {
                 Text(KidsProfileCopy.parentalPINRemove)
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(KidsProfileCopy.parentalPINRemoveDetail)
+        }
+        .alert("Couldn't save changes", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
         }
     }
 }

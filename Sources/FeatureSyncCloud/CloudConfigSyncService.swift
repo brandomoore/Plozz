@@ -692,24 +692,40 @@ public actor CloudConfigSyncService {
     }
 
     private func cleanupLegacyZonesIfNeeded(for channel: Channel) async {
-        guard !channel.schema.legacyZoneNames.isEmpty else { return }
+        let zones = channel.schema.legacyZoneIDs
+        guard !zones.isEmpty, !channelSchemas.contains(where: { zones.contains($0.zoneID) }) else { return }
         let key = channel.schema.userDefaultsKey(
-            prefix: "com.plozz.cloudSync.didCleanupLegacyZones",
+            prefix: "com.plozz.cloudSync.didCleanupLegacyZones.v2",
             containerIdentifier: config.containerIdentifier
         )
         guard !UserDefaults.standard.bool(forKey: key) else { return }
         do {
-            _ = try await container.privateCloudDatabase.modifyRecordZones(
-                saving: [], deleting: channel.schema.legacyZoneIDs)
-            UserDefaults.standard.set(true, forKey: key)
-            PlozzLog.sync.info("CloudSync: deleted legacy zones \(channel.schema.legacyZoneNames.joined(separator: ", "))")
-        } catch {
-            if let ck = error as? CKError, ck.code == .partialFailure || ck.code == .zoneNotFound {
-                UserDefaults.standard.set(true, forKey: key)
-                PlozzLog.sync.info("CloudSync: legacy zones already absent — cleanup marked done")
-            } else {
-                PlozzLog.sync.error("CloudSync: legacy zone cleanup failed (will retry): \(Self.describe(error))")
+            let database = container.privateCloudDatabase
+            try await Self.deleteLegacyZones(zones) { ids in
+                try await database.modifyRecordZones(saving: [], deleting: ids).deleteResults
             }
+            UserDefaults.standard.set(true, forKey: key)
+            PlozzLog.sync.info("CloudSync: cleaned up legacy zones \(channel.schema.legacyZoneNames.joined(separator: ", "))")
+        } catch {
+            PlozzLog.sync.error("CloudSync: legacy zone cleanup failed (will retry): \(Self.describe(error))")
+        }
+    }
+
+    static func deleteLegacyZones(
+        _ zones: [CKRecordZone.ID],
+        delete: @Sendable ([CKRecordZone.ID]) async throws -> [CKRecordZone.ID: Result<Void, Error>]
+    ) async throws {
+        var results: [CKRecordZone.ID: Result<Void, Error>] = [:]
+        do {
+            results = try await delete(zones)
+        } catch let error as CKError where error.code == .partialFailure {
+            let failures = error.partialErrorsByItemID
+            for zone in zones { results[zone] = .failure(failures?[zone] ?? error) }
+        }
+        for zone in zones {
+            guard let result = results[zone] else { throw CKError(.internalError) }
+            do { try result.get() }
+            catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone { continue }
         }
     }
 

@@ -68,8 +68,6 @@ final class NextEpisodeCoordinator {
     /// orphaned).
     private(set) var prefetchedNext: PlayerViewModel.PrefetchedPlayback?
 
-    /// True from bring-up until the engine is genuinely presenting moving frames.
-    /// Drives the bring-up spinner via the view model's `videoDisplayState`.
     private(set) var awaitingFirstFrame = false
 
     /// Background resolve of the NEXT episode's playback (see ``prefetchedNext``).
@@ -353,7 +351,7 @@ final class NextEpisodeCoordinator {
     /// Minimum forward motion of the rendered clock past its bring-up baseline
     /// before we call the picture "on screen". Small enough that the spinner drops
     /// as the picture appears, but above the pinned (buffering) clock's noise floor
-    /// — while AVPlayer holds the parked frame in `waitingToPlay` the clock is
+    /// — while AVPlayer holds the parked frame in `waitingToPlayAtSpecifiedRate` the clock is
     /// steady, so a couple of frames of real advance is an unambiguous "playing".
     private static let firstFramePresentThreshold: TimeInterval = 0.10
 
@@ -365,7 +363,7 @@ final class NextEpisodeCoordinator {
         guard let host else { return }
         firstFrameTask?.cancel()
         // The clock is pinned at the resume/start position while AVPlayer buffers
-        // (it holds the last frame in `waitingToPlay`); `max` guards a baseline
+        // (it holds the last frame in `waitingToPlayAtSpecifiedRate`); `max` guards a baseline
         // captured before the resume seek has settled the clock.
         let baselineClock = max(host.upNextEngine.currentTime, resumeClock)
         awaitingFirstFrame = !host.upNextEngine.hasPresentedVideoFrame

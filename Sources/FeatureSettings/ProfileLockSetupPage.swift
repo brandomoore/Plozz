@@ -45,8 +45,9 @@ struct ParentalPINSetupPage: View {
     var body: some View {
         ParentalPINSetupView(
             onComplete: { pin in
-                context.onSetParentalPIN(pin)
+                guard context.onSetParentalPIN(pin) else { return false }
                 dismiss()
+                return true
             },
             onCancel: { dismiss() }
         )

@@ -129,7 +129,8 @@ enum MetadataHTTP {
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             return (nil, nonSuccessIsAuthoritative(http.statusCode))
         }
-        return (try? decoder.decode(T.self, from: data), true)
+        guard let value = try? decoder.decode(T.self, from: data) else { return (nil, false) }
+        return (value, true)
     }
 
     /// LRCLIB can return 400 for tracks beyond its 3,600-second limit. Of the error statuses,

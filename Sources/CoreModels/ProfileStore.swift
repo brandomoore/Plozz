@@ -635,7 +635,7 @@ public final class ProfilesModel {
     }
 
     private func migrateLocalParentalPINIfNeeded() {
-        guard let local = legacyLocalParentalPIN, var anchor = profiles.first else { return }
+        guard let local = legacyLocalParentalPIN, let anchor = profiles.first else { return }
 
         // A nil PIN with a revision records a deliberate removal. Importing a local PIN
         // would override that deletion across devices.
@@ -645,14 +645,7 @@ public final class ProfilesModel {
             return
         }
 
-        anchor.replaceParentalPIN(with: local)
-        update(anchor)
-
-        // saveProfiles can silently fail a Keychain write. Read back the saved PIN before
-        // discarding the only local copy.
-        guard store.loadProfiles().first?.parentalPIN != nil else { return }
-        legacyLocalParentalPIN = nil
-        store.setParentalPIN(nil)
+        setParentalPIN(local)
     }
 
     public var activeProfile: Profile {
@@ -664,9 +657,22 @@ public final class ProfilesModel {
 
     @discardableResult
     public func setParentalPIN(_ pin: ParentalPIN?) -> Bool {
-        guard var anchor = profiles.first else { return false }
-        anchor.replaceParentalPIN(with: pin)
-        update(anchor)
+        guard !profiles.isEmpty else { return false }
+        var updated = profiles
+        updated[0].replaceParentalPIN(with: pin)
+        store.saveProfiles(updated)
+        let saved: Profile?
+        do {
+            saved = try store.readProfiles().first
+        } catch {
+            // The new PIN may have been saved. Enforce it now rather than leave a gap until relaunch.
+            if pin != nil { profiles = updated }
+            return false
+        }
+        guard let saved, saved.id == updated[0].id,
+              saved.parentalPIN == pin,
+              saved.parentalPINRevision == updated[0].parentalPINRevision else { return false }
+        profiles = updated
         legacyLocalParentalPIN = nil
         store.setParentalPIN(nil)
         return true
@@ -820,29 +826,6 @@ public final class ProfilesModel {
             if let local = byID[p.id] { incoming.resolveSecurityFields(against: local) }
             byID[p.id] = incoming
         }
-        profiles = order.compactMap { byID[$0] }
-        profiles.sort { $0.createdAt < $1.createdAt }
-        store.saveProfiles(profiles)
-        refreshAccountSelections()
-    }
-
-    public func mergeSyncedProfiles(_ incoming: [Profile]) {
-        guard !incoming.isEmpty else { return }
-        var byID: [String: Profile] = [:]
-        var order: [String] = []
-        for p in profiles {
-            if byID[p.id] == nil { order.append(p.id) }
-            byID[p.id] = p
-        }
-        var changed = false
-        for var p in incoming {
-            p.excludesLegacySourceInheritance = byID[p.id]?.excludesLegacySourceInheritance
-            if byID[p.id] == nil { p.excludesLegacySourceInheritance = true }
-            if byID[p.id] != p { changed = true }   // add or update (default included)
-            if byID[p.id] == nil { order.append(p.id) }
-            byID[p.id] = p
-        }
-        guard changed else { return }
         profiles = order.compactMap { byID[$0] }
         profiles.sort { $0.createdAt < $1.createdAt }
         store.saveProfiles(profiles)
@@ -1068,7 +1051,7 @@ public final class ProfilesModel {
         }
     }
 
-    public func activeAccountIDs(for profileID: String, fallback: [String]) -> [String] {
+    public func activeAccountIDs(for profileID: String) -> [String] {
         storedActiveAccountIDs(for: profileID) ?? []
     }
 

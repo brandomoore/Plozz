@@ -503,7 +503,6 @@ private struct MacSourceTileLabel: View {
     @Environment(\.themePalette) private var palette
 
     private static let shareProtocols = MediaShareTransportCatalog.preferenceOrder
-        .filter { MediaShareTransportCatalog.descriptor(for: $0)?.isImplemented == true }
         .map(\.badgeLabel)
         .joined(separator: ", ")
 

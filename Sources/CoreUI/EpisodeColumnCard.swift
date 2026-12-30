@@ -42,6 +42,7 @@ public struct EpisodeColumnCard: View, Equatable {
     public static let trailingSpacing: CGFloat = 16
     public static let slotWidth = artworkSize.width + trailingSpacing
     @Environment(\.episodeColumnArtworkSize) private var fittedArtworkSize
+    @Environment(\.locale) private var locale
 
     private let item: MediaItem
     private let spoilerSettings: SpoilerSettings
@@ -130,7 +131,7 @@ public struct EpisodeColumnCard: View, Equatable {
         )
         .environment(\.plozzCardStyle, .borderless)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(presentation.accessibilityLabel)
+        .accessibilityLabel(presentation.accessibilityLabel(locale: locale))
         .accessibilityValue(item.upcomingReleaseText.map { Text($0) } ?? Text(verbatim: ""))
     }
 

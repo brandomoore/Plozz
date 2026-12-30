@@ -749,12 +749,6 @@ final class HomeAggregatorUnmergedTests: XCTestCase {
     }
 }
 
-/// `MediaProvider` stub for the unmerged tests: returns configurable libraries,
-/// a global Continue Watching feed, per-container Recently Added items, and
-/// per-library discovery hubs. `continueWatchingByLibrary` models a Jellyfin-style
-/// provider whose Continue Watching items are attributed to a library **only** on
-/// the scoped fetch path; when it's empty the stub behaves Plex-style (the flat
-/// `continueWatching` feed already carries `libraryID`).
 private final class UnmergedStub: MediaProvider, @unchecked Sendable {
     let kind: ProviderKind = .jellyfin
     let session: UserSession

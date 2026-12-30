@@ -645,6 +645,25 @@ final class ItemDetailViewModelTests: XCTestCase {
         vm.suspendEnrichment()
     }
 
+    func testOnlyUnreachableServersAreMarkedOffline() async throws {
+        let item = MediaItem(id: "movie", title: "Movie", kind: .movie, sourceAccountID: "account")
+        let alternates = FakeMediaProvider(allItems: [])
+        alternates.itemErrors = [
+            "down": .serverUnreachable, "gone": .notFound, "signed-out": .unauthorized, "stopped": .cancelled
+        ]
+        let ids = ["gone", "signed-out", "stopped", "down"]
+        let vm = ItemDetailViewModel(
+            provider: FakeMediaProvider(allItems: [item]), itemID: item.id, sourceAccountID: "account",
+            initialSources: [.init(accountID: "account", itemID: item.id, kind: .movie)]
+                + ids.map { .init(accountID: $0, itemID: $0, kind: .movie) },
+            alternateProviderResolver: { _ in alternates }
+        )
+        await vm.load()
+        await waitUntil { !vm.unreachableSourceAccountIDs.isEmpty }
+        XCTAssertEqual(vm.unreachableSourceAccountIDs, ["down"], "Offline servers cannot be selected")
+        vm.suspendEnrichment()
+    }
+
     func testLatePassiveEpisodeMetadataCannotEraseExplicitInventory() async throws {
         let root = series("show")
         let item = MediaItem(id: "episode", title: "Episode", kind: .episode, sourceAccountID: "account")

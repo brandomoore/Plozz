@@ -79,6 +79,7 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
     var extrasCallCount: [String: Int] { withLock { _extrasCallCount } }
     /// Optional per-item async gate that runs before `item(id:)` returns.
     var itemGate: [String: @Sendable () async -> Void]?
+    var itemErrors: [String: AppError] = [:]
     /// Optional start index at which `items(in:page:)` throws once.
     var failAtStartIndex: Int?
     /// When `true`, every `items(in:page:)` call throws — simulates a server that
@@ -200,6 +201,7 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
         if let gate = itemGate?[id] {
             await gate()
         }
+        if let error = itemErrors[id] { throw error }
         guard let item = allItems.first(where: { $0.id == id }) else { throw AppError.notFound }
         return item
     }

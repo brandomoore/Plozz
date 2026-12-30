@@ -47,8 +47,6 @@ struct MacShareForm: View {
                 }
             case .pickLocation:
                 MacShareLocations(model: model)
-            case .comingSoon:
-                Text("This protocol isn’t available yet.")
             }
         } actions: {
             if model.step != .connect && model.step != .chooseDevice {

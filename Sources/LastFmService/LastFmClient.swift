@@ -90,16 +90,12 @@ struct LastFmClient: Sendable {
         )
     }
 
-    /// Last.fm can return API errors in HTTP 200 bodies. During authorization polling, a 403
-    /// can also mean the token is still pending (code 14).
     private func sendJSON(_ endpoint: Endpoint) async throws -> [String: Any] {
-        let data: Data
-        do {
-            (data, _) = try await http.send(endpoint, baseURL: baseURL)
-        } catch AppError.unauthorized {
-            throw LastFmAPIError(code: 14, message: "Token not authorized")  // l10n:content — diagnostic only, never displayed
-        }
-        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let (data, response) = try await http.sendRaw(endpoint, baseURL: baseURL)
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        if json["error"] is Int { throw Self.error(from: json) }
+        try response.validateSuccessStatus()
+        return json
     }
 
     private static func error(from json: [String: Any]) -> LastFmAPIError {

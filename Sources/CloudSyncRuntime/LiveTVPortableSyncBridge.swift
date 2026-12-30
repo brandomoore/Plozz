@@ -693,7 +693,7 @@ public final class LiveTVPortableSyncBridge {
         let configuration = try configuration ?? sourceStore(profileID).load()
         let context = LiveTVSourceApprovalContext(
             profile: profile, parentalPIN: profiles.parentalPIN,
-            activeAccountIDs: profiles.activeAccountIDs(for: profileID, fallback: [])
+            activeAccountIDs: profiles.activeAccountIDs(for: profileID)
         )
         let authorization = try LiveTVSourceApprovalStore(
             defaults: defaults, profileID: profileID,

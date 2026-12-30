@@ -18,7 +18,7 @@ public struct ProfileActionsList: View {
     private let onCreateParentalPIN: () -> Void
     private let onSetLock: (ProfileLock?) -> Void
     private let onSetKids: (Bool) -> Void
-    private let onSetParentalPIN: (ParentalPIN?) -> Void
+    private let onSetParentalPIN: (ParentalPIN?) -> Bool
     private let validatePlexPIN: (String) async -> PlexPINValidationResult
     private let onDelete: (() -> Void)?
     private let isUnlocked: Bool
@@ -37,7 +37,7 @@ public struct ProfileActionsList: View {
         onCreateParentalPIN: @escaping () -> Void = {},
         onSetLock: @escaping (ProfileLock?) -> Void,
         onSetKids: @escaping (Bool) -> Void,
-        onSetParentalPIN: @escaping (ParentalPIN?) -> Void = { _ in },
+        onSetParentalPIN: @escaping (ParentalPIN?) -> Bool = { _ in false },
         validatePlexPIN: @escaping (String) async -> PlexPINValidationResult = {
             _ in .unavailable
         },

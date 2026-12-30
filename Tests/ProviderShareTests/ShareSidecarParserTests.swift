@@ -222,6 +222,15 @@ final class ShareSidecarParserTests: XCTestCase {
         XCTAssertEqual(sdh?.ext, "ass")
     }
 
+    func testHIIsHindiUnlessAnotherLanguageIsPresent() {
+        XCTAssertEqual(ShareMediaParser.parseSidecar("Movie.hi.srt"),
+                       ShareMediaParser.Sidecar(stem: "Movie", language: "hi", isForced: false, isSDH: false, ext: "srt"))
+        XCTAssertEqual(ShareMediaParser.parseSidecar("Movie.hi.forced.srt"),
+                       ShareMediaParser.Sidecar(stem: "Movie", language: "hi", isForced: true, isSDH: false, ext: "srt"))
+        XCTAssertEqual(ShareMediaParser.parseSidecar("Movie.en.hi.srt"),
+                       ShareMediaParser.Sidecar(stem: "Movie", language: "en", isForced: false, isSDH: true, ext: "srt"))
+    }
+
     func testParsesFullLanguageName() {
         let s = ShareMediaParser.parseSidecar("Amelie.French.srt")
         XCTAssertEqual(s?.stem, "Amelie")

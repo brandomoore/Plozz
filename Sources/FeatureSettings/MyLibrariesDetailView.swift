@@ -226,32 +226,17 @@ private struct MyLibrariesContentView: View {
         }
     }
 
-    private enum IdentityAccessory {
-        case selected(Bool)
-        case chevron
-        case none
-    }
-
     private func identityRow<Avatar: View>(
         title: String,   // l10n:content — Plex/Jellyfin user name
-        @ViewBuilder avatar: () -> Avatar,
-        accessory: IdentityAccessory
+        @ViewBuilder avatar: () -> Avatar
     ) -> some View {
         HStack(spacing: SettingsRowMetrics.spacing(.secondary)) {
             avatar()
             Text(title).font(.callout.weight(.medium)).lineLimit(1)
             Spacer(minLength: SettingsRowMetrics.spacing(.secondary))
-            switch accessory {
-            case let .selected(on):
-                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(on ? .green : .secondary)
-            case .chevron:
-                Image(systemName: "chevron.forward")
-                    .font(.caption.weight(.semibold))
-                    .settingsRowSecondary()
-            case .none:
-                EmptyView()
-            }
+            Image(systemName: "chevron.forward")
+                .font(.caption.weight(.semibold))
+                .settingsRowSecondary()
         }
         .frame(minHeight: SettingsRowMetrics.minHeight(.secondary))
         .padding(.vertical, SettingsRowMetrics.verticalPadding(.secondary))
@@ -265,8 +250,7 @@ private struct MyLibrariesContentView: View {
         return SettingsRouteLink(value: SettingsRoute.plexUser(accountID: account.id)) {
             identityRow(
                 title: identityName(for: binding),
-                avatar: { plexAvatar(for: binding, account: account, size: 34) },
-                accessory: .chevron
+                avatar: { plexAvatar(for: binding, account: account, size: 34) }
             )
         }
         .buttonStyle(SettingsFocusButtonStyle())
@@ -287,8 +271,7 @@ private struct MyLibrariesContentView: View {
                         imageURL: selected?.displayPhotoURL,
                         size: 34
                     )
-                },
-                accessory: .chevron
+                }
             )
         }
         .buttonStyle(SettingsFocusButtonStyle())

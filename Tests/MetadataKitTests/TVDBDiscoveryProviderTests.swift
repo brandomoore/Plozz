@@ -283,6 +283,47 @@ final class TVDBDiscoveryProviderTests: XCTestCase {
         XCTAssertEqual(requests.count, 1)
     }
 
+    func testSearchKeepsTokenAndDoesNotRetryTransientFailures() async {
+        let statuses: [Int?] = [429, 503, 403, 200, nil]
+        for status in statuses {
+            let fixture = TMDbTVDBDiscoveryFixture { request, count in
+                if count == 2 {
+                    guard let status else { throw URLError(.timedOut) }
+                    return .init(json: "<html>Unavailable</html>", status: status)
+                }
+                if request.url?.lastPathComponent == "search" {
+                    return .init(json: #"{"data":[{"tvdb_id":"42","name":"Coast"}]}"#)
+                }
+                return TMDbTVDBDiscoveryFixture.tvdbReply(request)
+            }
+            let client = TVDBClient(config: config, http: fixture.http)
+            let first = await client.resolve(title: "Coast", year: nil, isMovie: false)
+            XCTAssertNil(first)
+            let initial = await fixture.recorded()
+            XCTAssertEqual(initial.map { $0.url?.lastPathComponent }, ["login", "search"])
+            let next = await client.resolve(title: "Coast", year: nil, isMovie: false)
+            XCTAssertEqual(next?.tvdbID, "42")
+            let requests = await fixture.recorded()
+            XCTAssertEqual(requests.map { $0.url?.lastPathComponent }, ["login", "search", "search"])
+            XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-jwt")
+        }
+    }
+
+    func testSearchRenewsRejectedTokenOnceOn401() async {
+        let fixture = TMDbTVDBDiscoveryFixture { request, count in
+            if count == 2 { return .init(json: "{}", status: 401) }
+            if count == 3 { return .init(json: #"{"data":{"token":"renewed"}}"#) }
+            if count == 4 { return .init(json: #"{"data":[{"tvdb_id":"42","name":"Coast"}]}"#) }
+            return TMDbTVDBDiscoveryFixture.tvdbReply(request)
+        }
+        let client = TVDBClient(config: config, http: fixture.http)
+        let result = await client.resolve(title: "Coast", year: nil, isMovie: false)
+        XCTAssertEqual(result?.tvdbID, "42")
+        let requests = await fixture.recorded()
+        XCTAssertEqual(requests.map { $0.url?.lastPathComponent }, ["login", "search", "login", "search"])
+        XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer renewed")
+    }
+
     func testExpiredTokenIsInvalidatedWithoutMaskingOriginalFailure() async throws {
         let fixture = TMDbTVDBDiscoveryFixture { request, count in
             if count == 5 { return .init(json: "{}", status: 401) }

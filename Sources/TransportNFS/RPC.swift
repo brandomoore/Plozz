@@ -127,6 +127,7 @@ struct RPCClient: Sendable {
         _ = try decoder.decodeUInt32()          // verf flavor
         _ = try decoder.decodeOpaque()          // verf body
         let acceptStat = try decoder.decodeUInt32()
+        if acceptStat == RPCConstants.systemError { throw NFSError.status(.serverFault) }
         guard acceptStat == RPCConstants.success else {
             throw NFSError.rpcUnsupported
         }

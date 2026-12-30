@@ -10,6 +10,25 @@ import XCTest
 /// fetches every backdrop a title has in one response, ranks textless ones first,
 /// and all but the best were discarded a layer above.
 final class ArtworkCandidateTests: XCTestCase {
+    func testDirectHeroLookupUsesSeriesInsteadOfEpisodeArtwork() async {
+        let cache = MetadataDiskCache(directory: nil)
+        let router = ArtworkRouter(config: .init(tmdb: .disabled), cache: cache,
+            enrichmentBaseline: .init(order: [.tmdb], priority: .init(rules: [])),
+            settingsStore: CatalogArtworkSettings(.init(orderMode: .custom, enabledOrder: ["tmdb"])))
+        let episode = MediaItem(id: "episode", title: "Pilot", kind: .episode, parentTitle: "Coast",
+                                seriesID: "series", providerIDs: ["Tmdb": "1", "SeriesTmdb": "42"])
+        let series = MediaItem(id: "series", title: "Coast", kind: .series, providerIDs: ["Tmdb": "42"])
+        for item in [episode, series] {
+            await cache.store(url(item.id), for: ArtworkRouter.providerCacheKey(
+                query: MetadataQuery(item), kind: .hero, source: .tmdb
+            ))
+        }
+        let direct = await router.artworkURL(.hero, for: episode)
+        let placement = await router.artworkURL(for: episode, placements: [.homeHero])
+        XCTAssertEqual(direct, url("series"))
+        XCTAssertEqual(placement, direct)
+    }
+
     func testDirectAndPlacementLogoLookupsUseTheSameLocalizedSeriesCache() async {
         let cache = MetadataDiskCache(directory: nil)
         let router = ArtworkRouter(config: .init(tmdb: .disabled), cache: cache,

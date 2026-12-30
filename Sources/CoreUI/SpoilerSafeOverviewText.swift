@@ -4,6 +4,7 @@ import CoreModels
 
 public struct SpoilerSafeOverviewText: View {
     @Environment(\.themePalette) private var palette
+    @Environment(\.locale) private var locale
     private let overview: String?
     private let hidesSpoilers: Bool
     private let mode: SpoilerSettings.Mode
@@ -79,7 +80,7 @@ public struct SpoilerSafeOverviewText: View {
                 Text(verbatim: overview.overviewPlainText)
                     .blur(radius: 6)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(EpisodeColumnPresentation.hiddenOverviewLabel)
+                    .accessibilityLabel(EpisodeColumnPresentation.hiddenOverviewLabel(locale: locale))
             } else {
                 placeholderOverview
             }
@@ -90,12 +91,12 @@ public struct SpoilerSafeOverviewText: View {
 
     private var placeholderOverview: some View {
         Text(verbatim: Array(
-            repeating: EpisodeColumnPresentation.hiddenOverviewLabel,
+            repeating: EpisodeColumnPresentation.hiddenOverviewLabel(locale: locale),
             count: lineCount
         ).joined(separator: "\n"))
         .redacted(reason: .placeholder)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(EpisodeColumnPresentation.hiddenOverviewLabel)
+        .accessibilityLabel(EpisodeColumnPresentation.hiddenOverviewLabel(locale: locale))
     }
 }
 #endif

@@ -59,6 +59,23 @@ final class TVDBTitleMatchTests: XCTestCase {
 
     // MARK: - Non-canonical variant rejection
 
+    func testVariantOnlySearchRequiresAnExplicitRequest() async {
+        let fixture = TMDbTVDBDiscoveryFixture { request, _ in
+            if request.url?.lastPathComponent == "search" {
+                return .init(json: #"{"data":[{"tvdb_id":"42","name":"Sword Art Online: Abridged"}]}"#)
+            }
+            return TMDbTVDBDiscoveryFixture.tvdbReply(request)
+        }
+        let client = TVDBClient(
+            config: .init(apiKey: "fixture", apiBaseURL: URL(string: "https://tvdb.example/v4")!),
+            http: fixture.http
+        )
+        let original = await client.resolve(title: "Sword Art Online", year: nil, isMovie: false)
+        XCTAssertNil(original)
+        let variant = await client.resolve(title: "Sword Art Online Abridged", year: nil, isMovie: false)
+        XCTAssertEqual(variant?.tvdbID, "42")
+    }
+
     func testAddsUnrequestedVariantRejectsAbridged() {
         // A plain "Sword Art Online" folder must not match the "Abridged" parody.
         XCTAssertTrue(TVDBClient.addsUnrequestedVariant(name: "Sword Art Online: Abridged", query: "Sword Art Online"))

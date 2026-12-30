@@ -74,13 +74,6 @@ final class MediaShareTransportCatalogTests: XCTestCase {
         XCTAssertTrue(kinds.contains(.nfs))
         XCTAssertTrue(kinds.contains(.sftp))
         XCTAssertTrue(kinds.contains(.ftp))
-        // Every shipping transport now has a real onboarding backend.
-        for descriptor in MediaShareTransportCatalog.all {
-            XCTAssertTrue(
-                descriptor.isImplemented,
-                "\(descriptor.kind) should be implemented"
-            )
-        }
     }
 
     func testPreferredKindFavoursNativeFilesystem() {

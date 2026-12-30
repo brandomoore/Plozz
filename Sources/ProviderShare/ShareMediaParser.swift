@@ -56,12 +56,14 @@ enum ShareMediaParser {
         var language: String?
         var isForced = false
         var isSDH = false
+        var hasHI = false
         while tokens.count > 1 {
             let token = tokens[tokens.count - 1]
             let lower = token.lowercased()
             if sidecarFlagTokens.contains(lower) {
                 if lower == "forced" || lower == "foreign" { isForced = true }
-                if lower == "sdh" || lower == "hi" || lower == "cc" || lower == "hoh" { isSDH = true }
+                if lower == "hi" { hasHI = true }
+                if lower == "sdh" || lower == "cc" || lower == "hoh" { isSDH = true }
                 tokens.removeLast()
                 continue
             }
@@ -71,6 +73,10 @@ enum ShareMediaParser {
                 continue
             }
             break
+        }
+        if hasHI {
+            if language == nil { language = "hi" }
+            else { isSDH = true }
         }
         let stem = tokens.joined(separator: ".")
         return Sidecar(stem: stem, language: language, isForced: isForced, isSDH: isSDH, ext: ext)

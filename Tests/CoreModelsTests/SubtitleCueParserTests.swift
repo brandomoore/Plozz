@@ -174,14 +174,23 @@ final class SubtitleCueParserTests: XCTestCase {
 
         00:00:01.000 --> 00:00:02.000 position:50% line:10% align:center
         Top sign
+
+        00:00:02.000 --> 00:00:03.000\tposition:50%\tline:10%\talign:center
+        Tab-separated sign
+
+        00:00:03.000 --> 00:00:04.000 position:50%\tline:10% align:center
+        Mixed separators
         """
         let cues = SubtitleCueParser.parseCues(vtt)
-        guard case .text(let t) = cues[0].body else { return XCTFail("expected text body") }
-        let layout = try? XCTUnwrap(t.layout)
-        XCTAssertEqual(layout?.alignment, .topCenter, "line:10% lands in the top band")
-        XCTAssertTrue(layout?.isSourcePositioned == true)
-        XCTAssertEqual(layout?.anchor?.x ?? -1, 0.5, accuracy: 0.0001)
-        XCTAssertEqual(layout?.anchor?.y ?? -1, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(cues.count, 3)
+        for cue in cues {
+            guard case .text(let t) = cue.body else { return XCTFail("expected text body") }
+            let layout = try? XCTUnwrap(t.layout)
+            XCTAssertEqual(layout?.alignment, .topCenter, "line:10% lands in the top band")
+            XCTAssertTrue(layout?.isSourcePositioned == true)
+            XCTAssertEqual(layout?.anchor?.x ?? -1, 0.5, accuracy: 0.0001)
+            XCTAssertEqual(layout?.anchor?.y ?? -1, 0.1, accuracy: 0.0001)
+        }
     }
 
     func testAlignOnlySettingStaysInDefaultLane() {

@@ -13,6 +13,26 @@ import XCTest
 
 @MainActor
 final class HomeCardRoutingTests: XCTestCase {
+    func testScreenshotAcknowledgementRequiresANewPageAndLiveNavigation() async {
+        let app = PlozziOSAppModel()
+        let director = app.screenshotDirector
+        let missing = await PlozziOSScreenshotRouter(appModel: app).reach(.home)
+        XCTAssertEqual(missing, "notFound")
+        director.notePageArrival()
+        let checkpoint = director.arrivalCheckpoint()
+        let timeout = await director.awaitArrival(after: checkpoint, timeout: .zero)
+        XCTAssertEqual(timeout, .timeout)
+        director.notePageArrival()
+        let arrived = await director.awaitArrival(after: checkpoint, timeout: .zero)
+        XCTAssertEqual(arrived, .ok)
+        let cancelled = Task { @MainActor in
+            await director.awaitArrival(after: checkpoint)
+        }
+        cancelled.cancel()
+        let result = await cancelled.value
+        XCTAssertEqual(result, .cancelled)
+    }
+
     func testEditHomeMotionTracksIndependentWidgetRhythmsAndStopsAtRest() {
         let size = CGSize(width: 400, height: 210)
         let center = CGPoint(x: size.width / 2, y: size.height / 2)

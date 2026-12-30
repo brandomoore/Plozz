@@ -60,14 +60,14 @@ struct ParsedRPCCall {
 
 enum Wire {
     /// Wraps procedure result bytes in an accepted RPC reply echoing `xid`.
-    static func acceptedReply(xid: UInt32, results: Data) -> Data {
+    static func acceptedReply(xid: UInt32, results: Data, status: UInt32 = RPCConstants.success) -> Data {
         var e = XDREncoder()
         e.encode(xid)
         e.encode(RPCConstants.reply)
         e.encode(RPCConstants.messageAccepted)
         e.encode(RPCConstants.authNone)   // verf flavor
         e.encodeOpaque(Data())            // verf body
-        e.encode(RPCConstants.success)    // accept_stat
+        e.encode(status)                  // accept_stat
         e.data.append(results)
         return e.data
     }
@@ -215,6 +215,20 @@ final class RPCClientTests: XCTestCase {
         }
     }
 
+    func testAcceptedSystemErrorThrowsServerFault() async {
+        let connection = StubRPCConnection { message in
+            Wire.acceptedReply(xid: ParsedRPCCall(message: message).xid, results: Data(), status: 5)
+        }
+        do {
+            _ = try await RPCClient(connection: connection).call(
+                program: 1, version: 1, procedure: 1, credential: .none, arguments: Data()
+            )
+            XCTFail("Expected a retryable server fault")
+        } catch {
+            XCTAssertEqual(error as? NFSError, .status(.serverFault))
+        }
+    }
+
     func testXIDMismatchThrows() async {
         let connection = StubRPCConnection { _ in
             var results = XDREncoder()
@@ -351,6 +365,54 @@ final class NFSProcedureTests: XCTestCase {
         XCTAssertEqual(entries.count, 1)
         XCTAssertEqual(entries.first?.name, "Movie.mkv")
         XCTAssertEqual(entries.first?.attributes?.size, 1234)
+    }
+
+    private func readDirectory(
+        nextPage: @escaping @Sendable (UInt64) -> (cookie: UInt64?, eof: Bool)
+    ) async throws -> [NFSDirectoryEntry] {
+        let client = client { call in
+            var args = call.arguments
+            _ = try? args.decodeOpaque()
+            let cookie = (try? args.decodeUInt64()) ?? 0
+            let page = nextPage(cookie)
+            var results = XDREncoder()
+            results.encode(UInt32(0))
+            results.encode(false)
+            results.encodeFixedOpaque(Data(count: 8))
+            if let next = page.cookie {
+                Wire.appendEntry(&results, fileID: next, name: "\(next).mkv", cookie: next, type: 1)
+            }
+            results.encode(false)
+            results.encode(page.eof)
+            return Wire.acceptedReply(xid: call.xid, results: results.data)
+        }
+        return try await NFSProcedures.readDirectory(
+            client: client, credential: .none, directory: NFSFileHandle(bytes: Data([0])), maxCount: 65_536
+        )
+    }
+
+    func testReadDirectoryAcceptsEmptyEOFPage() async throws {
+        let entries = try await readDirectory { $0 == 0 ? (1, false) : (nil, true) }
+        XCTAssertEqual(entries.map(\.name), ["1.mkv"])
+    }
+
+    func testReadDirectoryRejectsIncompleteListings() async {
+        enum Failure: CaseIterable { case emptyPage, repeatedCookie, iterationLimit }
+        for failure in Failure.allCases {
+            do {
+                _ = try await readDirectory { cookie in
+                    if cookie == 0 { return (1, false) }
+                    switch failure {
+                    case .emptyPage: return (nil, false)
+                    case .repeatedCookie: return (cookie, false)
+                    case .iterationLimit: return (cookie + 1, false)
+                    }
+                }
+                XCTFail("Accepted partial listing: \(failure)")
+            } catch {
+                XCTAssertEqual(error as? NFSError, .malformedResponse, "\(failure)")
+            }
+        }
     }
 }
 

@@ -216,8 +216,8 @@ public actor ArtworkRouter {
         for item: MediaItem,
         language: String = Locale.current.identifier
     ) async -> SourcedValue<URL>? {
-        if kind == .logo {
-            return await sourcedArtworkURL(for: item, placements: [.logo], language: language)
+        if kind == .logo || kind == .hero {
+            return await sourcedArtworkURL(for: item, placements: [Self.placement(for: kind)], language: language)
         }
         guard item.supportsExternalArtworkLookup else { return nil }
         let subject = item.artworkLookupItem

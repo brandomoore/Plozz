@@ -479,14 +479,6 @@ public struct SubtitleStyle: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - Per-content-type resolution seam
-
-public extension SubtitleStyle {
-    func style(for category: SubtitleContentCategory) -> SubtitleStyle {
-        self
-    }
-}
-
 // MARK: - Migration from the retired CaptionSettings
 
 public extension SubtitleStyle {

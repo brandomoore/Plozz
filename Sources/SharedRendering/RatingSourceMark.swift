@@ -191,7 +191,7 @@ package struct UnavailableRatingSourcesLabel: View {
     private var marks: some View {
         WrappingHStackLayout(spacing: size * 0.55, lineSpacing: 8) {
             ForEach(ratings) { rating in
-                let label = showsScores ? Text("\(rating.displayName) rating \(rating.displayValue)") : name(for: rating)
+                let label = showsScores ? rating.ratingAccessibilityLabel : rating.ratingName()
                 HStack(spacing: RatingSourceMetrics.iconToValue * size / RatingSourceMetrics.regularSize) {
                     RatingSourceMark(rating: rating, size: size, assets: assets) {
                         $0.foregroundStyle(.secondary)
@@ -217,13 +217,20 @@ package struct UnavailableRatingSourcesLabel: View {
         }
         .environment(\.revealsRatingScores, !Self.keepsScores)
     }
+}
 
-    private func name(for rating: ExternalRating) -> Text {
-        switch rating.source {
+package extension ExternalRating {
+    func ratingName(short: Bool = false) -> Text {
+        if let providerDisplay { return Text(verbatim: providerDisplay.name) }
+        return switch source {
         case .community: Text("Community")
         case .critic: Text("Critics")
-        default: Text(verbatim: rating.displayName)
+        default: Text(verbatim: short ? shortLabel : displayName)
         }
+    }
+
+    var ratingAccessibilityLabel: Text {
+        Text("\(ratingName()) rating \(displayValue)")
     }
 }
 
@@ -250,8 +257,8 @@ package struct MacHeroScore: View {
         }
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(score.displayName) rating \(score.displayValue)")
-        .help(Text(verbatim: "\(score.displayName) \(score.displayValue)"))
+        .accessibilityLabel(score.ratingAccessibilityLabel)
+        .help(score.ratingAccessibilityLabel)
     }
 }
 #endif

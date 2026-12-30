@@ -5,14 +5,14 @@ import SwiftUI
 
 public struct ParentalPINSetupView: View {
     private let isReplacing: Bool
-    private let onComplete: (ParentalPIN) -> Void
+    private let onComplete: (ParentalPIN) -> Bool
     private let onCancel: () -> Void
 
     /// This screen does not verify the old PIN. Only allow replacement after parental
     /// authorization or from a grown-up profile the child cannot open.
     public init(
         isReplacing: Bool = false,
-        onComplete: @escaping (ParentalPIN) -> Void,
+        onComplete: @escaping (ParentalPIN) -> Bool,
         onCancel: @escaping () -> Void
     ) {
         self.isReplacing = isReplacing
@@ -54,9 +54,8 @@ public struct ParentalPINSetupView: View {
             errorMessage = ProfileLockCopy.mismatch
             return
         }
-        errorMessage = nil
         firstEntry = nil
-        onComplete(created)
+        errorMessage = onComplete(created) ? nil : "Couldn't save changes"
     }
 }
 #endif

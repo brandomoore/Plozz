@@ -27,6 +27,50 @@ final class CloudSyncSchemaTests: XCTestCase {
         XCTAssertEqual(schema.legacyZoneNames, ["PlozzConfig", "PlozzConfigV2"])
     }
 
+    func testLegacyZoneCleanupRetriesMixedAbsenceAndNetworkFailure() async {
+        let zones = CloudSyncSchemaDescriptor.configV3.legacyZoneIDs
+        for partialFailure in [false, true] {
+            do {
+                try await CloudConfigSyncService.deleteLegacyZones(zones) { ids in
+                    let absent = CKError(.zoneNotFound)
+                    let offline = CKError(.networkFailure)
+                    if partialFailure {
+                        throw CKError(.partialFailure, userInfo: [
+                            CKPartialErrorsByItemIDKey: [ids[0]: absent, ids[1]: offline]
+                        ])
+                    }
+                    return [ids[0]: .failure(absent), ids[1]: .failure(offline)]
+                }
+                XCTFail("A failed deletion must keep cleanup pending")
+            } catch {
+                XCTAssertEqual((error as? CKError)?.code, .networkFailure)
+            }
+        }
+    }
+
+    func testLegacyZoneCleanupRequiresEveryResult() async {
+        do {
+            try await CloudConfigSyncService.deleteLegacyZones(CloudSyncSchemaDescriptor.configV3.legacyZoneIDs) { ids in
+                [ids[0]: .success(())]
+            }
+            XCTFail("Missing deletion results must keep cleanup pending")
+        } catch {
+            XCTAssertEqual((error as? CKError)?.code, .internalError)
+        }
+    }
+
+    func testLegacyZoneCleanupAcceptsAllAbsent() async throws {
+        try await CloudConfigSyncService.deleteLegacyZones(CloudSyncSchemaDescriptor.configV3.legacyZoneIDs) { ids in
+            [ids[0]: .failure(CKError(.zoneNotFound)), ids[1]: .failure(CKError(.userDeletedZone))]
+        }
+    }
+
+    func testLegacyZoneCleanupAcceptsSuccessfulDeletions() async throws {
+        try await CloudConfigSyncService.deleteLegacyZones(CloudSyncSchemaDescriptor.configV3.legacyZoneIDs) { ids in
+            [ids[0]: .success(()), ids[1]: .success(())]
+        }
+    }
+
     func testMediaStateSchemaIsIsolatedFromConfigV3() {
         let media = CloudSyncSchemaDescriptor.mediaStateV1
         let config = CloudSyncSchemaDescriptor.configV3
@@ -157,7 +201,7 @@ final class CloudSyncSchemaTests: XCTestCase {
     }
 
     /// Apple permits exactly one active `CKSyncEngine` per private database, so
-    /// Config V3 and `PlozzMediaStateV1` must be multiplexed onto ONE
+    /// Config V3 and `mediaStateV1` must be multiplexed onto ONE
     /// `CloudConfigSyncService` instead of two separate service instances. This
     /// constructs the service the way the app shells do (a primary Config V3
     /// `Configuration` plus a media-state `ChannelConfiguration`) and asserts the

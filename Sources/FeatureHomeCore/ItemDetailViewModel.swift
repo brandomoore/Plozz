@@ -524,6 +524,7 @@ public final class ItemDetailViewModel {
 
     private static let isRunningUnderTests =
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || NSClassFromString("XCTestCase") != nil
 
     private static var enrichmentDwellNanos: UInt64 { isRunningUnderTests ? 0 : 800_000_000 }
     private static var streamProbeDwellNanos: UInt64 {
@@ -4113,14 +4114,19 @@ public final class ItemDetailViewModel {
             return AlternateSourceEnrichmentResult(updates: [], unreachableAccountIDs: [])
         }
         let concurrency = max(1, min(maxConcurrent, requests.count))
-        return await withTaskGroup(of: (Int, AlternateSourceUpdate?).self) { group in
+        return await withTaskGroup(of: (Int, AlternateSourceUpdate?, Bool).self) { group in
             var nextIndex = 0
             func makeTask(index: Int, request: AlternateSourceRequest) {
                 group.addTask {
-                    guard let alt = try? await request.provider.item(id: request.itemID),
-                          alt.id == request.itemID,
+                    let alt: MediaItem
+                    do {
+                        alt = try await request.provider.item(id: request.itemID)
+                    } catch {
+                        return (index, nil, error as? AppError == .serverUnreachable)
+                    }
+                    guard alt.id == request.itemID,
                           alt.sourceAccountID == nil || alt.sourceAccountID == request.accountID else {
-                        return (index, nil)
+                        return (index, nil, false)
                     }
                     let tagged = alt.taggingSource(request.accountID)
                     let versions = tagged.versions.isEmpty
@@ -4143,7 +4149,7 @@ public final class ItemDetailViewModel {
                         isPlayed: tagged.isPlayed,
                         isFavorite: tagged.isFavorite,
                         lastPlayedAt: tagged.lastPlayedAt
-                    ))
+                    ), false)
                 }
             }
             for _ in 0..<concurrency {
@@ -4154,10 +4160,10 @@ public final class ItemDetailViewModel {
 
             var byIndex: [Int: AlternateSourceUpdate] = [:]
             var unreachable: Set<String> = []
-            while let (index, update) = await group.next() {
+            while let (index, update, isUnreachable) = await group.next() {
                 if let update {
                     byIndex[index] = update
-                } else {
+                } else if isUnreachable {
                     unreachable.insert(requests[index].accountID)
                 }
                 if nextIndex < requests.count {

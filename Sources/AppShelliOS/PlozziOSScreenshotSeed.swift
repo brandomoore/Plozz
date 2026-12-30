@@ -29,11 +29,18 @@ final class PlozziOSScreenshotDirector {
 
     func arrivalCheckpoint() -> Int { pageArrivals }
 
-    func awaitArrival(after checkpoint: Int) async {
-        for _ in 0..<60 {
-            if pageArrivals > checkpoint { return }
-            try? await Task.sleep(for: .milliseconds(50))
+    func awaitArrival(after checkpoint: Int, timeout: Duration = .seconds(3)) async -> Outcome {
+        let deadline = ContinuousClock.now + timeout
+        while !Task.isCancelled {
+            if pageArrivals > checkpoint { return .ok }
+            guard ContinuousClock.now < deadline else { return .timeout }
+            do {
+                try await Task.sleep(until: min(deadline, .now + .milliseconds(50)), clock: .continuous)
+            } catch {
+                return .cancelled
+            }
         }
+        return .cancelled
     }
 
     func notePageArrival() { pageArrivals += 1 }
@@ -73,15 +80,16 @@ final class PlozziOSScreenshotDirector {
         }
 
         for _ in 0..<8 {
+            guard !Task.isCancelled else { return Outcome.cancelled.rawValue }
             captureFrame()
             try? await Task.sleep(nanoseconds: interval)
-            if Task.isCancelled { break }
         }
+        guard !Task.isCancelled else { return Outcome.cancelled.rawValue }
         push()
         for _ in 0..<max(1, frames) {
             captureFrame()
             try? await Task.sleep(nanoseconds: interval)
-            if Task.isCancelled { break }
+            if Task.isCancelled { return Outcome.cancelled.rawValue }
         }
         return "ok:\(burst.lastPathComponent)"
         #else
@@ -115,6 +123,8 @@ final class PlozziOSScreenshotDirector {
     enum Outcome: String, Sendable {
         case ok
         case notFound
+        case timeout
+        case cancelled
     }
 
     func startWatchingForRequests() {

@@ -19,7 +19,7 @@ struct MacFamilyGuidanceTile: View {
         Button {
             presentation = Presentation(authorizationID: provider?.contextID)
         } label: {
-            MacRatingTile(name: "Common Sense", scale: scale) {
+            MacRatingTile(name: Text(verbatim: "Common Sense"), scale: scale) {
                 HStack(spacing: 6) {
                     FamilyGuidanceMark(size: RatingSourceMetrics.regularSize * scale, assets: .main)
                     MacGuidanceAge(summary: summary)

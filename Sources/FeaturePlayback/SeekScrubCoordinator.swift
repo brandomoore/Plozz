@@ -120,9 +120,7 @@ final class SeekScrubCoordinator {
             if self.host?.seekIntendsPlayback ?? true { self.controls.isResumeConfirming = true }
             await self.awaitSeekableDuration()
             while let next = self.takeLatestSeekTarget() {
-                let isFinal = (self.latestSeekTarget == nil)
-                let kind: VideoSeekKind = isFinal ? .exact : .fast
-                await self.engine?.seek(to: next, kind: kind)
+                await self.engine?.seek(to: next, kind: .exact)
                 // Only stop cancels the seek task. If a new seek cancels it, the
                 // old task can clear the new seek's resume flag.
                 if Task.isCancelled || (self.host?.seekDidStop ?? true) {

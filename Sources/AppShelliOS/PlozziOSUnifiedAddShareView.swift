@@ -145,7 +145,6 @@ struct PlozziOSUnifiedAddShareView: View {
             case .connect: connectStep
             case .verifyTrust(let sha256): verifyStep(sha256)
             case .pickLocation: locationStep
-            case .comingSoon(let kind): comingSoonStep(kind)
             }
         }
         .navigationTitle(stepTitle)
@@ -168,7 +167,6 @@ struct PlozziOSUnifiedAddShareView: View {
         case .connect: return "Connect"
         case .verifyTrust: return viewModel.selectedTransport == .sftp ? "Verify Host Key" : "Verify Certificate"
         case .pickLocation: return locationTitle
-        case .comingSoon: return "Coming Soon"
         }
     }
 
@@ -178,7 +176,6 @@ struct PlozziOSUnifiedAddShareView: View {
         case .connect: viewModel.backToDevices()
         case .verifyTrust: viewModel.rejectTrust()
         case .pickLocation: viewModel.backToConnect()
-        case .comingSoon: viewModel.backToConnect()
         }
     }
 
@@ -520,18 +517,6 @@ struct PlozziOSUnifiedAddShareView: View {
 
     private func formatFingerprint(_ data: Data) -> String {
         data.map { String(format: "%02X", $0) }.joined(separator: ":")
-    }
-
-    // MARK: - Step 5: coming soon
-
-    private func comingSoonStep(_ kind: MediaShareTransportKind) -> some View {
-        VStack(spacing: 16) {
-            Image(systemName: "hammer.fill").font(.system(size: 48)).foregroundStyle(palette.secondaryText)
-            Text("\(kind.badgeLabel) support is coming soon").font(.headline)
-            Button("Back") { viewModel.backToConnect() }.buttonStyle(.borderedProminent)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
     }
 }
 #endif

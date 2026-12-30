@@ -106,8 +106,9 @@ struct PlozziOSProfileSettingsView: View {
         case .parentalSetup:
             ParentalPINSetupView(
                 onComplete: { pin in
-                    appModel.profiles.setParentalPIN(pin)
+                    guard appModel.profiles.setParentalPIN(pin) else { return false }
                     self.route = nil
+                    return true
                 },
                 onCancel: { self.route = nil }
             )

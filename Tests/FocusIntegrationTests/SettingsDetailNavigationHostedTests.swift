@@ -686,7 +686,7 @@ final class SettingsDetailNavigationHostedTests: XCTestCase {
                     direction: direction
                 ) {
                     if parental {
-                        ParentalPINSetupView(onComplete: { _ in }, onCancel: {})
+                        ParentalPINSetupView(onComplete: { _ in true }, onCancel: {})
                     } else {
                         ProfileLockSetupView(
                             profile: Profile(id: "fixture", name: "Sample profile"),

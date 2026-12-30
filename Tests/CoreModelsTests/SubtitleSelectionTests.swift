@@ -178,83 +178,12 @@ final class SubtitleSelectionTests: XCTestCase {
 }
 
 final class ImageSubtitleRoutingTests: XCTestCase {
-    func testRegularTextIsNotAnEquivalentForSDHBitmap() {
-        var bitmap = imageSub(2, "en")
-        bitmap.isHearingImpaired = true
-        let plain = textSub(3, "en")
-        XCTAssertTrue([plain, bitmap].defaultSubtitleNeedsHybridEngine(
-            mode: .all, preferredLanguage: "en", hearingImpairedPreference: .preferSDH))
-        var accessibleText = textSub(4, "eng")
-        accessibleText.isHearingImpaired = true
-        XCTAssertFalse([bitmap, accessibleText].defaultSubtitleNeedsHybridEngine(
-            mode: .all, preferredLanguage: "en", hearingImpairedPreference: .onlySDH))
-    }
-
-    private func textSub(_ id: Int, _ lang: String?, forced: Bool = false, isDefault: Bool = false) -> MediaTrack {
-        MediaTrack(id: id, kind: .subtitle, displayTitle: lang ?? "Sub", language: lang,
-                   isDefault: isDefault, isForced: forced,
-                   deliverySource: .localFile(
-                       URL(fileURLWithPath: "/tmp/sub/\(id).vtt")
-                   ),
-                   isImageBasedSubtitle: false)
-    }
-    private func imageSub(_ id: Int, _ lang: String?, forced: Bool = false, isDefault: Bool = false) -> MediaTrack {
-        MediaTrack(id: id, kind: .subtitle, displayTitle: lang ?? "PGS", language: lang,
-                   isDefault: isDefault, isForced: forced,
-                   isImageBasedSubtitle: true)
-    }
-
-    func testImageOnlySubtitleNeedsHybrid() {
-        let tracks = [imageSub(2, "en")]
-        XCTAssertTrue(tracks.defaultSubtitleNeedsHybridEngine(mode: .all, preferredLanguage: "en"))
-    }
-
-    func testTextSubtitleStaysNative() {
-        let tracks = [textSub(2, "en")]
-        XCTAssertFalse(tracks.defaultSubtitleNeedsHybridEngine(mode: .all, preferredLanguage: "en"))
-    }
-
-    func testEmbeddedTextSubtitleWithoutDeliveryURLStaysNative() {
-        // Plex serves embedded SRT with no sidecar source, but the
-        // codec is text, so it must NOT be treated as image-based (which would
-        // force the hybrid engine and crash on multichannel → needless transcode).
-        let embedded = MediaTrack(id: 2, kind: .subtitle, displayTitle: "English (SRT)",
-                                  language: "en", isDefault: true, isForced: false,
-                                  isImageBasedSubtitle: false)
-        XCTAssertFalse([embedded].defaultSubtitleNeedsHybridEngine(mode: .all, preferredLanguage: "en"))
-    }
-
-    func testImageSubtitleWithTextEquivalentStaysNative() {
-        // Same language + forced-ness available as text → native can show that.
-        let tracks = [imageSub(2, "en"), textSub(3, "en")]
-        XCTAssertFalse(tracks.defaultSubtitleNeedsHybridEngine(mode: .all, preferredLanguage: "en"))
-    }
-
-    func testImageSubtitleWithDifferentLanguageTextStillNeedsHybrid() {
-        // The user's language is only available as an image sub.
-        let tracks = [imageSub(2, "en"), textSub(3, "fr")]
-        XCTAssertTrue(tracks.defaultSubtitleNeedsHybridEngine(mode: .all, preferredLanguage: "en"))
-    }
-
-    func testNoSubtitleSelectedDoesNotNeedHybrid() {
-        // mode .all, no language match, no default → nothing selected.
-        let tracks = [imageSub(2, "fr"), imageSub(3, "de")]
-        XCTAssertFalse(tracks.defaultSubtitleNeedsHybridEngine(mode: .all, preferredLanguage: "en"))
-    }
-
-    func testForcedImageSubtitleNeedsHybridInForcedOnlyMode() {
-        let tracks = [textSub(2, "en"), imageSub(3, "en", forced: true)]
-        XCTAssertTrue(tracks.defaultSubtitleNeedsHybridEngine(mode: .forcedOnly, preferredLanguage: "en"))
-    }
-
     func testDefaultSubtitleSelectionReturnsChosenTrack() {
-        let tracks = [textSub(2, "fr"), imageSub(3, "en")]
+        let tracks = [
+            MediaTrack(id: 2, kind: .subtitle, displayTitle: "French", language: "fr"),
+            MediaTrack(id: 3, kind: .subtitle, displayTitle: "English", language: "en", isImageBasedSubtitle: true)
+        ]
         XCTAssertEqual(tracks.defaultSubtitleSelection(mode: .all, preferredLanguage: "en")?.id, 3)
-    }
-
-    func testEmptyTracksDoNotNeedHybrid() {
-        let tracks: [MediaTrack] = []
-        XCTAssertFalse(tracks.defaultSubtitleNeedsHybridEngine(mode: .all, preferredLanguage: "en"))
     }
 }
 

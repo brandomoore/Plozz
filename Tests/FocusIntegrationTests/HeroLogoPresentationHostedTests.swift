@@ -13,6 +13,98 @@ import XCTest
 
 @MainActor
 final class HeroLogoPresentationHostedTests: XCTestCase {
+    func testDelayedCatalogLogoCannotReplaceAnUpgradedServerWordmark() async throws {
+        let catalog = try seedLogo(size: CGSize(width: 100, height: 100))
+        let server = try seedLogo(size: CGSize(width: 600, height: 100))
+        let delayed = LookupProbe()
+        let coordinator = HeroForegroundCoordinator()
+        let foreground = HeroForegroundUIView(frame: CGRect(x: 0, y: 0, width: 1500, height: 480))
+        coordinator.view = foreground
+        defer {
+            delayed.release()
+            coordinator.cancelLoads()
+            foreground.stopContinuousUpdates()
+            removeSeededLogo(catalog)
+            removeSeededLogo(server)
+        }
+        func apply(focused: Bool) {
+            let model = HeroForegroundModel(
+                itemID: "movie", title: "Movie", logoURL: nil, metadataText: nil, ratingBadgeText: nil,
+                scheduleLine: nil, overview: nil, ratings: [], familyGuidanceAge: nil, pills: [],
+                selectedIndex: 0, heroFocused: focused, dots: nil
+            )
+            coordinator.prepare([], current: model)
+            coordinator.apply(model, metadataVisible: true)
+        }
+        var showing = MediaItem(id: "movie", title: "Movie", kind: .movie, backdropURL: catalog)
+        showing.watchlistAliasID = MediaAliasID()
+        showing.artworkSelections = [.init(placement: .logo, references: [.remote(catalog)])]
+        coordinator.logoReferences["movie"] = showing.artworkReferences(for: .logo)
+        coordinator.logoFallbacks["movie"] = { await delayed.resolve(catalog, waitsForRelease: true) }
+        apply(focused: false)
+        try await waitUntil { delayed.calls == 1 }
+        var fresh = showing
+        fresh.artworkSelections = []
+        fresh.preferWatchlistArtwork(poster: nil, backdrop: fresh.backdropURL, logo: server, accountID: "server")
+        let upgraded = try XCTUnwrap(HeroLiveMerge.merge(
+            showing: [showing], fresh: [fresh], limit: 1, preservesLineup: true
+        ).items.first)
+        coordinator.logoReferences["movie"] = upgraded.artworkReferences(for: .logo)
+        coordinator.logoFallbacks["movie"] = nil
+        apply(focused: false)
+        let imageView = try XCTUnwrap(foreground.subviews.compactMap { $0 as? UIImageView }.first)
+        try await waitUntil { imageView.image != nil }
+        delayed.release()
+        try await waitUntil { delayed.completed }
+        let image = try XCTUnwrap(imageView.image)
+        XCTAssertGreaterThan(image.size.width, image.size.height * 4)
+        apply(focused: true)
+        XCTAssertTrue(imageView.image?.cgImage === image.cgImage)
+        XCTAssertEqual(imageView.alpha, 1)
+    }
+
+    func testLoadedLogoStaysUntilBetterArtworkIsReady() async throws {
+        let first = try seedLogo(size: CGSize(width: 100, height: 100))
+        let better = try seedLogo(size: CGSize(width: 600, height: 100))
+        let delayed = LookupProbe()
+        let coordinator = HeroForegroundCoordinator()
+        let foreground = HeroForegroundUIView(frame: CGRect(x: 0, y: 0, width: 1500, height: 480))
+        coordinator.view = foreground
+        defer {
+            delayed.release()
+            coordinator.cancelLoads()
+            foreground.stopContinuousUpdates()
+            removeSeededLogo(first)
+            removeSeededLogo(better)
+        }
+        func apply(_ overview: String) {
+            let model = HeroForegroundModel(
+                itemID: "movie", title: "Movie", logoURL: nil, metadataText: nil, ratingBadgeText: nil,
+                scheduleLine: nil, overview: overview, ratings: [], familyGuidanceAge: nil, pills: [],
+                selectedIndex: 0, heroFocused: false, dots: nil
+            )
+            coordinator.prepare([], current: model)
+            coordinator.apply(model, metadataVisible: true)
+        }
+        coordinator.logoReferences["movie"] = [.remote(first)]
+        apply("Before")
+        let imageView = try XCTUnwrap(foreground.subviews.compactMap { $0 as? UIImageView }.first)
+        try await waitUntil { imageView.image != nil }
+        let shown = imageView.image?.cgImage
+
+        coordinator.logoReferences["movie"] = []
+        coordinator.logoFallbacks["movie"] = { await delayed.resolve(better, waitsForRelease: true) }
+        apply("After")
+        try await waitUntil { delayed.calls == 1 }
+        XCTAssertTrue(imageView.image?.cgImage === shown, "The logo must not flash back to text")
+        XCTAssertFalse(imageView.isHidden)
+
+        delayed.release()
+        try await waitUntil { imageView.image?.cgImage !== shown }
+        let image = try XCTUnwrap(imageView.image)
+        XCTAssertGreaterThan(image.size.width, image.size.height * 4)
+    }
+
     func testShowcaseDisplaysServerSeriesSynopsisWithEpisodeSpoilersEnabled() async throws {
         let fixture = try await makeFixture()
         defer { fixture.close() }

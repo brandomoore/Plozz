@@ -821,10 +821,6 @@ public struct MediaRowView: View {
                         coveredFocusID = activity.focusEngaged ? activity.lastFocusedID : nil
                         pendingEntryHandoff = false
                     }
-                    .onChange(of: items.count) { old, new in
-                    }
-                    .onChange(of: itemIDSet) { _, _ in
-                    }
                     .onChange(of: focusResetToken) { _, _ in
                         if activity.focusEngaged { activity.focusEngaged = false }
                         activity.syncEntryTarget()

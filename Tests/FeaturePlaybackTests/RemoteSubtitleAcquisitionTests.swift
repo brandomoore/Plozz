@@ -23,7 +23,7 @@ private actor FakeSubtitleProvider: MediaProvider, CapabilityReporting {
 
     private let searchResults: [RemoteSubtitle]
     /// Tracks the server exposes only *after* a successful download.
-    private let tracksAfterDownload: [MediaTrack]
+    private var trackSnapshots: [[MediaTrack]]
     private(set) var searchCallCount = 0
     private(set) var downloadedIDs: [String] = []
     private var didDownload = false
@@ -38,7 +38,7 @@ private actor FakeSubtitleProvider: MediaProvider, CapabilityReporting {
     init(
         capabilities: ProviderCapability = [.video, .remoteSubtitles],
         searchResults: [RemoteSubtitle] = [],
-        tracksAfterDownload: [MediaTrack] = [],
+        trackSnapshots: [[MediaTrack]] = [],
         receiptTrack: MediaTrack? = nil,
         requiredContext: RemoteSubtitleContext? = nil,
         holdDownload: Bool = false,
@@ -46,7 +46,7 @@ private actor FakeSubtitleProvider: MediaProvider, CapabilityReporting {
     ) {
         self.capabilities = capabilities
         self.searchResults = searchResults
-        self.tracksAfterDownload = tracksAfterDownload
+        self.trackSnapshots = trackSnapshots
         self.receiptTrack = receiptTrack
         self.requiredContext = requiredContext
         self.holdDownload = holdDownload
@@ -63,7 +63,9 @@ private actor FakeSubtitleProvider: MediaProvider, CapabilityReporting {
         didDownload = true
     }
     func subtitleTracks(forItemID itemID: String) async throws -> [MediaTrack] {
-        didDownload ? tracksAfterDownload : []
+        guard didDownload else { return [] }
+        if trackSnapshots.count > 1 { return trackSnapshots.removeFirst() }
+        return trackSnapshots.first ?? []
     }
 
     func remoteSubtitleSearch(context: RemoteSubtitleContext, language: String, preference: SubtitleSearchPreference) async throws -> [RemoteSubtitle] {
@@ -423,7 +425,7 @@ final class RemoteSubtitleAcquisitionTests: XCTestCase {
 
     func testDownloadHotLoadsSelectsAndReportsAdded() async {
         let sidecar = textSidecar(id: 42, language: "eng")
-        let provider = FakeSubtitleProvider(tracksAfterDownload: [sidecar])
+        let provider = FakeSubtitleProvider(trackSnapshots: [[sidecar]])
         let host = SpyAcquisitionHost()
         let acq = makeAcquisition(provider: provider, host: host)
 
@@ -439,9 +441,50 @@ final class RemoteSubtitleAcquisitionTests: XCTestCase {
         XCTAssertEqual(downloaded, ["dl1"])
     }
 
+    func testDownloadWaitsForRequestedLanguageBeforeSelecting() async {
+        let spanish = textSidecar(id: 41, language: "es")
+        let english = textSidecar(id: 42, language: "en")
+        for first in [spanish, textSidecar(id: 43, language: nil)] {
+            let provider = FakeSubtitleProvider(trackSnapshots: [[first], [first, english]])
+            let host = SpyAcquisitionHost()
+            let acq = makeAcquisition(provider: provider, host: host)
+
+            acq.download(RemoteSubtitle(id: "dl1", name: "English", language: "eng"), preference: .default)
+            await waitUntil { host.downloadStates.last == .added }
+
+            XCTAssertEqual(host.hotLoaded.map(\.track.id), [english.id])
+            XCTAssertEqual(host.selected.map(\.id), [host.hotLoadReturnID])
+        }
+    }
+
+    func testDownloadFallsBackOnlyToUntaggedTrackWhenRequestedLanguageNeverArrives() async {
+        let untagged = textSidecar(id: 40, language: nil)
+        let provider = FakeSubtitleProvider(trackSnapshots: [[untagged, textSidecar(id: 41, language: "es")]])
+        let host = SpyAcquisitionHost()
+        let acq = makeAcquisition(provider: provider, host: host)
+
+        acq.download(RemoteSubtitle(id: "dl1", name: "English", language: "eng"), preference: .default)
+        await waitUntil { host.downloadStates.last == .added }
+
+        XCTAssertEqual(host.hotLoaded.map(\.track.id), [untagged.id])
+        XCTAssertEqual(host.selected.map(\.id), [host.hotLoadReturnID])
+    }
+
+    func testDownloadDoesNotSelectMismatchedLanguage() async {
+        let provider = FakeSubtitleProvider(trackSnapshots: [[textSidecar(id: 41, language: "es")]])
+        let host = SpyAcquisitionHost()
+        let acq = makeAcquisition(provider: provider, host: host)
+
+        acq.download(RemoteSubtitle(id: "dl1", name: "English", language: "eng"), preference: .default)
+        await waitUntil { host.downloadStates.last == .added }
+
+        XCTAssertTrue(host.hotLoaded.isEmpty)
+        XCTAssertTrue(host.selected.isEmpty)
+    }
+
     func testDownloadWithNoNewTrackStillReportsAddedAndDoesNotSelect() async {
         // Server never surfaces a new sidecar → poll returns nil.
-        let provider = FakeSubtitleProvider(tracksAfterDownload: [])
+        let provider = FakeSubtitleProvider()
         let host = SpyAcquisitionHost()
         let acq = makeAcquisition(provider: provider, host: host)
 
@@ -530,7 +573,7 @@ final class RemoteSubtitleAcquisitionTests: XCTestCase {
         let sidecar = textSidecar(id: 7, language: "eng")
         let provider = FakeSubtitleProvider(
             searchResults: [RemoteSubtitle(id: "auto1", name: "English.srt", language: "eng")],
-            tracksAfterDownload: [sidecar]
+            trackSnapshots: [[sidecar]]
         )
         let host = SpyAcquisitionHost()
         host.primaryOff = true
@@ -550,7 +593,7 @@ final class RemoteSubtitleAcquisitionTests: XCTestCase {
         let sidecar = textSidecar(id: 7, language: "eng")
         let provider = FakeSubtitleProvider(
             searchResults: [RemoteSubtitle(id: "auto1", name: "English.srt", language: "eng")],
-            tracksAfterDownload: [sidecar]
+            trackSnapshots: [[sidecar]]
         )
         let host = SpyAcquisitionHost()
         host.primaryOff = false
@@ -580,7 +623,7 @@ final class RemoteSubtitleAcquisitionTests: XCTestCase {
         // Only a non-matching-language result exists → requireLanguageMatch drops it.
         let provider = FakeSubtitleProvider(
             searchResults: [RemoteSubtitle(id: "auto1", name: "Spanish.srt", language: "spa")],
-            tracksAfterDownload: [textSidecar(id: 7, language: "spa")]
+            trackSnapshots: [[textSidecar(id: 7, language: "spa")]]
         )
         let host = SpyAcquisitionHost()
         let acq = makeAcquisition(provider: provider, host: host)

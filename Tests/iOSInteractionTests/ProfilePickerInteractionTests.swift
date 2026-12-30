@@ -54,6 +54,24 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertFalse(app.navigationBars.buttons["BackButton"].exists)
     }
 
+    func testReselectingCurrentSymbolDismissesBrowseAll() {
+        launch()
+        app.buttons["profile-picker-options"].tap()
+        app.buttons["profile-picker-edit"].tap()
+        app.buttons["Alex"].tap()
+        app.buttons["profile.appearance"].tap()
+        let browse = app.buttons["Browse all symbols"]
+        XCTAssertTrue(browse.waitForExistence(timeout: 3))
+        browse.tap()
+        let sheet = app.navigationBars["Symbols"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 3))
+        let current = app.buttons["Person"].firstMatch
+        XCTAssertTrue(current.isSelected)
+        current.tap()
+        XCTAssertTrue(sheet.wait(for: \.exists, toEqual: false, timeout: 3))
+        XCTAssertTrue(browse.wait(for: \.isHittable, toEqual: true, timeout: 3))
+    }
+
     func testAdultAndKidsCreationRemainSeparateEntryPoints() {
         for title in ["Add Profile", "Add Kids Profile"] {
             launch()

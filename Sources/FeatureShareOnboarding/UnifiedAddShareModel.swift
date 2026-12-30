@@ -105,7 +105,6 @@ public final class UnifiedAddShareModel {
         case connect
         case verifyTrust(sha256: Data)
         case pickLocation
-        case comingSoon(MediaShareTransportKind)
     }
 
     public enum AuthMode: Equatable { case usernamePassword, token }
@@ -531,10 +530,6 @@ public final class UnifiedAddShareModel {
         let port = effectivePort(for: kind, rawAddress: address)
 
         guard let descriptor = descriptor(kind) else { return }
-        guard descriptor.isImplemented else {
-            step = .comingSoon(kind)
-            return
-        }
         resolvedHost = host
         resolvedPort = port
         switch kind {

@@ -81,6 +81,7 @@ enum NFSProcedures {
     ) async throws -> [NFSDirectoryEntry] {
         var entries: [NFSDirectoryEntry] = []
         var cookie: UInt64 = 0
+        var seenCookies: Set<UInt64> = [cookie]
         var cookieVerf = Data(count: 8)
         let dirCount = min(maxCount / 2, 32_768)
 
@@ -103,8 +104,7 @@ enum NFSProcedures {
             _ = try decoder.decodePostOpAttributes()          // dir_attributes
             cookieVerf = try decoder.decodeFixedOpaque(8)      // cookieverf3
 
-            var lastCookie = cookie
-            var sawEntry = false
+            var lastCookie: UInt64?
             var follows = try decoder.decodeBool()
             while follows {
                 let fileID = try decoder.decodeUInt64()
@@ -126,15 +126,16 @@ enum NFSProcedures {
                     }
                 }
                 lastCookie = entryCookie
-                sawEntry = true
                 follows = try decoder.decodeBool()
             }
             let eof = try decoder.decodeBool()
-            if eof { break }
-            guard sawEntry, lastCookie != cookie else { break }
+            if eof { return entries }
+            guard let lastCookie, seenCookies.insert(lastCookie).inserted else {
+                throw NFSError.malformedResponse
+            }
             cookie = lastCookie
         }
-        return entries
+        throw NFSError.malformedResponse
     }
 
     private static func throwIfNotOK(_ decoder: inout XDRDecoder) throws {
