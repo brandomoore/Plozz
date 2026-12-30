@@ -1225,6 +1225,11 @@ public final class NativeVideoEngine: VideoEngine {
         probedSourceFacts = nil
         subtitleLoader = nil
         streamingInitializationLoader = nil
+        // iOS 27 shows black for the next player if the item loses its subtitle
+        // output while this layer is still attached.
+        #if canImport(UIKit)
+        videoOutputView?.player = nil
+        #endif
         nativeSubtitleOutput?.detach()
         nativeSubtitleOutput = nil
         if let endOfPlaybackObserver {
@@ -1232,9 +1237,6 @@ public final class NativeVideoEngine: VideoEngine {
         }
         endOfPlaybackObserver = nil
         removeTimeObserver()
-        #if canImport(UIKit)
-        videoOutputView?.player = nil
-        #endif
         player?.pause()
         player?.currentItem?.cancelPendingSeeks()
         player?.currentItem?.asset.cancelLoading()
