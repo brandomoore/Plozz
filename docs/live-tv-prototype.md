@@ -136,10 +136,6 @@ explicit work and discard its presentation state.
 Source setup explains that viewers must have authorization for their channels
 and that Plozz does not provide TV content or channel subscriptions.
 
-For past failures, attempted repairs and related tests, see the short
-[IPTV troubleshooting history](iptv-history.md). It is historical context,
-not a specification.
-
 ## Channel-name presentation
 
 Settings > Live TV > **Clean channel names** is on by default and scoped to
@@ -171,11 +167,6 @@ regional feeds, numbers, timeshifts, ambiguous acronyms, and untouched custom na
 
 [name-iptvnator]: https://github.com/4gray/iptvnator/blob/ff90ccb9402cfd53fdc4cbd2dfbbc6d0ede356de/libs/shared/m3u-utils/src/lib/strip-country-prefix.util.ts
 [name-lume]: https://github.com/bilipp/Lume/blob/7b1d324b0ae339a0a77099e9a7b4a54831affb63/Lume/Services/Player/ChannelQuality.swift
-
-For the reliability-first hardening priorities and explicitly deferred feature
-gaps, see [Live TV reliability](live-tv-reliability.md). It records finite
-provider cooldowns, safe connection-limit errors, controlled rolling-playback
-results, and remaining real-provider/long-session coverage gaps.
 
 ## Diagnosing disappearing sources
 
@@ -994,9 +985,7 @@ storage, with hashes and independent exact-ID schedule references. The opt-in
 and a controlled single-connection transport; ordinary tests do not download
 guides. A separate `PLOZZ_LIVE_GUIDE_PROBE=1` opt-in exercises the public endpoints
 through the production downloader and full station-index parser. Neither route
-opens a stream or establishes commercial-provider limits. See
-[the comparison evidence](live-tv-reliability.md#refresh-coordination-and-real-guide-evidence)
-for the measured sample and remaining limitations.
+opens a stream or establishes commercial-provider limits.
 
 Playlist and imported-file accounts without an explicit or playlist-declared
 guide immediately report no guide capability. Both platforms show "No program

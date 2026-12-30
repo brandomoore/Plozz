@@ -16,8 +16,9 @@ configuration and credentials out of committed guidance.
   [mirrored media reader](docs/discord-bridge.md#reading-mirrored-screenshots).
   Retrieve the original recording and choose the analysis method that best
   fits the report and available tools. Preview frames are optional.
-- For Live TV changes, consult the [IPTV history](docs/iptv-history.md) for
-  historical context, not a specification.
+- Trust code over comments and docs. If they disagree, fix or delete the text.
+  Git keeps the history: don't add change logs, old behavior, dated test
+  results or finished proposals to comments or docs.
 - Keep changes focused on the requested behavior. Reuse existing helpers,
   ownership boundaries, naming, and error handling instead of creating a
   parallel implementation. A page or rail that loads content after its header

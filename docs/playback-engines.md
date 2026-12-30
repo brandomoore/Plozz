@@ -774,9 +774,6 @@ ffmpeg -i chapters.mp4 -map 0:v -map_chapters -1 -c copy -movflags +faststart no
 
 ## IPTV live streams
 
-The [IPTV troubleshooting history](iptv-history.md) links earlier routing,
-redirect and cancellation repairs, including approaches that later changed.
-
 IPTV playlist URLs can declare live output as `ts` or `m3u8` while publishing
 extensionless channel URLs. The provider carries that declaration into its
 encrypted loopback URL without changing the upstream address or opening an
@@ -1761,19 +1758,3 @@ documented in **[airplay-audio-recovery.md](./airplay-audio-recovery.md)**.
 - Plozzigen adapter: `Sources/EnginePlozzigen/PlozzigenVideoEngine.swift`
 - Engine factory: `Sources/FeaturePlayback/EngineFactory.swift`
 - AetherEngine dependency: `Package.swift` → `brandomoore/AetherEngine` (patched upstream fork)
-
-## History
-
-Plozzigen replaced a custom local-remux engine (CRemuxCore + cue-table approach)
-that suffered from audio/video desync, fragile resume behavior, and inability to
-handle Plex content correctly. The prior engine's experimental branches are
-preserved under `preserve/remux-*` git tags for reference but are not used.
-
-AetherEngine was adopted because it solves the exact same problem (MKV → AVPlayer
-with Dolby Vision, spatial audio and seeking) with a battle-tested pipeline. Plozz wraps it via
-the `PlozzigenVideoEngine` adapter conforming to the `VideoEngine` protocol.
-
-An earlier libmpv-backed `EngineMPV` engine (routed via `.hybrid`) was also
-retired once Plozzigen covered the on-device decode path. Its source, build
-scripts, and staged xcframeworks were removed; it's fully recoverable at the
-`archive/mpv-engine` git tag.

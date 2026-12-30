@@ -372,4 +372,3 @@ Already identified, owned, unsupported, and personal-media items skip this work.
 - `MetadataProviderConfig.swift` — how the optional TMDb tier is wired.
 - `ContentClassification.swift` — the anime / movie / tvShow / music
   decision.
-- `docs/METADATA_ARCHITECTURE.md` — the full architectural story.

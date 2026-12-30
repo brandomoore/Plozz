@@ -362,7 +362,6 @@ stay thin. Start with the relevant owner:
 | Downloads and Top Shelf | [MediaDownloads](../Sources/MediaDownloads/README.md), [TopShelfKit](../Sources/TopShelfKit/README.md) |
 
 Keep cross-view/platform state in core or runtime modules, not app shells.
-See the [architecture roadmap](../docs/architecture-roadmap.md) for proposed work.
 
 ## Coding norms
 
