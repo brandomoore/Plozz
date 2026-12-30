@@ -50,7 +50,7 @@ varies by device and build.
 | [Movie & Show Details](movie-and-show-details.md) | Explore episodes, ratings, guidance, trailers and extras. Discover related titles or open a cast member's page to see their other work |
 | [Seerr Requests](seerr-requests.md) | Connect Seerr to request missing movies, shows or seasons and follow their status |
 | Upcoming | Find scheduled episodes and distinguish previews from playable copies |
-| [Watchlist](watchlist.md) | Save titles for later, browse the Home row or sort and filter the full Watchlist page in navigation |
+| [Watchlist](watchlist.md) | Save movies and shows, combine connected lists, browse on Home or sort and filter the full list |
 | [Watch History](watch-history.md) | Resume, mark watched or unwatched and choose server or tracker history |
 | [MDBList](mdblist.md) | Follow lists on Home, compare more scores on movie and show pages, rate titles or sync your Watchlist |
 | Trackers & ratings | Choose what to track, rate or import in **Settings → Trackers**. Video: Trakt, Simkl, WeTrakr, [MDBList](mdblist.md) and PublicMetaDB. Anime: AniList and MyAnimeList. Music: Last.fm |
