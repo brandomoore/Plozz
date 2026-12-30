@@ -7,7 +7,7 @@ your TV and phone but choose a different card size on each.
 ## Sub-features
 
 - `sync-profiles` Keep profiles, selected sources, [Watchlist](watchlist.md) and personal settings like Home layout, theme and playback preferences in sync.
-- `sync-local` Keep a different display size, navigation style or season picker for the same viewer on different devices.
+- `sync-local` Keep a different display size, navigation style or season picker for the same profile on different devices.
 - `sync-connections` Restore supported sign-ins with permission and reconnect servers that still need a login.
 - `sync-setup` Send setup directly to another device without turning on ongoing iCloud Sync.
 - `sync-recovery` Check sync status, retry a sync or recover from the cloud copy.
@@ -22,19 +22,19 @@ won't open, check **Servers to Set Up** and the active profile's sources.
 ## Driving it with Plozz
 
 Preconditions: Use two devices in a dedicated iCloud test household,
-with sync on, the same Plozz viewer selected and a second viewer for comparison.
+with sync on, the same Plozz profile selected and a second profile for comparison.
 
 Set different [display sizes](appearance.md) on the two devices. Change
-the first viewer's [subtitle color](subtitles.md) on one device and use
+the first profile's [subtitle color](subtitles.md) on one device and use
 **Sync Now**. Check the subtitle preview on the other device. Only that
-viewer's color should change, not the second viewer's color or either
+profile's color should change, not the second profile's color or either
 display size. Restore the color from the second device, confirm it travels
 back and restore both display sizes.
 
 ## Gotchas
 
 - A restored profile isn't an unlocked session. A server name can arrive
-  before its sign-in. Check that the intended viewer can open a library.
+  before its sign-in. Check that the intended profile can open a library.
 - Some settings are shared on one device, such as **Prefer lossless audio**.
   Others, like display size, are personal but stay on that device. See the
   [transferable profile settings](../../Sources/CoreModels/ProfileSettingsSnapshot.swift).

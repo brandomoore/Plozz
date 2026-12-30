@@ -6,11 +6,8 @@ import CoreUI
 
 /// tvOS profile picker — the "Who's watching?" screen.
 ///
-/// Selection-only. Tapping a tile activates that profile; there is no Edit
-/// mode and no per-tile account toggles. Profile editing lives in Settings →
-/// Profile after selection. An "Add Profile" tile is shown only when the
-/// caller passes a non-nil `onAddProfile` (i.e. from Settings → "Manage
-/// Profiles"); the launch picker hides it.
+/// The shell supplies Add and Edit actions when profile management is allowed.
+/// Editing a profile is separate from selecting it for sign-in.
 public struct ProfilePickerView: View {
     public static var avatarSize: CGFloat { ProfilePickerLayout.avatarSize }
     public static var nameFont: Font { ProfilePickerLayout.nameFont }

@@ -5,9 +5,9 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
 
 ## Responsibility
 
-- `ProfilePickerView` — the launch / "Switch Profile" picker. Shows the
-  household's profile tiles (avatar + name), focusable, with an "add
-  profile" tile that opens the editor. `AppShell.ProfileSelectionView`
+- `ProfilePickerView` — the launch / "Switch Profile" picker. When management
+  is allowed, it offers Add Profile, Add Kids Profile and an Edit button
+  below the focused profile. `AppShell.ProfileSelectionView`
   hosts this for both the launch flow and Settings → Switch Profile.
   Its upper-right Settings cog uses the shared native glass button, including
   the reduced-transparency fallback. A full-width focus section lets Up from

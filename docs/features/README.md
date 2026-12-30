@@ -25,9 +25,9 @@ varies by device and build.
 
 | Feature | What people do |
 | --- | --- |
-| [Profiles](profiles.md) | Choose a viewer, link server users and protect access. Apple TV remembers each system user's Plozz profile selection |
+| [Profiles](profiles.md) | Create, edit and switch Plozz profiles, link server users and protect access. Each Apple TV user can have a different profile selected |
 | [Sync & Recovery](sync-and-recovery.md) | Keep profiles and most personal settings in sync through iCloud, set up another device or reconnect a missing account |
-| Settings | Find controls and manage preferences for the current viewer or household |
+| Settings | Find controls and manage preferences for the current profile or household |
 | [Navigation](navigation.md) | Switch pages, choose a navigation style and arrange or rename shortcuts |
 | [Appearance](appearance.md) | Choose a theme, customize card style, size and progress, adjust Apple TV focus or change labels by screen |
 | [Metadata, Artwork & Logos](artwork-and-logos.md) | Choose and reorder metadata providers, use just your library or pick which artwork to prefer in each view |

@@ -6,19 +6,29 @@ Plozz profile on different devices without sharing every device setting.
 
 ## Sub-features
 
-- `profiles-viewer` Create a Plozz profile, choose a name and avatar, and switch viewers without losing your setup.
+- `profiles-create` Add a Plozz profile or a Kids profile.
+- `profiles-edit` Change a profile's name, avatar or color without switching to it.
+- `profiles-switch` Switch profiles to use a different Home screen, library selection and preferences.
 - `profiles-apple-tv` Share the household's Plozz profiles. Each Apple TV user can remember a different selection from that list.
-- `profiles-sources` Choose accounts and libraries for each viewer. One Plozz profile can use a Plex Home user on one server and a Jellyfin or Emby login on another.
-- `profiles-access` Lock a profile, set up a Kids profile or protect household changes with a parental PIN.
+- `profiles-sources` Choose accounts and libraries for each profile. One Plozz profile can use a Plex Home user on one server and a Jellyfin or Emby login on another.
+- `profiles-access` Lock a profile or protect household changes with a parental PIN.
 - `profiles-preferences` Personalize Home, [navigation](navigation.md), [appearance](appearance.md) and playback. [Sync & Recovery](sync-and-recovery.md) explains what follows you to another device.
 
 ## How to get to it (user POV)
 
-- **Apple TV:** Switch the Apple TV user in Control Center, then open Plozz.
-  At **Who's watching?**, choose a Plozz profile. Use **Settings → Switch
-  Profile** to change viewers without switching Apple TV users.
-- **iPhone and iPad:** Open **Settings → Profiles** to choose or edit a viewer.
-- **Mac:** Use the sidebar profile menu to switch viewers or **Manage Profiles**
+On Apple TV, iPhone and iPad, the profile switcher (**Who's watching?**)
+lets you choose a profile, edit one or create one with **Add Profile**
+or **Add Kids Profile**.
+
+- **Apple TV:** Focus a profile, then press Down to **Edit**. Choose
+  **Appearance** to change its name, avatar or color. In **Settings**, use
+  **Edit** for the active profile or **Switch Profile** to reopen the switcher.
+  Switching the Apple TV user in Control Center is separate.
+- **iPhone and iPad:** Touch and hold a profile and choose **Edit Profile**,
+  or choose **More (…) → Edit Profiles** and tap a profile. You can also
+  manage profiles in **Settings → Profiles**.
+- **Mac:** Open the sidebar profile menu to switch profiles, add one or
+  choose **Edit Profile** for the active profile. Use **Manage Profiles**
   to change account access.
 - **Server users:** On Apple TV, iPhone and iPad, open **Settings → Sources**,
   choose the server and check **Watching as**. Choose a Plex Home user for
@@ -30,15 +40,20 @@ Preconditions: Use two [test profiles](README.md#live-test-setup) with
 distinguishable Home layouts and library access. Link one to a protected
 Plex Home user. Turn off **Automatically Sign In** for the picker check.
 
-Choose the protected viewer and cancel at **Plex PIN**. Expect the picker,
-not that viewer's Home. Select again, complete the required checks and
-verify the viewer, server user and available libraries. Switch back and
-check that the first viewer's Home returns.
+On Apple TV, iPhone or iPad, open the switcher from an active profile.
+Rename the other profile, then return to Home. The original profile's
+Home should still be active. Reopen the switcher, check that only the
+other name changed and restore it.
+
+Choose the protected profile and cancel at **Plex PIN**. Expect the switcher,
+not the protected Home. Select again, complete the required checks and
+verify the profile, server user and available libraries. Switch back and
+check that the first profile's Home returns.
 
 On an Apple TV with two system users, choose a different Plozz profile
 under each. Switch back in Control Center and relaunch Plozz. The first
 user's last selection should have focus, not the other user's. Confirm
-that a locked viewer still requires authorization.
+that a locked profile still requires authorization.
 
 The [remote fixture](../../.github/skills/plozz-verification/tv.md#focushost)
 checks the two PIN prompts and cancellation, not a system-user switch.
@@ -50,6 +65,8 @@ tools/xcbuild.sh tvos -scheme PlozzHomeFixtureTests test \
 
 ## Gotchas
 
+- When parental controls restrict profile management, the switcher hides
+  Add and Edit. A locked profile can require a PIN before editing.
 - Remembering a selection isn't permission to open it. **Automatically
   Sign In** can restore a trusted session on this device. A Plozz lock and
   a Plex PIN can both apply.
@@ -60,4 +77,4 @@ tools/xcbuild.sh tvos -scheme PlozzHomeFixtureTests test \
   autoplay on, check that no trailer lookup starts behind it; silence alone
   isn't proof. After dismissal, check that startup passes the logo and
   the remote moves focus. [Top Shelf](../../Sources/TopShelfKit/README.md#apple-tv-profile-switching)
-  can still show the last viewer used in Plozz.
+  can still show the last profile used in Plozz.
