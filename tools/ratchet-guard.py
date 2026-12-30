@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Keep known problems from spreading: each count may fall but never rise.
+
+Limits live in tools/ratchet-limits.json. After removing some, run with --update to
+lower them. Raising a limit by hand needs a reason in the commit message.
+"""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+LIMITS = ROOT / "tools/ratchet-limits.json"
+APP = ("Sources/", "App/", "Widgets/", "TopShelf/")
+
+SWIFT_RULES = {
+    "AnyView": (r"\bAnyView\(", "Use a concrete view or @ViewBuilder."),
+    "screen-bounds": (r"UIScreen\.main\.bounds", "Measure the container; windows can be smaller than the screen."),
+    "force-try": (r"\btry!", "Handle the error."),
+    "legacy-observation": (r"\bObservableObject\b|@Published\b", "Use @Observable."),
+    "fixed-font-size": (r"\.font\(\.system\(size:", "Use a semantic text style or PlozzTypography."),
+    "delayed-dispatch": (r"\basyncAfter\(", "Wait for the real event, not a guess at its duration."),
+    "system-blue": (r"\.tint\(\.blue\)|\bColor\.blue\b|\.accentColor\b", "Use Plozz's theme-aware control tint."),
+    "one-value-onChange": (r"\.onChange\(of: [^)]*\) \{ \w+ in", "Use the two-value or no-value form."),
+    "test-detection": (r"XCTestConfigurationFilePath", "Inject the behavior instead of detecting tests."),
+    "print": (r"^\s*print\(", "Use PlozzLog, which keeps secrets out."),
+}
+FIXES = {name: fix for name, (_, fix) in SWIFT_RULES.items()} | {
+    "long-comment": "Keep comments to three lines. State only what the code can't show.",
+    "source-text-test": "Test what the app does, not what its source says.",
+    "long-doc": "Keep docs under 300 lines. Delete what the code, feature map or tests already say.",
+}
+
+
+def strip_comment(line):
+    return "" if line.lstrip().startswith("//") else line
+
+
+def count(files):
+    """Return {rule: Counter(file)} for a {name: text} mapping."""
+    found = {rule: Counter() for rule in FIXES}
+    for name, text in files.items():
+        lines = text.splitlines()
+        if name.endswith(".md"):
+            if len(lines) > 300 and name.startswith(("docs/", "Sources/", "Tests/", ".github/", "tools/")):
+                found["long-doc"][name] += 1
+            continue
+        if name.startswith("tools/tests/"):
+            if re.search(r"\.swift\"?\)\.read_text\(", text):
+                found["source-text-test"][name] += 1
+            continue
+        if not name.endswith(".swift") or not name.startswith(APP):
+            continue
+        for rule, (pattern, _) in SWIFT_RULES.items():
+            total = sum(len(re.findall(pattern, strip_comment(line))) for line in lines)
+            if total:
+                found[rule][name] += total
+        run = 0
+        for line in [*lines, ""]:
+            if line.lstrip().startswith("//"):
+                run += 1
+                continue
+            if run > 3:
+                found["long-comment"][name] += 1
+            run = 0
+    return found
+
+
+def tracked():
+    output = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True).stdout.decode()
+    names = [name for name in output.split("\0") if name.endswith((".swift", ".md", ".py"))]
+    return {name: (ROOT / name).read_text(errors="replace") for name in names if (ROOT / name).is_file()}
+
+
+def compare(found, limits):
+    """Return (problems, lower limits) where every rule must have a limit."""
+    problems, lowered = [], {}
+    for rule, files in found.items():
+        total, limit = sum(files.values()), limits.get(rule, 0)
+        if total > limit:
+            top = ", ".join(f"{name} ({number})" for name, number in files.most_common(3))
+            problems.append(f"{rule}: {total}, limit {limit}. {FIXES[rule]} Most in: {top}")
+        lowered[rule] = min(total, limit)
+    return problems, lowered
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--update", action="store_true", help="lower limits to the current counts")
+    parser.add_argument("--list", metavar="RULE", choices=sorted(FIXES), help="show where a rule matches")
+    arguments = parser.parse_args()
+    found = count(tracked())
+    if arguments.list:
+        for name, number in found[arguments.list].most_common():
+            print(f"{number:4} {name}")
+        return 0
+    limits = json.loads(LIMITS.read_text())
+    problems, lowered = compare(found, limits)
+    for problem in problems:
+        print(problem)
+    if problems:
+        return 1
+    if arguments.update and lowered != limits:
+        LIMITS.write_text(json.dumps(lowered, indent=2) + "\n")
+        print("Lowered the limits.")
+    elif lowered != limits:
+        better = ", ".join(rule for rule in lowered if lowered[rule] < limits.get(rule, 0))
+        print(f"Ratchet OK. Improved: {better}. Run with --update to keep it.")
+    else:
+        print("Ratchet OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -165,10 +165,7 @@ final class Analyzer: SyntaxVisitor {
         // care why the string was missed, only that it is not there.
         //
         // It exists because `copy-typed-as-string` can be silenced by an
-        // `l10n:content` marker, and a marker can be wrong. `HomeRowsGroupCard`
-        // was typed `String` and marked "library name from the server" — true for
-        // one of its three callers. The other two passed our own copy, which
-        // rendered verbatim and was invisible to the catalog and to this tool.
+        // `l10n:content` marker, and a marker can be wrong for some callers.
         if isAudited, !catalogKeys.isEmpty, !isMarkedContent(node) {
             let isCopySink = config.appCopySinks.contains(callee)
             for argument in node.arguments {

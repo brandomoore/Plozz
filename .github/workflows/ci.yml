@@ -48,6 +48,15 @@ jobs:
           python3 tools/feature-map-guard.py
           python3 -m unittest discover -s tools/tests -p 'test_feature_map_guard.py'
 
+      - name: Stale names and ratchet
+        run: |
+          python3 tools/stale-names-guard.py
+          python3 tools/ratchet-guard.py
+          python3 -m unittest discover -s tools/tests -p 'test_prose_guards.py'
+
+      - name: Package test runner regression tests
+        run: python3 -m unittest discover -s tools/tests -p 'test_run_test_bundles.py'
+
       - name: UI loading-state guard
         run: python3 tools/ui-state-guard.py
 
