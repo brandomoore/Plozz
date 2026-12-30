@@ -31,7 +31,7 @@ Choose what comes on automatically, then change it without leaving the video.
 - **Mac:** In the player's **Subtitles** menu, select a track or **Open
   Subtitle File…**. Use **Secondary Subtitles**, **Subtitle Timing** and
   **Customize subtitle style**. The file picker isn't an online search.
-- On iPhone, iPad and Mac, open **Downloads** to refresh saved tracks.
+- On iPhone, iPad and Mac, open [Downloads](downloads-and-offline.md) to refresh saved tracks.
   [Live TV](live-tv.md) has its own player and can use a separate style.
 
 ## Driving it with Plozz

@@ -30,5 +30,5 @@ connection, the viewer shouldn't be able to submit a request.
 
 - Check the selected Seerr account and permissions before submitting. If
   the result is unclear, check Seerr before trying again.
-- **Requested** doesn't mean playable. **Downloads** saves a local copy;
+- **Requested** doesn't mean playable. [Downloads](downloads-and-offline.md) saves a local copy;
   it doesn't send a request to Seerr.
