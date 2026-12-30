@@ -30,6 +30,10 @@ authenticated HTTP resolver. `EnginePlozzigenMac` hosts the pinned engine's
 AppKit surface. The iOS and tvOS `FeaturePlayback` presentation stack is not
 linked into the Mac app.
 
+Video, live TV and cinema previews keep the browser mounted for navigation
+continuity but move its native hover regions outside the window. Disabling
+buttons alone does not suppress AppKit tooltips. Music keeps browsing available.
+
 The native target uses the [shared localization pipeline](../../docs/localization.md),
 including profile and music resources and the iOS local-network permission prompt.
 
