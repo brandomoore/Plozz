@@ -122,12 +122,8 @@ def swift_package_build_options(target)
   }
 end
 
-# App Store Connect rejects any build made with a BETA Xcode / SDK (altool error
-# 90534 "Unsupported SDK or Xcode version"). This machine keeps the beta as the
-# active `xcode-select` toolchain (/Applications/Xcode-beta.app), so an
-# unqualified fastlane run would build with the beta SDK and the upload would be
-# rejected. Point every fastlane build at a RELEASE Xcode automatically so
-# uploads always succeed — no manual `DEVELOPER_DIR` / `xcode-select` dance.
+# App Store Connect rejects builds made with a beta Xcode (altool error 90534), so
+# always build with a release one even when a beta is the active toolchain.
 #
 # Resolution order:
 #   1. An explicit non-beta DEVELOPER_DIR the caller already exported (respected).
@@ -679,7 +675,7 @@ lane :build do |options|
   AppleBuildLease.with_shared("plozz/fastlane/build") do
   targets = beta_targets(options)
   # App Store Connect rejects beta-SDK builds, and this machine's active toolchain
-  # is the Xcode beta — force a release Xcode before anything compiles.
+  # may be a beta — force a release Xcode before anything compiles.
   select_release_xcode
 
   # Crash reporting is only *possible* when a DSN is baked in — without one the

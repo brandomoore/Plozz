@@ -10,9 +10,7 @@
 # package dependency — which matters here, because `swift test` is unusable in
 # this repo and a new dependency would have to be carried by every target.
 #
-# The toolchain path is resolved via `xcrun`, never hardcoded: this machine runs
-# Xcode-beta while CI pins Xcode_26.2, and a hardcoded path would work in exactly
-# one of those.
+# The toolchain path is resolved via `xcrun`, never hardcoded: local and CI Xcodes differ.
 #
 # The compiled binary is cached in .build/ and rebuilt only when the source or
 # the toolchain changes, so repeat runs cost ~0.2s instead of ~10s.

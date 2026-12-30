@@ -12,7 +12,7 @@ usage() {
 
 platform="${1:-}"
 case "$platform" in
-  macos) scheme=PlozzMacOffscreenTests; destination="platform=macOS,arch=arm64" ;;
+  macos) scheme=; destination="platform=macOS,arch=arm64" ;;
   ios) scheme=PlozziOS; sdk="iOS Simulator" ;;
   tvos) scheme=Plozz; sdk="tvOS Simulator" ;;
   -h|--help) usage; exit 0 ;;
@@ -43,6 +43,10 @@ while (( $# )); do
   shift
 done
 if [[ "$action" == build && ${#filters[@]} -gt 0 ]]; then usage; exit 2; fi
+if [[ -z "$scheme" ]]; then
+  # The offscreen scheme has no app to build.
+  if [[ "$action" == build ]]; then scheme=PlozzMac; else scheme=PlozzMacOffscreenTests; fi
+fi
 if (( ${#additional[@]} )) && [[ -z "$probe" || "$platform" != ios ]]; then usage; exit 2; fi
 if [[ -n "$probe" ]]; then
   case "$platform:$scheme:$action" in
