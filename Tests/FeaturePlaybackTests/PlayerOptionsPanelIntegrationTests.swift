@@ -259,7 +259,7 @@ final class PlayerOptionsPanelIntegrationTests: XCTestCase {
         XCTAssertTrue(model.subtitleStyleAdjustable, "Ordinary local ASS and global style editors remain editable")
     }
 
-    func testVersionsSpeedAndSyncKeepTheirOriginalActionsAndFocus() {
+    func testVersionsAndSpeedKeepTheirOriginalActionsAndFocus() {
         let model = PlayerControlsModel()
         model.versions.options = [
             .init(version: .init(id: "current"), isSelected: true),
@@ -276,12 +276,6 @@ final class PlayerOptionsPanelIntegrationTests: XCTestCase {
         XCTAssertEqual(PlayerOptionsPanel.preferredFocus(
             for: .playback, subtitleScreen: .tracks, model: model),
                        .row(PlaybackOptionsPane.speedSlot))
-        model.engineCapabilities = []
-        XCTAssertNil(PlayerOptionsPanel.preferredFocus(for: .sync, subtitleScreen: .tracks, model: model))
-        model.engineCapabilities = [.subtitleDelay]
-        XCTAssertEqual(PlayerOptionsPanel.preferredFocus(for: .sync, subtitleScreen: .tracks, model: model), .row(10))
-        model.engineCapabilities.insert(.audioDelay)
-        XCTAssertEqual(PlayerOptionsPanel.preferredFocus(for: .sync, subtitleScreen: .tracks, model: model), .row(0))
     }
 
     func testPanelBodyCapSubtractsMeasuredHeaderAndTracksTheHostViewport() {

@@ -226,6 +226,7 @@ PLOZZ_VERDICT_GRACE=0
 PLOZZ_RESULT_TIMEOUT="$FIXTURE_RESULT_TIMEOUT"
 POLL_SECS=1
 EXPECTED_BUNDLES=1
+plozz_run_in_host_build_slot() { "$@"; }
 """ + kill_tree + "\n" + helpers + (
             '\nxcodebuild_test "$FIXTURE_ROOT/main.log" -scheme Fixture'
             + (' -only-testing:FeatureProfilesTests' if filtered else '') + '\n'

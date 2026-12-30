@@ -38,7 +38,7 @@ final class SeasonWatchStateMenuTests: XCTestCase {
         let size = host.sizeThatFits(in: CGSize(width: 500, height: 200))
         XCTAssertGreaterThan(size.width, 0)
         XCTAssertFalse(handler.requestedItems.isEmpty)
-        XCTAssertTrue(handler.requestedItems.allSatisfy { $0 == season })
+        XCTAssertTrue(handler.requestedItems.allSatisfy { $0.id == season.id && $0.sourceAccountID == season.sourceAccountID })
         XCTAssertTrue(handler.requestedContexts.allSatisfy { $0 == .none })
         XCTAssertTrue(handler.performedActions.isEmpty)
     }

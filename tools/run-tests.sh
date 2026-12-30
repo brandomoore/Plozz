@@ -61,6 +61,10 @@ source tools/lib/local-build.sh
 lock_plozz_build package-tests write
 
 PARALLEL="${PLOZZ_PARALLEL:-NO}"
+# Xcode's launcher can hang before any test starts. Locally, run the built bundles directly;
+# CI keeps the xcresult.
+PLOZZ_TEST_LAUNCHER="${PLOZZ_TEST_LAUNCHER:-${CI:+xcode}}"
+PLOZZ_TEST_LAUNCHER="${PLOZZ_TEST_LAUNCHER:-direct}"
 
 # --- Lean build settings for the test build (P3) ------------------------------
 # These trim work that a simulator test build never needs: the index-while-
@@ -325,7 +329,7 @@ ensure_package_scheme() {
 }
 
 # --- Run helpers --------------------------------------------------------------
-SUMMARY_RE="Test Suite '.*\.xctest'|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED)|Failing tests:|error:|XCTAssert"
+SUMMARY_RE="Test Suite '.*\.xctest'|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED)|^(PASS|FAIL) |^     |packages passed|Failing tests:|error:|XCTAssert"
 
 # A restarted bundle can print "passed" after skipping a crashed test.
 failed_bundles_from_result() {
@@ -379,6 +383,12 @@ _xcb_build_and_test() {
     return 1
   fi
   touch "$result_dir/executing-tests" || return 1
+  if [[ "${PLOZZ_TEST_LAUNCHER:-xcode}" == direct ]]; then
+    python3 tools/run-test-bundles.py \
+      --products "$PLOZZ_DERIVED_DATA/Build/Products/Debug-appletvsimulator" \
+      --simulator "$PLOZZ_SIM_ID" --results "$result_dir" --silence "$PLOZZ_HANG_SECS" "${SCHEMES[@]}"
+    return
+  fi
   xcodebuild test-without-building -xctestrun "${manifests[0]}" \
     -destination "platform=tvOS Simulator,id=$PLOZZ_SIM_ID" \
     -parallel-testing-enabled "$PARALLEL" \
@@ -416,6 +426,8 @@ _xcb_once() {
     if [[ $phase == compile && -f "$result_dir/executing-tests" ]]; then
       phase=test
       silence_limit=$PLOZZ_HANG_SECS
+      # The bundle runner enforces its own limit for each bundle.
+      [[ "${PLOZZ_TEST_LAUNCHER:-xcode}" != direct ]] || silence_limit=86400
       last_size=-1
       stalled=0
     fi
@@ -466,6 +478,9 @@ _xcb_once() {
   wait "$tail_pid" 2>/dev/null || true
   if [[ $hung -eq 1 ]]; then
     return 124
+  fi
+  if [[ "${PLOZZ_TEST_LAUNCHER:-xcode}" == direct ]]; then
+    return "$status"
   fi
   echo "run-tests.sh: result bundle: $result_bundle"
   if [[ $reaped_after_verdict -ne 1 ]] \
@@ -549,6 +564,10 @@ fi
 # --- Retry-once for flaky suites ---------------------------------------------
 if [[ $STATUS -ne 0 ]]; then
   if [[ $STATUS -eq 124 ]]; then exit 124; fi
+  if [[ "$PLOZZ_TEST_LAUNCHER" == direct ]]; then
+    echo "FAILURE: see the errors above."
+    exit 1
+  fi
   if [[ $(reported_bundles_count "$MAIN_LOG") -lt ${EXPECTED_BUNDLES} ]]; then
     echo "FAILURE: the run did not finish every requested bundle. An isolated retry cannot complete the matrix."
     exit 1
