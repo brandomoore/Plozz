@@ -25,11 +25,12 @@ Preconditions: Use two devices in a dedicated iCloud test household,
 with sync on, the same Plozz profile selected and a second profile for comparison.
 
 Set different [display sizes](appearance.md) on the two devices. Change
-the first profile's [subtitle color](subtitles.md) on one device and use
-**Sync Now**. Check the subtitle preview on the other device. Only that
-profile's color should change, not the second profile's color or either
-display size. Restore the color from the second device, confirm it travels
-back and restore both display sizes.
+the first profile's [subtitle color](subtitles.md) on one device. The
+subtitle preview on the other device should update automatically. The
+second profile's color and both display sizes should stay unchanged.
+
+Restore the original color from the second device and check that it
+returns automatically on the first. Restore both display sizes.
 
 ## Gotchas
 
@@ -40,5 +41,6 @@ back and restore both display sizes.
   [transferable profile settings](../../Sources/CoreModels/ProfileSettingsSnapshot.swift).
 - Each device can opt out of syncing [automatic channel schedules](live-tv.md#plozz-channels)
   without turning off iCloud Sync.
+- If either direction requires **Sync Now**, automatic sync failed.
 - **Reload From iCloud** reads the cloud copy. **Reset Sync** replaces it
   from this device. Don't use Reset to check whether ordinary sync works.
