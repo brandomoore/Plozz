@@ -188,6 +188,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
         let engine = try PlozzigenVideoEngine()
         let model = LiveChannelPlayerModel(engine: engine, streamURL: url, isAudible: false)
         defer { model.stop() }
+        await proxy.preconnectDirectLive()
         await model.start()
         let deadline = ContinuousClock.now + .seconds(25)
         while model.failureReport == nil, ContinuousClock.now < deadline {

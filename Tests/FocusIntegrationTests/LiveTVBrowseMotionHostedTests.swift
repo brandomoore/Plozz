@@ -276,14 +276,17 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(80))
         XCTAssertTrue(system.focusedItem === guide)
         host.target = nil
+        state.active = false
 
         state.isRevealing = true
         state.request += 1
         if usesNativeOwner {
             let deadline = ContinuousClock.now + .seconds(2)
-            while !NativeFocusRegion.contains(system.focusedItem, in: scroll), ContinuousClock.now < deadline {
+            while (!state.active || !NativeFocusRegion.contains(system.focusedItem, in: scroll)),
+                  ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(10))
             }
+            XCTAssertTrue(state.active, "SwiftUI must acknowledge the native category focus before departure.")
             XCTAssertTrue(state.isRevealing)
             XCTAssertTrue(NativeFocusRegion.contains(system.focusedItem, in: scroll),
                           "The native handoff must not wait for animation completion.")
@@ -294,6 +297,8 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
             host.target = guide
             system.requestFocusUpdate(to: host)
             system.updateFocusIfNeeded()
+            try await waitForHostedLayout(window)
+            XCTAssertTrue(system.focusedItem === guide, "The guide must receive focus before reveal completion.")
             host.target = nil
             state.isRevealing = false
             try await Task.sleep(for: .milliseconds(250))
@@ -332,7 +337,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         let scene = try await foregroundScene()
         let previous = scene.windows.first(where: \.isKeyWindow)
         let state = CategoryFocusFixtureState()
-        state.allowsExternalFocus = true
+        state.active = true
         state.usesBrowseLayout = true
         state.direction = direction
         state.disablesAnimations = disablesAnimations
@@ -347,17 +352,20 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
         let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
-        for _ in 0..<30 where system.focusedItem == nil {
+        let entryDeadline = ContinuousClock.now + .seconds(3)
+        while state.lastFocusedControl == nil, ContinuousClock.now < entryDeadline {
             window.layoutIfNeeded()
             system.requestFocusUpdate(to: host)
             system.updateFocusIfNeeded()
             try await Task.sleep(for: .milliseconds(20))
         }
-        try await Task.sleep(for: .milliseconds(250))
+        try await waitForHostedLayout(window)
         let scroll = try XCTUnwrap(categoryScrollView(in: window))
         XCTAssertTrue(NativeFocusRegion.contains(system.focusedItem, in: scroll))
 
         for fraction in [0.45, 0.8, 0.6] {
+            // A deep jump recycles the old focus item before the new category receives focus.
+            state.active = false
             scroll.setContentOffset(
                 CGPoint(x: 0, y: (scroll.contentSize.height - scroll.bounds.height) * fraction),
                 animated: false
@@ -372,11 +380,23 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
             host.target = target
             system.requestFocusUpdate(to: host)
             system.updateFocusIfNeeded()
-            try await Task.sleep(for: .milliseconds(200))
+            try await waitForHostedLayout(window)
+            let deadline = ContinuousClock.now + .seconds(3)
+            var stable = 0
+            while stable < 5, ContinuousClock.now < deadline {
+                let previous = scroll.contentOffset
+                try await Task.sleep(for: .milliseconds(20))
+                stable = !scroll.isScrollAnimating && scroll.contentOffset == previous ? stable + 1 : 0
+            }
+            XCTAssertEqual(stable, 5)
             XCTAssertTrue(system.focusedItem === target)
             let remembered = try XCTUnwrap(state.lastFocusedControl)
+            XCTAssertNotEqual(remembered, .category(nil), "The fixture must register a deep category before leaving.")
             let before = try XCTUnwrap(NavigationRowFocusRequester.frame(of: target, relativeTo: window))
             let offset = scroll.contentOffset.y
+            state.active = false
+            state.allowsExternalFocus = true
+            try await waitForHostedLayout(window)
             let guide = try XCTUnwrap(categoryFocusItems(in: window).first {
                 guard let frame = NavigationRowFocusRequester.frame(of: $0, relativeTo: window) else { return false }
                 return abs(frame.width - 300) < 1 && abs(frame.height - 100) < 1
@@ -388,7 +408,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
             XCTAssertTrue(system.focusedItem === guide)
             host.target = nil
             state.collapsed = true
-            try await Task.sleep(for: .milliseconds(400))
+            try await waitForHostedLayout(window)
             XCTAssertEqual(scroll.contentOffset.y, offset, accuracy: 1)
 
             state.isRevealing = true
@@ -397,15 +417,23 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
                 disablesAnimations ? nil : LiveTVLayout.sidebarAnimation, completionCriteria: .removed
             ) {
                 state.collapsed = false
+                state.active = true
             } completion: {
                 state.isRevealing = false
             }
-            try await Task.sleep(for: .milliseconds(600))
+            let returnDeadline = ContinuousClock.now + .seconds(3)
+            while (state.isRevealing || !NativeFocusRegion.contains(system.focusedItem, in: scroll)),
+                  ContinuousClock.now < returnDeadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertFalse(state.isRevealing)
+            try await waitForHostedLayout(window)
             let reopenedScroll = try XCTUnwrap(categoryScrollView(in: window))
             let restored = try XCTUnwrap(system.focusedItem)
             let after = try XCTUnwrap(NavigationRowFocusRequester.frame(of: restored, relativeTo: window))
             XCTAssertTrue(reopenedScroll === scroll, "Collapsing must retain the native category viewport.")
-            XCTAssertTrue(NativeFocusRegion.contains(restored, in: scroll))
+            XCTAssertTrue(NativeFocusRegion.contains(restored, in: scroll),
+                          "Expected \(remembered) at \(before), got focus at \(after).")
             XCTAssertEqual(state.lastFocusedControl, remembered)
             XCTAssertEqual(scroll.contentOffset.y, offset, accuracy: 1, "Returning must not recenter the category.")
             XCTAssertEqual(after.minY, before.minY, accuracy: 1, "The focused category must stay at the same screen height.")
@@ -480,6 +508,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
                         sidebar
                     } guide: {
                         guide
+                            .liveTVFocusGate(state.active && !state.collapsed)
                     }
                     .frame(width: layout.contentFrame.width, height: layout.contentFrame.height)
                 } else {

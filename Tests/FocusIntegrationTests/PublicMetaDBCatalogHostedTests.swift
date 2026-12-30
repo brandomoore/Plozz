@@ -261,7 +261,11 @@ final class PublicMetaDBCatalogHostedTests: XCTestCase {
             request.recognitionLanguages = ["en-US"]
             request.customWords = ["PublicMetaDB", "API"]
             try VNImageRequestHandler(cgImage: bitmap).perform([request])
-            let observations = request.results ?? []
+            let codes = detector.features(in: CIImage(cgImage: bitmap)).compactMap { $0 as? CIQRCodeFeature }
+            let observations = (request.results ?? []).filter { observation in
+                let bounds = VNImageRectForNormalizedRect(observation.boundingBox, bitmap.width, bitmap.height)
+                return !codes.contains { $0.bounds.contains(CGPoint(x: bounds.midX, y: bounds.midY)) }
+            }
             let lines = observations.compactMap { $0.topCandidates(1).first?.string }
             let text = lines.joined(separator: " ")
             let hasSingleLineCode = expectedCode.map { expected in
@@ -276,9 +280,7 @@ final class PublicMetaDBCatalogHostedTests: XCTestCase {
                     return compact == code || compact == "Pairingcode" + code
                 }
             } ?? true
-            let urls = detector.features(in: CIImage(cgImage: bitmap)).compactMap {
-                ($0 as? CIQRCodeFeature)?.messageString
-            }
+            let urls = codes.compactMap(\.messageString)
             let ready = (expectedURL.map { urls.contains($0) } ?? text.contains("QR code unavailable"))
                 && hasSingleLineCode
             if ready || ContinuousClock.now >= deadline {

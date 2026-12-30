@@ -72,6 +72,7 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
             let window = UIWindow(windowScene: scene)
             window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
             window.rootViewController = host
+            host.view.backgroundColor = .black
             window.makeKeyAndVisible()
             defer {
                 window.isHidden = true
@@ -87,20 +88,27 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
             model.phase = .ready
             try await Task.sleep(for: .milliseconds(400))
             model.entryEnabled = true
-            try await Task.sleep(for: .seconds(1))
+            let scroll = try XCTUnwrap(horizontalScroll(in: host.row.view))
+            try await waitForScrollToSettle(scroll)
             XCTAssertTrue(host.heroIsFocused, "Loading must not take focus away from Play.")
             XCTAssertTrue(model.events.isEmpty, "No remote input or focus handoff is needed to render episodes.")
             let rendered = screenshot(window)
             let text = VNRecognizeTextRequest()
             text.recognitionLevel = .accurate
             text.recognitionLanguages = ["en-US"]
-            try VNImageRequestHandler(cgImage: XCTUnwrap(rendered.cgImage)).perform([text])
-            XCTAssertFalse(text.results?.contains {
-                $0.topCandidates(1).first?.string.contains("Loading episodes") == true
-            } == true, "\(style): a loaded row must retire its placeholder without a focus event.")
-            _ = try recognizedText("Episode 998", in: rendered)
+            let bitmap = try XCTUnwrap(rendered.cgImage)
+            var captions: [String] = []
+            let row = host.row.view.convert(host.row.view.bounds, to: window)
+            for start: CGFloat in [0, 0.25, 0.5] {
+                let crop = CGRect(x: row.minX + row.width * start, y: row.minY, width: row.width / 2, height: row.height)
+                try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cropping(to: crop))).perform([text])
+                captions += (text.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            }
+            XCTAssertFalse(captions.contains { $0.contains("Loading episodes") },
+                           "\(style): a loaded row must retire its placeholder without a focus event.")
             capture(window, system: try XCTUnwrap(UIFocusSystem.focusSystem(for: window)),
                     name: "episode-preview-ready-without-navigation-\(style)")
+            XCTAssertTrue(captions.contains { $0.contains("Episode 998") }, "\(style): \(captions)")
         }
     }
 
@@ -723,10 +731,18 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
             system.updateFocusIfNeeded()
             await waitUntil { host.heroIsFocused }
             let scroll = try XCTUnwrap(horizontalScroll(in: host.row.view))
+            try await waitForScrollToSettle(scroll)
+            let available = scroll.bounds.width - scroll.adjustedContentInset.left
+            let gap = PlozzMetrics.standard.cardSpacing + EpisodeColumnCard.trailingSpacing
+            let count = MediaRailLayout.wholeCards(
+                available: available, preferredSlot: EpisodeColumnCard.artworkSize.width, spacing: gap
+            )
+            let pitch = MediaRailLayout.slotWidth(available: available, count: count, spacing: gap) + gap
             scroll.setContentOffset(
-                CGPoint(x: scroll.contentOffset.x + 240, y: scroll.contentOffset.y),
+                CGPoint(x: scroll.contentOffset.x + pitch, y: scroll.contentOffset.y),
                 animated: false
             )
+            try await waitForScrollToSettle(scroll)
             try await assertRedPixel(
                 in: window, x: 2, y: y,
                 message: "A scrolling \(style) episode must remain visible up to the physical screen edge."
@@ -734,13 +750,23 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
             capture(window, system: system, name: "episode-at-screen-edge-\(style)")
 
             let offset = scroll.contentOffset
-            let unobscured = screenshot(window)
+            func scrollingFrame() async throws -> UIImage {
+                let parked = scroll.contentOffset
+                defer { scroll.setContentOffset(parked, animated: false) }
+                scroll.setContentOffset(CGPoint(x: parked.x + pitch / 2, y: parked.y), animated: false)
+                try await assertRedPixel(in: window, x: Int(insetEdge) + 64, y: y,
+                                         message: "Measure the feather over loaded \(style) artwork, not the slot gap.")
+                return screenshot(window)
+            }
+            let unobscured = try await scrollingFrame()
             model.navigationInset = 64
+            try await waitForScrollToSettle(scroll)
             try await assertRedPixel(
                 in: window, x: Int(insetEdge) + 2, y: y, present: false,
                 message: "The visible sidebar must dim scrolling \(style) artwork under its icons."
             )
-            let underSidebar = screenshot(window)
+            let underSidebar = try await scrollingFrame()
+            capture(window, system: system, name: "episode-under-sidebar-\(style)")
             for x in [2, Int(insetEdge) + 2] {
                 let original = try pixel(unobscured, x: x, y: y)
                 let faint = try pixel(underSidebar, x: x, y: y)
@@ -764,6 +790,7 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
             )
             XCTAssertTrue(horizontalScroll(in: host.row.view) === scroll)
             model.navigationInset = 0
+            try await waitForScrollToSettle(scroll)
             try await assertRedPixel(
                 in: window, x: 2, y: y,
                 message: "Hiding the sidebar again must restore edge-to-edge \(style) artwork."

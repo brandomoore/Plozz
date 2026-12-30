@@ -193,7 +193,9 @@ final class SettingsTabDelegateTests: XCTestCase {
         var targets: [Int: CGFloat] = [:]
         func verifyHeading(_ day: Int) throws {
             let date = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: day, to: today))
-            let heading = date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+            let style = Date.FormatStyle.dateTime.weekday(.wide).month(.abbreviated).day()
+            let sameYear = Calendar.current.isDate(date, equalTo: today, toGranularity: .year)
+            let heading = day == 0 ? "Today" : date.formatted(sameYear ? style : style.year())
             let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
             }
@@ -202,7 +204,7 @@ final class SettingsTabDelegateTests: XCTestCase {
             let match = try XCTUnwrap(request.results?.first {
                 $0.topCandidates(1).first?.string.filter { $0.isLetter || $0.isNumber }
                     == heading.filter { $0.isLetter || $0.isNumber }
-            }, "The selected date must be rendered: \(heading)")
+            }, "The selected date must be rendered: \(heading), saw \(request.results?.compactMap { $0.topCandidates(1).first?.string } ?? [])")
             let top = (1 - match.boundingBox.maxY) * window.bounds.height
             let visibleTop = scroll.convert(scroll.bounds, to: window).minY + scroll.adjustedContentInset.top
             if abs(top - visibleTop - 5) > 10 {
@@ -268,6 +270,8 @@ final class SettingsTabDelegateTests: XCTestCase {
         detent.reduceMotion = true
         XCTAssertTrue(UpcomingView.scrollToToday(in: scroll))
         try await settle()
+        XCTAssertEqual(scroll.contentOffset.y, try XCTUnwrap(detent.todayOffset), accuracy: 1)
+        try verifyHeading(0)
     }
 
     private func verifyUpcomingAnimatedReselection(

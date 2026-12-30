@@ -81,15 +81,17 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         }
         try await Task.sleep(for: .milliseconds(350))
         let initial = try visibleText(in: window, attachment: "Default-player-zoom")
-        XCTAssertTrue(initial.contains("Default player zoom"), initial)
         XCTAssertEqual(playback.settings.videoZoom.television.mode, .fit)
         let zoomFrame = try XCTUnwrap(profileFocusFrames(in: window).first)
         let zoomValue = try visibleText(in: window, attachment: nil, crop: zoomFrame)
         XCTAssertTrue(zoomValue.localizedCaseInsensitiveContains("Normal"), zoomValue)
-        XCTAssertTrue(initial.contains("Auto-hide controls"), initial)
-        XCTAssertTrue(initial.contains("Player tabs"), initial)
+        let playerControls = [
+            "Default player zoom", "Auto-hide controls", "Auto-hide delay",
+            "Show and hide controls by tapping the remote", "Player tabs"
+        ]
+        for label in playerControls { XCTAssertTrue(initial.contains(label), initial) }
         XCTAssertFalse(initial.contains("Chapters"), initial)
-        XCTAssertEqual(nativeFocusItems(in: window).count, 3)
+        XCTAssertEqual(nativeFocusItems(in: window).count, playerControls.count)
         playback.settings.videoZoom.television = .init(mode: .custom, customPercent: 117)
         try await Task.sleep(for: .milliseconds(350))
         let custom = try visibleText(in: window, attachment: nil)
@@ -98,7 +100,7 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         let targets = nativeFocusItems(in: window).sorted {
             (nativeFocusFrame($0, in: window)?.minY ?? 0) < (nativeFocusFrame($1, in: window)?.minY ?? 0)
         }
-        XCTAssertGreaterThan(targets.count, 1)
+        XCTAssertEqual(targets.count, playerControls.count + 1, "Custom zoom adds one percentage control.")
         let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
         let target = try XCTUnwrap(targets.dropFirst().first)
         host.target = target
@@ -834,15 +836,15 @@ final class PlaybackSettingsHostedTests: XCTestCase {
             selection.includedIDs = included
             try await Task.sleep(for: .milliseconds(200))
             let text = try visibleText(in: window, attachment: "settings-library-sources-\(included.count)")
-            XCTAssertTrue(text.contains("Libraries"), text)
+            XCTAssertTrue(text.contains("Sources"), text)
             let visibleNames = Array(fixtures.filter { included.contains($0.0) }.prefix(3)).map(\.1)
             for (_, name, _) in fixtures {
                 XCTAssertEqual(text.contains(name), visibleNames.contains(name), text)
             }
             XCTAssertEqual(text.replacingOccurrences(of: " ", with: "").contains("+2more"),
                            included.count == 5, text)
-            XCTAssertEqual(text.contains("Choose what to watch"), included.isEmpty, text)
-            XCTAssertEqual(rootRenders, initialRenders, "Source selection must update only the Libraries row.")
+            XCTAssertEqual(text.contains("No sources yet"), included.isEmpty, text)
+            XCTAssertEqual(rootRenders, initialRenders, "Source selection must update only the Sources row.")
         }
     }
 

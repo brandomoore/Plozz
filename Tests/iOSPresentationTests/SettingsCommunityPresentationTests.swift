@@ -318,7 +318,7 @@ final class SettingsCommunityPresentationTests: XCTestCase {
             window.makeKeyAndVisible()
             try await waitForHostedLayout(window)
             let bar = try XCTUnwrap(navigationBar(in: window))
-            XCTAssertEqual(bar.topItem?.title, "Settings")
+            XCTAssertEqual(bar.topItem?.title, "")
             XCTAssertLessThanOrEqual(bar.bounds.height, 64, "Settings must not reserve a large-title block.")
             let expanded = try settingsTitleFrame(in: window, name: "settings-leading-\(Int(size.width))-\(textSize)")
             XCTAssertEqual(expanded.minX, 16, accuracy: 3,
@@ -328,11 +328,13 @@ final class SettingsCommunityPresentationTests: XCTestCase {
             scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + 300), animated: false)
             try await waitForHostedLayout(window)
             let collapsed = try settingsTitleFrame(in: window, name: "settings-scrolled-\(Int(size.width))-\(textSize)")
+            XCTAssertEqual(bar.topItem?.title, "Settings")
             XCTAssertEqual(collapsed.midX, size.width / 2, accuracy: 4, "Only the scrolled title is centered.")
             XCTAssertLessThanOrEqual(bar.bounds.height, 64)
             scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: false)
             try await waitForHostedLayout(window)
             let restored = try settingsTitleFrame(in: window, name: "settings-restored-\(Int(size.width))-\(textSize)")
+            XCTAssertEqual(bar.topItem?.title, "")
             XCTAssertEqual(restored.minX, 16, accuracy: 3,
                            "Returning to the top restores the aligned leading title.")
         }
@@ -399,8 +401,10 @@ final class SettingsCommunityPresentationTests: XCTestCase {
             for width: CGFloat in [320, 390, 768] {
                 for textSize in [DynamicTypeSize.large, .accessibility3] {
                     capturedImages.removeAll(keepingCapacity: true)
+                    let labels = HostedTextProbe()
                     let content = ScrollView {
                         PlozziOSCommunitySettingsSection()
+                            .measuringHostedText(labels)
                     }
                     .settingsPageSurface()
                     .environment(\.dynamicTypeSize, textSize)
@@ -409,26 +413,21 @@ final class SettingsCommunityPresentationTests: XCTestCase {
                         light: light, name: "compact-community-\(Int(width))-\(light)-\(textSize)",
                         initialOnly: true
                     )
-                    assertCommunity(in: text)
+                    let links = textSize.isAccessibilitySize ? text.replacingOccurrences(of: "- ", with: "") : text
+                    assertCommunity(in: links)
                     let image = try XCTUnwrap(capturedImages.last)
                     XCTAssertTrue(detector.features(in: CIImage(cgImage: image)).isEmpty,
                                   "Mobile Settings should offer direct links, not scannable codes.")
-                    let request = VNRecognizeTextRequest()
-                    request.recognitionLevel = .accurate
-                    request.recognitionLanguages = ["en-US"]
-                    try VNImageRequestHandler(cgImage: image).perform([request])
                     func bounds(for label: String) throws -> CGRect {
-                        let candidate = try XCTUnwrap(request.results?.compactMap {
-                            $0.topCandidates(1).first
-                        }.first { $0.string.contains(label) })
-                        let range = try XCTUnwrap(candidate.string.range(of: label))
-                        return try XCTUnwrap(candidate.boundingBox(for: range)).boundingBox
+                        let sample = try XCTUnwrap(labels.samples.first { $0.length == label.utf16.count }, links)
+                        XCTAssertFalse(sample.truncated, label)
+                        return sample.bounds
                     }
                     let discord = try bounds(for: "Discord")
                     let github = try bounds(for: "GitHub")
-                    XCTAssertGreaterThan(discord.minY, github.maxY, "Each link must occupy its own readable row.")
+                    XCTAssertLessThan(discord.maxY, github.minY, "Each link must occupy its own readable row.")
                     if textSize == .large {
-                        let rowSpacing = (discord.midY - github.midY) * CGFloat(image.height)
+                        let rowSpacing = github.midY - discord.midY
                         XCTAssertGreaterThanOrEqual(rowSpacing, 44, "Keep a usable native touch target.")
                         XCTAssertLessThanOrEqual(rowSpacing, 56, "Community links should be standard-height rows.")
                     }
@@ -595,7 +594,7 @@ final class SettingsCommunityPresentationTests: XCTestCase {
             let label = ScrollView {
                 SettingsSectionGroup {
                     PlozziOSSettingsCategoryLabel(
-                        category: .libraries, accounts: accounts, isAccountIncluded: { _ in true }
+                        category: .libraries, accounts: accounts, isAccountIncluded: { _ in true }, isSealed: true
                     )
                 }
             }
@@ -621,7 +620,7 @@ final class SettingsCommunityPresentationTests: XCTestCase {
         let label = ScrollView {
             SettingsSectionGroup {
                 PlozziOSSettingsCategoryLabel(
-                    category: .libraries, accounts: accounts, isAccountIncluded: { $0 == "silo" }
+                    category: .libraries, accounts: accounts, isAccountIncluded: { $0 == "silo" }, isSealed: true
                 )
             }
         }
@@ -634,6 +633,17 @@ final class SettingsCommunityPresentationTests: XCTestCase {
         XCTAssertFalse(text.contains("Family Plex"), text)
         XCTAssertFalse(text.contains("more"), text)
         try assertLibrarySourcesShareOneLine()
+
+        let unsealed = try await renderedText(
+            ScrollView {
+                SettingsSectionGroup {
+                    PlozziOSSettingsCategoryLabel(category: .libraries, accounts: accounts, isAccountIncluded: { _ in true })
+                }
+            }.settingsPageSurface(),
+            size: CGSize(width: 390, height: 844), light: false, name: "sources-unsealed", initialOnly: true
+        )
+        XCTAssertTrue(unsealed.contains("Servers, libraries and network shares"), unsealed)
+        XCTAssertFalse(unsealed.contains("Family Plex"), unsealed)
     }
 
     private func assertLibrarySourcesShareOneLine(file: StaticString = #filePath, line: UInt = #line) throws {
@@ -643,7 +653,7 @@ final class SettingsCommunityPresentationTests: XCTestCase {
         request.recognitionLanguages = ["en-US"]
         try VNImageRequestHandler(cgImage: image).perform([request])
         let sources = (request.results ?? []).filter {
-            $0.topCandidates(1).first?.string.contains("Libraries") == false
+            $0.topCandidates(1).first?.string.contains("Sources") == false
         }
         let midpoints = sources.map { $0.boundingBox.midY * CGFloat(image.height) }
         let first = try XCTUnwrap(midpoints.first, file: file, line: line)

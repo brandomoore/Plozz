@@ -203,9 +203,15 @@ final class IPTVLibrarySelectionHostedTests: XCTestCase {
 
         for action in ["Choose later", "Continue"] {
             if action == "Continue" { await libraryGate.release() }
-            let text = try await capture("tv-guide-setup-\(action)", isolateDownloadDetail: true)
+            let actionDeadline = ContinuousClock.now + .seconds(5)
+            var text: [VNRecognizedTextObservation]
+            var actionLabel: VNRecognizedTextObservation?
+            repeat {
+                text = try await capture("tv-guide-setup-\(action)", isolateDownloadDetail: true)
+                actionLabel = text.first { $0.topCandidates(1).first?.string == action }
+            } while actionLabel == nil && ContinuousClock.now < actionDeadline
             let labels = text.compactMap { $0.topCandidates(1).first?.string }
-            let button = try XCTUnwrap(text.first { $0.topCandidates(1).first?.string == action }, "\(labels)")
+            let button = try XCTUnwrap(actionLabel, "\(labels)")
             let progress = try XCTUnwrap(text.first {
                 $0.topCandidates(1).first?.string.contains("MB") == true
             }, "\(labels)")
@@ -234,8 +240,11 @@ final class IPTVLibrarySelectionHostedTests: XCTestCase {
         host.rootView = AnyView(
             NavigationStack {
                 ScrollView {
-                    LiveTVSourcesView(store: store, presentation: .settingsPane)
-                        .padding(32)
+                    LiveTVSourcesView(
+                        store: store, presentation: .settingsPane,
+                        serverChoices: [.init(id: accountID, name: "Live channels", userName: "IPTV", kind: .iptv)]
+                    )
+                    .padding(32)
                 }
             }
             .environment(profiles)

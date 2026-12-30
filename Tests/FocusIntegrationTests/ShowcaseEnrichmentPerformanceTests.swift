@@ -139,9 +139,15 @@ private actor RatedDetailHTTP: HTTPClient {
 
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         let prefix = kind == .plex ? "/library/metadata/" : "/Users/viewer/Items/"
-        let id = String(endpoint.path.dropFirst(prefix.count))
-        guard endpoint.method == .get, endpoint.path.hasPrefix(prefix), !id.isEmpty,
-              !id.contains("/"), id == "episode" || id.hasPrefix("show-") else {
+        let id: String?
+        if kind == .jellyfin {
+            id = endpoint.path == "/Users/viewer/Items"
+                ? endpoint.queryItems.first { $0.name == "Ids" }?.value : nil
+        } else {
+            id = endpoint.path.hasPrefix(prefix) ? String(endpoint.path.dropFirst(prefix.count)) : nil
+        }
+        guard endpoint.method == .get, let id, !id.contains("/"), !id.contains(","),
+              id == "episode" || id.hasPrefix("show-") else {
             XCTFail("Unexpected request outside the detail-only fixture: \(kind)")
             throw AppError.invalidResponse
         }
@@ -158,7 +164,7 @@ private actor RatedDetailHTTP: HTTPClient {
             var record: [String: Any] = ["Id": id, "Name": id, "Type": episode ? "Episode" : "Series",
                                          "CommunityRating": score]
             if episode { record["SeriesId"] = "show-1" }
-            body = record
+            body = kind == .jellyfin ? ["Items": [record]] : record
         }
         return (try JSONSerialization.data(withJSONObject: body),
                 HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil,
