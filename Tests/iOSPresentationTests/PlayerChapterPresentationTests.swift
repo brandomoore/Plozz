@@ -286,6 +286,7 @@ final class PlayerChapterPresentationTests: XCTestCase {
                 ]
                 let host = UIHostingController(rootView:
                     MobileChapterFixture(player: player, size: size, probe: probe)
+                        .measuringHostedText(probe.text)
                         .environment(\.plozzReducePanelGlass, reduced)
                         .environment(\.colorScheme, .dark)
                         .environment(\.locale, Locale(identifier: "en_US"))
@@ -334,10 +335,11 @@ final class PlayerChapterPresentationTests: XCTestCase {
                         }
                     } else if title == "Opening" {
                         let horizontalInset = hasArtwork
-                            ? metrics.contentPadding + 4 : max(metrics.contentPadding, metrics.panelCornerRadius / 2)
-                        XCTAssertGreaterThanOrEqual(
-                            (titleBox.minX * size.width - probe.panelFrame.minX).rounded(), horizontalInset - 2
-                        )
+                            ? metrics.contentPadding + 4 : max(metrics.contentPadding, metrics.panelCornerRadius * 2 / 3)
+                        let opening = try XCTUnwrap(probe.text.samples.first {
+                            $0.length == title.utf16.count && probe.panelFrame.intersects($0.bounds)
+                        })
+                        XCTAssertEqual(opening.bounds.minX - probe.panelFrame.minX, horizontalInset, accuracy: 1)
                         if hasArtwork {
                             XCTAssertGreaterThanOrEqual(
                                 (probe.panelFrame.maxY - (1 - timeBox.minY) * size.height).rounded(),
@@ -373,6 +375,7 @@ final class PlayerChapterPresentationTests: XCTestCase {
 
 @MainActor
 private final class ChapterLayoutProbe {
+    let text = HostedTextProbe()
     var stripHeight: CGFloat = 0
     var panelFrame: CGRect = .zero
 }

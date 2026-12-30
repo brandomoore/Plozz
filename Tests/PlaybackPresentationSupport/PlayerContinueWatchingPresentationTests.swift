@@ -439,6 +439,16 @@ private struct ContinueWatchingPreview: View {
     let controls: PlayerControlsModel
     let metrics: PlayerCardMetrics
     @FocusState private var focus: PlayerControls.FocusSlot?
+    @Environment(\.displayScale) private var displayScale
+
+    private var pixelFrame: @Sendable (GeometryProxy) -> CGRect {
+        { [displayScale] geometry in
+            let frame = geometry.frame(in: .global)
+            func align(_ edge: CGFloat) -> CGFloat { (edge * displayScale).rounded() / displayScale }
+            return CGRect(x: align(frame.minX), y: align(frame.minY),
+                          width: align(frame.maxX) - align(frame.minX), height: align(frame.maxY) - align(frame.minY))
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: metrics.isVertical ? 16 : 26) {
@@ -451,7 +461,7 @@ private struct ContinueWatchingPreview: View {
                 Text(verbatim: "18:42").monospacedDigit()
             }
             .foregroundStyle(.white)
-            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { model.transportFrame = $0 }
+            .onGeometryChange(for: CGRect.self, of: pixelFrame) { model.transportFrame = $0 }
             HStack(spacing: 24) {
                 Text(verbatim: "Info")
                 Text(verbatim: "Chapters")
@@ -469,7 +479,7 @@ private struct ContinueWatchingPreview: View {
                     PlayerContinueWatchingPanel(items: items, spoilerSettings: .default, focus: $focus) { _ in }
                 }
             }
-            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { model.stageFrame = $0 }
+            .onGeometryChange(for: CGRect.self, of: pixelFrame) { model.stageFrame = $0 }
         }
         .padding(.horizontal, metrics.isVertical ? 20 : 60)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

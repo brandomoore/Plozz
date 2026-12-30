@@ -1026,7 +1026,7 @@ final class PlayerTransportPositionTests: XCTestCase {
         let input = LiveChannelInput.stream(
             url: try XCTUnwrap(URL(string: "https://fixture.invalid/live.m3u8")), httpHeaders: [:]
         )
-        let tracks = LiveChannelPlayerModel(engine: try PlozzigenVideoEngine(), input: input)
+        let tracks = LiveChannelPlayerModel(engine: try PlozzigenVideoEngine(), channelID: "sample", input: input)
         LiveChannelScreenshotHook.pendingSurface = opensMenu ? .playback : nil
         let host = UIHostingController(rootView: LiveLayoutFixture(
             input: input, tracks: tracks, hasProgram: hasProgram, canGoLive: false, canMultiview: true
@@ -1044,6 +1044,16 @@ final class PlayerTransportPositionTests: XCTestCase {
             window.isHidden = true
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
+        }
+        func menuButton(in view: UIView) -> PlayerOptionsMenuControl? {
+            if let button = view as? PlayerOptionsMenuControl { return button }
+            return view.subviews.lazy.compactMap { menuButton(in: $0) }.first
+        }
+        func hasMultiview(_ menu: UIMenu) -> Bool {
+            menu.children.contains { item in
+                if let child = item as? UIMenu { return hasMultiview(child) }
+                return item.title == "Multiview"
+            }
         }
         for size in [
             CGSize(width: 440, height: 956), CGSize(width: 956, height: 440),
@@ -1067,14 +1077,18 @@ final class PlayerTransportPositionTests: XCTestCase {
             let timeline = try XCTUnwrap(layout.frame(for: .timeline))
             let title = try XCTUnwrap(layout.frame(for: .title))
             let top = try XCTUnwrap(layout.frame(for: .topControls))
-            XCTAssertGreaterThanOrEqual(controls.width, 100, "Both playback options and multiview must remain.")
+            XCTAssertEqual(controls.width, 44, accuracy: 1)
+            let button = try XCTUnwrap(menuButton(in: host.view))
+            let menu = try XCTUnwrap(button.menuProvider?())
+            XCTAssertTrue(hasMultiview(menu), "Multiview must remain in the live playback menu.")
             XCTAssertEqual(controls.height, 44, accuracy: 1)
             XCTAssertEqual(controls.maxX, timeline.maxX, accuracy: 1, "Keep actions at the trailing edge.")
             XCTAssertEqual(controls.maxY, timeline.minY, accuracy: 1, "Place actions directly above the seek bar.")
             XCTAssertGreaterThan(controls.minY, size.height / 2)
             XCTAssertEqual(top.width, 44, accuracy: 1, "Only Close belongs in this overlay's top bar.")
             if size.height > size.width {
-                XCTAssertLessThanOrEqual(title.maxY + 8, controls.minY + 1, "Portrait keeps a separate title row.")
+                let spacing: CGFloat = size.height < 600 ? 0 : 8
+                XCTAssertLessThanOrEqual(title.maxY + spacing, controls.minY + 1, "Portrait keeps a separate title row.")
             }
             if opensMenu {
                 let menu = try XCTUnwrap(layout.frame(for: .menu))

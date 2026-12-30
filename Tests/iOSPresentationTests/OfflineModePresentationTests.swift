@@ -436,9 +436,10 @@ final class OfflineModePresentationTests: XCTestCase {
             forPlexAccount: plexID
         ))
         app.profiles.setActiveAccountIDs([plexID], for: app.profiles.activeProfileID)
+        app.accountsProviders.refreshActiveAccountSelection()
         app.plexHomeUsers.ensurePlexIdentityForActiveProfile()
         await app.plexHomeUsers.waitForPlexPINRequirementCheck()
-        XCTAssertNotNil(app.plexHomeUsers.plexPINError)
+        XCTAssertEqual(app.plexHomeUsers.plexPINError, "Sign in online once on this device to use this profile offline.")
         await show(PlozziOSProfileAccessGateView(appModel: app, profile: app.profiles.activeProfile, onCancel: {}), in: window)
         capture(window, name: "offline-context-sign-in-required")
     }
@@ -459,21 +460,16 @@ final class OfflineModePresentationTests: XCTestCase {
     }
 
     private func revealOfflineToggle(in window: UIWindow) async throws {
-        for _ in 0..<12 {
-            if let toggle = descendants(window).compactMap({ $0 as? UISwitch }).first(where: {
-                $0.accessibilityIdentifier == "offline-mode-toggle"
-                    && window.bounds.insetBy(dx: 0, dy: 80).contains($0.convert($0.bounds, to: window))
-            }) {
-                XCTAssertTrue(toggle.isOn)
-                return
-            }
-            for scroll in descendants(window).compactMap({ $0 as? UIScrollView }) where scroll.contentSize.height > scroll.bounds.height {
-                let maximum = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
-                scroll.setContentOffset(CGPoint(x: 0, y: min(maximum, scroll.contentOffset.y + 180)), animated: false)
-            }
-            await settle(window)
+        try await waitForHostedLayout(window)
+        let list = try XCTUnwrap(descendants(window).compactMap { $0 as? UICollectionView }.first)
+        let row = try XCTUnwrap(list.cellForItem(at: IndexPath(item: 0, section: 0)))
+        let toggle = try XCTUnwrap(descendants(row).compactMap { $0 as? UISwitch }.first)
+        XCTAssertTrue(toggle.isOn)
+        XCTAssertTrue(window.bounds.contains(toggle.convert(toggle.bounds, to: window)))
+        let image = UIGraphicsImageRenderer(bounds: row.bounds).image { _ in
+            XCTAssertTrue(row.drawHierarchy(in: row.bounds, afterScreenUpdates: true))
         }
-        XCTFail("Offline Mode must be visible in its real settings section.")
+        _ = try HeroTextInk.frames(in: image, terms: ["Offline Mode"])
     }
 
     private func capture(_ window: UIWindow, name: String) {

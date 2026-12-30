@@ -588,37 +588,51 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
             .first { $0.activationState == .foregroundActive })
         let window = UIWindow(windowScene: scene)
         let container = UIViewController()
+        window.frame = CGRect(origin: .zero, size: size)
         container.view.backgroundColor = .black
         window.rootViewController = container
         window.isHidden = false
         defer { window.isHidden = true; window.rootViewController = nil }
-        for programs in [[], [program("Later", from: 3_600, to: 21_600)]] {
+        func samples(_ programs: [LiveTVProgram], at offset: TimeInterval) async throws -> [UInt8] {
             let host = UIHostingController(rootView:
-                GuideRowFixture(programs: programs, start: start, nowOffset: 1_800, width: width)
+                GuideRowFixture(programs: programs, start: start, nowOffset: offset, width: width)
                     .environment(\.plozzCardFocusStyle, .system)
                     .environment(\.themePalette, ThemePalette.dark)
                     .frame(width: size.width, height: size.height)
             )
             host.safeAreaRegions = []
-            host.view.backgroundColor = .black
+            host.view.backgroundColor = .clear
             container.addChild(host)
             host.view.frame = CGRect(origin: .zero, size: size)
             container.view.addSubview(host.view)
             host.didMove(toParent: container)
-            window.layoutIfNeeded()
+            defer {
+                host.willMove(toParent: nil)
+                host.view.removeFromSuperview()
+                host.removeFromParent()
+            }
+            try await waitForHostedLayout(window)
             let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-                XCTAssertTrue(host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true))
+            format.scale = window.traitCollection.displayScale
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+                host.view.layer.render(in: context.cgContext)
             }
-            let pixels = try rgbaPixels(XCTUnwrap(image.cgImage))
-            let samples = [-4, 4].map { delta in
-                pixels[(Int(size.height - 20) * Int(width) + Int(lineX) + delta) * 4]
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "Guide \(programs.count) at \(offset)"
+            add(attachment)
+            let bitmap = try XCTUnwrap(image.cgImage)
+            let pixels = try rgbaPixels(bitmap)
+            return [-4, 4].map { delta in
+                let x = Int((lineX + CGFloat(delta)) * image.scale)
+                let y = Int((size.height - 20) * image.scale)
+                return pixels[(y * bitmap.width + x) * 4 + 3]
             }
-            XCTAssertEqual(samples.map { $0 > 0 }, [true, false], "\(samples), listings: \(programs.count)")
-            host.willMove(toParent: nil)
-            host.view.removeFromSuperview()
-            host.removeFromParent()
+        }
+        for programs in [[], [program("Later", from: 3_600, to: 21_600)]] {
+            let empty = try await samples(programs, at: 0)
+            let current = try await samples(programs, at: 1_800)
+            XCTAssertGreaterThan(current[0], empty[0], "Missing elapsed fill, listings: \(programs.count)")
+            XCTAssertEqual(current[1], empty[1], "Fill extends past now, listings: \(programs.count)")
         }
     }
     #endif

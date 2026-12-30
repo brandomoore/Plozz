@@ -695,7 +695,7 @@ final class PlayerTouchGestureFeedbackPresentationTests: XCTestCase {
             fixture.seek(by: sign * 25)
             let burst = Task { @MainActor in
                 var lastPulseAt = startedAt
-                for milliseconds in [150, 300, 450] {
+                for milliseconds in [230, 360, 490] {
                     try await Task.sleep(until: startedAt + .milliseconds(milliseconds), clock: .continuous)
                     fixture.seek(by: sign * 5)
                     lastPulseAt = ContinuousClock.now
@@ -704,7 +704,9 @@ final class PlayerTouchGestureFeedbackPresentationTests: XCTestCase {
             }
             defer { burst.cancel() }
             var frames: [Int: RenderedFrame] = [:]
-            for milliseconds in [60, 220, 370, 520, 780] {
+            // The first chevron travels for 250 ms before it can be a parked reference.
+            let overlaps = [300, 430, 560]
+            for milliseconds in [60] + overlaps + [820] {
                 try await Task.sleep(until: startedAt + .milliseconds(milliseconds), clock: .continuous)
                 frames[milliseconds] = try self.captureGlyphs(
                     window, direction: direction, label: "Rapid taps, target \(milliseconds) ms", since: startedAt
@@ -714,7 +716,7 @@ final class PlayerTouchGestureFeedbackPresentationTests: XCTestCase {
             XCTAssertLessThan(lastPulseAt, startedAt + .milliseconds(550), "The burst must occur during the first flight")
             let single = try XCTUnwrap(frames[60])
             self.assertVisible(single)
-            let parked = try XCTUnwrap(frames[780])
+            let parked = try XCTUnwrap(frames[820])
             self.assertVisible(parked)
             let parkedBounds = try self.inkBounds(parked, threshold: 32)
             let referenceBounds = try self.inkBounds(self.typographyReference(kind: .chevron), threshold: 32)
@@ -722,7 +724,7 @@ final class PlayerTouchGestureFeedbackPresentationTests: XCTestCase {
                 parkedBounds.width, referenceBounds.width, accuracy: 2,
                 "Finished travel must bring the parked glyphs to the same position"
             )
-            for milliseconds in [220, 370, 520] {
+            for milliseconds in overlaps {
                 let overlap = try XCTUnwrap(frames[milliseconds])
                 self.assertVisible(overlap)
                 let bounds = try self.inkBounds(overlap, threshold: 32)

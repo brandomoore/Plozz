@@ -384,14 +384,19 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
                 ), locale: locale)
                 XCTAssertEqual(presentation.releaseName, filename)
                 let contentWidth = width - 32
+                #if os(tvOS)
+                let label = Text(verbatim: MediaSourceDisplayName.wrappingFileName(filename)).font(.caption2)
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                #else
+                let label = Text(verbatim: filename).font(.caption2).fixedSize()
+                #endif
                 let reference = UIHostingController(rootView:
-                    Text(verbatim: MediaSourceDisplayName.wrappingFileName(filename)).font(.caption2)
-                        .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                    label
                         .environment(\.dynamicTypeSize, typeSize)
                         .environment(\.locale, locale)
                         .environment(\.layoutDirection, direction)
                 )
-                let fullTextHeight = reference.sizeThatFits(in: CGSize(width: contentWidth, height: 10_000)).height
+                let fullText = reference.sizeThatFits(in: CGSize(width: contentWidth, height: 10_000))
                 let card = MediaVersionChoiceButton(presentation: presentation, isFocused: true) {}
                     .environment(\.dynamicTypeSize, typeSize)
                     .environment(\.locale, locale)
@@ -401,7 +406,7 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
                     .environment(\.colorScheme, .dark)
                 let sizingHost = UIHostingController(rootView: card)
                 let size = sizingHost.sizeThatFits(in: CGSize(width: contentWidth, height: 10_000))
-                XCTAssertGreaterThanOrEqual(size.height, fullTextHeight,
+                XCTAssertGreaterThanOrEqual(size.height, fullText.height,
                                             "The card must accommodate every filename line for \(localeID), not truncate it.")
                 XCTAssertLessThanOrEqual(size.width, contentWidth + 1)
 
@@ -418,9 +423,21 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
                     window.rootViewController = nil
                     previous?.makeKeyAndVisible()
                 }
-                window.layoutIfNeeded()
+                try await waitForHostedLayout(window)
                 let scroll = try XCTUnwrap(scrollViews(in: window).first)
                 XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1)
+                #if os(iOS)
+                let name = try XCTUnwrap(scroll.subviews.flatMap { scrollViews(in: $0) }.first)
+                XCTAssertTrue(name.isScrollEnabled)
+                XCTAssertGreaterThan(name.contentSize.width, name.bounds.width)
+                XCTAssertEqual(name.contentSize.width, fullText.width, accuracy: 1, localeID)
+                XCTAssertGreaterThanOrEqual(name.bounds.height + 1, fullText.height, localeID)
+                let end = name.contentSize.width - name.bounds.width
+                let target: CGFloat = name.contentOffset.x < end / 2 ? end : 0
+                name.setContentOffset(CGPoint(x: target, y: 0), animated: false)
+                try await waitForHostedLayout(window)
+                XCTAssertEqual(name.contentOffset.x, target, accuracy: 1)
+                #endif
                 _ = try await visibleText(
                     in: window, name: "version-filename-\(localeID)-\(Int(width))", screenshotsOnly: true
                 )

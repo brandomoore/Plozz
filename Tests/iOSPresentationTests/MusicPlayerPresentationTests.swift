@@ -523,6 +523,7 @@ final class MusicPlayerPresentationTests: XCTestCase {
             MusicPlayerOverlay(session: player, hasBottomBar: false, appearance: .dark)
         )
         host.traitOverrides.horizontalSizeClass = .regular
+        host.safeAreaRegions = []
         for size in [CGSize(width: 834, height: 1194), CGSize(width: 1024, height: 1366),
                      CGSize(width: 1194, height: 834), CGSize(width: 1376, height: 960),
                      CGSize(width: 834, height: 1194)] {
@@ -577,7 +578,7 @@ final class MusicPlayerPresentationTests: XCTestCase {
             try checkScrubberEdges(in: image)
             XCTAssertEqual(transport.upperBound - transport.lowerBound, 40, accuracy: 3)
             let grabber = try playerInkRange(
-                in: image, x: size.width / 2, width: 1, range: 8..<70,
+                in: image, x: size.width / 2, width: 1, range: 0..<44,
                 matches: { red, _, _ in red > 100 }
             )
             func routePicker(in view: UIView) -> AVRoutePickerView? {
@@ -639,7 +640,7 @@ final class MusicPlayerPresentationTests: XCTestCase {
                 return matches(bytes[offset], bytes[offset + 1], bytes[offset + 2])
             }
         }
-        let first = try XCTUnwrap(rows.first, "Expected visible player content")
+        let first = try XCTUnwrap(rows.first, "Expected visible player content in \(rect) at \(image.size)")
         let last = try XCTUnwrap(rows.last)
         return (rect.minY + CGFloat(first)) / image.scale...(rect.minY + CGFloat(last + 1)) / image.scale
     }
