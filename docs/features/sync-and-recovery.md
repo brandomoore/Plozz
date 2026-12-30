@@ -21,8 +21,10 @@ won't open, check **Servers to Set Up** and the active profile's sources.
 
 ## Driving it with Plozz
 
-Preconditions: Use two devices in a dedicated iCloud test household,
-with sync on, the same Plozz profile selected and a second profile for comparison.
+Preconditions: Use two physical devices already signed in to the same
+dedicated test Apple Account, with iCloud Sync on and builds using the
+same CloudKit environment. Select the same Plozz profile on both and
+keep a second profile for comparison.
 
 Set different [display sizes](appearance.md) on the two devices. Change
 the first profile's [subtitle color](subtitles.md) on one device. The
@@ -34,6 +36,9 @@ returns automatically on the first. Restore both display sizes.
 
 ## Gotchas
 
+- Without that device pair, leave iCloud delivery unverified. Don't sign
+  a personal account into a simulator. [Profile transfer tests](../../Tests/CoreModelsTests/ProfileSettingsTransferTests.swift)
+  check what transfers and what stays local without an iCloud sign-in.
 - A restored profile isn't an unlocked session. A server name can arrive
   before its sign-in. Check that the intended profile can open a library.
 - Some settings are shared on one device, such as **Prefer lossless audio**.
