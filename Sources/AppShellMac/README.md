@@ -864,7 +864,8 @@ use material, with an opaque alternative for Reduce Transparency. Transport,
 subtitles, audio and playback options share a centered bar up to 624 points wide.
 The 120-point volume slider stays at the top, collapsing to a speaker button when space is tight.
 Dragging anywhere in the volume control, including the speaker and padding,
-adjusts the volume without moving the window.
+adjusts the volume without moving the window. Once a drag reaches the slider,
+moving past either end holds the volume at that limit until the pointer returns.
 The entire sound capsule, including Picture in Picture, is excluded from title-bar dragging.
 Drag the video or its black bars to move the window. Click to play or pause,
 or double-click to toggle full screen. Controls and open drawers keep their own gestures.
