@@ -32,7 +32,10 @@ struct PlozzApp: App {
             diskCapacity: 512 * 1024 * 1024,    // 512 MB on disk
             directory: nil
         )
-        MainActor.assumeIsolated { MainThreadStallProbe.startIfRequested() }
+        MainActor.assumeIsolated {
+            SceneForeground.shared.start()
+            MainThreadStallProbe.startIfRequested()
+        }
         // At process start, not behind any view. The hero-artwork trace latches so
         // it survives a relaunch, and the switch that turns it back off therefore
         // has to run somewhere that always runs — a tab-change hook does not, when
@@ -69,6 +72,7 @@ struct PlozzApp: App {
             .tvBackButtonGuard()
             .environment(SearchPlozzIntent.inbox)
             .plozzBrandScope()
+            .correctsUnannouncedForeground()
             .diagnosticRecordingStatus()
         }
     }

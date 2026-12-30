@@ -49,7 +49,7 @@ that every change in that PR was adopted.
 
 ## moofone
 
-13 merged or adopted PRs. [Profile](https://github.com/moofone)
+14 merged or adopted PRs. [Profile](https://github.com/moofone)
 
 - Saved guide-index answers for IPTV guide batches:
   [#456](https://github.com/brandomoore/Plozz/pull/456), integrated with
@@ -85,6 +85,8 @@ that every change in that PR was adopted.
   [AetherEngine#4](https://github.com/brandomoore/AetherEngine/pull/4).
 - Batched Apple build lease finalization and a runner-owned test log reader:
   [#604](https://github.com/brandomoore/Plozz/pull/604).
+- Recovering startup when tvOS skips activation behind the profile picker:
+  [#694](https://github.com/brandomoore/Plozz/pull/694).
 
 ## kristofferR
 

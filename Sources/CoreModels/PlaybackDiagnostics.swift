@@ -494,10 +494,23 @@ public extension PlaybackDiagnostics {
             if lower.contains("dts:x") || lower.contains("dts-x") || lower.contains("dts x")
                 || lower.contains("dtsx") { return "DTS:X" }
             if lower.contains("truehd") { return "Dolby TrueHD" }
-            if lower.contains("dts-hd ma") || lower.contains("dts-hd master") { return "DTS-HD MA" }
-            if lower.contains("dts-hd") { return "DTS-HD" }
         }
-        return friendlyCodecName(codec)
+        let name = friendlyCodecName(codec)
+        return dtsCarrier(name: name, profile: profile) ?? name
+    }
+
+    internal static func dtsCarrier(name: String?, profile: String?) -> String? { // l10n:content — encoded DTS format names
+        let profile = (profile ?? "").lowercased()
+        let words = profile.split { !$0.isLetter && !$0.isNumber }
+        guard name == "DTS" || name == "DTS-HD" || name == "DTS-HD MA"
+            || (name == nil && profile.contains("dts-hd")) else { return nil }
+        if name == "DTS-HD MA" || words.contains("ma") || profile.contains("master audio") {
+            return "DTS-HD MA"
+        }
+        if words.contains("hd") || words.contains("hra") || profile.contains("high resolution") {
+            return "DTS-HD"
+        }
+        return name
     }
 
     /// Human-readable expectation for what leaves the Apple TV on the active
@@ -586,6 +599,8 @@ public extension PlaybackDiagnostics {
         case "ec-3", "eac3", "ec3": return "Dolby Digital+"
         case "truehd", "mlp": return "Dolby TrueHD"
         case "dtsc", "dts", "dtsh", "dca": return "DTS"
+        case "dts-hd", "dtshd", "dts-hd hra", "dts-hd high resolution audio": return "DTS-HD"
+        case "dca-ma", "dts-hd ma", "dts-hd master audio": return "DTS-HD MA"
         case "alac": return "ALAC"
         case "opus": return "Opus"
         case "flac": return "FLAC"

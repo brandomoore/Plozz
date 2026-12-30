@@ -4,6 +4,10 @@ Aether-primary playback coordination, engine-agnostic playback surface, resume
 reporting back to the server, caption style rules, trickplay scrubbing,
 and the diagnostics overlay.
 
+On tvOS and iOS, Rewind on resume applies once when reopening a title or
+resuming a viewer pause. Choosing a new position while paused takes precedence.
+Scrub previews and automatic pauses do not arm a rewind.
+
 On Apple TV, if preparation fails because the selected version is unavailable,
 **Choose a version** offers the other files in the current inventory without
 another discovery request. **Retry** still requests the original file. A server

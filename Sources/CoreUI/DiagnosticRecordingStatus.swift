@@ -75,7 +75,7 @@ final class DiagnosticRecordingController {
     }
 
     func receive(_ phase: DiagnosticRecordingPhase) {
-        guard let scene, scene.activationState == .foregroundActive else { return }
+        guard let scene, scene.isInFront else { return }
         expiry?.cancel()
         let changed = self.phase != phase
         self.phase = phase
@@ -150,7 +150,7 @@ final class DiagnosticRecordingController {
             guard !Task.isCancelled, let self, let label,
                   self.phase == phase, self.badge === label,
                   let window = self.overlayWindow,
-                  window.windowScene?.activationState == .foregroundActive,
+                  window.windowScene?.isInFront == true,
                   !window.isHidden, window.alpha > 0, label.window === window,
                   !label.bounds.isEmpty,
                   window.bounds.contains(label.convert(label.bounds, to: window)) else { return }

@@ -2098,15 +2098,39 @@ package struct MacPlayerVolume: NSViewRepresentable {
         override var adjustmentStep: Double { 0.05 }
         override var mouseDownCanMoveWindow: Bool { false }
 
-        override func mouseDown(with event: NSEvent) { track(event) }
+        private var grabOffset: CGFloat?
+
+        override func mouseDown(with event: NSEvent) {
+            grabOffset = nil
+            track(event)
+        }
+
         override func mouseDragged(with event: NSEvent) { track(event) }
 
-        private func track(_ event: NSEvent) {
-            // A speaker or padding press must not jump straight to full volume.
-            // Once the pointer reaches the rail, the native cell owns the rest of the drag.
-            guard isEnabled, let cell, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-            cell.trackMouse(with: event, in: bounds, of: self, untilMouseUp: true)
+        override func mouseUp(with event: NSEvent) {
+            guard grabOffset != nil else { return }
+            track(event)
+            grabOffset = nil
             player?.reveal()
+        }
+
+        private func track(_ event: NSEvent) {
+            guard isEnabled, let cell = cell as? NSSliderCell else { return }
+            let point = convert(event.locationInWindow, from: nil)
+            let knob = cell.knobRect(flipped: isFlipped)
+            if grabOffset == nil {
+                // Speaker and padding presses only engage once the drag reaches the rail.
+                guard bounds.contains(point) else { return }
+                grabOffset = event.type == .leftMouseDown && knob.contains(point) ? point.x - knob.midX : 0
+            }
+            // Native cell tracking can snap back to an earlier value outside the window.
+            let rail = cell.barRect(flipped: isFlipped).insetBy(dx: knob.width / 2, dy: 0)
+            guard let grabOffset, rail.width > 0 else { return }
+            let fraction = min(1, max(0, (point.x - grabOffset - rail.minX) / rail.width))
+            let value = userInterfaceLayoutDirection == .rightToLeft ? 1 - fraction : fraction
+            guard doubleValue != value else { return }
+            doubleValue = value
+            sendAction(action, to: target)
         }
 
         @objc func changed() { player?.volume = doubleValue }

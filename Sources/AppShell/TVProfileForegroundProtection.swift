@@ -1,4 +1,5 @@
 #if os(tvOS)
+import CoreUI
 import Observation
 import SwiftUI
 import UIKit
@@ -119,7 +120,7 @@ final class TVProfileForegroundWindow<Content: View> {
         let shield = UIWindow(windowScene: scene)
         shield.windowLevel = source.windowLevel + 1
         shield.backgroundColor = .black
-        let host = UIHostingController(rootView: content)
+        let host = UIHostingController(rootView: content.correctsUnannouncedForeground())
         host.view.backgroundColor = .black
         shield.rootViewController = host
         window = shield

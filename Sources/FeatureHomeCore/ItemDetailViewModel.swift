@@ -49,6 +49,7 @@ public final class SeasonEpisodesState {
     public let seasonID: String
     /// The cached list: live, restored from the snapshot, or `[]` after a failure.
     public private(set) var episodes: [MediaItem]?
+    fileprivate var catalogPreviews: [UpcomingEpisode] = []
     /// The last fetch failed, so `episodes` is a placeholder, not an answer.
     public private(set) var loadFailed = false
     /// `episodes` came from the on-disk snapshot and still awaits a live fetch.
@@ -262,6 +263,7 @@ public final class ItemDetailViewModel {
 
     private func clearSeasonEpisodes() {
         for state in seasonStates.values {
+            state.catalogPreviews = []
             state.setEpisodes(nil)
             state.setLoadFailed(false)
             state.setFromSnapshot(false)
@@ -1768,6 +1770,18 @@ public final class ItemDetailViewModel {
         seasonState(for: seasonID).episodes
     }
 
+    public func upcomingEpisodes(for seasonIDs: [String]) -> [UpcomingEpisode] {
+        var schedule = state.value?.upcomingSchedule?.upcomingEpisodes ?? []
+        for id in seasonIDs {
+            for preview in seasonState(for: id).catalogPreviews where !schedule.contains(where: {
+                $0.seasonNumber == preview.seasonNumber && $0.episodeNumber == preview.episodeNumber
+            }) {
+                schedule.append(preview)
+            }
+        }
+        return schedule
+    }
+
     /// `seasonID`'s episodes from a live fetch, or `nil` while only a bounded
     /// snapshot (or nothing, or a failure) is known. Automatic choices such as
     /// the next episode to play must not act on a truncated snapshot.
@@ -3209,6 +3223,7 @@ public final class ItemDetailViewModel {
                     } else {
                         state.setLoadFailed(false)
                         self.listEvidence.seasons[seasonID] = listing?.evidence ?? .unknown
+                        state.catalogPreviews = listing?.upcoming ?? []
                         state.setEpisodes(self.preparedSeasonEpisodes(episodes))
                         if provider.kind == .mediaShare, self.seasonOverviewLoader != nil {
                             self.listEvidence.overviews[seasonID] = .init(revision: token)

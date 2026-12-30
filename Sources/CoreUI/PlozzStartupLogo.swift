@@ -55,6 +55,12 @@ struct PlozzStartupLogoContent: View {
         .onChange(of: reduceMotion, initial: true) { _, reduceMotion in
             if reduceMotion { completeIntro() }
         }
+        .task {
+            // The timeline only runs in an active scene. An app opened behind the tvOS profile picker may never be told
+            // it is active, and must not stay on its logo for good.
+            do { try await Task.sleep(for: PlozzStartupLogoMotion.maximumIntroWait) } catch { return }
+            completeIntro()
+        }
     }
 
     private func completeIntro() {
@@ -136,6 +142,8 @@ struct PlozzStartupLogoArtwork: View {
 
 enum PlozzStartupLogoMotion {
     static let minimumDisplayDuration = 0.7
+    /// Longest the intro can hold the app back, whatever the scene's phase.
+    static let maximumIntroWait = Duration.seconds(3)
 
     static func shouldAnimate(reduceMotion: Bool, scenePhase: ScenePhase) -> Bool {
         !reduceMotion && scenePhase == .active

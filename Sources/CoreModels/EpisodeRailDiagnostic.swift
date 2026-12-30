@@ -8,10 +8,13 @@ public protocol EpisodeListingEvidenceProviding: MediaProvider {
 
 public struct EpisodeChildListing: Sendable {
     public let items: [MediaItem]
+    /// Catalog dates are presentation evidence, never queue or download candidates.
+    public let upcoming: [UpcomingEpisode]
     public let evidence: EpisodeRailDiagnostic.List
 
-    public init(items: [MediaItem], evidence: EpisodeRailDiagnostic.List) {
+    public init(items: [MediaItem], upcoming: [UpcomingEpisode] = [], evidence: EpisodeRailDiagnostic.List) {
         self.items = items
+        self.upcoming = upcoming
         self.evidence = evidence
     }
 

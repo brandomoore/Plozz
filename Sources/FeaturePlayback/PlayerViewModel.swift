@@ -2449,6 +2449,7 @@ public final class PlayerViewModel {
         controls.felConversion.isAvailable = false
         dynamicRangeLoadGeneration &+= 1
         let rangeLoadGeneration = dynamicRangeLoadGeneration
+        resumeRewindTarget = nil
         if engineKind == .plozzigen {
             guard let selection = await resolvedVideoUpscaling(for: request) else { return }
             guard !Task.isCancelled, !didStop,
@@ -3064,6 +3065,11 @@ public final class PlayerViewModel {
     /// coalescing / resume-confirm semantics. `origin` names the caller in the
     /// persistent playback trace, so an unexpected jump (issue #61) is traceable.
     public func requestSeek(to seconds: TimeInterval, origin: String = "transport") {
+        requestSeek(to: seconds, origin: origin, immediately: false)
+    }
+
+    private func requestSeek(to seconds: TimeInterval, origin: String, immediately: Bool) {
+        resumeRewindTarget = nil
         endTemporarySpeedBoost()
         HandoffDiagnostics.emit(
             "session SEEK_INTENT vm=\(instanceID) origin=\(origin)"
@@ -3072,7 +3078,7 @@ public final class PlayerViewModel {
                 + " engineLoading=\(engine.status == .loading)"
                 + " recovering=\(isRecoveringAfterForeground)"
         )
-        seekCoordinator.requestSeek(to: seconds)
+        seekCoordinator.requestSeek(to: seconds, immediately: immediately)
         foregroundReload.noteUserSeek(to: controls.pendingSeekTarget ?? seconds)
         // What was heard before the jump belongs to another part of the film.
         stopSongWatch(preserveAvailability: true)
@@ -3082,6 +3088,7 @@ public final class PlayerViewModel {
     /// Legacy direct-seek path retained for callers (e.g. resume on load) that
     /// want a one-shot await. New transport input goes through `requestSeek`.
     public func seek(to seconds: TimeInterval) async {
+        resumeRewindTarget = nil
         endTemporarySpeedBoost()
         stopSongWatch(preserveAvailability: true)
         foregroundReload.noteUserSeek(to: seconds)
@@ -3226,11 +3233,12 @@ public final class PlayerViewModel {
         // recovery window the engine can transiently report paused while we're
         // actively driving it back to playing. Reading the engine here would make
         // a user's "pause" press compute `setPaused(false)` and re-play instead.
-        setPaused(intendsPlayback)
+        applyPaused(intendsPlayback, origin: .transport)
     }
 
+    /// Presentation-driven pauses (for example, the version chooser) aren't viewer pauses.
     public func setPaused(_ paused: Bool) {
-        applyPaused(paused, origin: .transport)
+        applyPaused(paused, origin: .presentation)
     }
 
     public func yieldToHomeView() {
@@ -3239,16 +3247,23 @@ public final class PlayerViewModel {
     }
 
     private enum PauseOrigin: String {
-        case transport, homeView, seek
+        case transport, presentation, homeView, seek
         case sceneSuspension = "scene-suspension"
         case systemCommand = "system-command"
         case systemResign = "system-resign"
         case systemStop = "system-stop"
     }
 
+    @ObservationIgnored private var resumeRewindTarget: TimeInterval?
     #if os(tvOS)
     @ObservationIgnored private var pausedByViewer = false
     #endif
+
+    private var canRewindOnResume: Bool {
+        nowPlayingReady && !isCinemaPreview && !isDiscMenuPlayback && !isSelectedDiscVideo
+            && !controls.isScrubbing && !controls.isSeeking && !engine.isSessionReloading
+            && engine.status == .ready && engine.duration.isFinite && engine.duration > 0
+    }
 
     @discardableResult
     private func applyPaused(_ paused: Bool, origin: PauseOrigin) -> Bool {
@@ -3261,10 +3276,18 @@ public final class PlayerViewModel {
         // This is the one funnel for genuine play/pause intent — record it before
         // anything else so every resume/transport decision has a truthful signal
         // that the engine's transient post-seek pause can't corrupt.
+        let viewerCommand = origin == .transport || origin == .systemCommand
+        if !viewerCommand || !canRewindOnResume {
+            resumeRewindTarget = nil
+        } else if paused && intendsPlayback {
+            let position = engine.currentTime
+            let target = playbackSettings.resumeRewindInterval.applied(to: position)
+            resumeRewindTarget = position.isFinite && target < position ? target : nil
+        }
         intendsPlayback = !paused
         controls.intendsPause = paused
         #if os(tvOS)
-        pausedByViewer = paused && (origin == .transport || origin == .systemCommand)
+        pausedByViewer = paused && viewerCommand
         #endif
         #if os(iOS)
         if paused { automaticPiP.cancel() }
@@ -3273,6 +3296,10 @@ public final class PlayerViewModel {
         if paused {
             engine.pause()
             stopSongWatch(clear: false)
+        } else if let target = resumeRewindTarget {
+            // Keep the engine paused until the seek lands. The coordinator resumes
+            // only if Play is still the latest intent.
+            requestSeek(to: target, origin: "resume-rewind", immediately: true)
         } else {
             engine.play()
             startSongWatch()

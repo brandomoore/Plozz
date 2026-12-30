@@ -584,7 +584,7 @@ public enum DetailTransitionNavigation {
     private static var activeWindow: UIWindow? {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
-            .filter { $0.activationState == .foregroundActive }
+            .filter(\.isInFront)
             .flatMap(\.windows).first(where: \.isKeyWindow)
     }
 

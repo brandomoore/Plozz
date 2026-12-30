@@ -1384,6 +1384,17 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(window.frame, frame)
         func checkDrags() throws {
             let state = player.state
+            let beyond = CGPoint(x: frame.width + 50, y: track.midY)
+            try dragSlider(volume, from: CGPoint(x: track.maxX - 9, y: track.midY),
+                           through: [center, CGPoint(x: track.maxX, y: track.midY),
+                                     CGPoint(x: track.maxX + 20, y: track.midY)], to: beyond)
+            XCTAssertEqual(player.volume, 1)
+            XCTAssertEqual(player.engine.volume, 1)
+            try dragSlider(volume, from: center, through: [beyond], to: center)
+            XCTAssertEqual(player.volume, 0.5, accuracy: 0.01)
+            try dragSlider(volume, from: center, through: [beyond], to: CGPoint(x: -40, y: track.midY))
+            XCTAssertEqual(player.volume, 0)
+            XCTAssertEqual(player.engine.volume, 0)
             for start in [
                 CGPoint(x: track.minX + 20, y: track.maxY - 1),
                 CGPoint(x: track.maxX - 20, y: track.minY + 1),
