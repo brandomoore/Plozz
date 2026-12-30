@@ -254,7 +254,9 @@ public struct DetailInformationSections: View {
     }
 
     private var isSingleRating: Bool {
-        scoreCount == 1 && familyGuidanceSummary == nil
+        // The editor must stay in the same view hierarchy when provider
+        // scores arrive independently of the viewer's rating.
+        personalRating == nil && sortedRatings.count == 1 && familyGuidanceSummary == nil
     }
 
     private var standardSectionBody: some View {
@@ -363,10 +365,11 @@ public struct DetailInformationSections: View {
     }
 
     private var expandsRatingsToAvailableWidth: Bool {
+        if personalRating != nil && sortedRatings.isEmpty && familyGuidanceSummary == nil { return false }
         #if os(tvOS)
-        true
+        return true
         #else
-        horizontalSizeClass == .regular || scoreCount > 1 || familyGuidanceSummary != nil
+        return horizontalSizeClass == .regular || scoreCount > 1 || familyGuidanceSummary != nil
         #endif
     }
 

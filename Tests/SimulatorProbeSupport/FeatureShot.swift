@@ -73,8 +73,9 @@ struct FeatureShot: View {
         #endif
         case "view.tracker-status":
             ready(TrackerConnectedStatus(username: "Viewer"))
-        case "view.personal-rating", "view.personal-rating-light", "view.personal-rating-empty":
-            ready(RatingFixture(light: name.hasSuffix("-light"), rating: name.hasSuffix("-empty") ? nil : 8.5))
+        case "view.personal-rating", "view.personal-rating-light", "view.personal-rating-empty", "view.personal-rating-late":
+            ready(RatingFixture(light: name.hasSuffix("-light"), rating: name.hasSuffix("-empty") ? nil : 8.5,
+                                scoresReady: !name.hasSuffix("-late")))
         #if os(tvOS)
         case "view.search-results", "view.search-results-seerr":
             AllSearchScopesFixture(onResults: mounted)
@@ -274,6 +275,7 @@ struct FeatureShot: View {
     private struct RatingFixture: View {
         let light: Bool
         @State var rating: Double?
+        @State var scoresReady: Bool
 
         var body: some View {
             VStack(spacing: 24) {
@@ -290,14 +292,17 @@ struct FeatureShot: View {
                 ])
                 DetailInformationSections(item: MediaItem(id: "episode", title: "Pilot", kind: .episode), horizontalInset: 24)
                     .environment(\.personalRatingMenu, PersonalRatingMenu(
-                        rating: rating, running: false, failure: nil, setRating: { rating = $0 }, retry: {}
+                        rating: rating, running: false, failure: nil, setRating: {
+                            rating = $0
+                            scoresReady = true
+                        }, retry: {}
                     ))
-                    .environment(\.detailInformationRatings, [
+                    .environment(\.detailInformationRatings, scoresReady ? [
                         ExternalRating(source: .imdb, value: 8.4, scale: .outOfTen, ratingCount: 421),
                         ExternalRating(source: .provider, value: 82, scale: .outOfHundred,
                                        providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "82/100")),
                         ExternalRating(source: .tmdb, value: 8, scale: .outOfTen, ratingCount: 107)
-                    ])
+                    ] : [])
                 #endif
             }
             #if !os(macOS)

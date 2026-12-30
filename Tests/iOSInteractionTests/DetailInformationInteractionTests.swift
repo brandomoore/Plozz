@@ -33,6 +33,25 @@ final class DetailInformationInteractionTests: XCTestCase {
         }
     }
 
+    func testPersonalRatingStaysOpenWhenOtherScoresArrive() {
+        app.launchEnvironment["PLOZZ_FEATURE_SHOT"] = "view.personal-rating-late"
+        app.launch()
+        let tile = app.buttons["detail-personal-rating"]
+        let score = app.descendants(matching: .any)["detail-rating-imdb"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 15))
+        XCTAssertFalse(score.exists)
+        tile.tap()
+        let stars = app.descendants(matching: .any)["personal-rating-stars"]
+        XCTAssertTrue(stars.waitForExistence(timeout: 5))
+        // The first edit releases the pending scores while the popover is open.
+        stars.coordinate(withNormalizedOffset: CGVector(dx: 0.625, dy: 0.5)).tap()
+        XCTAssertEqual(stars.value as? String, "6.5 / 10")
+        stars.coordinate(withNormalizedOffset: CGVector(dx: 0.725, dy: 0.5)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.85)).tap()
+        XCTAssertTrue(score.waitForExistence(timeout: 5))
+        XCTAssertEqual(tile.value as? String, "7.5 / 10")
+    }
+
     private func checkRating(in fixture: String) {
         app.launchEnvironment["PLOZZ_FEATURE_SHOT"] = fixture
         app.launch()

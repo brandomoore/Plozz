@@ -1616,6 +1616,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   edges for multi-tile groups; stacked sections keep their natural height. Numeric scores use
   individual equal-width tiles in one grid. Rate uses the same icon sizing and
   value style as provider scores. Only a saved score has the Your rating caption.
+  A lone Rate tile stays in the standard grid at compact width so incoming
+  provider scores cannot replace its open editor.
   Each icon-and-score pair is centered
   as a unit, with its source centered underneath
   and a consistent gap measured from the mark's visible edge. Rows start at the
