@@ -11,7 +11,6 @@ import XCTest
 
 @MainActor
 final class UpcomingPresentationHostedTests: XCTestCase {
-    #if DEBUG
     func testMonthAlignsLeapDayAndClampsPagingToTheFeed() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.firstWeekday = 2
@@ -28,7 +27,6 @@ final class UpcomingPresentationHostedTests: XCTestCase {
         XCTAssertEqual(february.previous, interval.start)
         XCTAssertEqual(february.next, try date(3, 3))
     }
-    #endif
 
     func testSelectionStaysDistinctFromFocusAndLegibleInBothCalendars() async throws {
         let calendar = Calendar.current

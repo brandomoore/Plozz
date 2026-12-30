@@ -302,7 +302,6 @@ final class MacHomeBrowseTests: XCTestCase {
         defer { window.close() }
         try await wait { host.layoutSubtreeIfNeeded(); return !host.subviews.isEmpty }
         try capture(host, "Upcoming")
-        #if DEBUG
         let busy = releases + (1...3).flatMap { index in
             UpcomingReleaseBuilder.movies(
                 [.init(kind: .digital, date: date, regionCode: "US")],
@@ -335,7 +334,6 @@ final class MacHomeBrowseTests: XCTestCase {
         }
         XCTAssertGreaterThan(tinted, 50 * 45 * 3 / 4)
         try capture(host, "Upcoming Month")
-        #endif
         XCTAssertNil(session.player)
     }
 

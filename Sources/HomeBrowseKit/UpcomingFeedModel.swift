@@ -29,7 +29,6 @@ public struct UpcomingFeedSnapshot: Sendable {
 @MainActor
 @Observable
 public final class UpcomingFeedModel {
-    #if DEBUG
     public enum Layout: String { case timeline, week, month }
     @ObservationIgnored private var layoutKey: String?
     public var layout: Layout = .timeline {
@@ -37,7 +36,6 @@ public final class UpcomingFeedModel {
             if let layoutKey { defaults.set(layout.rawValue, forKey: layoutKey) }
         }
     }
-    #endif
     public private(set) var releases: [UpcomingRelease] = [] {
         didSet { updateHomeRow() }
     }
@@ -207,10 +205,8 @@ public final class UpcomingFeedModel {
         hiddenTitles = []
         lastHiddenTitle = nil
         hiddenKey = nil
-        #if DEBUG
         layoutKey = nil
         layout = .timeline
-        #endif
     }
 
     public func refresh(
@@ -246,11 +242,11 @@ public final class UpcomingFeedModel {
             let key = SettingsKey.scoped("upcoming.hiddenTitles", namespace: namespace)
             hiddenTitles = hiddenTitles(for: namespace)
             hiddenKey = key
-            #if DEBUG
-            let preference = SettingsKey.scoped("upcoming.prototypeLayout", namespace: namespace)
-            layout = defaults.string(forKey: preference).flatMap(Layout.init(rawValue:)) ?? .timeline
+            let preference = SettingsKey.scoped("upcoming.layout", namespace: namespace)
+            let saved = defaults.string(forKey: preference)
+                ?? defaults.string(forKey: SettingsKey.scoped("upcoming.prototypeLayout", namespace: namespace))
+            layout = saved.flatMap(Layout.init(rawValue:)) ?? .timeline
             layoutKey = preference
-            #endif
         }
         guard isCurrent() else {
             invalidate()

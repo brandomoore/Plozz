@@ -4470,7 +4470,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
     }
 
-    #if DEBUG
     func testMonthPlacesHomeRowPosterBelowPortraitCalendarAndBesideLandscapeCalendar() async throws {
         let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
         let url = try XCTUnwrap(URL(string: "https://release-preview.invalid/\(UUID())/poster.png"))
@@ -4522,7 +4521,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             }
         }
     }
-    #endif
 
     func testDefaultReleaseRailShowsWordmarkAndCalendarDayOnTheArtwork() async throws {
         let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
