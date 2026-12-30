@@ -98,7 +98,9 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     struct EpisodeProgress {
         typealias Position = EpisodePresenceIndex.SeasonEpisode
         let pauses: [Position]
-        let watched: Position?
+        let watches: [Position]
+        var watched: Position? { watches.first }
+        let latestActivity: Date
     }
 
     func episodeProgress(for series: MediaItem) -> EpisodeProgress? {
@@ -279,7 +281,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             let active = pauses.filter { key, date in watches[key].map { $0 < date } ?? true }
             guard !active.isEmpty || !watches.isEmpty else { return nil }
             return EpisodeProgress(pauses: active.sorted(by: earlier).reversed().map(\.key),
-                                   watched: watches.max(by: earlier)?.key)
+                                   watches: watches.sorted(by: earlier).reversed().map(\.key),
+                                   latestActivity: max(active.values.max() ?? .distantPast, watches.values.max() ?? .distantPast))
         }
 
         func traktPause(for item: MediaItem) throws -> TrackerHistoryObservation? {

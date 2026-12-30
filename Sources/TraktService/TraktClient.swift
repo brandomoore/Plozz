@@ -306,9 +306,10 @@ struct TraktClient: Sendable {
         cache: TraktHistoryCache? = nil, cacheScope: String? = nil,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerHistorySnapshot {
-        let before = try await historyActivity(accessToken: accessToken, validateScope: validateScope)
+        async let activity = historyActivity(accessToken: accessToken, validateScope: validateScope)
         var entries: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
         if let cache, let cacheScope { entries = await cache.load(scope: cacheScope) }
+        let before = try await activity
         var updates: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
         for playback in [false, true] {
             let groups = TraktHistoryGroup.allCases.filter { $0.playback == playback }
@@ -541,12 +542,7 @@ struct TraktClient: Sendable {
     }
 
     static func parseTimestamp(_ value: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: value) { return date }
-        let wholeSeconds = ISO8601DateFormatter()
-        wholeSeconds.formatOptions = [.withInternetDateTime]
-        return wholeSeconds.date(from: value)
+        try? Date.ISO8601FormatStyle(includingFractionalSeconds: value.contains(".")).parse(value)
     }
 
     private func validateWatchlistStatus(

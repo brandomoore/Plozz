@@ -7,7 +7,8 @@ public enum HomeHeroLaunchPolicy {
     /// Only skip a higher-priority feed once it has actually answered empty.
     /// Never race a local title against a preferred discovery or collection source.
     public static func openingSource(
-        for settings: HeroSettings, content: HomeContent, pending: Set<HomeRowKind>
+        for settings: HeroSettings, content: HomeContent, pending: Set<HomeRowKind>,
+        supportsDiscoveryOpener: Bool = false
     ) -> HeroSourceKind? {
         guard settings.isActive else { return nil }
         for source in settings.sources {
@@ -23,7 +24,11 @@ public enum HomeHeroLaunchPolicy {
                 if content.watchlist.isEmpty { continue }
             case .featured:
                 if !settings.allowsDiscovery || settings.discoverySources.isEmpty { continue }
-                return nil
+                guard supportsDiscoveryOpener, settings.sources.first == .featured, settings.sources.count > 1,
+                      !settings.usesDiscoveryWatchlistSeeds || !pending.contains(.watchlist),
+                      !settings.hideWatched || !settings.isEnabled(.continueWatching) || !pending.contains(.continueWatching)
+                else { return nil }
+                return .featured
             case .collection:
                 if settings.collections.isEmpty { continue }
                 return nil
@@ -44,12 +49,13 @@ public enum HomeHeroLaunchPolicy {
 
     public static func isAwaitingSources(
         settings: HeroSettings,
-        loadingRows: Set<HomeRowKind>
+        loadingRows: Set<HomeRowKind>,
+        isShowingTrackerPreview: Bool = false
     ) -> Bool {
         guard settings.isActive else { return false }
         return settings.sources.contains { source in
             switch source {
-            case .continueWatching: loadingRows.contains(.continueWatching)
+            case .continueWatching: isShowingTrackerPreview || loadingRows.contains(.continueWatching)
             case .recentlyAdded: loadingRows.contains(.recentlyAdded)
             case .watchlist: loadingRows.contains(.watchlist)
             case .randomFromLibrary: loadingRows.contains(.libraries)

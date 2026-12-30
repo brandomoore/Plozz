@@ -101,7 +101,7 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
               visibility.disabledKeys == previous.visibility.disabledKeys,
               let openingSource, openingSource == previous.openingSource else { return false }
         switch openingSource {
-        case .continueWatching: return continueWatchingIDs == previous.continueWatchingIDs
+        case .continueWatching: return continueWatchingIDs.starts(with: previous.continueWatchingIDs)
         case .recentlyAdded: return recentlyAddedIDs == previous.recentlyAddedIDs
         case .watchlist:
             return watchlistIDs == previous.watchlistIDs && watchlistMembershipRevision == previous.watchlistMembershipRevision
@@ -119,6 +119,7 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
         scopeID: ObjectIdentifier,
         seerRevision: UUID,
         isPreparingHome: Bool = false,
+        isShowingTrackerPreview: Bool = false,
         loadingRows: Set<HomeRowKind> = [],
         pendingHeroFeeds: Set<HomeRowKind> = [],
         language: String = "en"
@@ -132,7 +133,7 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
         self.visibility = visibility
         self.freshnessRevision = freshnessRevision
         isAwaitingSources = isPreparingHome || HomeHeroLaunchPolicy.isAwaitingSources(
-            settings: settings, loadingRows: loadingRows
+            settings: settings, loadingRows: loadingRows, isShowingTrackerPreview: isShowingTrackerPreview
         )
         openingSource = isPreparingHome ? nil : HomeHeroLaunchPolicy.openingSource(
             for: settings, content: content, pending: pendingHeroFeeds.union(loadingRows)

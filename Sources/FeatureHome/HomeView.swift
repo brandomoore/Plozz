@@ -570,7 +570,9 @@ public struct HomeView: View {
             let awaitingHeroFeeds = viewModel.isShowingCachedSnapshot
                 ? !viewModel.loadingRows.isEmpty
                 : curationSettings.map {
-                    HomeHeroLaunchPolicy.isAwaitingSources(settings: $0, loadingRows: viewModel.loadingRows)
+                    HomeHeroLaunchPolicy.isAwaitingSources(
+                        settings: $0, loadingRows: viewModel.loadingRows, isShowingTrackerPreview: viewModel.isShowingTrackerPreview
+                    )
                 } ?? false
             let displayKey = HeroRecomputeKey(
                 content: heroContent,
@@ -1172,7 +1174,7 @@ public struct HomeView: View {
            key.awaitingLiveHome || configured.sources.contains(where: {
                $0 == .randomFromLibrary || $0 == .featured || $0 == .collection
            }),
-           let source = key.availableOpener {
+           let source = key.availableOpener, source != .featured || key.openingSource == .featured {
             let opening = HomeHeroLaunchPolicy.openingSettings(configured, source: source)
             await curateHero(content: content, randomLibraries: randomLibraries, settings: opening,
                              key: key.openingKey(for: source), seedMatchesConfiguration: seedMatchesConfiguration)
@@ -1180,7 +1182,7 @@ public struct HomeView: View {
         }
         // A slow hero provider need not change any Home row. Continue in this task
         // when the local feeds are ready, even if no opener survived validation.
-        guard !key.awaitingLiveHome else { return }
+        guard key.openingSource == nil, !key.awaitingLiveHome else { return }
         await curateHero(content: content, randomLibraries: randomLibraries, settings: configured,
                          key: key, seedMatchesConfiguration: seedMatchesConfiguration)
     }
@@ -1307,7 +1309,8 @@ public struct HomeView: View {
                         guard !settings.discoverySources.isEmpty else { return [] }
                         fresh = await heroDiscoveryProvider(
                             HeroDiscoveryRequest(
-                                limit: limit,
+                                // Match the full pass so both share the public feed cache.
+                                limit: key.openingSource == .featured ? max(limit, key.maxItems) : limit,
                                 language: Locale.canonicalLanguageIdentifier(from: locale.identifier),
                                 region: locale.region?.identifier ?? "US",
                                 seeds: content.watchlist
@@ -1385,11 +1388,12 @@ public struct HomeView: View {
             watchMutations: durableWatchMutations + heroRuntime.watchMutations,
             preservesLineup: settings.style == .followsFocus
         )
-        if key.openingSource != nil {
+        if let source = key.openingSource {
             // An empty opening pass cannot settle the slot or erase the launch cache.
             guard !stableItems.isEmpty else { return }
             heroRuntime.items = stableItems
             heroRuntime.completedKey = key
+            HandoffDiagnostics.emit("HOME_HERO opener=\(source.rawValue) ms=\(Int(Date().timeIntervalSince(started) * 1_000))")
             return
         }
         // Fold the fresh curation into whatever is already on screen instead of
@@ -2275,7 +2279,8 @@ struct HeroRecomputeKey: Equatable {
     ) {
         let activeSources = settings?.isActive == true ? settings?.sources ?? [] : []
         self.availableOpener = settings.flatMap {
-            HomeHeroLaunchPolicy.openingSource(for: $0, content: content, pending: pendingHeroFeeds)
+            HomeHeroLaunchPolicy.openingSource(for: $0, content: content, pending: pendingHeroFeeds,
+                                               supportsDiscoveryOpener: discoveryUsesWatchlist)
         }
         self.sources = activeSources
         self.maxItems = activeSources.isEmpty ? 0 : settings?.maxItems ?? 0
@@ -2322,6 +2327,24 @@ struct HeroRecomputeKey: Equatable {
             : awaitingLiveHome
     }
 
+    // Finishing an unrelated shelf must not cancel discovery, artwork or metadata
+    // already in flight for the first slide. Viewer and verification changes must.
+    struct DiscoveryOpening: Equatable {
+        let configuration: HeroConfigurationKey
+        let disabledLibraryKeys: Set<String>
+        let seeds: [HeroDiscoveryRequest.SeedIdentity]
+        let identityIndexRevision: Int
+        let externalRefreshRevision: Int
+        let requestContextID: String
+    }
+
+    var discoveryOpening: DiscoveryOpening? {
+        guard availableOpener == .featured else { return nil }
+        return DiscoveryOpening(configuration: configuration, disabledLibraryKeys: disabledLibraryKeys,
+                                seeds: discoverySeeds, identityIndexRevision: identityIndexRevision,
+                                externalRefreshRevision: externalRefreshRevision, requestContextID: requestContextID)
+    }
+
     /// Whether the loaded candidate set is still structurally valid while only
     /// external watch-history enrichment is being refreshed.
     func matchesIgnoringExternalRefresh(_ other: HeroRecomputeKey) -> Bool {
@@ -2362,6 +2385,10 @@ struct HeroRecomputeKey: Equatable {
         func canRetain(for key: HeroRecomputeKey) -> Bool {
             // A higher-priority feed may have become available since the opening slide.
             if let opener, opener != key.availableOpener { return false }
+            if opener == .continueWatching {
+                return configuration == key.configuration && disabledLibraryKeys == key.disabledLibraryKeys
+                    && key.continueWatching.starts(with: candidates)
+            }
             return self == key.lineup(for: opener)
         }
     }
@@ -2513,13 +2540,21 @@ private struct HomeHeroRefresh: View {
     let statusKey: () -> HeroStatusRefreshKey
     let refreshStatus: () async -> Void
     let refresh: (HeroRecomputeKey) async -> Void
+    @State private var attemptedDiscovery: HeroRecomputeKey.DiscoveryOpening?
 
     var body: some View {
         let input = preparing ? nil : key.withFreshness(clock.revision)
+        let opening = input?.discoveryOpening
+        let full = opening == attemptedDiscovery || opening == nil ? input : nil
         let status = statusKey()
         Color.clear.frame(width: 0, height: 0)
-            .task(id: input) {
-                if let input { await refresh(input) }
+            .task(id: opening) {
+                guard let opening, opening != attemptedDiscovery, let input else { return }
+                await refresh(input.openingKey(for: .featured))
+                if !Task.isCancelled { attemptedDiscovery = opening }
+            }
+            .task(id: full) {
+                if let full { await refresh(full) }
             }
             .task(id: status) {
                 if status.isActive { await refreshStatus() }

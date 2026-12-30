@@ -19,6 +19,7 @@ final class HeroLoadKeyTests: XCTestCase {
         membershipRevision: Int = 0,
         scopeID: ObjectIdentifier? = nil,
         isPreparingHome: Bool = false,
+        isShowingTrackerPreview: Bool = false,
         loadingRows: Set<HomeRowKind> = [],
         language: String = "en"
     ) -> HeroCurationLoadKey {
@@ -27,7 +28,8 @@ final class HeroLoadKeyTests: XCTestCase {
             freshnessRevision: 0, identityIndexRevision: revision,
             watchlistMembershipRevision: membershipRevision,
             scopeID: scopeID ?? ObjectIdentifier(scope), seerRevision: connection,
-            isPreparingHome: isPreparingHome, loadingRows: loadingRows, language: language
+            isPreparingHome: isPreparingHome, isShowingTrackerPreview: isShowingTrackerPreview,
+            loadingRows: loadingRows, language: language
         )
     }
 
@@ -49,6 +51,17 @@ final class HeroLoadKeyTests: XCTestCase {
         XCTAssertEqual(curation(settings, revision: 0, content: rows).openingSource, .watchlist)
         settings.isEnabled = false
         XCTAssertNil(curation(settings, revision: 0, content: rows).openingSource)
+    }
+
+    func testTrackerPreviewAllowsAnOpeningButNotACompleteLineup() {
+        let preview = curation(.default, revision: 0, content: .init(continueWatching: [item("first")]),
+                               isShowingTrackerPreview: true)
+        XCTAssertTrue(preview.isAwaitingSources)
+        XCTAssertEqual(preview.openingSource, .continueWatching)
+        let complete = curation(.default, revision: 0, content: .init(continueWatching: [item("first"), item("next")]))
+        XCTAssertFalse(complete.isAwaitingSources)
+        XCTAssertTrue(complete.canRetainOpening(from: preview))
+        XCTAssertFalse(curation(.default, revision: 0).canRetainOpening(from: preview))
     }
 
     func testPendingEmptySourcesCannotCompleteHeroAndReadyEmptySourcesRestartCuration() {

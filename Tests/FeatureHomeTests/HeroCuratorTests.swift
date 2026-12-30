@@ -936,6 +936,21 @@ final class HeroRecomputeKeyTests: XCTestCase {
         )
     }
 
+    func testFeaturedOpenerWaitsForLiveHistoryButNotTheRandomLibraryDraw() {
+        let configured = settings(sources: [.featured, .continueWatching, .randomFromLibrary])
+        func key(_ pending: Set<HomeRowKind>, id: String = "cw", revision: Int = 0) -> HeroRecomputeKey {
+            HeroRecomputeKey(content: content(continueWatchingID: id), settings: configured, randomLibraries: [],
+                             identityIndexRevision: revision, discoveryUsesWatchlist: true,
+                             awaitingLiveHome: !pending.isEmpty, pendingHeroFeeds: pending)
+        }
+        XCTAssertNil(key([.continueWatching, .libraries]).availableOpener)
+        let ready = key([.libraries])
+        XCTAssertEqual(ready.availableOpener, .featured)
+        XCTAssertEqual(ready.discoveryOpening, key([], id: "updated").discoveryOpening)
+        XCTAssertNotEqual(ready.discoveryOpening, key([], revision: 1).discoveryOpening)
+        XCTAssertTrue(ready.openingKey(for: .featured).canRetainLineup(for: key([])))
+    }
+
     func testViewOnlySettingsDoNotRestartCuration() {
         let original = HeroRecomputeKey(
             content: content(),
@@ -1714,6 +1729,16 @@ final class HomeHeroDisplayResolverTests: XCTestCase {
         XCTAssertTrue(opening.canRetainLineup(for: key(settings, content: .init(latest: [recent], watchlist: [item("saved")]))))
         XCTAssertFalse(opening.canRetainLineup(for: key(settings, content: .init(continueWatching: [item("resume")], latest: [recent]))))
         XCTAssertFalse(opening.canRetainLineup(for: key(settings, content: .init(latest: [item("42").taggingSource("b")]))))
+    }
+
+    func testResumeOpenerSurvivesAnAppendedTailButNotAChangedPosition() {
+        let settings = settings(sources: [.continueWatching], hideWatched: true)
+        var resume = item("resume").taggingSource("account")
+        resume.resumePosition = 120
+        let opening = key(settings, content: .init(continueWatching: [resume])).openingKey(for: .continueWatching)
+        XCTAssertTrue(opening.canRetainLineup(for: key(settings, content: .init(continueWatching: [resume, item("older")]))))
+        resume.resumePosition = 240
+        XCTAssertFalse(opening.canRetainLineup(for: key(settings, content: .init(continueWatching: [resume, item("older")]))))
     }
 
     func testProvisionalResumeSlideRetiresIfItsLivePositionDisappears() {

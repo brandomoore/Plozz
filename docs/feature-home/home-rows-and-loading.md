@@ -634,13 +634,23 @@ targeted reads, or four when any show needs a full roster. For numbered Trakt hi
 it requests the paused or last watched episode and nearby episodes, continuing
 only as needed to find an eligible successor. Refreshes batch-check known IDs
 against the live server; a gap or finale always gets a fresh successor lookup.
+If the newest watched episode is missing or unplayable, the feed tries the
+previous watch, then uses the full roster for longer gaps. A verified finale
+does not revive earlier episodes.
+
+On an empty single-account row with targeted reads, Home can show verified
+cards before the scan finishes. It waits for the leading shows and withholds
+cards that an unresolved show could tie or outrank. This preview does not
+settle the row or replace the final result. Cancellation, lost access or a
+change of viewer withdraws it.
+
 Mixed trackers, alternate numbering and other providers retain complete roster
 resolution. Verified parents fill missing
 series posters, backdrops and logos without replacing episode stills.
 The scan stops issuing reads on a rate limit or a second recoverable failure.
 If the requested shelf has no usable matches after a failure, it reports the
 error rather than showing an empty shelf. Cancellation and access denials
-never publish partial results. No failure falls back to server watch history.
+never commit partial results. No failure falls back to server watch history.
 
 Home Continue Watching failures use the existing Details / Try Again actions on
 TV (including focus-following layouts), iPhone and iPad. The report follows the

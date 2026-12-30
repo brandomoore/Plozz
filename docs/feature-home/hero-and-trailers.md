@@ -156,6 +156,10 @@ for a covered page, another item's theme, or a settings preview.
   it. A cached row is not a live answer. The opener follows the usual watch
   rules and is not saved as a lineup. Apple TV checks the first candidate's
   artwork before looking ahead; mobile can use direct artwork immediately.
+  A verified Continue Watching preview can supply this slide. Appending older
+  cards does not remove it. On Apple TV, when Discovery is first in a mixed
+  carousel, it can also open with one verified slide. Finishing unrelated
+  rows does not restart that slide's artwork or metadata work.
   The full curation replaces the opener if its source or eligibility changes.
 
   During appearance setup, after the viewer and libraries are confirmed,
