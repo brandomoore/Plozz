@@ -15,7 +15,7 @@ varies by device and build.
 
 | Feature | What people do |
 | --- | --- |
-| Media servers | Connect Plex, Jellyfin, Emby or Silo and choose which libraries to use |
+| Media servers | Connect Plex, Jellyfin, Emby or Silo and choose libraries. When adding Plex, [import Plex Home profiles](profiles.md#import-plex-home-profiles) |
 | Network shares | Browse files over SMB, WebDAV, NFS, SFTP, FTP or FTPS without a media server |
 | Music servers | Connect Navidrome, Subsonic or OpenSubsonic for music only, where enabled in development or TestFlight builds |
 | [TV sources](live-tv.md#tv-sources) | Add M3U playlists, Xtream accounts and XMLTV guides, or watch Plex, Jellyfin or Emby channels |

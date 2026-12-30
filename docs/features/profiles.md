@@ -7,6 +7,7 @@ Plozz profile on different devices without sharing every device setting.
 ## Sub-features
 
 - `profiles-create` Add a Plozz profile or a Kids profile.
+- `profiles-plex-home` Import everyone in your Plex Home into the Plozz switcher or connect just one person.
 - `profiles-edit` Change a profile's name, avatar or color without switching to it.
 - `profiles-switch` Switch profiles to use a different Home screen, library selection and preferences.
 - `profiles-apple-tv` Share the household's Plozz profiles. Each Apple TV user can remember a different selection from that list.
@@ -34,21 +35,40 @@ or **Add Kids Profile**.
   choose the server and check **Watching as**. Choose a Plex Home user for
   that Plex account, or sign in as another user on Jellyfin or Emby.
 
+### Import Plex Home profiles
+
+On Apple TV, iPhone or iPad, add a Plex server during setup or in
+**Settings → Sources**. If your Plex Home has multiple people, choose
+**Connect both profiles** or **Connect all N profiles**, then pick who
+to watch as. To connect just one person, use **Choose one profile**.
+
+Each person appears in the switcher as a Plozz profile linked to their
+Plex Home user. Plozz reuses matching profiles and creates missing ones.
+If several Plozz profiles match, choose which one to link. Importing a
+profile doesn't bypass its Plex PIN.
+
+On Mac, add one person at a time under **Manage Profiles → Plex Home →
+Add Profile** for the connected server.
+
 ## Driving it with Plozz
 
 Preconditions: Use two [test profiles](README.md#live-test-setup) with
-distinguishable Home layouts and library access. Link one to a protected
-Plex Home user. Turn off **Automatically Sign In** for the picker check.
+different libraries and Home layouts. Turn off **Automatically Sign In**
+for the switcher check.
+
+For Plex Home, start with two Plex users, one PIN-protected. Connect both
+on Apple TV, iPhone or iPad and choose the unprotected one. Both should
+appear once in the switcher. Check **Watching as** and library access.
+
+Choose the protected profile and cancel at **Plex PIN**. Expect the switcher,
+not the protected Home. Select again, complete the required checks and
+verify that **Watching as** and the libraries change. Switch back and
+check that the first profile's Home returns.
 
 On Apple TV, iPhone or iPad, open the switcher from an active profile.
 Rename the other profile, then return to Home. The original profile's
 Home should still be active. Reopen the switcher, check that only the
 other name changed and restore it.
-
-Choose the protected profile and cancel at **Plex PIN**. Expect the switcher,
-not the protected Home. Select again, complete the required checks and
-verify the profile, server user and available libraries. Switch back and
-check that the first profile's Home returns.
 
 On an Apple TV with two system users, choose a different Plozz profile
 under each. Switch back in Control Center and relaunch Plozz. The first
