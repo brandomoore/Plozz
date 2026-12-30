@@ -213,6 +213,11 @@ struct MacBrowser: View {
         let navigation = rows
             .padding(.top, MacSidebarHeader.height)
             .macContentScheme()
+        let pop: () -> Bool = {
+            guard activation == stackID, selection == current, paths[current]?.isEmpty == false else { return false }
+            paths[current]?.removeLast()
+            return true
+        }
         let browser = MacSidebarSplit(presentation: sidebar, navigation: navigation) {
             let path = Binding(get: { paths[current] ?? NavigationPath() }, set: { path in
                 // An outgoing stack can still publish an empty path after a rapid return to the same tab.
@@ -300,7 +305,7 @@ struct MacBrowser: View {
                 }
             }
             .environment(\.macBrowserPath, path)
-            .navigationBarBackButtonHidden(sidebar.peekCoversBack)
+            .navigationBarBackButtonHidden(sidebar.columns == .detailOnly)
             .macContentScheme()
             .safeAreaPadding(.bottom, musicInset)
             .environment(sidebar)
@@ -325,7 +330,8 @@ struct MacBrowser: View {
         }
         .modifier(MacSidebarPeek(presentation: sidebar, sidebar: navigation,
                                  showsSearch: current == .search && paths[.search]?.isEmpty != false,
-                                 search: search, prompt: library.searchPrompt))
+                                 search: search, prompt: library.searchPrompt,
+                                 back: paths[current]?.isEmpty == false ? { _ = pop() } : nil))
 
         // The native column and temporary overlay share a single presentation and discovery lifetime.
         let presented = browser.sheet(item: $pinAction) { action in
@@ -383,11 +389,7 @@ struct MacBrowser: View {
                 guard sidebar.isPeeking else { return false }
                 sidebar.dismissPeek()
                 return true
-            }, pop: {
-                guard activation == stackID, selection == current, paths[current]?.isEmpty == false else { return false }
-                paths[current]?.removeLast()
-                return true
-            })
+            }, pop: pop)
         }
         .task(id: session.mediaLinks.widgetRequest(in: session)) {
             guard let tap = session.mediaLinks.widgetRequest(in: session) else { return }

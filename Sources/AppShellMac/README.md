@@ -39,6 +39,8 @@ project's file inventory.
 
 ## Mac-specific constraints
 
+- With the sidebar collapsed, Back belongs in the page, not the toolbar.
+  The floating sidebar slides over it and blocks clicks until it clears.
 - AppKit can reenter the titlebar accessory's `hitTest` while looking for
   sidebar controls underneath. Pass through on the second visit rather
   than forwarding to the window again.
