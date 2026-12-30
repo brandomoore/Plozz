@@ -103,6 +103,7 @@ plozz_run_in_host_build_slot \
   python3 tools/run-bounded.py "${PLOZZ_BUILD_TIMEOUT:-2400}" "$scheme $build_action" -- \
   xcodebuild "$build_action" "${build_args[@]}" ${filters[@]+"${filters[@]}"}
 if [[ "$action" == test ]]; then
+  release_plozz_project_lock
   manifest="$(plozz_test_manifest "$PLOZZ_DEBUG_ROOT" "$scheme")"
   DEVELOPER_DIR="$(plozz_test_developer_dir)" \
     python3 tools/run-bounded.py "${PLOZZ_BUILD_TIMEOUT:-2400}" "$scheme tests" -- \

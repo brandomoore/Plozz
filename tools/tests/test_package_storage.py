@@ -286,6 +286,18 @@ print(json.dumps(dict(result="Passed", totalTestCount=1, passedTests=1, failedTe
         self.assertEqual(chosen(older), older, "A release the developer selected is respected")
         self.assertEqual(chosen(beta, DEVELOPER_DIR=older), older)
 
+    def test_running_tests_does_not_hold_the_project(self):
+        script = (
+            "source tools/lib/local-build.sh; lock_plozz_build ios-debug read; "
+            "attempt() { /usr/bin/python3 -c 'import fcntl; "
+            "fcntl.flock(open(\".build/local-build-locks/project.lock\", \"a\"), fcntl.LOCK_EX | fcntl.LOCK_NB)' "
+            "4>&- 2>/dev/null && echo free || echo held; }; "
+            "attempt; release_plozz_project_lock; attempt"
+        )
+        result = subprocess.run(["bash", "-c", script], cwd=self.root, env=self.env,
+                                text=True, capture_output=True, check=True)
+        self.assertEqual(result.stdout.split(), ["held", "free"])
+
     def test_redirected_products_cannot_share_a_different_checkouts_build_database(self):
         parent = self.root / ".build/xcbuild"
         parent.mkdir(parents=True)

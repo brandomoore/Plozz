@@ -41,6 +41,11 @@ for fd, mode, name in [(5, fcntl.LOCK_EX, lane),
 PY
 }
 
+# Running built tests doesn't read the project, so let other builds regenerate it.
+release_plozz_project_lock() {
+  exec 4>&-
+}
+
 # Ordinary builds can read an existing project concurrently. Generation and
 # package scheme discovery mutate the same project even across platforms.
 prepare_plozz_debug_project() {

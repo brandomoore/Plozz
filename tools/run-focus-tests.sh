@@ -50,6 +50,7 @@ PIPE_STATUSES=("${PIPESTATUS[@]}")
 if [[ "${PIPE_STATUSES[0]}" -ne 0 ]]; then exit "${PIPE_STATUSES[0]}"; fi
 if [[ "${PIPE_STATUSES[1]}" -ne 0 ]]; then exit "${PIPE_STATUSES[1]}"; fi
 
+release_plozz_project_lock
 FILTERS=()
 for argument in "$@"; do
   case "$argument" in -only-testing:*|-skip-testing:*) FILTERS+=("$argument") ;; esac
