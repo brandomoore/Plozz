@@ -276,9 +276,14 @@ package final class TrackerWatchHistoryLoader {
         // pagination. Retry reads only; never replay the mutation.
         if refreshing, connection.tracker == "trakt", let prior = cache[connection] {
             for delay in [Duration.seconds(1), .seconds(3), .seconds(6)] {
-                let result = try await reader.historySnapshot(expectedConnectionID: connection.connection)
-                guard result.connectionID == connection.connection, result.trackerID == connection.tracker,
-                      result.observations == prior.observations else { return result }
+                do {
+                    let result = try await reader.historySnapshot(expectedConnectionID: connection.connection)
+                    guard result.connectionID == connection.connection, result.trackerID == connection.tracker,
+                          result.observations == prior.observations else { return result }
+                } catch TrackerHistoryError.incompleteSnapshot {
+                    // The activity stamp can change while the post-write pages are in flight.
+                    HandoffDiagnostics.emit("TRAKT_HISTORY retry=post-write-incomplete")
+                }
                 try await Task.sleep(for: delay)
                 guard current()?.0 == request else { throw TrackerHistoryError.scopeChanged }
             }

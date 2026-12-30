@@ -83,13 +83,15 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         return { [weak self] in
             guard let self, self.revision == version, !self.removingWatches else { throw TrackerHistoryError.stalePreview }
             self.removingWatches = true
+            var changed: Set<String> = []
             defer {
                 self.removingWatches = false
                 // Different services cannot commit atomically. Refresh even
                 // after a partial or uncertain write; never replay a deletion.
-                self.requestRefresh()
+                self.requestRefresh(afterWriting: changed)
             }
             try await remove()
+            changed = Set(selection.flatMap { $0.watches.keys })
         }
     }
 

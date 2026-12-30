@@ -325,7 +325,7 @@ struct TraktClient: Sendable {
                         updates[group] = try .init(group, stamp: group.stamp(before), records: records)
                     }
                     continue
-                } catch is TraktFilteredTotalsChanged {
+                } catch is TraktFilteredPaginationChanged {
                     // Discard the filtered read. Rebuild both groups from the same
                     // verified endpoint used on first sync, under the original activity fence.
                     HandoffDiagnostics.emit("TRAKT_HISTORY retry=unfiltered playback=\(playback)")
@@ -395,7 +395,7 @@ struct TraktClient: Sendable {
         path: String, accessToken: String?, requiresCompleteEvidence: Bool,
         query: [URLQueryItem] = [], maximumResponseBytes: Int? = nil,
         reportCorrectedWatchTotal: Bool = false,
-        reportFilteredTotalsChange: Bool = false,
+        reportFilteredPaginationChange: Bool = false,
         validateScope: @Sendable () async throws -> Void
     ) async throws -> [T] {
         let limit = historyRead != nil && (path == "/users/me/history" || path.hasPrefix("/users/me/history/")) ? 250 : 100
@@ -466,7 +466,7 @@ struct TraktClient: Sendable {
                 }
                 guard (expectedItemCount == nil || expectedItemCount == count),
                       (expectedPageCount == nil || expectedPageCount == pages) else {
-                    if reportFilteredTotalsChange { throw TraktFilteredTotalsChanged() }
+                    if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
                     if reportCorrectedWatchTotal, historyRead != nil, let original = expectedItemCount, count < original {
                         // Page one can reflect the new watch before older pages do.
                         // Rebuild independently; never append the stale page.
@@ -479,8 +479,12 @@ struct TraktClient: Sendable {
                       entries.count == min(limit, max(0, count - (page - 1) * limit)) else {
                     throw TraktHistoryDiagnostics.incomplete(source, "page-size")
                 }
-                guard Set(entries.map(\.id)).count == entries.count,
-                      entries.allSatisfy({ !seenIDs.contains($0.id) }) else {
+                guard Set(entries.map(\.id)).count == entries.count else {
+                    throw TraktHistoryDiagnostics.incomplete(source, "duplicate-record")
+                }
+                // Removing a play can shift a page boundary before the totals change.
+                guard entries.allSatisfy({ !seenIDs.contains($0.id) }) else {
+                    if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
                     throw TraktHistoryDiagnostics.incomplete(source, "duplicate-record")
                 }
                 if path == "/users/me/history", pages > 0 {

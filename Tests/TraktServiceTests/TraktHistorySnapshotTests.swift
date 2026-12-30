@@ -121,6 +121,27 @@ final class TraktHistorySnapshotTests: XCTestCase {
         }
     }
 
+    func testOverlappingFilteredPagesAfterRemovalRequireAnIndependentFullRead() async throws {
+        let cache = TraktHistoryCache()
+        func read(_ http: RecordingHTTPClient) async throws -> TrackerHistorySnapshot {
+            try await TraktClient(config: .init(clientID: "fixture"), http: http).historySnapshot(
+                accessToken: "fixture", connectionID: "test", cache: cache, cacheScope: "grant", validateScope: {}
+            )
+        }
+        _ = try await read(http(history: "[\(watch())]", historyCount: 1))
+        await cache.remove(scope: "grant", group: .movieWatches)
+        let transport = RecordingHTTPClient()
+        transport.stub(pathSuffix: "/sync/last_activities", json: activity(movieWatch: "2026-10-25T12:00:00Z"))
+        let filtered = "/users/me/history/movies"
+        let first = "[" + (1...100).map { watch($0) }.joined(separator: ",") + "]"
+        transport.stub(pathSuffix: filtered, json: first, headers: headers(count: 101))
+        transport.stub(pathSuffix: filtered, json: "[\(watch(100))]", headers: headers(page: 2, count: 101))
+        transport.stub(pathSuffix: "/users/me/history", json: "[\(watch(102))]", headers: headers(count: 1))
+        let refreshed = try await read(transport)
+        XCTAssertEqual(refreshed.observations.map(\.recordID), ["watched/102"])
+        XCTAssertEqual(transport.sentPaths, ["/sync/last_activities", filtered, filtered, "/users/me/history", "/sync/last_activities"])
+    }
+
     func testLowerFinalWatchCountRequiresExactMembershipAcrossIndependentDateRanges() async throws {
         let old = (1...100).map { watch($0).replacingOccurrences(of: date, with: "2000-05-01T12:00:00Z") }
         let recent = watch(101).replacingOccurrences(of: date, with: "2090-05-01T12:00:00Z")

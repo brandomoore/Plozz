@@ -135,8 +135,8 @@ and fetches individual movie or show histories that need verification. The
 summary is not a change feed: it includes unchanged titles, but not their
 individual plays. If pagination headers do not prove the entire summary fits
 in the response, Plozz reads the affected category's verified history instead.
-If pagination totals change during a filtered read, Plozz discards the result
-and tries the full watch or playback list once. The same completeness checks
+If pagination totals change or filtered pages overlap, Plozz discards the
+result and tries the full watch or playback list once. The same completeness checks
 and original activity timestamps must still hold before replacing cached history.
 When later pages of the full watch list still report an older, smaller total,
 the app can rebuild from two independently paginated ranges split at the activity
@@ -153,8 +153,9 @@ correction exactly, Plozz discards that read and checks two open-ended date rang
 Both must paginate completely and together reproduce the exact set of individual
 play IDs. A mismatch, duplicate outside the overlap, or activity change still stops sync.
 Paused playback and export do not use this recovery path.
-In tracker-only mode, a write receipt can precede the activity update. An
-unchanged Trakt snapshot gets up to three delayed reads, not another write.
+In tracker-only mode, a scrobble or removal receipt can precede the activity
+update. Unchanged and incomplete post-write snapshots share a budget of three
+delayed reads. Plozz never repeats the write or publishes a partial snapshot.
 For libraries with only show IDs, the watched badge can match a single episode
 by matching show IDs and season/episode numbers. This does not authorize imports,
 exports, or matching a conflicting episode ID.

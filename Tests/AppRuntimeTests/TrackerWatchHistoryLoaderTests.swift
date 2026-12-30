@@ -237,6 +237,29 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         XCTAssertEqual(history.revision, 1)
     }
 
+    func testTraktUnwatchRetriesIncompleteReadWithoutRepeatingRemoval() async throws {
+        let trakt = Reader("trakt")
+        trakt.supportsRemoval = true
+        trakt.watches = [try .init(recordID: "play", kind: .movie,
+                                   identities: [.external(source: "tmdb", value: "11")],
+                                   fact: .watched(at: Date(timeIntervalSince1970: 100)))]
+        let item = MediaItem(id: "movie", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "11"])
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [trakt]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { !history.preparingSnapshot }
+        trakt.beforeRead = { [weak trakt] in
+            guard let trakt else { return }
+            trakt.fails = trakt.attempts == 3
+        }
+        try await XCTUnwrap(history.unwatchAction(for: history.project(item)))()
+        try await wait { !history.project(item).isPlayed || history.refreshFailed }
+        XCTAssertFalse(history.refreshFailed)
+        XCTAssertFalse(history.project(item).isPlayed)
+        XCTAssertEqual(trakt.removals, ["play"])
+        XCTAssertEqual(trakt.attempts, 4)
+    }
+
     func testPeerWriteCannotCancelPendingTraktSettlement() async throws {
         let trakt = Reader("trakt")
         let history = TrackerWatchHistory(enabled: true)
