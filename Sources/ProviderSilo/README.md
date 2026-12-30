@@ -228,6 +228,9 @@ These Home and device-login contracts were checked at upstream revision
   usable explicit ID is sufficient; completeness is checked per card, not inferred
   for the server. Anchor-only, empty-ID, older-server and restored cards retain
   bounded detail enrichment to join TVDB-anchored titles to TMDB/IMDb entries.
+  For tracker Continue Watching, seasons carry the series IDs already read
+  from detail. This lets mapped anime progress match a TVDB-only catalog card
+  without treating the season's own TMDB ID as the show's.
   The completeness hint is transient, is not persisted, and is not applied to
   native Home cards. Background identity scans space native GET attempts by at
   least 200 ms per connection. Foreground reads, playback and writes do not wait

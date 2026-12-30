@@ -157,8 +157,9 @@ struct BaseItemDto: Decodable {
     }
 
     var isUnavailableCatalogEpisode: Bool {
-        guard Type == "Episode", let Remux else { return false }
+        guard Type == "Episode" else { return false }
         if IsPlaceHolder == true || PlayAccess == "None" { return true }
+        guard let Remux else { return false }
         return Remux.HasVerifiedSource != true && (catalogReleaseDay.map { $0 > Date() } ?? false)
     }
     let Id: String

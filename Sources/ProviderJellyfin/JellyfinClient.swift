@@ -809,8 +809,7 @@ public struct JellyfinClient: Sendable {
 
     func libraryItems(userID: String, ids: [String], parentID: String? = nil) async throws -> [BaseItemDto] {
         try await projectedItems(userID: userID, ids: ids,
-                                 fields: "Overview,OriginalTitle,ProviderIds,PrimaryImageAspectRatio,Genres,ParentId,\(Self.homeRowSortFields)" + seriesCountField
-                                    + (isRemuxCatalog ? ",LocationType,RunTimeTicks" : ""),
+                                 fields: "Overview,OriginalTitle,ProviderIds,PrimaryImageAspectRatio,Genres,ParentId,LocationType,RunTimeTicks,\(Self.homeRowSortFields)" + seriesCountField,
                                  imageLimit: 1, transport: http, parentID: parentID)
     }
 
@@ -1013,7 +1012,7 @@ public struct JellyfinClient: Sendable {
             query.append(URLQueryItem(name: "StartIndex", value: String(offset)))
         case .startingAt(let id, let extended):
             limit = extended ? 32 : 3
-            // Remux treats even a zero StartIndex as overriding StartItemId.
+            // StartIndex and StartItemId are mutually exclusive cursors.
             query.append(URLQueryItem(name: "StartItemId", value: id))
         }
         query.append(URLQueryItem(name: "Limit", value: String(limit)))

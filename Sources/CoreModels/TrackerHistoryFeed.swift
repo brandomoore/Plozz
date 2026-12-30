@@ -488,8 +488,14 @@ public actor TrackerHistoryFeed {
         progress: TrackerWatchHistory.EpisodeProgress? = nil, refreshed: [MediaItem]? = nil
     ) async throws -> MediaItem? {
         if let windows = provider as? any TrackerEpisodeWindowProviding, let parent, let progress {
-            return try await progressEntry(progress, parent: parent, in: library, history: history,
-                                           using: windows, refreshed: refreshed)
+            do {
+                return try await progressEntry(progress, parent: parent, in: library, history: history,
+                                               using: windows, refreshed: refreshed)
+            } catch AppError.invalidResponse, AppError.notFound, WindowFallback.needsRoster {
+                // A server may ignore a season or continuation cursor. Discard
+                // the window and resolve this show from its scoped roster.
+                try await check()
+            }
         }
         // A later page can change the successor. Never rank an incomplete roster.
         var projected: [MediaItem] = []
@@ -498,6 +504,8 @@ public actor TrackerHistoryFeed {
         }
         return Self.seriesEntry(in: projected)
     }
+
+    private enum WindowFallback: Error { case needsRoster }
 
     private func progressEntry(
         _ progress: TrackerWatchHistory.EpisodeProgress, parent: MediaItem, in library: MediaLibrary,
@@ -528,21 +536,28 @@ public actor TrackerHistoryFeed {
             await windows.trackerWindowHints.remember(series: parent.id, at: position, items: items)
             return items
         }
+        // A stale pause and a newer watch can point to the same episode. Use
+        // one live window for both, including a confirmed end of series.
+        let targets = progress.watches.prefix(2)
+        var resolved: [EpisodePresenceIndex.SeasonEpisode: [MediaItem]?] = [:]
         for position in progress.pauses {
-            let items = try await window(at: position, pause: true)
+            let shared = targets.contains(position)
+            let items = try await window(at: position, pause: !shared)
+            if shared { resolved.updateValue(items, forKey: position) }
             if let item = items?.first, item.seasonNumber == position.season, item.episodeNumber == position.episode,
                let resume = project(item), Self.resumes(resume) { return resume }
         }
         // A newer watch on another server may not exist in this library.
         var anchor: MediaItem?
         var items: [MediaItem] = []
-        for position in progress.watches.prefix(2) {
-            guard let page = try await window(at: position) else { return nil }
+        for position in targets {
+            let candidate: [MediaItem]?
+            if let existing = resolved[position] { candidate = existing }
+            else { candidate = try await window(at: position) }
+            guard let page = candidate else { return nil }
             guard let first = page.first, first.seasonNumber == position.season, first.episodeNumber == position.episode,
                   let watched = project(first), watched.isPlayed else {
-                if progress.hasRanges {
-                    return try await rosterEntry(for: parent.id, parent: parent, in: library, history: history)
-                }
+                if progress.hasRanges { throw WindowFallback.needsRoster }
                 continue
             }
             anchor = watched
@@ -552,8 +567,10 @@ public actor TrackerHistoryFeed {
         guard let watched = anchor else {
             // Bound sparse-library misses instead of issuing one request per watch.
             guard progress.watches.count > 2 else { return nil }
-            return try await rosterEntry(for: parent.id, parent: parent, in: library, history: history)
+            throw WindowFallback.needsRoster
         }
+        guard let watchedSeason = watched.seasonNumber, let watchedEnd = watched.episodeNumberEnd ?? watched.episodeNumber
+        else { throw AppError.invalidResponse }
         var cursor = watched
         while true {
             for item in items {
@@ -562,7 +579,8 @@ public actor TrackerHistoryFeed {
                       (season, episode) > (cursor.seasonNumber ?? -1, cursor.episodeNumber ?? -1)
                 else { throw AppError.invalidResponse }
                 cursor = item
-                guard var next = project(item), !next.isPlayed else { continue }
+                guard (season, episode) > (watchedSeason, watchedEnd),
+                      var next = project(item), !next.isPlayed else { continue }
                 next.lastPlayedAt = watched.lastPlayedAt
                 return next
             }
@@ -606,7 +624,12 @@ public actor TrackerHistoryFeed {
             try await check()
             for child in children where child.kind == .episode && child.seriesID == show
                 && (child.seasonID == nil || child.seasonID == season.id) && belongs(child, to: library) {
-                visit(child.taggingLibrary(library.id))
+                var episode = child.taggingLibrary(library.id)
+                if season.seriesID == show {
+                    // A season can carry fuller series IDs than the catalog card.
+                    episode.providerIDs.mergeSeriesProviderIDs(from: season.providerIDs, promotingBaseIDs: false)
+                }
+                visit(episode)
             }
         }
     }

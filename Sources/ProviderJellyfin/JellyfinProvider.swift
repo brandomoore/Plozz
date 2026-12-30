@@ -3228,7 +3228,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             providerIDs: dto.ProviderIds ?? [:],
             artworkSelections: Self.heroArtworkSelections(for: dto, client: client),
             locallyValidatedPlayableSource: dto.LocationType?.caseInsensitiveCompare("Virtual") != .orderedSame
-                && !(self.kind == .jellyfin && dto.isUnavailableCatalogEpisode),
+                && !dto.isUnavailableCatalogEpisode,
             mediaInfo: Self.sourceMetadata(
                 container: dto.MediaSources?.first?.Container,
                 streams: dto.MediaStreams ?? dto.MediaSources?.first?.MediaStreams ?? [],

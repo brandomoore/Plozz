@@ -343,10 +343,13 @@ and stamp returned items with that library; an empty scope makes no requests.
 An empty scoped feed never triggers an unscoped retry. The synthetic Collections
 directory is never treated as a media library. History requests need no separate
 system-info probe, catalog scan, or extra compatibility retry.
-In tracker-only mode, Remux intersects indexed title IDs with the recursive
-library view. For Trakt progress, a season window locates the numbered episode
-and `StartItemId` continues across season boundaries. Ordinary Jellyfin and
-Emby use their existing library membership and roster queries.
+In tracker-only mode, Jellyfin and Emby verify indexed titles against the
+viewer’s recursive library view. Physical titles require a matching parent or
+ancestor. For parentless titles, the server must demonstrate that the scoped
+IDs query excludes the readable view itself while keeping a matching title.
+For compatible numbered tracker progress, a season window locates the episode
+and `StartItemId` continues across seasons. Missing or incompatible window
+routes fall back to the verified show's roster, never another user's history.
 
 Account, server-user, and profile boundaries, independent-endpoint error handling,
 and cancellation remain unchanged. `JellyfinHistoryVisibilityTests` covers these

@@ -633,15 +633,16 @@ the row stays empty; Plozz does not substitute the server's history.
 the viewer's libraries. A failed title batch or show lookup does not discard
 other verified matches. If the bulk episode lookup times out, the feed discards
 partial pages and tries individual shows within the same failure budget.
-Remux reads up to eight verified shows at once when every match supports
+Jellyfin and Emby read up to eight verified shows at once when every match supports
 targeted reads, or four when any show needs a full roster. For compatible
 numbered history from any combination of trackers,
-it requests the paused or last watched episode and nearby episodes, continuing
+the feed requests the paused or last watched episode and nearby episodes, continuing
 only as needed to find an eligible successor. Refreshes batch-check known IDs
 against the live server; a gap or finale always gets a fresh successor lookup.
 If the newest watched episode is missing or unplayable, the feed tries the
 previous watch, then uses the full roster for longer gaps. A verified finale
-does not revive earlier episodes.
+does not revive earlier episodes. If a server ignores the season or continuation
+cursor, the feed discards that window and reads the show's full roster.
 
 On an empty single-account row with targeted reads, Home can show verified
 cards before the scan finishes. It waits for the leading shows and withholds

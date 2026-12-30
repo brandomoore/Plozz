@@ -3,7 +3,7 @@ import Foundation
 
 extension JellyfinProvider: TrackerEpisodeWindowProviding {
     // Match the default session's per-host limit without increasing its connection pool.
-    package var trackerWindowConcurrency: Int? { client.isRemuxCatalog ? 8 : nil }
+    package var trackerWindowConcurrency: Int? { 8 }
 
     package func trackerWindow(
         seriesID: String, at position: EpisodePresenceIndex.SeasonEpisode
@@ -20,8 +20,17 @@ extension JellyfinProvider: TrackerEpisodeWindowProviding {
                                                       .season(position.season, offset: offset))
             guard let total = page.TotalRecordCount, total >= 0,
                   page.Items.count <= max(0, total - offset),
-                  page.Items.allSatisfy({ $0.ParentIndexNumber == position.season })
+                  page.Items.allSatisfy({ $0.ParentIndexNumber == position.season }),
+                  zip(page.Items, page.Items.dropFirst()).allSatisfy({ ($0.IndexNumber ?? 0) < ($1.IndexNumber ?? 0) })
             else { throw AppError.invalidResponse }
+            // An out-of-range offset can report zero even when a sparse season
+            // contains the requested episode. Confirm from its first page.
+            if total == 0, offset > 0 {
+                guard lower == 0 else { throw AppError.invalidResponse }
+                upper = offset
+                offset = 0
+                continue
+            }
             upper = min(upper, total)
             if let index = page.Items.firstIndex(where: { $0.IndexNumber == position.episode }) {
                 return page.Items[index...].map(map(item:))
@@ -49,23 +58,29 @@ extension JellyfinProvider: TrackerEpisodeWindowProviding {
 }
 
 extension JellyfinProvider: TrackerLibraryTitlesProviding, TrackerSeriesRosterProviding {
-    package var trackerRosterConcurrency: Int { client.isRemuxCatalog ? 4 : 1 }
+    package var trackerRosterConcurrency: Int { 4 }
 
     package func trackerTitles(ids: [String], in libraryID: String) async throws -> [MediaItem] {
-        // Remux intersects Ids with the recursive view. Its virtual views aren't
-        // physical ancestors, so an ancestor lookup cannot prove membership.
-        if client.isRemuxCatalog {
-            let scoped = try await client.libraryItems(userID: session.userID, ids: ids, parentID: libraryID)
-            return scoped.map { map(item: $0).taggingLibrary(libraryID) }
+        let records = try await client.libraryItems(userID: session.userID, ids: ids, parentID: libraryID)
+        var verified = Set(records.filter { $0.ParentId == libraryID }.map(\.Id))
+        // Some Jellyfin servers ignore ParentId when Ids is present. For virtual
+        // titles without a lineage, check that the same query excludes the view
+        // itself (a readable ID, but never its own descendant).
+        if let title = records.first(where: { ($0.ParentId ?? "").isEmpty && $0.Id != libraryID }) {
+            let control = [libraryID, title.Id]
+            let root = try await client.libraryItems(userID: session.userID, ids: control)
+            if Set(root.map(\.Id)) == Set(control) {
+                let scoped = try await client.libraryItems(userID: session.userID, ids: control, parentID: libraryID)
+                if scoped.map(\.Id) == [title.Id] {
+                    verified.formUnion(records.filter { ($0.ParentId ?? "").isEmpty && $0.Id != libraryID }.map(\.Id))
+                }
+            }
         }
-        let records = try await client.libraryItems(userID: session.userID, ids: ids)
-        // Jellyfin's explicit Ids route can bypass ParentId filtering, and a physical
-        // folder id can differ from its user-view id. Prove one lineage per parent.
-        let groups = Dictionary(grouping: records) { record in
+        // Physical folders can differ from user views. Prove one lineage per parent.
+        let groups = Dictionary(grouping: records.filter { !verified.contains($0.Id) }) { record in
             record.ParentId.flatMap { $0.isEmpty ? nil : "parent:\($0)" } ?? "item:\(record.Id)"
         }
-        var verified = Set(records.filter { $0.ParentId == libraryID }.map(\.Id))
-        let unverified = groups.values.filter { $0.first?.ParentId != libraryID }
+        let unverified = Array(groups.values)
         for start in stride(from: 0, to: unverified.count, by: 4) {
             try Task.checkCancellation()
             let slice = unverified[start..<min(start + 4, unverified.count)]

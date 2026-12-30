@@ -168,11 +168,14 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         }
         let parent = try await map(detail(itemID))
         if parent.kind == .series {
+            guard parent.id == itemID else { throw AppError.invalidResponse }
             let page = try await seasons(itemID)
-            return page.items.map {
+            return try page.items.map {
                 var child = map($0, kind: .season)
+                guard child.seriesID == nil || child.seriesID == itemID else { throw AppError.invalidResponse }
                 child.seriesID = itemID
                 child.parentTitle = parent.title
+                child.providerIDs.mergeSeriesProviderIDs(from: parent.providerIDs)
                 return projectingWatchHistory(child)
             }
         }
