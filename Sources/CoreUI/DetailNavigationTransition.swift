@@ -447,6 +447,16 @@ final class DetailTransitionSourceView: UIView {
 
 @MainActor
 public enum DetailTransitionNavigation {
+    // The A10X stalls on the first movie reveal. Use native scrolling and
+    // leave the opening Down press to tvOS on the same path.
+    package static let usesNativeMovieScrolling: Bool = {
+        #if targetEnvironment(simulator)
+        return HardwarePerformanceTier.resolve().isLegacy
+        #else
+        return DiagnosticsReport.machineIdentifier == "AppleTV6,2"
+        #endif
+    }()
+
     private static var pending: [ObjectIdentifier: PendingDetailEntrance] = [:]
     private static var suppressed: [ObjectIdentifier: UUID] = [:]
     private static var restoring: [ObjectIdentifier: (token: UUID, session: TVDetailEntranceSession)] = [:]
@@ -596,7 +606,7 @@ public enum DetailTransitionNavigation {
         for old in window.gestureRecognizers?.compactMap({ $0 as? MovieOpeningPress }) ?? [] {
             old.stop()
         }
-        if item.kind == .movie {
+        if item.kind == .movie && !usesNativeMovieScrolling {
             MovieOpeningPress(item: item).install(in: window)
         }
         prepare(for: item, in: window, source: nil, artworkSnapshot: artworkSnapshot, preservingVideo: preservingVideo)

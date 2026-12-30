@@ -173,19 +173,55 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         }
     }
 
+    func testFirstGenerationMovieScrollKeepsInformationReachable() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser",
+                               "--movie-cast-landing", "-PlozzHardwareTier", "legacy"]
+        app.launch()
+        defer { app.terminate() }
+        let play = app.buttons["detail-hero-play"]
+        let heading = app.staticTexts["Cast & Crew"]
+        let cast = app.scrollViews["detail-cast-rail"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Related"].waitForExistence(timeout: 10))
+        XCTAssertTrue(play.wait(for: \.hasFocus, toEqual: true, timeout: 10))
+        let initialPlayY = play.frame.midY
+        let separation = heading.frame.minY - initialPlayY
+
+        func enterCast() {
+            XCUIRemote.shared.press(.down)
+            assertSeriesFocusVisible(in: app)
+            XCTAssertTrue(cast.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists)
+            // Native scrolling moves the actions and Cast together, without a separate hero lift.
+            XCTAssertLessThan(play.frame.midY, initialPlayY)
+            XCTAssertEqual(heading.frame.minY - play.frame.midY, separation, accuracy: 1)
+        }
+        enterCast()
+        XCUIRemote.shared.press(.down)
+        assertSeriesRowFocused("Related Show", in: app)
+        try withImmediateRemoteInput {
+            XCUIRemote.shared.press(.up, forDuration: 0.03)
+            XCUIRemote.shared.press(.up, forDuration: 0.03)
+        }
+        assertSeriesFocusVisible(in: app)
+        XCTAssertEqual(play.frame.midY, initialPlayY, accuracy: 1)
+        enterCast()
+        try withImmediateRemoteInput {
+            XCUIRemote.shared.press(.down, forDuration: 0.03)
+            XCUIRemote.shared.press(.down, forDuration: 0.03)
+        }
+        assertSeriesFocusVisible(in: app)
+        let information = app.descendants(matching: .any)
+        XCTAssertTrue(information["detail-about"].hasFocus || information["detail-crew-directors-more"].hasFocus)
+        XCUIRemote.shared.press(.up)
+        assertSeriesRowFocused("Related Show", in: app)
+    }
+
     func testMovieCastLandsWithoutOvershootAfterRelated() throws {
-        try checkMovieCastLanding()
-    }
-
-    func testLegacyMovieCastRevealKeepsInformationReachable() throws {
-        try checkMovieCastLanding(legacy: true)
-    }
-
-    private func checkMovieCastLanding(legacy: Bool = false) throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser", "--movie-cast-landing"]
-        if legacy { app.launchArguments += ["-PlozzHardwareTier", "legacy"] }
         app.launch()
         defer { app.terminate() }
         let play = app.buttons["detail-hero-play"]
@@ -229,12 +265,6 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         try press("U")
         XCTAssertTrue(play.hasFocus)
         try checkLanding("DD", row: "Related Show", y: relatedY)
-        if legacy {
-            try press("D")
-            assertSeriesRowFocused("Night Crossing", in: app)
-            try press("U")
-            assertSeriesRowFocused("Related Show", in: app)
-        }
     }
 
     func testMovieRapidTraversalAndReversals() throws {

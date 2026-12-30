@@ -741,7 +741,12 @@ public struct ItemDetailView: View {
             }
             return detail.externalAvailability?.primaryLine()
         }()
+        #if os(tvOS)
         let stagesMovie = detail.item.kind == .movie && detail.children.isEmpty
+            && !DetailTransitionNavigation.usesNativeMovieScrolling
+        #else
+        let stagesMovie = detail.item.kind == .movie && detail.children.isEmpty
+        #endif
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: stagesMovie ? 0 : 32) {
@@ -844,7 +849,6 @@ public struct ItemDetailView: View {
                             ? { seasonRequestRetryToken &+= 1 }
                             : nil
                     )
-                    .equatable()
                     .environment(\.plozzArtworkSourceReady, viewModel.artworkSourceIsReady)
                     .id(Self.topAnchorID)
                     if !detail.children.isEmpty {
@@ -885,9 +889,8 @@ public struct ItemDetailView: View {
                             movieTransitionID = reveal
                             withAnimation(reduceMotion ? nil : SeriesHeroRevealTransition.ambient,
                                           completionCriteria: .logicallyComplete) {
-                                // The leading row's scroll guard already pins the page.
-                                // scrollTo would synchronously lay out the whole column during focus delivery.
                                 movieReceded = true
+                                proxy.scrollTo(Self.topAnchorID, anchor: .top)
                             } completion: {
                                 if movieTransitionID == reveal { movieTransitionID = nil }
                             }

@@ -145,7 +145,7 @@ struct DetailExtrasView: View {
     private func entryHandler(for row: Row) -> (() -> Void)? {
         guard movieReceded != nil else { return row == .related ? nil : onCastFocusEntered }
         return {
-            if row == .cast && showsExtras { hasEnteredMovieCast = true }
+            if row == .cast { hasEnteredMovieCast = true }
             if openingFocus?.row == row { openingFocus = nil }
         }
     }
@@ -261,9 +261,9 @@ struct DetailExtrasView: View {
                     spoilerSettings: spoilerSettings,
                     onSelectTag: onSelectTag
                 )
-                .modifier(DetailInformationGate(
-                    revealed: seriesContentRevealed, movie: movieReceded != nil,
-                    suppressed: suppressesEntry(to: nil, firstRow: firstRow, hasCast: !credits.isEmpty)
+                .modifier(SeriesRecedeEnabled(
+                    isReceded: seriesContentRevealed, browserHoldsFocus: false,
+                    isEligible: !suppressesEntry(to: nil, firstRow: firstRow, hasCast: !credits.isEmpty)
                 ))
                 .id("detail-extras-info")
             }
@@ -290,25 +290,6 @@ struct DetailExtrasView: View {
                 }
             }
             .onChange(of: firstRow) { _, _ in openingFocus = nil }
-        }
-    }
-}
-
-private struct DetailInformationGate: ViewModifier {
-    @Binding var revealed: Bool
-    let movie: Bool
-    let suppressed: Bool
-    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
-
-    func body(content: Content) -> some View {
-        if movie && legacyTV {
-            // Changing isEnabled re-lays out every fact and rating on the first
-            // Down. Gate the offscreen section without restyling its controls.
-            content
-                .allowsHitTesting(!suppressed)
-                .accessibilityHidden(suppressed)
-        } else {
-            content.disabled(!revealed || suppressed)
         }
     }
 }
@@ -358,8 +339,6 @@ private struct MovieDetailStage: ViewModifier {
                     DetailRecededLogo(item: item, isReceded: receded)
                 }
                 .padding(.top, -SeriesEpisodeBrowserLayout.heroOverlap)
-                // Keep the moving column together as lazy cards join the viewport.
-                .geometryGroup()
                 .modifier(SeriesRecedeOffset(
                     isReceded: receded, restingOffset: SeriesEpisodeBrowserLayout.heroOverlap + Self.gap
                 ))
