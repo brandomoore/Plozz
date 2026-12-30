@@ -2263,7 +2263,8 @@ struct MacLogoArtwork<Content: View>: View {
     var body: some View {
         let library = session.library
         let request = library.flatMap { owner -> Request? in
-            guard enabled, owner.active, !session.spoilers.shouldHideText(for: item) else { return nil }
+            let seriesLogo = MacResumeSource.usesSeriesLogo(item, in: area)
+            guard enabled, owner.active, seriesLogo || !session.spoilers.shouldHideText(for: item) else { return nil }
             for case let .networkFile(file) in local {
                 guard owner.shares?.artwork.owner(for: file, in: owner) != nil else { return nil }
             }
@@ -2331,6 +2332,7 @@ struct MacLogoArtwork<Content: View>: View {
 
 struct MacHeroButton: ViewModifier {
     static let spacing: CGFloat = 6
+    static let circleDiameter: CGFloat = 34
     enum Kind { case play, secondary, icon, menu }
     let kind: Kind
     @Environment(\.themePalette) private var palette
@@ -2345,6 +2347,8 @@ struct MacHeroButton: ViewModifier {
             .buttonBorderShape(kind == .play || kind == .secondary ? .capsule : .circle)
             .font(MacHeroButtonMetrics.font)
             .lineLimit(1)
+            // Native circle layout widths vary with the symbol, even when the bezels match.
+            .frame(width: kind == .icon && controlSize == .extraLarge ? Self.circleDiameter : nil)
     }
 
     @ViewBuilder private func styled(_ content: Content) -> some View {
@@ -2372,7 +2376,7 @@ struct MacHeroButton: ViewModifier {
         @Environment(\.controlSize) private var controlSize
 
         func makeBody(configuration: Configuration) -> some View {
-            let diameter: CGFloat = controlSize == .extraLarge ? 34 : 28
+            let diameter: CGFloat = controlSize == .extraLarge ? MacHeroButton.circleDiameter : 28
             configuration.label
                 .frame(width: diameter, height: diameter)
                 .contentShape(.circle)
@@ -4054,8 +4058,7 @@ struct MacDetailActions: View {
         }
         ViewThatFits(in: .horizontal) {
             ForEach((0...extras.count).reversed(), id: \.self) { count in
-                // The native circle bezels already leave four points between adjacent icons.
-                HStack(spacing: MacHeroButton.spacing - 4) {
+                HStack(spacing: MacHeroButton.spacing) {
                     ForEach(0..<count, id: \.self) { index in
                         command(extras[index]).labelStyle(.iconOnly).modifier(MacHeroButton(.icon))
                     }

@@ -220,7 +220,8 @@ When a Home or Details synopsis is cut short, **More** opens the full text
 without moving the hero controls.
 Wide detail heroes place cast and director credits beside the actions, with
 studio and source information for anime. Narrow windows keep the actions and
-let badges wrap rather than shrinking them. Detail actions sit beside Play.
+let badges wrap rather than shrinking them. Home and detail actions use the
+same six-point gap between visible controls, including the More menu.
 When multiple versions are available, the native **Play** or **Resume**
 button extends to the right for a version picker without changing the label
 or glass style. The arrow stays available in narrow windows. The main button plays as
@@ -238,7 +239,9 @@ resolver with iPhone, iPad and Apple TV. Each area follows the viewer's artwork 
 source if the preferred logo is missing, unreadable or blank. The shared
 renderer removes background plates and fits the visible ink. Continue Watching
 samples the center of the card and adjusts dimming separately from the hero;
-compact captions use a gentler shadow over the gradient.
+compact captions use a gentler shadow over the gradient. On Home and in
+the player, spoiler protection keeps series logos visible on Continue Watching
+cards while masking episode titles and protecting unwatched stills.
 Cast & Crew fades in when the server replies. Seasons,
 episodes and related titles use the same fade as each row arrives.
 Click the Home artwork or the Details button to open

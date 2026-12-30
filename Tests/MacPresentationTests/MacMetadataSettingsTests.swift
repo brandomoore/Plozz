@@ -111,11 +111,12 @@ final class MacMetadataSettingsTests: XCTestCase {
         cards.artwork.setOverride(.online, for: .continueWatching)
         let window = offscreenWindow(size: CGSize(width: 640, height: 250))
         defer { window.close() }
-        func pair(_ item: MediaItem) -> some View {
+        func pair(_ item: MediaItem, episode: MediaItem? = nil, area: ArtworkArea = .continueWatching) -> some View {
             let release = UpcomingRelease(id: "release", titleKey: item.id, item: item, date: .now,
                                           datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
             return HStack(spacing: 16) {
-                MacResumeCardFace(item: item, style: .logoAndArtwork, details: .detailed, showsCaption: false)
+                MacResumeCardFace(item: episode ?? item, style: .logoAndArtwork, details: .detailed, showsCaption: false,
+                                  area: area)
                     .frame(width: 300)
                 MacReleaseArtwork(release: release).frame(width: 300)
             }
@@ -162,6 +163,28 @@ final class MacMetadataSettingsTests: XCTestCase {
         item.logoURL = local
         host.rootView = pair(item)
         try await check(onlineLeft: false, onlineRight: false, name: "Blank provider logo falls back to library")
+
+        library.viewer.spoilers.settings.isEnabled = true
+        var episode = MediaItem(id: "episode", title: "Spoiler", kind: .episode, parentTitle: item.title,
+                                seriesID: item.id, fallbackArtworkURL: backdrop, logoURL: local,
+                                providerIDs: ["SeriesTvdb": "43"]).taggingSource(library.account.id)
+        episode.resumePosition = 60
+        XCTAssertTrue(session.spoilers.shouldHideText(for: episode))
+        host.rootView = pair(item, episode: episode, area: .playback)
+        try await check(onlineLeft: false, onlineRight: false, name: "Protected episode keeps the series logo")
+        episode.resumePosition = nil
+        episode.logoURL = nil
+        let series = ArtworkRouter.seriesArtworkItem(for: episode)
+        let seriesQuery = MetadataQuery(series).forArtworkLanguage("en")
+        await cache.store(online, for: ArtworkRouter.providerCacheKey(query: seriesQuery, kind: .logo, source: .tvmaze))
+        host.rootView = pair(item, episode: episode)
+        try await check(onlineLeft: true, onlineRight: false, name: "Protected next episode resolves the series logo")
+
+        episode.logoURL = backdrop
+        episode.posterURL = backdrop
+        let source = MacResumeSource(item: episode, style: .logoAndArtwork, spoilers: session.spoilers,
+                                     settings: cards.artwork)
+        XCTAssertTrue(source.logos.isEmpty)
     }
 
     func testArtworkOverridesAreSearchableAndIsolatedFromHouseholdAndOtherViewers() throws {
