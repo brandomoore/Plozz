@@ -5,15 +5,16 @@ description: Verify a Plozz user journey on each affected platform when changing
 
 # Verify Plozz
 
-Start with the [user goal](../../../docs/features/README.md), not a test.
-Name the starting state, action, expected result and a case that should
-behave differently. Check the current checkout for all affected routes,
-viewers, providers and platforms. An unmapped route still needs verification.
+Find the [user goal](../../../docs/features/README.md). Before choosing a
+test, name the entry point, expected result and a case that should behave
+differently. Would the check fail if the reported problem were still there?
+If not, drive the missing step or report the gap.
 
 ## Choose drivers
 
-Use the feature's shared expectations and run the relevant recipes with
-each affected driver. Shared code or a shared command isn't shared evidence.
+Check the affected routes, viewers, providers and platforms in this checkout.
+Run a shared recipe separately on each affected surface, including iPhone
+and iPad. An unmapped route still needs verification.
 
 | Surface | Runner | Interaction |
 | --- | --- | --- |
@@ -42,8 +43,9 @@ isn't passed. Keep [visual evidence](../../../docs/feature-review.md) private.
 Restore disposable state, stop only owned resources on every exit and
 confirm evidence survives cleanup.
 
-Report the sub-feature ID where mapped, revision, platform/OS, source,
-action, expected vs observed results, evidence location and untested paths
-per surface. Preserve conflicting results across retries. Separate blocked
-setup, stale guidance and suspected product bugs. Repair recipes, not expectations.
+Lead with what the viewer could or couldn't do, not test totals. For each
+claim, identify the entry point and sub-feature ID where mapped, action,
+expected vs observed result and evidence (revision, platform/OS, source
+and artifact). Name untested paths and conflicting retries. Distinguish
+blocked setup, stale guidance and suspected product bugs.
 For changes to a user journey or an audit use [maintain-plozz-verification](../maintain-plozz-verification/SKILL.md).

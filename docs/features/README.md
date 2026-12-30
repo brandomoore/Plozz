@@ -1,8 +1,17 @@
 # Plozz feature map
 
-Find the user goal first. **Map** links to capabilities, entry points and
-checks. **Example** is only a partial journey, not a map of the feature.
-An unlinked area still needs mapping. None of these labels means tested.
+Start here. Following [Lauren Tan's feature map](https://youtu.be/O_zcc6Xl12g?t=613),
+find what a viewer wants to do, in their words. **Map** describes the
+feature and its entry points. **Example** covers one journey. A blank
+means unmapped. None of these labels means verified.
+
+To [verify a change](../../.github/skills/plozz-verification/SKILL.md), show
+the action and its result. For example, to prove Search combines servers,
+find a title unique to each and one shared title with both copies. A passing
+keyboard check can't answer that question.
+
+To [update or audit the map](../../.github/skills/maintain-plozz-verification/SKILL.md),
+start from the running product and source, not the available tests.
 
 ## Connect and personalize
 
@@ -51,18 +60,3 @@ source and, when needed, a tracker authorized for the intended read or write.
 Keep account details, credentials and private results out of Git. If a required
 account is missing, report that path as blocked. Never substitute personal
 history. See [tracker acceptance](../testing-policy.md#opt-in-tracker-acceptance).
-
-## Run a check
-
-Follow [plozz-verification](../../.github/skills/plozz-verification/SKILL.md)
-for setup, evidence and cleanup. Read the shared journey, then use the
-[driver](../../.github/skills/plozz-verification/SKILL.md#choose-drivers)
-for each affected surface. Run shared mobile recipes separately on iPhone
-and iPad. A fixture doesn't prove live delivery.
-
-## Review a map entry
-
-Use [maintain-plozz-verification](../../.github/skills/maintain-plozz-verification/SKILL.md)
-to add or audit a map. Start from the product, not an existing test:
-studio lookup is one way to use Search, not its purpose. Keep one page
-across platforms and link shared behavior instead of duplicating it.
