@@ -10,6 +10,7 @@ can be the next episode waiting for you, not a lost resume point.
 - `continue-next` Include unstarted Next Up episodes or keep them in a separate row.
 - `continue-menu` Go to the movie or show from a card without starting playback.
 - `continue-remove` Dismiss a title without marking it watched.
+- `continue-drop` [Drop a show](upcoming.md#hide-a-title-or-drop-a-show) from Continue Watching, Next Up and Upcoming, or bring it back.
 - `continue-navigation` Keep your place while a long row refreshes.
 - `continue-cards` Choose artwork, labels and playback details; move or hide the row.
 - `continue-switch` Change titles inside the player without losing the outgoing position.
@@ -70,3 +71,5 @@ rows. Seeing the switch change alone doesn't prove that.
 - Plex, Emby and Silo support dismissal. Jellyfin can clear progress but
   can't dismiss Next Up, so Plozz hides that episode locally for this
   profile and server user. Jellyfin itself may still suggest it.
+- **Drop Show** applies to the whole series, not just the current card.
+  Find it in Search or a library and choose **Undrop Show** to follow it again.

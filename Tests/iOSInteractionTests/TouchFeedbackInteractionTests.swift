@@ -7,6 +7,61 @@ final class TouchFeedbackInteractionTests: XCTestCase {
         try verifyUpcomingPosterNavigation(fromHome: false)
     }
 
+    func testUpcomingWeekAndMonthOpenTheSelectedDaysReleases() throws {
+        continueAfterFailure = false
+        let previousOrientation = XCUIDevice.shared.orientation
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        app.launchArguments = ["--upcoming-capture-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = previousOrientation
+        }
+        func choose(_ name: String) {
+            let view = app.buttons["upcoming.layout"].firstMatch
+            XCTAssertTrue(view.wait(for: \.isHittable, toEqual: true, timeout: 15), app.debugDescription)
+            view.tap()
+            let choice = app.buttons[name].firstMatch
+            XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+            choice.tap()
+            XCTAssertEqual(view.value as? String, name)
+        }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: today))
+        let style = Date.FormatStyle(locale: Locale(identifier: "en_US")).weekday().month().day()
+        choose("Week")
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "The Simpsons")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        choose("Month")
+        XCTAssertTrue(app.buttons[today.formatted(style)].isSelected)
+        if !calendar.isDate(today, equalTo: tomorrow, toGranularity: .month) {
+            app.buttons["Next"].firstMatch.tap()
+        }
+        let day = app.buttons[tomorrow.formatted(style)]
+        XCTAssertTrue(day.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        day.tap()
+        XCTAssertTrue(day.isSelected)
+        let show = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Severance")).firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(first.exists)
+        XCTAssertGreaterThan(show.frame.minY, day.frame.maxY)
+        attachScrub(app, name: "Upcoming Month above selected releases")
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            let split = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                app.frame.width > app.frame.height && day.exists && show.exists && show.frame.minX > day.frame.maxX
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [split], timeout: 5), .completed, app.debugDescription)
+            XCTAssertTrue(day.isSelected)
+            attachScrub(app, name: "Upcoming Month beside selected releases")
+        }
+        if !show.isHittable { app.swipeUp() }
+        show.tap()
+        XCTAssertTrue(app.staticTexts["Upcoming detail for Severance."].waitForExistence(timeout: 5))
+    }
+
     func testUpcomingHomePremiereOpensTitleDetails() throws {
         try verifyUpcomingPosterNavigation(fromHome: true, show: "Severance")
     }

@@ -56,7 +56,7 @@ Back from a title returns to the row, then Back returns to Home.
 
 **Watchlist** opens your [saved titles](watchlist.md), not a new list.
 On Apple TV, iPhone and iPad, it uses the Watchlist page's sort and filters.
-**Upcoming** opens the release calendar even with just one release.
+[Upcoming](upcoming.md) opens the release calendar even with just one release.
 **Libraries** and **Live TV** take you directly to a library or channel.
 
 ### Edit Home
@@ -165,7 +165,9 @@ shortest unwatched movies from a collection and a video playlist first:
 Choose **Upcoming** as the only source to make a release row. Under
 **Include**, choose movies, series premieres, season premieres or other
 episodes. Make separate rows for different releases without changing the
-full calendar.
+full calendar. Each row shows the next matching event per title, not
+every date. [Upcoming](upcoming.md#home-or-the-full-calendar) explains
+when a show moves between this row and Continue Watching.
 
 ### Style one row
 
